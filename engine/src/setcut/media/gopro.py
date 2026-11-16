@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from hashlib import sha1
+from pathlib import Path
+
+from setcut.project.models import MediaInfo, Recording
+
+_NAME = re.compile(r"^(GX|GH)(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
+_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv"}
+
+
+@dataclass(frozen=True)
+class GoProName:
+    prefix: str
+    chapter: int
+    file_no: int
+
+
+def parse_gopro_name(filename: str) -> GoProName | None:
+    m = _NAME.match(filename)
+    if not m:
+        return None
+    return GoProName(m.group(1).upper(), int(m.group(2)), int(m.group(3)))
+
+
+def _is_media(p: Path) -> bool:
+    name = p.name
+    if name.startswith("._") or name == ".DS_Store":
+        return False
+    return p.suffix.lower() in _VIDEO_EXTS
+
+
+def collect_media_files(paths: list[Path]) -> list[Path]:
+    """Expand folders (non-recursively), drop ignored files, keep videos only."""
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for raw in paths:
+        p = Path(raw)
+        candidates = sorted(p.iterdir()) if p.is_dir() else [p]
+        for c in candidates:
+            if c.is_file() and _is_media(c) and c not in seen:
+                seen.add(c)
+                out.append(c)
+    return out
+
+
+def _recording(files: list[Path], infos: dict[Path, MediaInfo], warnings: list[str]) -> Recording:
+    return Recording(
+        id=sha1(str(files[0]).encode()).hexdigest()[:12],
+        files=[str(f) for f in files],
+        media=[infos[f] for f in files],
+        duration_s=sum(infos[f].duration_s for f in files),
+        warnings=list(warnings),
+    )
+
+
+def group_recordings(files: list[Path], infos: dict[Path, MediaInfo]) -> list[Recording]:
+    groups: dict[tuple[str, int], list[tuple[int, Path]]] = {}
+    singles: list[Path] = []
+    for f in files:
+        n = parse_gopro_name(f.name)
+        if n is None:
+            singles.append(f)
+        else:
+            groups.setdefault((n.prefix, n.file_no), []).append((n.chapter, f))
+
+    recordings: list[Recording] = []
+    for chapters in groups.values():
+        chapters.sort(key=lambda cf: (cf[0], cf[1].name))
+        runs: list[list[tuple[int, Path]]] = [[chapters[0]]]
+        gaps: list[str | None] = [None]  # warning that links run i-1 to run i
+        for prev, cur in zip(chapters, chapters[1:]):
+            if cur[0] > prev[0] + 1:
+                runs.append([cur])
+                gaps.append(f"Chapter {prev[0] + 1} missing between {prev[1].name} and {cur[1].name}")
+            else:
+                runs[-1].append(cur)
+        for i, run in enumerate(runs):
+            warns = [w for w in (gaps[i], gaps[i + 1] if i + 1 < len(runs) else None) if w]
+            recordings.append(_recording([f for _, f in run], infos, warns))
+    for f in singles:
+        recordings.append(_recording([f], infos, []))
+
+    def key(r: Recording):
+        ct = r.media[0].creation_time
+        return (ct is None, ct.timestamp() if ct else 0.0, Path(r.files[0]).name)
+
+    recordings.sort(key=key)
+    return recordings

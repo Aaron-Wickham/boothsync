@@ -8,10 +8,10 @@ from pathlib import Path
 
 from setcut.media.color import detect_color_profile
 from setcut.media.ffmpeg import run_ffprobe
+from setcut.media.gopro import parse_gopro_name
 from setcut.project.models import Fps, MediaInfo
 
 _ASPECTS = {"16:9": 16 / 9, "4:3": 4 / 3, "8:7": 8 / 7, "9:16": 9 / 16, "1:1": 1.0}
-_GOPRO_NAME = re.compile(r"^(G[HX]\d{2}\d{4}|GOPR\d{4}|GP\d{2}\d{4})", re.IGNORECASE)
 
 
 def aspect_label(w: int, h: int) -> str:
@@ -94,7 +94,7 @@ def probe_file(path: Path) -> MediaInfo:
     is_gopro = (
         "gopro" in handler.lower()
         or "gopro" in encoder.lower()
-        or bool(_GOPRO_NAME.match(path.name))
+        or parse_gopro_name(path.name) is not None
     )
 
     camera_model = tags.get("model") or vtags.get("model")
