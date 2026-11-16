@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from setcut import paths
-from setcut.api import media, projects, sync, system, ws
+from setcut.api import jobs as jobs_api, media, projects, sync, system, ws
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
 from setcut.project.store import ProjectStore
@@ -64,6 +64,7 @@ def create_app(data_dir: Path | None = None, ui_dist: Path | None = None) -> Fas
     app.include_router(projects.router)
     app.include_router(media.router)
     app.include_router(sync.router)
+    app.include_router(jobs_api.router)
     app.include_router(ws.router)
     dist = _resolve_ui_dist(ui_dist)
     if (dist / "index.html").is_file():

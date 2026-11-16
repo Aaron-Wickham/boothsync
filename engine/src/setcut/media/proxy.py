@@ -76,7 +76,10 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
         return final
     part = proxies / f"{rec.id}.mp4.part"
     concat_list = write_concat_list(rec, proxies / f"{rec.id}.concat.txt")
-    profile = rec.media[0].color_profile if rec.media else "unknown"
+    if rec.color_override is not None:
+        profile = rec.color_override
+    else:
+        profile = rec.media[0].color_profile if rec.media else "unknown"
     cmd = build_proxy_command(rec, part, lut_for(profile), concat_list)
     try:
         run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Encoding proxy"))

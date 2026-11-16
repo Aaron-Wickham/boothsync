@@ -9,7 +9,7 @@ from pathlib import Path
 
 from setcut.paths import app_dir
 
-from .models import Project, ProjectSummary
+from .models import Project, ProjectSummary, SyncSummary
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 SUBDIRS = ("analysis", "proxies", "exports")
@@ -31,6 +31,23 @@ def _atomic_write(path: Path, text: str) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _sync_summary(p: Project) -> SyncSummary:
+    ok = review = manual_required = pending = 0
+    for cam in p.cameras:
+        for rec in cam.recordings:
+            res = p.sync.get(rec.id)
+            status = res.status if res is not None else "pending"
+            if status in ("ok", "manual"):
+                ok += 1
+            elif status == "needs_review":
+                review += 1
+            elif status == "manual_required":
+                manual_required += 1
+            else:
+                pending += 1
+    return SyncSummary(ok=ok, review=review, manual_required=manual_required, pending=pending)
 
 
 class ProjectStore:
@@ -107,11 +124,13 @@ class ProjectStore:
             except (OSError, ValueError):  # missing/unmounted folder, corrupt JSON, bad schema
                 out.append(ProjectSummary(
                     id=pid, name=name, folder=folder, created_at=created, camera_count=0, offline=True,
+                sync_summary=None,
                 ))
                 continue
             out.append(ProjectSummary(
                 id=p.id, name=p.name, folder=folder, created_at=p.created_at,
                 camera_count=len(p.cameras),
                 offline=p.master_offline or any(r.offline for c in p.cameras for r in c.recordings),
+                sync_summary=_sync_summary(p),
             ))
         return sorted(out, key=lambda s: s.created_at, reverse=True)

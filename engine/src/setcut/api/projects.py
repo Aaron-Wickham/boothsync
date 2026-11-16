@@ -10,7 +10,7 @@ from setcut.api.services import (
 from setcut.jobs.queue import Job
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
-from setcut.project.models import Camera, Fps, Motion, Project, ProjectSummary, Role
+from setcut.project.models import Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role
 
 router = APIRouter(prefix="/api/projects")
 
@@ -32,6 +32,10 @@ class CameraPatch(BaseModel):
     label: str | None = None
     role: Role | None = None
     motion: Motion | None = None
+
+
+class ColorBody(BaseModel):
+    profile: ColorProfile | None
 
 
 class FilesBody(BaseModel):
@@ -146,3 +150,8 @@ def patch_settings(project_id: str, body: SettingsPatch, svc: Services = Depends
 
     svc.mutate(project_id, patch)
     return project_view(svc.load(project_id))
+
+
+@router.put("/{project_id}/recordings/{rec_id}/color")
+def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Depends(get_services)) -> Recording:
+    return svc.set_color_override(project_id, rec_id, body.profile)

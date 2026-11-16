@@ -2,7 +2,7 @@ import subprocess
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -24,12 +24,13 @@ def _tool_version(tool: str) -> str:
 
 
 @router.get("/health")
-def health() -> dict:
+def health(request: Request) -> dict:
     return {
         "ok": True,
         "ffmpeg": _tool_version("ffmpeg"),
         "ffprobe": _tool_version("ffprobe"),
         "gplog_lut": paths.gplog_lut_path().is_file(),
+        "default_project_dir": str(request.app.state.store.root),
     }
 
 

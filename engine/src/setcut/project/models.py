@@ -43,6 +43,7 @@ class Recording(BaseModel):
     media: list[MediaInfo]
     duration_s: float
     offline: bool = False
+    color_override: ColorProfile | None = None
     proxy_path: str | None = None
     warnings: list[str] = Field(default_factory=list)
 
@@ -78,6 +79,13 @@ class SyncResult(BaseModel):
     nudge_s: float = 0.0
 
 
+class SyncSummary(BaseModel):
+    ok: int  # ok + manual
+    review: int  # needs_review
+    manual_required: int
+    pending: int  # no SyncResult yet, or status pending
+
+
 class ProjectSummary(BaseModel):
     id: str
     name: str
@@ -85,6 +93,7 @@ class ProjectSummary(BaseModel):
     created_at: datetime
     camera_count: int
     offline: bool
+    sync_summary: SyncSummary | None = None
 
 
 class ProjectSettings(BaseModel):

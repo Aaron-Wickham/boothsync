@@ -23,11 +23,16 @@ from setcut.jobs.queue import Job, JobQueue, ProgressFn
 from setcut.media.gopro import collect_media_files, group_recordings
 from setcut.media.probe import probe_file
 from setcut.media.proxy import make_proxy
-from setcut.project.models import Camera, MediaInfo, Project, Recording
+from setcut.project.models import Camera, ColorProfile, MediaInfo, Project, Recording, SyncResult
 from setcut.project.store import ProjectStore
 from setcut.sync.service import default_project_fps, sync_recording
 
 T = TypeVar("T")
+
+
+def _sync_stamp(res: SyncResult | None) -> tuple | None:
+    """What a sync job must find unchanged to be allowed to store its result."""
+    return None if res is None else (res.status, res.nudge_s, res.offset_s)
 
 
 class ApiError(Exception):
@@ -76,6 +81,8 @@ class Services:
         self.jobs = jobs
         self._locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        self._specs: dict[str, dict] = {}
+        self._specs_guard = threading.Lock()
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -100,49 +107,128 @@ class Services:
         return result
 
     # -- job submission ------------------------------------------------------
-    def submit_proxy(self, project_id: str, rec: Recording) -> Job:
+    # Retryable work is described by a small spec ({"kind", "project_id", "rec_id"}) kept here,
+    # never on the Job model; retry rebuilds the work through the same submit_* function.
+    def _register(self, job: Job, spec: dict) -> Job:
+        with self._specs_guard:
+            self._specs[job.id] = spec
+        return job
+
+    def submit_proxy(self, project_id: str, rec_id: str) -> Job:
         project_dir = self.store.project_dir(project_id)
 
         def run(progress: ProgressFn) -> None:
+            rec = find_recording(self.store.load(project_id), rec_id)
+            override = rec.color_override
             path = make_proxy(rec, project_dir, progress)
 
             def set_proxy(p: Project) -> None:
                 for cam in p.cameras:
                     for r in cam.recordings:
-                        if r.id == rec.id:
+                        # Generation check: a colour change meanwhile makes this proxy stale.
+                        if r.id == rec_id and r.color_override == override:
                             r.proxy_path = str(path)
 
             self.mutate(project_id, set_proxy)
 
-        return self.jobs.submit("proxy", project_id, rec.id, run)
+        job = self.jobs.submit("proxy", project_id, rec_id, run)
+        return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id})
 
     def submit_sync(self, project_id: str, rec_id: str) -> Job:
+        # Snapshot of what this job is about to replace; if the user changed it (manual offset,
+        # nudge, accept) while the job ran, the result is discarded rather than clobbering them.
+        try:
+            before = _sync_stamp(self.store.load(project_id).sync.get(rec_id))
+        except (KeyError, OSError, ValueError):
+            before = None
+
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
             rec = find_recording(project, rec_id)
             if project.master_audio is None:
                 raise RuntimeError("no master audio set")
-            result = sync_recording(project, rec, Path(project.master_audio.path), progress)
+            master_path = project.master_audio.path
+            result = sync_recording(project, rec, Path(master_path), progress)
 
             def store_result(p: Project) -> None:
                 try:
                     find_recording(p, rec_id)
                 except KeyError:
                     return  # removed while syncing
+                if p.master_audio is None or p.master_audio.path != master_path:
+                    return  # master changed: a newer job owns this recording
+                if _sync_stamp(p.sync.get(rec_id)) != before:
+                    return  # user decision (or newer result) since submit
                 p.sync[rec_id] = result
 
             self.mutate(project_id, store_result)
 
-        return self.jobs.submit("sync", project_id, rec_id, run)
+        job = self.jobs.submit("sync", project_id, rec_id, run)
+        return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id})
 
-    def sync_recordings(self, project: Project, rec_ids: list[str] | None = None) -> list[Job]:
+    def retry(self, job_id: str) -> Job:
+        old = self.jobs.get(job_id)  # KeyError -> 404
+        with self._specs_guard:
+            spec = self._specs.get(job_id)
+        if spec is None or old.status not in ("failed", "cancelled"):
+            raise ApiError(409, {"error": "not_retryable"})
+        if spec["kind"] == "proxy":
+            return self.submit_proxy(spec["project_id"], spec["rec_id"])
+        return self.submit_sync(spec["project_id"], spec["rec_id"])
+
+    def sync_recordings(
+        self, project: Project, rec_ids: list[str] | None = None, skip_manual: bool = False
+    ) -> list[Job]:
         """Queue a sync job per recording (all with media, or just `rec_ids`)."""
         out = []
         for cam in project.cameras:
             for rec in cam.recordings:
-                if rec.media and not rec.offline and (rec_ids is None or rec.id in rec_ids):
-                    out.append(self.submit_sync(project.id, rec.id))
+                if not rec.media or rec.offline or (rec_ids is not None and rec.id not in rec_ids):
+                    continue
+                cur = project.sync.get(rec.id)
+                if skip_manual and cur is not None and cur.status == "manual":
+                    continue
+                out.append(self.submit_sync(project.id, rec.id))
         return out
+
+    # -- colour override ------------------------------------------------------
+    def set_color_override(self, project_id: str, rec_id: str, profile: ColorProfile | None) -> Recording:
+        """Set/clear the colour override: drop the stale proxy, re-encode, and sync afterwards
+        only if the recording had no sync result."""
+        find_recording(self.load(project_id), rec_id)  # 404 early
+        # Stop in-flight proxy jobs first so an old-colour encode cannot land after the reset.
+        for job in self.jobs.list(project_id):
+            if job.kind == "proxy" and job.target == rec_id and job.status in ("queued", "running"):
+                self.jobs.cancel(job.id)
+                self.jobs.wait(job.id, 10)
+        proxies = self.store.project_dir(project_id) / "proxies"
+
+        def apply(p: Project) -> tuple[Recording, bool]:
+            rec = find_recording(p, rec_id)
+            rec.color_override = profile
+            rec.proxy_path = None
+            return rec.model_copy(deep=True), rec_id in p.sync
+
+        rec, had_sync = self.mutate(project_id, apply)
+        (proxies / f"{rec_id}.mp4").unlink(missing_ok=True)
+        if had_sync:
+            self.submit_proxy(project_id, rec_id)
+        else:
+            self._queue_proxies(project_id, [rec])
+        return rec
+
+    def accept_sync(self, project_id: str, rec_id: str) -> SyncResult:
+        def apply(p: Project) -> SyncResult:
+            find_recording(p, rec_id)
+            cur = p.sync.get(rec_id)
+            if cur is None:
+                raise KeyError(f"recording {rec_id} has no sync result yet")
+            if cur.status != "needs_review":
+                raise ApiError(409, {"error": "not_reviewable"})
+            p.sync[rec_id] = cur.model_copy(update={"status": "ok"})
+            return p.sync[rec_id]
+
+        return self.mutate(project_id, apply)
 
     # -- import pipeline -----------------------------------------------------
     def submit_import(self, project_id: str, cam_id: str, paths: list[Path]) -> Job:
@@ -197,7 +283,7 @@ class Services:
             return cb
 
         for rec in recs:
-            job = self.submit_proxy(project_id, rec)
+            job = self.submit_proxy(project_id, rec.id)
             self.jobs.on_done(job.id, proxy_finished(rec.id))
 
     def _after_proxies(self, project_id: str, rec_ids: list[str]) -> None:

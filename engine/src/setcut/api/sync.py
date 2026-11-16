@@ -23,7 +23,21 @@ def resync_all(project_id: str, svc: Services = Depends(get_services)) -> list[J
     project = svc.load(project_id)
     if project.master_audio is None:
         raise ApiError(400, {"error": "no_master"})
-    return svc.sync_recordings(project)
+    return svc.sync_recordings(project, skip_manual=True)
+
+
+@router.post("/{rec_id}")
+def resync_one(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> Job:
+    project = svc.load(project_id)
+    find_recording(project, rec_id)
+    if project.master_audio is None:
+        raise ApiError(400, {"error": "no_master"})
+    return svc.submit_sync(project_id, rec_id)
+
+
+@router.post("/{rec_id}/accept")
+def accept(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> SyncResult:
+    return svc.accept_sync(project_id, rec_id)
 
 
 @router.post("/{rec_id}/nudge")
