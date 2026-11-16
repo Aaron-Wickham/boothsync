@@ -1,5 +1,6 @@
 import type {
   Camera,
+  ColorProfile,
   CameraPatch,
   EngineEvent,
   Fps,
@@ -10,6 +11,7 @@ import type {
   Project,
   ProjectSettingsPatch,
   ProjectSummary,
+  Recording,
   SyncResult,
   WaveformResult,
 } from "./types";
@@ -79,6 +81,12 @@ export const api = {
     request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }),
   patchSettings: (id: string, patch: ProjectSettingsPatch) => request<Project>("PATCH", `${base(id)}/settings`, patch),
 
+  setColor: (id: string, recId: string, profile: ColorProfile | null) =>
+    request<Recording>("PUT", `${base(id)}/recordings/${seg(recId)}/color`, { profile }),
+  cancelJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/cancel`),
+  retryJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/retry`),
+  acceptSync: (id: string, recId: string) => request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/accept`),
+  resyncOne: (id: string, recId: string) => request<Job>("POST", `${base(id)}/sync/${seg(recId)}`),
   resync: (id: string) => request<Job[]>("POST", `${base(id)}/sync`),
   nudge: (id: string, recId: string, deltaS: number) =>
     request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/nudge`, { delta_s: deltaS }),
@@ -110,7 +118,7 @@ const RECONNECT_MS = 1000;
 /**
  * Subscribe to engine events over /ws. Reconnects every 1 s after a drop.
  * /ws has no replay, so on every (re)connect, including the first, the callback gets a
- * synthetic `{type: "reconnected"}` event: refetch your state then (GET .../jobs recovers jobs).
+ * synthetic `{type: "reconnected"}` event (and `{type: "disconnected"}` on every drop): refetch your state then (GET .../jobs recovers jobs).
  * Returns an unsubscribe function.
  */
 export function subscribe(onEvent: (e: EngineEvent) => void): () => void {
@@ -133,7 +141,9 @@ export function subscribe(onEvent: (e: EngineEvent) => void): () => void {
     };
     sock.onclose = () => {
       if (ws === sock) ws = null;
-      if (!stopped) timer = setTimeout(connect, RECONNECT_MS);
+      if (stopped) return;
+      onEvent({ type: "disconnected" });
+      timer = setTimeout(connect, RECONNECT_MS);
     };
     sock.onerror = () => sock.close();
   };

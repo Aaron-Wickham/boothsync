@@ -35,6 +35,8 @@ export interface Recording {
   offline: boolean;
   proxy_path: string | null;
   warnings: string[];
+  /** User-confirmed colour profile; null when the detected one stands. */
+  color_override: ColorProfile | null;
 }
 
 export type Role = "wide" | "decks" | "dj_face" | "crowd" | "other";
@@ -66,6 +68,15 @@ export interface SyncResult {
   nudge_s: number;
 }
 
+export interface SyncSummary {
+  /** status ok or manual */
+  ok: number;
+  review: number;
+  manual_required: number;
+  /** no result yet, or status pending */
+  pending: number;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -73,6 +84,8 @@ export interface ProjectSummary {
   created_at: string;
   camera_count: number;
   offline: boolean;
+  /** null when the project folder is offline and could not be read. */
+  sync_summary: SyncSummary | null;
 }
 
 export interface ProjectSettings {
@@ -121,6 +134,7 @@ export interface Health {
   ffmpeg: string;
   ffprobe: string;
   gplog_lut: boolean;
+  default_project_dir: string;
 }
 
 export interface WaveformResult {
@@ -145,4 +159,6 @@ export type EngineEvent =
   | { type: "job"; job: Job }
   | { type: "project_changed"; project_id: string }
   /** Synthetic, emitted by subscribe() on every (re)connect. Refetch state when you get it. */
-  | { type: "reconnected" };
+  | { type: "reconnected" }
+  /** Synthetic, emitted by subscribe() whenever the socket closes without being unsubscribed. */
+  | { type: "disconnected" };

@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { cam, job, project, rec } from "../test/fixtures";
+import { estimateEta, groupJobs, jobTitle, overallPct } from "./jobs";
+
+describe("estimateEta", () => {
+  it("shows nothing before 20 s of data", () => {
+    expect(estimateEta([{ t: 0, done: 0, total: 10 }, { t: 19_000, done: 5, total: 10 }])).toBeNull();
+    expect(estimateEta([{ t: 0, done: 0, total: 10 }])).toBeNull();
+  });
+  it("rounds remaining/rate to whole minutes after 20 s", () => {
+    // 3 of 10 units in 30 s -> 7 left at 0.1/s = 70 s -> ~1 min
+    expect(estimateEta([{ t: 0, done: 0, total: 10 }, { t: 30_000, done: 3, total: 10 }])).toBe(1);
+    // 1 of 10 in 60 s -> 9 left at 1/60 per s = 540 s -> 9 min
+    expect(estimateEta([{ t: 0, done: 0, total: 10 }, { t: 60_000, done: 1, total: 10 }])).toBe(9);
+  });
+  it("has no estimate when nothing moved", () => {
+    expect(estimateEta([{ t: 0, done: 2, total: 10 }, { t: 40_000, done: 2, total: 10 }])).toBeNull();
+  });
+});
+
+describe("overallPct and groupJobs", () => {
+  const jobs = [
+    job("a", { status: "running", progress: 0.5 }),
+    job("b", { status: "queued", progress: 0 }),
+    job("c", { status: "done", progress: 1 }),
+    job("d", { status: "failed", progress: 0.2, error: "boom" }),
+    job("e", { status: "cancelled" }),
+  ];
+  it("is the mean progress of queued and running jobs", () => {
+    expect(overallPct(jobs)).toBe(25);
+    expect(overallPct([])).toBe(0);
+  });
+  it("groups running, queued, failed (with cancelled) and done", () => {
+    const g = groupJobs(jobs);
+    expect(g.running.map((j) => j.id)).toEqual(["a"]);
+    expect(g.queued.map((j) => j.id)).toEqual(["b"]);
+    expect(g.failed.map((j) => j.id)).toEqual(["d", "e"]);
+    expect(g.done.map((j) => j.id)).toEqual(["c"]);
+  });
+  it("keeps only the last 5 done jobs", () => {
+    const many = Array.from({ length: 8 }, (_, i) => job(`d${i}`, { status: "done" }));
+    expect(groupJobs(many).done.map((j) => j.id)).toEqual(["d3", "d4", "d5", "d6", "d7"]);
+    expect(groupJobs(many).doneCount).toBe(8);
+  });
+});
+
+describe("jobTitle", () => {
+  const p = project({ cameras: [cam("Cam 1", [rec("r1", { files: ["/x/GX010021.MP4", "/x/GX020021.MP4"] })], "c1")] });
+  it("reads Kind · camera · first file name", () => {
+    expect(jobTitle(job("1", { kind: "proxy", target: "r1" }), p)).toBe("Proxy · Cam 1 · GX010021.MP4");
+    expect(jobTitle(job("2", { kind: "sync", target: "r1" }), p)).toBe("Sync · Cam 1 · GX010021.MP4");
+    expect(jobTitle(job("3", { kind: "import", target: "c1" }), p)).toBe("Import · Cam 1");
+    expect(jobTitle(job("4", { kind: "probe", target: null }), p)).toBe("Probe");
+  });
+});

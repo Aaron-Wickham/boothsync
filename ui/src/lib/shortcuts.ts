@@ -1,0 +1,31 @@
+export interface Shortcut {
+  keys: string;
+  action: string;
+}
+
+export const GLOBAL_SHORTCUTS: Shortcut[] = [
+  { keys: "⌥1", action: "Go to Import" },
+  { keys: "⌥2", action: "Go to Sync review" },
+  { keys: "⌥3", action: "Go to Timeline" },
+  { keys: "⇧J", action: "Show or hide jobs" },
+  { keys: "?", action: "Show this sheet" },
+  { keys: "Esc", action: "Close a popover or dialog" },
+];
+
+export const HOME_SHORTCUTS: Shortcut[] = [
+  { keys: "N", action: "New project" },
+  { keys: "↑ ↓", action: "Move the selection" },
+  { keys: "↵", action: "Open the selected project" },
+];
+
+/** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */
+export function shortcutsFor(pathname: string): Shortcut[] {
+  const own = pathname === "/" ? HOME_SHORTCUTS : [];
+  return [...own, ...GLOBAL_SHORTCUTS];
+}
+
+/** True when a single-key shortcut must be ignored because the user is typing. */
+export function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
+}

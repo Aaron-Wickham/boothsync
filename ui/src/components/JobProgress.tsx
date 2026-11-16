@@ -1,21 +1,27 @@
 import type { Job } from "../api/types";
 
+/** A 4px bar. `label` names it for assistive tech; pass none for a decorative mini bar. */
+export function ProgressBar({ pct, label }: { pct: number; label?: string }) {
+  const clamped = Math.round(Math.min(100, Math.max(0, pct)));
+  return (
+    <div
+      className="progress-bar"
+      {...(label
+        ? { role: "progressbar", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": clamped }
+        : { "aria-hidden": true })}
+    >
+      <span style={{ width: `${clamped}%` }} />
+    </div>
+  );
+}
+
 export default function JobProgress({ job }: { job: Job }) {
   const pct = Math.round(Math.min(1, Math.max(0, job.progress)) * 100);
   const failed = job.status === "failed";
   const text = failed ? (job.error ?? "Failed") : job.message || (job.status === "queued" ? "Queued" : "");
   return (
     <div className={`progress${failed ? " failed" : ""}`}>
-      <div
-        className="progress-bar"
-        role="progressbar"
-        aria-label={`${job.kind} ${job.target ?? ""}`.trim()}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-      >
-        <span style={{ width: `${pct}%` }} />
-      </div>
+      <ProgressBar pct={pct} label={`${job.kind} ${job.target ?? ""}`.trim()} />
       <div className="progress-msg">{text}</div>
     </div>
   );
