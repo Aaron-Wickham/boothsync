@@ -25,6 +25,7 @@ from setcut.media.probe import probe_file
 from setcut.media.proxy import make_proxy
 from setcut.project.models import Camera, ColorProfile, MediaInfo, Project, Recording, SyncResult
 from setcut.project.store import ProjectStore
+from setcut.project.sync_state import current_result, current_sync, master_stamp
 from setcut.sync.service import default_project_fps, sync_recording
 
 T = TypeVar("T")
@@ -68,11 +69,12 @@ def find_recording(project: Project, rec_id: str) -> Recording:
 
 def project_view(project: Project) -> Project:
     """The project as served: settings.fps is filled with the derived default when unset
-    (the derived value is never persisted)."""
-    if project.settings.fps is not None:
-        return project
-    settings = project.settings.model_copy(update={"fps": default_project_fps(project)})
-    return project.model_copy(update={"settings": settings})
+    (the derived value is never persisted), and sync results computed against another
+    master read as pending."""
+    update: dict = {"sync": current_sync(project)}
+    if project.settings.fps is None:
+        update["settings"] = project.settings.model_copy(update={"fps": default_project_fps(project)})
+    return project.model_copy(update=update)
 
 
 class Services:
@@ -153,7 +155,8 @@ class Services:
             if project.master_audio is None:
                 raise RuntimeError("no master audio set")
             master_path = project.master_audio.path
-            result = sync_recording(project, rec, Path(master_path), progress)
+            stamp = master_stamp(project.master_audio)
+            result = sync_recording(project, rec, Path(master_path), progress).model_copy(update=stamp)
 
             def store_result(p: Project) -> None:
                 try:
@@ -190,7 +193,7 @@ class Services:
             for rec in cam.recordings:
                 if not rec.media or rec.offline or (rec_ids is not None and rec.id not in rec_ids):
                     continue
-                cur = project.sync.get(rec.id)
+                cur = current_result(project, rec.id)
                 if skip_manual and cur is not None and cur.status == "manual":
                     continue
                 out.append(self.submit_sync(project.id, rec.id))
@@ -207,7 +210,8 @@ class Services:
             rec = find_recording(p, rec_id)
             rec.color_override = profile
             rec.proxy_path = None
-            return rec.model_copy(deep=True), rec_id in p.sync
+            cur = current_result(p, rec_id)
+            return rec.model_copy(deep=True), cur is not None and cur.status != "pending"
 
         rec, had_sync = self.mutate(project_id, apply)
         # Best effort: the encode signature (colour, LUT, sources) already makes a stale or
@@ -223,7 +227,7 @@ class Services:
     def accept_sync(self, project_id: str, rec_id: str) -> SyncResult:
         def apply(p: Project) -> SyncResult:
             find_recording(p, rec_id)
-            cur = p.sync.get(rec_id)
+            cur = current_result(p, rec_id)
             if cur is None:
                 raise KeyError(f"recording {rec_id} has no sync result yet")
             if cur.status != "needs_review":

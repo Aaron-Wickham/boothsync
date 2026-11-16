@@ -11,6 +11,7 @@ from setcut.jobs.queue import Job
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
 from setcut.project.models import Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role
+from setcut.project.sync_state import pending_result
 
 router = APIRouter(prefix="/api/projects")
 
@@ -83,6 +84,9 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
 
     def set_it(p: Project) -> None:
         p.master_audio = info
+        # Every result belongs to the old master: start over (offline recordings, which
+        # cannot be re-synced now, stay pending rather than keep a stale offset).
+        p.sync = {rid: pending_result() for rid in p.sync}
 
     svc.mutate(project_id, set_it)
     project = svc.load(project_id)

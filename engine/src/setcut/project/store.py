@@ -10,6 +10,7 @@ from pathlib import Path
 from setcut.paths import app_dir
 
 from .models import Project, ProjectSummary, SyncSummary
+from .sync_state import current_result
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 SUBDIRS = ("analysis", "proxies", "exports")
@@ -37,7 +38,7 @@ def _sync_summary(p: Project) -> SyncSummary:
     ok = review = manual_required = pending = 0
     for cam in p.cameras:
         for rec in cam.recordings:
-            res = p.sync.get(rec.id)
+            res = current_result(p, rec.id)
             status = res.status if res is not None else "pending"
             if status in ("ok", "manual"):
                 ok += 1

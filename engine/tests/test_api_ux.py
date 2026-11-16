@@ -396,10 +396,14 @@ def test_manual_offset_during_running_sync_is_preserved(client, media, monkeypat
 def test_nudge_during_running_sync_is_preserved(client, media, monkeypatch):
     master, _ = media
     pid, cam, rec_id = _setup(client, media)
+    # Master set directly (PUT master would reset results to pending), then a re-sync.
+    from setcut.media.probe import probe_file
+    mi = probe_file(master)
+    client.app.state.services.mutate(pid, lambda p: setattr(p, "master_audio", mi))
     _put_sync(client, pid, rec_id, status="ok", offset_s=1.0)
     blocked, gates, started = _blocking_sync(monkeypatch, {0: _res(99.0)})
     blocked.add(0)
-    client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    assert client.post(f"/api/projects/{pid}/sync/{rec_id}").status_code == 200
     job = wait_for(lambda: next((j for j in client.get(f"/api/projects/{pid}/jobs").json()
                                  if j["kind"] == "sync"), None), "sync job")
     wait_for(lambda: 0 in started and started[0].is_set(), "sync started")

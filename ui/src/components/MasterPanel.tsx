@@ -48,6 +48,19 @@ function kHz(hz: number | null): string | null {
   return hz == null ? null : `${Number((hz / 1000).toFixed(1))} kHz`;
 }
 
+const recordings = (n: number) => `${n} ${n === 1 ? "recording" : "recordings"}`;
+
+/** The engine resets every sync result when the master changes; offline recordings can't be re-synced yet. */
+function replaceCopy(total: number, offline: number): string {
+  const online = total - offline;
+  const resync = offline === 0 ? `All ${recordings(total)} will be re-synced to the new file.` : `${recordings(online)} will be re-synced to the new file.`;
+  const waiting =
+    offline === 0
+      ? ""
+      : ` ${offline} offline ${offline === 1 ? "recording" : "recordings"} ${offline === 1 ? "stays" : "stay"} unsynced until you connect ${offline === 1 ? "its" : "their"} drive and sync ${offline === 1 ? "it" : "them"}.`;
+  return `Every sync result is cleared, including nudges and manual offsets. ${resync}${waiting} Your footage files are not touched.`;
+}
+
 export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const titleId = useId();
   const master = project.master_audio;
@@ -188,6 +201,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const resOptions = RESOLUTIONS.some(([w, h]) => w === width && h === height) ? RESOLUTIONS : [...RESOLUTIONS, [width, height] as [number, number]];
   const fpsOptions = fps && !FPS.some((f) => fpsLabel(f) === fpsLabel(fps)) ? [...FPS, fps] : FPS;
   const recCount = project.cameras.reduce((n, c) => n + c.recordings.length, 0);
+  const offlineCount = project.cameras.reduce((n, c) => n + c.recordings.filter((r) => r.offline).length, 0);
   const commonFps = mostCommonFps(project);
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
@@ -288,7 +302,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
           onConfirm={() => void confirmReplace()}
           onCancel={cancelReplace}
         >
-          {`All ${recCount} ${recCount === 1 ? "recording" : "recordings"} will be re-synced to the new file. Nudges and manual offsets are cleared. Your footage files are not touched.`}
+          {replaceCopy(recCount, offlineCount)}
         </ConfirmDialog>
       )}
     </section>

@@ -66,6 +66,9 @@ export interface SyncResult {
   status: SyncStatus;
   windows: SyncWindow[];
   nudge_s: number;
+  /** The master this result was computed against; results against another master arrive as "pending". */
+  master_path?: string | null;
+  master_mtime_ns?: number | null;
 }
 
 export interface SyncSummary {

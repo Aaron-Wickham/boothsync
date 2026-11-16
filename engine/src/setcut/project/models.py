@@ -77,6 +77,10 @@ class SyncResult(BaseModel):
     status: SyncStatus
     windows: list[SyncWindow] = Field(default_factory=list)
     nudge_s: float = 0.0
+    # The master this result was computed against (see project.sync_state); None in
+    # results written before this was recorded.
+    master_path: str | None = None
+    master_mtime_ns: int | None = None
 
 
 class SyncSummary(BaseModel):

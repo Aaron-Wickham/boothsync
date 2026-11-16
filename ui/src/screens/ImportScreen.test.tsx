@@ -229,12 +229,33 @@ describe("Import screen", () => {
       expect(screen.getByText("master.wav")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Replace…" }));
       const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
-      expect(within(dlg).getByText(/All 2 recordings will be re-synced to the new file\. Nudges and manual offsets are cleared\./)).toBeInTheDocument();
+      expect(
+        within(dlg).getByText(
+          "Every sync result is cleared, including nudges and manual offsets. All 2 recordings will be re-synced to the new file. Your footage files are not touched.",
+        ),
+      ).toBeInTheDocument();
       expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
       expect(a.setMaster).not.toHaveBeenCalled();
       await user.click(within(dlg).getByRole("button", { name: "Replace and re-sync" }));
       await waitFor(() => expect(a.setMaster).toHaveBeenCalledWith("p1", "/new/Master 2.wav"));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+
+    it("replace: says offline recordings stay unsynced", async () => {
+      a.getProject.mockResolvedValue(
+        set012({ cameras: [cam("Cam 1", [rec("r1"), rec("r9", { offline: true })], "c1")], sync: { r1: sync("ok"), r9: sync("manual") } }),
+      );
+      a.pick.mockResolvedValue({ paths: ["/new/Master 2.wav"] });
+      renderScreen();
+      const user = userEvent.setup();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
+      expect(
+        within(dlg).getByText(
+          "Every sync result is cleared, including nudges and manual offsets. 1 recording will be re-synced to the new file. 1 offline recording stays unsynced until you connect its drive and sync it. Your footage files are not touched.",
+        ),
+      ).toBeInTheDocument();
     });
 
     it("saves the project format straight away", async () => {
