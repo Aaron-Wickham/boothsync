@@ -7,28 +7,43 @@ import { isTyping, modalOpen } from "../lib/shortcuts";
 import { statusClass, statusLabel } from "../lib/status";
 import { toMaster, toRecording } from "../lib/syncMap";
 import {
+  auditionRanges,
   cameraRange,
+  cycleZoom,
   defaultCheckPoint,
   fileStem,
   frameS as frameOf,
+  frameTicks,
+  jumpPoint,
+  nextOutlier,
   nudgeText,
+  pointKey,
+  queueBusy,
   residuals as residualsOf,
   rowStatus,
-  WINDOW_LEN_S,
+  statsLine,
   windowAround,
+  ZOOMS,
   type NudgeQueueState,
+  type Zoom,
 } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
 import { ROLES } from "./CameraCard";
 import CheckPointStrip, { TimeBar } from "./CheckPointStrip";
 import ConfirmDialog from "./ConfirmDialog";
-import ManualOffset from "./ManualOffset";
+import ManualOffset, { timeAndTc } from "./ManualOffset";
 import ProxyFrame from "./ProxyFrame";
 import Waveform, { type PeakSpan } from "./Waveform";
 
 const FALLBACK_WIDTH = 800;
-const CAMERA_REFETCH_MS = 150;
+/** Debounce for refetching peaks and audition clips after a nudge, zoom or resize. */
+const REFETCH_MS = 150;
 const MS10 = 0.01;
+/** PageUp/PageDown and [ ] step on the time bar (no check points): one engine window step. */
+const TIMEBAR_STEP_S = 30;
+const UNDO_MS = 8000;
+const SILENT_PEAK = 1e-3;
+const ZOOM_LABEL: Record<Zoom, string> = { 4: "4 s", 1: "1 s", 0.25: "250 ms" };
 
 interface Props {
   project: Project;
@@ -48,18 +63,27 @@ interface Props {
   headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
-const isControl = (t: EventTarget | null) =>
-  t instanceof HTMLElement && !!t.closest('button, a, input, select, textarea, summary, [role="listbox"], [role="slider"], [role="option"]');
+/** Elements that keep Space for themselves: text entry, and the audition's own toggles. */
+const ownsSpace = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, summary, [data-space="own"]');
 
 /** The fit without the user's nudge: the master window stays put while a nudge moves the camera trace. */
 const unnudged = (s: SyncResult): SyncResult => ({ ...s, nudge_s: 0 });
 
-function initialMasterT(sync: SyncResult | undefined, durationS: number): { idx: number; masterT: number } {
+interface PointState {
+  key: string;
+  idx: number;
+  masterT: number;
+  visited: ReadonlySet<number>;
+}
+
+function initialPoint(sync: SyncResult | undefined, durationS: number): PointState {
+  const key = pointKey(sync);
   if (sync && sync.windows.length) {
     const idx = defaultCheckPoint(sync.windows);
-    return { idx, masterT: toMaster(unnudged(sync), sync.windows[idx].rec_t) };
+    return { key, idx, masterT: toMaster(unnudged(sync), sync.windows[idx].rec_t), visited: new Set([idx]) };
   }
-  return { idx: -1, masterT: Math.max(WINDOW_LEN_S / 2, sync ? toMaster(sync, durationS / 2) : durationS / 2) };
+  const masterT = Math.max(ZOOMS[0] / 2, sync && sync.status !== "manual_required" ? toMaster(sync, durationS / 2) : durationS / 2);
+  return { key, idx: -1, masterT, visited: new Set() };
 }
 
 export default function SyncInspector(props: Props) {
@@ -70,28 +94,38 @@ export default function SyncInspector(props: Props) {
   const running = syncJob?.status === "running" || syncJob?.status === "queued";
   const stored = sync?.status;
   const hasResult = stored === "ok" || stored === "needs_review" || stored === "manual";
+  const fitted = stored === "ok" || stored === "needs_review";
   const needsOffset = stored === "manual_required";
   const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
   const file = fileStem(rec.files[0] ?? rec.id);
   const masterAvailable = !!project.master_audio && !project.master_offline;
   const locked = readOnly || running;
+  const sectionRef = useRef<HTMLElement>(null);
 
-  // ---- where we look ---------------------------------------------------------
-  const [initial] = useState(() => initialMasterT(sync, rec.duration_s));
-  const [pointIdx, setPointIdx] = useState(initial.idx);
-  const [masterT, setMasterT] = useState(initial.masterT);
+  // ---- where we look: re-derived whenever a new fit lands (not on a nudge or an accept) ----
+  const [pt, setPt] = useState<PointState>(() => initialPoint(sync, rec.duration_s));
+  const pk = pointKey(sync);
+  let point = pt;
+  if (pt.key !== pk) {
+    point = initialPoint(sync, rec.duration_s);
+    setPt(point);
+  }
+  const { idx: pointIdx, masterT, visited } = point;
+  const setMasterT = useCallback((t: number | ((cur: number) => number)) => setPt((p) => ({ ...p, masterT: typeof t === "function" ? t(p.masterT) : t })), []);
   const windows = useMemo(() => sync?.windows ?? [], [sync?.windows]);
   const res = useMemo(() => (sync ? residualsOf(sync) : []), [sync]);
   const selectPoint = useCallback(
     (i: number) => {
       if (!sync || !windows[i]) return;
-      setPointIdx(i);
-      setMasterT(toMaster(unnudged(sync), windows[i].rec_t));
+      const t = toMaster(unnudged(sync), windows[i].rec_t);
+      setPt((p) => ({ ...p, idx: i, masterT: t, visited: new Set([...p.visited, i]) }));
     },
     [sync, windows],
   );
-  const win = windowAround(masterT);
-  const mappedRecT = sync && stored !== "pending" ? toRecording(sync, masterT) : masterT;
+  const [zoom, setZoom] = useState<Zoom>(ZOOMS[0]);
+  const win = windowAround(masterT, zoom);
+  const ticks = useMemo(() => (zoom <= 0.25 ? frameTicks({ start: win.start, end: win.end }, fps) : []), [zoom, win.start, win.end, fps]);
+  const mappedRecT = sync && stored !== "pending" && !needsOffset ? toRecording(sync, masterT) : masterT;
 
   // ---- manual offset ---------------------------------------------------------
   const [manualOpen, setManualOpen] = useState(needsOffset);
@@ -116,40 +150,44 @@ export default function SyncInspector(props: Props) {
   const [camPeaks, setCamPeaks] = useState<{ peaks: number[]; recStart: number; recEnd: number } | null>(null);
   const [loadingMaster, setLoadingMaster] = useState(false);
   const [loadingCam, setLoadingCam] = useState(false);
-  const [waveError, setWaveError] = useState(false);
+  const [masterError, setMasterError] = useState(false);
+  const [camError, setCamError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const pts = (span: number) => Math.max(1, Math.min(4000, Math.round((width * span) / WINDOW_LEN_S)));
+  const pts = (span: number) => Math.max(1, Math.min(4000, Math.round((width * span) / zoom)));
 
+  const masterStart = Math.max(0, win.start);
+  const masterEnd = Math.min(project.master_audio?.duration_s ?? win.end, win.end);
   useEffect(() => {
-    if (!masterAvailable) return;
-    let live = true;
-    const start = Math.max(0, win.start);
-    const end = Math.min(project.master_audio?.duration_s ?? win.end, win.end);
-    if (end <= start) {
+    if (!masterAvailable || masterEnd <= masterStart) {
       setMasterPeaks(null);
       return;
     }
+    let live = true;
     setLoadingMaster(true);
-    api.waveform(project.id, "master", start, end, pts(end - start)).then(
-      (r) => {
-        if (!live) return;
-        setMasterPeaks({ peaks: r.peaks, masterStart: start, masterEnd: end });
-        setLoadingMaster(false);
-      },
-      () => {
-        if (!live) return;
-        setWaveError(true);
-        setLoadingMaster(false);
-      },
-    );
+    const t = setTimeout(() => {
+      api.waveform(project.id, "master", masterStart, masterEnd, pts(masterEnd - masterStart)).then(
+        (r) => {
+          if (!live) return;
+          setMasterPeaks({ peaks: r.peaks, masterStart, masterEnd });
+          setMasterError(false);
+          setLoadingMaster(false);
+        },
+        () => {
+          if (!live) return;
+          setMasterError(true);
+          setLoadingMaster(false);
+        },
+      );
+    }, REFETCH_MS);
     return () => {
       live = false;
+      clearTimeout(t);
     };
-    // pts() follows width, which is a dependency
-  }, [project.id, masterAvailable, win.start, win.end, width, retryToken]);
+    // pts() follows width and zoom, which are dependencies
+  }, [project.id, masterAvailable, masterStart, masterEnd, width, zoom, retryToken]);
 
   const range = sync && hasResult ? cameraRange(sync, win, rec.duration_s) : null;
-  const rangeKey = range ? `${range.recStart.toFixed(4)}|${range.recEnd.toFixed(4)}` : "";
+  const rangeKey = range ? `${range.recStart.toFixed(5)}|${range.recEnd.toFixed(5)}` : "";
   useEffect(() => {
     if (!range) {
       setCamPeaks(null);
@@ -163,43 +201,62 @@ export default function SyncInspector(props: Props) {
         (r) => {
           if (!live) return;
           setCamPeaks({ peaks: r.peaks, recStart, recEnd });
+          setCamError(false);
           setLoadingCam(false);
         },
         () => {
           if (!live) return;
-          setWaveError(true);
+          setCamError(true);
           setLoadingCam(false);
         },
       );
-    }, CAMERA_REFETCH_MS);
+    }, REFETCH_MS);
     return () => {
       live = false;
       clearTimeout(t);
     };
     // rangeKey stands for range: a nudge only refetches once the mapped range really moved
-  }, [project.id, rec.id, rangeKey, width, retryToken]);
+  }, [project.id, rec.id, rangeKey, width, zoom, retryToken]);
 
   const camSpan: PeakSpan | null =
     camPeaks && sync ? { peaks: camPeaks.peaks, masterStart: toMaster(sync, camPeaks.recStart), masterEnd: toMaster(sync, camPeaks.recEnd) } : null;
+  const camSilent = !!camPeaks && !loadingCam && camPeaks.peaks.every((p) => Math.abs(p) < SILENT_PEAK);
+  const waveErrorText =
+    masterError && camError
+      ? "Couldn't load the waveform."
+      : masterError
+        ? "Couldn't load the master waveform."
+        : camError
+          ? "Couldn't load the camera waveform."
+          : null;
 
-  // ---- audition --------------------------------------------------------------
+  // ---- audition: two engine-cut clips on one clock ----------------------------
   const player = useMemo(() => createAuditionPlayer(), []);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(true);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [auditionError, setAuditionError] = useState<string | null>(null);
-  const cameraUrl = rec.proxy_path && !needsOffset ? api.proxyUrl(project.id, rec.id) : null;
+  const camClip = hasResult && !!rec.proxy_path;
+  const ranges = auditionRanges(camClip && sync ? sync : null, masterT, zoom);
   const spec: AuditionSpec = {
-    masterUrl: masterAvailable ? api.masterUrl(project.id) : null,
-    cameraUrl,
-    masterStart: win.start,
-    cameraStart: sync && !needsOffset ? toRecording(sync, win.start) : 0,
-    duration: WINDOW_LEN_S,
+    masterUrl: masterAvailable ? api.audioUrl(project.id, "master", ranges.master.start, ranges.master.end) : null,
+    cameraUrl: ranges.camera ? api.audioUrl(project.id, rec.id, ranges.camera.start, ranges.camera.end) : null,
     loop,
   };
-  const specKey = `${spec.masterStart}|${spec.cameraStart}|${spec.loop}`;
+  const specKey = `${spec.masterUrl}|${spec.cameraUrl}|${spec.loop}`;
+  const specRef = useRef(spec);
+  specRef.current = spec;
+  const [settledKey, setSettledKey] = useState(specKey);
+  useEffect(() => {
+    const t = setTimeout(() => setSettledKey(specKey), REFETCH_MS);
+    return () => clearTimeout(t);
+  }, [specKey]);
   const canAudition = !!spec.masterUrl;
   const auditionReason = !project.master_audio ? "No master audio yet" : project.master_offline ? "Master audio is offline" : null;
+  const clipLen = ranges.master.end - ranges.master.start;
+
+  const specLen = useRef(clipLen);
+  specLen.current = clipLen;
 
   useEffect(() => () => player.dispose(), [player]);
   useEffect(() => {
@@ -209,8 +266,6 @@ export default function SyncInspector(props: Props) {
     });
   }, [player]);
 
-  const specRef = useRef(spec);
-  specRef.current = spec;
   useEffect(() => {
     if (!playing) return;
     let live = true;
@@ -220,19 +275,22 @@ export default function SyncInspector(props: Props) {
       setAuditionError("Couldn't play the audition. Check that the master and the proxy are reachable.");
     });
     let raf = 0;
-    const loopFn = () => {
+    const tick = () => {
       const p = player.position();
-      setPlayhead(p === null ? null : p / WINDOW_LEN_S);
-      raf = requestAnimationFrame(loopFn);
+      setPlayhead(p === null ? null : p / Math.max(1e-6, specLen.current));
+      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(loopFn);
+    raf = requestAnimationFrame(tick);
     return () => {
       live = false;
       cancelAnimationFrame(raf);
       player.stop();
       setPlayhead(null);
     };
-  }, [playing, specKey, player]);
+  }, [playing, settledKey, player]);
+  // The playhead runs across the audition clip; map it onto the drawn window when they differ (zoomed in).
+  const phFrac = playhead === null ? null : (ranges.master.start + playhead * clipLen - win.start) / (win.end - win.start);
+  const playheadOnWindow = phFrac !== null && phFrac >= 0 && phFrac <= 1 ? phFrac : null;
 
   const toggleAudition = useCallback(() => {
     if (!canAudition) return;
@@ -256,22 +314,34 @@ export default function SyncInspector(props: Props) {
     if (sync && Math.abs(sync.nudge_s) > 5e-7) nudge(-sync.nudge_s);
   }, [sync, nudge]);
 
+  const busyQueue = queueBusy(queue);
   const [accepting, setAccepting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  useEffect(() => {
+    if (!accepted) return;
+    const t = setTimeout(() => setAccepted(false), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [accepted]);
+  const canAccept = stored === "needs_review" && !locked && !accepting && !busyQueue;
+  const acceptingRef = useRef(false);
   const accept = useCallback(async () => {
-    if (stored !== "needs_review" || locked || accepting) return;
+    if (!canAccept || acceptingRef.current) return;
+    acceptingRef.current = true;
     setAccepting(true);
     setActionError(null);
     try {
       await api.acceptSync(project.id, rec.id);
       await refetch();
+      setAccepted(true);
       say(`${camera.label} accepted as synced.`);
     } catch (e) {
       setActionError(describeError(e, "Couldn't accept this sync. Try again."));
     } finally {
+      acceptingRef.current = false;
       setAccepting(false);
     }
-  }, [stored, locked, accepting, project.id, rec.id, refetch, say, camera.label]);
+  }, [canAccept, project.id, rec.id, refetch, say, camera.label]);
 
   const [confirmRerun, setConfirmRerun] = useState(false);
   const [rerunning, setRerunning] = useState(false);
@@ -283,6 +353,7 @@ export default function SyncInspector(props: Props) {
     try {
       upsertJob(await api.resyncOne(project.id, rec.id));
       setConfirmRerun(false);
+      setAccepted(false);
     } catch (e) {
       const msg = describeError(e, "Couldn't start the sync. Try again.");
       if (confirmRerun) setRerunError(msg);
@@ -303,13 +374,28 @@ export default function SyncInspector(props: Props) {
   );
 
   // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, masterT, durationS: rec.duration_s, sync });
-  keys.current = { selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, masterT, durationS: rec.duration_s, sync };
+  const keys = useRef({ selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows });
+  keys.current = { selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows };
   useEffect(() => {
+    let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen() || isTyping(e.target)) return;
       const k = keys.current;
-      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+      const noMods = !e.metaKey && !e.ctrlKey;
+      if (noMods && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        e.preventDefault();
+        const dir = e.code === "BracketRight" ? 1 : -1;
+        const ws = k.windows;
+        if (!ws.length) {
+          if (!e.altKey) setMasterT((t) => Math.max(0, t + dir * TIMEBAR_STEP_S));
+        } else if (e.shiftKey) k.selectPoint(jumpPoint(ws, dir > 0 ? "last" : "first"));
+        else if (e.altKey) {
+          const i = nextOutlier(ws, k.pointIdx, dir);
+          if (i >= 0) k.selectPoint(i);
+        } else k.selectPoint(Math.max(0, Math.min(ws.length - 1, k.pointIdx + dir)));
+        return;
+      }
+      if (e.altKey && noMods) {
         if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           e.preventDefault();
           const sign = e.key === "ArrowRight" ? 1 : -1;
@@ -320,39 +406,52 @@ export default function SyncInspector(props: Props) {
         }
         return;
       }
-      if (e.metaKey || e.ctrlKey) return;
+      if (!noMods || e.altKey) return;
       if (e.key === "Enter" && e.shiftKey) {
+        // only where he is looking: a stray ⇧↵ in the table must not accept a row
+        if (e.target instanceof Element && sectionRef.current?.contains(e.target)) {
+          e.preventDefault();
+          void k.accept();
+        }
+      } else if (e.key === " " && !ownsSpace(e.target)) {
+        // also on a just-clicked nudge button or the strip: Space means listen, never "press again"
         e.preventDefault();
-        void k.accept();
-      } else if (e.key === "]" || e.key === "[") {
-        e.preventDefault();
-        const step = e.key === "]" ? 1 : -1;
-        if (k.windows.length) k.selectPoint(Math.max(0, Math.min(k.windows.length - 1, k.pointIdx + step)));
-        else setMasterT((t) => Math.max(0, t + step * 30));
-      } else if (e.key === " " && !isControl(e.target)) {
-        e.preventDefault();
+        swallowSpaceUp = true;
         k.toggleAudition();
-      } else if ((e.key === "m" || e.key === "M") && !e.altKey) {
+      } else if (e.code === "KeyZ") {
+        e.preventDefault();
+        setZoom((z) => cycleZoom(z, e.shiftKey ? -1 : 1));
+      } else if (e.code === "KeyM" && !e.shiftKey) {
         e.preventDefault();
         k.openManual();
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === " " && swallowSpaceUp) {
+        swallowSpaceUp = false;
+        e.preventDefault(); // a focused button would otherwise activate on keyup
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [frame]);
+    window.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
+  }, [frame, setMasterT]);
 
   // ---- render ----------------------------------------------------------------
   const effective = sync ? sync.offset_s + sync.nudge_s : 0;
-  const nudgeBtns: [number, string, string][] = [
-    [-MS10, "−10 ms", "back 10 ms"],
-    [-frame, "−1 f", "back 1 frame"],
-    [frame, "+1 f", "forward 1 frame"],
-    [MS10, "+10 ms", "forward 10 ms"],
+  const nudgeBtns: [number, string, string, string][] = [
+    [-MS10, "−10 ms", "back 10 ms", "⌥⇧←"],
+    [-frame, "−1 f", "back 1 frame", "⌥←"],
+    [frame, "+1 f", "forward 1 frame", "⌥→"],
+    [MS10, "+10 ms", "forward 10 ms", "⌥⇧→"],
   ];
   const showResultBody = hasResult || needsOffset;
 
   return (
-    <section className={`panel inspector${running ? " dim-result" : ""}`} aria-label={`Inspector, ${camera.label}`}>
+    <section ref={sectionRef} className={`panel inspector${running ? " dim-result" : ""}`} aria-label={`Inspector, ${camera.label}`}>
       <div className="panel-head">
         <h2 ref={headingRef} tabIndex={-1}>
           {camera.label} · {role}
@@ -366,6 +465,7 @@ export default function SyncInspector(props: Props) {
       </div>
 
       <div className="panel-body stack">
+        {fitted && sync && <p className="mono muted stats-line">{statsLine(sync, rec.duration_s, fps)}</p>}
         {running && (
           <div className="notice" role="status">
             <span className="grow">
@@ -398,7 +498,8 @@ export default function SyncInspector(props: Props) {
                 src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
                 recT={frameRecT}
                 durationS={rec.duration_s}
-                caption={showCamT ? `camera ${formatOffset(camT)}` : `master ${formatOffset(masterT)}`}
+                frameS={frame}
+                caption={showCamT ? `camera ${timeAndTc(camT, fps)}` : `master ${timeAndTc(masterT, fps)}`}
                 label={`${camera.label} frame`}
               />
               {hasResult && sync && (
@@ -406,7 +507,7 @@ export default function SyncInspector(props: Props) {
                   <span className="field-label">Offset</span>
                   <span className="mono offset-value">{formatOffset(effective)}</span>
                   <span className="mono muted">{nudgeText(sync.nudge_s, fps)}</span>
-                  <button type="button" className="btn ghost" disabled={!canNudge || !hasNudge} onClick={resetNudge}>
+                  <button type="button" className="btn ghost" title="Reset nudge (⌥0)" disabled={!canNudge || !hasNudge} onClick={resetNudge}>
                     Reset nudge
                   </button>
                 </div>
@@ -414,64 +515,88 @@ export default function SyncInspector(props: Props) {
             </div>
 
             <div>
-              <h3 className="sub-head">Check points (offset residual vs time)</h3>
+              <div className="row sub-row">
+                <h3 className="sub-head grow">Check points (offset residual vs time)</h3>
+                {windows.length > 0 && (
+                  <span className="row jump">
+                    {(["first", "middle", "last"] as const).map((w, i) => (
+                      <button key={w} type="button" className="btn ghost" title={w === "first" ? "⇧[" : w === "last" ? "⇧]" : undefined} onClick={() => selectPoint(jumpPoint(windows, w))}>
+                        {["Start", "Middle", "End"][i]}
+                      </button>
+                    ))}
+                  </span>
+                )}
+              </div>
               {windows.length && sync ? (
-                <CheckPointStrip windows={windows} residuals={res} frameS={frame} durationS={rec.duration_s} selected={pointIdx} onSelect={selectPoint} />
+                <CheckPointStrip windows={windows} residuals={res} frameS={frame} durationS={rec.duration_s} selected={pointIdx} visited={visited} onSelect={selectPoint} />
               ) : (
                 <TimeBar
                   value={Math.max(0, mappedRecT)}
                   durationS={rec.duration_s}
                   label="Point in the recording"
-                  onPick={(t) => setMasterT(sync && stored !== "manual_required" ? toMaster(sync, t) : t)}
+                  bigStep={TIMEBAR_STEP_S}
+                  onPick={(t) => setMasterT(sync && !needsOffset ? toMaster(sync, t) : t)}
                 />
               )}
+              <p className="hint">[ ] step points · ⇧[ ⇧] first, last · ⌥[ ⌥] outliers · Z zoom · Space audition</p>
             </div>
 
             <div>
-              <p className="mono muted window-line">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
-              {waveError ? (
-                <div className="notice error">
-                  <span className="grow">Couldn't load the waveform.</span>
+              <div className="row sub-row">
+                <p className="mono muted window-line grow">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
+                <div className="segmented" role="radiogroup" aria-label="Window">
+                  {ZOOMS.map((z) => (
+                    <button key={z} type="button" role="radio" aria-checked={zoom === z} className="btn ghost" onClick={() => setZoom(z)}>
+                      {ZOOM_LABEL[z]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {waveErrorText && (
+                <div className="notice error wave-error">
+                  <span className="grow">{waveErrorText}</span>
                   <button
                     type="button"
                     className="btn"
                     onClick={() => {
-                      setWaveError(false);
+                      setMasterError(false);
+                      setCamError(false);
                       setRetryToken((n) => n + 1);
                     }}
                   >
                     Retry
                   </button>
                 </div>
-              ) : (
-                <Waveform
-                  window={win}
-                  master={masterAvailable ? masterPeaks : null}
-                  camera={camSpan}
-                  loading={loadingMaster || loadingCam}
-                  label={`Master and ${camera.label} waveforms, 4 seconds around ${formatOffset(masterT)}`}
-                  playhead={playhead}
-                  onWidth={onWidth}
-                />
               )}
+              <Waveform
+                window={win}
+                master={masterAvailable ? masterPeaks : null}
+                camera={camSpan}
+                ticks={ticks}
+                loading={loadingMaster || loadingCam}
+                label={`Master and ${camera.label} waveforms, ${ZOOM_LABEL[zoom]} around ${formatOffset(masterT)}`}
+                playhead={playheadOnWindow}
+                onWidth={onWidth}
+              />
               <div className="row legend">
                 <span className="swatch master" aria-hidden="true" />
                 <span className="muted">master (filled)</span>
                 <span className="swatch cam" aria-hidden="true" />
                 <span className="muted">{camera.label} (line)</span>
+                {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
+                {camSilent && <span className="muted">No camera audio in this window</span>}
               </div>
             </div>
 
             <div className="row audition">
-              <button type="button" className="btn" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
+              <button type="button" className="btn" data-space="own" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
                 {playing ? "❚❚ Stop" : "▶ Audition"}
               </button>
-              <span>{`L master · R ${camera.label}`}</span>
-              <button type="button" className="btn ghost" aria-pressed={loop} onClick={() => setLoop((l) => !l)}>
+              {auditionReason && <span className="muted">{auditionReason}</span>}
+              <span>{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>
+              <button type="button" className="btn ghost" data-space="own" aria-pressed={loop} onClick={() => setLoop((l) => !l)}>
                 <span aria-hidden="true">⟲</span> Loop
               </button>
-              {auditionReason && <span className="muted">{auditionReason}</span>}
-              {!auditionReason && !cameraUrl && <span className="muted">{needsOffset ? "No camera audio" : "No proxy yet: master only"}</span>}
             </div>
             {auditionError && (
               <p className="field-error" role="alert">
@@ -482,8 +607,8 @@ export default function SyncInspector(props: Props) {
             {hasResult && (
               <div className="row nudge">
                 <span className="field-label">Nudge</span>
-                {nudgeBtns.map(([d, text, words]) => (
-                  <button key={text} type="button" className="btn mono" aria-label={`Nudge ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
+                {nudgeBtns.map(([d, text, words, key]) => (
+                  <button key={text} type="button" className="btn mono" title={`${text} (${key})`} aria-label={`Nudge ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
                     {text}
                   </button>
                 ))}
@@ -503,12 +628,24 @@ export default function SyncInspector(props: Props) {
               </div>
             )}
 
+            {accepted && (
+              <div className="notice" role="status">
+                <span className="grow">
+                  Accepted as synced. <span className="muted">Undo re-runs sync for this recording</span>
+                </span>
+                <button type="button" className="btn" disabled={readOnly || rerunning} onClick={() => void rerun()}>
+                  {rerunning ? "Starting…" : "Undo"}
+                </button>
+              </div>
+            )}
+
             <div className="row actions">
               {stored === "needs_review" && (
-                <button type="button" className="btn" disabled={locked || accepting} onClick={() => void accept()}>
+                <button type="button" className="btn" title="Accept as synced (⇧↵)" disabled={!canAccept} onClick={() => void accept()}>
                   {accepting ? "Accepting…" : "Accept as synced"}
                 </button>
               )}
+              {stored === "needs_review" && busyQueue && <span className="muted hint">Waiting for the nudge to save</span>}
               {!needsOffset && (
                 <button type="button" className="btn ghost" disabled={locked || rerunning || !project.master_audio} onClick={askRerun}>
                   {rerunning ? "Starting…" : "Re-run this recording"}
@@ -523,10 +660,11 @@ export default function SyncInspector(props: Props) {
 
             <ManualOffset
               needsOffset={needsOffset}
+              replacesFit={fitted}
               open={manualOpen}
               onToggle={() => (manualOpen ? setManualOpen(false) : openManual())}
               current={stored === "manual" && sync ? effective : null}
-              frameS={frame}
+              fps={fps}
               masterT={masterT}
               camT={camT}
               onMasterT={setMasterT}

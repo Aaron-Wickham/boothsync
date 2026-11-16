@@ -280,15 +280,15 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .waveform canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .waveform .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); }
 .legend { font-size: var(--fs-sm); margin-top: var(--sp-1); }
-.swatch { display: inline-block; width: var(--sp-3); height: var(--sp-2); border-radius: 1px; }
+.swatch { display: inline-block; width: var(--sp-3); height: var(--sp-2); border-radius: var(--r-sm); }
 .swatch.master { background: var(--wave-master); }
 .swatch.cam { height: 0; border-top: 2px solid var(--wave-cam); }
 .audition, .nudge, .actions { flex-wrap: wrap; }
-.nudge .btn { min-width: 56px; }
+.nudge .btn { min-width: var(--nudge-btn-w); }
 .manual { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
 .manual p { margin: 0; }
-.offset-input { width: 160px; }
-.time-input { width: 120px; }
+.offset-input { width: var(--offset-input-w); }
+.time-input { width: var(--time-input-w); }
 .marks { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .marks legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
 .marks-row { align-items: flex-start; gap: var(--sp-5); flex-wrap: wrap; }
@@ -298,3 +298,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .sk-frame { width: min(100%, var(--proxy-max-w)); aspect-ratio: 16 / 9; }
 .sk-wave { height: var(--wave-h); width: 100%; }
 .btn.ghost[aria-pressed="true"] { color: var(--text); background: var(--surface-2); border-color: var(--border-strong); }
+.frame-box.seeking video { opacity: 0.45; }
+.stats-line { margin: 0; font-size: var(--fs-sm); }
+.sub-row { align-items: center; gap: var(--sp-2); }
+.jump .btn, .segmented .btn { height: auto; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.segmented { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--r-sm); overflow: hidden; }
+.segmented .btn { border-radius: 0; }
+.segmented .btn[aria-checked="true"] { background: var(--surface-3); color: var(--text); }
+.wave-error { margin-bottom: var(--sp-1); }
+.cell-note { font-size: var(--fs-xs); }
+.inspector { min-width: var(--inspector-min); }

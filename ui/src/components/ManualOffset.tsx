@@ -1,24 +1,33 @@
 import { useEffect, useId, useState, type RefObject } from "react";
+import type { Fps } from "../api/types";
 import { describeError } from "../lib/errors";
-import { offsetFromMarks } from "../lib/syncReview";
-import { formatOffset, parseOffset } from "../lib/timecode";
+import { frameS as frameOf, offsetFromMarks } from "../lib/syncReview";
+import { formatOffset, formatTimecode, parseOffset } from "../lib/timecode";
+import ConfirmDialog from "./ConfirmDialog";
 
 const FORMAT_ERROR = "Use H:MM:SS.mmm, e.g. -0:00:07.250";
+const REPLACE_COPY = "This replaces the engine's offset and drift. Re-run sync to restore it.";
+
+/** "0:18:42.300 · 00:18:42;09": ms for the value, drop-frame timecode for the frame it lands on. */
+export const timeAndTc = (t: number, fps: Fps) => `${formatOffset(t)} · ${formatTimecode(Math.max(0, t), fps)}`;
 
 interface TimeFieldProps {
   label: string;
+  /** "master" or "camera": names the Mark button. */
+  what: string;
   value: number;
-  frameS: number;
+  fps: Fps;
+  mark: number | null;
   disabled?: boolean;
   onChange: (t: number) => void;
   onMark: () => void;
-  markLabel: string;
 }
 
 /** A mono time you can type (coarse) and step one frame at a time (fine). Commits on Enter or blur. */
-function TimeField({ label, value, frameS, disabled, onChange, onMark, markLabel }: TimeFieldProps) {
+function TimeField({ label, what, value, fps, mark, disabled, onChange, onMark }: TimeFieldProps) {
   const id = useId();
   const errId = useId();
+  const frame = frameOf(fps);
   const [text, setText] = useState(formatOffset(value));
   const [bad, setBad] = useState(false);
   useEffect(() => {
@@ -39,7 +48,7 @@ function TimeField({ label, value, frameS, disabled, onChange, onMark, markLabel
         {label}
       </label>
       <div className="row">
-        <button type="button" className="btn ghost" aria-label={`${label} back 1 frame`} disabled={disabled} onClick={() => onChange(Math.max(0, value - frameS))}>
+        <button type="button" className="btn ghost" aria-label={`${label} back 1 frame`} disabled={disabled} onClick={() => onChange(Math.max(0, value - frame))}>
           ◀
         </button>
         <input
@@ -58,13 +67,15 @@ function TimeField({ label, value, frameS, disabled, onChange, onMark, markLabel
             }
           }}
         />
-        <button type="button" className="btn ghost" aria-label={`${label} forward 1 frame`} disabled={disabled} onClick={() => onChange(value + frameS)}>
+        <button type="button" className="btn ghost" aria-label={`${label} forward 1 frame`} disabled={disabled} onClick={() => onChange(value + frame)}>
           ▶
         </button>
         <button type="button" className="btn" disabled={disabled} onClick={onMark}>
-          {markLabel}
+          {mark === null ? `Mark ${what}` : `Re-mark ${what}`}
         </button>
       </div>
+      <span className="mono muted hint">{formatTimecode(Math.max(0, value), fps)}</span>
+      {mark !== null && <span className="mono hint">{`Marked ${timeAndTc(mark, fps)}`}</span>}
       {bad && (
         <p id={errId} className="field-error">
           {FORMAT_ERROR}
@@ -77,11 +88,13 @@ function TimeField({ label, value, frameS, disabled, onChange, onMark, markLabel
 interface Props {
   /** Recording needs an offset (no audio): open, with the explanation, no disclosure. */
   needsOffset: boolean;
+  /** The engine has a fit for this recording (ok / needs review): ask before replacing it. */
+  replacesFit: boolean;
   open: boolean;
   onToggle: () => void;
   /** Prefill: the current effective offset when one was set by hand. */
   current: number | null;
-  frameS: number;
+  fps: Fps;
   masterT: number;
   camT: number;
   onMasterT: (t: number) => void;
@@ -92,7 +105,7 @@ interface Props {
 }
 
 export default function ManualOffset(props: Props) {
-  const { needsOffset, open, onToggle, current, frameS, masterT, camT, onMasterT, onCamT, disabled, onSave, inputRef } = props;
+  const { needsOffset, replacesFit, open, onToggle, current, fps, masterT, camT, onMasterT, onCamT, disabled, onSave, inputRef } = props;
   const inputId = useId();
   const helpId = useId();
   const errId = useId();
@@ -101,6 +114,7 @@ export default function ManualOffset(props: Props) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [confirming, setConfirming] = useState<number | null>(null);
   const [masterMark, setMasterMark] = useState<number | null>(null);
   const [cameraMark, setCameraMark] = useState<number | null>(null);
 
@@ -118,6 +132,7 @@ export default function ManualOffset(props: Props) {
       await onSave(offset);
       setText(formatOffset(offset));
       setSaved(true);
+      setConfirming(null);
     } catch (e) {
       setSaveError(describeError(e, "Couldn't save the offset. Try again."));
     } finally {
@@ -133,7 +148,16 @@ export default function ManualOffset(props: Props) {
       return;
     }
     setFormatError(false);
-    void save(t);
+    if (replacesFit) setConfirming(t);
+    else void save(t);
+  };
+
+  const useMarks = () => {
+    if (fromMarks === null) return;
+    setText(formatOffset(fromMarks));
+    setFormatError(false);
+    setSaved(false);
+    inputRef.current?.focus();
   };
 
   const describedBy = [helpId, formatError ? errId : null].filter(Boolean).join(" ");
@@ -149,6 +173,7 @@ export default function ManualOffset(props: Props) {
       >
         <div className="field">
           <label htmlFor={inputId}>Offset (master time at recording start)</label>
+          {replacesFit && <p className="hint">{REPLACE_COPY}</p>}
           <div className="row">
             <input
               ref={inputRef}
@@ -184,7 +209,7 @@ export default function ManualOffset(props: Props) {
               {FORMAT_ERROR}
             </p>
           )}
-          {saveError && (
+          {saveError && confirming === null && (
             <p className="field-error" role="alert">
               {saveError}
             </p>
@@ -194,30 +219,64 @@ export default function ManualOffset(props: Props) {
       <fieldset className="marks">
         <legend>Or line up a moment you can see and hear (a clap, a light hit):</legend>
         <div className="row marks-row">
-          <TimeField label="Master time" value={masterT} frameS={frameS} disabled={disabled} onChange={onMasterT} onMark={() => setMasterMark(masterT)} markLabel="Mark master" />
-          <TimeField label="Camera time" value={camT} frameS={frameS} disabled={disabled} onChange={onCamT} onMark={() => setCameraMark(camT)} markLabel="Mark camera" />
+          <TimeField label="Master time" what="master" value={masterT} fps={fps} mark={masterMark} disabled={disabled} onChange={onMasterT} onMark={() => setMasterMark(masterT)} />
+          <TimeField label="Camera time" what="camera" value={camT} fps={fps} mark={cameraMark} disabled={disabled} onChange={onCamT} onMark={() => setCameraMark(camT)} />
         </div>
         <div className="row">
           <span className="muted">Offset from marks:</span>
           <span className="mono">{fromMarks === null ? "—" : formatOffset(fromMarks)}</span>
-          <button type="button" className="btn" disabled={disabled || saving || fromMarks === null} onClick={() => fromMarks !== null && void save(fromMarks)}>
+          <button type="button" className="btn" disabled={disabled || fromMarks === null} onClick={useMarks}>
             Use this offset
           </button>
+          {(masterMark !== null || cameraMark !== null) && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                setMasterMark(null);
+                setCameraMark(null);
+              }}
+            >
+              Clear marks
+            </button>
+          )}
         </div>
-        {(masterMark === null || cameraMark === null) && (
-          <p className="hint">{masterMark === null ? "Mark the moment on the master" : "Mark the same moment on the camera"} to get an offset.</p>
-        )}
+        {fromMarks === null && <p className="hint">{masterMark === null ? "Mark the moment on the master" : "Mark the same moment on the camera"} to get an offset.</p>}
       </fieldset>
     </div>
   );
 
-  if (needsOffset) return body;
+  const dialog = confirming !== null && (
+    <ConfirmDialog
+      title="Set this offset by hand?"
+      confirmLabel="Set offset"
+      busyLabel="Saving…"
+      busy={saving}
+      error={saveError}
+      onConfirm={() => void save(confirming)}
+      onCancel={() => {
+        setConfirming(null);
+        setSaveError(null);
+      }}
+    >
+      {`${formatOffset(confirming)}. ${REPLACE_COPY}`}
+    </ConfirmDialog>
+  );
+
+  if (needsOffset)
+    return (
+      <>
+        {body}
+        {dialog}
+      </>
+    );
   return (
     <div className="disclosure">
       <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>
         Set offset by hand {open ? "▾" : "▸"}
       </button>
       {open && body}
+      {dialog}
     </div>
   );
 }

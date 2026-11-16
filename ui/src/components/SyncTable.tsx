@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import type { Camera, Fps, Job, Recording, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
-import { driftText, fileStem, rowStatus } from "../lib/syncReview";
+import { driftText, fileStem, nudgedText, rowStatus } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
 import { ROLES } from "./CameraCard";
 import { ProgressBar } from "./JobProgress";
@@ -91,7 +91,10 @@ export default function SyncTable({ rows, fps, selected, onSelect, onOpen }: Pro
                 </span>
                 {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}
               </td>
-              <td className="mono num">{sync && (fitted || stored === "manual") ? formatOffset(sync.offset_s + sync.nudge_s) : NONE}</td>
+              <td className="mono num">
+                {sync && (fitted || stored === "manual") ? formatOffset(sync.offset_s + sync.nudge_s) : NONE}
+                {sync && (fitted || stored === "manual") && nudgedText(sync.nudge_s, fps) && <div className="muted cell-note">{nudgedText(sync.nudge_s, fps)}</div>}
+              </td>
               <td className="mono num">{sync && fitted ? driftText(sync.drift_ppm, rec.duration_s, fps) : NONE}</td>
               <td className="mono num">{sync && fitted ? `${Math.round(sync.confidence * 100)}%` : NONE}</td>
             </tr>

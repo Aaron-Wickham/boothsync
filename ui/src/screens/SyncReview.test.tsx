@@ -135,7 +135,9 @@ describe("Sync review: table", () => {
     expect(rows()[1]).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{ArrowDown}");
     expect(rows()[2]).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("N");
+    await userEvent.keyboard("N"); // Caps Lock N, no Shift: nothing
+    expect(rows()[2]).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{Shift>}N{/Shift}");
     expect(rows()[0]).toHaveAttribute("aria-selected", "true");
   });
 
@@ -169,7 +171,7 @@ describe("Sync review: inspector", () => {
     const opts = within(list).getAllByRole("option");
     expect(opts).toHaveLength(4);
     expect(opts[1]).toHaveAttribute("aria-selected", "true");
-    expect(opts[1]).toHaveAccessibleName("Window at 2:10, residual +4.0 ms");
+    expect(opts[1]).toHaveAccessibleName("Window at 2:10, residual +4.0 ms, checked");
     expect(opts[2]).toHaveAccessibleName(/outlier$/);
     await userEvent.keyboard("]");
     expect(within(list).getAllByRole("option")[2]).toHaveAttribute("aria-selected", "true");
@@ -188,7 +190,7 @@ describe("Sync review: inspector", () => {
     const c = a.waveform.mock.calls.find((x) => x[1] === "r1")!;
     expect(c[2]).toBeCloseTo(128, 3);
     expect(c[3]).toBeCloseTo(132, 3);
-    expect(screen.getByRole("img", { name: /Master and Cam 1 waveforms, 4 seconds around/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Master and Cam 1 waveforms, 4 s around/ })).toBeInTheDocument();
   });
 
   it("says when the waveform can't load and retries", async () => {
@@ -278,21 +280,53 @@ describe("Sync review: inspector", () => {
     expect(screen.queryByRole("button", { name: "Accept as synced" })).not.toBeInTheDocument();
   });
 
-  it("audition toggles with Space and names both ears", async () => {
+  it("audition toggles with Space and plays both clips cut by the engine", async () => {
     renderScreen("/p/p1/sync?rec=r1");
     const btn = await screen.findByRole("button", { name: "Audition" });
     expect(screen.getByText("L master · R Cam 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Loop" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.keyboard(" ");
     expect(btn).toHaveAttribute("aria-pressed", "true");
-    const spec = (player.start.mock.calls[0] as unknown[])[0] as { masterUrl: string; cameraUrl: string; cameraStart: number; masterStart: number; loop: boolean };
-    expect(spec.masterUrl).toBe("/api/projects/p1/master");
-    expect(spec.cameraUrl).toBe("/api/projects/p1/proxies/r1");
-    expect(spec.cameraStart).toBeCloseTo(128, 3);
+    await waitFor(() => expect(player.start).toHaveBeenCalled());
+    const spec = (player.start.mock.calls[0] as unknown[])[0] as { masterUrl: string; cameraUrl: string; loop: boolean };
+    const q = (u: string) => new URL(u, "http://x").searchParams;
+    const masterT = -64.68 + 130 * (1 - 17.8e-6);
+    expect(spec.masterUrl).toMatch(/^\/api\/projects\/p1\/audio\?/);
+    expect(q(spec.masterUrl).get("source")).toBe("master");
+    expect(Number(q(spec.masterUrl).get("start"))).toBeCloseTo(masterT - 2, 5);
+    expect(Number(q(spec.masterUrl).get("end"))).toBeCloseTo(masterT + 2, 5);
+    expect(q(spec.cameraUrl).get("source")).toBe("r1");
+    expect(Number(q(spec.cameraUrl).get("start"))).toBeCloseTo(128, 3);
     expect(spec.loop).toBe(true);
     await userEvent.keyboard(" ");
     expect(btn).toHaveAttribute("aria-pressed", "false");
     expect(player.stop).toHaveBeenCalled();
+  });
+
+  it("Space after clicking a nudge button auditions, it does not nudge again", async () => {
+    a.nudge.mockImplementation(async (_p, _r, d) => ({ ...cam1Sync, nudge_s: d }));
+    renderScreen("/p/p1/sync?rec=r1");
+    await userEvent.click(await screen.findByRole("button", { name: "Nudge Cam 1 forward 1 frame" }));
+    await userEvent.keyboard(" ");
+    expect(a.nudge).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Space with focus on the check points auditions", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    const list = await screen.findByRole("listbox", { name: "Check points" });
+    await userEvent.click(within(list).getAllByRole("option")[0]);
+    await userEvent.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("legend says master only when there is no camera clip", async () => {
+    a.getProject.mockResolvedValue(
+      set012({ cameras: [cam("Cam 1", [rec("r1", { files: ["/Volumes/T7/012/GX010021.MP4"], duration_s: 1491, proxy_path: null })], "c1")], sync: { r1: cam1Sync } }),
+    );
+    renderScreen("/p/p1/sync?rec=r1");
+    expect(await screen.findByText("Master only, both ears")).toBeInTheDocument();
+    expect(screen.queryByText("L master · R Cam 1")).not.toBeInTheDocument();
   });
 
   it("disables audition with the reason when the master is offline", async () => {
@@ -334,8 +368,9 @@ describe("Sync review: manual offset", () => {
     await userEvent.clear(camera);
     await userEvent.type(camera, "0:18:49.550{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Mark camera" }));
-    expect(screen.getByText("-0:00:07.250")).toBeInTheDocument();
+    expect(screen.getByText("-0:00:07.250", { selector: ".marks .mono" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Use this offset" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
     expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r3", expect.closeTo(-7.25, 6));
   });
 
@@ -411,5 +446,170 @@ describe("Sync review: summary bar", () => {
     expect(await screen.findByText("All recordings synced.")).toBeInTheDocument();
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline");
+  });
+});
+
+describe("Sync review: review fixes", () => {
+  it("jumps to first, middle, last and outliers by key and by button, and dims visited points", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    const list = await screen.findByRole("listbox", { name: "Check points" });
+    const sel = () => within(list).getAllByRole("option").findIndex((o) => o.getAttribute("aria-selected") === "true");
+    await userEvent.keyboard("{Shift>}]{/Shift}");
+    expect(sel()).toBe(3);
+    expect(within(list).getAllByRole("option")[1]).toHaveAccessibleName(/, checked$/);
+    expect(within(list).getAllByRole("option")[0]).not.toHaveAccessibleName(/checked/);
+    await userEvent.keyboard("{Shift>}[[{/Shift}");
+    expect(sel()).toBe(0);
+    await userEvent.keyboard("{Alt>}]{/Alt}");
+    expect(sel()).toBe(2);
+    await userEvent.click(screen.getByRole("button", { name: "End" }));
+    expect(sel()).toBe(3);
+    await userEvent.click(screen.getByRole("button", { name: "Middle" }));
+    expect(sel()).toBe(2);
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(sel()).toBe(0);
+  });
+
+  it("applies the default check point when a result lands for the selected row", async () => {
+    a.getProject.mockResolvedValue(set012({ sync: { r2: cam2Sync, r3: sync("manual_required", 0) } }));
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("grid", { name: "Recordings" });
+    expect(screen.queryByRole("listbox", { name: "Check points" })).not.toBeInTheDocument();
+    a.getProject.mockResolvedValue(set012());
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    const list = await screen.findByRole("listbox", { name: "Check points" });
+    expect(within(list).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("shows why a row needs review in the inspector", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    expect(await within(await screen.findByRole("region", { name: /inspector/i })).findByText("97% confidence · −17.8 ppm · −0.8 f drift · 3/4 windows")).toBeInTheDocument();
+  });
+
+  it("⇧↵ accepts only with focus in the inspector, then offers Undo", async () => {
+    a.acceptSync.mockImplementation(async () => {
+      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: { ...cam2Sync, status: "ok" } } }));
+      return { ...cam2Sync, status: "ok" };
+    });
+    a.resyncOne.mockResolvedValue(job("j9", { kind: "sync", target: "r2", status: "queued" }));
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("button", { name: "Accept as synced" });
+    rows()[1].focus();
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(a.acceptSync).not.toHaveBeenCalled();
+    screen.getByRole("button", { name: "Accept as synced" }).focus();
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(a.acceptSync).toHaveBeenCalledWith("p1", "r2");
+    expect(await screen.findByText("Accepted as synced.")).toBeInTheDocument();
+    expect(screen.getByText("Undo re-runs sync for this recording")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(a.resyncOne).toHaveBeenCalledWith("p1", "r2");
+  });
+
+  it("Accept waits for queued nudges", async () => {
+    a.nudge.mockImplementation(() => new Promise(() => {}));
+    renderScreen("/p/p1/sync?rec=r2");
+    await userEvent.click(await screen.findByRole("button", { name: "Nudge Cam 2 forward 1 frame" }));
+    expect(screen.getByRole("button", { name: "Accept as synced" })).toBeDisabled();
+  });
+
+  it("after a failed nudge, Dismiss keeps the confirmed offset and refetches", async () => {
+    a.nudge.mockResolvedValueOnce({ ...cam1Sync, nudge_s: FRAME }).mockRejectedValueOnce(new ApiError(500, "boom", "disk full"));
+    renderScreen("/p/p1/sync?rec=r1");
+    const plus = await screen.findByRole("button", { name: "Nudge Cam 1 forward 1 frame" });
+    await userEvent.click(plus);
+    await userEvent.click(plus);
+    expect(await screen.findByText("Nudge didn't save. disk full")).toBeInTheDocument();
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: FRAME } } }));
+    const calls = a.getProject.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(within(inspector()).getByText("+1 f nudge (+33.4 ms)")).toBeInTheDocument();
+    await waitFor(() => expect(a.getProject.mock.calls.length).toBeGreaterThan(calls));
+    expect(within(inspector()).getByText("+1 f nudge (+33.4 ms)")).toBeInTheDocument();
+  });
+
+  it("marks show what was marked; Use this offset fills the field for checking", async () => {
+    renderScreen();
+    const master = await screen.findByLabelText("Master time");
+    await userEvent.clear(master);
+    await userEvent.type(master, "0:18:42.300{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Mark master" }));
+    expect(screen.getByText(/^Marked 0:18:42\.300/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Re-mark master" })).toBeInTheDocument();
+    const camera = screen.getByLabelText("Camera time");
+    await userEvent.clear(camera);
+    await userEvent.type(camera, "0:18:49.550{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Mark camera" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use this offset" }));
+    expect(a.setManualOffset).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Offset (master time at recording start)")).toHaveValue("-0:00:07.250");
+    await userEvent.click(screen.getByRole("button", { name: "Clear marks" }));
+    expect(screen.queryByText(/^Marked/)).not.toBeInTheDocument();
+  });
+
+  it("asks before a hand-set offset replaces the engine's fit", async () => {
+    a.setManualOffset.mockResolvedValue({ ...sync("manual", 1), offset_s: -64 });
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("listbox", { name: "Check points" });
+    await userEvent.keyboard("m");
+    const input = screen.getByLabelText("Offset (master time at recording start)");
+    await userEvent.clear(input);
+    await userEvent.type(input, "-0:01:04.000");
+    await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("This replaces the engine's offset and drift. Re-run sync to restore it.");
+    expect(a.setManualOffset).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set offset" }));
+    expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r1", -64);
+  });
+
+  it("says why Re-run is disabled", async () => {
+    a.getProject.mockResolvedValue(set012({ sync: { r1: sync("manual", 1), r2: sync("manual", 1), r3: sync("manual", 1) } }));
+    renderScreen();
+    expect(await screen.findByRole("button", { name: "Re-run sync" })).toBeDisabled();
+    expect(screen.getByText("Nothing to re-run: every recording is set by hand.")).toBeInTheDocument();
+  });
+
+  it("names the trace that failed and keeps the waveform", async () => {
+    a.waveform.mockImplementation(async (_p, source) => {
+      if (source === "master") return { peaks: [0, 0.5] };
+      throw new ApiError(404, "not_found", "proxy not ready");
+    });
+    renderScreen("/p/p1/sync?rec=r1");
+    expect(await screen.findByText("Couldn't load the camera waveform.")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /waveforms/ })).toBeInTheDocument();
+  });
+
+  it("says when the camera is silent in the window", async () => {
+    a.waveform.mockImplementation(async (_p, source) => ({ peaks: source === "master" ? [0, 0.5] : [0, 0] }));
+    renderScreen("/p/p1/sync?rec=r1");
+    expect(await screen.findByText("No camera audio in this window")).toBeInTheDocument();
+  });
+
+  it("shows nudged rows and key hints on the nudge buttons", async () => {
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: 2 * FRAME } } }));
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("grid", { name: "Recordings" });
+    expect(within(rows()[2]).getByText("+2 f nudged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nudge Cam 1 forward 1 frame" })).toHaveAttribute("title", "+1 f (⌥→)");
+  });
+
+  it("zooms the window with the segmented control and Z", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    const zoom = await screen.findByRole("radiogroup", { name: "Window" });
+    expect(within(zoom).getByRole("radio", { name: "4 s" })).toBeChecked();
+    a.waveform.mockClear();
+    await userEvent.keyboard("zz");
+    expect(within(zoom).getByRole("radio", { name: "250 ms" })).toBeChecked();
+    const masterT = -64.68 + 130 * (1 - 17.8e-6);
+    await waitFor(() => {
+      const m = a.waveform.mock.calls.filter((c) => c[1] === "master").pop()!;
+      expect(m[2]).toBeCloseTo(masterT - 0.125, 6);
+      expect(m[3]).toBeCloseTo(masterT + 0.125, 6);
+    });
+    await userEvent.keyboard("{Shift>}Z{/Shift}");
+    expect(within(zoom).getByRole("radio", { name: "1 s" })).toBeChecked();
+    await userEvent.click(within(zoom).getByRole("radio", { name: "4 s" }));
+    expect(within(zoom).getByRole("radio", { name: "4 s" })).toBeChecked();
   });
 });

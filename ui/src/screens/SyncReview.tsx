@@ -13,8 +13,10 @@ import { continueGateText, fileStem, rerunConfirmText, rerunPlan, reviewOrder, s
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 
-const PANE_MIN = 560;
 const PANE_STEP = 16;
+
+/** A px length token from DESIGN.md (`--sync-pane-min`, `--inspector-min`); 0 when the stylesheet isn't loaded. */
+const pxToken = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
 
 const COUNT_BADGES: [keyof SummaryCounts, string, string][] = [
   ["manual_required", "manual", "needs offset"],
@@ -91,10 +93,13 @@ export default function SyncReview() {
     [select],
   );
   // Keep keyboard focus on the selected row when it moves by keys.
+  const focusRowNext = useRef(false);
   useEffect(() => {
     const active = document.activeElement;
-    if (active instanceof HTMLTableRowElement && active.closest(".sync-table") && selected)
+    const onRow = active instanceof HTMLTableRowElement && active.closest(".sync-table");
+    if ((onRow || focusRowNext.current) && selected)
       document.querySelector<HTMLElement>(`.sync-table tr[data-rec="${CSS.escape(selected)}"]`)?.focus();
+    focusRowNext.current = false;
   }, [selected]);
 
   const attentionRows = rows.filter((r) => needsAttention(project.sync[r.recording.id], failed.has(r.recording.id)));
@@ -120,6 +125,17 @@ export default function SyncReview() {
       setRerunBusy(false);
     }
   };
+  const rerunReason = readOnly
+    ? "Read-only until the engine is back."
+    : !project.master_audio
+      ? null // the notice below says what to do
+      : syncActive
+        ? null // the button says "Sync running…"
+        : plan.count === 0
+          ? plan.manualKept > 0
+            ? "Nothing to re-run: every recording is set by hand."
+            : "Nothing to re-run: no recording is online with media."
+          : null;
   const askRerun = () => {
     setRerunError(null);
     if (plan.needsConfirm) setConfirmRerun(true);
@@ -134,16 +150,20 @@ export default function SyncReview() {
   // ---- resizable split ----
   const [paneW, setPaneW] = useState<number | null>(null);
   const splitRef = useRef<HTMLDivElement>(null);
-  const clampPane = (w: number) => {
+  const paneLimits = () => {
+    const min = pxToken("--sync-pane-min");
     const total = splitRef.current?.clientWidth ?? 0;
-    const max = total > 0 ? Math.max(PANE_MIN, total - 480) : Number.POSITIVE_INFINITY;
-    return Math.round(Math.min(max, Math.max(PANE_MIN, w)));
+    return { min, max: total > 0 ? Math.max(min, total - pxToken("--inspector-min")) : Number.POSITIVE_INFINITY };
+  };
+  const clampPane = (w: number) => {
+    const { min, max } = paneLimits();
+    return Math.round(Math.min(max, Math.max(min, w)));
   };
   const onDividerKey = (e: ReactKeyboardEvent) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     e.stopPropagation();
-    const cur = paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? PANE_MIN;
+    const cur = paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? 0;
     setPaneW(clampPane(cur + (e.key === "ArrowRight" ? PANE_STEP : -PANE_STEP)));
   };
   const onDividerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -173,11 +193,15 @@ export default function SyncReview() {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const idx = k.rows.findIndex((r) => r.recording.id === k.selected);
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
-        if (e.target instanceof HTMLElement && e.target.closest('[role="listbox"], [role="slider"], [role="separator"]')) return;
+        if (e.target instanceof HTMLElement && e.target.closest('[role="listbox"], [role="slider"], [role="separator"], [role="radiogroup"]')) return;
         e.preventDefault();
         const next = k.rows[Math.max(0, Math.min(k.rows.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)))];
-        if (next) k.select(next.recording.id);
-      } else if (e.key === "N") {
+        if (next) {
+          // the inspector remounts for the new row: keep focus on the list instead of dropping it to <body>
+          if (e.target instanceof Element && e.target.closest(".inspector")) focusRowNext.current = true;
+          k.select(next.recording.id);
+        }
+      } else if (e.shiftKey && e.code === "KeyN") {
         const att = k.attentionRows;
         if (!att.length) return;
         e.preventDefault();
@@ -196,7 +220,7 @@ export default function SyncReview() {
     <>
       <div className="readiness">
         <h1>Sync review</h1>
-        <div className="counts">
+        <div className="counts" aria-live="polite">
           {COUNT_BADGES.filter(([k]) => counts[k] > 0).map(([k, cls, words]) => (
             <span key={k} className={`badge ${cls}`}>{`${counts[k]} ${words}`}</span>
           ))}
@@ -204,6 +228,7 @@ export default function SyncReview() {
           {syncActive && stats.etaMin != null && <span>{`~${stats.etaMin} min left`}</span>}
         </div>
         <div className="right">
+          {rerunReason && <span className="reason">{rerunReason}</span>}
           <button type="button" className="btn" disabled={readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0} onClick={askRerun}>
             {rerunBusy ? "Starting…" : syncActive ? "Sync running…" : "Re-run sync"}
           </button>
@@ -244,8 +269,9 @@ export default function SyncReview() {
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize the recordings list"
-            aria-valuemin={PANE_MIN}
-            aria-valuenow={paneW ?? PANE_MIN}
+            aria-valuemin={Math.round(pxToken("--sync-pane-min"))}
+            aria-valuemax={Number.isFinite(paneLimits().max) ? Math.round(paneLimits().max) : undefined}
+            aria-valuenow={Math.round(paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? pxToken("--sync-pane-min"))}
             tabIndex={0}
             onKeyDown={onDividerKey}
             onPointerDown={onDividerDown}

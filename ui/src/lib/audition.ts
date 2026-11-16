@@ -1,147 +1,135 @@
 /**
- * Stereo audition: master in the left ear, camera (proxy audio) in the right, through a Web Audio
- * ChannelMergerNode. Both sources are media elements (MediaElementSource) streamed with HTTP Range
- * by the engine, so nothing larger than the window is decoded up front.
+ * Stereo audition: master in the left ear, camera in the right, sample-aligned.
  *
- * Kept behind this small interface because jsdom has no Web Audio: screens take the player from
- * `createAuditionPlayer` and tests replace it.
+ * The engine cuts both windows as short PCM WAVs (`GET .../audio`, same length, silence-padded so
+ * sample 0 is the window start). They are decoded into AudioBuffers and started by two
+ * AudioBufferSourceNodes at the same `ctx.currentTime + 0.05` into a ChannelMergerNode
+ * (master -> input 0 = L, camera -> input 1 = R). Looping uses `source.loop` on equal-length
+ * buffers, so both wrap on the same sample of the same clock. With no camera clip the master
+ * plays in both ears.
+ *
+ * Kept behind this small interface because jsdom has no Web Audio; tests replace it.
  */
 export interface AuditionSpec {
-  /** null: nothing in the left ear (master offline or unset). */
+  /** URL of the master clip, or null (nothing to play). */
   masterUrl: string | null;
-  /** null: nothing in the right ear (no proxy, or no camera audio). */
+  /** URL of the camera clip, or null: master only, both ears. */
   cameraUrl: string | null;
-  /** Window start in master time. */
-  masterStart: number;
-  /** The same instant in the camera's own (recording) time; negative when the camera starts later. */
-  cameraStart: number;
-  /** Window length, seconds. */
-  duration: number;
   loop: boolean;
 }
 
 export interface AuditionPlayer {
-  /** Seek both, then start them together. Rejects when neither source can play. */
+  /** Fetch and decode (cached by URL), then start both on one clock. Rejects when a clip can't load. */
   start(spec: AuditionSpec): Promise<void>;
   stop(): void;
-  /** Seconds into the window, or null when stopped. */
+  /** Seconds into the clip, or null when stopped. */
   position(): number | null;
-  /** Called once when a non-looping play reaches the end of the window, or playback fails. */
+  /** Called when a non-looping play reaches the end. */
   onEnded(cb: () => void): void;
+  /** Stop, drop decoded clips and close the audio context. */
   dispose(): void;
 }
 
-function seek(el: HTMLMediaElement, t: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const done = () => {
-      el.removeEventListener("seeked", done);
-      el.removeEventListener("error", fail);
-      resolve();
-    };
-    const fail = () => {
-      el.removeEventListener("seeked", done);
-      el.removeEventListener("error", fail);
-      reject(new Error("media error"));
-    };
-    el.addEventListener("seeked", done);
-    el.addEventListener("error", fail);
-    el.currentTime = Math.max(0, t);
-  });
-}
+const LEAD_S = 0.05;
+const CACHE_MAX = 6;
 
-class WebAudioAudition implements AuditionPlayer {
+class BufferAudition implements AuditionPlayer {
   private ctx: AudioContext | null = null;
-  private master: HTMLAudioElement | null = null;
-  private camera: HTMLVideoElement | null = null;
-  private spec: AuditionSpec | null = null;
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private camDelay: ReturnType<typeof setTimeout> | null = null;
-  private startedAt = 0;
+  private cache = new Map<string, Promise<AudioBuffer>>();
+  private sources: AudioBufferSourceNode[] = [];
+  private merger: ChannelMergerNode | null = null;
+  private t0 = 0;
+  private duration = 0;
+  private looping = false;
   private ended: () => void = () => {};
   private gen = 0;
 
-  private ensureGraph(spec: AuditionSpec) {
-    if (!this.ctx) {
-      this.ctx = new AudioContext();
-      const merger = this.ctx.createChannelMerger(2);
-      merger.connect(this.ctx.destination);
-      // Each merger input is mono: a stereo source is downmixed into its ear.
-      this.master = new Audio();
-      this.master.preload = "auto";
-      this.ctx.createMediaElementSource(this.master).connect(merger, 0, 0);
-      this.camera = document.createElement("video");
-      this.camera.preload = "auto";
-      this.ctx.createMediaElementSource(this.camera).connect(merger, 0, 1);
+  private context(): AudioContext {
+    this.ctx ??= new AudioContext();
+    return this.ctx;
+  }
+
+  private load(url: string): Promise<AudioBuffer> {
+    let p = this.cache.get(url);
+    if (!p) {
+      const ctx = this.context();
+      p = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`clip ${r.status}`);
+          return r.arrayBuffer();
+        })
+        .then((b) => ctx.decodeAudioData(b));
+      p.catch(() => this.cache.delete(url));
+      this.cache.set(url, p);
+      while (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
     }
-    if (this.master && spec.masterUrl && !this.master.src.endsWith(spec.masterUrl)) this.master.src = spec.masterUrl;
-    if (this.camera && spec.cameraUrl && !this.camera.src.endsWith(spec.cameraUrl)) this.camera.src = spec.cameraUrl;
+    return p;
   }
 
   async start(spec: AuditionSpec): Promise<void> {
     this.stop();
     const mine = ++this.gen;
-    this.spec = spec;
-    this.ensureGraph(spec);
-    await this.ctx!.resume();
-    await this.cue(mine);
+    if (!spec.masterUrl) throw new Error("no master clip");
+    const ctx = this.context();
+    const [master, camera] = await Promise.all([this.load(spec.masterUrl), spec.cameraUrl ? this.load(spec.cameraUrl) : null]);
     if (mine !== this.gen) return;
-    this.timer = setInterval(() => void this.tick(mine), 20);
-  }
-
-  /** Seek both to the window start and start them on the same tick. */
-  private async cue(mine: number) {
-    const spec = this.spec!;
-    const m = spec.masterUrl ? this.master : null;
-    const c = spec.cameraUrl ? this.camera : null;
-    const camLead = Math.max(0, -spec.cameraStart);
-    await Promise.all([m && seek(m, spec.masterStart), c && seek(c, spec.cameraStart)]);
+    await ctx.resume();
     if (mine !== this.gen) return;
-    this.startedAt = performance.now();
-    const plays: Promise<void>[] = [];
-    if (m) plays.push(m.play());
-    if (c) {
-      if (camLead > 0) this.camDelay = setTimeout(() => void c.play(), camLead * 1000);
-      else plays.push(c.play());
-    }
-    await Promise.all(plays);
-  }
 
-  private async tick(mine: number) {
-    const spec = this.spec;
-    if (!spec || mine !== this.gen) return;
-    if ((this.position() ?? 0) < spec.duration) return;
-    if (!spec.loop) {
-      this.stop();
-      this.ended();
-      return;
+    const merger = ctx.createChannelMerger(2);
+    merger.connect(ctx.destination);
+    const make = (buf: AudioBuffer) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = spec.loop;
+      src.loopStart = 0;
+      src.loopEnd = buf.duration;
+      return src;
+    };
+    const m = make(master);
+    m.connect(merger, 0, 0);
+    const srcs = [m];
+    if (camera) {
+      const c = make(camera);
+      c.connect(merger, 0, 1);
+      srcs.push(c);
+    } else {
+      m.connect(merger, 0, 1); // master only: both ears
     }
-    this.pauseAll();
-    try {
-      await this.cue(mine);
-    } catch {
-      this.stop();
+    const when = ctx.currentTime + LEAD_S;
+    for (const s of srcs) s.start(when);
+    m.onended = () => {
+      if (mine !== this.gen) return;
+      this.sources = [];
       this.ended();
-    }
+    };
+    this.sources = srcs;
+    this.merger = merger;
+    this.t0 = when;
+    this.duration = master.duration;
+    this.looping = spec.loop;
   }
 
   position(): number | null {
-    if (!this.spec || this.timer === null) return null;
-    if (this.spec.masterUrl && this.master) return this.master.currentTime - this.spec.masterStart;
-    return (performance.now() - this.startedAt) / 1000;
-  }
-
-  private pauseAll() {
-    if (this.camDelay) clearTimeout(this.camDelay);
-    this.camDelay = null;
-    this.master?.pause();
-    this.camera?.pause();
+    if (!this.ctx || !this.sources.length) return null;
+    const t = Math.max(0, this.ctx.currentTime - this.t0);
+    return this.looping && this.duration > 0 ? t % this.duration : Math.min(t, this.duration);
   }
 
   stop() {
     this.gen++;
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.pauseAll();
+    for (const s of this.sources) {
+      s.onended = null;
+      try {
+        s.stop();
+      } catch {
+        /* never started */
+      }
+      s.disconnect();
+    }
+    this.sources = [];
+    this.merger?.disconnect();
+    this.merger = null;
   }
 
   onEnded(cb: () => void) {
@@ -150,11 +138,12 @@ class WebAudioAudition implements AuditionPlayer {
 
   dispose() {
     this.stop();
+    this.cache.clear();
     void this.ctx?.close();
     this.ctx = null;
   }
 }
 
 export function createAuditionPlayer(): AuditionPlayer {
-  return new WebAudioAudition();
+  return new BufferAudition();
 }

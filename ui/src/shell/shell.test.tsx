@@ -12,7 +12,7 @@ vi.mock("../api/client", async (orig) => {
     ...actual,
     api: {
       // the Sync review route renders the real screen
-      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, waveform: vi.fn(),
+      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(),
     },

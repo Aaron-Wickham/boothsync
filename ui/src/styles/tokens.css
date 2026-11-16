@@ -52,6 +52,10 @@
   --appbar-h: 40px;
   --bar-h: 44px;
   --sync-pane-min: 560px;
+  --inspector-min: 480px;
+  --nudge-btn-w: 56px;
+  --offset-input-w: 160px;
+  --time-input-w: 120px;
   --proxy-max-w: 480px;
   --strip-h: 72px;
   --wave-h: 120px;

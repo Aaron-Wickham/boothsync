@@ -96,6 +96,9 @@ export const api = {
   /** Media URLs are used directly as <video>/<audio> src; the engine serves HTTP Range. */
   proxyUrl: (id: string, recId: string) => `${base(id)}/proxies/${seg(recId)}`,
   masterUrl: (id: string) => `${base(id)}/master`,
+  /** 16-bit PCM WAV of exactly [start, end] (master time for "master", recording time for a recording id), max 30 s. */
+  audioUrl: (id: string, source: string, start: number, end: number) =>
+    `${base(id)}/audio?${new URLSearchParams({ source, start: start.toFixed(6), end: end.toFixed(6) })}`,
   waveform: (id: string, source: string, start: number, end: number, points = 1000) =>
     request<WaveformResult>(
       "GET",

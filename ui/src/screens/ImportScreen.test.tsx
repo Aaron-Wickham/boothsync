@@ -12,7 +12,7 @@ vi.mock("../api/client", async (orig) => {
     ...actual,
     api: {
       // the Sync review route renders the real screen
-      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, waveform: vi.fn(),
+      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
       patchSettings: vi.fn(), setColor: vi.fn(), resync: vi.fn(), listProjects: vi.fn(), createProject: vi.fn(),

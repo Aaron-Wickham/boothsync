@@ -207,3 +207,128 @@ describe("review order and statuses", () => {
     );
   });
 });
+
+// ---- review fixes (task 13 round 2) ----------------------------------------------
+import {
+  auditionRanges,
+  cycleZoom,
+  frameTicks,
+  jumpPoint,
+  nextOutlier,
+  nudgedText,
+  pointKey,
+  residualMark,
+  slateText,
+  statsLine,
+  ZOOMS,
+} from "./syncReview";
+
+describe("audition clip ranges", () => {
+  it("maps the master window to recording time through offset, nudge and drift", () => {
+    const sy = s({ offset_s: -60, nudge_s: 0.02, drift_ppm: 100 });
+    const r = auditionRanges(sy, 100, 4);
+    expect(r.master).toEqual({ start: 98, end: 102 });
+    const k = 1 + 100e-6;
+    expect(r.camera!.start).toBeCloseTo((98 - (-60 + 0.02)) / k, 9);
+    // same length as the master clip so both loop on the same samples
+    expect(r.camera!.end - r.camera!.start).toBeCloseTo(4, 9);
+  });
+  it("keeps a negative start: the engine pads it with silence, so both clips stay aligned", () => {
+    const r = auditionRanges(s({ offset_s: 10 }), 0.5, 4);
+    expect(r.master).toEqual({ start: -1.5, end: 2.5 });
+    expect(r.camera).toEqual({ start: -11.5, end: -7.5 });
+  });
+  it("plays at least 1 s when zoomed in, and no camera clip without a mapping", () => {
+    expect(auditionRanges(null, 50, 0.25)).toEqual({ master: { start: 49.5, end: 50.5 }, camera: null });
+  });
+});
+
+describe("zoom and frame ticks", () => {
+  it("cycles 4 s, 1 s, 250 ms both ways", () => {
+    expect(ZOOMS).toEqual([4, 1, 0.25]);
+    expect(cycleZoom(4, 1)).toBe(1);
+    expect(cycleZoom(0.25, 1)).toBe(4);
+    expect(cycleZoom(4, -1)).toBe(0.25);
+  });
+  it("frame boundaries inside a window at the project rate", () => {
+    const ticks = frameTicks({ start: 10, end: 10.1 }, NTSC);
+    const f = 1001 / 30000;
+    expect(ticks.length).toBe(3);
+    expect(ticks[0]).toBeCloseTo(Math.ceil(10 / f) * f, 9);
+    expect(ticks.every((t) => t >= 10 && t <= 10.1)).toBe(true);
+  });
+});
+
+describe("check point navigation", () => {
+  const ws = [0, 1, 2, 3, 4, 5].map((i) => ({ rec_t: i * 30 + 4, offset_s: 0, score: 0.9, inlier: i !== 2 && i !== 4 }));
+  it("first, middle and last", () => {
+    expect(jumpPoint(ws, "first")).toBe(0);
+    expect(jumpPoint(ws, "middle")).toBe(3);
+    expect(jumpPoint(ws, "last")).toBe(5);
+  });
+  it("next and previous outlier, wrapping", () => {
+    expect(nextOutlier(ws, 0, 1)).toBe(2);
+    expect(nextOutlier(ws, 2, 1)).toBe(4);
+    expect(nextOutlier(ws, 4, 1)).toBe(2);
+    expect(nextOutlier(ws, 3, -1)).toBe(2);
+    expect(nextOutlier(ws.map((w) => ({ ...w, inlier: true })), 1, 1)).toBe(-1);
+  });
+  it("marks residuals beyond ±1 frame as clamped", () => {
+    const f = 1001 / 30000;
+    expect(residualMark(0, f)).toEqual({ y: 0.5, clamped: 0 });
+    expect(residualMark(5 * f, f)).toEqual({ y: 0, clamped: 1 });
+    expect(residualMark(-f, f)).toEqual({ y: 1, clamped: 0 });
+    expect(residualMark(-1.5 * f, f).clamped).toBe(-1);
+  });
+  it("the point key ignores nudges and status, not a new fit", () => {
+    const a = s({ offset_s: 1, drift_ppm: 2, windows: ws });
+    expect(pointKey({ ...a, nudge_s: 0.5, status: "needs_review" })).toBe(pointKey(a));
+    expect(pointKey({ ...a, offset_s: 1.001 })).not.toBe(pointKey(a));
+    expect(pointKey(undefined)).toBe("none");
+  });
+});
+
+describe("copy", () => {
+  it("stats line for the inspector", () => {
+    const sy = s({ confidence: 0.48, drift_ppm: 38.1, windows: [win(true), win(true), win(false)] });
+    expect(statsLine(sy, 1491, NTSC)).toBe("48% confidence · +38.1 ppm · 1.7 f drift · 2/3 windows");
+  });
+  it("nudged rows", () => {
+    expect(nudgedText(2 * (1001 / 30000), NTSC)).toBe("+2 f nudged");
+    expect(nudgedText(0, NTSC)).toBeNull();
+  });
+  it("slate copy before the first and after the last frame", () => {
+    expect(slateText(-3, 100)).toBe("Camera hadn't started yet (3.0 s before its first frame)");
+    expect(slateText(102.25, 100)).toBe("Camera had stopped (2.3 s after its last frame)");
+    expect(slateText(50, 100)).toBeNull();
+  });
+});
+
+function win(inlier: boolean) {
+  return { rec_t: 1, offset_s: 0, score: 1, inlier };
+}
+
+describe("nudge queue release after a failure", () => {
+  const base = s({ offset_s: -7.25, nudge_s: 0 });
+  it("dismiss keeps the confirmed view until a refetch settles it", () => {
+    let q = nudgeQueue(undefined, { type: "enqueue", delta: 0.01, current: base });
+    q = nudgeQueue(q, { type: "sent" });
+    q = nudgeQueue(q, { type: "ok", result: { ...base, nudge_s: 0.01 } });
+    q = nudgeQueue(q, { type: "enqueue", delta: 0.01, current: base });
+    q = nudgeQueue(q, { type: "sent" });
+    q = nudgeQueue(q, { type: "fail", error: "x" });
+    q = nudgeQueue(q, { type: "dismiss" });
+    expect(q.error).toBeNull();
+    expect(queueBusy(q)).toBe(true);
+    expect(q.settling).toBe(true);
+    expect(optimistic(q)?.nudge_s).toBeCloseTo(0.01, 9);
+    q = nudgeQueue(q, { type: "settled" });
+    expect(queueBusy(q)).toBe(false);
+  });
+  it("a failure asks for a refetch too", () => {
+    let q = nudgeQueue(undefined, { type: "enqueue", delta: 0.01, current: base });
+    q = nudgeQueue(q, { type: "sent" });
+    q = nudgeQueue(q, { type: "fail", error: "x" });
+    expect(q.settling).toBe(true);
+  });
+});

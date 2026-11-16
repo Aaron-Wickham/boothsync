@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { peakScale, prepare, token } from "../lib/canvas";
 import type { TimeWindow } from "../lib/syncReview";
+import { useCanvasSize } from "./CheckPointStrip";
 
 export interface PeakSpan {
   /** min/max pairs */
@@ -14,6 +15,8 @@ interface Props {
   window: TimeWindow;
   master: PeakSpan | null;
   camera: PeakSpan | null;
+  /** Frame boundaries (master time) drawn as faint gridlines; empty for none. */
+  ticks: number[];
   /** Previous trace stays on screen at 45% while new peaks load. */
   loading: boolean;
   label: string;
@@ -22,20 +25,15 @@ interface Props {
   onWidth?: (px: number) => void;
 }
 
-/** Master filled in --wave-master, camera as a 1.5px envelope in --wave-cam, centre hairline. */
-export default function Waveform({ window: win, master, camera, loading, label, playhead, onWidth }: Props) {
+/** Master filled in --wave-master, camera as a 1.5px envelope in --wave-cam, centre hairline, optional frame ticks. */
+export default function Waveform({ window: win, master, camera, ticks, loading, label, playhead, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const size = useCanvasSize(box);
 
   useEffect(() => {
-    const el = box.current;
-    if (!el || !onWidth) return;
-    onWidth(el.clientWidth);
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => onWidth(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [onWidth]);
+    if (box.current && onWidth) onWidth(box.current.clientWidth);
+  }, [size, onWidth]);
 
   useEffect(() => {
     const el = box.current;
@@ -47,6 +45,11 @@ export default function Waveform({ window: win, master, camera, loading, label, 
     const mid = h / 2;
     const span = win.end - win.start;
     const x = (t: number) => ((t - win.start) / span) * w;
+
+    if (ticks.length) {
+      ctx.fillStyle = token(el, "--border");
+      for (const t of ticks) ctx.fillRect(Math.round(x(t)), 0, 1, h);
+    }
 
     if (master && master.peaks.length >= 2) {
       const pk = master.peaks;
@@ -83,7 +86,7 @@ export default function Waveform({ window: win, master, camera, loading, label, 
 
     ctx.fillStyle = token(el, "--border-strong");
     ctx.fillRect(Math.round(w / 2), 0, 1, h);
-  }, [win.start, win.end, master, camera]);
+  }, [win.start, win.end, master, camera, ticks, size]);
 
   return (
     <div ref={box} className={`waveform${loading ? " dim" : ""}`}>

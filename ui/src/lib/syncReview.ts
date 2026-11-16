@@ -39,6 +39,36 @@ export function residuals(sync: SyncResult): number[] {
   return sync.windows.map((w) => w.offset_s - (sync.offset_s + w.rec_t * sync.drift_ppm * 1e-6));
 }
 
+/** Changes only with a new fit (re-run, manual offset), never with a nudge or an accept. */
+export function pointKey(sync: SyncResult | undefined): string {
+  if (!sync) return "none";
+  const w = sync.windows;
+  return `${sync.offset_s}|${sync.drift_ppm}|${w.length}|${w[0]?.rec_t ?? ""}|${w[w.length - 1]?.offset_s ?? ""}`;
+}
+
+/** Vertical position 0..1 (top..bottom) clamped to ±1 frame; `clamped` says which edge it was pinned to. */
+export function residualMark(residual: number, frame: number): { y: number; clamped: -1 | 0 | 1 } {
+  const r = residual / frame;
+  const clamped = r > 1 + 1e-9 ? 1 : r < -1 - 1e-9 ? -1 : 0;
+  return { y: 0.5 - Math.max(-1, Math.min(1, r)) / 2, clamped };
+}
+
+/** Index of the first, middle or last window. */
+export function jumpPoint(windows: SyncWindow[], where: "first" | "middle" | "last"): number {
+  if (!windows.length) return -1;
+  return where === "first" ? 0 : where === "last" ? windows.length - 1 : Math.floor(windows.length / 2);
+}
+
+/** The next outlier after `from` in `dir`, wrapping; -1 when there is none. */
+export function nextOutlier(windows: SyncWindow[], from: number, dir: 1 | -1): number {
+  const n = windows.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (((from + dir * k) % n) + n) % n;
+    if (!windows[i].inlier) return i;
+  }
+  return -1;
+}
+
 /** Index of the lowest-scoring inlier window (where a subtle error hides); lowest score overall when none is an inlier; -1 with none. */
 export function defaultCheckPoint(windows: SyncWindow[]): number {
   const pick = (ok: (w: SyncWindow) => boolean) =>
@@ -52,8 +82,42 @@ export interface TimeWindow {
   end: number;
 }
 
-/** The 4 s master window centred on `masterT`. */
-export const windowAround = (masterT: number): TimeWindow => ({ start: masterT - WINDOW_LEN_S / 2, end: masterT + WINDOW_LEN_S / 2 });
+/** The master window of `len` seconds (4 s by default) centred on `masterT`. */
+export const windowAround = (masterT: number, len = WINDOW_LEN_S): TimeWindow => ({ start: masterT - len / 2, end: masterT + len / 2 });
+
+/** Overlay zoom levels, seconds of master time. */
+export const ZOOMS = [4, 1, 0.25] as const;
+export type Zoom = (typeof ZOOMS)[number];
+
+/** Next (dir 1) or previous (dir -1) zoom level, wrapping. */
+export function cycleZoom(z: number, dir: 1 | -1): Zoom {
+  const i = Math.max(0, ZOOMS.findIndex((x) => x === z));
+  return ZOOMS[(i + dir + ZOOMS.length) % ZOOMS.length];
+}
+
+/** Frame boundaries (multiples of one frame, master time) inside a window. */
+export function frameTicks(win: TimeWindow, fps: Fps): number[] {
+  const f = frameS(fps);
+  const out: number[] = [];
+  for (let n = Math.ceil(win.start / f - 1e-9); n * f <= win.end + 1e-9; n++) out.push(n * f);
+  return out;
+}
+
+/** Shortest audition: below 1 s the ear can't judge alignment. */
+export const MIN_AUDITION_S = 1;
+
+/**
+ * Clip ranges for the audition: the master window (at least 1 s, centred on `masterT`) and the
+ * same instant in the camera's own time through the CURRENT mapping (offset, nudge, drift). The
+ * camera clip has the master clip's length so both loop on the same samples; the engine pads a
+ * negative or past-the-end range with silence, so first samples always line up.
+ */
+export function auditionRanges(sync: SyncResult | null, masterT: number, windowLen: number): { master: TimeWindow; camera: TimeWindow | null } {
+  const master = windowAround(masterT, Math.max(MIN_AUDITION_S, windowLen));
+  if (!sync) return { master, camera: null };
+  const start = toRecording(sync, master.start);
+  return { master, camera: { start, end: start + (master.end - master.start) } };
+}
 
 /** The master window in recording time, clipped to the recording; null when the camera isn't recording in it. */
 export function cameraRange(sync: SyncResult, win: TimeWindow, durationS: number): { recStart: number; recEnd: number } | null {
@@ -109,11 +173,13 @@ export function nudgeQueue(state: NudgeQueueState | undefined, action: NudgeActi
       return { ...s, base: action.result, pending, inFlight: false, settling: pending.length === 0 };
     }
     case "fail":
-      return { ...s, inFlight: false, settling: false, error: action.error, lost: s.pending, pending: [] };
+      // settling: refetch, so the stored result under the queue is current when it lets go
+      return { ...s, inFlight: false, settling: true, error: action.error, lost: s.pending, pending: [] };
     case "retry":
       return { ...s, error: null, pending: s.lost, lost: [] };
     case "dismiss":
-      return { ...s, error: null, lost: [] };
+      // keep showing the last confirmed result until a refetch carries it (no stale pre-nudge flash)
+      return { ...s, error: null, lost: [], settling: true };
     case "settled":
       return s.pending.length || s.inFlight ? s : { ...s, settling: false };
   }
@@ -214,3 +280,22 @@ export function continueGateText(items: { camera: string; file: string }[]): str
 
 /** "GX010044" from a path, extension dropped. */
 export const fileStem = (path: string): string => path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+
+/** "48% confidence · +38.1 ppm · 1.7 f drift · 51/63 windows": what to weigh against what he hears. */
+export function statsLine(sync: SyncResult, durationS: number, fps: Fps): string {
+  const inliers = sync.windows.filter((w) => w.inlier).length;
+  return `${Math.round(sync.confidence * 100)}% confidence · ${driftText(sync.drift_ppm, durationS, fps)} drift · ${inliers}/${sync.windows.length} windows`;
+}
+
+/** "+2 f nudged" for the table, null without a nudge. */
+export function nudgedText(nudgeS: number, fps: Fps): string | null {
+  if (Math.abs(nudgeS) < 5e-7) return null;
+  return nudgeText(nudgeS, fps).replace(/ nudge \(.*\)$/, " nudged");
+}
+
+/** Slate for a frame outside the recording, null inside it. */
+export function slateText(recT: number, durationS: number): string | null {
+  if (recT < 0) return `Camera hadn't started yet (${(-recT).toFixed(1)} s before its first frame)`;
+  if (recT > durationS) return `Camera had stopped (${(recT - durationS).toFixed(1)} s after its last frame)`;
+  return null;
+}
