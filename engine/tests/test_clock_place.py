@@ -18,7 +18,7 @@ from setcut.project.models import (
     SyncResult,
     SyncWindow,
 )
-from setcut.sync.clock_place import clock_starts, place_camera
+from setcut.sync.clock_place import SEARCH_S, _fit, _windows, clock_starts, place_camera
 from setcut.sync.service import sync_arrays
 
 SR = 16000
@@ -60,23 +60,24 @@ def signals():
     return master, recs
 
 
-def _media(dur: float, ct: datetime | None) -> MediaInfo:
+def _media(dur: float, ct: datetime | None, gopro: bool = False) -> MediaInfo:
     return MediaInfo(
         path="x.mp4", duration_s=dur, width=1920, height=1080, fps=Fps(num=30, den=1),
         video_codec="h264", bit_depth=8, aspect_label="16:9", color_profile="standard",
         color_confidence=1.0, has_audio=True, audio_sample_rate=48000, creation_time=ct,
-        camera_model=None, is_gopro=False, variable_fps=False,
+        camera_model=None, is_gopro=gopro, variable_fps=False,
     )
 
 
-def _camera(convention: str = "start", rids=("r1", "r2", "r3", "r4")) -> Camera:
+def _camera(convention: str = "start", rids=("r1", "r2", "r3", "r4"), gopro: bool = False) -> Camera:
     recs = []
     for rid in rids:
         s, e = SPANS[rid]
         # The camera clock is far off in absolute terms (base) and has 1 s resolution.
         t = s if convention == "start" else e
         ct = BASE + timedelta(seconds=int(np.floor(t)))
-        recs.append(Recording(id=rid, files=[f"/cam/{rid}.mp4"], media=[_media(e - s, ct)], duration_s=e - s))
+        recs.append(Recording(id=rid, files=[f"/cam/{rid}.mp4"], media=[_media(e - s, ct, gopro)],
+                              duration_s=e - s))
     return Camera(id="c", label="Cam 1", recordings=recs)
 
 
@@ -217,3 +218,119 @@ def test_unconfirmed_clip_is_flagged_at_clock_estimate(signals):
     assert r3.status == "needs_review"
     assert any(r.level == "warn" and r.code in ("clock_disagrees", "clock_estimate_only") for r in r3.reasons)
     assert abs(r3.offset_s - true_offset("r3")) < 1.0  # sits where the clock puts it
+
+
+# -- review fixes: disagreeing evidence must never become a silent ok -----------------
+
+
+def test_disagreeing_windows_do_not_confirm():
+    # three weak windows a second apart: a 125 000 ppm "line" through them is not evidence
+    assert _fit([(4.0, 100.0, 0.25), (12.0, 101.0, 0.25), (20.0, 99.3, 0.25)], FPS, 0.0) is None
+    # two of four agree: fewer than three inliers is not enough with >= 3 good windows
+    assert _fit([(4.0, 100.0, 0.5), (12.0, 100.0, 0.5), (20.0, 103.0, 0.5), (28.0, 98.0, 0.5)], FPS, 0.0) is None
+    # five windows on a steep line: drift beyond 200 ppm is not a camera clock
+    steep = [(t, 100.0 + t * 500e-6, 0.9) for t in (4.0, 12.0, 20.0, 28.0, 36.0, 44.0)]
+    assert _fit(steep, FPS, 0.0) is None
+    # agreeing windows still confirm, with the prior drift when there are few of them
+    ok = _fit([(4.0, 100.0, 0.5), (12.0, 100.0, 0.5), (20.0, 100.0, 0.5), (28.0, 107.0, 0.5)], FPS, 0.0)
+    assert ok is not None and abs(ok[0] - 100.0) < 1e-6 and ok[1] == 0.0 and ok[2] == [True, True, True, False]
+
+
+def test_strong_result_far_from_clock_is_kept_and_flagged(signals):
+    master, recs = signals
+    cam = _camera("start")
+    sync = _base_sync(signals)
+    strong = _anchor("r2").model_copy(update={"offset_s": DECOY_AT, "confidence": 0.8})
+    sync["r2"] = strong  # passes its own rules (confidence < 0.9, so not an anchor)
+
+    def loader(rec):
+        if rec.id == "r2":
+            raise AssertionError("a strong result far from the clock is not searched")
+        return recs[rec.id]
+
+    out = place_camera(_project(cam, sync), cam, master, loader, _noop)
+    r2 = out["r2"]
+    assert r2.offset_s == DECOY_AT and r2.status == "needs_review"
+    (why,) = [r for r in r2.reasons if r.code == "clock_disagrees"]
+    assert why.level == "warn" and why.short == "Camera clock disagrees"
+    assert why.detail.startswith("Audio match is ") and why.detail.endswith("the clock may have jumped.")
+
+
+def test_low_score_inliers_near_clock_are_not_promoted(signals):
+    master, recs = signals
+    cam = _camera("start")
+    sync = _base_sync(signals)
+    wrong = true_offset("r2") + 0.4
+    wins = [SyncWindow(rec_t=4.0 + 30 * i, offset_s=wrong, score=0.1, inlier=True) for i in range(2)]
+    sync["r2"] = SyncResult(offset_s=wrong, drift_ppm=0.0, confidence=0.1, status="needs_review", windows=wins,
+                            reasons=[SyncReason(code="few_check_points", short="x", detail="x")])
+    silent = {**recs, "r2": np.zeros_like(recs["r2"])}
+    out = place_camera(_project(cam, sync), cam, master, _loader(silent), _noop)
+    assert out["r2"].status == "needs_review"
+
+
+def test_agreeing_but_ambiguous_keeps_its_flag_when_scores_are_middling(signals):
+    master, recs = signals
+    cam = _camera("start")
+    sync = _base_sync(signals)
+    r2 = _weak(true_offset("r2"), 2, ["ambiguous_match", "few_check_points"])
+    sync["r2"] = r2.model_copy(update={"windows": [w.model_copy(update={"score": 0.4}) for w in r2.windows]})
+    out = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)
+    res = out.get("r2", sync["r2"])
+    assert res.status == "needs_review"
+    assert [r.code for r in res.reasons] == ["ambiguous_match"]
+
+
+def test_short_clip_with_a_clear_peak_is_ok_with_info_only(signals):
+    master, recs = signals
+    cam = _camera("start")
+    out = place_camera(_project(cam, _base_sync(signals)), cam, master, _loader(recs), _noop)
+    r3 = out["r3"]
+    assert r3.status == "ok" and [r.code for r in r3.reasons] == ["placed_by_clock"]
+    assert r3.reasons[0].level == "info"
+
+
+def test_short_clip_in_repeating_audio_stays_at_clock_estimate(signals):
+    master, recs = signals
+    cam = _camera("start")
+    # The music around r3 loops every 0.6 s: every shift in the search range matches.
+    m2 = master.copy()
+    a = int(round(true_offset("r3") * SR))
+    chunk = m2[a : a + int(0.6 * SR)].copy()
+    lo, hi = a - 3 * SR, a + 6 * SR
+    m2[lo:hi] = np.tile(chunk, (hi - lo) // len(chunk) + 1)[: hi - lo]
+    clip = {**recs, "r3": m2[a : a + int(2.5 * SR)].copy()}
+    sync = _base_sync(signals)
+    out = place_camera(_project(cam, sync), cam, m2, _loader(clip), _noop)
+    r3 = out["r3"]
+    model = clock_starts(cam, sync, FPS)
+    assert r3.status == "needs_review"
+    assert r3.offset_s == pytest.approx(model.predict(cam.recordings[2]))
+    (why,) = [r for r in r3.reasons if r.code == "clock_estimate_only"]
+    assert why.level == "warn" and why.short == "Very short; placed by clock"
+    assert why.detail.endswith("Check it by eye.")
+
+
+def test_single_anchor_model_only_confirms(signals):
+    master, recs = signals
+    cam = _camera("start", rids=("r1", "r2", "r3"), gopro=True)
+    sync = _base_sync(signals)
+    del sync["r4"]
+    sync["r3"] = _weak(true_offset("r3"), 2, ["few_check_points"])  # agrees: may be confirmed
+    out = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)
+    assert "r2" not in out  # wrong, but one anchor may not move it
+    assert out["r3"].status == "ok"
+
+
+def test_gopro_camera_forces_start_convention():
+    cam = _camera("end", gopro=True)
+    sync = {"r1": _anchor("r1"), "r4": _anchor("r4")}
+    assert clock_starts(cam, sync, FPS) is None  # "end" fits, but GoPro writes the start
+
+
+def test_mid_length_clip_gets_two_centred_windows(signals):
+    master, recs = signals
+    clip = recs["r4"][: 12 * SR]
+    wins = _windows(master, clip, true_offset("r4"))
+    assert [round(w[0], 3) for w in wins] == [3.0, 9.0]
+    assert all(abs(w[1] - true_offset("r4")) < 0.005 and w[2] > 0.5 for w in wins)

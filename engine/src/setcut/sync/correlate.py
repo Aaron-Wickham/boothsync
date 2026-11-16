@@ -98,7 +98,10 @@ def fine_offset(
     predicted_offset: float,
     win_s: float = 8.0,
     search_s: float = 0.05,
-) -> tuple[float, float]:
+    *,
+    return_ratio: bool = False,
+    ratio_exclude_s: float = 0.25,
+) -> tuple[float, float] | tuple[float, float, float]:
     """Refine the offset around rec_t with band-limited GCC-PHAT.
 
     A `win_s` window of `rec` centred on `rec_t` is matched against the master
@@ -111,6 +114,10 @@ def fine_offset(
     unrelated or bar-shifted audio reaches) -> 0, >= FINE_PSR_SURE -> 1. Anchors
     were calibrated on real club recordings with 8 s windows.
     If the window or its master span does not fit, returns (predicted_offset, 0.0).
+
+    With `return_ratio`, also returns the best peak over the strongest other lag more than
+    `ratio_exclude_s` from it within the search range (inf when there is none above 0;
+    1.0 when nothing fits): how clearly this window picks one lag over the alternatives.
     """
     n_win = int(round(win_s * sr))
     n_search = int(np.ceil(search_s * sr))
@@ -118,7 +125,7 @@ def fine_offset(
     m0 = r0 + int(np.floor(predicted_offset * sr)) - n_search
     seg_len = n_win + 2 * n_search + 1
     if n_win < 2 or r0 < 0 or r0 + n_win > len(rec) or m0 < 0 or m0 + seg_len > len(master):
-        return predicted_offset, 0.0
+        return (predicted_offset, 0.0, 1.0) if return_ratio else (predicted_offset, 0.0)
 
     rw = rec[r0 : r0 + n_win].astype(np.float64) * np.hanning(n_win)
     mw = master[m0 : m0 + seg_len].astype(np.float64)
@@ -135,8 +142,16 @@ def fine_offset(
         _parabolic(search[p - 1], search[p], search[p + 1]) if 0 < p < len(search) - 1 else 0.0
     )
     offset_s = (m0 + p + frac - r0) / sr
+    ratio = 1.0
+    if return_ratio:
+        ex = int(round(ratio_exclude_s * sr))
+        others = np.concatenate([search[: max(0, p - ex)], search[p + ex + 1 :]])
+        best_other = float(others.max()) if len(others) else 0.0
+        peak = float(search[p])
+        ratio = float("inf") if best_other <= 0 < peak else (peak / best_other if best_other > 0 else 1.0)
     if sigma <= 0:
-        return offset_s, 0.0
-    psr = float(search[p]) / sigma
-    score = (psr - FINE_PSR_NOISE) / (FINE_PSR_SURE - FINE_PSR_NOISE)
-    return offset_s, float(np.clip(score, 0.0, 1.0))
+        score = 0.0
+    else:
+        psr = float(search[p]) / sigma
+        score = float(np.clip((psr - FINE_PSR_NOISE) / (FINE_PSR_SURE - FINE_PSR_NOISE), 0.0, 1.0))
+    return (offset_s, score, ratio) if return_ratio else (offset_s, score)

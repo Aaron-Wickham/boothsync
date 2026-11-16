@@ -21,7 +21,7 @@ from setcut.project.models import Camera, Project, Recording, SyncReason, SyncRe
 from setcut.project.sync_state import current_sync
 from setcut.sync.correlate import fine_offset
 from setcut.sync.drift import fit_drift
-from setcut.sync.review import _name, review_camera
+from setcut.sync.review import _name, fmt_mss, review_camera
 from setcut.sync.service import (
     MIN_CONFIDENCE,
     MIN_INLIER_WINDOWS,
@@ -41,15 +41,24 @@ WIN_S = 8.0
 STEP_S = 8.0
 MAX_WINDOWS = 40
 SHORT_CLIP_S = 10.0  # below this: one centred window
+MID_CLIP_S = 16.0  # below this: two centred windows
 SHORT_MIN_WIN_S = 1.2
 SHORT_EDGE_S = 0.6
 MIN_WINDOW_SCORE = 0.2  # weaker windows are not evidence (unrelated audio scores ~0)
-SINGLE_MIN_SCORE = 0.3
-SINGLE_SURE_SCORE = 0.6
+MIN_INLIERS = 3  # with >= 3 usable windows, at least this many must agree...
+MIN_INLIER_FRACTION = 0.5  # ...and at least this share of the usable windows
+FIT_DRIFT_MIN_INLIERS = 5  # fewer: use the anchors' drift instead of fitting one
+MAX_DRIFT_PPM = 200.0  # a camera clock never drifts more than this
+AGREE_MIN_SCORE = 0.3  # existing inliers below this don't count towards agreement
+AMBIGUITY_CLEAR_SCORE = 0.6  # median inlier score that settles "music repeats"
+SINGLE_MIN_SCORE = 0.45  # one short window: score needed...
+SINGLE_MIN_RATIO = 1.5  # ...and how clearly its peak beats any other lag (> 0.25 s away)
 
 # Reasons this pass settles itself (the clock resolves them, or review re-adds them).
-_SETTLED = ("few_check_points", "ambiguous_match", "overlaps_recording", "clock_disagrees",
+_SETTLED = ("few_check_points", "overlaps_recording", "clock_disagrees",
             "clock_estimate_only", "placed_by_clock")
+
+Window = tuple[float, float, float]  # (rec_t, local offset, score)
 
 
 def _clock_s(rec: Recording) -> float | None:
@@ -85,6 +94,7 @@ class ClockModel:
     correction: float  # master start = camera-clock start + correction
     anchors: tuple[str, ...]
     spread_s: float
+    drift_ppm: float = 0.0  # median drift of the anchors: the prior for few-window fits
 
     def predict(self, rec: Recording) -> float:
         """Master time at which `rec` starts, by the camera clock."""
@@ -99,15 +109,16 @@ def clock_starts(camera: Camera, sync: dict[str, SyncResult], fps: float) -> Clo
 
     Anchors: this camera's ok/manual results with >= 5 inlier windows, confidence >= 0.9
     and a creation_time. Both conventions (creation_time = start, or = end of the first
-    file) are tested; one fits when its anchor residuals spread <= 1 s. If both fit and
-    neither is clearly better, GoPro footage uses "start" (GoPro writes the start), any
-    other camera is skipped rather than risk a wrong placement.
+    file) are tested; one fits when its anchor residuals spread <= 1 s. GoPro cameras (every
+    anchor is GoPro footage) only use "start": GoPro writes the start. If both fit and
+    neither is clearly better, the camera is skipped rather than risk a wrong placement.
     """
     anchors = [r for r in camera.recordings if _is_anchor(sync.get(r.id)) and _clock_s(r) is not None]
     if not anchors:
         return None
+    gopro = all(r.media[0].is_gopro for r in anchors)
     fits: dict[Convention, tuple[float, float]] = {}
-    for conv in ("start", "end"):
+    for conv in (("start",) if gopro else ("start", "end")):
         resid = np.array([
             sync[r.id].offset_s + sync[r.id].nudge_s - _clock_start(r, conv)  # type: ignore[operator]
             for r in anchors
@@ -119,16 +130,14 @@ def clock_starts(camera: Camera, sync: dict[str, SyncResult], fps: float) -> Clo
         return None
     if len(fits) == 2:
         s, e = fits["start"][1], fits["end"][1]
-        if abs(s - e) >= CONVENTION_MARGIN_S:
-            conv = "start" if s < e else "end"
-        elif all(m.is_gopro for r in camera.recordings for m in r.media[:1]):
-            conv = "start"
-        else:
+        if abs(s - e) < CONVENTION_MARGIN_S:
             return None
+        conv: Convention = "start" if s < e else "end"
     else:
         (conv,) = fits
     corr, spread = fits[conv]
-    return ClockModel(conv, corr, tuple(r.id for r in anchors), spread)
+    drift = float(np.median([sync[r.id].drift_ppm for r in anchors]))
+    return ClockModel(conv, corr, tuple(r.id for r in anchors), spread, drift)
 
 
 # -- placing ---------------------------------------------------------------
@@ -138,119 +147,169 @@ def _reason(code: str, short: str, detail: str, level: str) -> SyncReason:
     return SyncReason(code=code, short=short, detail=detail, level=level)  # type: ignore[arg-type]
 
 
-def _windows(master: np.ndarray, audio: np.ndarray, p: float) -> list[tuple[float, float, float]]:
+def _windows(master: np.ndarray, audio: np.ndarray, p: float) -> list[tuple[float, float, float, float]]:
+    """Fine windows around the clock prediction `p`: (rec_t, offset, score, peak ratio)."""
     dur = len(audio) / SYNC_SR
     if dur < SHORT_CLIP_S:
-        win = max(SHORT_MIN_WIN_S, dur - SHORT_EDGE_S)
-        return [(dur / 2, *fine_offset(master, audio, SYNC_SR, dur / 2, p, win, SEARCH_S))]
-    centres = list(np.arange(WIN_S / 2, dur - WIN_S / 2 + 1e-9, STEP_S))
-    if len(centres) > MAX_WINDOWS:
-        centres = list(np.linspace(centres[0], centres[-1], MAX_WINDOWS))
-    return [(float(t), *fine_offset(master, audio, SYNC_SR, float(t), p, WIN_S, SEARCH_S)) for t in centres]
+        spec = [(dur / 2, max(SHORT_MIN_WIN_S, dur - SHORT_EDGE_S))]
+    elif dur < MID_CLIP_S:
+        win = min(WIN_S, dur / 2 - 0.3)
+        spec = [(dur / 4, win), (3 * dur / 4, win)]
+    else:
+        centres = list(np.arange(WIN_S / 2, dur - WIN_S / 2 + 1e-9, STEP_S))
+        if len(centres) > MAX_WINDOWS:
+            centres = list(np.linspace(centres[0], centres[-1], MAX_WINDOWS))
+        spec = [(float(t), WIN_S) for t in centres]
+    return [
+        (t, *fine_offset(master, audio, SYNC_SR, t, p, w, SEARCH_S, return_ratio=True))  # type: ignore[misc]
+        for t, w in spec
+    ]
 
 
-def _fit(windows: list[tuple[float, float, float]], fps: float):
-    """(offset_at_0, drift_ppm, inlier flags over all windows) of the audio evidence, or
-    None when it doesn't confirm a placement (>= 2 agreeing windows, or one clear window
-    for a very short clip)."""
+def _cluster(pts: list[Window], fps: float, drift_ppm: float) -> tuple[float, list[bool]]:
+    """Offset at rec t=0 with the drift fixed: the largest group of windows agreeing within
+    half a frame (ties: higher total score), weighted by score."""
     thr = 0.5 / fps
-    if len(windows) == 1:
-        _, off, score = windows[0]
-        return (off, 0.0, [True]) if score >= SINGLE_MIN_SCORE else None
+    at0 = np.array([y - t * drift_ppm * 1e-6 for t, y, _ in pts])
+    sc = np.array([w[2] for w in pts])
+    best_key, best = (-1, -1.0), np.zeros(len(pts), bool)
+    for c in at0:
+        inl = np.abs(at0 - c) <= thr
+        key = (int(inl.sum()), float(sc[inl].sum()))
+        if key > best_key:
+            best_key, best = key, inl
+    a = float(np.average(at0[best], weights=np.maximum(sc[best], 1e-9)))
+    return a, [bool(v) for v in np.abs(at0 - a) <= thr]
+
+
+def _fit(windows: list[Window], fps: float, prior_drift_ppm: float):
+    """(offset_at_0, drift_ppm, inlier flags over all windows) when several windows
+    confirm one placement, else None.
+
+    Usable windows score >= MIN_WINDOW_SCORE. Two usable windows must agree with each other.
+    Three or more need >= 3 agreeing and at least half of them. Drift is fitted only with
+    >= 5 agreeing windows (and must stay within +/-200 ppm); fewer use the anchors' drift.
+    """
     good = [i for i, w in enumerate(windows) if w[2] >= MIN_WINDOW_SCORE]
     if len(good) < 2:
         return None
     pts = [windows[i] for i in good]
-    if len(pts) >= 3:
-        a, d_ppm, _, inl = fit_drift(pts, fps)
-    else:  # two windows: no drift, they must agree on the offset itself
-        (_, y0, s0), (_, y1, s1) = pts
-        if abs(y0 - y1) > thr:
+    need = 2 if len(pts) == 2 else MIN_INLIERS
+    a, d_ppm, _, inl = fit_drift(pts, fps) if len(pts) >= FIT_DRIFT_MIN_INLIERS else (0, 0, 0, [])
+    if sum(inl) >= FIT_DRIFT_MIN_INLIERS:
+        if abs(d_ppm) > MAX_DRIFT_PPM:
             return None
-        a, d_ppm, inl = (y0 * s0 + y1 * s1) / max(s0 + s1, 1e-9), 0.0, [True, True]
-    if sum(inl) < 2:
+    else:
+        a, inl = _cluster(pts, fps, prior_drift_ppm)
+        d_ppm = prior_drift_ppm
+    if sum(inl) < need or sum(inl) / len(pts) < MIN_INLIER_FRACTION:
         return None
     flags = [False] * len(windows)
     for i, ok in zip(good, inl):
         flags[i] = ok
-    return a, d_ppm, flags
+    return float(a), float(d_ppm), flags
 
 
 def _strong(res: SyncResult) -> bool:
     """The result passes its own audio rules (overlaps aside)."""
     return (
-        not any(x.level == "warn" and x.code != "overlaps_recording" for x in res.reasons)
+        res.status in ("ok", "needs_review")
+        and not any(x.level == "warn" and x.code != "overlaps_recording" for x in res.reasons)
         and res.confidence >= MIN_CONFIDENCE
         and sum(w.inlier for w in res.windows) >= MIN_INLIER_WINDOWS
     )
 
 
+def _fmt_dur(seconds: float) -> str:
+    return f"{seconds:.1f} s" if seconds < 60 else fmt_mss(seconds)
+
+
 def _place_one(
     rec: Recording,
     res: SyncResult,
-    p: float,
+    model: ClockModel,
     master: np.ndarray,
     load: Callable[[Recording], np.ndarray],
     fps: float,
 ) -> SyncResult | None:
+    p = model.predict(rec)
     start = res.offset_s + res.nudge_s
-    agreeing = sum(w.inlier for w in res.windows)
-    if abs(start - p) <= AGREE_S and agreeing >= 2:
-        # Audio agrees with itself and with the clock: short or repetitive is no longer a doubt.
-        kept = [x for x in res.reasons if x.code not in _SETTLED]
+    sure = [w.score for w in res.windows if w.inlier and w.score >= AGREE_MIN_SCORE]
+    if abs(start - p) <= AGREE_S and len(sure) >= 2:
+        # Audio agrees with itself and with the clock: being short is no longer a doubt, and
+        # clearly matching windows settle "music repeats" too.
+        inl_scores = [w.score for w in res.windows if w.inlier]
+        settled = _SETTLED + (("ambiguous_match",) if np.median(inl_scores) >= AMBIGUITY_CLEAR_SCORE else ())
+        kept = [x for x in res.reasons if x.code not in settled]
         status = "needs_review" if any(x.level == "warn" for x in kept) else "ok"
         if kept == res.reasons and status == res.status:
             return None
         return res.model_copy(update={"reasons": kept, "status": status})
 
+    if len(model.anchors) < 2:
+        return None  # one anchor may confirm a placement, never move one
+    others = [x for x in res.reasons if x.code not in _SETTLED]
+    disagrees = res.model_copy(update={
+        "status": "needs_review",
+        "reasons": others + [_reason(
+            "clock_disagrees", "Camera clock disagrees",
+            f"Audio match is {abs(start - p):.1f} s from where this camera's clock puts it; "
+            "the clock may have jumped.",
+            "warn",
+        )],
+    })
+    if _strong(res) and abs(start - p) > SEARCH_S:
+        return disagrees  # the audio is sure of somewhere else: never move it
+
     audio = load(rec)
     dur = len(audio) / SYNC_SR
-    windows = _windows(master, audio, p)
-    fit = _fit(windows, fps)
+    found = _windows(master, audio, p)
+    windows: list[Window] = [(t, o, sc) for t, o, sc, _ in found]
     keep = {"master_path": res.master_path, "master_mtime_ns": res.master_mtime_ns,
             "decision_rev": res.decision_rev}
+
+    if len(found) == 1:
+        _, off, score, ratio = found[0]
+        fit = (off, 0.0, [True]) if score >= SINGLE_MIN_SCORE and ratio >= SINGLE_MIN_RATIO else None
+    else:
+        fit = _fit(windows, fps, model.drift_ppm)
+
     if fit is not None:
         a, d_ppm, flags = fit
         inl_scores = [w[2] for w, ok in zip(windows, flags) if ok]
         confidence = sum(flags) / len(windows) * float(np.median(inl_scores))
-        reasons = [_reason(
-            "placed_by_clock", "Placed using camera clock",
-            f"Matched near where this camera's clock puts it, {a - start:+.1f} s from the first guess.",
-            "info",
-        )]
-        if len(windows) == 1 and windows[0][2] < SINGLE_SURE_SCORE:
-            reasons.append(_reason(
-                "clock_estimate_only", "Very short; placed by clock",
-                f"Only {dur:.1f} s of sound to check it against, and it matches weakly.",
-                "info",
-            ))
         return SyncResult(
-            offset_s=float(a), drift_ppm=float(d_ppm), confidence=float(confidence), status="ok",
-            reasons=reasons,
-            windows=[SyncWindow(rec_t=t, offset_s=o, score=s, inlier=ok)
-                     for (t, o, s), ok in zip(windows, flags)],
+            offset_s=a, drift_ppm=d_ppm, confidence=float(confidence), status="ok",
+            reasons=[_reason(
+                "placed_by_clock", "Placed using camera clock",
+                f"Matched near where this camera's clock puts it, {a - start:+.1f} s from the first guess.",
+                "info",
+            )],
+            windows=[SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=ok)
+                     for (t, o, sc), ok in zip(windows, flags)],
             **keep,
         )
 
-    others = [x for x in res.reasons if x.code not in _SETTLED]
-    if _strong(res) and abs(start - p) > AGREE_S:
-        # The audio is sure of somewhere else: leave it there, but say the clock disagrees.
-        reasons = others + [_reason(
-            "clock_disagrees", "Camera clock disagrees",
-            f"This camera's clock puts it {p - start:+.1f} s from where the sound matched.",
+    if _strong(res):
+        return disagrees
+    if len(found) == 1:
+        why = _reason(
+            "clock_estimate_only", "Very short; placed by clock",
+            f"Only {_fmt_dur(dur)} of audio; placed where the camera clock puts it (\u00b10.5 s). "
+            "Check it by eye.",
             "warn",
-        )]
-        return res.model_copy(update={"reasons": reasons, "status": "needs_review"})
-    at = start if abs(start - p) <= AGREE_S else p
-    reasons = [x for x in others if x.code != "low_agreement"] + [_reason(
-        "clock_estimate_only", "Placed by clock; unconfirmed",
-        f"The sound couldn't confirm it, so it sits where this camera's clock puts it, "
-        f"{at - start:+.1f} s from the first guess.",
-        "warn",
-    )]
+        )
+    else:
+        why = _reason(
+            "clock_estimate_only", "Placed by clock; unconfirmed",
+            f"The audio couldn't confirm it, so it sits where this camera's clock puts it "
+            f"(\u00b10.5 s), {p - start:+.1f} s from the first guess.",
+            "warn",
+        )
     return SyncResult(
-        offset_s=float(at), drift_ppm=0.0, confidence=0.0, status="needs_review", reasons=reasons,
-        windows=[SyncWindow(rec_t=t, offset_s=o, score=s, inlier=False) for t, o, s in windows],
+        offset_s=float(p), drift_ppm=0.0, confidence=0.0, status="needs_review",
+        reasons=[x for x in others if x.code not in ("low_agreement", "ambiguous_match")] + [why],
+        windows=[SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=False) for t, o, sc in windows],
         **keep,
     )
 
@@ -285,7 +344,7 @@ def place_camera(
     new = dict(cur)
     for i, rec in enumerate(targets):
         on_progress(i / max(1, len(targets)), f"Placing {_name(rec)}")
-        placed = _place_one(rec, cur[rec.id], model.predict(rec), master_audio, rec_audio_loader, fps)
+        placed = _place_one(rec, cur[rec.id], model, master_audio, rec_audio_loader, fps)
         if placed is not None:
             new[rec.id] = placed
     on_progress(1.0, "done")
