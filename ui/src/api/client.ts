@@ -13,6 +13,7 @@ import type {
   ProjectSummary,
   Recording,
   SyncResult,
+  EnvelopeResult,
   WaveformResult,
 } from "./types";
 
@@ -103,6 +104,17 @@ export const api = {
     request<WaveformResult>(
       "GET",
       `${base(id)}/waveform?${new URLSearchParams({
+        source,
+        start: String(start),
+        end: String(end),
+        points: String(points),
+      })}`,
+    ),
+  /** Beat (onset) envelope of [start, end], `points` values in 0..1 normalised per request; same time convention as waveform. Max 60 s. */
+  getEnvelope: (id: string, source: string, start: number, end: number, points: number) =>
+    request<EnvelopeResult>(
+      "GET",
+      `${base(id)}/envelope?${new URLSearchParams({
         source,
         start: String(start),
         end: String(end),

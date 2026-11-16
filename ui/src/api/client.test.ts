@@ -20,6 +20,18 @@ describe("api errors", () => {
   });
 });
 
+describe("getEnvelope", () => {
+  it("requests the beat envelope for a window and returns its values", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ values: [0, 0.5, 1] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await api.getEnvelope("p1", "rec 1", 1.5, 2.5, 3);
+    expect(res).toEqual({ values: [0, 0.5, 1] });
+    const url = new URL(String(fetchMock.mock.calls[0][0]), "http://x");
+    expect(url.pathname).toBe("/api/projects/p1/envelope");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ source: "rec 1", start: "1.5", end: "2.5", points: "3" });
+  });
+});
+
 describe("subscribe", () => {
   it("emits reconnected on every open and reconnects after 1 s", () => {
     vi.useFakeTimers();

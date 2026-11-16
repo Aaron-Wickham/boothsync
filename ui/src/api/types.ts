@@ -145,6 +145,11 @@ export interface WaveformResult {
   peaks: number[];
 }
 
+export interface EnvelopeResult {
+  /** `points` onset-envelope values, each 0..1 */
+  values: number[];
+}
+
 export interface ProjectSettingsPatch {
   width?: number;
   height?: number;

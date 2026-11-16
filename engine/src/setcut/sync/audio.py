@@ -61,7 +61,7 @@ def load_audio(paths: list[Path], sr: int = 16000) -> np.ndarray:
     return np.frombuffer(buf, dtype=np.float32)
 
 
-def envelope(x: np.ndarray, sr: int, out_sr: int = 1000) -> np.ndarray:
+def envelope(x: np.ndarray, sr: int, out_sr: int = 1000, smooth_hz: float = 50.0) -> np.ndarray:
     """Onset-strength envelope at `out_sr`.
 
     Rectify, low-pass and decimate (block mean, done in chunks so no full-length
@@ -85,8 +85,8 @@ def envelope(x: np.ndarray, sr: int, out_sr: int = 1000) -> np.ndarray:
         np.maximum(env, 0, out=env)
     if len(env) < 16:
         return np.zeros(len(env), dtype=np.float32)
-    # ~50 Hz smoothing: keeps attacks a few ms sharp, removes carrier ripple.
-    sos = butter(2, min(50.0, 0.4 * out_sr), fs=out_sr, output="sos")
+    # ~50 Hz smoothing (default): keeps attacks a few ms sharp, removes carrier ripple.
+    sos = butter(2, min(smooth_hz, 0.4 * out_sr), fs=out_sr, output="sos")
     env = sosfiltfilt(sos, env).astype(np.float32)
     np.maximum(env, 0, out=env)
     level = float(np.mean(env))

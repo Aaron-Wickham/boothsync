@@ -424,3 +424,13 @@ def test_signed_has_no_negative_zero():
 
     assert _signed(-0.01) == "+0.0" or _signed(-0.01) == "0.0"
     assert _signed(-1.84) == "\u22121.8" and _signed(1.84) == "+1.8"
+
+
+def test_placed_by_clock_reason_copy_when_barely_moved():
+    from setcut.sync.clock_place import _placed_by_clock_reason
+
+    near = _placed_by_clock_reason(0.02)
+    assert near.short == "Matches camera clock"
+    assert near.detail == "Audio match agrees with where this camera's clock puts it."
+    far = _placed_by_clock_reason(-0.4)
+    assert far.short == "Placed using camera clock" and "−0.4 s from the first guess" in far.detail

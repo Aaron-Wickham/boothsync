@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, Response
 from setcut.api.services import ApiError, Services, find_recording, get_services
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
+from setcut.media.envelope import MAX_ENV_S, window_envelope
 from setcut.media.waveform import peaks
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -107,3 +108,29 @@ def waveform(
         return {"peaks": peaks(path, start, end, points)}
     except FFmpegError as exc:
         raise ApiError(422, {"error": "waveform_failed", "detail": exc.stderr_tail}) from None
+
+
+@router.get("/envelope")
+def beat_envelope(
+    project_id: str,
+    source: str,
+    start: float,
+    end: float,
+    points: int = Query(ge=2, le=4000),
+    svc: Services = Depends(get_services),
+) -> dict:
+    """Onset envelope (kick/snare transients) of [start, end] as `points` values in 0..1, at most 60 s.
+
+    Same sources and time convention as /waveform and /audio: MASTER time for `source=master`,
+    RECORDING time for `source=<rec_id>`; outside the media is silence. Normalised by the
+    window's 99th percentile, so each trace is scaled on its own.
+    """
+    if end <= start:
+        raise ApiError(400, {"error": "bad_range", "detail": "end must be greater than start"})
+    if end - start > MAX_ENV_S + 1e-9:
+        raise ApiError(400, {"error": "bad_range", "detail": f"at most {MAX_ENV_S:g} s per request"})
+    path = _audio_source(svc, project_id, source)
+    try:
+        return {"values": window_envelope(path, start, end, points)}
+    except FFmpegError as exc:
+        raise ApiError(422, {"error": "envelope_failed", "detail": exc.stderr_tail}) from None

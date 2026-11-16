@@ -231,6 +231,19 @@ def _signed(x: float) -> str:
     return f"{x:+.1f}".replace("-", "\u2212")
 
 
+def _placed_by_clock_reason(delta: float):
+    if abs(delta) < 0.05:
+        return _reason(
+            "placed_by_clock", "Matches camera clock",
+            "Audio match agrees with where this camera's clock puts it.", "info",
+        )
+    return _reason(
+        "placed_by_clock", "Placed using camera clock",
+        f"Matched near where this camera's clock puts it, {_signed(delta)} s from the first guess.",
+        "info",
+    )
+
+
 def _fmt_dur(seconds: float) -> str:
     return f"{seconds:.1f} s" if seconds < 60 else fmt_mss(seconds)
 
@@ -300,11 +313,7 @@ def _place_one(
         confidence = sum(flags) / len(windows) * float(np.median(inl_scores))
         return SyncResult(
             offset_s=a, drift_ppm=d_ppm, confidence=float(confidence), status="ok",
-            reasons=[_reason(
-                "placed_by_clock", "Placed using camera clock",
-                f"Matched near where this camera's clock puts it, {_signed(a - start)} s from the first guess.",
-                "info",
-            )],
+            reasons=[_placed_by_clock_reason(a - start)],
             windows=[SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=ok)
                      for (t, o, sc), ok in zip(windows, flags)],
             **keep,
