@@ -59,6 +59,13 @@
   --proxy-max-w: 480px;
   --strip-h: 72px;
   --wave-h: 120px;
+  --grid-max-h: 55vh;
+  --transport-h: 40px;
+  --lane-head-w: 180px;
+  --ruler-h: 24px;
+  --master-lane-h: 64px;
+  --status-edge: 3px;
+  --playhead-head: 9px;
 
   --r-sm: 3px;
   --r-md: 6px;
