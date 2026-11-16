@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SetCut setup: checks tools, installs engine and UI dependencies, creates ~/.setcut/luts.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+need() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "Missing required tool: $1. $2" >&2
+    exit 1
+  fi
+}
+
+need brew "Install Homebrew from https://brew.sh"
+need ffmpeg "Run: brew install ffmpeg"
+need ffprobe "Run: brew install ffmpeg"
+need uv "Run: brew install uv"
+need node "Run: brew install node"
+
+echo "Syncing engine dependencies..."
+(cd "$ROOT/engine" && uv sync)
+
+if [ -f "$ROOT/ui/package.json" ]; then
+  echo "Installing UI dependencies..."
+  (cd "$ROOT/ui" && npm install)
+fi
+
+mkdir -p "${SETCUT_HOME:-$HOME/.setcut}/luts"
+echo "Setup complete."

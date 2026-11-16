@@ -1,0 +1,27 @@
+[project]
+name = "setcut"
+version = "0.1.0"
+description = "SetCut engine: sync and auto-edit multi-cam DJ set footage"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "starlette>=0.39",
+    "pydantic>=2",
+    "numpy",
+    "scipy",
+    "soundfile",
+]
+
+[dependency-groups]
+dev = ["pytest", "httpx2"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/setcut"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
