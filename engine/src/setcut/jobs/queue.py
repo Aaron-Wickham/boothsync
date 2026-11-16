@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+"""In-process background job queue with progress events.
+
+Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy).
+Events are appended to a log (``events_since`` for sync inspection) and pushed
+to async subscribers via ``loop.call_soon_threadsafe``.
+"""
+
+import asyncio
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, AsyncIterator, Callable, Literal
+
+from pydantic import BaseModel
+
+ProgressFn = Callable[[float, str], None]
+
+_PROGRESS_MIN_INTERVAL_S = 0.1  # ~10 progress events/second per job
+
+
+class JobCancelled(Exception):
+    """Raised from a job's ProgressFn once the job has been cancelled."""
+
+
+class Job(BaseModel):
+    id: str
+    kind: Literal["probe", "proxy", "sync", "import"]
+    project_id: str
+    target: str | None = None
+    status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
+    progress: float = 0.0
+    message: str = ""
+    error: str | None = None
+
+
+_TERMINAL = ("done", "failed", "cancelled")
+
+
+class Subscription:
+    """Async iterator of events. Registered at creation; call aclose() to remove."""
+
+    def __init__(self, queue: JobQueue, loop: asyncio.AbstractEventLoop):
+        self._owner = queue
+        self.loop = loop
+        self.q: asyncio.Queue[dict] = asyncio.Queue()
+        self._closed = False
+
+    def __aiter__(self) -> Subscription:
+        return self
+
+    async def __anext__(self) -> dict:
+        if self._closed:
+            raise StopAsyncIteration
+        return await self.q.get()
+
+    async def aclose(self) -> None:
+        self._closed = True
+        self._owner._unsubscribe(self)
+
+
+class JobQueue:
+    def __init__(self, max_workers: int = 2):
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="setcut-job")
+        self._lock = threading.RLock()
+        self._jobs: dict[str, Job] = {}
+        self._order: list[str] = []
+        self._cancel_flags: dict[str, threading.Event] = {}
+        self._done_events: dict[str, threading.Event] = {}
+        self._events: list[dict] = []
+        self._subs: list[Subscription] = []
+
+    # -- public API -------------------------------------------------------
+    def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any]) -> Job:
+        job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target)  # type: ignore[arg-type]
+        with self._lock:
+            self._jobs[job.id] = job
+            self._order.append(job.id)
+            self._cancel_flags[job.id] = threading.Event()
+            self._done_events[job.id] = threading.Event()
+            self._publish_job(job)
+            snapshot = job.model_copy()
+        self._executor.submit(self._run, job.id, fn)
+        return snapshot
+
+    def get(self, job_id: str) -> Job:
+        with self._lock:
+            return self._jobs[job_id].model_copy()
+
+    def list(self, project_id: str) -> list[Job]:
+        with self._lock:
+            return [self._jobs[i].model_copy() for i in self._order if self._jobs[i].project_id == project_id]
+
+    def cancel(self, job_id: str) -> None:
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.status in _TERMINAL:
+                return
+            self._cancel_flags[job_id].set()
+            if job.status == "queued":
+                job.status = "cancelled"
+                job.message = "cancelled"
+                self._finish(job)
+            # running: the next ProgressFn call raises JobCancelled
+
+    def wait(self, job_id: str, timeout: float | None = None) -> bool:
+        """Block until the job reaches a terminal state (sync helper)."""
+        return self._done_events[job_id].wait(timeout)
+
+    def subscribe(self) -> Subscription:
+        """Must be called from a running event loop. Removed on aclose()."""
+        sub = Subscription(self, asyncio.get_running_loop())
+        with self._lock:
+            self._subs.append(sub)
+        return sub
+
+    def subscriber_count(self) -> int:
+        with self._lock:
+            return len(self._subs)
+
+    def events_since(self, index: int) -> list[dict]:
+        """All recorded events from position ``index`` on (sync inspection)."""
+        with self._lock:
+            return list(self._events[index:])
+
+    def publish_project_changed(self, project_id: str) -> None:
+        self._publish({"type": "project_changed", "project_id": project_id})
+
+    def shutdown(self) -> None:
+        """Cancel everything outstanding and wait for worker threads to exit."""
+        with self._lock:
+            ids = [i for i, j in self._jobs.items() if j.status not in _TERMINAL]
+        for i in ids:
+            self.cancel(i)
+        self._executor.shutdown(wait=True, cancel_futures=True)
+
+    # -- internals --------------------------------------------------------
+    def _unsubscribe(self, sub: Subscription) -> None:
+        with self._lock:
+            if sub in self._subs:
+                self._subs.remove(sub)
+
+    def _publish(self, event: dict) -> None:
+        with self._lock:
+            self._events.append(event)
+            subs = list(self._subs)
+        for sub in subs:
+            try:
+                sub.loop.call_soon_threadsafe(sub.q.put_nowait, event)
+            except RuntimeError:  # loop already closed
+                self._unsubscribe(sub)
+
+    def _publish_job(self, job: Job) -> None:
+        self._publish({"type": "job", "job": job.model_copy()})
+
+    def _finish(self, job: Job) -> None:
+        """Emit the terminal state (lock held by caller) and release waiters."""
+        self._publish_job(job)
+        self._done_events[job.id].set()
+
+    def _run(self, job_id: str, fn: Callable[[ProgressFn], Any]) -> None:
+        flag = self._cancel_flags[job_id]
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.status != "queued":  # cancelled while waiting
+                return
+            job.status = "running"
+            self._publish_job(job)
+
+        last_emit = 0.0
+
+        def progress(value: float, message: str = "") -> None:
+            nonlocal last_emit
+            if flag.is_set():
+                raise JobCancelled()
+            now = time.monotonic()
+            with self._lock:
+                job.progress = max(0.0, min(1.0, value))
+                job.message = message
+                if now - last_emit >= _PROGRESS_MIN_INTERVAL_S:
+                    last_emit = now
+                    self._publish_job(job)
+
+        try:
+            fn(progress)
+        except JobCancelled:
+            self._finalize(job_id, "cancelled", None)
+        except Exception as exc:  # noqa: BLE001 - job failures are data
+            self._finalize(job_id, "failed", f"{type(exc).__name__}: {exc}")
+        else:
+            self._finalize(job_id, "done", None)
+
+    def _finalize(self, job_id: str, status: str, error: str | None) -> None:
+        with self._lock:
+            job = self._jobs[job_id]
+            job.status = status  # type: ignore[assignment]
+            job.error = error
+            if status == "done":
+                job.progress = 1.0
+            self._finish(job)
