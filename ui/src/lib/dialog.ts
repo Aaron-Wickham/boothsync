@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -7,9 +7,10 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
  * inside, and focus goes back to whatever had it before when the dialog unmounts.
  */
 export function useDialogFocus(ref: RefObject<HTMLElement | null>) {
+  // Read during the first render: an autoFocus field inside the dialog has not stolen focus yet.
+  const [before] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   useEffect(() => {
     const root = ref.current;
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (root && !root.contains(document.activeElement)) root.querySelector<HTMLElement>(FOCUSABLE)?.focus();
 
     const onKey = (e: KeyboardEvent) => {
@@ -31,5 +32,5 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>) {
       document.removeEventListener("keydown", onKey);
       before?.focus();
     };
-  }, [ref]);
+  }, [ref, before]);
 }

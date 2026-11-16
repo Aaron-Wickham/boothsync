@@ -1,85 +1,183 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectSummary } from "../api/types";
+import { useDialogFocus } from "../lib/dialog";
+import { useEngineEvents } from "../lib/engine";
+import { truncateMiddle } from "../lib/path";
+import { isTyping } from "../lib/shortcuts";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "unknown", String(e)));
 
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const PATH_CHARS = 38; // about 280px of 12px mono
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+function SyncBadge({ p }: { p: ProjectSummary }) {
+  const s = p.sync_summary;
+  if (!s) return null;
+  const attention = s.review + s.manual_required;
+  if (attention > 0) return <span className="badge review">{attention === 1 ? "1 needs review" : `${attention} need review`}</span>;
+  if (s.pending > 0) return <span className="badge offline">{s.pending} not synced</span>;
+  if (s.ok > 0) return <span className="badge ok">Synced</span>;
+  return null;
 }
 
 export default function ProjectsHome() {
+  const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const selectedRef = useRef<number | null>(null);
+  const newBtn = useRef<HTMLButtonElement>(null);
+  const idBase = useId();
 
-  const refresh = useCallback(() => {
-    setLoad({ state: "loading" });
+  /** `silent` keeps the current list on screen (focus and reconnect refetches). */
+  const refresh = useCallback((silent = false) => {
+    if (!silent) setLoad({ state: "loading" });
     api.listProjects().then(
       (projects) => setLoad({ state: "ready", projects }),
-      (e) => setLoad({ state: "error", error: asApiError(e) }),
+      (e) => setLoad((cur) => (silent && cur.state === "ready" ? cur : { state: "error", error: asApiError(e) })),
     );
   }, []);
 
-  useEffect(refresh, [refresh]);
+  useEffect(() => refresh(), [refresh]);
+  useEffect(() => {
+    const onFocus = () => refresh(true);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refresh]);
+  useEngineEvents((e) => e.type === "reconnected" && refresh(true));
+
+  const projects = useMemo(
+    () => (load.state === "ready" ? [...load.projects].sort((a, b) => b.created_at.localeCompare(a.created_at)) : []),
+    [load],
+  );
+
+  // After the dialog closes (opened with N, so nothing to restore focus to), land on "New project".
+  const wasCreating = useRef(false);
+  useEffect(() => {
+    if (wasCreating.current && !creating && document.activeElement === document.body) newBtn.current?.focus();
+    wasCreating.current = creating;
+  }, [creating]);
+
+  useEffect(() => {
+    // Keep the index in a ref too: two keys can arrive before React re-renders.
+    const move = (f: (s: number | null) => number) => {
+      selectedRef.current = f(selectedRef.current);
+      setSelected(selectedRef.current);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (creating || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        setCreating(true);
+      } else if (e.key === "ArrowDown" && projects.length) {
+        e.preventDefault();
+        move((s) => (s == null ? 0 : Math.min(projects.length - 1, s + 1)));
+      } else if (e.key === "ArrowUp" && projects.length) {
+        e.preventDefault();
+        move((s) => (s == null ? 0 : Math.max(0, s - 1)));
+      } else if (e.key === "Enter" && selectedRef.current != null && !(e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName))) {
+        const p = projects[selectedRef.current!];
+        if (p && !p.offline) navigate(`/p/${p.id}/import`);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [creating, projects, navigate]);
+
+  const empty = load.state === "ready" && projects.length === 0;
 
   return (
     <main className="screen">
       <div className="screen-head">
         <h1>Projects</h1>
-        <button className="btn primary" onClick={() => setCreating(true)}>
+        <button ref={newBtn} className={`btn${empty ? "" : " primary"}`} onClick={() => setCreating(true)}>
           New project
         </button>
       </div>
 
       {load.state === "loading" && (
-        <p className="muted" role="status">
-          Loading projects...
-        </p>
+        <div className="panel" aria-busy="true">
+          <span className="sr-only" role="status">
+            Loading projects
+          </span>
+          <ul className="rows" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <li key={i}>
+                <span className="skeleton skeleton-row" />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {load.state === "error" && (
         <div className="notice error" role="alert">
           <span className="grow">
             {load.error.status === 0
-              ? "Can't reach the engine. Start it with scripts/dev.sh, then retry."
+              ? "Can't reach the engine. Start it with SetCut.command, then retry."
               : `Couldn't load projects: ${load.error.detail || load.error.code}`}
           </span>
-          <button className="btn" onClick={refresh}>
+          <button className="btn" onClick={() => refresh()}>
             Retry
           </button>
         </div>
       )}
 
-      {load.state === "ready" && load.projects.length === 0 && (
-        <div className="panel panel-pad">
-          <h2>No projects yet</h2>
-          <p className="muted">Create one to start syncing footage to your master audio.</p>
+      {empty && (
+        <div className="panel panel-pad empty">
+          <p>No projects yet. Create one to start syncing footage.</p>
+          <button className="btn primary" onClick={() => setCreating(true)}>
+            New project
+          </button>
         </div>
       )}
 
-      {load.state === "ready" && load.projects.length > 0 && (
+      {load.state === "ready" && projects.length > 0 && (
         <div className="panel">
-          <ul className="rows">
-            {load.projects.map((p) => (
-              <li key={p.id}>
-                <span className="name grow">{p.name}</span>
-                {p.offline && <span className="badge offline">Offline</span>}
-                <span className="meta">{plural(p.camera_count, "camera")}</span>
-                <span className="meta mono">{new Date(p.created_at).toLocaleDateString()}</span>
-                {p.offline ? (
-                  <button className="btn" disabled aria-label={`Open ${p.name}`} title="The project folder is not available">
-                    Open
-                  </button>
-                ) : (
-                  <Link className="btn" to={`/p/${p.id}/import`} aria-label={`Open ${p.name}`}>
-                    Open
-                  </Link>
-                )}
-              </li>
-            ))}
+          <ul className="rows projects">
+            {projects.map((p, i) => {
+              const descId = `${idBase}-${p.id}`;
+              const open = () => !p.offline && navigate(`/p/${p.id}/import`);
+              return (
+                <li
+                  key={p.id}
+                  className={`${p.offline ? "offline" : ""}${selected === i ? " selected" : ""}`.trim()}
+                  aria-current={selected === i ? "true" : undefined}
+                  aria-describedby={descId}
+                  onClick={open}
+                >
+                  <span className="name grow">{p.name}</span>
+                  {p.offline && (
+                    <span className="badge offline">
+                      <span aria-hidden="true">⊘ </span>Offline
+                    </span>
+                  )}
+                  <SyncBadge p={p} />
+                  <span className="meta">{plural(p.camera_count, "camera")}</span>
+                  <span className="meta mono">{formatDate(p.created_at)}</span>
+                  <span className="mono path" title={p.folder}>
+                    {truncateMiddle(p.folder, PATH_CHARS)}
+                  </span>
+                  <span id={descId} className="sr-only">
+                    {p.offline ? `Offline. Connect the drive with ${p.folder} to open.` : `Folder ${p.folder}`}
+                  </span>
+                  {p.offline ? (
+                    <span className="meta">Connect drive</span>
+                  ) : (
+                    <Link className="btn" to={`/p/${p.id}/import`} aria-label={`Open ${p.name}`} onClick={(e) => e.stopPropagation()}>
+                      Open
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -91,10 +189,25 @@ export default function ProjectsHome() {
 
 function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
+  const ref = useRef<HTMLFormElement>(null);
   const [name, setName] = useState("");
   const [folder, setFolder] = useState<string | undefined>();
+  const [defaultDir, setDefaultDir] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useDialogFocus(ref);
+
+  useEffect(() => {
+    let live = true;
+    api.health().then(
+      (h) => live && setDefaultDir(h.default_project_dir),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -104,11 +217,14 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
 
   async function chooseFolder() {
     setError(null);
+    setPicking(true);
     try {
       const { paths } = await api.pick("folder");
       if (paths[0]) setFolder(paths[0]);
     } catch (e) {
       setError(asApiError(e).detail || "The folder picker failed.");
+    } finally {
+      setPicking(false);
     }
   }
 
@@ -127,22 +243,37 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const shown = folder ?? defaultDir;
   return (
     <div className="overlay">
-      <form className="panel dialog" role="dialog" aria-modal="true" aria-labelledby="np-title" onSubmit={submit}>
+      <form ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby="np-title" onSubmit={submit}>
         <h2 id="np-title">New project</h2>
         <div className="field">
           <label htmlFor="np-name">Name</label>
-          <input id="np-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+          <input
+            id="np-name"
+            className="input"
+            autoFocus
+            placeholder="#013 Panorama Bar"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </div>
         <div className="field">
           <span className="field-label">Folder</span>
           <div className="row">
-            <span className={`grow mono path${folder ? "" : " muted"}`}>{folder ?? "Default location"}</span>
-            <button type="button" className="btn" onClick={chooseFolder}>
-              Choose folder
+            <span className={`grow mono path${folder ? "" : " muted"}`} title={shown ?? undefined}>
+              {shown ?? "Default location"}
+            </span>
+            <button type="button" className="btn" disabled={picking} onClick={chooseFolder}>
+              {picking ? "Choose folder…" : "Choose folder"}
             </button>
           </div>
+          {picking ? (
+            <p className="hint">Finder picker is open. It may be behind this window.</p>
+          ) : (
+            <p className="hint">Put it on the drive with your footage.</p>
+          )}
         </div>
         {error && (
           <p className="field-error" role="alert">
@@ -154,7 +285,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
             Cancel
           </button>
           <button type="submit" className="btn primary" disabled={!name.trim() || busy}>
-            Create project
+            {busy ? "Creating…" : "Create project"}
           </button>
         </div>
       </form>
