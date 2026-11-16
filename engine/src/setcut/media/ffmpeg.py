@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+from collections import deque
+from collections.abc import Callable
+from pathlib import Path
+
+
+class FFmpegError(RuntimeError):
+    def __init__(self, stderr_tail: str):
+        super().__init__(stderr_tail)
+        self.stderr_tail = stderr_tail
+
+
+def run_ffprobe(path: Path) -> dict:
+    proc = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_streams", "-show_format",
+            "-of", "json", str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise FFmpegError(proc.stderr[-2000:])
+    return json.loads(proc.stdout)
+
+
+def run_ffmpeg(
+    args: list[str],
+    duration_s: float | None = None,
+    on_progress: Callable[[float], None] | None = None,
+) -> None:
+    """Run ffmpeg with `-progress pipe:1`; report fraction done via on_progress."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", *args]
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    # Drain stderr in a thread so a full pipe can't deadlock ffmpeg.
+    tail: deque[str] = deque(maxlen=40)
+
+    def _drain() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            tail.append(line.rstrip())
+
+    t = threading.Thread(target=_drain, daemon=True)
+    t.start()
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        key, _, val = line.strip().partition("=")
+        if key in ("out_time_us", "out_time_ms") and on_progress and duration_s:
+            try:
+                secs = int(val) / 1_000_000
+            except ValueError:
+                continue
+            on_progress(max(0.0, min(1.0, secs / duration_s)))
+    rc = proc.wait()
+    t.join(timeout=2)
+    if rc != 0:
+        raise FFmpegError("\n".join(tail))
+    if on_progress:
+        on_progress(1.0)

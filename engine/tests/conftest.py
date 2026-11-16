@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+
+def _run(args: list[str]) -> None:
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
+        check=True,
+        capture_output=True,
+    )
+
+
+def make_wav(tmp_path: Path, name: str, samples: np.ndarray, sr: int = 48000) -> Path:
+    path = Path(tmp_path) / name
+    sf.write(str(path), np.asarray(samples, dtype=np.float32), sr, subtype="PCM_16")
+    return path
+
+
+def noise_bursts(seconds: float, sr: int, seed: int) -> np.ndarray:
+    """Deterministic pseudo-music signal: sparse clicks plus short noise bursts."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * sr)
+    out = np.zeros(n, dtype=np.float32)
+    for _ in range(max(1, int(seconds * 4))):  # clicks
+        i = int(rng.integers(0, n))
+        out[i] += rng.choice([-1.0, 1.0]) * rng.uniform(0.5, 1.0)
+    for _ in range(max(1, int(seconds * 3))):  # bursts
+        start = int(rng.integers(0, n))
+        length = int(rng.integers(int(0.01 * sr), int(0.08 * sr)))
+        seg = rng.standard_normal(min(length, n - start)).astype(np.float32)
+        seg *= np.hanning(len(seg)).astype(np.float32) * rng.uniform(0.2, 0.7)
+        out[start : start + len(seg)] += seg
+    return np.clip(out, -1.0, 1.0)
+
+
+def make_video(
+    tmp_path: Path,
+    name: str,
+    *,
+    w: int = 640,
+    h: int = 360,
+    fps: str = "30000/1001",
+    seconds: float = 3.0,
+    pix_fmt: str = "yuv420p",
+    color_trc: str | None = None,
+    audio: np.ndarray | None = None,
+    sr: int = 48000,
+    gopro_tags: bool = False,
+    no_audio: bool = False,
+) -> Path:
+    tmp_path = Path(tmp_path)
+    out = tmp_path / name
+    args = ["-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={fps}:duration={seconds}"]
+    if not no_audio:
+        if audio is not None:
+            wav = make_wav(tmp_path, f"_{name}.audio.wav", audio, sr)
+            args += ["-i", str(wav)]
+        else:
+            args += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={sr}:duration={seconds}"]
+    ten_bit = "10" in pix_fmt
+    if ten_bit:
+        args += ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none"]
+    else:
+        args += ["-c:v", "libx264", "-preset", "ultrafast"]
+    args += ["-pix_fmt", pix_fmt]
+    if color_trc:
+        args += ["-color_trc", color_trc]
+    if gopro_tags:
+        args += ["-metadata:s:v:0", "handler_name=GoPro H.265"]
+    if no_audio:
+        args += ["-an"]
+    else:
+        args += ["-c:a", "aac", "-ar", str(sr), "-shortest"]
+    args += [str(out)]
+    _run(args)
+    return out
+
+
+@pytest.fixture
+def video_factory(tmp_path):
+    def _make(name: str, **kw):
+        return make_video(tmp_path, name, **kw)
+
+    return _make
