@@ -42,7 +42,7 @@ def test_chapters_chained_in_order(tmp_path):
     assert [m.path for m in recs[0].media] == [str(b), str(a)]
     assert recs[0].duration_s == 20.0
     assert recs[0].warnings == []
-    assert recs[0].id == sha1(str(b).encode()).hexdigest()[:12]
+    assert recs[0].id == sha1(str(b.resolve()).encode()).hexdigest()[:12]
 
 
 def test_two_recordings_separate(tmp_path):
@@ -88,3 +88,22 @@ def test_non_gopro_ordered_by_creation_time(tmp_path):
     m = {a: info(a, created=t(12)), b: info(b, created=t(9)), c: info(c, created=t(9))}
     recs = group_recordings([a, b, c], m)
     assert [r.files[0] for r in recs] == [str(b), str(c), str(a)]
+
+
+def test_same_name_in_different_folders_not_merged(tmp_path):
+    a = tmp_path / "GOPRO 1" / "GX010042.MP4"
+    b = tmp_path / "GOPRO 2" / "GX010042.MP4"
+    recs = group_recordings([a, b], infos(a, b))
+    assert len(recs) == 2
+    assert [r.files for r in recs] == [[str(a)], [str(b)]]
+    assert recs[0].id != recs[1].id
+    assert all(r.warnings == [] for r in recs)
+
+
+def test_duplicate_chapter_in_same_folder_ignored_with_warning(tmp_path):
+    a = tmp_path / "GX010042.MP4"
+    b = tmp_path / "gx010042.mp4"
+    recs = group_recordings([a, b], infos(a, b))
+    assert len(recs) == 1
+    assert len(recs[0].files) == 1
+    assert any(w.startswith("Duplicate chapter 1 ignored") for w in recs[0].warnings)

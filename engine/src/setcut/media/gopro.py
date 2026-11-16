@@ -48,7 +48,7 @@ def collect_media_files(paths: list[Path]) -> list[Path]:
 
 def _recording(files: list[Path], infos: dict[Path, MediaInfo], warnings: list[str]) -> Recording:
     return Recording(
-        id=sha1(str(files[0]).encode()).hexdigest()[:12],
+        id=sha1(str(Path(files[0]).resolve()).encode()).hexdigest()[:12],
         files=[str(f) for f in files],
         media=[infos[f] for f in files],
         duration_s=sum(infos[f].duration_s for f in files),
@@ -57,18 +57,26 @@ def _recording(files: list[Path], infos: dict[Path, MediaInfo], warnings: list[s
 
 
 def group_recordings(files: list[Path], infos: dict[Path, MediaInfo]) -> list[Recording]:
-    groups: dict[tuple[str, int], list[tuple[int, Path]]] = {}
+    groups: dict[tuple[Path, str, int], list[tuple[int, Path]]] = {}
     singles: list[Path] = []
     for f in files:
         n = parse_gopro_name(f.name)
         if n is None:
             singles.append(f)
         else:
-            groups.setdefault((n.prefix, n.file_no), []).append((n.chapter, f))
+            groups.setdefault((f.parent, n.prefix, n.file_no), []).append((n.chapter, f))
 
     recordings: list[Recording] = []
     for chapters in groups.values():
         chapters.sort(key=lambda cf: (cf[0], cf[1].name))
+        dup_warnings: list[str] = []
+        unique: list[tuple[int, Path]] = []
+        for cf in chapters:
+            if unique and unique[-1][0] == cf[0]:
+                dup_warnings.append(f"Duplicate chapter {cf[0]} ignored: {cf[1].name}")
+            else:
+                unique.append(cf)
+        chapters = unique
         runs: list[list[tuple[int, Path]]] = [[chapters[0]]]
         gaps: list[str | None] = [None]  # warning that links run i-1 to run i
         for prev, cur in zip(chapters, chapters[1:]):
@@ -79,6 +87,7 @@ def group_recordings(files: list[Path], infos: dict[Path, MediaInfo]) -> list[Re
                 runs[-1].append(cur)
         for i, run in enumerate(runs):
             warns = [w for w in (gaps[i], gaps[i + 1] if i + 1 < len(runs) else None) if w]
+            warns += dup_warnings
             recordings.append(_recording([f for _, f in run], infos, warns))
     for f in singles:
         recordings.append(_recording([f], infos, []))
