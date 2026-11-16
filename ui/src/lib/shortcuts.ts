@@ -25,9 +25,23 @@ export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "↵", action: "Edit the focused camera name" },
 ];
 
+export const SYNC_SHORTCUTS: Shortcut[] = [
+  { keys: "↑ ↓", action: "Previous or next recording" },
+  { keys: "⇧N", action: "Next recording needing attention" },
+  { keys: "[ ]", action: "Previous or next check point" },
+  { keys: "Space", action: "Audition or stop" },
+  { keys: "⌥← ⌥→", action: "Nudge 1 frame back or forward" },
+  { keys: "⌥⇧← ⌥⇧→", action: "Nudge 10 ms back or forward" },
+  { keys: "⌥0", action: "Reset nudge" },
+  { keys: "⇧↵", action: "Accept as synced" },
+  { keys: "M", action: "Set offset by hand" },
+  { keys: "⌘↵", action: "Continue to timeline" },
+];
+
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */
 export function shortcutsFor(pathname: string): Shortcut[] {
-  const own = pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : [];
+  const own =
+    pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : [];
   return [...own, ...GLOBAL_SHORTCUTS];
 }
 

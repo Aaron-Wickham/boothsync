@@ -1,0 +1,311 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { api } from "../api/client";
+import ConfirmDialog from "../components/ConfirmDialog";
+import SyncInspector from "../components/SyncInspector";
+import SyncTable, { type SyncRow } from "../components/SyncTable";
+import { allSynced, failedSyncTargets } from "../lib/attention";
+import { describeError } from "../lib/errors";
+import { latestJob, useJobStats } from "../lib/jobs";
+import { isTyping, modalOpen } from "../lib/shortcuts";
+import { needsAttention } from "../lib/status";
+import { continueGateText, fileStem, rerunConfirmText, rerunPlan, reviewOrder, summaryCounts, type SummaryCounts } from "../lib/syncReview";
+import { useNudgeQueues } from "../lib/useNudgeQueue";
+import { useProjectContext } from "../lib/useProject";
+
+const PANE_MIN = 560;
+const PANE_STEP = 16;
+
+const COUNT_BADGES: [keyof SummaryCounts, string, string][] = [
+  ["manual_required", "manual", "needs offset"],
+  ["needs_review", "review", "needs review"],
+  ["failed", "failed", "failed"],
+  ["running", "running", "running"],
+  ["pending", "offline", "not synced"],
+  ["synced", "ok", "synced"],
+];
+
+export default function SyncReview() {
+  const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const stats = useJobStats(jobs);
+  const queues = useNudgeQueues(project, refetch);
+  const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
+  const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
+
+  // ---- frozen order: set on load and when a re-run finishes, never while he works ----
+  const [order, setOrder] = useState<string[]>(() => reviewOrder(project, failed));
+  const [resortPending, setResortPending] = useState(false);
+  useEffect(() => {
+    // New recordings join at the end; removed ones drop out. Nothing already listed moves.
+    const ids = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
+    setOrder((cur) => {
+      const kept = cur.filter((id) => ids.has(id));
+      const added = reviewOrder(project, failed).filter((id) => !kept.includes(id));
+      return added.length || kept.length !== cur.length ? [...kept, ...added] : cur;
+    });
+  }, [project, failed]);
+  useEffect(() => {
+    if (!resortPending || syncActive) return;
+    setResortPending(false);
+    void refetch().then((p) => p && setOrder(reviewOrder(p, failedSyncTargets(jobs))));
+  }, [resortPending, syncActive, refetch, jobs]);
+
+  const rows: SyncRow[] = useMemo(() => {
+    const byId = new Map(project.cameras.flatMap((c) => c.recordings.map((r) => [r.id, { camera: c, recording: r }] as const)));
+    return order.flatMap((id) => {
+      const hit = byId.get(id);
+      return hit ? [{ ...hit, sync: queues.display(id), syncJob: latestJob(jobs, "sync", id) }] : [];
+    });
+  }, [order, project, jobs, queues]);
+
+  // ---- selection (?rec= preselects; the first, most urgent row otherwise) ----
+  const requested = params.get("rec");
+  const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : (order[0] ?? null)));
+  useEffect(() => {
+    if (requested && requested !== selected && order.includes(requested)) setSelected(requested);
+    // follow the URL only when it changes (a Timeline link), not on every selection
+  }, [requested]);
+  useEffect(() => {
+    if (selected && !order.includes(selected)) setSelected(order[0] ?? null);
+    else if (!selected && order.length) setSelected(order[0]);
+  }, [order, selected]);
+  const select = useCallback(
+    (id: string) => {
+      setSelected(id);
+      setParams((p) => {
+        const next = new URLSearchParams(p);
+        next.set("rec", id);
+        return next;
+      }, { replace: true });
+    },
+    [setParams],
+  );
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const open = useCallback(
+    (id: string) => {
+      select(id);
+      requestAnimationFrame(() => headingRef.current?.focus());
+    },
+    [select],
+  );
+  // Keep keyboard focus on the selected row when it moves by keys.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLTableRowElement && active.closest(".sync-table") && selected)
+      document.querySelector<HTMLElement>(`.sync-table tr[data-rec="${CSS.escape(selected)}"]`)?.focus();
+  }, [selected]);
+
+  const attentionRows = rows.filter((r) => needsAttention(project.sync[r.recording.id], failed.has(r.recording.id)));
+  const counts = summaryCounts(project, jobs);
+  const everythingSynced = attentionRows.length === 0 && allSynced(project);
+
+  // ---- re-run all ----
+  const plan = rerunPlan(project);
+  const [confirmRerun, setConfirmRerun] = useState(false);
+  const [rerunBusy, setRerunBusy] = useState(false);
+  const [rerunError, setRerunError] = useState<string | null>(null);
+  const runAll = async () => {
+    setRerunBusy(true);
+    setRerunError(null);
+    try {
+      const started = await api.resync(project.id);
+      started.forEach(upsertJob);
+      setResortPending(true);
+      setConfirmRerun(false);
+    } catch (e) {
+      setRerunError(describeError(e, "Couldn't start the re-run. Try again."));
+    } finally {
+      setRerunBusy(false);
+    }
+  };
+  const askRerun = () => {
+    setRerunError(null);
+    if (plan.needsConfirm) setConfirmRerun(true);
+    else void runAll();
+  };
+
+  // ---- continue (soft gate) ----
+  const [gateOpen, setGateOpen] = useState(false);
+  const toTimeline = useCallback(() => navigate(`/p/${project.id}/timeline`), [navigate, project.id]);
+  const tryContinue = useCallback(() => (attentionRows.length ? setGateOpen(true) : toTimeline()), [attentionRows.length, toTimeline]);
+
+  // ---- resizable split ----
+  const [paneW, setPaneW] = useState<number | null>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const clampPane = (w: number) => {
+    const total = splitRef.current?.clientWidth ?? 0;
+    const max = total > 0 ? Math.max(PANE_MIN, total - 480) : Number.POSITIVE_INFINITY;
+    return Math.round(Math.min(max, Math.max(PANE_MIN, w)));
+  };
+  const onDividerKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const cur = paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? PANE_MIN;
+    setPaneW(clampPane(cur + (e.key === "ArrowRight" ? PANE_STEP : -PANE_STEP)));
+  };
+  const onDividerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const left = splitRef.current?.getBoundingClientRect().left ?? 0;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => setPaneW(clampPane(ev.clientX - left));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  // ---- screen keys: ↑ ↓ ⇧N ⌘↵ (inspector keys live in the inspector) ----
+  const live = useRef({ rows, selected, select, tryContinue, attentionRows });
+  live.current = { rows, selected, select, tryContinue, attentionRows };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (modalOpen()) return;
+      const k = live.current;
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        k.tryContinue();
+        return;
+      }
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const idx = k.rows.findIndex((r) => r.recording.id === k.selected);
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
+        if (e.target instanceof HTMLElement && e.target.closest('[role="listbox"], [role="slider"], [role="separator"]')) return;
+        e.preventDefault();
+        const next = k.rows[Math.max(0, Math.min(k.rows.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)))];
+        if (next) k.select(next.recording.id);
+      } else if (e.key === "N") {
+        const att = k.attentionRows;
+        if (!att.length) return;
+        e.preventDefault();
+        const after = att.find((r) => k.rows.indexOf(r) > idx) ?? att[0];
+        k.select(after.recording.id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const sel = rows.find((r) => r.recording.id === selected);
+  const noRecordings = rows.length === 0;
+
+  return (
+    <>
+      <div className="readiness">
+        <h1>Sync review</h1>
+        <div className="counts">
+          {COUNT_BADGES.filter(([k]) => counts[k] > 0).map(([k, cls, words]) => (
+            <span key={k} className={`badge ${cls}`}>{`${counts[k]} ${words}`}</span>
+          ))}
+          {everythingSynced && <span>All recordings synced.</span>}
+          {syncActive && stats.etaMin != null && <span>{`~${stats.etaMin} min left`}</span>}
+        </div>
+        <div className="right">
+          <button type="button" className="btn" disabled={readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0} onClick={askRerun}>
+            {rerunBusy ? "Starting…" : syncActive ? "Sync running…" : "Re-run sync"}
+          </button>
+          <button type="button" className="btn primary" disabled={noRecordings} onClick={tryContinue}>
+            Continue to timeline
+          </button>
+        </div>
+      </div>
+
+      {rerunError && !confirmRerun && (
+        <div className="notice error stack-gap" role="alert">
+          <span className="grow">{rerunError}</span>
+          <button type="button" className="btn" onClick={() => void runAll()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!project.master_audio && (
+        <div className="notice stack-gap" role="status">
+          <span className="grow">Set the master audio on Import to sync.</span>
+          <Link to={`/p/${project.id}/import`}>Go to Import</Link>
+        </div>
+      )}
+
+      {noRecordings ? (
+        <div className="panel panel-body empty">
+          <p>
+            Nothing to review yet. <Link to={`/p/${project.id}/import`}>Add footage on Import</Link>.
+          </p>
+        </div>
+      ) : (
+        <div ref={splitRef} className="sync-split" style={paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}>
+          <div className="panel sync-pane">
+            <SyncTable rows={rows} fps={project.settings.fps ?? { num: 30, den: 1 }} selected={selected} onSelect={select} onOpen={open} />
+          </div>
+          <div
+            className="divider"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the recordings list"
+            aria-valuemin={PANE_MIN}
+            aria-valuenow={paneW ?? PANE_MIN}
+            tabIndex={0}
+            onKeyDown={onDividerKey}
+            onPointerDown={onDividerDown}
+          />
+          {sel && (
+            <SyncInspector
+              key={sel.recording.id}
+              project={project}
+              camera={sel.camera}
+              recording={sel.recording}
+              sync={sel.sync}
+              queue={queues.state(sel.recording.id)}
+              syncJob={sel.syncJob}
+              etaMin={stats.etaMin}
+              readOnly={readOnly}
+              onNudge={(d) => queues.nudge(sel.recording.id, d)}
+              onRetryNudge={() => queues.retry(sel.recording.id)}
+              onDismissNudge={() => queues.dismiss(sel.recording.id)}
+              refetch={refetch}
+              upsertJob={upsertJob}
+              headingRef={headingRef}
+            />
+          )}
+        </div>
+      )}
+
+      {confirmRerun && (
+        <ConfirmDialog
+          title="Re-run sync?"
+          confirmLabel="Re-run sync"
+          busyLabel="Starting…"
+          busy={rerunBusy}
+          error={rerunError}
+          onConfirm={() => void runAll()}
+          onCancel={() => {
+            setConfirmRerun(false);
+            setRerunError(null);
+          }}
+        >
+          {rerunConfirmText(plan)}
+        </ConfirmDialog>
+      )}
+      {gateOpen && (
+        <ConfirmDialog
+          title="Continue to the timeline?"
+          confirmLabel="Continue anyway"
+          cancelLabel="Review them"
+          tone="default"
+          onConfirm={() => {
+            setGateOpen(false);
+            toTimeline();
+          }}
+          onCancel={() => {
+            setGateOpen(false);
+            if (attentionRows[0]) open(attentionRows[0].recording.id);
+          }}
+        >
+          {continueGateText(attentionRows.map((r) => ({ camera: r.camera.label, file: fileStem(r.recording.files[0] ?? r.recording.id) })))}
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}

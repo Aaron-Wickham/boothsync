@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { EngineProvider } from "./lib/engine";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
+import SyncReview from "./screens/SyncReview";
 import HomeShell from "./shell/HomeShell";
 import ProjectShell from "./shell/ProjectShell";
 
@@ -25,7 +26,7 @@ export default function App() {
         <Route path="/p/:id" element={<ProjectShell />}>
           <Route index element={<Navigate to="import" replace />} />
           <Route path="import" element={<ImportScreen />} />
-          <Route path="sync" element={<Placeholder title="Sync review" />} />
+          <Route path="sync" element={<SyncReview />} />
           <Route path="timeline" element={<Placeholder title="Timeline" />} />
         </Route>
       </Routes>

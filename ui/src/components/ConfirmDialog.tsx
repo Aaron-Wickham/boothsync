@@ -10,12 +10,16 @@ interface Props {
   busy?: boolean;
   /** Confirm button text while busy, e.g. "Replacing…". */
   busyLabel?: string;
+  /** "danger" (default) fills the confirm button red; "default" for a non-destructive choice. */
+  tone?: "danger" | "default";
+  /** Defaults to "Cancel". It keeps the initial focus either way. */
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** Modal confirm. Focus starts on Cancel; the filled danger button is allowed only here (DESIGN.md). */
-export default function ConfirmDialog({ title, children, confirmLabel, busyLabel, error, busy, onConfirm, onCancel }: Props) {
+export default function ConfirmDialog({ title, children, confirmLabel, busyLabel, error, busy, tone = "danger", cancelLabel = "Cancel", onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const bodyId = useId();
@@ -39,9 +43,9 @@ export default function ConfirmDialog({ title, children, confirmLabel, busyLabel
         )}
         <div className="row dialog-actions">
           <button type="button" className="btn" disabled={busy} onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
-          <button type="button" className="btn danger" disabled={busy} onClick={onConfirm}>
+          <button type="button" className={tone === "danger" ? "btn danger" : "btn"} disabled={busy} onClick={onConfirm}>
             {busy && busyLabel ? busyLabel : confirmLabel}
           </button>
         </div>

@@ -11,6 +11,8 @@ vi.mock("../api/client", async (orig) => {
   return {
     ...actual,
     api: {
+      // the Sync review route renders the real screen
+      proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(),
     },
@@ -42,6 +44,7 @@ function renderAt(path = "/p/p1/import") {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};

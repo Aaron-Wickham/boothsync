@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
 import ImportSkeleton from "../components/ImportSkeleton";
+import SyncSkeleton from "../components/SyncSkeleton";
 import { useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { ProjectContext, useProject } from "../lib/useProject";
@@ -10,7 +11,9 @@ export default function ProjectShell() {
   const { id = "" } = useParams();
   const state = useProject(id);
   const lost = useEngineLost();
-  const onImport = useLocation().pathname.endsWith("/import");
+  const { pathname } = useLocation();
+  const onImport = pathname.endsWith("/import");
+  const onSync = pathname.endsWith("/sync");
   const { project } = state;
 
   let body;
@@ -50,6 +53,7 @@ export default function ProjectShell() {
         </span>
         <span className="skeleton title-skel" aria-hidden="true" />
         {onImport && <ImportSkeleton />}
+        {onSync && <SyncSkeleton />}
       </main>
     );
   }
