@@ -18,7 +18,15 @@ from setcut.project.models import (
     SyncResult,
     SyncWindow,
 )
-from setcut.sync.clock_place import SEARCH_S, _fit, _windows, clock_starts, place_camera
+from setcut.sync.clock_place import (
+    SEARCH_S,
+    ClockModel,
+    _fit,
+    _place_one,
+    _windows,
+    clock_starts,
+    place_camera,
+)
 from setcut.sync.service import sync_arrays
 
 SR = 16000
@@ -254,6 +262,8 @@ def test_strong_result_far_from_clock_is_kept_and_flagged(signals):
     (why,) = [r for r in r2.reasons if r.code == "clock_disagrees"]
     assert why.level == "warn" and why.short == "Camera clock disagrees"
     assert why.detail.startswith("Audio match is ") and why.detail.endswith("the clock may have jumped.")
+    gap = DECOY_AT - true_offset("r2")  # the audio sits later than the clock says: signed +
+    assert f"+{gap:.0f}" in why.detail or f"+{gap:.1f}" in why.detail
 
 
 def test_low_score_inliers_near_clock_are_not_promoted(signals):
@@ -334,3 +344,55 @@ def test_mid_length_clip_gets_two_centred_windows(signals):
     wins = _windows(master, clip, true_offset("r4"))
     assert [round(w[0], 3) for w in wins] == [3.0, 9.0]
     assert all(abs(w[1] - true_offset("r4")) < 0.005 and w[2] > 0.5 for w in wins)
+
+
+# -- fix round 2: repeats and thin evidence in multi-window clips ----------------------
+
+
+def _looping_master(seconds: float, loop_at: float, loop_len: float) -> np.ndarray:
+    m = noise_bursts(seconds, SR, seed=31)
+    a = int(loop_at * SR)
+    chunk = m[a : a + int(0.6 * SR)].copy()
+    lo, hi = a - 3 * SR, a + int((loop_len + 3) * SR)
+    m[lo:hi] = np.tile(chunk, (hi - lo) // len(chunk) + 1)[: hi - lo]
+    return m
+
+
+def _one_rec(dur: float) -> Recording:
+    return Recording(id="x", files=["/cam/x.mp4"], media=[_media(dur, BASE)], duration_s=dur)
+
+
+@pytest.mark.parametrize("err", [0.7, 1.2])
+def test_mid_clip_in_repeating_music_is_not_confirmed(err):
+    m = _looping_master(60, 10.0, 12.0)
+    clip = m[10 * SR : 22 * SR].copy()
+    rec = _one_rec(12.0)
+    model = ClockModel("start", 10.0 + err - BASE.timestamp(), ("a", "b"), 0.0)
+    old = _weak(40.0, 0, ["ambiguous_match", "few_check_points"])
+    out = _place_one(rec, old, model, m, lambda r: clip, FPS)
+    assert out is not None and out.status != "ok"
+    assert "ambiguous_match" in [r.code for r in out.reasons]
+
+
+def test_two_usable_of_twenty_windows_do_not_confirm():
+    wins = [(4.0 + 8 * i, 100.0, 0.5 if i in (3, 11) else 0.05) for i in range(20)]
+    assert _fit(wins, FPS, 0.0) is None
+
+
+def test_weak_old_offset_consistent_with_clock_is_kept(signals):
+    master, recs = signals
+    cam = _camera("start")
+    sync = _base_sync(signals)
+    model = clock_starts(cam, sync, FPS)
+    p = model.predict(cam.recordings[1])
+    old_off = p + 0.3
+    sync["r2"] = SyncResult(
+        offset_s=old_off, drift_ppm=0.0, confidence=0.25, status="needs_review",
+        windows=[SyncWindow(rec_t=4.0, offset_s=old_off, score=0.25, inlier=True)],
+        reasons=[SyncReason(code="few_check_points", short="x", detail="x")],
+    )
+    silent = {**recs, "r2": np.zeros_like(recs["r2"])}
+    r2 = place_camera(_project(cam, sync), cam, master, _loader(silent), _noop)["r2"]
+    assert r2.offset_s == old_off and r2.status == "needs_review"
+    assert any(r.level == "warn" and r.detail == "Weak sound match, consistent with the camera clock; check it by eye."
+               for r in r2.reasons)

@@ -52,7 +52,8 @@ MAX_DRIFT_PPM = 200.0  # a camera clock never drifts more than this
 AGREE_MIN_SCORE = 0.3  # existing inliers below this don't count towards agreement
 AMBIGUITY_CLEAR_SCORE = 0.6  # median inlier score that settles "music repeats"
 SINGLE_MIN_SCORE = 0.45  # one short window: score needed...
-SINGLE_MIN_RATIO = 1.5  # ...and how clearly its peak beats any other lag (> 0.25 s away)
+SINGLE_MIN_RATIO = 1.5  # every ok placement: median peak ratio of its inlier windows
+MIN_INLIER_SHARE_ALL = 0.3  # inliers must also be this share of all windows
 
 # Reasons this pass settles itself (the clock resolves them, or review re-adds them).
 _SETTLED = ("few_check_points", "overlaps_recording", "clock_disagrees",
@@ -186,15 +187,16 @@ def _fit(windows: list[Window], fps: float, prior_drift_ppm: float):
     """(offset_at_0, drift_ppm, inlier flags over all windows) when several windows
     confirm one placement, else None.
 
-    Usable windows score >= MIN_WINDOW_SCORE. Two usable windows must agree with each other.
-    Three or more need >= 3 agreeing and at least half of them. Drift is fitted only with
-    >= 5 agreeing windows (and must stay within +/-200 ppm); fewer use the anchors' drift.
+    Usable windows score >= MIN_WINDOW_SCORE. A two-window clip needs both to agree; a clip
+    with >= 3 windows needs >= 3 agreeing, at least half of the usable windows and at least
+    30% of all windows. Drift is fitted only with >= 5 agreeing windows (and must stay
+    within +/-200 ppm); fewer use the anchors' drift.
     """
     good = [i for i, w in enumerate(windows) if w[2] >= MIN_WINDOW_SCORE]
     if len(good) < 2:
         return None
     pts = [windows[i] for i in good]
-    need = 2 if len(pts) == 2 else MIN_INLIERS
+    need = 2 if len(windows) == 2 else MIN_INLIERS
     a, d_ppm, _, inl = fit_drift(pts, fps) if len(pts) >= FIT_DRIFT_MIN_INLIERS else (0, 0, 0, [])
     if sum(inl) >= FIT_DRIFT_MIN_INLIERS:
         if abs(d_ppm) > MAX_DRIFT_PPM:
@@ -202,7 +204,11 @@ def _fit(windows: list[Window], fps: float, prior_drift_ppm: float):
     else:
         a, inl = _cluster(pts, fps, prior_drift_ppm)
         d_ppm = prior_drift_ppm
-    if sum(inl) < need or sum(inl) / len(pts) < MIN_INLIER_FRACTION:
+    if (
+        sum(inl) < need
+        or sum(inl) / len(pts) < MIN_INLIER_FRACTION
+        or sum(inl) / len(windows) < MIN_INLIER_SHARE_ALL
+    ):
         return None
     flags = [False] * len(windows)
     for i, ok in zip(good, inl):
@@ -218,6 +224,10 @@ def _strong(res: SyncResult) -> bool:
         and res.confidence >= MIN_CONFIDENCE
         and sum(w.inlier for w in res.windows) >= MIN_INLIER_WINDOWS
     )
+
+
+def _signed(x: float) -> str:
+    return f"{x:+.1f}".replace("-", "\u2212")
 
 
 def _fmt_dur(seconds: float) -> str:
@@ -253,7 +263,7 @@ def _place_one(
         "status": "needs_review",
         "reasons": others + [_reason(
             "clock_disagrees", "Camera clock disagrees",
-            f"Audio match is {abs(start - p):.1f} s from where this camera's clock puts it; "
+            f"Audio match is {_signed(start - p)} s from where this camera's clock puts it; "
             "the clock may have jumped.",
             "warn",
         )],
@@ -269,10 +279,18 @@ def _place_one(
             "decision_rev": res.decision_rev}
 
     if len(found) == 1:
-        _, off, score, ratio = found[0]
-        fit = (off, 0.0, [True]) if score >= SINGLE_MIN_SCORE and ratio >= SINGLE_MIN_RATIO else None
+        _, off, score, _ = found[0]
+        fit = (off, 0.0, [True]) if score >= SINGLE_MIN_SCORE else None
     else:
         fit = _fit(windows, fps, model.drift_ppm)
+
+    repeat_ratio: float | None = None
+    if fit is not None:
+        # Every ok placement must pick one lag clearly: in music that repeats within the
+        # search range, all windows can agree on the wrong repeat.
+        ratio = float(np.median([w[3] for w, ok in zip(found, fit[2]) if ok]))
+        if ratio < SINGLE_MIN_RATIO:
+            repeat_ratio, fit = ratio, None
 
     if fit is not None:
         a, d_ppm, flags = fit
@@ -282,7 +300,7 @@ def _place_one(
             offset_s=a, drift_ppm=d_ppm, confidence=float(confidence), status="ok",
             reasons=[_reason(
                 "placed_by_clock", "Placed using camera clock",
-                f"Matched near where this camera's clock puts it, {a - start:+.1f} s from the first guess.",
+                f"Matched near where this camera's clock puts it, {_signed(a - start)} s from the first guess.",
                 "info",
             )],
             windows=[SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=ok)
@@ -292,7 +310,25 @@ def _place_one(
 
     if _strong(res):
         return disagrees
-    if len(found) == 1:
+    reasons = [x for x in others if x.code not in ("low_agreement", "ambiguous_match")]
+    if repeat_ratio is not None or any(x.code == "ambiguous_match" for x in res.reasons):
+        old = [x for x in res.reasons if x.code == "ambiguous_match"]
+        reasons += old or [_reason(
+            "ambiguous_match", "Music repeats; match unsure",
+            f"The best match is only {repeat_ratio:.1f}\u00d7 stronger than the next.",
+            "warn",
+        )]
+    evidence = any(w.inlier and w.score >= MIN_WINDOW_SCORE for w in res.windows)
+    if abs(start - p) <= AGREE_S and evidence:
+        # Weak audio that agrees with the clock: keep the audio's offset, ask for a look.
+        at = start
+        why = _reason(
+            "clock_estimate_only", "Weak match; clock agrees",
+            "Weak sound match, consistent with the camera clock; check it by eye.",
+            "warn",
+        )
+    elif len(found) == 1:
+        at = p
         why = _reason(
             "clock_estimate_only", "Very short; placed by clock",
             f"Only {_fmt_dur(dur)} of audio; placed where the camera clock puts it (\u00b10.5 s). "
@@ -300,16 +336,23 @@ def _place_one(
             "warn",
         )
     else:
+        at = p
         why = _reason(
             "clock_estimate_only", "Placed by clock; unconfirmed",
             f"The audio couldn't confirm it, so it sits where this camera's clock puts it "
-            f"(\u00b10.5 s), {p - start:+.1f} s from the first guess.",
+            f"(\u00b10.5 s), {_signed(p - start)} s from the first guess.",
             "warn",
         )
+    kept_old = at == start
     return SyncResult(
-        offset_s=float(p), drift_ppm=0.0, confidence=0.0, status="needs_review",
-        reasons=[x for x in others if x.code not in ("low_agreement", "ambiguous_match")] + [why],
-        windows=[SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=False) for t, o, sc in windows],
+        offset_s=res.offset_s if kept_old else float(p),
+        drift_ppm=res.drift_ppm if kept_old else 0.0,
+        confidence=res.confidence if kept_old else 0.0,
+        status="needs_review",
+        reasons=reasons + [why],
+        windows=res.windows if kept_old else
+        [SyncWindow(rec_t=t, offset_s=o, score=sc, inlier=False) for t, o, sc in windows],
+        nudge_s=res.nudge_s if kept_old else 0.0,
         **keep,
     )
 
