@@ -2,10 +2,11 @@ import mimetypes
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from setcut.api.services import ApiError, Services, find_recording, get_services
 from setcut.media.ffmpeg import FFmpegError
+from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from setcut.media.waveform import peaks
 
 router = APIRouter(prefix="/api/projects/{project_id}")
@@ -42,6 +43,47 @@ def stream_master(project_id: str, svc: Services = Depends(get_services)) -> Fil
     return _file(path)
 
 
+def _audio_source(svc: Services, project_id: str, source: str) -> Path:
+    """The file whose audio `source` names: the master, or a recording's proxy (or its only
+    source file while the proxy is not ready). 404 when missing."""
+    project = svc.load(project_id)
+    if source == "master":
+        if project.master_audio is None:
+            raise ApiError(404, {"error": "not_found", "detail": "no master audio"})
+        path = Path(project.master_audio.path)
+    else:
+        rec = find_recording(project, source)
+        if rec.proxy_path and Path(rec.proxy_path).is_file():
+            path = Path(rec.proxy_path)
+        elif len(rec.files) == 1:
+            path = Path(rec.files[0])
+        else:
+            raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
+    if not path.is_file():
+        raise ApiError(404, {"error": "not_found", "path": str(path)})
+    return path
+
+
+@router.get("/audio")
+def audio_clip(project_id: str, source: str, start: float, end: float, svc: Services = Depends(get_services)) -> Response:
+    """16-bit PCM mono WAV (48 kHz) of exactly [start, end] seconds, at most 30 s.
+
+    Same time convention as /waveform: MASTER time for `source=master`, the recording's own
+    time for `source=<rec_id>`. Times outside the media (including a negative start) are
+    silence, so the clip's first sample is always `start`.
+    """
+    if end <= start:
+        raise ApiError(400, {"error": "bad_range", "detail": "end must be greater than start"})
+    if end - start > MAX_CLIP_S + 1e-9:
+        raise ApiError(400, {"error": "bad_range", "detail": f"at most {MAX_CLIP_S:g} s per clip"})
+    path = _audio_source(svc, project_id, source)
+    try:
+        samples = clip_samples(path, start, end, CLIP_SR)
+    except FFmpegError as exc:
+        raise ApiError(422, {"error": "audio_failed", "detail": exc.stderr_tail}) from None
+    return Response(to_wav(samples, CLIP_SR), media_type="audio/wav")
+
+
 @router.get("/waveform")
 def waveform(
     project_id: str,
@@ -60,21 +102,7 @@ def waveform(
     """
     if end <= start:
         raise ApiError(400, {"error": "bad_range", "detail": "end must be greater than start"})
-    project = svc.load(project_id)
-    if source == "master":
-        if project.master_audio is None:
-            raise ApiError(404, {"error": "not_found", "detail": "no master audio"})
-        path = Path(project.master_audio.path)
-    else:
-        rec = find_recording(project, source)
-        if rec.proxy_path and Path(rec.proxy_path).is_file():
-            path = Path(rec.proxy_path)
-        elif len(rec.files) == 1:
-            path = Path(rec.files[0])
-        else:
-            raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
-    if not path.is_file():
-        raise ApiError(404, {"error": "not_found", "path": str(path)})
+    path = _audio_source(svc, project_id, source)
     try:
         return {"peaks": peaks(path, start, end, points)}
     except FFmpegError as exc:
