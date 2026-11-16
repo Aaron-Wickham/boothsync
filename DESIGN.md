@@ -64,6 +64,11 @@ Warning row icons: ✕ in `--danger` (error), ▲ in `--st-review` (warning), �
 - Timecode: `.mono` class, `--font-mono`.
 - Skeleton: `.skeleton`, a `--surface-2` block, no shimmer (a shimmer is an entrance-like animation, which Motion forbids).
 - Popover: `.popover`, `--surface` with border and `--shadow-pop`; non-modal dialog, Esc closes. Dialog: `.overlay` plus `.dialog`.
+- Readiness bar: `.readiness`, sticky at the top of a project screen, 44px, `--surface` with a bottom border; holds the screen title, live counts, the reason a primary action is disabled (plain text, never a tooltip) and the one primary button.
+- Panel header: `.panel-head`, a 40px wrapped row of controls inside a `.panel`; `.panel-body` pads the content (`--sp-3`), `.stack` and `.stack-lg` space children by `--sp-3` and `--sp-4`.
+- Menu: `.menu`, an overflow menu on `--surface` with border and `--shadow-pop`; Esc closes. Destructive items use `--danger` text, never a fill.
+- Recording row: `.recs`, two lines (name with proxy and sync cells, then a mono `--fs-sm` spec line) plus a `.warnings` list indented `--sp-4`.
+- Confirm dialog: the `.btn.danger` inside `.dialog` is filled with `--danger` and `--accent-ink` text; focus starts on Cancel.
 - App bar: 40px, brand, project name, step nav (`.step`, active has a 2px accent underline), jobs button.
 
 ## Voice

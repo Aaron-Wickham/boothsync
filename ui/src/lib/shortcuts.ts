@@ -18,9 +18,16 @@ export const HOME_SHORTCUTS: Shortcut[] = [
   { keys: "↵", action: "Open the selected project" },
 ];
 
+export const IMPORT_SHORTCUTS: Shortcut[] = [
+  { keys: "⇧A", action: "Add a camera" },
+  { keys: "⇧M", action: "Choose master audio" },
+  { keys: "⌘↵", action: "Continue to sync review" },
+  { keys: "↵", action: "Edit the focused camera name" },
+];
+
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */
 export function shortcutsFor(pathname: string): Shortcut[] {
-  const own = pathname === "/" ? HOME_SHORTCUTS : [];
+  const own = pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : [];
   return [...own, ...GLOBAL_SHORTCUTS];
 }
 

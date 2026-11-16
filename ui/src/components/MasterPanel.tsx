@@ -1,0 +1,230 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { api } from "../api/client";
+import type { Fps, Project } from "../api/types";
+import { describeError } from "../lib/errors";
+import { fpsLabel } from "../lib/mediaWarnings";
+import { isTyping, modalOpen } from "../lib/shortcuts";
+import { formatOffset } from "../lib/timecode";
+import ConfirmDialog from "./ConfirmDialog";
+import PathInput from "./PathInput";
+
+const RESOLUTIONS: [number, number][] = [
+  [3840, 2160],
+  [1920, 1080],
+  [5312, 2988],
+];
+const FPS: Fps[] = [
+  { num: 24000, den: 1001 },
+  { num: 24, den: 1 },
+  { num: 25, den: 1 },
+  { num: 30000, den: 1001 },
+  { num: 30, den: 1 },
+  { num: 50, den: 1 },
+  { num: 60000, den: 1001 },
+  { num: 60, den: 1 },
+];
+const resLabel = (w: number, h: number) => `${w}×${h}`;
+
+interface Props {
+  project: Project;
+  readOnly: boolean;
+  onChanged: () => Promise<unknown>;
+}
+
+function kHz(hz: number | null): string | null {
+  return hz == null ? null : `${Number((hz / 1000).toFixed(1))} kHz`;
+}
+
+export default function MasterPanel({ project, readOnly, onChanged }: Props) {
+  const titleId = useId();
+  const master = project.master_audio;
+  const [picking, setPicking] = useState(false);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [replacePath, setReplacePath] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [fmt, setFmt] = useState<{ width?: number; height?: number; fps?: Fps }>({});
+  const [fmtError, setFmtError] = useState<string | null>(null);
+  const [fpsTouched, setFpsTouched] = useState(false);
+
+  /** Set the master; then queue sync for recordings that have a proxy and no sync (and no sync job already). */
+  async function applyMaster(path: string) {
+    const p = await api.setMaster(project.id, path);
+    const active = await api.projectJobs(project.id).then(
+      (js) => new Set(js.filter((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running")).map((j) => j.target)),
+      () => new Set<string | null>(),
+    );
+    const needs = p.cameras.flatMap((c) => c.recordings).some(
+      (r) => !r.offline && r.proxy_path && (p.sync[r.id]?.status ?? "pending") === "pending" && !active.has(r.id),
+    );
+    if (needs) await api.resync(project.id);
+    await onChanged();
+  }
+
+  /** Replacing asks first; setting the first master does not. */
+  async function requestMaster(path: string) {
+    if (master) {
+      setReplaceError(null);
+      setReplacePath(path);
+    } else await applyMaster(path);
+  }
+
+  async function choose() {
+    setPickError(null);
+    setPicking(true);
+    try {
+      const { paths } = await api.pick("audio");
+      if (paths[0]) await requestMaster(paths[0]);
+    } catch (e) {
+      setPickError(describeError(e, "Couldn't set the master audio. Try again."));
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  const idle = !readOnly && !picking;
+  const idleRef = useRef(idle);
+  idleRef.current = idle;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "M" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || modalOpen() || !idleRef.current) return;
+      e.preventDefault();
+      void chooseRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function confirmReplace() {
+    if (!replacePath) return;
+    setBusy(true);
+    setReplaceError(null);
+    try {
+      await applyMaster(replacePath);
+      setReplacePath(null);
+    } catch (e) {
+      setReplaceError(describeError(e, "Couldn't replace the master audio. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveFormat(patch: { width?: number; height?: number; fps?: Fps }) {
+    setFmtError(null);
+    setFmt((f) => ({ ...f, ...patch }));
+    try {
+      await api.patchSettings(project.id, patch);
+      await onChanged();
+    } catch (e) {
+      setFmtError(`Couldn't save the project format. ${describeError(e, "")}`.trim());
+    } finally {
+      setFmt({});
+    }
+  }
+
+  const s = project.settings;
+  const width = fmt.width ?? s.width;
+  const height = fmt.height ?? s.height;
+  const fps = fmt.fps ?? s.fps;
+  const resOptions = RESOLUTIONS.some(([w, h]) => w === width && h === height) ? RESOLUTIONS : [...RESOLUTIONS, [width, height] as [number, number]];
+  const fpsOptions = fps && !FPS.some((f) => fpsLabel(f) === fpsLabel(fps)) ? [...FPS, fps] : FPS;
+  const recCount = project.cameras.reduce((n, c) => n + c.recordings.length, 0);
+  const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
+
+  return (
+    <section className="panel panel-body stack-lg" aria-labelledby={titleId}>
+      <div className="stack">
+        <h2 id={titleId}>Master audio</h2>
+        {master ? (
+          <div className="row">
+            <span style={{ fontWeight: 500 }}>{name}</span>
+            <span className="mono muted">
+              {[kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null, formatOffset(master.duration_s)].filter(Boolean).join(" · ")}
+            </span>
+            {project.master_offline && <span className="badge offline">Offline</span>}
+            <span className="mono path grow muted" title={master.path}>
+              {master.path}
+            </span>
+            <button type="button" className="btn" disabled={!idle} onClick={() => void choose()}>
+              {picking ? "Waiting for Finder…" : "Replace…"}
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="hint">The full-set recording from the mixer or XDJ. WAV, AIFF, FLAC or MP3.</p>
+            <div>
+              <button type="button" className="btn primary" disabled={!idle} onClick={() => void choose()}>
+                {picking ? "Waiting for Finder…" : "Choose master audio…"}
+              </button>
+            </div>
+          </>
+        )}
+        {picking && <p className="hint">The Finder picker may be behind this window.</p>}
+        {pickError && (
+          <p className="field-error" role="alert">
+            {pickError}
+          </p>
+        )}
+        <PathInput label={master ? "Path to a replacement master" : "Path to the master audio"} placeholder="/Volumes/… paste a path to the master audio" disabled={readOnly} onSubmit={requestMaster} />
+      </div>
+      <div className="row">
+        <span className="field-label">Project format</span>
+        <label className="inline-field">
+          Resolution
+          <select
+            className="input mono"
+            value={resLabel(width, height)}
+            disabled={readOnly}
+            onChange={(e) => {
+              const [w, h] = e.target.value.split("×").map(Number);
+              void saveFormat({ width: w, height: h });
+            }}
+          >
+            {resOptions.map(([w, h]) => (
+              <option key={resLabel(w, h)}>{resLabel(w, h)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-field">
+          Frame rate
+          <select
+            className="input mono"
+            value={fps ? fpsLabel(fps) : ""}
+            disabled={readOnly}
+            onChange={(e) => {
+              setFpsTouched(true);
+              void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === e.target.value)! });
+            }}
+          >
+            {!fps && <option value="">—</option>}
+            {fpsOptions.map((f) => (
+              <option key={fpsLabel(f)} value={fpsLabel(f)}>
+                {fpsLabel(f)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!fpsTouched && <span className="hint">(from most common camera rate)</span>}
+      </div>
+      {fmtError && (
+        <p className="field-error" role="alert">
+          {fmtError}
+        </p>
+      )}
+      {replacePath && (
+        <ConfirmDialog
+          title="Replace master audio?"
+          confirmLabel="Replace and re-sync"
+          busy={busy}
+          error={replaceError}
+          onConfirm={() => void confirmReplace()}
+          onCancel={() => setReplacePath(null)}
+        >
+          {`All ${recCount} ${recCount === 1 ? "recording" : "recordings"} will be re-synced to the new file. Nudges and manual offsets are cleared. Your footage files are not touched.`}
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}
