@@ -10,6 +10,8 @@ Tokens live in `ui/src/styles/tokens.css` under the same names as below. Compone
 - `--text` #E6E9EE (15.5:1 on bg), `--text-muted` #9AA3B0 (6.9:1 on surface, 6.3:1 on surface-2): high contrast so small dense text stays readable.
 - `--accent` #5BC8F5 (signal cyan), `--accent-ink` #04141C (9.8:1 on accent). Used ONLY for the primary action, focus ring, the playhead and the running status. Cyan sits 200 degrees from the danger red, and is not one of the generic acid-green or clay accents.
 - `--danger` #FF6B6B for destructive actions and failures. Semantic only.
+- `--wave-master` #9AA3B0 and `--wave-cam` #B79CFF: the two waveform traces in the sync overlay. Violet collides with no status hue (about 7.4:1 on `--surface`, still reads at 1.5px). The legend names both traces, so colour is never the only cue.
+- `--hatch-offline`: 45 degree stripes, 6px pitch, `--st-offline` at 25% over `--surface-2`. Marks media that is offline.
 - Status colours (see Status and badges): `--st-ok`, `--st-review`, `--st-manual`, `--st-offline`, `--st-running`, `--st-failed`.
 
 ## Typography
@@ -20,7 +22,8 @@ Tokens live in `ui/src/styles/tokens.css` under the same names as below. Compone
 
 ## Spacing
 - Base unit 4px: `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 24, `--sp-6` 40.
-- Rhythm: dense. 4 to 8 inside a group, 16 between groups, 24 between panels. Row height 32 (`--row-h`), control height 28 (`--ctl-h`).
+- Rhythm: dense. 4 to 8 inside a group, 16 between groups, 24 between panels. Row height 32 (`--row-h`), control height 28 (`--ctl-h`), timeline lane height 40 (`--lane-h`).
+- Layout: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`, full width, padding `--sp-4` vertical and `--sp-5` horizontal.
 
 ## Shape and elevation
 - Radii: `--r-sm` 3px (inputs, buttons, badges), `--r-md` 6px (panels, dialogs). Nothing rounder; this is a tool, not a card kit.
@@ -41,7 +44,9 @@ Text colour on a tint of 16% of the colour over `--surface` (ratios measured wit
 - offline: #9AA3B0 on #2B3037, 5.21:1
 - running: #5BC8F5 on #213642, 6.60:1
 - failed: #FF6B6B on #3B272C, 5.00:1
-Labels: ok "Synced", needs_review "Needs review", manual_required "Set manually", offline "Offline", running "Running", failed "Failed".
+Labels (one source in `ui/src/lib/status.ts`): ok "Synced", needs_review "Needs review", manual_required "Needs offset" (manual colour), manual "Set by hand" (ok colour), pending "Not synced" (offline colour), offline "Offline", running "Running", failed "Failed". "Set manually" was dropped: it read as past tense for a recording that still needs a value.
+
+Warning row icons: ✕ in `--danger` (error), ▲ in `--st-review` (warning), ⓘ in `--text-muted` (info). Glyphs are `aria-hidden`; the row text carries the meaning. Classes `.wi.error|.warn|.info`.
 
 ## Motion
 - 120ms `ease-out` for hover and focus, 200ms for panels. Progress bars animate width at 200ms linear. No entrance animations. `prefers-reduced-motion` disables all transitions.
@@ -55,9 +60,12 @@ Labels: ok "Synced", needs_review "Needs review", manual_required "Set manually"
 - Progress: `JobProgress`, a 4px bar in accent, message in muted `--fs-sm`, failed turns the bar `--danger` and shows the error.
 - Notice: `.notice` (info) and `.notice.error`: inline, bordered, with a text action ("Retry").
 - Timecode: `.mono` class, `--font-mono`.
+- Skeleton: `.skeleton`, a `--surface-2` block, no shimmer (a shimmer is an entrance-like animation, which Motion forbids).
+- Popover: `.popover`, `--surface` with border and `--shadow-pop`; non-modal dialog, Esc closes. Dialog: `.overlay` plus `.dialog`.
+- App bar: 40px, brand, project name, step nav (`.step`, active has a 2px accent underline), jobs button.
 
 ## Voice
 - Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name through the flow.
-- Errors say what happened and what to do; no apologies. Example: "Can't reach the engine. Start it with scripts/dev.sh, then retry."
+- Errors say what happened and what to do; no apologies. Example: "Can't reach the engine. Start it with SetCut.command, then retry."
 - Empty states invite the next step: "No projects yet. Create one to start syncing footage."
-- Time is shown as `H:MM:SS.mmm` in mono.
+- Time is shown as `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).

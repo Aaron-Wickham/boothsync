@@ -22,6 +22,14 @@
   --st-running: #5bc8f5;
   --st-failed: #ff6b6b;
 
+  --wave-master: #9aa3b0;
+  --wave-cam: #b79cff;
+  --hatch-offline: repeating-linear-gradient(
+    45deg,
+    var(--surface-2) 0 3px,
+    color-mix(in oklab, var(--st-offline) 25%, var(--surface-2)) 3px 6px
+  );
+
   --font-ui: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
@@ -40,6 +48,7 @@
 
   --row-h: 32px;
   --ctl-h: 28px;
+  --lane-h: 40px;
 
   --r-sm: 3px;
   --r-md: 6px;
