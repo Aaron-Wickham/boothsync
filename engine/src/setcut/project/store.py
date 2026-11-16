@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from setcut.paths import app_dir
+
+from .models import Project, ProjectSummary
+
+SUBDIRS = ("analysis", "proxies", "exports")
+
+
+def _registry_path() -> Path:
+    return app_dir() / "projects.json"
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+class ProjectStore:
+    """Projects live in their own folder; the registry at app_dir()/projects.json maps id -> folder."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def _registry(self) -> dict[str, str]:
+        try:
+            return json.loads(_registry_path().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+
+    def project_dir(self, project_id: str) -> Path:
+        try:
+            return Path(self._registry()[project_id])
+        except KeyError:
+            raise KeyError(f"unknown project: {project_id}") from None
+
+    def create(self, name: str, folder: Path | None = None) -> Project:
+        project_id = uuid.uuid4().hex[:12]
+        folder = Path(folder) if folder is not None else self.root / project_id
+        folder.mkdir(parents=True, exist_ok=True)
+        for sub in SUBDIRS:
+            (folder / sub).mkdir(exist_ok=True)
+        project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc))
+        registry = self._registry()
+        registry[project_id] = str(folder)
+        _atomic_write(_registry_path(), json.dumps(registry, indent=2))
+        self.save(project)
+        return project
+
+    def save(self, p: Project) -> None:
+        _atomic_write(self.project_dir(p.id) / "project.json", p.model_dump_json(indent=2))
+
+    def load(self, project_id: str) -> Project:
+        raw = json.loads((self.project_dir(project_id) / "project.json").read_text(encoding="utf-8"))
+        version = raw.get("schema_version")
+        if version != 1:
+            raise ValueError(f"unsupported project schema_version: {version!r}")
+        p = Project.model_validate(raw)
+        # Offline = a referenced file is missing. References are never removed.
+        for cam in p.cameras:
+            for rec in cam.recordings:
+                rec.offline = any(not Path(f).exists() for f in rec.files)
+        p.master_offline = p.master_audio is not None and not Path(p.master_audio.path).exists()
+        return p
+
+    def list(self) -> list[ProjectSummary]:
+        out: list[ProjectSummary] = []
+        for pid, folder in self._registry().items():
+            if not (Path(folder) / "project.json").is_file():
+                continue  # folder gone (e.g. drive unplugged)
+            p = self.load(pid)
+            out.append(ProjectSummary(
+                id=p.id, name=p.name, folder=folder, created_at=p.created_at,
+                camera_count=len(p.cameras),
+                offline=p.master_offline or any(r.offline for c in p.cameras for r in c.recordings),
+            ))
+        return sorted(out, key=lambda s: s.created_at, reverse=True)

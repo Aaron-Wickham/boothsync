@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Fps(BaseModel):
+    num: int
+    den: int
+
+    @property
+    def value(self) -> float:
+        return self.num / self.den
+
+
+ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "gp_log", "unknown"]
+
+
+class MediaInfo(BaseModel):
+    path: str
+    duration_s: float
+    width: int
+    height: int
+    fps: Fps | None
+    video_codec: str | None
+    bit_depth: int | None
+    aspect_label: str
+    color_profile: ColorProfile
+    color_confidence: float
+    has_audio: bool
+    audio_sample_rate: int | None
+    creation_time: datetime | None
+    camera_model: str | None
+    is_gopro: bool
+    variable_fps: bool
+
+
+class Recording(BaseModel):
+    id: str
+    files: list[str]
+    media: list[MediaInfo]
+    duration_s: float
+    offline: bool = False
+    proxy_path: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+Role = Literal["wide", "decks", "dj_face", "crowd", "other"]
+Motion = Literal["fixed", "mobile"]
+
+
+class Camera(BaseModel):
+    id: str
+    label: str
+    role: Role = "other"
+    motion: Motion = "fixed"
+    recordings: list[Recording] = Field(default_factory=list)
+
+
+class SyncWindow(BaseModel):
+    rec_t: float
+    offset_s: float
+    score: float
+    inlier: bool
+
+
+SyncStatus = Literal["pending", "ok", "needs_review", "manual_required", "manual"]
+
+
+class SyncResult(BaseModel):
+    offset_s: float
+    drift_ppm: float
+    confidence: float
+    status: SyncStatus
+    windows: list[SyncWindow] = Field(default_factory=list)
+    nudge_s: float = 0.0
+
+
+class ProjectSummary(BaseModel):
+    id: str
+    name: str
+    folder: str
+    created_at: datetime
+    camera_count: int
+    offline: bool
+
+
+class ProjectSettings(BaseModel):
+    width: int = 3840
+    height: int = 2160
+    fps: Fps | None = None
+
+
+class Project(BaseModel):
+    schema_version: Literal[1] = 1
+    id: str
+    name: str
+    created_at: datetime
+    master_audio: MediaInfo | None = None
+    master_offline: bool = False
+    cameras: list[Camera] = Field(default_factory=list)
+    sync: dict[str, SyncResult] = Field(default_factory=dict)
+    settings: ProjectSettings = Field(default_factory=ProjectSettings)
