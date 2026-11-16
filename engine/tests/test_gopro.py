@@ -107,3 +107,84 @@ def test_duplicate_chapter_in_same_folder_ignored_with_warning(tmp_path):
     assert len(recs) == 1
     assert len(recs[0].files) == 1
     assert any(w.startswith("Duplicate chapter 1 ignored") for w in recs[0].warnings)
+
+
+def test_parse_gs_legacy_and_case():
+    assert parse_gopro_name("GS010005.MP4") == GoProName("GS", 1, 5)
+    assert parse_gopro_name("gx010024.mp4") == GoProName("GX", 1, 24)
+    assert parse_gopro_name("GOPR0024.MP4") == GoProName("GOPR", 1, 24)
+    assert parse_gopro_name("GP010024.MP4") == GoProName("GOPR", 2, 24)
+    assert parse_gopro_name("gp020024.mp4") == GoProName("GOPR", 3, 24)
+    assert parse_gopro_name("GS010005.360") is None
+    for n in ["IMG_1234.MOV", "DJI_0001.MP4", "C0001.MP4", "MVI_0042.MOV"]:
+        assert parse_gopro_name(n) is None
+
+
+def test_legacy_chain_is_one_recording(tmp_path):
+    fs = [tmp_path / n for n in ["GP020024.MP4", "GOPR0024.MP4", "GP010024.MP4"]]
+    recs = group_recordings(fs, infos(*fs))
+    assert len(recs) == 1
+    assert recs[0].files == [str(tmp_path / n) for n in ["GOPR0024.MP4", "GP010024.MP4", "GP020024.MP4"]]
+    assert recs[0].warnings == []
+
+
+def test_mixed_case_modern_name_groups(tmp_path):
+    a, b = tmp_path / "gx010024.mp4", tmp_path / "GX020024.MP4"
+    recs = group_recordings([a, b], infos(a, b))
+    assert len(recs) == 1 and recs[0].files == [str(a), str(b)]
+
+
+def test_gs_mp4_is_parsed_and_grouped(tmp_path):
+    a, b = tmp_path / "GS010005.MP4", tmp_path / "GS020005.MP4"
+    recs = group_recordings([a, b], infos(a, b))
+    assert len(recs) == 1
+
+
+def test_collect_accepts_more_extensions_and_ignores_hidden(tmp_path):
+    names = ["a.MTS", "b.m2ts", "c.AVI", "d.mkv", "e.M4V", "f.MOV", "g.lrv", "h.THM", ".hidden.mp4", "GS010005.360"]
+    for n in names:
+        (tmp_path / n).write_bytes(b"x")
+    got = [p.name for p in collect_media_files([tmp_path])]
+    assert got == ["a.MTS", "b.m2ts", "c.AVI", "d.mkv", "e.M4V", "f.MOV"]
+
+
+def test_collect_natural_order(tmp_path):
+    for n in ["clip10.mov", "clip2.mov", "Clip1.mov"]:
+        (tmp_path / n).write_bytes(b"x")
+    assert [p.name for p in collect_media_files([tmp_path])] == ["Clip1.mov", "clip2.mov", "clip10.mov"]
+
+
+def test_natural_order_when_creation_missing(tmp_path):
+    a, b = tmp_path / "clip10.mov", tmp_path / "clip2.mov"
+    recs = group_recordings([a, b], infos(a, b))
+    assert [r.files[0] for r in recs] == [str(b), str(a)]
+
+
+def test_missing_creation_time_sorts_last(tmp_path):
+    a, b = tmp_path / "a.mov", tmp_path / "b.mov"
+    m = {a: info(a), b: info(b, created=datetime(2026, 1, 1, tzinfo=timezone.utc))}
+    recs = group_recordings([a, b], m)
+    assert [r.files[0] for r in recs] == [str(b), str(a)]
+
+
+def test_non_gopro_names_are_single_recordings(tmp_path):
+    fs = [tmp_path / n for n in ["IMG_1234.MOV", "DJI_0001.MP4", "C0001.MP4", "MVI_0042.MOV"]]
+    recs = group_recordings(fs, infos(*fs))
+    assert len(recs) == 4 and all(len(r.files) == 1 for r in recs)
+
+
+def test_same_name_on_two_cards_one_camera_is_two_recordings(tmp_path):
+    a = tmp_path / "Card A" / "GX010001.MP4"
+    b = tmp_path / "Card B" / "GX010001.MP4"
+    recs = group_recordings([a, b], infos(a, b))
+    assert len(recs) == 2
+    assert recs[0].id != recs[1].id
+    assert [r.files for r in recs] == [[str(a)], [str(b)]]
+
+
+def test_two_cameras_same_names_distinct_ids(tmp_path):
+    c1 = [tmp_path / "GOPRO 1" / "GX010024.MP4"]
+    c2 = [tmp_path / "GOPRO 2" / "GX010024.MP4"]
+    r1 = group_recordings(c1, infos(*c1))
+    r2 = group_recordings(c2, infos(*c2))
+    assert r1[0].id != r2[0].id

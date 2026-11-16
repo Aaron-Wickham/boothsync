@@ -7,8 +7,21 @@ from pathlib import Path
 
 from setcut.project.models import MediaInfo, Recording
 
-_NAME = re.compile(r"^(GX|GH)(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
-_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv"}
+_NAME = re.compile(r"^(GX|GH|GS)(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
+# Legacy HERO numbering: GOPR0024 = chapter 1, GP010024 = chapter 2, GP020024 = chapter 3.
+_LEGACY_FIRST = re.compile(r"^GOPR(\d{4})\.MP4$", re.IGNORECASE)
+_LEGACY_NEXT = re.compile(r"^GP(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
+_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".mts", ".m2ts", ".avi"}
+_NATURAL_SPLIT = re.compile(r"(\d+)")
+
+
+def natural_key(name: str) -> tuple:
+    """Case-insensitive natural sort key: digit runs compare numerically."""
+    return tuple(
+        (0, int(part), "") if part.isdigit() else (1, 0, part.lower())
+        for part in _NATURAL_SPLIT.split(name)
+        if part != ""
+    )
 
 
 @dataclass(frozen=True)
@@ -20,14 +33,20 @@ class GoProName:
 
 def parse_gopro_name(filename: str) -> GoProName | None:
     m = _NAME.match(filename)
-    if not m:
-        return None
-    return GoProName(m.group(1).upper(), int(m.group(2)), int(m.group(3)))
+    if m:
+        return GoProName(m.group(1).upper(), int(m.group(2)), int(m.group(3)))
+    m = _LEGACY_FIRST.match(filename)
+    if m:
+        return GoProName("GOPR", 1, int(m.group(1)))
+    m = _LEGACY_NEXT.match(filename)
+    if m:
+        return GoProName("GOPR", int(m.group(1)) + 1, int(m.group(2)))
+    return None
 
 
 def _is_media(p: Path) -> bool:
     name = p.name
-    if name.startswith("._") or name == ".DS_Store":
+    if name.startswith("."):
         return False
     return p.suffix.lower() in _VIDEO_EXTS
 
@@ -38,7 +57,7 @@ def collect_media_files(paths: list[Path]) -> list[Path]:
     seen: set[Path] = set()
     for raw in paths:
         p = Path(raw)
-        candidates = sorted(p.iterdir()) if p.is_dir() else [p]
+        candidates = sorted(p.iterdir(), key=lambda c: natural_key(c.name)) if p.is_dir() else [p]
         for c in candidates:
             if c.is_file() and _is_media(c) and c not in seen:
                 seen.add(c)
@@ -68,7 +87,7 @@ def group_recordings(files: list[Path], infos: dict[Path, MediaInfo]) -> list[Re
 
     recordings: list[Recording] = []
     for chapters in groups.values():
-        chapters.sort(key=lambda cf: (cf[0], cf[1].name))
+        chapters.sort(key=lambda cf: (cf[0], natural_key(cf[1].name)))
         dup_warnings: list[str] = []
         unique: list[tuple[int, Path]] = []
         for cf in chapters:
@@ -94,7 +113,8 @@ def group_recordings(files: list[Path], infos: dict[Path, MediaInfo]) -> list[Re
 
     def key(r: Recording):
         ct = r.media[0].creation_time
-        return (ct is None, ct.timestamp() if ct else 0.0, Path(r.files[0]).name)
+        p = Path(r.files[0])
+        return (ct is None, ct.timestamp() if ct else 0.0, natural_key(p.name), natural_key(str(p)))
 
     recordings.sort(key=key)
     return recordings
