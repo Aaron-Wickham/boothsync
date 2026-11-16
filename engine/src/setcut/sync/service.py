@@ -1,0 +1,187 @@
+"""Sync service: align one recording to the master audio, plus the mapping helpers.
+
+Mapping (project-wide): master_t = off + rec_t * (1 + drift_ppm * 1e-6) with
+off = offset_s + nudge_s; inverse rec_t = (master_t - off) / (1 + drift_ppm * 1e-6).
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+from collections import defaultdict
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+
+from setcut.jobs.queue import ProgressFn
+from setcut.project.models import Fps, Project, Recording, SyncResult, SyncWindow
+from setcut.sync.audio import load_audio
+from setcut.sync.correlate import coarse_offset, fine_offset
+from setcut.sync.drift import fit_drift
+
+SYNC_SR = 16000
+WINDOW_S = 8.0
+WINDOW_STEP_S = 30.0
+SEED_SEARCH_S = 0.3  # until the running fit has locked on
+LOCKED_SEARCH_S = 0.05  # once predicting from the fit
+LOCK_MIN_WINDOWS = 3
+LOCK_MIN_SCORE = 0.3
+REFIT_EVERY = 5
+PEAK_RATIO_CAP = 1e6
+MIN_CONFIDENCE = 0.6
+MIN_PEAK_RATIO = 2.0
+MIN_INLIER_WINDOWS = 5
+
+# -- mapping ---------------------------------------------------------------
+
+
+def _effective(sync: SyncResult) -> tuple[float, float]:
+    return sync.offset_s + sync.nudge_s, 1.0 + sync.drift_ppm * 1e-6
+
+
+def to_master(sync: SyncResult, rec_t: float) -> float:
+    off, k = _effective(sync)
+    return off + rec_t * k
+
+
+def to_recording(sync: SyncResult, master_t: float) -> float:
+    off, k = _effective(sync)
+    return (master_t - off) / k
+
+
+def apply_nudge(sync: SyncResult, delta_s: float) -> SyncResult:
+    return sync.model_copy(update={"nudge_s": sync.nudge_s + delta_s})
+
+
+def set_manual_offset(offset_s: float) -> SyncResult:
+    return SyncResult(offset_s=offset_s, drift_ppm=0.0, confidence=1.0, status="manual")
+
+
+def default_project_fps(project: Project) -> Fps:
+    """Most common frame rate across all recordings, weighted by duration; ties go higher."""
+    weight: dict[Fraction, float] = defaultdict(float)
+    fps_of: dict[Fraction, Fps] = {}
+    for cam in project.cameras:
+        for rec in cam.recordings:
+            for m in rec.media:
+                if m.fps is None or m.fps.den == 0:
+                    continue
+                key = Fraction(m.fps.num, m.fps.den)
+                weight[key] += m.duration_s
+                fps_of.setdefault(key, m.fps)
+    if not weight:
+        return Fps(num=30, den=1)
+    best = max(weight, key=lambda k: (round(weight[k], 6), k))
+    return fps_of[best]
+
+
+# -- master cache ----------------------------------------------------------
+
+_cache_lock = threading.Lock()
+_cache: tuple[tuple[str, int, int], np.ndarray] | None = None
+
+
+def clear_master_cache() -> None:
+    global _cache
+    with _cache_lock:
+        _cache = None
+
+
+def _load_master(path: Path, sr: int) -> np.ndarray:
+    """Master audio, cached in-process by (path, mtime, sr); at most one master is held."""
+    global _cache
+    key = (str(Path(path).resolve()), Path(path).stat().st_mtime_ns, sr)
+    with _cache_lock:
+        if _cache is not None and _cache[0] == key:
+            return _cache[1]
+        _cache = None  # drop the old master before decoding the new one
+        audio = load_audio([Path(path)], sr)
+        _cache = (key, audio)
+        return audio
+
+
+# -- sync ------------------------------------------------------------------
+
+
+def _finite(x: float, default: float = 0.0) -> float:
+    """Finite float for JSON: nan -> default, +/-inf -> +/-PEAK_RATIO_CAP."""
+    x = float(x)
+    if math.isnan(x):
+        return default
+    return max(-PEAK_RATIO_CAP, min(PEAK_RATIO_CAP, x))
+
+
+def sync_arrays(
+    master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn
+) -> SyncResult:
+    """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`)."""
+    on_progress(0.0, "coarse alignment")
+    coarse, peak_ratio = coarse_offset(master, rec, sr)
+    coarse = _finite(coarse)
+    peak_ratio = _finite(peak_ratio, 1.0)
+
+    rec_len, master_len = len(rec) / sr, len(master) / sr
+    schedule: list[float] = []
+    t = WINDOW_S / 2
+    while t + WINDOW_S / 2 <= rec_len:
+        lo = coarse + t - WINDOW_S / 2 - SEED_SEARCH_S
+        hi = coarse + t + WINDOW_S / 2 + SEED_SEARCH_S
+        if lo >= 0 and hi <= master_len:
+            schedule.append(t)
+        t += WINDOW_STEP_S
+
+    # Predict each window from a running fit: seeded with the coarse offset (drift 0)
+    # and a wide search, then from the fitted line with a narrow one once >= 3
+    # confident windows agree, so ppm-level drift never leaves the search range.
+    windows: list[tuple[float, float, float]] = []
+    fit: tuple[float, float] | None = None  # (offset_at_0, drift as a ratio)
+    for i, rec_t in enumerate(schedule):
+        if fit is None:
+            pred, search = coarse, SEED_SEARCH_S
+        else:
+            pred, search = fit[0] + rec_t * fit[1], LOCKED_SEARCH_S
+        off, score = fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, search)
+        windows.append((rec_t, off, score))
+        if (fit is None or (i + 1) % REFIT_EVERY == 0) and i + 1 >= LOCK_MIN_WINDOWS:
+            good = [w for w in windows if w[2] >= LOCK_MIN_SCORE]
+            if len(good) >= LOCK_MIN_WINDOWS:
+                a, d_ppm, _, inl = fit_drift(good, fps)
+                if sum(inl) >= LOCK_MIN_WINDOWS:
+                    fit = (a, d_ppm * 1e-6)
+        on_progress(0.05 + 0.95 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
+
+    if windows:
+        offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)
+    else:
+        offset, drift_ppm, confidence, inliers = coarse, 0.0, 0.0, []
+    on_progress(1.0, "done")
+
+    n_inliers = sum(inliers)
+    if confidence < MIN_CONFIDENCE or peak_ratio < MIN_PEAK_RATIO or n_inliers < MIN_INLIER_WINDOWS:
+        status = "needs_review"
+    else:
+        status = "ok"
+    return SyncResult(
+        offset_s=_finite(offset),
+        drift_ppm=_finite(drift_ppm),
+        confidence=_finite(confidence),
+        status=status,
+        windows=[
+            SyncWindow(rec_t=_finite(w[0]), offset_s=_finite(w[1]), score=_finite(w[2]), inlier=ok)
+            for w, ok in zip(windows, inliers)
+        ],
+    )
+
+
+def sync_recording(
+    project: Project, rec: Recording, master_path: Path, on_progress: ProgressFn
+) -> SyncResult:
+    if any(not m.has_audio for m in rec.media):
+        return SyncResult(offset_s=0.0, drift_ppm=0.0, confidence=0.0, status="manual_required")
+    on_progress(0.0, "loading master audio")
+    master = _load_master(master_path, SYNC_SR)
+    on_progress(0.0, "loading recording audio")
+    rec_audio = load_audio([Path(f) for f in rec.files], SYNC_SR)
+    fps = project.settings.fps or default_project_fps(project)
+    return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress)

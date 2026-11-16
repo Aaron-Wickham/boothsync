@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from conftest import make_camera, make_wav, noise_bursts
+from setcut.media.probe import probe_file
+from setcut.project.models import (
+    Camera,
+    Fps,
+    MediaInfo,
+    Project,
+    Recording,
+    SyncResult,
+)
+from setcut.sync import service
+from setcut.sync.service import (
+    apply_nudge,
+    default_project_fps,
+    set_manual_offset,
+    sync_arrays,
+    sync_recording,
+    to_master,
+    to_recording,
+)
+
+SR = 16000
+FPS = 30000 / 1001
+
+
+def _noop(frac: float, msg: str) -> None:
+    pass
+
+
+def _sync(offset=1.5, drift=-20.0, nudge=0.25, status="ok") -> SyncResult:
+    return SyncResult(offset_s=offset, drift_ppm=drift, confidence=0.9, status=status, nudge_s=nudge)
+
+
+def _media(path="a.mp4", *, fps=Fps(num=30, den=1), dur=10.0, audio=True) -> MediaInfo:
+    return MediaInfo(
+        path=path, duration_s=dur, width=1920, height=1080, fps=fps, video_codec="h264",
+        bit_depth=8, aspect_label="16:9", color_profile="standard", color_confidence=1.0,
+        has_audio=audio, audio_sample_rate=48000 if audio else None, creation_time=None,
+        camera_model=None, is_gopro=False, variable_fps=False,
+    )
+
+
+def _project(recs: list[Recording]) -> Project:
+    return Project(
+        id="p", name="p", created_at=datetime(2026, 1, 1),
+        cameras=[Camera(id="c", label="c", recordings=recs)],
+    )
+
+
+def _rec(media: list[MediaInfo], rid="r1") -> Recording:
+    return Recording(
+        id=rid, files=[m.path for m in media], media=media,
+        duration_s=sum(m.duration_s for m in media),
+    )
+
+
+# -- mapping ---------------------------------------------------------------
+
+
+def test_mapping_inverse():
+    s = _sync()
+    for t in (0.0, 1.0, 1234.5, 6000.0):
+        assert to_recording(s, to_master(s, t)) == pytest.approx(t, abs=1e-9)
+        assert to_master(s, to_recording(s, t)) == pytest.approx(t, abs=1e-9)
+    assert to_master(_sync(nudge=0.0), 100.0) == pytest.approx(1.5 + 100.0 * (1 - 20e-6))
+
+
+def test_nudge_shifts_mapping():
+    s = _sync(nudge=0.0)
+    n = apply_nudge(s, 0.04)
+    assert n.nudge_s == pytest.approx(0.04)
+    assert s.nudge_s == 0.0  # input untouched
+    assert to_master(n, 50.0) - to_master(s, 50.0) == pytest.approx(0.04, abs=1e-12)
+    n2 = apply_nudge(n, -0.01)
+    assert n2.nudge_s == pytest.approx(0.03)
+    assert to_recording(n2, to_master(n2, 77.0)) == pytest.approx(77.0, abs=1e-9)
+
+
+def test_set_manual_offset():
+    s = set_manual_offset(12.5)
+    assert (s.status, s.offset_s, s.drift_ppm, s.nudge_s) == ("manual", 12.5, 0.0, 0.0)
+    assert to_master(s, 3.0) == pytest.approx(15.5)
+
+
+# -- fps -------------------------------------------------------------------
+
+
+def test_default_fps_majority_and_tie():
+    f24, f25, f30 = Fps(num=24, den=1), Fps(num=25, den=1), Fps(num=30000, den=1001)
+    # duration-weighted: 25 fps has more total time than two short 24 fps files
+    p = _project([
+        _rec([_media("a", fps=f24, dur=10), _media("b", fps=f24, dur=10)], "r1"),
+        _rec([_media("c", fps=f25, dur=30)], "r2"),
+    ])
+    assert default_project_fps(p) == f25
+    # tie -> higher rate
+    p = _project([_rec([_media("a", fps=f24, dur=20), _media("b", fps=f30, dur=20)])])
+    assert default_project_fps(p) == f30
+    # media with unknown fps is ignored
+    p = _project([_rec([_media("a", fps=None, dur=99), _media("b", fps=f24, dur=1)])])
+    assert default_project_fps(p) == f24
+
+
+# -- status ----------------------------------------------------------------
+
+
+def test_no_audio_is_manual_required(tmp_path):
+    rec = _rec([_media("a.mp4"), _media("b.mp4", audio=False)])
+    p = _project([rec])
+    res = sync_recording(p, rec, tmp_path / "does-not-exist.wav", _noop)
+    assert res.status == "manual_required"
+    assert res.windows == []
+    json.loads(res.model_dump_json())
+
+
+# -- array-level sync (R12) ------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def master900() -> np.ndarray:
+    return noise_bursts(1000.0, SR, seed=11)
+
+
+@pytest.mark.parametrize("ppm", [100.0, 400.0])
+def test_running_fit_recovers_drift_over_long_recording(master900, ppm):
+    # 900 s at +100 ppm: a fixed prediction is 90 ms off by the end (> the +-50 ms search);
+    # at 400 ppm it is 360 ms off, beyond even the +-0.3 s seed search.
+    cam = make_camera(master900, start_s=0.0, seconds=900, drift_ppm=ppm, pre_noise_s=2.0)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "ok"
+    assert abs(res.drift_ppm - ppm) < 2.0
+    assert abs(res.offset_s - (-2.0)) < 0.003  # fit extrapolated to t=0; synthetic resampler is ~ppm-accurate
+    assert sum(w.inlier for w in res.windows) >= 25
+    json.loads(res.model_dump_json())
+
+
+def test_windows_outside_master_are_skipped(master900):
+    # Recording starts 700 s into a 1000 s master and runs 600 s: the tail is past the master end.
+    cam = make_camera(master900, start_s=700.0, seconds=290, seed=3)
+    long_cam = np.concatenate([cam, noise_bursts(300, SR, seed=5)])
+    res = sync_arrays(master900, long_cam, SR, FPS, _noop)
+    assert res.windows
+    assert all(w.rec_t + 4.0 + 0.05 + res.offset_s <= 1000.0 for w in res.windows)
+    assert abs(res.offset_s - 700.0) < 0.001
+
+
+def test_fewer_than_five_inliers_needs_review(master900):
+    cam = make_camera(master900, start_s=50.0, seconds=100)  # windows at 4, 34, 64, 94
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert len(res.windows) == 4
+    assert abs(res.offset_s - 50.0) < 0.001
+    assert res.confidence > 0.6
+    assert res.status == "needs_review"
+
+
+def test_unrelated_audio_needs_review_and_json_is_finite(master900):
+    cam = make_camera(noise_bursts(400.0, SR, seed=77), start_s=0.0, seconds=300)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "needs_review"
+    json.loads(res.model_dump_json())
+
+
+def test_finite_caps_inf_and_nan():
+    assert service._finite(float("inf")) == service.PEAK_RATIO_CAP == 1e6
+    assert service._finite(float("nan")) == 0.0
+    assert service._finite(2.5) == 2.5
+
+
+def test_progress_called_per_window_and_cancel_propagates(master900):
+    cam = make_camera(master900, start_s=10.0, seconds=200)
+    calls: list[float] = []
+    sync_arrays(master900, cam, SR, FPS, lambda f, m: calls.append(f))
+    assert len(calls) >= 6 and calls == sorted(calls) and calls[-1] == pytest.approx(1.0)
+
+    class Stop(Exception):
+        pass
+
+    def cancel(f: float, m: str) -> None:
+        raise Stop
+
+    with pytest.raises(Stop):
+        sync_arrays(master900, cam, SR, FPS, cancel)
+
+
+# -- master cache ----------------------------------------------------------
+
+
+def test_master_cache_keyed_by_path_mtime_sr_holds_one(tmp_path, monkeypatch):
+    calls: list[Path] = []
+
+    def fake_load(paths, sr=16000):
+        calls.append(paths[0])
+        return np.zeros(10, dtype=np.float32)
+
+    monkeypatch.setattr(service, "load_audio", fake_load)
+    service.clear_master_cache()
+    a, b = tmp_path / "a.wav", tmp_path / "b.wav"
+    a.write_bytes(b"x")
+    b.write_bytes(b"y")
+    service._load_master(a, SR)
+    service._load_master(a, SR)
+    assert len(calls) == 1
+    service._load_master(b, SR)  # evicts a
+    service._load_master(a, SR)
+    assert len(calls) == 3
+    import os
+
+    st = a.stat()
+    os.utime(a, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    service._load_master(a, SR)
+    assert len(calls) == 4
+    service._load_master(a, 8000)  # sr is part of the key
+    assert len(calls) == 5
+    service.clear_master_cache()
+
+
+# -- end to end with real files -------------------------------------------
+
+
+def test_sync_recording_end_to_end(tmp_path, video_factory):
+    master = noise_bursts(300.0, SR, seed=21)
+    cam = make_camera(master, start_s=42.0, seconds=180)
+    half = len(cam) // 2
+    names = []
+    for i, part in enumerate((cam[:half], cam[half:])):
+        names.append(
+            video_factory(f"GX0{i}.mp4", audio=part, sr=SR, seconds=len(part) / SR, w=160, h=90)
+        )
+    master_path = make_wav(tmp_path, "master.wav", master, sr=SR)
+    media = [probe_file(p) for p in names]
+    rec = _rec(media)
+    rec = rec.model_copy(update={"files": [str(p) for p in names]})
+    project = _project([rec])
+    service.clear_master_cache()
+    res = sync_recording(project, rec, master_path, _noop)
+    assert res.status == "ok"
+    assert abs(res.offset_s - 42.0) < 0.001
+    assert abs(res.drift_ppm) < 2.0
+    json.loads(res.model_dump_json())

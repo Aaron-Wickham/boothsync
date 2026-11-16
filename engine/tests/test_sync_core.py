@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from fractions import Fraction
-
 import numpy as np
 import pytest
-from scipy.signal import butter, fftconvolve, resample_poly, sosfiltfilt
+from scipy.signal import resample_poly
 
-from conftest import make_wav, noise_bursts
+from conftest import make_camera, make_wav, noise_bursts
 from setcut.sync.audio import envelope, load_audio
 from setcut.sync.correlate import coarse_offset, fine_offset
 from setcut.sync.drift import fit_drift
@@ -20,47 +18,6 @@ WINDOW_STEP_S = 30.0
 @pytest.fixture(scope="module")
 def master() -> np.ndarray:
     return noise_bursts(MASTER_S, SR, seed=1)
-
-
-def make_camera(
-    source: np.ndarray,
-    *,
-    start_s: float,
-    seconds: float,
-    drift_ppm: float = 0.0,
-    pre_noise_s: float = 0.0,
-    seed: int = 7,
-) -> np.ndarray:
-    """Simulate a camera mic recording of `source` (the master timeline).
-
-    Camera t=0 is master time `start_s - pre_noise_s`; the first `pre_noise_s`
-    seconds are unrelated material (the camera rolling before the master).
-    Camera time runs `drift_ppm` slow, so master_t = offset + t * (1 + drift).
-    Then: 4 kHz low-pass, short exponential reverb tail, white noise at 10 dB SNR.
-    """
-    rng = np.random.default_rng(seed)
-    drift = drift_ppm * 1e-6
-    span_s = seconds * (1 + drift) + 0.1
-    i0 = int(round(start_s * SR))
-    body = source[i0 : i0 + int(round((span_s - pre_noise_s) * SR))]
-    parts = []
-    if pre_noise_s > 0:
-        parts.append(noise_bursts(pre_noise_s, SR, seed=seed + 1000))
-    parts.append(body)
-    timeline = np.concatenate(parts).astype(np.float64)
-    if drift:
-        # Reading the timeline (1 + drift) faster: resample by 1 / (1 + drift).
-        ratio = Fraction(1 / (1 + drift)).limit_denominator(1_000_000)
-        timeline = resample_poly(timeline, ratio.numerator, ratio.denominator)
-    cam = timeline[: int(round(seconds * SR))]
-    cam = sosfiltfilt(butter(8, 4000, fs=SR, output="sos"), cam)
-    t = np.arange(int(0.08 * SR)) / SR
-    ir = rng.standard_normal(len(t)) * 0.3 * np.exp(-t / 0.02)
-    ir[0] = 1.0
-    cam = fftconvolve(cam, ir)[: len(cam)]
-    noise = rng.standard_normal(len(cam))
-    noise *= np.sqrt(np.mean(cam**2) / 10 ** (10 / 10)) / np.std(noise)
-    return (cam + noise).astype(np.float32)
 
 
 def fine_windows(
