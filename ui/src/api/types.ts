@@ -111,7 +111,7 @@ export interface Project {
   settings: ProjectSettings;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {

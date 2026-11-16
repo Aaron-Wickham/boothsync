@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Place" };
 
 export interface EtaSample {
   /** ms timestamp */
@@ -74,14 +74,15 @@ export function groupJobs(jobs: Job[]): JobGroups {
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-/** "{Kind} · {camera label} · {first file name}". Proxy and sync jobs target a recording; import targets a camera. */
+/** "{Kind} · {camera label} · {first file name}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
   if (project && job.target) {
     for (const cam of project.cameras) {
-      if (job.kind === "import" && cam.id === job.target) parts.push(cam.label);
+      const byCamera = job.kind === "import" || job.kind === "place";
+      if (byCamera && cam.id === job.target) parts.push(cam.label);
       const r = cam.recordings.find((x) => x.id === job.target);
-      if (r && job.kind !== "import") {
+      if (r && !byCamera) {
         parts.push(cam.label);
         if (r.files[0]) parts.push(basename(r.files[0]));
       }

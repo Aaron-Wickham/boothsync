@@ -182,7 +182,9 @@ def test_import_then_sync_runs_when_master_set(client, media):
     sync = wait_for(lambda: project(client, pid)["sync"].get(rec["id"]), "sync result")
     assert sync["status"] in ("ok", "needs_review")
     assert sync["offset_s"] == pytest.approx(2.0, abs=0.05)
-    assert {j["kind"] for j in client.get(f"/api/projects/{pid}/jobs").json()} == {"import", "proxy", "sync"}
+    kinds = lambda: {j["kind"] for j in client.get(f"/api/projects/{pid}/jobs").json()}  # noqa: E731
+    wait_for(lambda: "place" in kinds(), "place job")  # each camera's sync batch ends with a place pass
+    assert kinds() == {"import", "proxy", "sync", "place"}
 
 
 def test_setting_master_after_import_triggers_sync(client, media):

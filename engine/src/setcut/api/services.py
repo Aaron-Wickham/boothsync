@@ -7,8 +7,11 @@ Pipeline (never blocks a worker on child jobs; follow-up work is chained with
       -> one proxy job per new recording
       -> when every proxy of that import is terminal and master audio is set
       -> one sync job per new recording
+      -> when every sync job of that batch for a camera is terminal
+      -> one place job for the camera (same-camera clock placement + review)
 
-Setting the master audio also queues sync jobs for every recording that has media.
+Setting the master audio, re-syncing all and re-syncing one recording queue sync jobs the
+same way, each followed by its camera's place job.
 """
 
 from __future__ import annotations
@@ -26,8 +29,10 @@ from setcut.media.proxy import make_proxy
 from setcut.project.models import Camera, ColorProfile, MediaInfo, Project, Recording, SyncResult
 from setcut.project.store import ProjectStore
 from setcut.project.sync_state import current_result, current_sync, master_stamp
+from setcut.sync.audio import load_audio
+from setcut.sync.clock_place import place_camera
 from setcut.sync.review import review_camera
-from setcut.sync.service import default_project_fps, sync_recording
+from setcut.sync.service import SYNC_SR, _load_master, default_project_fps, sync_recording
 
 T = TypeVar("T")
 
@@ -69,6 +74,16 @@ def find_recording(project: Project, rec_id: str) -> Recording:
             if rec.id == rec_id:
                 return rec
     raise KeyError(f"unknown recording: {rec_id}")
+
+
+def review_camera_of(p: Project, rec_id: str) -> None:
+    """Re-run same-camera review for the camera holding `rec_id` (in place, on `p`)."""
+    for cam in p.cameras:
+        if any(r.id == rec_id for r in cam.recordings):
+            cur = current_sync(p)
+            for rid, res in review_camera(cam, cur).items():
+                if res != cur[rid]:
+                    p.sync[rid] = res
 
 
 def project_view(project: Project) -> Project:
@@ -183,17 +198,97 @@ class Services:
                 if _sync_stamp(p.sync.get(rec_id)) != before:
                     return  # user decision (or newer result) since submit
                 p.sync[rec_id] = result
-                for cam in p.cameras:  # re-evaluate the camera: overlaps show up at once
-                    if any(r.id == rec_id for r in cam.recordings):
-                        cur = current_sync(p)
-                        for rid, res in review_camera(cam, cur).items():
-                            if res != cur[rid]:
-                                p.sync[rid] = res
+                review_camera_of(p, rec_id)  # re-evaluate the camera: overlaps show up at once
 
             self.mutate(project_id, store_result)
 
         job = self.jobs.submit("sync", project_id, rec_id, run)
         return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id})
+
+    def resync(self, project_id: str, rec_id: str) -> Job:
+        """Re-sync one recording, then re-place its camera."""
+        job = self.submit_sync(project_id, rec_id)
+        try:
+            cam = self._camera_of(self.store.load(project_id), rec_id)
+        except (KeyError, OSError, ValueError):
+            return job
+        self._place_after(project_id, {cam: [job]})
+        return job
+
+    @staticmethod
+    def _camera_of(project: Project, rec_id: str) -> str:
+        for cam in project.cameras:
+            if any(r.id == rec_id for r in cam.recordings):
+                return cam.id
+        raise KeyError(f"unknown recording: {rec_id}")
+
+    def submit_place(self, project_id: str, cam_id: str) -> Job:
+        """Same-camera clock placement for one camera (see setcut.sync.clock_place).
+
+        Results are written only where the recording's sync result is unchanged since the
+        pass read it (offset, nudge, decision_rev, master), so user decisions always win."""
+
+        def run(progress: ProgressFn) -> None:
+            project = self.store.load(project_id)
+            cam = find_camera(project, cam_id)
+            if project.master_audio is None or project.master_offline:
+                return
+            master_path = project.master_audio.path
+            stamp = master_stamp(project.master_audio)
+            before = {r.id: _sync_stamp(project.sync.get(r.id)) for r in cam.recordings}
+            progress(0.0, "loading master audio")
+            master = _load_master(Path(master_path), SYNC_SR)
+
+            def load(rec: Recording):
+                return load_audio([Path(f) for f in rec.files], SYNC_SR)
+
+            changes = place_camera(project, cam, master, load, progress)
+            if not changes:
+                return
+
+            def store_results(p: Project) -> None:
+                if p.master_audio is None or master_stamp(p.master_audio) != stamp:
+                    return  # master changed: a newer batch owns this camera
+                applied = None
+                for rid, res in changes.items():
+                    if rid in before and _sync_stamp(p.sync.get(rid)) == before[rid]:
+                        p.sync[rid] = res
+                        applied = rid
+                if applied is not None:
+                    review_camera_of(p, applied)
+
+            self.mutate(project_id, store_results)
+
+        with self._proxy_submit:  # one live place job per camera: a newer pass supersedes
+            for old in self.jobs.list(project_id):
+                if old.kind == "place" and old.target == cam_id and old.status in ("queued", "running"):
+                    self.jobs.cancel(old.id)
+            job = self.jobs.submit("place", project_id, cam_id, run)
+        return self._register(job, {"kind": "place", "project_id": project_id, "cam_id": cam_id})
+
+    def _place_after(self, project_id: str, by_camera: dict[str, list[Job]]) -> None:
+        """Submit each camera's place job once every sync job of this batch for it is
+        terminal (chained with on_done; never blocks a worker). A camera whose batch was
+        entirely cancelled is left alone: whatever cancelled it owns the camera now."""
+        for cam_id, jobs in by_camera.items():
+            if not jobs:
+                continue
+            pending = {j.id for j in jobs}
+            finished: list[Job] = []
+            guard = threading.Lock()
+
+            def cb(job: Job, cam_id=cam_id, pending=pending, finished=finished, guard=guard) -> None:
+                with guard:
+                    if job.id not in pending:
+                        return
+                    pending.discard(job.id)
+                    finished.append(job)
+                    last = not pending
+                if last and any(j.status != "cancelled" for j in finished):
+                    self.submit_place(project_id, cam_id)
+
+            for j in jobs:
+                self.jobs.on_done(j.id, cb)
 
     def retry(self, job_id: str) -> Job:
         old = self.jobs.get(job_id)  # KeyError -> 404
@@ -203,13 +298,17 @@ class Services:
             raise ApiError(409, {"error": "not_retryable"})
         if spec["kind"] == "proxy":
             return self.submit_proxy(spec["project_id"], spec["rec_id"])
-        return self.submit_sync(spec["project_id"], spec["rec_id"])
+        if spec["kind"] == "place":
+            return self.submit_place(spec["project_id"], spec["cam_id"])
+        return self.resync(spec["project_id"], spec["rec_id"])
 
     def sync_recordings(
         self, project: Project, rec_ids: list[str] | None = None, skip_manual: bool = False
     ) -> list[Job]:
-        """Queue a sync job per recording (all with media, or just `rec_ids`)."""
+        """Queue a sync job per recording (all with media, or just `rec_ids`), then a place
+        job per camera once that camera's sync jobs are all terminal."""
         out = []
+        by_camera: dict[str, list[Job]] = {}
         for cam in project.cameras:
             for rec in cam.recordings:
                 if not rec.media or rec.offline or (rec_ids is not None and rec.id not in rec_ids):
@@ -217,7 +316,10 @@ class Services:
                 cur = current_result(project, rec.id)
                 if skip_manual and cur is not None and cur.status == "manual":
                     continue
-                out.append(self.submit_sync(project.id, rec.id))
+                job = self.submit_sync(project.id, rec.id)
+                out.append(job)
+                by_camera.setdefault(cam.id, []).append(job)
+        self._place_after(project.id, by_camera)
         return out
 
     # -- colour override ------------------------------------------------------
@@ -260,6 +362,7 @@ class Services:
                     "accepted_overlaps": [r.detail for r in cur.reasons if r.code == "overlaps_recording"],
                 }
             )
+            review_camera_of(p, rec_id)
             return p.sync[rec_id]
 
         return self.mutate(project_id, apply)

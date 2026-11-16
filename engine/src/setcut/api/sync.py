@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from setcut.api.services import ApiError, Services, find_recording, get_services
+from setcut.api.services import ApiError, Services, find_recording, get_services, review_camera_of
 from setcut.jobs.queue import Job
 from setcut.project.models import Project, SyncResult
 from setcut.project.sync_state import current_result, master_stamp
@@ -33,7 +33,7 @@ def resync_one(project_id: str, rec_id: str, svc: Services = Depends(get_service
     find_recording(project, rec_id)
     if project.master_audio is None:
         raise ApiError(400, {"error": "no_master"})
-    return svc.submit_sync(project_id, rec_id)
+    return svc.resync(project_id, rec_id)
 
 
 @router.post("/{rec_id}/accept")
@@ -49,6 +49,7 @@ def nudge(project_id: str, rec_id: str, body: Nudge, svc: Services = Depends(get
         if current is None or current is not p.sync.get(rec_id):  # stale: nothing to nudge
             raise KeyError(f"recording {rec_id} has no sync result yet")
         p.sync[rec_id] = apply_nudge(current, body.delta_s)
+        review_camera_of(p, rec_id)
         return p.sync[rec_id]
 
     return svc.mutate(project_id, apply)
@@ -61,6 +62,7 @@ def manual(project_id: str, rec_id: str, body: ManualOffset, svc: Services = Dep
         p.sync[rec_id] = set_manual_offset(
             body.offset_s, p.sync[rec_id].decision_rev if rec_id in p.sync else 0
         ).model_copy(update=master_stamp(p.master_audio))
+        review_camera_of(p, rec_id)
         return p.sync[rec_id]
 
     return svc.mutate(project_id, apply)

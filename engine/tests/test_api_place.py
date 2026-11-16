@@ -1,0 +1,113 @@
+"""Import -> proxies -> sync -> per-camera place job, end to end through the API."""
+
+from __future__ import annotations
+
+from conftest import make_video, make_wav, noise_bursts
+from setcut.sync import service
+
+from test_api import TIMEOUT_S, all_recs, client, new_camera, new_project, project, wait_for  # noqa: F401
+
+SR = 48000
+
+
+def test_import_ends_with_place_job_and_final_statuses(client, tmp_path, monkeypatch):
+    # Check points every 8 s (instead of 30) keep the clips, and the test, short.
+    monkeypatch.setattr(service, "WINDOW_STEP_S", 8.0)
+    audio = noise_bursts(140, SR, seed=21)
+    master = make_wav(tmp_path, "master.wav", audio)
+    # One camera, three recordings with gaps; its clock is far off but continuous.
+    clips = [("A.mp4", 10.0, 50.0, "2026-03-01T22:00:00Z"),
+             ("B.mp4", 70.0, 2.5, "2026-03-01T22:01:00Z"),
+             ("C.mp4", 80.0, 44.0, "2026-03-01T22:01:10Z")]
+    paths = [
+        make_video(tmp_path, name, seconds=dur, w=160, h=90, fps="10",
+                   audio=audio[int(start * SR): int((start + dur) * SR)], creation_time=ct)
+        for name, start, dur, ct in clips
+    ]
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    r = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(p) for p in paths]})
+    assert r.status_code == 200, r.text
+
+    def place_done():
+        jobs = client.get(f"/api/projects/{pid}/jobs").json()
+        places = [j for j in jobs if j["kind"] == "place"]
+        busy = any(j["status"] in ("queued", "running") for j in jobs)
+        return not busy and places and places[-1]["status"] == "done" and places
+
+    places = wait_for(place_done, "place job", TIMEOUT_S)
+    assert places[-1]["target"] == cam
+    p = project(client, pid)
+    by_name = {rec["files"][0].rsplit("/", 1)[-1]: p["sync"][rec["id"]] for rec in all_recs(p)}
+    for name, start, _, _ in clips:
+        res = by_name[name]
+        assert res["status"] == "ok", (name, res)
+        assert abs(res["offset_s"] + res["nudge_s"] - start) < 0.02, (name, res["offset_s"])
+    assert by_name["B.mp4"]["reasons"][0]["code"] == "placed_by_clock"
+
+    # Ruling R3: a user decision re-runs the camera's review at once (no sync job needed).
+    c_id = next(rec["id"] for rec in all_recs(p) if rec["files"][0].endswith("C.mp4"))
+    r = client.post(f"/api/projects/{pid}/sync/{c_id}/nudge", json={"delta_s": -60.0})
+    assert r.status_code == 200
+    after = project(client, pid)["sync"]
+    assert any(
+        any(x["code"] == "overlaps_recording" for x in res["reasons"]) and res["status"] == "needs_review"
+        for res in after.values()
+    )
+
+
+def test_place_never_clobbers_a_decision_made_while_it_ran(tmp_path, monkeypatch):
+    import threading
+
+    import numpy as np
+
+    from setcut.api import services as services_mod
+    from setcut.api.services import Services
+    from setcut.jobs.queue import JobQueue
+    from setcut.project.models import Camera
+    from setcut.project.store import ProjectStore
+    from setcut.project.sync_state import master_stamp
+    from setcut.sync.service import apply_nudge
+    from test_sync_pipeline_review import _res
+    from test_sync_service import _media, _rec
+
+    master = tmp_path / "master.wav"
+    master.write_bytes(b"x")
+    store = ProjectStore(tmp_path / "projects")
+    jobs = JobQueue(max_workers=2)
+    svc = Services(store, jobs)
+    try:
+        p = store.create("Gig")
+        p.master_audio = _media(str(master))
+        p.cameras = [Camera(id="c", label="c", recordings=[
+            _rec([_media("A.mp4", dur=100.0)], rid="r1"),
+            _rec([_media("B.mp4", dur=5.0)], rid="r2"),
+        ])]
+        stamp = master_stamp(p.master_audio)
+        p.sync = {"r1": _res(0.0).model_copy(update=stamp), "r2": _res(500.0, 0.5).model_copy(update=stamp)}
+        store.save(p)
+
+        reading = threading.Event()
+        release = threading.Event()
+
+        def fake_place(project, cam, master_audio, loader, progress):
+            reading.set()
+            release.wait(10)
+            return {
+                "r2": project.sync["r2"].model_copy(update={"offset_s": 200.0, "status": "ok"}),
+                "r1": project.sync["r1"].model_copy(update={"status": "ok", "reasons": []}),
+            }
+
+        monkeypatch.setattr(services_mod, "place_camera", fake_place)
+        monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
+        job = svc.submit_place(p.id, "c")
+        assert reading.wait(10)
+        svc.mutate(p.id, lambda q: q.sync.__setitem__("r2", apply_nudge(q.sync["r2"], 0.5)))
+        release.set()
+        assert jobs.wait(job.id, 10)
+        final = store.load(p.id).sync
+        assert final["r2"].offset_s == 500.0 and final["r2"].nudge_s == 0.5  # user's nudge kept
+        assert jobs.get(job.id).status == "done"
+    finally:
+        jobs.shutdown()

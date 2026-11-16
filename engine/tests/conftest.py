@@ -105,9 +105,11 @@ def make_video(
     no_audio: bool = False,
     vf: str | None = None,
     audio_seconds: float | None = None,
+    creation_time: str | None = None,
 ) -> Path:
     """Synthetic test video. `audio_seconds` makes the audio stream that long (it may be
-    shorter than the video, as in some camera chapters); otherwise audio is cut to the video."""
+    shorter than the video, as in some camera chapters); otherwise audio is cut to the video.
+    `creation_time` (ISO 8601) is written to the container, as cameras do."""
     tmp_path = Path(tmp_path)
     out = tmp_path / name
     args = ["-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={fps}:duration={seconds}"]
@@ -133,6 +135,8 @@ def make_video(
         args += ["-color_trc", color_trc]
     if gopro_tags:
         args += ["-metadata:s:v:0", "handler_name=GoPro H.265"]
+    if creation_time:
+        args += ["-metadata", f"creation_time={creation_time}"]
     if no_audio:
         args += ["-an"]
     else:
