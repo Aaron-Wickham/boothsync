@@ -213,7 +213,10 @@ def sync_recording(
             drift_ppm=0.0,
             confidence=0.0,
             status="manual_required",
-            reasons=[SyncReason(code="no_audio", short="No camera audio", detail="", level="warn")],
+            reasons=[SyncReason(code="no_audio", short="No camera audio", detail=(
+                "This recording has no audio track, so it can't be matched to the master. "
+                "Set its offset by hand."
+            ), level="warn")],
         )
     on_progress(0.0, "loading master audio")
     master = _load_master(master_path, SYNC_SR)

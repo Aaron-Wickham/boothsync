@@ -110,6 +110,9 @@ class SyncResult(BaseModel):
     decision_rev: int = 0
     # Overlap details the user accepted; review keeps the result ok while they still match.
     accepted_overlaps: list[str] = Field(default_factory=list)
+    # The status before review flagged an overlap; restored when the overlap clears, so a
+    # result never stays needs_review with no warn reason of its own.
+    pre_overlap_status: SyncStatus | None = None
 
 
 class SyncSummary(BaseModel):

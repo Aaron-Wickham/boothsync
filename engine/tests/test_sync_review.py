@@ -68,6 +68,9 @@ def test_no_audio_reason(tmp_path):
     res = sync_recording(_project([rec]), rec, tmp_path / "x.wav", _noop)
     assert res.status == "manual_required"
     assert [(r.code, r.short, r.level) for r in res.reasons] == [("no_audio", "No camera audio", "warn")]
+    assert res.reasons[0].detail == (
+        "This recording has no audio track, so it can't be matched to the master. Set its offset by hand."
+    )
 
 
 def test_reasons_default_empty_and_old_json_loads():
@@ -178,11 +181,60 @@ def test_accepted_overlap_stays_ok_until_placement_changes():
 
 
 def test_clearing_overlap_keeps_needs_review_when_result_is_weak():
-    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4))
+    # A weak result that was already needs_review before the overlap (written before reasons
+    # existed: no reason of its own) goes back to needs_review, never to ok.
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4, "needs_review"))
     sync["b"] = sync["b"].model_copy(update={"windows": []})
     flagged = review_camera(cam, sync)
     flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
     assert review_camera(cam, flagged)["b"].status == "needs_review"
+
+
+def _clock_placed_short(cam_sync):
+    cam, sync = cam_sync
+    clock = SyncReason(code="placed_by_clock", short="Placed using camera clock", detail="d", level="info")
+    wins = [SyncWindow(rec_t=1.0, offset_s=50.0, score=0.5, inlier=True)]  # < 5 inliers: fails _clean alone
+    sync["b"] = sync["b"].model_copy(update={"windows": wins, "confidence": 0.5, "reasons": [clock]})
+    return cam, sync
+
+
+def test_clearing_overlap_on_a_clock_placed_clip_restores_ok():
+    cam, sync = _clock_placed_short(_cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 5.0, 50.0, 0.5)))
+    flagged = review_camera(cam, sync)
+    assert flagged["b"].status == "needs_review"
+    flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
+    cleared = review_camera(cam, flagged)["b"]
+    assert cleared.status == "ok" and [r.code for r in cleared.reasons] == ["placed_by_clock"]
+
+
+def test_clearing_overlap_flagged_by_an_older_build_treats_placed_by_clock_as_passing():
+    cam, sync = _clock_placed_short(_cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 5.0, 500.0, 0.5)))
+    overlap = SyncReason(code="overlaps_recording", short="Overlaps another clip", detail="x", level="warn")
+    sync["b"] = sync["b"].model_copy(update={"status": "needs_review", "reasons": sync["b"].reasons + [overlap]})
+    assert review_camera(cam, sync)["b"].status == "ok"
+
+
+def test_clearing_overlap_restores_the_status_from_before_it():
+    # ok before the overlap -> ok after it, even if its own numbers are thin.
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4))
+    sync["b"] = sync["b"].model_copy(update={"windows": []})
+    flagged = review_camera(cam, sync)
+    flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
+    cleared = review_camera(cam, flagged)["b"]
+    assert cleared.status == "ok" and cleared.reasons == []
+
+
+def test_needs_review_always_keeps_a_warn_reason_after_overlap_clears():
+    cases = [
+        _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4)),
+        _clock_placed_short(_cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 5.0, 50.0, 0.5))),
+        _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7)),
+    ]
+    for cam, sync in cases:
+        flagged = review_camera(cam, sync)
+        flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
+        b = review_camera(cam, flagged)["b"]
+        assert b.status != "needs_review" or any(r.level == "warn" for r in b.reasons)
 
 
 def test_short_manual_flags_the_longer_auto_it_overlaps():

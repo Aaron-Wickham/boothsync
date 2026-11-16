@@ -113,16 +113,29 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
         mine = found[r.id]
         accepted = [x.detail for x in mine if x.detail in cur.accepted_overlaps]
         fresh = [x for x in mine if x.detail not in cur.accepted_overlaps]
-        status = cur.status
+        had = len(kept) != len(cur.reasons)  # it carried an overlap reason
+        status, before = cur.status, cur.pre_overlap_status
         if fresh:
             status = "needs_review"
-        elif len(kept) != len(cur.reasons) and status == "needs_review" and _clean(cur, kept):
-            status = "ok"  # the overlap was the only thing wrong with it
+            if not had:
+                before = cur.status  # first flag: remember what to go back to
+        elif had and status == "needs_review":
+            # The overlap is gone. needs_review is only ever kept with a warn reason left.
+            if any(x.level == "warn" for x in kept):
+                pass
+            elif _clean(cur, kept) or any(x.code == "placed_by_clock" for x in kept):
+                status = "ok"  # the overlap was the only thing wrong with it
+            elif before is not None:
+                status = before  # what it was before the overlap was flagged
+        if not mine:
+            before = None
         reasons = kept + mine
-        if reasons != cur.reasons or status != cur.status or accepted != cur.accepted_overlaps:
-            out[r.id] = cur.model_copy(
-                update={"reasons": reasons, "status": status, "accepted_overlaps": accepted}
-            )
+        if (reasons != cur.reasons or status != cur.status or accepted != cur.accepted_overlaps
+                or before != cur.pre_overlap_status):
+            out[r.id] = cur.model_copy(update={
+                "reasons": reasons, "status": status, "accepted_overlaps": accepted,
+                "pre_overlap_status": before,
+            })
     return out
 
 

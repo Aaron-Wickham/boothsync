@@ -260,8 +260,10 @@ def _place_one(
     start = res.offset_s + res.nudge_s
     sure = [w.score for w in res.windows if w.inlier and w.score >= AGREE_MIN_SCORE]
     ambiguous = any(x.code == "ambiguous_match" for x in res.reasons)
-    if abs(start - p) <= AGREE_S and len(sure) >= 2 and not ambiguous:
+    all_agree = all(w.inlier for w in res.windows if w.score >= MIN_WINDOW_SCORE)
+    if abs(start - p) <= AGREE_S and len(sure) >= 2 and all_agree and not ambiguous:
         # Audio agrees with itself and with the clock: being short is no longer a doubt.
+        # Every usable window must agree: a dissenting one sends it to the fresh search.
         # A result flagged "music repeats" never takes this path: its windows may all sit on
         # the same wrong repeat (their peak ratios aren't stored), so fresh windows with the
         # repeat guard below decide instead.

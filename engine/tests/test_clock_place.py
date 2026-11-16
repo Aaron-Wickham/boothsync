@@ -467,3 +467,31 @@ def test_strong_result_that_overlaps_may_be_re_placed(signals):
     })
     r2 = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)["r2"]
     assert r2.status == "ok" and abs(r2.offset_s - true_offset("r2")) < 0.002
+
+
+def test_agree_path_needs_every_usable_window_to_agree():
+    # 2 of 3 sure windows agree with the clock, the third (usable, score 0.6) points elsewhere:
+    # "a clip with few check points is ok when they ALL agree", so fresh windows decide.
+    m = noise_bursts(80, SR, seed=41)
+    clip = m[10 * SR : 50 * SR].copy()
+    rec = _one_rec(40.0)
+    model = ClockModel("start", 10.0 - BASE.timestamp(), ("a", "b"), 0.0)
+    wins = [SyncWindow(rec_t=4.0, offset_s=10.0, score=0.9, inlier=True),
+            SyncWindow(rec_t=12.0, offset_s=10.0, score=0.9, inlier=True),
+            SyncWindow(rec_t=20.0, offset_s=13.0, score=0.6, inlier=False)]
+    old = SyncResult(offset_s=10.0, drift_ppm=0.0, confidence=0.6, status="needs_review", windows=wins,
+                     reasons=[SyncReason(code="few_check_points", short="x", detail="x")])
+    loaded = []
+
+    def load(r):
+        loaded.append(r.id)
+        return clip
+
+    out = _place_one(rec, old, model, m, load, FPS)
+    assert loaded == ["x"]  # the agree shortcut was not taken
+    assert out is not None and out.windows != wins
+    # positive control: all usable windows agreeing still takes the shortcut
+    agree = old.model_copy(update={"windows": wins[:2] + [wins[2].model_copy(update={"score": 0.1})]})
+    loaded.clear()
+    out = _place_one(rec, agree, model, m, load, FPS)
+    assert loaded == [] and out is not None and out.status == "ok"
