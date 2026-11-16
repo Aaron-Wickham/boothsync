@@ -4,6 +4,7 @@ export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with SetCut.co
 
 const KNOWN: Record<string, string> = {
   folder_exists: "That folder already has a SetCut project. Choose another.",
+  project_exists: "There's already a SetCut project there. Choose another folder or name.",
   not_retryable: "That job can't be retried.",
 };
 

@@ -243,6 +243,39 @@ describe("New project dialog", () => {
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
+  it("previews the project folder inside the default location", async () => {
+    listProjects.mockResolvedValue([]);
+    renderHome();
+    const dialog = await openDialog();
+    await within(dialog).findByText("/Users/dj/SetCut/projects");
+    expect(within(dialog).queryByText(/Project folder:/)).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Friday: set");
+    expect(within(dialog).getByText("/Users/dj/SetCut/projects/Friday- set")).toHaveClass("mono");
+    expect(within(dialog).getByText(/Project folder:/)).toBeInTheDocument();
+  });
+
+  it("previews the project folder inside a picked folder", async () => {
+    listProjects.mockResolvedValue([]);
+    pick.mockResolvedValue({ paths: ["/Volumes/T7/Sets"] });
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Friday set");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
+    expect(await within(dialog).findByText("/Volumes/T7/Sets/Friday set")).toBeInTheDocument();
+    expect(within(dialog).getByText("SetCut makes the project folder inside the folder you choose.")).toBeInTheDocument();
+  });
+
+  it("maps project_exists to plain copy", async () => {
+    listProjects.mockResolvedValue([]);
+    createProject.mockRejectedValue(new ApiError(409, "project_exists", ""));
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "There's already a SetCut project there. Choose another folder or name.",
+    );
+  });
+
   it("maps a folder_exists error to plain copy (9)", async () => {
     listProjects.mockResolvedValue([]);
     createProject.mockRejectedValue(new ApiError(409, "folder_exists", ""));

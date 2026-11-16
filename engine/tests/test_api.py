@@ -77,10 +77,22 @@ def test_create_and_list_project(client, tmp_path):
     assert [(p["id"], p["name"], p["camera_count"], p["offline"]) for p in listed] == [(pid, "Gig", 0, False)]
     p = project(client, pid)
     assert p["name"] == "Gig" and p["cameras"] == []
-    assert (tmp_path / "projects" / pid / "project.json").is_file()
-    custom = client.post("/api/projects", json={"name": "B", "folder": str(tmp_path / "drive" / "b")}).json()
-    assert (tmp_path / "drive" / "b" / "project.json").is_file()
+    assert (tmp_path / "projects" / "Gig" / "project.json").is_file()
+    custom = client.post("/api/projects", json={"name": "B", "folder": str(tmp_path / "drive")}).json()
+    assert (tmp_path / "drive" / "B" / "project.json").is_file()
     assert {p["id"] for p in client.get("/api/projects").json()} == {pid, custom["id"]}
+
+
+def test_create_in_a_project_folder_is_409(client, tmp_path):
+    r = client.post("/api/projects", json={"name": "Gig", "folder": str(tmp_path / "drive")})
+    assert r.status_code == 200
+    existing = tmp_path / "drive" / "Gig"
+    before = (existing / "project.json").read_text()
+    for folder, name in ((existing, "New"), (tmp_path / "drive", "Gig")):
+        r = client.post("/api/projects", json={"name": name, "folder": str(folder)})
+        assert r.status_code == 409 and r.json()["error"] == "project_exists"
+    assert (existing / "project.json").read_text() == before
+    assert len(client.get("/api/projects").json()) == 1
 
 
 def test_unknown_ids_are_404_json(client, media):
@@ -119,7 +131,7 @@ def test_settings_fps_derived_not_persisted(client, media, tmp_path):
     cam = new_camera(client, pid)
     import_and_wait_proxies(client, pid, cam, [media[1]])
     assert project(client, pid)["settings"]["fps"] == {"num": 30000, "den": 1001}
-    stored = json.loads((tmp_path / "projects" / pid / "project.json").read_text())
+    stored = json.loads((client.app.state.store.project_dir(pid) / "project.json").read_text())
     assert stored["settings"]["fps"] is None
     r = client.patch(f"/api/projects/{pid}/settings", json={"width": 1920, "height": 1080, "fps": {"num": 25, "den": 1}})
     assert r.status_code == 200
@@ -134,8 +146,8 @@ def test_import_files_creates_recordings_and_proxies(client, media, tmp_path):
     p = project(client, pid)
     (rec,) = all_recs(p)
     assert rec["files"] == [str(media[1])] and rec["duration_s"] == pytest.approx(3.0, abs=0.2)
-    assert rec["proxy_path"] == str(tmp_path / "projects" / pid / "proxies" / f"{rec['id']}.mp4")
-    assert (tmp_path / "projects" / pid / "proxies" / f"{rec['id']}.mp4").is_file()
+    assert rec["proxy_path"] == str(client.app.state.store.project_dir(pid) / "proxies" / f"{rec['id']}.mp4")
+    assert (client.app.state.store.project_dir(pid) / "proxies" / f"{rec['id']}.mp4").is_file()
     jobs = client.get(f"/api/projects/{pid}/jobs").json()
     assert {j["kind"] for j in jobs} == {"import", "proxy"}
     assert all(j["status"] == "done" for j in jobs if j["kind"] == "import")
@@ -302,7 +314,7 @@ def test_cannot_stream_outside_project(client, media, tmp_path):
     assert client.get(f"/api/projects/{pid}/proxies/..%2F..%2Fetc%2Fpasswd").status_code == 404
     assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/../../x").status_code == 404
     # a project.json whose proxy_path escapes the proxies folder is refused
-    pj = tmp_path / "projects" / pid / "project.json"
+    pj = client.app.state.store.project_dir(pid) / "project.json"
     data = json.loads(pj.read_text())
     data["cameras"][0]["recordings"][0]["proxy_path"] = str(media[0])
     pj.write_text(json.dumps(data))

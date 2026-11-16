@@ -24,3 +24,20 @@ export function normalizePath(raw: string): string {
   }
   return p.replace(/\\([\s\S])/g, "$1");
 }
+
+const UNSAFE = /[/\\:*?"<>|\x00-\x1f\x7f]/g;
+const MAX_NAME = 120;
+const stripSpaceDots = (s: string) => s.replace(/^[ .]+|[ .]+$/g, "");
+
+/** A project name as the engine names its folder (engine `store.folder_name`): path and
+ * Finder-unsafe characters become "-", surrounding spaces and dots go. */
+export function projectFolderName(name: string): string {
+  return stripSpaceDots(stripSpaceDots(name.trim().replace(UNSAFE, "-")).slice(0, MAX_NAME));
+}
+
+/** The folder the engine creates for a new project `name` inside `location`; null without a usable name. */
+export function projectFolder(location: string, name: string): string | null {
+  const base = projectFolderName(name);
+  if (!base) return null;
+  return `${location.replace(/\/+$/, "")}/${base}`;
+}

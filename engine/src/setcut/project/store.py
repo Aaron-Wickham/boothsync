@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -14,6 +15,22 @@ from .sync_state import current_result
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 SUBDIRS = ("analysis", "proxies", "exports")
+_UNSAFE = re.compile(r'[/\\:*?"<>|\x00-\x1f\x7f]')
+_MAX_NAME = 120
+
+
+class ProjectExistsError(Exception):
+    """The target folder already holds a project.json."""
+
+    def __init__(self, folder: Path):
+        super().__init__(str(folder))
+        self.folder = folder
+
+
+def folder_name(name: str) -> str:
+    """A project name as a folder name: path and Finder-unsafe characters become "-",
+    surrounding spaces and dots go ("" when nothing usable is left)."""
+    return _UNSAFE.sub("-", name.strip()).strip(" .")[:_MAX_NAME].strip(" .")
 
 
 def _registry_path() -> Path:
@@ -76,9 +93,22 @@ class ProjectStore:
             raise KeyError(f"unknown project: {project_id}") from None
 
     def create(self, name: str, folder: Path | None = None) -> Project:
+        """Create the project in `<folder>/<name>` (folder defaults to the store root).
+
+        Falls back to `<name>-<id>` when `<name>` exists but is not a project. Raises
+        ProjectExistsError rather than ever overwriting a project.json: when `folder` itself
+        is a project folder, or `<folder>/<name>` already is one."""
         project_id = uuid.uuid4().hex[:12]
-        folder = Path(folder) if folder is not None else self.root / project_id
-        folder.mkdir(parents=True, exist_ok=True)
+        parent = Path(folder) if folder is not None else self.root
+        if (parent / "project.json").exists():
+            raise ProjectExistsError(parent)
+        base = folder_name(name)
+        folder = parent / (base or project_id)
+        if (folder / "project.json").exists():
+            raise ProjectExistsError(folder)
+        if folder.exists():
+            folder = parent / f"{base}-{project_id}"
+        folder.mkdir(parents=True, exist_ok=False)
         for sub in SUBDIRS:
             (folder / sub).mkdir(exist_ok=True)
         project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc))

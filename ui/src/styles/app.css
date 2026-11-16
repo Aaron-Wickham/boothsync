@@ -106,6 +106,7 @@ a.btn, .brand, .step { text-decoration: none; }
 .dialog-actions { justify-content: flex-end; margin-top: var(--sp-4); }
 .field-label { font-size: var(--fs-sm); color: var(--text-muted); }
 .path { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-preview { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 a.btn { display: inline-flex; align-items: center; color: var(--text); }
 a.btn:hover { text-decoration: none; }
 

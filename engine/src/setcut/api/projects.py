@@ -11,6 +11,7 @@ from setcut.jobs.queue import Job
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
 from setcut.project.models import Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role
+from setcut.project.store import ProjectExistsError
 from setcut.project.sync_state import pending_result
 
 router = APIRouter(prefix="/api/projects")
@@ -57,7 +58,10 @@ def list_projects(svc: Services = Depends(get_services)) -> list[ProjectSummary]
 @router.post("")
 def create_project(body: NewProject, svc: Services = Depends(get_services)) -> Project:
     folder = Path(body.folder).expanduser() if body.folder else None
-    return project_view(svc.store.create(body.name, folder))
+    try:
+        return project_view(svc.store.create(body.name, folder))
+    except ProjectExistsError as exc:
+        raise ApiError(409, {"error": "project_exists", "folder": str(exc.folder)}) from None
 
 
 @router.get("/{project_id}")

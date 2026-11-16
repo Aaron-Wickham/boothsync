@@ -71,7 +71,7 @@ def test_sync_summary_none_for_offline_project(client, tmp_path):
     pid = new_project(client)
     assert client.get("/api/projects").json()[0]["sync_summary"] == {
         "ok": 0, "review": 0, "manual_required": 0, "pending": 0}
-    (tmp_path / "projects" / pid / "project.json").write_text("{not json")
+    (client.app.state.store.project_dir(pid) / "project.json").write_text("{not json")
     (row,) = client.get("/api/projects").json()
     assert row["offline"] is True and row["sync_summary"] is None
 
@@ -195,10 +195,10 @@ def test_double_click_color_change_leaves_valid_proxy(client, media, tmp_path):
     assert not [j for j in jobs if j["status"] == "failed"]
     rec = project(client, pid)["cameras"][0]["recordings"][0]
     assert rec["color_override"] == "standard" and rec["proxy_path"]
-    side = json.loads((tmp_path / "projects" / pid / "proxies" / f"{rec_id}.mp4.json").read_text())
+    side = json.loads((client.app.state.store.project_dir(pid) / "proxies" / f"{rec_id}.mp4.json").read_text())
     assert side["color_profile_used"] == "standard" and side["lut_path"] is None
     subprocess.run(["ffprobe", "-v", "error", rec["proxy_path"]], check=True)
-    assert not list((tmp_path / "projects" / pid / "proxies").glob("*.part"))
+    assert not list((client.app.state.store.project_dir(pid) / "proxies").glob("*.part"))
 
 
 def test_color_override_unknown_recording_404(client, media):

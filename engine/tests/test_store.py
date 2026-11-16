@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 
 from setcut.project.models import Camera, Fps, MediaInfo, Project, Recording
-from setcut.project.store import ProjectStore
+from setcut.project.store import ProjectExistsError, ProjectStore, folder_name
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +35,7 @@ def test_fps_value():
 def test_create_makes_layout(store, tmp_path):
     p = store.create("Gig")
     d = store.project_dir(p.id)
-    assert d == tmp_path / "projects" / p.id
+    assert d == tmp_path / "projects" / "Gig"
     assert (d / "project.json").is_file()
     for sub in ("analysis", "proxies", "exports"):
         assert (d / sub).is_dir()
@@ -43,8 +43,9 @@ def test_create_makes_layout(store, tmp_path):
 
 
 def test_custom_folder_registered(store, tmp_path, home):
-    folder = tmp_path / "drive" / "gig"
-    p = store.create("Gig", folder=folder)
+    parent = tmp_path / "drive"
+    folder = parent / "Gig"
+    p = store.create("Gig", folder=parent)
     assert (folder / "project.json").is_file()
     assert store.project_dir(p.id) == folder
     assert json.loads((home / "projects.json").read_text())[p.id] == {
@@ -103,9 +104,8 @@ def test_unknown_schema_version_rejected(store):
 
 
 def test_list_marks_unreachable_folder_offline(store, tmp_path):
-    folder = tmp_path / "drive" / "gig"
-    p = store.create("Gig", folder=folder)
-    (folder / "project.json").unlink()
+    p = store.create("Gig", folder=tmp_path / "drive")
+    (tmp_path / "drive" / "Gig" / "project.json").unlink()
     (s,) = store.list()
     assert (s.id, s.name, s.offline, s.camera_count) == (p.id, "Gig", True, 0)
 
@@ -126,7 +126,53 @@ def test_list_accepts_legacy_registry_strings(store, tmp_path, home):
     reg.write_text(json.dumps({p.id: str(store.project_dir(p.id))}))
     (s,) = store.list()
     assert (s.id, s.name, s.offline) == (p.id, "Gig", False)
-    assert store.project_dir(p.id) == tmp_path / "projects" / p.id
+    assert store.project_dir(p.id) == tmp_path / "projects" / "Gig"
     (store.project_dir(p.id) / "project.json").write_text("garbage")
     (s,) = store.list()
-    assert s.offline is True and s.name == p.id  # folder name; legacy entries carry no name
+    assert s.offline is True and s.name == "Gig"  # folder name; legacy entries carry no name
+
+
+# -- project folder (final review #3) ---------------------------------------
+
+
+def test_folder_name_is_safe():
+    assert folder_name("#013 Panorama Bar") == "#013 Panorama Bar"
+    assert folder_name(" AC/DC: live? ") == "AC-DC- live-"
+    assert folder_name("..hidden..") == "hidden"
+    assert folder_name("///") == "---"
+    assert folder_name("   ") == "" and folder_name("..") == ""
+
+
+def test_create_makes_a_named_folder_inside_the_chosen_one(store, tmp_path):
+    drive = tmp_path / "drive"
+    (drive / "footage").mkdir(parents=True)
+    p = store.create("Friday set", folder=drive)
+    assert store.project_dir(p.id) == drive / "Friday set"
+    assert (drive / "Friday set" / "project.json").is_file()
+    assert sorted(f.name for f in drive.iterdir()) == ["Friday set", "footage"]  # nothing else touched
+
+
+def test_create_falls_back_to_name_and_id_when_the_folder_exists(store, tmp_path):
+    drive = tmp_path / "drive"
+    (drive / "Gig").mkdir(parents=True)
+    (drive / "Gig" / "GX010001.MP4").write_bytes(b"x")
+    p = store.create("Gig", folder=drive)
+    assert store.project_dir(p.id) == drive / f"Gig-{p.id}"
+    assert sorted(f.name for f in (drive / "Gig").iterdir()) == ["GX010001.MP4"]
+
+
+def test_create_never_overwrites_a_project(store, tmp_path):
+    first = store.create("Gig", folder=tmp_path / "drive")
+    folder = store.project_dir(first.id)
+    before = (folder / "project.json").read_text()
+    with pytest.raises(ProjectExistsError):
+        store.create("Other", folder=folder)  # picked an existing project folder
+    with pytest.raises(ProjectExistsError):
+        store.create("Gig", folder=tmp_path / "drive")  # same name next to it
+    assert (folder / "project.json").read_text() == before
+    assert [s.id for s in store.list()] == [first.id]
+
+
+def test_create_with_an_unusable_name_uses_the_id(store):
+    p = store.create("..")
+    assert store.project_dir(p.id) == store.root / p.id

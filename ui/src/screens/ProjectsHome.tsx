@@ -5,7 +5,7 @@ import type { ProjectSummary } from "../api/types";
 import { useDialogFocus } from "../lib/dialog";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
-import { truncateMiddle } from "../lib/path";
+import { projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping, modalOpen } from "../lib/shortcuts";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
@@ -246,6 +246,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   }
 
   const shown = folder ?? defaultDir;
+  const target = shown ? projectFolder(shown, name) : null;
   return (
     <div className="overlay">
       <form ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby="np-title" onSubmit={submit}>
@@ -273,8 +274,15 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
           </div>
           {picking ? (
             <p className="hint">Finder picker is open. It may be behind this window.</p>
+          ) : folder ? (
+            <p className="hint">SetCut makes the project folder inside the folder you choose.</p>
           ) : (
             <p className="hint">Put it on the drive with your footage.</p>
+          )}
+          {target && (
+            <p className="hint">
+              Project folder: <span className="mono path-preview">{target}</span>
+            </p>
           )}
         </div>
         {error && (
