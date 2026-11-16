@@ -5,7 +5,7 @@ import Timeline, { type MasterState } from "../components/Timeline";
 import Transport from "../components/Transport";
 import VideoGrid from "../components/VideoGrid";
 import { attentionCount } from "../lib/attention";
-import { PlaybackController, type Clock, type Follower } from "../lib/playback";
+import { PlaybackController, type Clock, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping, modalOpen } from "../lib/shortcuts";
 import { formatTimecode } from "../lib/timecode";
 import {
@@ -32,6 +32,35 @@ const SCRUB_THROTTLE_MS = 100;
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
+
+/**
+ * A <video> as the controller sees it. play() is fire-and-forget: a play interrupted by a pause or a
+ * seek rejects, and the next tick simply asks again.
+ */
+function mediaAdapter(el: HTMLVideoElement): FollowerVideo {
+  return {
+    get currentTime() {
+      return el.currentTime;
+    },
+    set currentTime(v: number) {
+      el.currentTime = v;
+    },
+    get playbackRate() {
+      return el.playbackRate;
+    },
+    set playbackRate(v: number) {
+      el.playbackRate = v;
+    },
+    get paused() {
+      return el.paused;
+    },
+    get seeking() {
+      return el.seeking;
+    },
+    play: () => void el.play()?.catch(() => {}),
+    pause: () => el.pause(),
+  };
+}
 
 export default function TimelineScreen() {
   const { project, jobs } = useProjectContext();
@@ -81,7 +110,7 @@ export default function TimelineScreen() {
         const el = videos.current.get(b.recId);
         const sync = project.sync[b.recId];
         const rec = l.camera.recordings.find((r) => r.id === b.recId);
-        if (el && sync && rec) list.push({ recId: b.recId, sync, duration: rec.duration_s, video: el });
+        if (el && sync && rec) list.push({ recId: b.recId, sync, duration: rec.duration_s, video: mediaAdapter(el) });
       }
     controller.setFollowers(list);
   }, [controller, project.sync]);
