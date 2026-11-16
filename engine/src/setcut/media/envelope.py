@@ -45,14 +45,16 @@ def _onset(x: np.ndarray) -> np.ndarray:
     return onset
 
 
-def window_envelope(path: Path, start: float, end: float, points: int) -> tuple[list[float], float]:
-    """(`values`, `peak_abs`): `points` values in [0, 1] for [start, end] (the file's own
-    timeline; outside the file is silence), max-pooled per point, and the window's raw peak.
+def window_envelope(path: Path, start: float, end: float, points: int) -> tuple[list[float], float, float]:
+    """(`values`, `peak_abs`, `full_peak_abs`): `points` values in [0, 1] for [start, end] (the
+    file's own timeline; outside the file is silence), max-pooled per point, the window's raw
+    kick-band onset peak, and its full-band sample peak (max |sample|).
 
     Scale = max(window peak, FLOOR_FRAC * the 95th-percentile 250 ms peak over a >= 8 s context),
     so a 250 ms window holding one kick reaches 1.0 on its peak (no percentile plateau), while a
     window with no kick (crowd, breakdown) is divided by the typical kick level and stays low.
-    `peak_abs` is the raw peak before scaling, for "is there audio here" checks. Silent: zeros.
+    `peak_abs` is the raw kick-band peak before scaling: a weak-bass mic can read ~0 here while
+    recording plenty, so "is there audio here" checks use `full_peak_abs` instead. Silent: zeros.
 
     Point convention is left-edge: point k covers [start + k*span/points, start + (k+1)*span/points),
     so a transient at time t lands on point floor((t - start) * points / span)."""
@@ -60,19 +62,23 @@ def window_envelope(path: Path, start: float, end: float, points: int) -> tuple[
         raise ValueError("need points >= 1 and end > start")
     span = end - start
     pad = max(0.0, (CONTEXT_S - span) / 2)
-    onset = _onset(clip_samples(path, start - pad, end + pad, ENV_SR))
+    x = clip_samples(path, start - pad, end + pad, ENV_SR)
+    a = int(round(pad * ENV_SR))
+    raw = x[a : a + int(round(span * ENV_SR))]
+    full = float(np.abs(raw).max()) if len(raw) else 0.0
+    onset = _onset(x)
     lead = int(round(pad * ENV_RATE))
     n = max(0, min(len(onset) - lead, int(round(span * ENV_RATE))))
     env = onset[lead : lead + n]
     if n == 0:
-        return [0.0] * points, 0.0
+        return [0.0] * points, 0.0, full
     peak = float(env.max())
     b = int(BLOCK_S * ENV_RATE)
     nb = len(onset) // b
     typical = float(np.percentile(onset[: nb * b].reshape(nb, b).max(axis=1), 95)) if nb else 0.0
     scale = max(peak, FLOOR_FRAC * typical)
     if not np.isfinite(scale) or scale <= SILENT:
-        return [0.0] * points, 0.0
+        return [0.0] * points, 0.0, full
     starts = (np.arange(points, dtype=np.int64) * n) // points
     pooled = np.maximum.reduceat(env, starts) if n >= points else env[starts]
-    return [float(v) for v in pooled / scale], peak
+    return [float(v) for v in pooled / scale], peak, full

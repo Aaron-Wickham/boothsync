@@ -45,9 +45,8 @@ const MS10 = 0.01;
 /** PageUp/PageDown and [ ] step on the time bar (no check points): one engine window step. */
 const TIMEBAR_STEP_S = 30;
 const UNDO_MS = 8000;
+/** Full-band sample peak below this (-60 dBFS) is no audio; real GoPro gig audio on #012 never went below 0.015 in any 250 ms window. */
 const SILENT_PEAK = 1e-3;
-/** Raw onset peak below this is crowd or silence (real music windows measure 0.02+, crowd noise < 0.002). */
-const QUIET_BEAT_PEAK = 0.005;
 const ZOOM_LABEL: Record<Zoom, string> = { 4: "4 s", 1: "1 s", 0.25: "250 ms" };
 
 interface Props {
@@ -182,7 +181,7 @@ export default function SyncInspector(props: Props) {
   /** Peaks (min/max pairs) or the onset envelope (one value per point) of the same window. */
   const fetchTrace = (source: string, start: number, end: number, points: number): Promise<{ data: number[]; peakAbs: number | null }> =>
     mode === "beats"
-      ? api.getEnvelope(project.id, source, start, end, points).then((r) => ({ data: r.values, peakAbs: r.peak_abs }))
+      ? api.getEnvelope(project.id, source, start, end, points).then((r) => ({ data: r.values, peakAbs: r.full_peak_abs }))
       : api.waveform(project.id, source, start, end, points).then((r) => ({ data: r.peaks, peakAbs: null }));
   const pts = (span: number) => Math.max(1, Math.min(4000, Math.round((width * span) / zoom)));
 
@@ -252,7 +251,7 @@ export default function SyncInspector(props: Props) {
   const camSpan: PeakSpan | null =
     camPeaks && sync ? { peaks: camPeaks.peaks, masterStart: toMaster(sync, camPeaks.recStart), masterEnd: toMaster(sync, camPeaks.recEnd), mode: camPeaks.mode } : null;
   const camSilent =
-    !!camPeaks && !loadingCam && (camPeaks.mode === "beats" && camPeaks.peakAbs !== null ? camPeaks.peakAbs < QUIET_BEAT_PEAK : camPeaks.peaks.every((p) => Math.abs(p) < SILENT_PEAK));
+    !!camPeaks && !loadingCam && (camPeaks.mode === "beats" && camPeaks.peakAbs !== null ? camPeaks.peakAbs < SILENT_PEAK : camPeaks.peaks.every((p) => Math.abs(p) < SILENT_PEAK));
   const noun = mode === "beats" ? "beats" : "waveform";
   const waveErrorText =
     masterError && camError

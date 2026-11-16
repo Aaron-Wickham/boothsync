@@ -82,7 +82,7 @@ beforeEach(() => {
   a.getProject.mockResolvedValue(set012());
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
-  a.getEnvelope.mockResolvedValue({ values: [0, 1, 0.5, 0], peak_abs: 0.1 });
+  a.getEnvelope.mockResolvedValue({ values: [0, 1, 0.5, 0], peak_abs: 0.1, full_peak_abs: 0.5 });
   resetWaveMode();
 });
 afterEach(() => {
@@ -849,7 +849,7 @@ describe("Sync review: beats view", () => {
 
   it("names the trace that failed in beats mode and retries", async () => {
     a.getEnvelope.mockImplementation(async (_p, source) => {
-      if (source === "master") return { values: [0, 1], peak_abs: 0.1 };
+      if (source === "master") return { values: [0, 1], peak_abs: 0.1, full_peak_abs: 0.5 };
       throw new ApiError(404, "not_found", "proxy not ready");
     });
     renderScreen("/p/p1/sync?rec=r1");
@@ -857,7 +857,7 @@ describe("Sync review: beats view", () => {
     await userEvent.click(within(modes()).getByRole("button", { name: "Beats" }));
     expect(await screen.findByText("Couldn't load the camera beats.")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /beats/ })).toBeInTheDocument();
-    a.getEnvelope.mockResolvedValue({ values: [0, 1], peak_abs: 0.1 });
+    a.getEnvelope.mockResolvedValue({ values: [0, 1], peak_abs: 0.1, full_peak_abs: 0.5 });
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByText("Couldn't load the camera beats.")).not.toBeInTheDocument());
   });
@@ -889,11 +889,26 @@ describe("Sync review: beats view", () => {
     expect(screen.getByText("Bumps are kick and snare hits. In sync when the line peaks on the filled bumps.")).toBeInTheDocument();
   });
 
-  it("says no camera audio when the camera's raw onset peak is below the floor", async () => {
-    a.getEnvelope.mockImplementation(async (_p, source) => ({ values: source === "master" ? [0, 1] : [0.2, 1, 0.8], peak_abs: source === "master" ? 0.1 : 0.0008 }));
+  it("says no camera audio when the camera's full-band peak is below the floor", async () => {
+    a.getEnvelope.mockImplementation(async (_p, source) =>
+      source === "master" ? { values: [0, 1], peak_abs: 0.1, full_peak_abs: 0.5 } : { values: [0, 0, 0], peak_abs: 0, full_peak_abs: 0.0004 },
+    );
     renderScreen("/p/p1/sync?rec=r1");
     await screen.findByRole("group", { name: "Show" });
     await userEvent.keyboard("b");
     expect(await screen.findByText("No camera audio in this window")).toBeInTheDocument();
+  });
+
+  it("never claims no camera audio from a weak kick band alone", async () => {
+    // A mic with weak bass, or low gain: almost no kick-band onset, but real audio.
+    a.getEnvelope.mockImplementation(async (_p, source) =>
+      source === "master" ? { values: [0, 1], peak_abs: 0.1, full_peak_abs: 0.5 } : { values: [0.2, 1, 0.8], peak_abs: 0.0008, full_peak_abs: 0.02 },
+    );
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("group", { name: "Show" });
+    await userEvent.keyboard("b");
+    await waitFor(() => expect(a.getEnvelope.mock.calls.some((c) => c[1] === "r1")).toBe(true));
+    await waitFor(() => expect(screen.getByRole("img", { name: /beats/ }).closest(".waveform")).not.toHaveClass("dim"));
+    expect(screen.queryByText("No camera audio in this window")).not.toBeInTheDocument();
   });
 });

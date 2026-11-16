@@ -175,8 +175,10 @@ export interface WaveformResult {
 export interface EnvelopeResult {
   /** `points` onset-envelope values, each 0..1 */
   values: number[];
-  /** The window's raw onset peak before scaling (0 = silence); small means no audio worth judging. */
+  /** The window's raw kick-band onset peak before scaling (0 = silence). Weak bass reads low here: not an audio check. */
   peak_abs: number;
+  /** The window's full-band sample peak, max |sample| (0 = silence): the "is there camera audio" check. */
+  full_peak_abs: number;
 }
 
 export interface ProjectSettingsPatch {

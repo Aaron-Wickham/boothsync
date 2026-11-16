@@ -7,11 +7,11 @@ import pytest
 
 from conftest import make_wav
 from setcut.media.envelope import window_envelope as _we
+from test_api import all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project  # noqa: F401
 
 
 def window_envelope(path, start, end, points):
     return _we(path, start, end, points)[0]
-from test_api import all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project  # noqa: F401
 
 SR = 48000
 
@@ -70,6 +70,7 @@ def test_envelope_endpoint(client, media):  # noqa: F811
     assert r.status_code == 200, r.text
     vals = r.json()["values"]
     assert r.json()["peak_abs"] > 0
+    assert r.json()["full_peak_abs"] > 0.001
     assert len(vals) == 800 and 0.0 <= min(vals) and max(vals) <= 1.0 and max(vals) > 0.5
     cam = new_camera(client, pid)
     import_and_wait_proxies(client, pid, cam, [clip])
@@ -123,10 +124,27 @@ def test_noise_only_window_stays_low_and_reports_peak_abs(tmp_path):
     for k in range(1, 9):
         x[k * SR : k * SR + len(kick)] += kick
     path = make_wav(tmp_path, "club.wav", x)
-    quiet, quiet_peak = _we(path, 1.5, 1.75, 250)  # between kicks: crowd only
-    hit, hit_peak = _we(path, 3.0, 3.25, 250)  # a kick
+    quiet, quiet_peak, _ = _we(path, 1.5, 1.75, 250)  # between kicks: crowd only
+    hit, hit_peak, _ = _we(path, 3.0, 3.25, 250)  # a kick
     assert max(quiet) < 0.3, max(quiet)
     assert abs(max(hit) - 1.0) < 1e-9
     assert quiet_peak < 0.3 * hit_peak
-    _, silent_peak = _we(_impulses(tmp_path, [1.0]), 4.0, 4.25, 250)
+    _, silent_peak, _ = _we(_impulses(tmp_path, [1.0]), 4.0, 4.25, 250)
     assert silent_peak == 0.0 or silent_peak < 1e-6
+
+
+def test_full_band_peak_sees_audio_the_kick_band_misses(tmp_path):
+    # A mic with no bass (hi-hats, vocals, crowd above 1 kHz) at low gain: the kick-band onset
+    # is ~0, but there IS camera audio. full_peak_abs (max |sample|, full band) says so; the
+    # UI's "No camera audio" notice is driven by it (floor 1e-3 = -60 dBFS; real GoPro gig
+    # audio on #012 never went below 0.015 in any 250 ms window).
+    rng = np.random.default_rng(4)
+    t = np.arange(int(6 * SR)) / SR
+    hiss = (0.02 * np.sin(2 * np.pi * 3000 * t) + rng.normal(0, 0.005, len(t))).astype(np.float32)
+    path = make_wav(tmp_path, "thin.wav", hiss)
+    _, kick_peak, full_peak = _we(path, 2.0, 2.25, 250)
+    assert kick_peak < 0.005  # the old (kick-band) test would have called this silence
+    assert full_peak > 0.01
+    silent = make_wav(tmp_path, "silent.wav", np.zeros(int(6 * SR), np.float32))
+    assert _we(silent, 2.0, 2.25, 250)[2] == 0.0
+    assert _we(path, 10.0, 11.0, 50)[2] == 0.0  # past the end: silence
