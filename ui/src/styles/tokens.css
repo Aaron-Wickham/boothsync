@@ -51,6 +51,10 @@
   --lane-h: 40px;
   --appbar-h: 40px;
   --bar-h: 44px;
+  --sync-pane-min: 560px;
+  --proxy-max-w: 480px;
+  --strip-h: 72px;
+  --wave-h: 120px;
 
   --r-sm: 3px;
   --r-md: 6px;

@@ -70,6 +70,9 @@ Warning row icons: ✕ in `--danger` (error), ▲ in `--st-review` (warning), �
 - Recording row: `.recs`, two lines (name with proxy and sync cells, then a mono `--fs-sm` spec line) plus a `.warnings` list indented `--sp-4`.
 - Confirm dialog: the `.btn.danger` inside `.dialog` is filled with `--danger` and `--accent-ink` text; focus starts on Cancel.
 - Import widths: proxy cell 220px, sync cell 260px, inline label editor 160px, skeleton heading 240px. They fit one recording row of the longest expected copy on a 1280px window and are not reused elsewhere.
+- Sync review sizes (tokens `--sync-pane-min` 560px, `--proxy-max-w` 480px, `--strip-h` 72px, `--wave-h` 120px): the recordings table keeps its six columns readable at 560px and is resizable from there; the proxy frame stops at 480px so the waveform and nudge controls stay above the fold on a 1440x900 display; 72px gives the check-point strip room for ±1 frame with ±½ frame gridlines; 120px lets two overlaid traces read at 1.5px.
+- Check-point strip: a canvas of 6px dots, inliers filled `--text-muted`, outliers hollow, the chosen point an `--accent` ring (it marks the playhead position, so accent is allowed); gridlines `--border`, zero line `--border-strong`. Waveform: master filled `--wave-master`, camera a 1.5px `--wave-cam` envelope, a `--border-strong` centre hairline, a 1px `--accent` playhead while auditioning; while new peaks load the previous trace stays at 45% opacity (the disabled value), never blanked. Canvas colours are read from these tokens at draw time.
+- Split divider: `.divider`, a 12px hit area with a 1px `--border` line that turns `--accent` on hover and focus; arrow keys resize in 16px steps.
 - App bar: 40px, brand, project name, step nav (`.step`, active has a 2px accent underline), jobs button.
 
 ## Voice
