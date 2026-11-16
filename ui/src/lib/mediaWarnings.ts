@@ -41,7 +41,6 @@ export function colorLabel(rec: Recording, m: MediaInfo): string {
 
 export const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const dirName = (p: string) => (p.lastIndexOf("/") > 0 ? p.slice(0, p.lastIndexOf("/")) : p);
-export const fileStem = (p: string) => baseName(p).replace(/\.[^.]*$/, "");
 
 /** `{w}×{h} · {aspect} · {fps} fps · {bit}-bit · {color} · {H:MM:SS.mmm} · {n} chapter(s)`; values come from the first chapter. */
 export function specLine(rec: Recording): string {

@@ -847,6 +847,26 @@ describe("Sync review: beats view", () => {
     expect(c[3]).toBeCloseTo(toRecording(nudged, m[3]), 4);
   });
 
+  it("a nudge in beats moves only the camera trace: the master trace is not refetched or moved", async () => {
+    const nudged = { ...cam1Sync, nudge_s: FRAME };
+    a.nudge.mockImplementation(async () => {
+      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: nudged } }));
+      return nudged;
+    });
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("listbox", { name: "Check points" });
+    await userEvent.click(within(modes()).getByRole("button", { name: "Beats" }));
+    await waitFor(() => expect(a.getEnvelope.mock.calls.some((c) => c[1] === "r1")).toBe(true));
+    const masterCalls = () => a.getEnvelope.mock.calls.filter((c) => c[1] === "master").map((c) => c.slice(2));
+    const camCalls = () => a.getEnvelope.mock.calls.filter((c) => c[1] === "r1");
+    const masterBefore = masterCalls();
+    const camBefore = camCalls().at(-1)!;
+    await userEvent.click(screen.getByRole("button", { name: "Nudge Cam 1 forward 1 frame" }));
+    await waitFor(() => expect(camCalls().at(-1)![2]).not.toBe(camBefore[2]));
+    expect(camCalls().at(-1)![2]).toBeCloseTo(camBefore[2] - FRAME, 3); // the camera range moved by the nudge
+    expect(masterCalls()).toEqual(masterBefore); // the master was not refetched at another range
+  });
+
   it("names the trace that failed in beats mode and retries", async () => {
     a.getEnvelope.mockImplementation(async (_p, source) => {
       if (source === "master") return { values: [0, 1], peak_abs: 0.1, full_peak_abs: 0.5 };
@@ -884,9 +904,10 @@ describe("Sync review: beats view", () => {
   it("explains how to read Beats, and only in Beats", async () => {
     renderScreen("/p/p1/sync?rec=r1");
     await screen.findByRole("group", { name: "Show" });
-    expect(screen.queryByText(/Bumps are kick and snare hits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bumps are kick-drum hits/)).not.toBeInTheDocument();
     await userEvent.keyboard("b");
-    expect(screen.getByText("Bumps are kick and snare hits. In sync when the line peaks on the filled bumps.")).toBeInTheDocument();
+    expect(screen.getByText("Bumps are kick-drum hits. In sync when the line peaks on the filled bumps.")).toBeInTheDocument();
+    expect(screen.queryByText(/snare/)).not.toBeInTheDocument();
   });
 
   it("says no camera audio when the camera's full-band peak is below the floor", async () => {

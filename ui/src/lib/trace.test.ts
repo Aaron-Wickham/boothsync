@@ -25,7 +25,8 @@ describe("traceX", () => {
     const before = camSpan(sync);
     const after = camSpan({ ...sync, nudge_s: nudge });
     for (const i of [0, 50, 399]) {
-      expect(traceX(master, i, 400, xs)).toBe(traceX(master, i, 400, xs));
+      // the master's points sit where they did before the nudge: 2 px per point from x = 0
+      expect(traceX(master, i, 400, xs)).toBeCloseTo(i * (W / 400), 9);
       const dx = traceX(after, i, 400, xs) - traceX(before, i, 400, xs);
       expect(dx).toBeCloseTo((nudge / (win.end - win.start)) * W, 6);
     }

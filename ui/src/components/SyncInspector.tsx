@@ -677,7 +677,7 @@ export default function SyncInspector(props: Props) {
                 <span className="swatch cam" aria-hidden="true" />
                 <span className="muted">{camera.label} (line)</span>
                 {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
-                {mode === "beats" && <span className="muted">Bumps are kick and snare hits. In sync when the line peaks on the filled bumps.</span>}
+                {mode === "beats" && <span className="muted">Bumps are kick-drum hits. In sync when the line peaks on the filled bumps.</span>}
                 {camSilent && <span className="muted">No camera audio in this window</span>}
               </div>
             </div>

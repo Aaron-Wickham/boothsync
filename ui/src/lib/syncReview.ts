@@ -278,9 +278,6 @@ export function continueGateText(items: { camera: string; file: string }[]): str
   return `${head}: ${names}. Continue anyway?`;
 }
 
-/** "GX010044" from a path, extension dropped. */
-export const fileStem = (path: string): string => path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-
 /** "48% confidence · +38.1 ppm · 1.7 f drift · 51/63 windows": what to weigh against what he hears. */
 export function statsLine(sync: SyncResult, durationS: number, fps: Fps): string {
   const inliers = sync.windows.filter((w) => w.inlier).length;
