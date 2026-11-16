@@ -3,6 +3,7 @@ import { EngineProvider } from "./lib/engine";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
 import SyncReview from "./screens/SyncReview";
+import TimelineScreen from "./screens/TimelineScreen";
 import HomeShell from "./shell/HomeShell";
 import ProjectShell from "./shell/ProjectShell";
 
@@ -27,7 +28,7 @@ export default function App() {
           <Route index element={<Navigate to="import" replace />} />
           <Route path="import" element={<ImportScreen />} />
           <Route path="sync" element={<SyncReview />} />
-          <Route path="timeline" element={<Placeholder title="Timeline" />} />
+          <Route path="timeline" element={<TimelineScreen />} />
         </Route>
       </Routes>
     </EngineProvider>

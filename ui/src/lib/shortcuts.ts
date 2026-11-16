@@ -41,10 +41,25 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "⌘↵", action: "Continue to timeline" },
 ];
 
+export const TIMELINE_SHORTCUTS: Shortcut[] = [
+  { keys: "Space", action: "Play or pause" },
+  { keys: "K", action: "Pause" },
+  { keys: "L", action: "Play" },
+  { keys: "J", action: "Jump back 5 s" },
+  { keys: "← →", action: "Back or forward 1 frame" },
+  { keys: "⇧← ⇧→", action: "Back or forward 5 frames" },
+  { keys: "↑ ↓", action: "Previous or next coverage edge" },
+  { keys: "Home End", action: "Master start or end" },
+  { keys: "= −", action: "Zoom in or out around the playhead" },
+  { keys: "\\", action: "Zoom to fit" },
+  { keys: "T", action: "Speak the timecode" },
+  { keys: "↵", action: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
+];
+
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */
 export function shortcutsFor(pathname: string): Shortcut[] {
   const own =
-    pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : [];
+    pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : pathname.endsWith("/timeline") ? TIMELINE_SHORTCUTS : [];
   return [...own, ...GLOBAL_SHORTCUTS];
 }
 
