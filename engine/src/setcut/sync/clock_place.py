@@ -50,7 +50,6 @@ MIN_INLIER_FRACTION = 0.5  # ...and at least this share of the usable windows
 FIT_DRIFT_MIN_INLIERS = 5  # fewer: use the anchors' drift instead of fitting one
 MAX_DRIFT_PPM = 200.0  # a camera clock never drifts more than this
 AGREE_MIN_SCORE = 0.3  # existing inliers below this don't count towards agreement
-AMBIGUITY_CLEAR_SCORE = 0.6  # median inlier score that settles "music repeats"
 SINGLE_MIN_SCORE = 0.45  # one short window: score needed...
 SINGLE_MIN_RATIO = 1.5  # every ok placement: median peak ratio of its inlier windows
 MIN_INLIER_SHARE_ALL = 0.3  # inliers must also be this share of all windows
@@ -227,6 +226,8 @@ def _strong(res: SyncResult) -> bool:
 
 
 def _signed(x: float) -> str:
+    if abs(x) < 0.05:
+        return "0.0"
     return f"{x:+.1f}".replace("-", "\u2212")
 
 
@@ -245,12 +246,13 @@ def _place_one(
     p = model.predict(rec)
     start = res.offset_s + res.nudge_s
     sure = [w.score for w in res.windows if w.inlier and w.score >= AGREE_MIN_SCORE]
-    if abs(start - p) <= AGREE_S and len(sure) >= 2:
-        # Audio agrees with itself and with the clock: being short is no longer a doubt, and
-        # clearly matching windows settle "music repeats" too.
-        inl_scores = [w.score for w in res.windows if w.inlier]
-        settled = _SETTLED + (("ambiguous_match",) if np.median(inl_scores) >= AMBIGUITY_CLEAR_SCORE else ())
-        kept = [x for x in res.reasons if x.code not in settled]
+    ambiguous = any(x.code == "ambiguous_match" for x in res.reasons)
+    if abs(start - p) <= AGREE_S and len(sure) >= 2 and not ambiguous:
+        # Audio agrees with itself and with the clock: being short is no longer a doubt.
+        # A result flagged "music repeats" never takes this path: its windows may all sit on
+        # the same wrong repeat (their peak ratios aren't stored), so fresh windows with the
+        # repeat guard below decide instead.
+        kept = [x for x in res.reasons if x.code not in _SETTLED]
         status = "needs_review" if any(x.level == "warn" for x in kept) else "ok"
         if kept == res.reasons and status == res.status:
             return None

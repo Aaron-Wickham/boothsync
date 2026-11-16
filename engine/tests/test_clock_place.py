@@ -279,16 +279,17 @@ def test_low_score_inliers_near_clock_are_not_promoted(signals):
     assert out["r2"].status == "needs_review"
 
 
-def test_agreeing_but_ambiguous_keeps_its_flag_when_scores_are_middling(signals):
+def test_agreeing_but_ambiguous_is_rechecked_by_fresh_search(signals):
+    # positive control: right offset, flagged ambiguous, clock agrees -> fresh windows with
+    # the repeat guard confirm it
     master, recs = signals
     cam = _camera("start")
     sync = _base_sync(signals)
-    r2 = _weak(true_offset("r2"), 2, ["ambiguous_match", "few_check_points"])
-    sync["r2"] = r2.model_copy(update={"windows": [w.model_copy(update={"score": 0.4}) for w in r2.windows]})
-    out = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)
-    res = out.get("r2", sync["r2"])
-    assert res.status == "needs_review"
-    assert [r.code for r in res.reasons] == ["ambiguous_match"]
+    sync["r2"] = _weak(true_offset("r2"), 2, ["ambiguous_match", "few_check_points"])
+    res = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)["r2"]
+    assert res.status == "ok" and [r.code for r in res.reasons] == ["placed_by_clock"]
+    assert abs(res.offset_s - true_offset("r2")) < 0.002
+    assert "\u22120.0" not in res.reasons[0].detail  # no "-0.0 s"
 
 
 def test_short_clip_with_a_clear_peak_is_ok_with_info_only(signals):
@@ -396,3 +397,30 @@ def test_weak_old_offset_consistent_with_clock_is_kept(signals):
     assert r2.offset_s == old_off and r2.status == "needs_review"
     assert any(r.level == "warn" and r.detail == "Weak sound match, consistent with the camera clock; check it by eye."
                for r in r2.reasons)
+
+
+# -- fix round 3: the agree path must not clear ambiguity on a wrong repeat ------------
+
+
+@pytest.mark.parametrize("err", [0.6, 1.2])
+def test_agree_path_does_not_promote_a_wrong_repeat(err):
+    m = _looping_master(80, 10.0, 40.0)
+    clip = m[10 * SR : 50 * SR].copy()
+    rec = _one_rec(40.0)
+    wrong = 10.0 + err  # sits on a repeat; the clock (wrongly) agrees with it
+    model = ClockModel("start", wrong - BASE.timestamp(), ("a", "b"), 0.0)
+    old = SyncResult(
+        offset_s=wrong, drift_ppm=0.0, confidence=0.9, status="needs_review",
+        windows=[SyncWindow(rec_t=4.0 + 8 * i, offset_s=wrong, score=0.9, inlier=True) for i in range(4)],
+        reasons=[SyncReason(code="ambiguous_match", short="Music repeats; match unsure", detail="x")],
+    )
+    out = _place_one(rec, old, model, m, lambda r: clip, FPS)
+    assert out is not None and out.status != "ok"
+    assert "ambiguous_match" in [r.code for r in out.reasons]
+
+
+def test_signed_has_no_negative_zero():
+    from setcut.sync.clock_place import _signed
+
+    assert _signed(-0.01) == "+0.0" or _signed(-0.01) == "0.0"
+    assert _signed(-1.84) == "\u22121.8" and _signed(1.84) == "+1.8"
