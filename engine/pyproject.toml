@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "httpx2"]
+dev = ["pytest", "httpx"]
 
 [build-system]
 requires = ["hatchling"]
@@ -25,3 +25,6 @@ packages = ["src/setcut"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
