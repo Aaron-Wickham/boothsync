@@ -20,6 +20,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 const player = vi.hoisted(() => ({
+  prime: vi.fn(),
   start: vi.fn(async () => {}),
   stop: vi.fn(),
   position: vi.fn(() => null),
@@ -611,5 +612,50 @@ describe("Sync review: review fixes", () => {
     expect(within(zoom).getByRole("radio", { name: "1 s" })).toBeChecked();
     await userEvent.click(within(zoom).getByRole("radio", { name: "4 s" }));
     expect(within(zoom).getByRole("radio", { name: "4 s" })).toBeChecked();
+  });
+});
+
+describe("Sync review: review fixes, round 2", () => {
+  it("setting an offset by hand keeps the view on the moment just marked", async () => {
+    a.setManualOffset.mockImplementation(async () => {
+      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r3: { ...sync("manual", 1), offset_s: -7.25 } } }));
+      return { ...sync("manual", 1), offset_s: -7.25 };
+    });
+    renderScreen();
+    const master = await screen.findByLabelText("Master time");
+    await userEvent.clear(master);
+    await userEvent.type(master, "0:18:42.300{Enter}");
+    expect(screen.getByText("Window 0:18:40.300 – 0:18:44.300 (master)")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Offset (master time at recording start)"), "-0:00:07.250");
+    await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
+    await waitFor(() => expect(within(rows()[0]).getByText("Set by hand")).toBeInTheDocument());
+    expect(screen.getByText("Window 0:18:40.300 – 0:18:44.300 (master)")).toBeInTheDocument();
+  });
+
+  it("Space on Retry or Continue keeps its own meaning", async () => {
+    a.waveform.mockRejectedValue(new ApiError(422, "waveform_failed", "boom"));
+    renderScreen("/p/p1/sync?rec=r1");
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    retry.focus();
+    await userEvent.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "false");
+    expect(player.prime).not.toHaveBeenCalled();
+    screen.getByRole("button", { name: "Continue to timeline" }).focus();
+    await userEvent.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("dialog")).toHaveTextContent("still need review");
+  });
+
+  it("Space on a table row or a zoom button auditions, and the context is primed in the gesture", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("listbox", { name: "Check points" });
+    rows()[2].focus();
+    await userEvent.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "true");
+    expect(player.prime).toHaveBeenCalledTimes(1);
+    screen.getByRole("radio", { name: "1 s" }).focus();
+    await userEvent.keyboard(" ");
+    expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("radio", { name: "4 s" })).toBeChecked();
   });
 });

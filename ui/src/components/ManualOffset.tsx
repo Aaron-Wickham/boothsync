@@ -48,7 +48,7 @@ function TimeField({ label, what, value, fps, mark, disabled, onChange, onMark }
         {label}
       </label>
       <div className="row">
-        <button type="button" className="btn ghost" aria-label={`${label} back 1 frame`} disabled={disabled} onClick={() => onChange(Math.max(0, value - frame))}>
+        <button type="button" className="btn ghost" data-space="audition" aria-label={`${label} back 1 frame`} disabled={disabled} onClick={() => onChange(Math.max(0, value - frame))}>
           ◀
         </button>
         <input
@@ -67,10 +67,10 @@ function TimeField({ label, what, value, fps, mark, disabled, onChange, onMark }
             }
           }}
         />
-        <button type="button" className="btn ghost" aria-label={`${label} forward 1 frame`} disabled={disabled} onClick={() => onChange(value + frame)}>
+        <button type="button" className="btn ghost" data-space="audition" aria-label={`${label} forward 1 frame`} disabled={disabled} onClick={() => onChange(value + frame)}>
           ▶
         </button>
-        <button type="button" className="btn" disabled={disabled} onClick={onMark}>
+        <button type="button" className="btn" data-space="audition" disabled={disabled} onClick={onMark}>
           {mark === null ? `Mark ${what}` : `Re-mark ${what}`}
         </button>
       </div>

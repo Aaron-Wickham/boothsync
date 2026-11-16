@@ -63,8 +63,16 @@ interface Props {
   headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
-/** Elements that keep Space for themselves: text entry, and the audition's own toggles. */
-const ownsSpace = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, summary, [data-space="own"]');
+/**
+ * Where Space means "audition": nothing focused, the table, the check-point strip, the waveform, and
+ * the controls marked `data-space="audition"` (nudge, zoom, mark and step buttons, Audition, Loop).
+ * Everywhere else (Retry, Undo, Re-run, Continue, dialogs, text fields) Space keeps its own meaning.
+ */
+const spaceAuditions = (t: EventTarget | null) => {
+  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
+  if (t.closest("input, textarea, select, summary")) return false;
+  return !!t.closest('.sync-table, [role="listbox"], .waveform, [data-space="audition"]');
+};
 
 /** The fit without the user's nudge: the master window stays put while a nudge moves the camera trace. */
 const unnudged = (s: SyncResult): SyncResult => ({ ...s, nudge_s: 0 });
@@ -107,7 +115,10 @@ export default function SyncInspector(props: Props) {
   const pk = pointKey(sync);
   let point = pt;
   if (pt.key !== pk) {
-    point = initialPoint(sync, rec.duration_s);
+    const fresh = initialPoint(sync, rec.duration_s);
+    // A result without windows (an offset set by hand) keeps him on the moment he just aligned;
+    // only a new fit with check points moves the view to its default point.
+    point = sync && sync.windows.length ? fresh : { ...fresh, masterT: pt.masterT };
     setPt(point);
   }
   const { idx: pointIdx, masterT, visited } = point;
@@ -292,11 +303,16 @@ export default function SyncInspector(props: Props) {
   const phFrac = playhead === null ? null : (ranges.master.start + playhead * clipLen - win.start) / (win.end - win.start);
   const playheadOnWindow = phFrac !== null && phFrac >= 0 && phFrac <= 1 ? phFrac : null;
 
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
   const toggleAudition = useCallback(() => {
     if (!canAudition) return;
+    // Create/resume the AudioContext here, inside the click or keydown: WebKit leaves a context
+    // created later (after the clips load) suspended.
+    if (!playingRef.current) player.prime();
     setAuditionError(null);
     setPlaying((p) => !p);
-  }, [canAudition]);
+  }, [canAudition, player]);
 
   // ---- mutations -------------------------------------------------------------
   const [announce, setAnnounce] = useState("");
@@ -413,7 +429,7 @@ export default function SyncInspector(props: Props) {
           e.preventDefault();
           void k.accept();
         }
-      } else if (e.key === " " && !ownsSpace(e.target)) {
+      } else if (e.key === " " && spaceAuditions(e.target)) {
         // also on a just-clicked nudge button or the strip: Space means listen, never "press again"
         e.preventDefault();
         swallowSpaceUp = true;
@@ -546,7 +562,7 @@ export default function SyncInspector(props: Props) {
                 <p className="mono muted window-line grow">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
                 <div className="segmented" role="radiogroup" aria-label="Window">
                   {ZOOMS.map((z) => (
-                    <button key={z} type="button" role="radio" aria-checked={zoom === z} className="btn ghost" onClick={() => setZoom(z)}>
+                    <button key={z} type="button" role="radio" aria-checked={zoom === z} className="btn ghost" data-space="audition" onClick={() => setZoom(z)}>
                       {ZOOM_LABEL[z]}
                     </button>
                   ))}
@@ -589,12 +605,12 @@ export default function SyncInspector(props: Props) {
             </div>
 
             <div className="row audition">
-              <button type="button" className="btn" data-space="own" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
+              <button type="button" className="btn" data-space="audition" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
                 {playing ? "❚❚ Stop" : "▶ Audition"}
               </button>
               {auditionReason && <span className="muted">{auditionReason}</span>}
               <span>{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>
-              <button type="button" className="btn ghost" data-space="own" aria-pressed={loop} onClick={() => setLoop((l) => !l)}>
+              <button type="button" className="btn ghost" data-space="audition" aria-pressed={loop} onClick={() => setLoop((l) => !l)}>
                 <span aria-hidden="true">⟲</span> Loop
               </button>
             </div>
@@ -608,7 +624,7 @@ export default function SyncInspector(props: Props) {
               <div className="row nudge">
                 <span className="field-label">Nudge</span>
                 {nudgeBtns.map(([d, text, words, key]) => (
-                  <button key={text} type="button" className="btn mono" title={`${text} (${key})`} aria-label={`Nudge ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
+                  <button key={text} type="button" className="btn mono" data-space="audition" title={`${text} (${key})`} aria-label={`Nudge ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
                     {text}
                   </button>
                 ))}

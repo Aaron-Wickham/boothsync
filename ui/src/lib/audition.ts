@@ -19,6 +19,8 @@ export interface AuditionSpec {
 }
 
 export interface AuditionPlayer {
+  /** Create and resume the AudioContext now. Call it synchronously inside the user's click or keydown. */
+  prime(): void;
   /** Fetch and decode (cached by URL), then start both on one clock. Rejects when a clip can't load. */
   start(spec: AuditionSpec): Promise<void>;
   stop(): void;
@@ -47,6 +49,10 @@ class BufferAudition implements AuditionPlayer {
   private context(): AudioContext {
     this.ctx ??= new AudioContext();
     return this.ctx;
+  }
+
+  prime() {
+    void this.context().resume();
   }
 
   private load(url: string): Promise<AudioBuffer> {
