@@ -1,6 +1,10 @@
 import subprocess
 
+from typing import Literal
+
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from setcut import paths
 
@@ -27,3 +31,44 @@ def health() -> dict:
         "ffprobe": _tool_version("ffprobe"),
         "gplog_lut": paths.gplog_lut_path().is_file(),
     }
+
+
+class PickBody(BaseModel):
+    kind: Literal["files", "folder", "audio"]
+
+
+_PICK_TIMEOUT_S = 600
+
+_SCRIPTS = {
+    "files": (
+        'set picked to choose file with prompt "Add camera footage" with multiple selections allowed\n'
+        "set out to {}\n"
+        "repeat with f in picked\n"
+        "set end of out to POSIX path of f\n"
+        "end repeat\n"
+        "set AppleScript's text item delimiters to linefeed\n"
+        "return out as text"
+    ),
+    "folder": 'return POSIX path of (choose folder with prompt "Add camera folder")',
+    "audio": 'return POSIX path of (choose file with prompt "Choose master audio" of type {"public.audio"})',
+}
+
+
+@router.post("/system/pick")
+def pick(body: PickBody):
+    """Native macOS file/folder picker (browsers cannot expose absolute paths). Cancel -> no paths."""
+    try:
+        proc = subprocess.run(
+            ["osascript", "-e", _SCRIPTS[body.kind]],
+            capture_output=True, text=True, timeout=_PICK_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return JSONResponse({"error": "picker_timeout"}, status_code=504)
+    except OSError as exc:
+        return JSONResponse({"error": "picker_unavailable", "detail": str(exc)}, status_code=500)
+    if proc.returncode != 0:
+        if proc.returncode == 1 or "-128" in proc.stderr:  # user cancelled
+            return {"paths": []}
+        return JSONResponse({"error": "picker_failed", "detail": proc.stderr.strip()}, status_code=500)
+    paths_out = [line.rstrip("/") or "/" for line in proc.stdout.splitlines() if line.strip()]
+    return {"paths": paths_out}

@@ -1,0 +1,384 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+import time
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import make_video, make_wav, noise_bursts
+from setcut.app import create_app
+from setcut.media.waveform import peaks
+
+TIMEOUT_S = 90.0
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    with TestClient(create_app(data_dir=tmp_path / "projects")) as c:
+        yield c
+
+
+@pytest.fixture
+def media(tmp_path):
+    """A 12 s master and a 3 s clip that is master[2:5]."""
+    master_audio = noise_bursts(12, 48000, seed=3)
+    master = make_wav(tmp_path, "master.wav", master_audio)
+    clip = make_video(tmp_path, "clip.mp4", seconds=3.0, audio=master_audio[2 * 48000 : 5 * 48000])
+    return master, clip
+
+
+def wait_for(pred, what: str, timeout: float = TIMEOUT_S):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = pred()
+        if value:
+            return value
+        time.sleep(0.1)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def new_project(client, name="Gig") -> str:
+    r = client.post("/api/projects", json={"name": name})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def new_camera(client, pid, **body) -> str:
+    r = client.post(f"/api/projects/{pid}/cameras", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def project(client, pid) -> dict:
+    r = client.get(f"/api/projects/{pid}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def all_recs(p: dict) -> list[dict]:
+    return [r for c in p["cameras"] for r in c["recordings"]]
+
+
+def import_and_wait_proxies(client, pid, cam, paths):
+    r = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(p) for p in paths]})
+    assert r.status_code == 200, r.text
+    assert r.json()["kind"] == "import"
+    wait_for(lambda: (recs := all_recs(project(client, pid))) and all(x["proxy_path"] for x in recs), "proxies")
+
+
+def test_create_and_list_project(client, tmp_path):
+    pid = new_project(client)
+    listed = client.get("/api/projects").json()
+    assert [(p["id"], p["name"], p["camera_count"], p["offline"]) for p in listed] == [(pid, "Gig", 0, False)]
+    p = project(client, pid)
+    assert p["name"] == "Gig" and p["cameras"] == []
+    assert (tmp_path / "projects" / pid / "project.json").is_file()
+    custom = client.post("/api/projects", json={"name": "B", "folder": str(tmp_path / "drive" / "b")}).json()
+    assert (tmp_path / "drive" / "b" / "project.json").is_file()
+    assert {p["id"] for p in client.get("/api/projects").json()} == {pid, custom["id"]}
+
+
+def test_unknown_ids_are_404_json(client, media):
+    pid = new_project(client)
+    for method, url, body in [
+        ("get", "/api/projects/nope", None),
+        ("get", "/api/projects/nope/jobs", None),
+        ("patch", f"/api/projects/{pid}/cameras/nope", {"label": "x"}),
+        ("delete", f"/api/projects/{pid}/cameras/nope", None),
+        ("post", f"/api/projects/{pid}/cameras/nope/files", {"paths": [str(media[1])]}),
+        ("get", f"/api/projects/{pid}/proxies/nope", None),
+        ("post", f"/api/projects/{pid}/sync/nope/nudge", {"delta_s": 0.1}),
+        ("put", f"/api/projects/{pid}/sync/nope", {"offset_s": 1.0}),
+        ("get", f"/api/projects/{pid}/waveform?source=nope&start=0&end=1", None),
+    ]:
+        r = client.request(method, url, json=body)
+        assert r.status_code == 404, (method, url, r.text)
+        assert r.json()["error"] == "not_found", (method, url)
+
+
+def test_camera_crud_and_default_labels(client):
+    pid = new_project(client)
+    a = client.post(f"/api/projects/{pid}/cameras").json()
+    b = client.post(f"/api/projects/{pid}/cameras", json={}).json()
+    c = client.post(f"/api/projects/{pid}/cameras", json={"label": "Wide"}).json()
+    assert (a["label"], b["label"], c["label"]) == ("Cam 1", "Cam 2", "Wide")
+    r = client.patch(f"/api/projects/{pid}/cameras/{a['id']}", json={"role": "wide", "motion": "mobile"})
+    assert r.status_code == 200 and (r.json()["role"], r.json()["motion"], r.json()["label"]) == ("wide", "mobile", "Cam 1")
+    assert client.delete(f"/api/projects/{pid}/cameras/{b['id']}").status_code == 200
+    assert [x["label"] for x in project(client, pid)["cameras"]] == ["Cam 1", "Wide"]
+
+
+def test_settings_fps_derived_not_persisted(client, media, tmp_path):
+    pid = new_project(client)
+    assert project(client, pid)["settings"]["fps"] == {"num": 30, "den": 1}  # no media yet
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [media[1]])
+    assert project(client, pid)["settings"]["fps"] == {"num": 30000, "den": 1001}
+    stored = json.loads((tmp_path / "projects" / pid / "project.json").read_text())
+    assert stored["settings"]["fps"] is None
+    r = client.patch(f"/api/projects/{pid}/settings", json={"width": 1920, "height": 1080, "fps": {"num": 25, "den": 1}})
+    assert r.status_code == 200
+    s = project(client, pid)["settings"]
+    assert (s["width"], s["height"], s["fps"]) == (1920, 1080, {"num": 25, "den": 1})
+
+
+def test_import_files_creates_recordings_and_proxies(client, media, tmp_path):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [media[1]])
+    p = project(client, pid)
+    (rec,) = all_recs(p)
+    assert rec["files"] == [str(media[1])] and rec["duration_s"] == pytest.approx(3.0, abs=0.2)
+    assert rec["proxy_path"] == str(tmp_path / "projects" / pid / "proxies" / f"{rec['id']}.mp4")
+    assert (tmp_path / "projects" / pid / "proxies" / f"{rec['id']}.mp4").is_file()
+    jobs = client.get(f"/api/projects/{pid}/jobs").json()
+    assert {j["kind"] for j in jobs} == {"import", "proxy"}
+    assert all(j["status"] == "done" for j in jobs if j["kind"] == "import")
+    assert p["sync"] == {}  # no master: no sync
+    # importing the same file again does not duplicate the recording
+    r = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(media[1])]})
+    wait_for(lambda: client.get(f"/api/projects/{pid}/jobs").json() and all(
+        j["status"] in ("done", "failed") for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs")
+    assert len(all_recs(project(client, pid))) == 1
+
+
+def test_import_folder_with_no_media_fails_job(client, tmp_path):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    job = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(empty)]}).json()
+    j = wait_for(lambda: next(
+        (x for x in client.get(f"/api/projects/{pid}/jobs").json() if x["id"] == job["id"] and x["status"] == "failed"), None),
+        "failed import")
+    assert "no media files" in j["error"]
+
+
+def test_import_then_sync_runs_when_master_set(client, media):
+    master, clip = media
+    pid = new_project(client)
+    r = client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    assert r.status_code == 200 and r.json()["master_audio"]["path"] == str(master)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+    sync = wait_for(lambda: project(client, pid)["sync"].get(rec["id"]), "sync result")
+    assert sync["status"] in ("ok", "needs_review")
+    assert sync["offset_s"] == pytest.approx(2.0, abs=0.05)
+    assert {j["kind"] for j in client.get(f"/api/projects/{pid}/jobs").json()} == {"import", "proxy", "sync"}
+
+
+def test_setting_master_after_import_triggers_sync(client, media):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+    assert project(client, pid)["sync"] == {}
+    client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    wait_for(lambda: project(client, pid)["sync"].get(rec["id"]), "sync after master")
+    # explicit resync returns one Job per recording
+    jobs = client.post(f"/api/projects/{pid}/sync").json()
+    assert [(j["kind"], j["target"]) for j in jobs] == [("sync", rec["id"])]
+
+
+def test_resync_without_master_is_400(client):
+    pid = new_project(client)
+    r = client.post(f"/api/projects/{pid}/sync")
+    assert r.status_code == 400 and r.json()["error"] == "no_master"
+
+
+def test_concurrent_imports_complete_without_deadlock(client, media, tmp_path):
+    master, clip = media
+    clip2 = make_video(tmp_path, "clip2.mp4", seconds=3.0, audio=noise_bursts(3, 48000, seed=9))
+    pids = [new_project(client, "A"), new_project(client, "B")]
+    cams = [new_camera(client, p) for p in pids]
+    for p in pids:
+        client.put(f"/api/projects/{p}/master", json={"path": str(master)})
+    threads = [
+        threading.Thread(target=lambda p=p, c=c, f=f: client.post(
+            f"/api/projects/{p}/cameras/{c}/files", json={"paths": [str(f)]}))
+        for p, c, f in zip(pids, cams, [clip, clip2])
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(TIMEOUT_S)
+    for p in pids:
+        wait_for(lambda p=p: (recs := all_recs(project(client, p))) and all(
+            r["proxy_path"] and r["id"] in project(client, p)["sync"] for r in recs), f"pipeline for {p}")
+
+
+def test_sync_nudge_and_manual(client, media):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+    # nudge before any sync result: nothing to nudge
+    assert client.post(f"/api/projects/{pid}/sync/{rec['id']}/nudge", json={"delta_s": 0.1}).status_code == 404
+    r = client.put(f"/api/projects/{pid}/sync/{rec['id']}", json={"offset_s": 4.0})
+    assert r.status_code == 200 and (r.json()["status"], r.json()["offset_s"]) == ("manual", 4.0)
+    r = client.post(f"/api/projects/{pid}/sync/{rec['id']}/nudge", json={"delta_s": 0.25})
+    assert r.json()["nudge_s"] == 0.25
+    r = client.post(f"/api/projects/{pid}/sync/{rec['id']}/nudge", json={"delta_s": 0.25})
+    assert r.json()["nudge_s"] == 0.5
+    assert project(client, pid)["sync"][rec["id"]]["nudge_s"] == 0.5
+
+
+def test_proxy_range_request_returns_206(client, media):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [media[1]])
+    (rec,) = all_recs(project(client, pid))
+    full = client.get(f"/api/projects/{pid}/proxies/{rec['id']}")
+    assert full.status_code == 200 and full.headers["accept-ranges"] == "bytes"
+    r = client.get(f"/api/projects/{pid}/proxies/{rec['id']}", headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206
+    assert len(r.content) == 100 and r.content == full.content[:100]
+    assert r.headers["content-range"] == f"bytes 0-99/{len(full.content)}"
+
+
+def test_master_streams_with_range(client, media):
+    pid = new_project(client)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(media[0])})
+    r = client.get(f"/api/projects/{pid}/master", headers={"Range": "bytes=0-9"})
+    assert r.status_code == 206 and len(r.content) == 10
+    assert client.get(f"/api/projects/{new_project(client, 'x')}/master").status_code == 404
+
+
+def test_waveform_points(client, media):
+    master, clip = media
+    pid = new_project(client)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    r = client.get(f"/api/projects/{pid}/waveform", params={"source": "master", "start": 1, "end": 3, "points": 50})
+    assert r.status_code == 200
+    pk = r.json()["peaks"]
+    assert len(pk) == 100 and all(-1.0 <= x <= 1.0 for x in pk)
+    assert all(pk[i] <= pk[i + 1] for i in range(0, 100, 2))  # min <= max per pair
+    assert max(pk) > 0.05
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+    r = client.get(f"/api/projects/{pid}/waveform", params={"source": rec["id"], "start": 0, "end": 3, "points": 20})
+    assert r.status_code == 200 and len(r.json()["peaks"]) == 40
+    assert client.get(f"/api/projects/{pid}/waveform", params={"source": "master", "start": 3, "end": 1}).status_code == 400
+
+
+def test_peaks_function_decodes_only_requested_range(tmp_path):
+    sr = 48000
+    audio = np.zeros(10 * sr, dtype=np.float32)
+    audio[int(6.5 * sr) : int(6.6 * sr)] = 0.5  # loud block at 6.5-6.6 s of a 10 s file
+    long = make_wav(tmp_path, "long.wav", audio)
+    pk = peaks(long, 6.0, 7.0, 10)
+    assert len(pk) == 20
+    assert max(pk[1::2]) == pytest.approx(0.5, abs=0.1)
+    assert pk[11] == pytest.approx(0.5, abs=0.1) and pk[1] == pytest.approx(0, abs=0.1)  # bucket 5 = 6.5-6.6 s
+    past_end = peaks(long, 9.5, 11.5, 4)  # range extends beyond the file: remainder reads as silence
+    assert len(past_end) == 8 and past_end[-1] == 0.0 and past_end[-2] == 0.0
+
+
+def test_reject_missing_path(client, tmp_path):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    missing = str(tmp_path / "nope.mp4")
+    r = client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [missing]})
+    assert r.status_code == 400 and r.json() == {"error": "not_found", "path": missing}
+    r = client.put(f"/api/projects/{pid}/master", json={"path": missing})
+    assert r.status_code == 400 and r.json() == {"error": "not_found", "path": missing}
+    assert client.get(f"/api/projects/{pid}/jobs").json() == []
+
+
+def test_cannot_stream_outside_project(client, media, tmp_path):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [media[1]])
+    (rec,) = all_recs(project(client, pid))
+    assert client.get(f"/api/projects/{pid}/proxies/..%2F..%2Fetc%2Fpasswd").status_code == 404
+    assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/../../x").status_code == 404
+    # a project.json whose proxy_path escapes the proxies folder is refused
+    pj = tmp_path / "projects" / pid / "project.json"
+    data = json.loads(pj.read_text())
+    data["cameras"][0]["recordings"][0]["proxy_path"] = str(media[0])
+    pj.write_text(json.dumps(data))
+    r = client.get(f"/api/projects/{pid}/proxies/{rec['id']}")
+    assert r.status_code == 403 and r.json()["error"] == "forbidden"
+
+
+def test_reopen_with_unmounted_media_marks_offline(client, media, tmp_path):
+    master, _ = media
+    clip = make_video(tmp_path, "offline_me.mp4", seconds=2.0)
+    pid = new_project(client)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    clip.unlink()
+    p = project(client, pid)
+    (rec,) = all_recs(p)
+    assert rec["offline"] is True and rec["files"] == [str(clip)]
+    assert client.get("/api/projects").json()[0]["offline"] is True
+    r = client.get(f"/api/projects/{pid}/proxies/{rec['id']}")
+    assert r.status_code == 200 and len(r.content) > 0  # the proxy outlives the unmounted source
+    master.unlink()
+    assert project(client, pid)["master_offline"] is True
+
+
+def test_project_jobs_reflect_current_state(client, media):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [media[1]])
+    other = new_project(client, "other")
+    assert client.get(f"/api/projects/{other}/jobs").json() == []
+    jobs = client.get(f"/api/projects/{pid}/jobs").json()
+    assert jobs and {"id", "kind", "status", "progress", "project_id"} <= set(jobs[0])
+
+
+# -- native picker (osascript patched) ---------------------------------------
+
+
+def _fake_run(returncode=0, stdout="", stderr="", raises=None, calls=None):
+    def run(cmd, **kw):
+        if calls is not None:
+            calls.append((cmd, kw))
+        if raises:
+            raise raises
+        return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+
+    return run
+
+
+@pytest.mark.parametrize("kind,needle", [
+    ("files", 'choose file with prompt "Add camera footage" with multiple selections allowed'),
+    ("folder", 'choose folder with prompt "Add camera folder"'),
+    ("audio", 'choose file with prompt "Choose master audio" of type {"public.audio"}'),
+])
+def test_pick_runs_osascript_and_returns_paths(client, monkeypatch, kind, needle):
+    calls = []
+    monkeypatch.setattr(subprocess, "run", _fake_run(stdout="/Volumes/x/a.mp4\n/Volumes/x/b.mp4\n", calls=calls))
+    r = client.post("/api/system/pick", json={"kind": kind})
+    assert r.status_code == 200 and r.json() == {"paths": ["/Volumes/x/a.mp4", "/Volumes/x/b.mp4"]}
+    cmd, kw = calls[0]
+    assert cmd[0] == "osascript" and needle in cmd[-1] and kw["timeout"] > 0
+
+
+def test_pick_folder_strips_trailing_slash(client, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _fake_run(stdout="/Volumes/card/DCIM/\n"))
+    assert client.post("/api/system/pick", json={"kind": "folder"}).json() == {"paths": ["/Volumes/card/DCIM"]}
+
+
+def test_pick_cancel_returns_empty(client, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _fake_run(returncode=1, stderr="execution error: User canceled. (-128)"))
+    assert client.post("/api/system/pick", json={"kind": "files"}).json() == {"paths": []}
+
+
+def test_pick_failure_and_timeout(client, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _fake_run(returncode=2, stderr="boom"))
+    r = client.post("/api/system/pick", json={"kind": "files"})
+    assert r.status_code == 500 and r.json()["error"] == "picker_failed"
+    monkeypatch.setattr(subprocess, "run", _fake_run(raises=subprocess.TimeoutExpired("osascript", 1)))
+    assert client.post("/api/system/pick", json={"kind": "files"}).status_code == 504

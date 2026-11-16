@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from setcut.api import system, ws
+from setcut import paths
+from setcut.api import media, projects, sync, system, ws
+from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
+from setcut.project.store import ProjectStore
 
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
@@ -18,6 +22,20 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="SetCut engine", lifespan=lifespan)
     app.state.data_dir = data_dir
     app.state.jobs = jobs
+    app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")
+    app.state.services = Services(app.state.store, jobs)
+
+    @app.exception_handler(KeyError)
+    async def _not_found(_: Request, exc: KeyError) -> JSONResponse:
+        return JSONResponse({"error": "not_found", "detail": str(exc.args[0]) if exc.args else ""}, status_code=404)
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
+        return JSONResponse(exc.body, status_code=exc.status)
+
     app.include_router(system.router)
+    app.include_router(projects.router)
+    app.include_router(media.router)
+    app.include_router(sync.router)
     app.include_router(ws.router)
     return app

@@ -1,0 +1,148 @@
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from setcut.api.services import (
+    ApiError, Services, find_camera, get_services, project_view, require_path,
+)
+from setcut.jobs.queue import Job
+from setcut.media.ffmpeg import FFmpegError
+from setcut.media.probe import probe_file
+from setcut.project.models import Camera, Fps, Motion, Project, ProjectSummary, Role
+
+router = APIRouter(prefix="/api/projects")
+
+
+class NewProject(BaseModel):
+    name: str
+    folder: str | None = None
+
+
+class MasterBody(BaseModel):
+    path: str
+
+
+class CameraCreate(BaseModel):
+    label: str | None = None
+
+
+class CameraPatch(BaseModel):
+    label: str | None = None
+    role: Role | None = None
+    motion: Motion | None = None
+
+
+class FilesBody(BaseModel):
+    paths: list[str]
+
+
+class SettingsPatch(BaseModel):
+    width: int | None = None
+    height: int | None = None
+    fps: Fps | None = None
+
+
+@router.get("")
+def list_projects(svc: Services = Depends(get_services)) -> list[ProjectSummary]:
+    return svc.store.list()
+
+
+@router.post("")
+def create_project(body: NewProject, svc: Services = Depends(get_services)) -> Project:
+    folder = Path(body.folder).expanduser() if body.folder else None
+    return project_view(svc.store.create(body.name, folder))
+
+
+@router.get("/{project_id}")
+def get_project(project_id: str, svc: Services = Depends(get_services)) -> Project:
+    return project_view(svc.load(project_id))
+
+
+@router.get("/{project_id}/jobs")
+def project_jobs(project_id: str, svc: Services = Depends(get_services)) -> list[Job]:
+    """Current state of every job of the project, so a UI can recover after a websocket reconnect."""
+    svc.store.project_dir(project_id)  # 404 for unknown projects
+    return svc.jobs.list(project_id)
+
+
+@router.put("/{project_id}/master")
+def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_services)) -> Project:
+    path = require_path(body.path)
+    try:
+        info = probe_file(path)
+    except FFmpegError as exc:
+        raise ApiError(400, {"error": "unreadable_media", "path": body.path, "detail": exc.stderr_tail}) from None
+    if not info.has_audio:
+        raise ApiError(400, {"error": "no_audio", "path": body.path})
+
+    def set_it(p: Project) -> None:
+        p.master_audio = info
+
+    svc.mutate(project_id, set_it)
+    project = svc.load(project_id)
+    svc.sync_recordings(project)
+    return project_view(project)
+
+
+@router.post("/{project_id}/cameras")
+def add_camera(project_id: str, body: CameraCreate | None = None, svc: Services = Depends(get_services)) -> Camera:
+    def add(p: Project) -> Camera:
+        label = body.label if body and body.label else None
+        if label is None:
+            n = len(p.cameras) + 1
+            taken = {c.label for c in p.cameras}
+            while f"Cam {n}" in taken:
+                n += 1
+            label = f"Cam {n}"
+        cam = Camera(id=uuid.uuid4().hex[:8], label=label)
+        p.cameras.append(cam)
+        return cam
+
+    return svc.mutate(project_id, add)
+
+
+@router.patch("/{project_id}/cameras/{cam_id}")
+def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
+    changes = body.model_dump(exclude_none=True)
+
+    def patch(p: Project) -> Camera:
+        cam = find_camera(p, cam_id)
+        for k, v in changes.items():
+            setattr(cam, k, v)
+        return cam.model_copy(deep=True)
+
+    return svc.mutate(project_id, patch)
+
+
+@router.delete("/{project_id}/cameras/{cam_id}")
+def delete_camera(project_id: str, cam_id: str, svc: Services = Depends(get_services)) -> dict:
+    def delete(p: Project) -> None:
+        cam = find_camera(p, cam_id)
+        for rec in cam.recordings:
+            p.sync.pop(rec.id, None)
+        p.cameras.remove(cam)
+
+    svc.mutate(project_id, delete)
+    return {"ok": True}
+
+
+@router.post("/{project_id}/cameras/{cam_id}/files")
+def import_files(project_id: str, cam_id: str, body: FilesBody, svc: Services = Depends(get_services)) -> Job:
+    find_camera(svc.load(project_id), cam_id)  # 404 before queueing
+    if not body.paths:
+        raise ApiError(400, {"error": "no_paths"})
+    paths = [require_path(p) for p in body.paths]
+    return svc.submit_import(project_id, cam_id, paths)
+
+
+@router.patch("/{project_id}/settings")
+def patch_settings(project_id: str, body: SettingsPatch, svc: Services = Depends(get_services)) -> Project:
+    changes = body.model_dump(exclude_none=True)
+
+    def patch(p: Project) -> None:
+        p.settings = p.settings.model_copy(update={k: (body.fps if k == "fps" else v) for k, v in changes.items()})
+
+    svc.mutate(project_id, patch)
+    return project_view(svc.load(project_id))
