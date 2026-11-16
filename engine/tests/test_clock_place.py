@@ -495,3 +495,51 @@ def test_agree_path_needs_every_usable_window_to_agree():
     loaded.clear()
     out = _place_one(rec, agree, model, m, load, FPS)
     assert loaded == [] and out is not None and out.status == "ok"
+
+
+def _strong_dissenter(dur: float, start: float, drift_ppm: float = 0.0):
+    # Strong non-anchor result (conf 0.75, one usable dissenting window) that agrees with the
+    # clock, so it goes through the fresh search rather than the agree shortcut.
+    ts = np.linspace(4, dur - 4, 40)
+    wins = [SyncWindow(rec_t=float(t), offset_s=start, score=0.8, inlier=True) for t in ts[:-1]]
+    wins.append(SyncWindow(rec_t=float(ts[-1]), offset_s=start + 3, score=0.5, inlier=False))
+    return ts, SyncResult(offset_s=start, drift_ppm=drift_ppm, confidence=0.75, status="ok", windows=wins)
+
+
+def _place_with_fresh(monkeypatch, old, ts, fresh_offset, fresh_ppm, dur, start):
+    from types import SimpleNamespace
+
+    from setcut.sync import clock_place as cp
+
+    model = SimpleNamespace(predict=lambda r: start + 0.1, anchors=("a", "b"), drift_ppm=0.0)
+    monkeypatch.setattr(
+        cp, "_windows",
+        lambda m, a, p: [(float(t), fresh_offset + t * fresh_ppm * 1e-6, 0.8, 3.0) for t in ts],
+    )
+    return cp._place_one(
+        SimpleNamespace(id="r"), old, model, None,
+        lambda r: np.zeros(int(dur * 16000), np.float32), 25.0,
+    )
+
+
+def test_strong_result_with_same_start_but_different_drift_is_not_re_fit(monkeypatch):
+    # Fresh windows agree at the start but drift 60 ppm over 30 min (108 ms at the end, over a
+    # frame): two audio analyses disagree, so it must ask for review and keep the old line.
+    dur, start = 1800.0, 100.0
+    ts, old = _strong_dissenter(dur, start)
+    out = _place_with_fresh(monkeypatch, old, ts, start, 60.0, dur, start)
+    assert out is not None and out.status == "needs_review"
+    assert out.offset_s == old.offset_s and out.drift_ppm == old.drift_ppm
+    assert any(r.code == "clock_disagrees" and r.level == "warn" for r in out.reasons)
+
+
+def test_agreeing_strong_result_keeps_its_exact_offset_and_drift(monkeypatch):
+    # Fresh line differs by a few ms at both ends (within half a frame): no silent re-fit.
+    dur, start = 1800.0, 100.0
+    ts, old = _strong_dissenter(dur, start, drift_ppm=5.0)
+    old = old.model_copy(update={"offset_s": start + 0.0007})
+    out = _place_with_fresh(monkeypatch, old, ts, start + 0.004, 7.0, dur, start)
+    assert out is not None and out.status == "ok"
+    assert out.offset_s == old.offset_s and out.drift_ppm == old.drift_ppm
+    assert out.confidence == old.confidence and out.windows == old.windows
+    assert [r.code for r in out.reasons] == ["placed_by_clock"]

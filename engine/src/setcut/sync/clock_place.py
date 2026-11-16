@@ -309,15 +309,20 @@ def _place_one(
         if ratio < SINGLE_MIN_RATIO:
             repeat_ratio, fit = ratio, None
 
-    if (
-        fit is not None
-        and _strong(res)
-        and abs(fit[0] - start) > 0.5 / fps
-        and not any(x.code == "overlaps_recording" for x in res.reasons)
-    ):
-        # Two audio analyses disagree (e.g. the clock's lag vs a competing repeat): never
-        # move a strong result quietly. An overlapping one may be re-placed (spec goal 4).
-        return disagrees
+    if fit is not None and _strong(res) and not any(x.code == "overlaps_recording" for x in res.reasons):
+        # Two audio analyses must agree on the whole line, not just its start: compare the old
+        # and fresh lines at both ends of the recording. Disagreement: never move a strong result
+        # quietly (e.g. the clock's lag vs a competing repeat, or the same start with another
+        # drift). An overlapping one may be re-placed (spec goal 4).
+        d_off = fit[0] - start
+        d_end = d_off + (fit[1] - res.drift_ppm) * 1e-6 * dur
+        if max(abs(d_off), abs(d_end)) > 0.5 / fps:
+            return disagrees
+        # Agreement: keep the old result's own offset and drift; only the reasons change.
+        kept = [x for x in res.reasons if x.code not in _SETTLED]
+        reasons = kept + [_placed_by_clock_reason(0.0)]
+        status = "needs_review" if any(x.level == "warn" for x in kept) else "ok"
+        return res.model_copy(update={"reasons": reasons, "status": status})
 
     if fit is not None:
         a, d_ppm, flags = fit
