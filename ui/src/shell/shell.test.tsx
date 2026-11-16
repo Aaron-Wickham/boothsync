@@ -12,7 +12,7 @@ vi.mock("../api/client", async (orig) => {
     ...actual,
     api: {
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(),
-      listProjects: vi.fn(), health: vi.fn(),
+      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -261,7 +261,28 @@ describe("keyboard, title and announcements", () => {
     const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
     projectJobs.mockResolvedValue([finished]);
     await send({ type: "job", job: finished });
+    await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · SetCut"));
+  });
+
+  it("is not blocked by a stale failed sync job once it was retried (A)", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("ok") } }));
+    projectJobs.mockResolvedValue([
+      job("old", { kind: "sync", target: "r1", status: "failed", error: "x" }),
+      job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 }),
+    ]);
+    renderAt();
+    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · SetCut"));
+    const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
+    projectJobs.mockResolvedValue([job("old", { kind: "sync", target: "r1", status: "failed", error: "x" }), finished]);
+    await send({ type: "job", job: finished });
     await waitFor(() => expect(document.title).toBe("Ready to review · #012 Warehouse · SetCut"));
+    expect(await screen.findByRole("link", { name: /Sync review, synced/ })).toBeInTheDocument();
+  });
+
+  it("puts a failure first in the tab title (1)", async () => {
+    projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "r1", status: "failed", error: "x" })]);
+    renderAt();
+    await waitFor(() => expect(document.title).toBe("1 failed · #012 Warehouse · SetCut"));
   });
 
   it("uses the screen name when idle", async () => {
@@ -280,5 +301,141 @@ describe("keyboard, title and announcements", () => {
     expect(live.textContent).toBe("");
     await send({ type: "job", job: job("s", { kind: "sync", target: "r1", status: "done", progress: 1 }) });
     await waitFor(() => expect(live).toHaveTextContent("Sync done for Cam 2: Needs review."));
+  });
+});
+
+describe("review fixes", () => {
+  const offlineProject = (files: string[][]) =>
+    project({ cameras: [cam("Cam 1", files.map((f, i) => rec(`r${i}`, { offline: true, files: f })))] });
+
+  it("names every drive when missing files sit on different volumes (2)", async () => {
+    getProject.mockResolvedValue(offlineProject([["/Volumes/A/x/a.mp4"], ["/Volumes/B/y/b.mp4"]]));
+    renderAt();
+    const region = (await screen.findByText(/2 recordings are offline/)).closest(".notice") as HTMLElement;
+    const paths = [...region.querySelectorAll(".path")].map((n) => n.textContent);
+    expect(paths).toEqual(["/Volumes/A", "/Volumes/B"]);
+    expect(region.querySelector(".path")).toHaveAttribute("title", "/Volumes/A");
+  });
+
+  it("gives Check again feedback: Checking… then Still offline. (3)", async () => {
+    const offline = offlineProject([["/Volumes/A/x/a.mp4"]]);
+    getProject.mockResolvedValue(offline);
+    renderAt();
+    const region = (await screen.findByText(/1 recording is offline/)).closest(".notice") as HTMLElement;
+    let release!: (p: Project) => void;
+    getProject.mockReturnValueOnce(new Promise((r) => (release = r)));
+    await userEvent.click(within(region).getByRole("button", { name: "Check again" }));
+    expect(within(region).getByRole("button", { name: "Checking…" })).toBeDisabled();
+    await act(async () => release(offline));
+    expect(await within(region).findByText("Still offline.")).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Check again" })).toBeEnabled();
+  });
+
+  it("engine-lost Retry checks the engine, shows Checking…, and clears the notice (3)", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await send({ type: "disconnected" });
+    act(() => vi.advanceTimersByTime(3000));
+    let ok!: () => void;
+    vi.mocked(api.health).mockReturnValue(new Promise((r) => (ok = () => r({} as never))));
+    const before = getProject.mock.calls.length;
+    await act(async () => screen.getByRole("button", { name: "Retry" }).click());
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
+    await act(async () => ok());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(getProject.mock.calls.length).toBe(before + 1);
+  });
+
+  it("moves focus into the jobs popover when it opens (4)", async () => {
+    renderAt();
+    await screen.findByRole("button", { name: /No jobs/ });
+    await userEvent.keyboard("{Shift>}J{/Shift}");
+    expect(screen.getByRole("dialog", { name: /Jobs/ }).contains(document.activeElement)).toBe(true);
+  });
+
+  it("closes the popover when a dialog opens and keeps the overlay above it (5)", async () => {
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+  });
+
+  it("ignores global keys under a modal, and ? toggles the sheet (6)", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    await userEvent.keyboard("?");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await userEvent.keyboard("{Alt>}3{/Alt}");
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    await userEvent.keyboard("{Shift>}J{/Shift}");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await userEvent.keyboard("?");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps cancelled jobs in their own group with matching badge, and row ETA (8, 12)", async () => {
+    projectJobs.mockResolvedValue([job("c", { kind: "proxy", target: "r1", status: "cancelled" })]);
+    renderAt();
+    const btn = await screen.findByRole("button", { name: /1 cancelled/ });
+    expect(btn.querySelector(".badge")).not.toBeNull();
+    await userEvent.click(btn);
+    const pop = screen.getByRole("dialog", { name: /Jobs/ });
+    expect(within(pop).getByText("Cancelled (1)")).toBeInTheDocument();
+    expect(within(pop).queryByText("Failed")).toBeNull();
+    expect(within(pop).getByText("Cancelled.")).toBeInTheDocument();
+    expect(within(pop).getByRole("button", { name: /^Retry/ })).toBeInTheDocument();
+  });
+
+  it("shows a per-row ETA after 20 s and names the progress bar with the job title (12)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+    const at = (p: number) => job("a", { kind: "proxy", target: "r1", status: "running", progress: p });
+    projectJobs.mockResolvedValue([at(0.1)]);
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /1 job/ }));
+    const pop = screen.getByRole("dialog", { name: /Jobs/ });
+    expect(within(pop).getByRole("progressbar", { name: "Proxy · Cam 1 · r1.MP4" })).toBeInTheDocument();
+    expect(pop.querySelector(".job-eta")).toBeNull();
+    vi.setSystemTime(new Date("2026-11-16T12:00:30Z"));
+    await send({ type: "job", job: at(0.4) });
+    expect(pop.querySelector(".job-eta")).toHaveTextContent("~1 min");
+  });
+
+  it("announces every completion in order, including identical messages, with the error line (13)", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")], "c1")] }));
+    projectJobs.mockResolvedValue([
+      job("a", { kind: "proxy", target: "r1", status: "running" }),
+      job("b", { kind: "proxy", target: "r2", status: "running" }),
+      job("c", { kind: "proxy", target: "r2", status: "running" }),
+    ]);
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    const live = document.querySelector("[aria-live='polite']") as HTMLElement;
+    await send({ type: "job", job: job("a", { kind: "proxy", target: "r1", status: "done" }) });
+    await send({ type: "job", job: job("b", { kind: "proxy", target: "r2", status: "done" }) });
+    await send({ type: "job", job: job("c", { kind: "proxy", target: "r2", status: "failed", error: "moov atom not found\ntrace" }) });
+    await waitFor(() => expect(live).toHaveTextContent("Proxy done for Cam 1."));
+    const first = live.textContent;
+    await waitFor(() => expect(live.textContent).not.toBe(first), { timeout: 2500 });
+    expect(live).toHaveTextContent("Proxy done for Cam 1.");
+    await waitFor(() => expect(live).toHaveTextContent("Proxy failed for Cam 1: moov atom not found."), { timeout: 2500 });
+  });
+
+  it("shows one alert when the engine is down on home (10)", async () => {
+    vi.mocked(api.listProjects).mockRejectedValue(new ApiError(0, "network", "down"));
+    renderAt("/");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await send({ type: "disconnected" });
+    act(() => vi.advanceTimersByTime(3000));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("says '1 needs attention' in the singular", async () => {
+    getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("needs_review") } }));
+    renderAt();
+    expect(await screen.findByRole("link", { name: "Sync review, 1 needs attention" })).toBeInTheDocument();
   });
 });

@@ -101,7 +101,7 @@ describe("ProjectsHome list", () => {
 
   it("shows one sync badge per row", async () => {
     listProjects.mockResolvedValue([
-      summary({ id: "1", name: "A", created_at: "2026-11-05T00:00:00", sync_summary: { ok: 1, review: 1, manual_required: 1, pending: 0 } }),
+      summary({ id: "1", name: "A", created_at: "2026-11-05T00:00:00", sync_summary: { ok: 1, review: 1, manual_required: 1, pending: 2 } }),
       summary({ id: "2", name: "B", created_at: "2026-11-04T00:00:00", sync_summary: { ok: 1, review: 0, manual_required: 0, pending: 2 } }),
       summary({ id: "3", name: "C", created_at: "2026-11-03T00:00:00", sync_summary: { ok: 2, review: 0, manual_required: 0, pending: 0 } }),
       summary({ id: "4", name: "D", created_at: "2026-11-02T00:00:00", sync_summary: { ok: 0, review: 1, manual_required: 0, pending: 0 } }),
@@ -110,7 +110,10 @@ describe("ProjectsHome list", () => {
     renderHome();
     await screen.findByText("A");
     const badge = (n: string) => (screen.getByText(n).closest("li") as HTMLElement).querySelectorAll(".badge:not(.offline-flag)");
-    expect(within(screen.getByText("A").closest("li")!).getByText("2 need review")).toHaveClass("review");
+    const a = within(screen.getByText("A").closest("li")!);
+    expect(a.getByText("1 needs offset")).toHaveClass("manual");
+    expect(a.getByText("1 needs review")).toHaveClass("review");
+    expect(a.getByText("2 not synced")).toBeInTheDocument();
     expect(within(screen.getByText("B").closest("li")!).getByText("2 not synced")).toHaveClass("offline");
     expect(within(screen.getByText("C").closest("li")!).getByText("Synced")).toHaveClass("ok");
     expect(within(screen.getByText("D").closest("li")!).getByText("1 needs review")).toHaveClass("review");
@@ -227,6 +230,26 @@ describe("New project dialog", () => {
     await act(async () => resolve({ paths: ["/Volumes/set"] }));
     expect(within(dialog).getByText("/Volumes/set")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Choose folder" })).toBeEnabled();
+  });
+
+  it("ignores Esc and Cancel while creating (minor)", async () => {
+    listProjects.mockResolvedValue([]);
+    createProject.mockReturnValue(new Promise(() => {}));
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("maps a folder_exists error to plain copy (9)", async () => {
+    listProjects.mockResolvedValue([]);
+    createProject.mockRejectedValue(new ApiError(409, "folder_exists", ""));
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder already has a SetCut project. Choose another.");
   });
 
   it("creates a project with a picked folder and navigates to import", async () => {

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { Job } from "../api/types";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useEngineLost } from "../lib/engine";
+import { useEngineCheck, useEngineLost } from "../lib/engine";
+import { attentionCount } from "../lib/attention";
 import { useAnnouncements } from "../lib/announce";
 import { useJobStats } from "../lib/jobs";
-import { isTyping } from "../lib/shortcuts";
+import { isTyping, modalOpen } from "../lib/shortcuts";
 import { useDocumentTitle } from "../lib/title";
 import type { ProjectState } from "../lib/useProject";
 import JobsButton from "./JobsButton";
@@ -11,6 +13,7 @@ import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
 
+const NO_JOBS: Job[] = [];
 const STEP_SLUGS = ["import", "sync", "timeline"];
 
 interface Props {
@@ -25,11 +28,12 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const lost = useEngineLost();
+  const check = useEngineCheck();
   const project = state?.project ?? null;
-  const jobs = state?.jobs ?? [];
+  const jobs = state?.jobs ?? NO_JOBS;
   const stats = useJobStats(jobs);
   const announcement = useAnnouncements(jobs, project);
-  useDocumentTitle(pathname, project, jobs, stats);
+  useDocumentTitle(pathname, project, jobs, stats, project ? attentionCount(project, jobs) : 0);
 
   const [jobsOpen, setJobsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -42,6 +46,11 @@ export default function AppFrame({ projectId, state, children }: Props) {
     jobsBtn.current?.focus();
   }, []);
 
+  const openHelp = useCallback(() => {
+    setJobsOpen(false);
+    setHelpOpen(true);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -50,6 +59,11 @@ export default function AppFrame({ projectId, state, children }: Props) {
         return;
       }
       if (isTyping(e.target)) return;
+      if (e.key === "?" && open.current.help) {
+        setHelpOpen(false);
+        return;
+      }
+      if (modalOpen()) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const n = /^Digit([123])$/.exec(e.code)?.[1];
         if (n && projectId) {
@@ -60,11 +74,11 @@ export default function AppFrame({ projectId, state, children }: Props) {
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "J" && projectId) setJobsOpen((o) => !o);
-      else if (e.key === "?") setHelpOpen(true);
+      else if (e.key === "?") openHelp();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, projectId, closeJobs]);
+  }, [navigate, projectId, closeJobs, openHelp]);
 
   return (
     <>
@@ -100,12 +114,12 @@ export default function AppFrame({ projectId, state, children }: Props) {
               readOnly={lost}
             />
           )}
-          <button className="btn ghost" aria-label="Keyboard shortcuts" aria-haspopup="dialog" onClick={() => setHelpOpen(true)}>
+          <button className="btn ghost" aria-label="Keyboard shortcuts" aria-haspopup="dialog" onClick={openHelp}>
             ?
           </button>
         </div>
       </header>
-      {lost && <EngineLostNotice onRetry={state?.refetch ?? (() => window.location.reload())} />}
+      {lost && <EngineLostNotice onRetry={check} />}
       {project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
       {children}
       <LiveAnnouncer message={announcement} />

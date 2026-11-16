@@ -18,7 +18,7 @@ export default function StepNav({ projectId, project, jobs }: { projectId: strin
       {STEPS.map((s) => {
         const current = pathname.startsWith(`/p/${projectId}/${s.slug}`);
         const isSync = s.slug === "sync";
-        const name = isSync && count > 0 ? `${s.label}, ${count} need attention` : isSync && synced ? `${s.label}, synced` : s.label;
+        const name = isSync && count > 0 ? `${s.label}, ${count} ${count === 1 ? "needs" : "need"} attention` : isSync && synced ? `${s.label}, synced` : s.label;
         return (
           <Link key={s.slug} to={`/p/${projectId}/${s.slug}`} className="step" aria-current={current ? "page" : undefined} aria-label={name}>
             {s.label}

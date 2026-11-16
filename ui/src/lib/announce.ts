@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Job, Project } from "../api/types";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
@@ -16,8 +16,41 @@ function cameraLabel(project: Project | null, job: Job): string | null {
  * A finished sync waits for the refetched project so the message can name the result
  * ("Sync done for Cam 2: Needs review.").
  */
-export function useAnnouncements(jobs: Job[], project: Project | null): string {
+const SPEAK_GAP_MS = 1000;
+
+/** Messages are spoken one per second so none is overwritten; a zero-width toggle makes a repeat re-read. */
+function useSpeechQueue(): [string, (text: string) => void] {
   const [message, setMessage] = useState("");
+  const queue = useRef<string[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flip = useRef(false);
+  const pump = useRef<() => void>(() => {});
+  pump.current = () => {
+    if (timer.current) return;
+    const next = queue.current.shift();
+    if (next === undefined) return;
+    flip.current = !flip.current;
+    setMessage(next + (flip.current ? "\u200b" : ""));
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      pump.current();
+    }, SPEAK_GAP_MS);
+  };
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const say = useCallback((text: string) => {
+    queue.current.push(text);
+    pump.current();
+  }, []);
+  return [message, say];
+}
+
+export function useAnnouncements(jobs: Job[], project: Project | null): string {
+  const [message, setMessage] = useSpeechQueue();
   const seen = useRef(new Map<string, Job["status"]>());
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -31,13 +64,16 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
       if (before === undefined || before === j.status) continue;
       const cam = cameraLabel(projectRef.current, j);
       const what = cam ? ` for ${cam}` : "";
-      if (j.status === "failed") setMessage(`${KIND_LABEL[j.kind]} failed${what}.`);
+      if (j.status === "failed") {
+        const reason = j.error?.split("\n")[0].trim();
+        setMessage(`${KIND_LABEL[j.kind]} failed${what}${reason ? `: ${reason}` : ""}${reason?.endsWith(".") ? "" : "."}`);
+      }
       else if (j.status === "done" && j.kind === "sync" && j.target)
         waiting.current.set(j.target, { job: j, at: projectRef.current });
       else if (j.status === "done") setMessage(`${KIND_LABEL[j.kind]} done${what}.`);
     }
     seen.current = new Map(jobs.map((j) => [j.id, j.status]));
-  }, [jobs]);
+  }, [jobs, setMessage]);
 
   useEffect(() => {
     if (!project) return;
@@ -48,7 +84,7 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
       const cam = cameraLabel(project, job);
       setMessage(`Sync done${cam ? ` for ${cam}` : ""}: ${statusLabel(status)}.`);
     }
-  }, [project]);
+  }, [project, setMessage]);
 
   return message;
 }

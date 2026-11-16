@@ -53,6 +53,7 @@
   --r-sm: 3px;
   --r-md: 6px;
 
+  --scrim: rgba(8, 10, 13, 0.7);
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
   --t-fast: 120ms ease-out;
   --t-med: 200ms ease-out;

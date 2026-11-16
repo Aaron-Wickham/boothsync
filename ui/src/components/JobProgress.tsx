@@ -15,13 +15,13 @@ export function ProgressBar({ pct, label }: { pct: number; label?: string }) {
   );
 }
 
-export default function JobProgress({ job }: { job: Job }) {
+export default function JobProgress({ job, label }: { job: Job; label?: string }) {
   const pct = Math.round(Math.min(1, Math.max(0, job.progress)) * 100);
   const failed = job.status === "failed";
   const text = failed ? (job.error ?? "Failed") : job.message || (job.status === "queued" ? "Queued" : "");
   return (
     <div className={`progress${failed ? " failed" : ""}`}>
-      <ProgressBar pct={pct} label={`${job.kind} ${job.target ?? ""}`.trim()} />
+      <ProgressBar pct={pct} label={label ?? job.kind} />
       <div className="progress-msg">{text}</div>
     </div>
   );

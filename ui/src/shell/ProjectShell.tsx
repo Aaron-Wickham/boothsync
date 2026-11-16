@@ -1,5 +1,6 @@
 import { Link, Outlet, useParams } from "react-router-dom";
 import { useEngineLost } from "../lib/engine";
+import { describeError } from "../lib/errors";
 import { ProjectContext, useProject } from "../lib/useProject";
 import AppFrame from "./AppFrame";
 
@@ -32,8 +33,8 @@ export default function ProjectShell() {
     body = (
       <main className="workspace">
         <div className="notice error" role="alert">
-          <span className="grow">Couldn't load this project: {state.error.detail || state.error.code}</span>
-          <button className="btn" onClick={state.refetch}>
+          <span className="grow">{describeError(state.error, "Couldn't load this project. Try again.")}</span>
+          <button className="btn" onClick={() => void state.refetch()}>
             Retry
           </button>
         </div>
@@ -42,7 +43,10 @@ export default function ProjectShell() {
   } else {
     body = (
       <main className="workspace" aria-busy="true">
-        <span className="skeleton" style={{ height: 22, width: 160 }} />
+        <span className="sr-only" role="status">
+          Loading project
+        </span>
+        <span className="skeleton title-skel" aria-hidden="true" />
       </main>
     );
   }

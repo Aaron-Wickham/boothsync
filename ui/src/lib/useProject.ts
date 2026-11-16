@@ -12,7 +12,8 @@ export interface ProjectState {
   notFound: boolean;
   /** Last load error when there is no data to show. */
   error: ApiError | null;
-  refetch: () => void;
+  /** Resolves with the fresh project, or null when the request failed or was superseded. */
+  refetch: () => Promise<Project | null>;
   /** Merge a job returned by a mutation (cancel, retry) without waiting for the socket. */
   upsertJob: (job: Job) => void;
 }
@@ -37,21 +38,23 @@ export function useProject(id: string): ProjectState {
 
   const refetch = useCallback(() => {
     const mine = ++seq.current;
-    Promise.all([api.getProject(idRef.current), api.projectJobs(idRef.current)]).then(
+    return Promise.all([api.getProject(idRef.current), api.projectJobs(idRef.current)]).then(
       ([p, j]) => {
-        if (mine !== seq.current) return;
+        if (mine !== seq.current) return null;
         setProject(p);
         setJobs(j);
         setNotFound(false);
         setError(null);
         setLoading(false);
+        return p;
       },
       (e) => {
-        if (mine !== seq.current) return;
+        if (mine !== seq.current) return null;
         const err = asApiError(e);
         if (err.status === 404) setNotFound(true);
         else setError(err);
         setLoading(false);
+        return null;
       },
     );
   }, []);
@@ -62,15 +65,16 @@ export function useProject(id: string): ProjectState {
     setLoading(true);
     setNotFound(false);
     setError(null);
-    refetch();
+    void refetch();
     return () => {
       seq.current++;
     };
   }, [id, refetch]);
 
   useEffect(() => {
-    window.addEventListener("focus", refetch);
-    return () => window.removeEventListener("focus", refetch);
+    const onFocus = () => void refetch();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [refetch]);
 
   const upsertJob = useCallback((job: Job) => {
@@ -78,11 +82,11 @@ export function useProject(id: string): ProjectState {
   }, []);
 
   useEngineEvents((e) => {
-    if (e.type === "reconnected") refetch();
-    else if (e.type === "project_changed" && e.project_id === idRef.current) refetch();
+    if (e.type === "reconnected") void refetch();
+    else if (e.type === "project_changed" && e.project_id === idRef.current) void refetch();
     else if (e.type === "job" && e.job.project_id === idRef.current) {
       upsertJob(e.job);
-      if (TERMINAL.includes(e.job.status)) refetch();
+      if (TERMINAL.includes(e.job.status)) void refetch();
     }
   });
 

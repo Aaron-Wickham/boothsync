@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
-import { allSynced, attentionCount } from "./attention";
+import { allSynced, attentionCount, failedSyncTargets } from "./attention";
 
 const p = project({
   cameras: [cam("Cam 1", [rec("r1"), rec("r2")]), cam("Cam 2", [rec("r3"), rec("r4")])],
@@ -19,5 +19,15 @@ describe("attention", () => {
     const done = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")])], sync: { r1: sync("ok"), r2: sync("manual") } });
     expect(allSynced(done)).toBe(true);
     expect(allSynced(project())).toBe(false);
+  });
+
+  it("only counts a failed sync job when it is the latest for that recording (A)", () => {
+    const failed = job("j1", { kind: "sync", target: "r1", status: "failed" });
+    const retried = job("j2", { kind: "sync", target: "r1", status: "done" });
+    expect(attentionCount(p, [failed, retried])).toBe(2);
+    expect(attentionCount(p, [failed, job("j3", { kind: "sync", target: "r1", status: "queued" })])).toBe(2);
+    expect(attentionCount(p, [retried, failed])).toBe(3);
+    expect([...failedSyncTargets([failed, retried])]).toEqual([]);
+    expect([...failedSyncTargets([failed])]).toEqual(["r1"]);
   });
 });

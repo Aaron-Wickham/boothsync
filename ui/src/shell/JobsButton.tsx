@@ -1,7 +1,8 @@
-import { useId, useState, type RefObject } from "react";
-import { api, ApiError } from "../api/client";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { api } from "../api/client";
 import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
+import { describeError } from "../lib/errors";
 import { jobTitle, type JobStats } from "../lib/jobs";
 
 interface Props {
@@ -20,55 +21,75 @@ function label(stats: JobStats): string {
     const eta = stats.etaMin != null ? ` · ~${stats.etaMin} min` : "";
     return `${stats.active} ${stats.active === 1 ? "job" : "jobs"} · ${stats.pct}%${eta}`;
   }
-  return stats.failed > 0 ? "" : "No jobs";
+  return stats.failed > 0 || stats.cancelled > 0 ? "" : "No jobs";
 }
 
 export default function JobsButton({ stats, jobs, project, open, onToggle, buttonRef, onJobChanged, readOnly }: Props) {
   const popId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { groups } = stats;
+
+  // Keyboard users opening with ⇧J land inside the popover; Esc returns focus to the button.
+  useEffect(() => {
+    if (open) heading.current?.focus();
+  }, [open]);
 
   async function act(fn: () => Promise<Job>) {
     setError(null);
     try {
       onJobChanged(await fn());
     } catch (e) {
-      setError(e instanceof ApiError ? e.detail || e.code : String(e));
+      setError(describeError(e, "That didn't work. Try again."));
     }
   }
 
-  const row = (j: Job, action: "cancel" | "retry" | null) => {
+  const retryButton = (j: Job, title: string) => (
+    <button className="btn ghost" disabled={readOnly} aria-label={`Retry ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
+      Retry
+    </button>
+  );
+
+  const row = (j: Job) => {
     const title = jobTitle(j, project);
+    const live = j.status === "running" || j.status === "queued";
+    const eta = stats.jobEta[j.id];
     return (
       <li key={j.id} className="job-row">
         <span className="job-title">{title}</span>
-        {(j.status === "running" || j.status === "queued" || j.status === "failed") && (
+        {(live || j.status === "failed") && (
           <div className="job-line">
-            <JobProgress job={j} />
-            {j.status !== "failed" && <span className="mono muted">{Math.round(j.progress * 100)}%</span>}
-            {action === "cancel" && (
+            <JobProgress job={j} label={title} />
+            {live && (
+              <span className="mono muted">
+                {Math.round(j.progress * 100)}%{eta != null && <span className="job-eta"> ~{eta} min</span>}
+              </span>
+            )}
+            {live && (
               <button className="btn ghost" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(() => api.cancelJob(j.id))}>
                 Cancel
               </button>
             )}
-            {action === "retry" && (
-              <button className="btn ghost" disabled={readOnly} aria-label={`Retry ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
-                Retry
-              </button>
-            )}
+            {j.status === "failed" && retryButton(j, title)}
           </div>
         )}
         {j.status === "cancelled" && (
           <div className="job-line">
-            <span className="progress-msg grow">Cancelled</span>
-            <button className="btn ghost" disabled={readOnly} aria-label={`Retry ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
-              Retry
-            </button>
+            <span className="progress-msg grow">Cancelled.</span>
+            {retryButton(j, title)}
           </div>
         )}
       </li>
     );
   };
+
+  const group = (title: string, list: Job[]) =>
+    list.length > 0 && (
+      <section className="job-group">
+        <h3>{title}</h3>
+        <ul className="plain">{list.map(row)}</ul>
+      </section>
+    );
 
   return (
     <>
@@ -87,33 +108,22 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, butto
         )}
         {label(stats) && <span className="mono">{label(stats)}</span>}
         {stats.failed > 0 && <span className="badge failed">{stats.failed} failed</span>}
+        {stats.cancelled > 0 && <span className="badge offline">{stats.cancelled} cancelled</span>}
       </button>
       {open && (
         <div id={popId} className="popover" role="dialog" aria-labelledby={`${popId}-t`}>
-          <h2 id={`${popId}-t`}>Jobs{project ? ` · ${project.name}` : ""}</h2>
+          <h2 id={`${popId}-t`} ref={heading} tabIndex={-1}>
+            Jobs{project ? ` · ${project.name}` : ""}
+          </h2>
           {jobs.length === 0 && <p className="muted">Nothing is running. Jobs show up here when you add footage.</p>}
-          {groups.running.length > 0 && (
-            <section className="job-group">
-              <h3>Running</h3>
-              <ul className="plain">{groups.running.map((j) => row(j, "cancel"))}</ul>
-            </section>
-          )}
-          {groups.queued.length > 0 && (
-            <section className="job-group">
-              <h3>Queued ({groups.queued.length})</h3>
-              <ul className="plain">{groups.queued.map((j) => row(j, "cancel"))}</ul>
-            </section>
-          )}
-          {groups.failed.length > 0 && (
-            <section className="job-group">
-              <h3>Failed</h3>
-              <ul className="plain">{groups.failed.map((j) => row(j, "retry"))}</ul>
-            </section>
-          )}
+          {group("Running", groups.running)}
+          {group(`Queued (${groups.queued.length})`, groups.queued)}
+          {group("Failed", groups.failed)}
+          {group(`Cancelled (${groups.cancelled.length})`, groups.cancelled)}
           {groups.doneCount > 0 && (
             <details className="job-group">
               <summary>Done ({groups.doneCount})</summary>
-              <ul className="plain">{groups.done.map((j) => row(j, null))}</ul>
+              <ul className="plain">{groups.done.map(row)}</ul>
             </details>
           )}
           {error && (

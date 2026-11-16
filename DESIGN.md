@@ -9,6 +9,7 @@ Tokens live in `ui/src/styles/tokens.css` under the same names as below. Compone
 - `--border` #2A303A, `--border-strong` #3A4250: separation is by 1px borders and surface steps. No shadows except on overlays.
 - `--text` #E6E9EE (15.5:1 on bg), `--text-muted` #9AA3B0 (6.9:1 on surface, 6.3:1 on surface-2): high contrast so small dense text stays readable.
 - `--accent` #5BC8F5 (signal cyan), `--accent-ink` #04141C (9.8:1 on accent). Used ONLY for the primary action, focus ring, the playhead and the running status. Cyan sits 200 degrees from the danger red, and is not one of the generic acid-green or clay accents.
+- `--scrim` rgba(8,10,13,.7): the veil behind dialogs. A darker bg tint, not black, so the footage UI stays legible behind it. Dialogs sit 15vh from the top.
 - `--danger` #FF6B6B for destructive actions and failures. Semantic only.
 - `--wave-master` #9AA3B0 and `--wave-cam` #B79CFF: the two waveform traces in the sync overlay. Violet collides with no status hue (about 7.4:1 on `--surface`, still reads at 1.5px). The legend names both traces, so colour is never the only cue.
 - `--hatch-offline`: 45 degree stripes, 6px pitch, `--st-offline` at 25% over `--surface-2`. Marks media that is offline.
@@ -31,6 +32,7 @@ Tokens live in `ui/src/styles/tokens.css` under the same names as below. Compone
 
 ## States
 - Hover: background moves one surface step up (`--surface` -> `--surface-2`), buttons use `--surface-3`; primary uses `color-mix(--accent 88%, white)`.
+- Links: `--text` with an underline, never accent (accent is reserved above). Link-styled controls (`.btn`, step nav, brand) have no underline.
 - Focus: 2px `--accent` outline with 2px offset on every focusable element (`:focus-visible`). Never removed.
 - Disabled: 45% opacity, `cursor: not-allowed`, no hover change.
 - Active (pressed): `translateY(1px)` only.

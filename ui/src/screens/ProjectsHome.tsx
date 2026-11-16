@@ -3,9 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectSummary } from "../api/types";
 import { useDialogFocus } from "../lib/dialog";
-import { useEngineEvents } from "../lib/engine";
+import { useEngineEvents, useEngineLost } from "../lib/engine";
+import { describeError } from "../lib/errors";
 import { truncateMiddle } from "../lib/path";
-import { isTyping } from "../lib/shortcuts";
+import { isTyping, modalOpen } from "../lib/shortcuts";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
 
@@ -20,11 +21,14 @@ const formatDate = (iso: string) =>
 function SyncBadge({ p }: { p: ProjectSummary }) {
   const s = p.sync_summary;
   if (!s) return null;
-  const attention = s.review + s.manual_required;
-  if (attention > 0) return <span className="badge review">{attention === 1 ? "1 needs review" : `${attention} need review`}</span>;
-  if (s.pending > 0) return <span className="badge offline">{s.pending} not synced</span>;
-  if (s.ok > 0) return <span className="badge ok">Synced</span>;
-  return null;
+  const needs = (n: number) => (n === 1 ? "1 needs" : `${n} need`);
+  const badges = [
+    s.manual_required > 0 && <span key="o" className="badge manual">{needs(s.manual_required)} offset</span>,
+    s.review > 0 && <span key="r" className="badge review">{needs(s.review)} review</span>,
+    s.pending > 0 && <span key="p" className="badge offline">{s.pending} not synced</span>,
+  ].filter(Boolean);
+  if (badges.length) return <>{badges}</>;
+  return s.ok > 0 ? <span className="badge ok">Synced</span> : null;
 }
 
 export default function ProjectsHome() {
@@ -35,6 +39,7 @@ export default function ProjectsHome() {
   const selectedRef = useRef<number | null>(null);
   const newBtn = useRef<HTMLButtonElement>(null);
   const idBase = useId();
+  const lost = useEngineLost();
 
   /** `silent` keeps the current list on screen (focus and reconnect refetches). */
   const refresh = useCallback((silent = false) => {
@@ -72,7 +77,7 @@ export default function ProjectsHome() {
       setSelected(selectedRef.current);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (creating || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (creating || modalOpen() || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setCreating(true);
@@ -107,7 +112,7 @@ export default function ProjectsHome() {
           <span className="sr-only" role="status">
             Loading projects
           </span>
-          <ul className="rows" aria-hidden="true">
+          <ul className="rows sk" aria-hidden="true">
             {[0, 1, 2].map((i) => (
               <li key={i}>
                 <span className="skeleton skeleton-row" />
@@ -117,12 +122,10 @@ export default function ProjectsHome() {
         </div>
       )}
 
-      {load.state === "error" && (
+      {load.state === "error" && !(lost && load.error.status === 0) && (
         <div className="notice error" role="alert">
           <span className="grow">
-            {load.error.status === 0
-              ? "Can't reach the engine. Start it with SetCut.command, then retry."
-              : `Couldn't load projects: ${load.error.detail || load.error.code}`}
+            {load.error.status === 0 ? describeError(load.error, "") : `Couldn't load projects: ${describeError(load.error, "Try again.")}`}
           </span>
           <button className="btn" onClick={() => refresh()}>
             Retry
@@ -210,10 +213,10 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, busy]);
 
   async function chooseFolder() {
     setError(null);
@@ -222,7 +225,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
       const { paths } = await api.pick("folder");
       if (paths[0]) setFolder(paths[0]);
     } catch (e) {
-      setError(asApiError(e).detail || "The folder picker failed.");
+      setError(describeError(e, "The folder picker failed."));
     } finally {
       setPicking(false);
     }
@@ -237,8 +240,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
       const project = await api.createProject(name.trim(), folder);
       navigate(`/p/${project.id}/import`);
     } catch (err) {
-      const ae = asApiError(err);
-      setError(ae.detail || ae.code);
+      setError(describeError(err, "Couldn't create the project. Try again."));
       setBusy(false);
     }
   }
@@ -281,7 +283,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
           </p>
         )}
         <div className="row dialog-actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn primary" disabled={!name.trim() || busy}>

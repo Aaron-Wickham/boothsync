@@ -10,19 +10,20 @@ export function screenName(pathname: string): string {
 }
 
 /**
- * "{pct}% · {project} · SetCut" while jobs run, "Ready to review · ..." once the last sync finishes
- * (until the user opens Sync review or new jobs start), else "{screen} · {project} · SetCut".
+ * Priority: "{n} failed" > "{pct}%" while jobs run > "Ready to review" (plus "· n need attention")
+ * once a sync finished and the user has not opened Sync review since > "{screen}".
+ * Always followed by "· {project} · SetCut".
  */
-export function useDocumentTitle(pathname: string, project: Project | null, jobs: Job[], stats: JobStats) {
+export function useDocumentTitle(pathname: string, project: Project | null, jobs: Job[], stats: JobStats, attention: number) {
   const [ready, setReady] = useState(false);
   const wasActive = useRef(false);
   const onSync = screenName(pathname) === "Sync review";
 
   useEffect(() => {
     if (stats.active > 0) setReady(false);
-    else if (wasActive.current && stats.failed === 0 && jobs.some((j) => j.kind === "sync" && j.status === "done")) setReady(true);
+    else if (wasActive.current && jobs.some((j) => j.kind === "sync" && j.status === "done")) setReady(true);
     wasActive.current = stats.active > 0;
-  }, [stats.active, stats.failed, jobs]);
+  }, [stats.active, jobs]);
 
   useEffect(() => {
     if (onSync) setReady(false);
@@ -30,7 +31,11 @@ export function useDocumentTitle(pathname: string, project: Project | null, jobs
 
   useEffect(() => {
     const tail = [project?.name, "SetCut"].filter(Boolean).join(" · ");
-    const head = stats.active > 0 ? `${stats.pct}%` : ready && !onSync ? "Ready to review" : screenName(pathname);
+    let head: string;
+    if (stats.failed > 0) head = `${stats.failed} failed`;
+    else if (stats.active > 0) head = `${stats.pct}%`;
+    else if (ready && !onSync) head = attention > 0 ? `Ready to review · ${attention} need attention` : "Ready to review";
+    else head = screenName(pathname);
     document.title = `${head} · ${tail}`;
-  }, [pathname, project, stats.active, stats.pct, ready, onSync]);
+  }, [pathname, project, stats.failed, stats.active, stats.pct, ready, onSync, attention]);
 }

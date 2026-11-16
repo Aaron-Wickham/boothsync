@@ -30,12 +30,23 @@ describe("overallPct and groupJobs", () => {
     expect(overallPct(jobs)).toBe(25);
     expect(overallPct([])).toBe(0);
   });
-  it("groups running, queued, failed (with cancelled) and done", () => {
+  it("groups running, queued, failed, cancelled and done", () => {
     const g = groupJobs(jobs);
     expect(g.running.map((j) => j.id)).toEqual(["a"]);
     expect(g.queued.map((j) => j.id)).toEqual(["b"]);
-    expect(g.failed.map((j) => j.id)).toEqual(["d", "e"]);
+    expect(g.failed.map((j) => j.id)).toEqual(["d"]);
+    expect(g.cancelled.map((j) => j.id)).toEqual(["e"]);
     expect(g.done.map((j) => j.id)).toEqual(["c"]);
+  });
+  it("drops a failed or cancelled job once a newer job exists for the same kind and target (A)", () => {
+    const g = groupJobs([
+      job("old", { kind: "sync", target: "r1", status: "failed" }),
+      job("oldc", { kind: "proxy", target: "r1", status: "cancelled" }),
+      job("new", { kind: "sync", target: "r1", status: "queued" }),
+      job("newp", { kind: "proxy", target: "r1", status: "running" }),
+    ]);
+    expect(g.failed).toEqual([]);
+    expect(g.cancelled).toEqual([]);
   });
   it("keeps only the last 5 done jobs", () => {
     const many = Array.from({ length: 8 }, (_, i) => job(`d${i}`, { status: "done" }));

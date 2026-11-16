@@ -43,19 +43,30 @@ export function overallPct(jobs: Job[]): number {
 export interface JobGroups {
   running: Job[];
   queued: Job[];
-  /** failed, then cancelled: both can be retried */
+  /** latest job of its kind and target is failed */
   failed: Job[];
+  /** latest job of its kind and target was cancelled */
+  cancelled: Job[];
   /** last 5 only */
   done: Job[];
   doneCount: number;
 }
 
+/** Jobs that are the newest of their kind and target. A retry leaves the old failed job behind; it is stale. */
+function latestPerTarget(jobs: Job[]): Job[] {
+  const latest = new Map<string, Job>();
+  jobs.forEach((j, i) => latest.set(`${j.kind}|${j.target ?? `#${i}`}`, j));
+  return [...latest.values()];
+}
+
 export function groupJobs(jobs: Job[]): JobGroups {
   const done = jobs.filter((j) => j.status === "done");
+  const current = latestPerTarget(jobs);
   return {
     running: jobs.filter((j) => j.status === "running"),
     queued: jobs.filter((j) => j.status === "queued"),
-    failed: [...jobs.filter((j) => j.status === "failed"), ...jobs.filter((j) => j.status === "cancelled")],
+    failed: current.filter((j) => j.status === "failed"),
+    cancelled: current.filter((j) => j.status === "cancelled"),
     done: done.slice(-5),
     doneCount: done.length,
   };
@@ -83,20 +94,37 @@ export interface JobStats {
   active: number;
   pct: number;
   etaMin: number | null;
+  /** per running job, whole minutes; absent until 20 s of data */
+  jobEta: Record<string, number>;
   failed: number;
+  cancelled: number;
   groups: JobGroups;
 }
 
 export function useJobStats(jobs: Job[]): JobStats {
   const samples = useRef<EtaSample[]>([]);
+  const perJob = useRef(new Map<string, EtaSample[]>());
   const [etaMin, setEtaMin] = useState<number | null>(null);
+  const [jobEta, setJobEta] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (!jobs.some(isActive)) {
       samples.current = [];
+      perJob.current.clear();
       setEtaMin(null);
+      setJobEta((cur) => (Object.keys(cur).length ? {} : cur));
       return;
     }
+    const nowMs = Date.now();
+    const etas: Record<string, number> = {};
+    for (const id of [...perJob.current.keys()]) if (!jobs.some((j) => j.id === id && j.status === "running")) perJob.current.delete(id);
+    for (const j of jobs.filter((x) => x.status === "running")) {
+      const list = [...(perJob.current.get(j.id) ?? []).filter((x) => nowMs - x.t <= ETA_WINDOW_MS), { t: nowMs, done: j.progress, total: 1 }];
+      perJob.current.set(j.id, list);
+      const m = estimateEta(list);
+      if (m != null) etas[j.id] = m;
+    }
+    setJobEta(etas);
     const counted = jobs.filter((j) => j.status !== "cancelled" && j.status !== "failed");
     const done = counted.reduce((s, j) => s + (j.status === "done" ? 1 : Math.min(1, Math.max(0, j.progress))), 0);
     const now = Date.now();
@@ -104,14 +132,16 @@ export function useJobStats(jobs: Job[]): JobStats {
     setEtaMin(estimateEta(samples.current));
   }, [jobs]);
 
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const groups = groupJobs(jobs);
+    return {
       active: jobs.filter(isActive).length,
       pct: overallPct(jobs),
       etaMin,
-      failed: jobs.filter((j) => j.status === "failed").length,
-      groups: groupJobs(jobs),
-    }),
-    [jobs, etaMin],
-  );
+      jobEta,
+      failed: groups.failed.length,
+      cancelled: groups.cancelled.length,
+      groups,
+    };
+  }, [jobs, etaMin, jobEta]);
 }
