@@ -41,8 +41,8 @@ To preview GoPro GP-Log footage in Rec.709, place a `.cube` LUT at:
 
 ## Where data lives
 
-- App data (settings, logs, LUTs): `~/.setcut/` (override with `SETCUT_HOME`).
-- Each project is a folder you choose when creating it (for example on an external drive). Its database and generated proxies live inside that project folder; your original recordings are never modified.
+- App data (settings, logs, LUTs): `~/.setcut/` (override with `SETCUT_HOME`). `~/.setcut/projects.json` is the project registry: it maps each project to its folder.
+- Each project gets its own folder, named after the project, inside the location you choose when creating it (for example on an external drive; default `~/.setcut/projects/`). That folder holds `project.json` (cameras, recordings, master audio, sync results and settings), `analysis/`, `proxies/` (the generated proxies) and `exports/`. Your original recordings are never modified.
 
 ## Tests
 
@@ -77,3 +77,4 @@ cd ui && npx vitest run
 
   Every point is under one frame (33 ms at 29.97 fps).
 - Not yet verified: playback follower timing with the browser window visible and in focus (measure with the Timeline on screen), and audition left/right by ear.
+- Not yet verified: chaptered recordings (one recording split across several camera files). Set #012 was single files. After the chapter-timeline fix, check one real multi-chapter GoPro recording at its last chapter: the picture and an independent `/audio` check against the master.
