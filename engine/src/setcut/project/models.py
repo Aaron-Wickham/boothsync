@@ -89,6 +89,8 @@ class SyncReason(BaseModel):
     short: str  # <= 6 words, shown on the row
     detail: str = ""  # one sentence with the numbers
     level: Literal["info", "warn"] = "warn"
+    # The other recording an overlap reason is about; the UI names it with its camera.
+    ref_recording_id: str | None = None
 
 
 class SyncResult(BaseModel):

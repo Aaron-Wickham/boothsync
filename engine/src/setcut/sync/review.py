@@ -46,12 +46,13 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
             found[loser.id].append(
                 SyncReason(
                     code="overlaps_recording",
-                    short=f"Overlaps {_name(other)}",
+                    short="Overlaps another clip",
                     detail=(
                         f"This camera can't record two clips at once; {_name(loser)} "
                         f"overlaps {_name(other)} by {overlap:.1f} s."
                     ),
                     level="warn",
+                    ref_recording_id=other.id,
                 )
             )
     for r in live:

@@ -722,4 +722,48 @@ describe("Sync review: reasons", () => {
     expect(text.filter((t) => t?.includes("Card B")).length).toBe(1);
     expect(text.filter((t) => t?.includes("Cam 2") && t.includes("GX010024") && !t.includes("Card")).length).toBe(1);
   });
+
+  it("keeps two overlap reasons apart, each naming its camera and clip, and puts warnings before notes", async () => {
+    const ov = (ref: string): SyncReason => ({ code: "overlaps_recording", short: "Overlaps another clip", detail: `Overlaps ${ref} by 4 s.`, level: "warn", ref_recording_id: ref });
+    const p = set012();
+    p.cameras[0].recordings.push(rec("r1b", { files: ["/Volumes/T7/012/Card B/GX010021.MP4"] }));
+    p.cameras[0].recordings[0].files = ["/Volumes/T7/012/Card A/GX010021.MP4"];
+    p.sync.r2 = { ...cam2Sync, reasons: [info, ov("r1"), ov("r1b")] };
+    a.getProject.mockResolvedValue(p);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("grid", { name: "Recordings" });
+    const list = within(inspector()).getByRole("list", { name: "Why this needs a look" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Overlaps another clip · Cam 1 GX010021 (Card A)");
+    expect(items[1]).toHaveTextContent("Overlaps another clip · Cam 1 GX010021 (Card B)");
+    expect(items[2]).toHaveTextContent("Note: Placed by camera clock");
+    expect(within(items[0]).getByText("Why?")).toHaveAccessibleName("Why: Overlaps another clip");
+    expect(err.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    err.mockRestore();
+  });
+
+  it("a fine row stays quiet: no reason line, a quiet note when placed by clock", async () => {
+    const p = set012();
+    p.sync.r1 = { ...cam1Sync, reasons: [info, warn("Old doubt", "d")] };
+    a.getProject.mockResolvedValue(p);
+    renderScreen();
+    await screen.findByRole("grid", { name: "Recordings" });
+    const row = rows()[2];
+    expect(within(row).queryByText("Old doubt")).toBeNull();
+    expect(within(row).getByRole("img", { name: "Note: placed using camera clock" })).toBeInTheDocument();
+  });
+
+  it("says 'Checked by you' in the inspector after a decision, with no warning styling", async () => {
+    const p = set012();
+    p.sync.r1 = { ...cam1Sync, decision_rev: 1, reasons: [warn("Weak match", "Only 3 of 9.")] };
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("grid", { name: "Recordings" });
+    const insp = within(inspector());
+    expect(insp.getByText("Checked by you")).toBeInTheDocument();
+    expect(insp.getByText("Weak match").closest("li")).toHaveClass("info");
+    expect(within(rows()[2]).queryByText("Weak match")).toBeNull();
+  });
 });

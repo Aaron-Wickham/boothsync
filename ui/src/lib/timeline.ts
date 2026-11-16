@@ -3,8 +3,8 @@ import { latestJob } from "./jobs";
 import type { DisplayStatus } from "./status";
 import { toMaster } from "./syncMap";
 import { formatTimecode } from "./timecode";
-import { firstWarn } from "./reasons";
-import { recordingLabel } from "./recordingLabel";
+import { openWarn, reasonText } from "./reasons";
+import { recordingLabel, stemText } from "./recordingLabel";
 import { rowStatus } from "./syncReview";
 
 /** A span of master time, seconds. */
@@ -96,7 +96,7 @@ export interface CoverageBlock {
   name: string;
   /** Parent folder when another recording of the camera has the same name, else null. */
   suffix: string | null;
-  /** First warn reason's short, null when there is none. */
+  /** First open warn reason (short, plus the referenced recording), null when there is none. */
   reason: string | null;
   chapters: number;
   /** Master time, seconds. */
@@ -118,8 +118,8 @@ export interface LaneInfo {
   unsyncedStatus: Record<string, DisplayStatus>;
   /** Most urgent status in the lane; null when everything is synced and online. */
   badge: DisplayStatus | null;
-  /** The first warn reason's short among the lane's recordings; null when none. */
-  reason: string | null;
+  /** Why the lane's badge is there: "{recording}: {reason}" from the recording that produced it, null when it has no reason. */
+  note: { text: string; more: number } | null;
 }
 
 const PLACED = new Set(["ok", "needs_review", "manual"]);
@@ -148,7 +148,7 @@ export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
         cameraId: camera.id,
         name: label.name.replace(/ \+\d+$/, ""),
         suffix: label.suffix,
-        reason: firstWarn(sync)?.short ?? null,
+        reason: openWarn(sync) ? reasonText(openWarn(sync)!, project) : null,
         chapters: r.files.length,
         start: toMaster(sync, 0),
         end: toMaster(sync, r.duration_s),
@@ -159,8 +159,13 @@ export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
       });
     }
     blocks.sort((a, b) => a.start - b.start);
-    const reason = camera.recordings.map((r) => firstWarn(project.sync[r.id])?.short).find(Boolean) ?? null;
-    return { camera, blocks, unsynced, unsyncedStatus, reason, badge: URGENCY.find((s) => seen.has(s)) ?? null };
+    const flagged = camera.recordings
+      .map((r) => ({ r, w: openWarn(project.sync[r.id]), u: URGENCY.indexOf(rowStatus(project.sync[r.id], latestJob(jobs, "sync", r.id))) }))
+      .filter((x) => x.w)
+      .sort((a, b) => a.u - b.u);
+    const top = flagged[0];
+    const note = top ? { text: `${stemText(recordingLabel(top.r, camera, project))}: ${reasonText(top.w!, project)}`, more: flagged.length - 1 } : null;
+    return { camera, blocks, unsynced, unsyncedStatus, note, badge: URGENCY.find((s) => seen.has(s)) ?? null };
   });
 }
 
@@ -178,6 +183,9 @@ export function timelineExtent(masterDuration: number, lanes: LaneInfo[]): View 
   if (end - start <= 0) end = start + EMPTY_SPAN_S;
   return { start, end };
 }
+
+/** A folder suffix alone still fits from this width. */
+export const SUFFIX_MIN_PX = 40;
 
 /** A file name fits in a block from this width. */
 export const NAME_MIN_PX = 80;

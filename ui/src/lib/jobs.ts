@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
-import { recordingLabel } from "./recordingLabel";
+import { recordingLabel, stemText } from "./recordingLabel";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Checking camera clock" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check" };
 
 export interface EtaSample {
   /** ms timestamp */
@@ -83,8 +83,7 @@ export function jobTitle(job: Job, project: Project | null): string {
       const r = cam.recordings.find((x) => x.id === job.target);
       if (r && !byCamera) {
         parts.push(cam.label);
-        const l = recordingLabel(r, cam, project);
-        parts.push(l.suffix ? `${l.name} · ${l.suffix}` : l.name);
+        parts.push(stemText(recordingLabel(r, cam, project)));
       }
     }
   }

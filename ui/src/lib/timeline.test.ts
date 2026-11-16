@@ -144,7 +144,7 @@ describe("lanes and coverage blocks", () => {
     expect(lanes[1].blocks[1].offline).toBe(true);
   });
 
-  it("carries the first warn reason on the block and the lane, the folder when a name repeats in a camera", () => {
+  it("carries the first open warn reason on the block and a visible note on the lane, the folder when a name repeats in a camera", () => {
     const reasons = [
       { code: "placed_by_clock", short: "Placed by camera clock", detail: "", level: "info" },
       { code: "low_agreement", short: "Weak match", detail: "Only 3 of 9.", level: "warn" },
@@ -156,7 +156,23 @@ describe("lanes and coverage blocks", () => {
     const l = laneData(q, [])[0];
     expect(l.blocks.find((b) => b.recId === "a")).toMatchObject({ reason: "Weak match", suffix: "A", name: "GX010001" });
     expect(l.blocks.find((b) => b.recId === "b")?.reason).toBeNull();
-    expect(l.reason).toBe("Weak match");
+    // a result that is fine (or decided) never carries a reason on its block
+    expect(l.note).toEqual({ text: "GX010001 (A): Weak match", more: 0 });
+  });
+
+  it("names the recording behind the badge in the lane note, +N more, and keeps decided rows quiet", () => {
+    const w = (short: string) => [{ code: "low_agreement", short, detail: "", level: "warn" }] as const;
+    const q = project({
+      cameras: [cam("Cam 1", [rec("a", { files: ["/x/GX01.MP4"] }), rec("b", { files: ["/x/GX02.MP4"] }), rec("c", { files: ["/x/GX03.MP4"] })], "c1")],
+      sync: {
+        a: fitted({ status: "needs_review", reasons: [...w("Weak match")] }),
+        b: { ...sync("manual_required", 0), reasons: [...w("No usable audio")] },
+        c: fitted({ status: "ok", decision_rev: 1, reasons: [...w("Old doubt")] }),
+      },
+    });
+    const l = laneData(q, [])[0];
+    expect(l.note).toEqual({ text: "GX02: No usable audio", more: 1 });
+    expect(l.blocks.find((x) => x.recId === "c")?.reason).toBeNull();
   });
 
   it("lists recordings it can't place (pending, needs offset, no result) as not synced", () => {

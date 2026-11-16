@@ -168,7 +168,7 @@ describe("Timeline: lanes", () => {
     expect(within(screen.getByTestId("lane-head-c3")).getByText("Needs offset")).toBeInTheDocument();
   });
 
-  it("says why a block needs review in its label and the lane head tooltip", async () => {
+  it("says why in a visible lane note, the block title and its label", async () => {
     const base = set012();
     a.getProject.mockResolvedValue(
       set012({
@@ -177,8 +177,9 @@ describe("Timeline: lanes", () => {
     );
     renderScreen();
     const head = await screen.findByTestId("lane-head-c2");
-    expect(within(head).getByText("Needs review")).toHaveAttribute("title", "Weak match");
-    expect(within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs review: Weak match/ })).toBeInTheDocument();
+    expect(head).toHaveTextContent("GX010044: Weak match");
+    const block = within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs review: Weak match/ });
+    expect(block).toHaveAttribute("title", expect.stringContaining("Weak match"));
   });
 
   it("shows a running badge while a camera's sync job runs", async () => {

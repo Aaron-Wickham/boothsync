@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cam, project, rec } from "../test/fixtures";
+import { cam, project, rec, sync } from "../test/fixtures";
 import { recordingLabel } from "./recordingLabel";
 
 describe("recordingLabel", () => {
@@ -34,5 +34,30 @@ describe("recordingLabel", () => {
     expect(recordingLabel(r1, c, p)).toEqual({ name: "GX010001", suffix: "Card A" });
     expect(recordingLabel(r2, c, p)).toEqual({ name: "GX010001", suffix: "Card B" });
     expect(recordingLabel(r3, c, p).suffix).toBeNull();
+  });
+
+  it("adds parent folders until the labels differ (two cards, same DCIM/100GOPRO)", () => {
+    const r1 = rec("r1", { files: ["/a/Card A/DCIM/100GOPRO/GX010001.MP4"] });
+    const r2 = rec("r2", { files: ["/a/Card B/DCIM/100GOPRO/GX010001.MP4"] });
+    const c = cam("Cam 1", [r1, r2]);
+    const p = project({ cameras: [c] });
+    expect(recordingLabel(r1, c, p).suffix).toBe("Card A/DCIM/100GOPRO");
+    expect(recordingLabel(r2, c, p).suffix).toBe("Card B/DCIM/100GOPRO");
+  });
+
+  it("falls back to an ordinal by clock start when the paths are identical, never null", () => {
+    const r1 = rec("r1", { files: ["/a/GX010001.MP4"] });
+    const r2 = rec("r2", { files: ["/a/GX010001.MP4"] });
+    const c = cam("Cam 1", [r1, r2]);
+    const p = project({ cameras: [c], sync: { r1: { ...sync("ok"), offset_s: 500 }, r2: { ...sync("ok"), offset_s: 10 } } });
+    expect(recordingLabel(r2, c, p).suffix).toBe("1st");
+    expect(recordingLabel(r1, c, p).suffix).toBe("2nd");
+  });
+
+  it("compares stems case-insensitively", () => {
+    const r1 = rec("r1", { files: ["/a/Card A/gx010001.mp4"] });
+    const r2 = rec("r2", { files: ["/a/Card B/GX010001.MP4"] });
+    const c = cam("Cam 1", [r1, r2]);
+    expect(recordingLabel(r1, c).suffix).toBe("Card A");
   });
 });

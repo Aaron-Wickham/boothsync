@@ -1,10 +1,11 @@
 import type { KeyboardEvent } from "react";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
-import { firstWarn } from "../lib/reasons";
+import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel } from "../lib/recordingLabel";
 import { driftText, nudgedText, rowStatus } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
+import RecSuffix from "./RecSuffix";
 import { ROLES } from "./CameraCard";
 import { ProgressBar } from "./JobProgress";
 
@@ -64,7 +65,7 @@ export default function SyncTable({ rows, project, fps, selected, onSelect, onOp
           const fitted = stored === "ok" || stored === "needs_review";
           const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
           const label = recordingLabel(rec, camera, project);
-          const warn = firstWarn(sync);
+          const warn = openWarn(sync);
           const isSel = rec.id === selected;
           const active = syncJob?.status === "running" || syncJob?.status === "queued";
           return (
@@ -85,18 +86,23 @@ export default function SyncTable({ rows, project, fps, selected, onSelect, onOp
                 {label.suffix && (
                   <>
                     {" "}
-                    <span className="muted">{`· ${label.suffix}`}</span>
+                    <RecSuffix suffix={label.suffix} />
                   </>
                 )}
               </td>
               <td>
                 <span className="row status-cell">
                   <span className={`badge ${statusClass(status)}`}>{statusLabel(status)}</span>
+                  {placedByClock(sync) && (
+                    <span className="muted" role="img" aria-label="Note: placed using camera clock">
+                      ⓘ
+                    </span>
+                  )}
                   {rec.offline && <span className="badge offline">Offline</span>}
                 </span>
                 {warn && !active && (
                   <div className="muted reason-line" title={warn.detail || undefined}>
-                    {warn.short}
+                    {reasonText(warn, project)}
                   </div>
                 )}
                 {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}

@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
 import { formatOffset } from "../lib/timecode";
-import { blockGeometry, MINUS, NAME_MIN_PX, type LaneInfo, type View } from "../lib/timeline";
+import RecSuffix from "./RecSuffix";
+import { blockGeometry, MINUS, NAME_MIN_PX, SUFFIX_MIN_PX, type LaneInfo, type View } from "../lib/timeline";
 import { ROLES } from "./CameraCard";
 
 export const roleLabel = (role: string) => ROLES.find(([v]) => v === role)?.[1] ?? role;
@@ -22,7 +23,7 @@ interface HeadProps {
  * listed here, never drawn over the track, with "Set offset" only where an offset is what's missing.
  */
 export const LaneHead = memo(function LaneHead({ lane, projectId, selected }: HeadProps) {
-  const { camera, badge, unsynced, unsyncedStatus, reason } = lane;
+  const { camera, badge, unsynced, unsyncedStatus, note } = lane;
   return (
     <div className={`tl-head lane-head${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
       <div className="lane-head-top">
@@ -30,11 +31,17 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected }: He
           <span className="strong">{camera.label}</span> <span className="muted">{roleLabel(camera.role)}</span>
         </span>
         {badge && (
-          <span className={`badge ${statusClass(badge)}`} title={reason ?? undefined}>
+          <span className={`badge ${statusClass(badge)}`}>
             {statusLabel(badge)}
           </span>
         )}
       </div>
+      {note && (
+        <div className="lane-head-note clamp">
+          {note.text}
+          {note.more > 0 && <span className="muted">{` +${note.more} more`}</span>}
+        </div>
+      )}
       {unsynced.length > 0 && (
         <div className="lane-head-note clamp">
           {`${unsynced.length} not synced: `}
@@ -93,15 +100,21 @@ function Lane({ lane, view, widthPx, onSeek }: Props) {
               type="button"
               className={`block${edge}${clip}${b.offline ? " hatch-offline" : ""}`}
               style={{ left: `${left}px`, width: `${right - left}px` }}
+              title={`${camera.label} ${b.name}${b.suffix ? ` · ${b.suffix}` : ""}${b.reason ? `: ${b.reason}` : ""}`}
               aria-label={`${camera.label} ${b.name}${b.suffix ? ` ${b.suffix}` : ""}, ${spanTime(b.start)} to ${spanTime(b.end)}, ${statusLabel(b.status)}${b.reason ? `: ${b.reason}` : ""}${b.offline ? ", offline" : ""}`}
               // pointer clicks seek where they land (the track handles them); ↵ seeks to the start
               onClick={(e) => e.detail === 0 && onSeek(b.start)}
             >
               {right - left > NAME_MIN_PX && (
                 <span className="block-name">
-                  {b.name}
-                  {b.suffix && <span className="muted">{` · ${b.suffix}`}</span>}
+                  <span className="block-stem">{b.name}</span>
+                  <RecSuffix suffix={b.suffix} />
                   {b.chapters > 1 && <span className="muted">{` +${b.chapters - 1}`}</span>}
+                </span>
+              )}
+              {right - left <= NAME_MIN_PX && right - left > SUFFIX_MIN_PX && b.suffix && (
+                <span className="block-name">
+                  <RecSuffix suffix={b.suffix} />
                 </span>
               )}
               {b.offline && <span className="block-off">Offline</span>}

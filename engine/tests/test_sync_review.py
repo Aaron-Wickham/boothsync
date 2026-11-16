@@ -104,8 +104,9 @@ def test_overlap_marks_lower_confidence():
     b = out["b"]
     assert b.status == "needs_review"
     assert [(r.code, r.short, r.level) for r in b.reasons] == [
-        ("overlaps_recording", "Overlaps A.mp4", "warn")
+        ("overlaps_recording", "Overlaps another clip", "warn")
     ]
+    assert b.reasons[0].ref_recording_id == "a"
     assert b.reasons[0].detail == (
         "This camera can't record two clips at once; B.mp4 overlaps A.mp4 by 50.0 s."
     )

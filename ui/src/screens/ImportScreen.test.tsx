@@ -102,6 +102,15 @@ describe("Import screen", () => {
     expect(within(card("Cam 1")).queryByText("Weak match")).toBeNull();
   });
 
+  it("keeps a fine row quiet and notes a clock-placed one", async () => {
+    const quiet = { ...sync("ok", 0.9), reasons: [{ code: "placed_by_clock", short: "Placed by camera clock", detail: "d", level: "info" }, { code: "low_agreement", short: "Old doubt", detail: "d", level: "warn" }] } as const;
+    a.getProject.mockResolvedValue(set012({ sync: { r1: { ...quiet, reasons: [...quiet.reasons] }, r2: sync("ok", 0.9) } }));
+    renderScreen();
+    const c1 = within(await screen.findByRole("region", { name: "Cam 1" }));
+    expect(c1.queryByText("Old doubt")).toBeNull();
+    expect(c1.getByRole("img", { name: "Note: placed using camera clock" })).toBeInTheDocument();
+  });
+
   it("tells same-named recordings in one camera apart by folder", async () => {
     a.getProject.mockResolvedValue(
       set012({

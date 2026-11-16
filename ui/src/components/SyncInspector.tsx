@@ -4,7 +4,8 @@ import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/ty
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError } from "../lib/errors";
 import { isTyping, modalOpen } from "../lib/shortcuts";
-import { labelText, recordingLabel, stemText } from "../lib/recordingLabel";
+import { checkedByUser, reasonText } from "../lib/reasons";
+import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
 import { toMaster, toRecording } from "../lib/syncMap";
 import {
@@ -32,6 +33,7 @@ import { ROLES } from "./CameraCard";
 import CheckPointStrip, { TimeBar } from "./CheckPointStrip";
 import ConfirmDialog from "./ConfirmDialog";
 import ManualOffset, { timeAndTc } from "./ManualOffset";
+import RecSuffix from "./RecSuffix";
 import ProxyFrame from "./ProxyFrame";
 import Waveform, { type PeakSpan } from "./Waveform";
 
@@ -106,8 +108,9 @@ export default function SyncInspector(props: Props) {
   const needsOffset = stored === "manual_required";
   const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
   const label = recordingLabel(rec, camera, project);
-  const file = labelText(label);
   const fileShort = stemText(label);
+  const checked = checkedByUser(sync);
+  const orderedReasons = useMemo(() => [...(sync?.reasons ?? [])].sort((a, b) => Number(b.level === "warn") - Number(a.level === "warn")), [sync?.reasons]);
   const masterAvailable = !!project.master_audio && !project.master_offline;
   const locked = readOnly || running;
   const sectionRef = useRef<HTMLElement>(null);
@@ -474,7 +477,15 @@ export default function SyncInspector(props: Props) {
         <h2 ref={headingRef} tabIndex={-1}>
           {camera.label} · {role}
         </h2>
-        <span className="mono muted">{file}</span>
+        <span className="mono muted">
+          {label.name}
+          {label.suffix && (
+            <>
+              {" "}
+              <RecSuffix suffix={label.suffix} />
+            </>
+          )}
+        </span>
         <span className={`badge ${statusClass(status)}`}>{statusLabel(status)}</span>
         {rec.offline && <span className="badge offline">Offline</span>}
       </div>
@@ -483,25 +494,37 @@ export default function SyncInspector(props: Props) {
         {fitted && sync && <p className="mono muted stats-line">{statsLine(sync, rec.duration_s, fps)}</p>}
         {sync && sync.reasons.length > 0 && (
           <ul className="reasons plain" aria-label="Why this needs a look">
-            {sync.reasons.map((r) => (
-              <li key={r.code} className={`reason ${r.level}`}>
-                {r.level === "warn" && (
-                  <>
-                    <span className="wi warn" aria-hidden="true">
-                      ▲
-                    </span>
-                    <span className="sr-only">Warning: </span>
-                  </>
-                )}
-                <span className="reason-short">{r.short}</span>
-                {r.detail && (
-                  <details className="reason-why">
-                    <summary>Why?</summary>
-                    <p>{r.detail}</p>
-                  </details>
-                )}
+            {checked && (
+              <li className="reason info">
+                <span className="reason-short">Checked by you</span>
               </li>
-            ))}
+            )}
+            {orderedReasons.map((r, i) => {
+              // a decided result keeps its warnings on file, quietly
+              const warn = r.level === "warn" && !checked && stored !== "ok" && stored !== "manual";
+              const text = reasonText(r, project);
+              return (
+                <li key={`${r.code}:${i}`} className={`reason ${warn ? "warn" : "info"}`}>
+                  {warn ? (
+                    <>
+                      <span className="wi warn" aria-hidden="true">
+                        ▲
+                      </span>
+                      <span className="sr-only">Warning: </span>
+                    </>
+                  ) : (
+                    <span className="sr-only">Note: </span>
+                  )}
+                  <span className="reason-short">{text}</span>
+                  {r.detail && (
+                    <details className="reason-why">
+                      <summary aria-label={`Why: ${r.short}`}>Why?</summary>
+                      <p>{r.detail}</p>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
         {running && (

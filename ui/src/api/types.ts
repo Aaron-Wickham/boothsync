@@ -77,6 +77,8 @@ export interface SyncReason {
   /** one sentence with the numbers */
   detail: string;
   level: "info" | "warn";
+  /** The other recording an overlap is about; show it with its camera. */
+  ref_recording_id?: string | null;
 }
 
 export interface SyncResult {

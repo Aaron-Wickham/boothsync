@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import type { ColorProfile, Job, Project, Recording } from "../api/types";
-import { firstWarn } from "../lib/reasons";
+import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
 import { statusClass, statusLabel } from "../lib/status";
+import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
 
 interface Props {
@@ -101,16 +102,21 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   else {
     const shown = res?.status ?? "pending";
     const failed = sj?.status === "failed";
-    const warn = firstWarn(res);
+    const warn = openWarn(res);
     const showConfidence = res && (res.status === "ok" || res.status === "needs_review");
     syncCell = (
       <>
         {sj?.status === "running" && <span className="badge running">Running</span>}
         {failed && failure(sj, "Sync failed")}
         {!(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>}
+        {placedByClock(res) && (
+          <span className="muted" role="img" aria-label="Note: placed using camera clock">
+            ⓘ
+          </span>
+        )}
         {warn && (
           <span className="muted reason-line" title={warn.detail || undefined}>
-            {warn.short}
+            {reasonText(warn, project)}
           </span>
         )}
         {showConfidence && (
@@ -132,7 +138,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
           <span className="mono rec-name" title={rec.files[0]}>
             {name}
           </span>
-          {label.suffix && <span className="muted">{`· ${label.suffix}`}</span>}
+          <RecSuffix suffix={label.suffix} />
           {rec.files.length > 1 && (
             <span className="muted">
               +{rec.files.length - 1} {rec.files.length === 2 ? "chapter" : "chapters"}

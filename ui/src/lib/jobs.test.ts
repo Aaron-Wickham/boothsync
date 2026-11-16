@@ -58,18 +58,18 @@ describe("overallPct and groupJobs", () => {
 describe("jobTitle", () => {
   const p = project({ cameras: [cam("Cam 1", [rec("r1", { files: ["/x/GX010021.MP4", "/x/GX020021.MP4"] })], "c1")] });
   it("reads Kind · camera · recording label", () => {
-    expect(jobTitle(job("1", { kind: "proxy", target: "r1" }), p)).toBe("Proxy · Cam 1 · GX010021 +1");
-    expect(jobTitle(job("2", { kind: "sync", target: "r1" }), p)).toBe("Sync · Cam 1 · GX010021 +1");
+    expect(jobTitle(job("1", { kind: "proxy", target: "r1" }), p)).toBe("Proxy · Cam 1 · GX010021");
+    expect(jobTitle(job("2", { kind: "sync", target: "r1" }), p)).toBe("Sync · Cam 1 · GX010021");
     expect(jobTitle(job("3", { kind: "import", target: "c1" }), p)).toBe("Import · Cam 1");
     expect(jobTitle(job("4", { kind: "probe", target: null }), p)).toBe("Probe");
   });
   it("names place jobs by their camera's clock", () => {
-    expect(jobTitle(job("5", { kind: "place", target: "c1" }), p)).toBe("Checking camera clock · Cam 1");
+    expect(jobTitle(job("5", { kind: "place", target: "c1" }), p)).toBe("Clock check · Cam 1");
   });
   it("adds the folder when a camera has the same file name twice", () => {
     const dup = project({
       cameras: [cam("Cam 1", [rec("a", { files: ["/x/Card A/GX010001.MP4"] }), rec("b", { files: ["/x/Card B/GX010001.MP4"] })], "c1")],
     });
-    expect(jobTitle(job("6", { kind: "proxy", target: "b" }), dup)).toBe("Proxy · Cam 1 · GX010001 · Card B");
+    expect(jobTitle(job("6", { kind: "proxy", target: "b" }), dup)).toBe("Proxy · Cam 1 · GX010001 (Card B)");
   });
 });
