@@ -9,19 +9,19 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, resample_poly, sosfiltfilt
 
+from setcut.media.concat import CHAPTER_TIMELINE_AF, write_concat_list
 from setcut.media.ffmpeg import FFmpegError
 
 _READ_CHUNK = 1 << 22  # 4 MiB
 _ENV_CHUNK_S = 60.0
 
 
-def _concat_quote(path: str) -> str:
-    # concat demuxer: single-quoted, with ' written as '\''
-    return "'" + path.replace("'", "'\\''") + "'"
-
-
 def load_audio(paths: list[Path], sr: int = 16000) -> np.ndarray:
     """Decode the first audio stream of `paths` (concatenated in order) to mono float32.
+
+    Several paths are chapters of one recording: their audio is laid on the chapters'
+    video timeline (see `setcut.media.concat`), so a chapter whose audio is shorter than its
+    video leaves silence rather than pulling later chapters early.
 
     ffmpeg resamples to `sr` and writes raw f32le to a pipe. Chunks are read into
     one growing buffer so peak memory stays near one copy of the result.
@@ -31,16 +31,14 @@ def load_audio(paths: list[Path], sr: int = 16000) -> np.ndarray:
     with tempfile.TemporaryDirectory(prefix="setcut-audio-") as tmp:
         if len(paths) == 1:
             inp = ["-i", str(paths[0])]
+            af: list[str] = []
         else:
-            lst = Path(tmp) / "concat.txt"
-            lst.write_text(
-                "".join(f"file {_concat_quote(str(Path(p).resolve()))}\n" for p in paths),
-                encoding="utf-8",
-            )
-            inp = ["-f", "concat", "-safe", "0", "-i", str(lst)]
+            lst = write_concat_list((Path(p).resolve() for p in paths), Path(tmp) / "concat.txt")
+            inp = ["-copyts", "-f", "concat", "-safe", "0", "-i", str(lst)]
+            af = ["-af", CHAPTER_TIMELINE_AF]
         cmd = [
             "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
-            *inp, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(sr),
+            *inp, "-map", "0:a:0", "-vn", *af, "-ac", "1", "-ar", str(sr),
             "-f", "f32le", "pipe:1",
         ]
         with tempfile.TemporaryFile(dir=tmp) as err:

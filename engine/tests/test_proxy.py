@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import make_video
+import numpy as np
+
+from conftest import make_short_audio_chapters, make_video, onsets
 from setcut.media.probe import probe_file
-from setcut.media.proxy import build_proxy_command, make_proxy, write_concat_list
+from setcut.media.proxy import PARAMS_VERSION, build_proxy_command, make_proxy, write_concat_list
 from setcut.project.models import Recording
 
 
@@ -130,3 +132,42 @@ def test_proxy_cancel_leaves_no_part_and_no_proxy(tmp_path):
         make_proxy(_rec("rc", [a]), proj, cancel)
     assert not (proj / "proxies" / "rc.mp4").exists()
     assert not list((proj / "proxies").glob("*.part"))
+
+
+def _video_pts(path: Path) -> list[float]:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time",
+         "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()
+    return [float(x.strip(",")) for x in out if x.strip(",")]
+
+
+def _audio_on_timeline(path: Path, sr: int = 48000) -> np.ndarray:
+    """The file's audio as PCM placed by its own timestamps (t=0 is the file's t=0)."""
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-copyts", "-i", str(path), "-map", "0:a:0", "-ac", "1",
+         "-ar", str(sr), "-af", "aresample=async=1:min_hard_comp=0.001:first_pts=0",
+         "-f", "f32le", "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(raw, dtype=np.float32)
+
+
+def test_proxy_chapter_audio_sits_on_the_video_timeline(tmp_path):
+    # Chapter audio (2.9 s) shorter than chapter video (3.003 s): chapter 2's audio must start
+    # with chapter 2's first video frame in the proxy, not 0.103 s early.
+    a, b = make_short_audio_chapters(tmp_path)
+    out = make_proxy(_rec("rch", [a, b]), tmp_path / "proj", _noop)
+    pts = _video_pts(out)
+    n1 = len(_video_pts(a))  # frames in chapter 1
+    clicks = onsets(_audio_on_timeline(out), 48000)
+    frame = 1024 / 48000  # one AAC frame
+    assert len(clicks) == 2
+    assert clicks[0] == pytest.approx(pts[0], abs=frame)
+    assert clicks[1] == pytest.approx(pts[n1], abs=frame)
+
+
+def test_proxy_params_version_bumped_for_chapter_timeline():
+    # Version 1 proxies were encoded with chapter audio gaps closed: they must re-encode.
+    assert PARAMS_VERSION >= 2

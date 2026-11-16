@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 from scipy.signal import resample_poly
 
-from conftest import make_camera, make_wav, noise_bursts
+from conftest import make_camera, make_short_audio_chapters, make_wav, noise_bursts, onsets
+from setcut.media.probe import probe_file
 from setcut.sync.audio import envelope, load_audio
 from setcut.sync.correlate import coarse_offset, fine_offset
 from setcut.sync.drift import fit_drift
@@ -48,6 +49,17 @@ def test_load_audio_concatenates_and_resamples(tmp_path):
     ref = resample_poly(np.concatenate([a, b]).astype(np.float64), 1, 3)
     n = min(len(x), len(ref))
     assert np.corrcoef(x[:n], ref[:n])[0, 1] > 0.95
+
+
+def test_load_audio_chapters_sit_on_the_video_timeline(tmp_path):
+    # Each chapter has 3.003 s of video but only 2.9 s of audio: the decoded PCM must keep
+    # the gap, so chapter 2's audio starts where chapter 2's video does.
+    a, b = make_short_audio_chapters(tmp_path)
+    x = load_audio([a, b], sr=SR)
+    clicks = onsets(x, SR)
+    assert len(clicks) == 2
+    assert clicks[0] == pytest.approx(0.0, abs=0.001)
+    assert clicks[1] == pytest.approx(probe_file(a).duration_s, abs=0.001)
 
 
 def test_envelope_rate(master):

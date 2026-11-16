@@ -8,6 +8,7 @@ from pathlib import Path
 
 from setcut.jobs.queue import ProgressFn
 from setcut.media.color import lut_for
+from setcut.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
 from setcut.media.ffmpeg import run_ffmpeg
 from setcut.project.models import Recording
 
@@ -16,17 +17,8 @@ _KEY_INTERVAL_S = 0.5
 _FALLBACK_FPS = 30.0
 
 
-def _concat_quote(path: str) -> str:
-    # concat demuxer: single-quoted, with ' written as '\''
-    return "'" + path.replace("'", "'\\''") + "'"
-
-
 def write_concat_list(rec: Recording, concat_list: Path) -> Path:
-    concat_list.parent.mkdir(parents=True, exist_ok=True)
-    concat_list.write_text(
-        "".join(f"file {_concat_quote(f)}\n" for f in rec.files), encoding="utf-8"
-    )
-    return concat_list
+    return _write_list(rec.files, concat_list)
 
 
 def _key_interval_frames(rec: Recording) -> int:
@@ -44,22 +36,23 @@ def build_proxy_command(
         vf.append(f"lut3d=file='{esc}'")
     vf += [f"scale={PROXY_WIDTH}:-2", "format=yuv420p"]
     has_audio = any(m.has_audio for m in rec.media)
+    # -copyts + CHAPTER_TIMELINE_AF: audio follows the chapters' video timeline (see concat.py).
     cmd = [
-        "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        "-copyts", "-f", "concat", "-safe", "0", "-i", str(concat_list),
         "-map", "0:v:0",
         "-vf", ",".join(vf),
         "-c:v", "h264_videotoolbox", "-b:v", "4M",
         "-g", str(_key_interval_frames(rec)),
     ]
     if has_audio:
-        cmd += ["-map", "0:a:0", "-c:a", "aac", "-ar", "48000", "-ac", "2"]
+        cmd += ["-map", "0:a:0", "-af", CHAPTER_TIMELINE_AF, "-c:a", "aac", "-ar", "48000", "-ac", "2"]
     else:
         cmd += ["-an"]
     cmd += ["-movflags", "+faststart", "-f", "mp4", str(out)]
     return cmd
 
 
-PARAMS_VERSION = 1
+PARAMS_VERSION = 2  # 2: chapter audio kept on the video timeline
 _commit_locks: dict[str, threading.Lock] = {}
 _commit_guard = threading.Lock()
 

@@ -101,16 +101,22 @@ def make_video(
     gopro_tags: bool = False,
     no_audio: bool = False,
     vf: str | None = None,
+    audio_seconds: float | None = None,
 ) -> Path:
+    """Synthetic test video. `audio_seconds` makes the audio stream that long (it may be
+    shorter than the video, as in some camera chapters); otherwise audio is cut to the video."""
     tmp_path = Path(tmp_path)
     out = tmp_path / name
     args = ["-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={fps}:duration={seconds}"]
     if not no_audio:
         if audio is not None:
+            if audio_seconds is not None:
+                audio = np.asarray(audio)[: int(round(audio_seconds * sr))]
             wav = make_wav(tmp_path, f"_{name}.audio.wav", audio, sr)
             args += ["-i", str(wav)]
         else:
-            args += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={sr}:duration={seconds}"]
+            dur = audio_seconds if audio_seconds is not None else seconds
+            args += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={sr}:duration={dur}"]
     ten_bit = "10" in pix_fmt
     if ten_bit:
         params = "log-level=none" + (f":transfer={color_trc}" if color_trc else "")
@@ -127,9 +133,38 @@ def make_video(
     if no_audio:
         args += ["-an"]
     else:
-        args += ["-c:a", "aac", "-ar", str(sr), "-shortest"]
+        args += ["-c:a", "aac", "-ar", str(sr)]
+        if audio_seconds is None:
+            args += ["-shortest"]
     args += [str(out)]
     _run(args)
+    return out
+
+
+def click_track(seconds: float, sr: int = 48000) -> np.ndarray:
+    """Silence with one 10 ms full-scale burst at t=0: marks where a chapter's audio starts."""
+    out = np.zeros(int(round(seconds * sr)), dtype=np.float32)
+    out[: int(0.01 * sr)] = 0.9
+    return out
+
+
+def make_short_audio_chapters(tmp_path: Path) -> list[Path]:
+    """Two chapters of 3.003 s video whose audio (a click at its start) is only 2.9 s."""
+    return [
+        make_video(tmp_path, f"GX0{i}0042.MP4", seconds=3.003, audio=click_track(2.9),
+                   audio_seconds=2.9, w=320, h=180)
+        for i in (1, 2)
+    ]
+
+
+def onsets(x: np.ndarray, sr: int, threshold: float = 0.3, min_gap_s: float = 1.0) -> list[float]:
+    """Times (s) of the clicks in `x`: first sample above `threshold` after each quiet gap."""
+    hits = np.flatnonzero(np.abs(x) > threshold)
+    out: list[float] = []
+    for i in hits:
+        t = i / sr
+        if not out or t - out[-1] > min_gap_s:
+            out.append(t)
     return out
 
 
