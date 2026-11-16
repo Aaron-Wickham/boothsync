@@ -58,7 +58,9 @@ def nudge(project_id: str, rec_id: str, body: Nudge, svc: Services = Depends(get
 def manual(project_id: str, rec_id: str, body: ManualOffset, svc: Services = Depends(get_services)) -> SyncResult:
     def apply(p: Project) -> SyncResult:
         find_recording(p, rec_id)
-        p.sync[rec_id] = set_manual_offset(body.offset_s).model_copy(update=master_stamp(p.master_audio))
+        p.sync[rec_id] = set_manual_offset(
+            body.offset_s, p.sync[rec_id].decision_rev if rec_id in p.sync else 0
+        ).model_copy(update=master_stamp(p.master_audio))
         return p.sync[rec_id]
 
     return svc.mutate(project_id, apply)

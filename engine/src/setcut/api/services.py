@@ -34,7 +34,10 @@ T = TypeVar("T")
 
 def _sync_stamp(res: SyncResult | None) -> tuple | None:
     """What a sync job must find unchanged to be allowed to store its result."""
-    return None if res is None else (res.status, res.nudge_s, res.offset_s)
+    if res is None:
+        return None
+    # Never status/reasons: review-driven changes must not invalidate in-flight jobs.
+    return (res.offset_s, res.nudge_s, res.decision_rev, res.master_path, res.master_mtime_ns)
 
 
 class ApiError(Exception):
@@ -250,7 +253,13 @@ class Services:
                 raise KeyError(f"recording {rec_id} has no sync result yet")
             if cur.status != "needs_review":
                 raise ApiError(409, {"error": "not_reviewable"})
-            p.sync[rec_id] = cur.model_copy(update={"status": "ok"})
+            p.sync[rec_id] = cur.model_copy(
+                update={
+                    "status": "ok",
+                    "decision_rev": cur.decision_rev + 1,
+                    "accepted_overlaps": [r.detail for r in cur.reasons if r.code == "overlaps_recording"],
+                }
+            )
             return p.sync[rec_id]
 
         return self.mutate(project_id, apply)

@@ -59,13 +59,28 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
         if cur.status == "manual":
             continue
         kept = [x for x in cur.reasons if x.code != "overlaps_recording"]
-        reasons = kept + found[r.id]
+        mine = found[r.id]
+        accepted = [x.detail for x in mine if x.detail in cur.accepted_overlaps]
+        fresh = [x for x in mine if x.detail not in cur.accepted_overlaps]
         status = cur.status
-        if found[r.id]:
+        if fresh:
             status = "needs_review"
-        elif len(kept) != len(cur.reasons) and status == "needs_review":
-            if not any(x.level == "warn" for x in kept):
-                status = "ok"
-        if reasons != cur.reasons or status != cur.status:
-            out[r.id] = cur.model_copy(update={"reasons": reasons, "status": status})
+        elif len(kept) != len(cur.reasons) and status == "needs_review" and _clean(cur, kept):
+            status = "ok"  # the overlap was the only thing wrong with it
+        reasons = kept + mine
+        if reasons != cur.reasons or status != cur.status or accepted != cur.accepted_overlaps:
+            out[r.id] = cur.model_copy(
+                update={"reasons": reasons, "status": status, "accepted_overlaps": accepted}
+            )
     return out
+
+
+def _clean(res: SyncResult, kept: list[SyncReason]) -> bool:
+    """True when the result passes its own rules without the overlap."""
+    from setcut.sync.service import MIN_CONFIDENCE, MIN_INLIER_WINDOWS
+
+    return (
+        not any(x.level == "warn" for x in kept)
+        and res.confidence >= MIN_CONFIDENCE
+        and sum(w.inlier for w in res.windows) >= MIN_INLIER_WINDOWS
+    )

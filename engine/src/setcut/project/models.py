@@ -103,6 +103,11 @@ class SyncResult(BaseModel):
     master_path: str | None = None
     master_mtime_ns: int | None = None
     reasons: list[SyncReason] = Field(default_factory=list)
+    # Bumped by every user decision (nudge, manual offset, accept); sync jobs use it to
+    # tell a user change from a review-driven status change.
+    decision_rev: int = 0
+    # Overlap details the user accepted; review keeps the result ok while they still match.
+    accepted_overlaps: list[str] = Field(default_factory=list)
 
 
 class SyncSummary(BaseModel):

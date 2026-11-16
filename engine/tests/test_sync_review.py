@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 
 from conftest import make_camera, noise_bursts
-from setcut.project.models import Camera, Project, Recording, SyncReason, SyncResult
+from setcut.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
 from setcut.sync.review import fmt_mss, review_camera
 from setcut.sync.service import sync_arrays
 
@@ -90,7 +90,10 @@ def _cam(*specs) -> tuple[Camera, dict[str, SyncResult]]:
         rid, f, dur, off, conf = s[:5]
         status = s[5] if len(s) > 5 else "ok"
         recs.append(_rec([_media(f, dur=dur)], rid=rid))
-        sync[rid] = SyncResult(offset_s=off, drift_ppm=0.0, confidence=conf, status=status)
+        wins = [SyncWindow(rec_t=4.0 + 30 * i, offset_s=off, score=0.9, inlier=True) for i in range(6)]
+        sync[rid] = SyncResult(
+            offset_s=off, drift_ppm=0.0, confidence=conf, status=status, windows=wins
+        )
     return Camera(id="c", label="c", recordings=recs), sync
 
 
@@ -154,3 +157,28 @@ def test_pending_and_missing_skipped():
     cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.0, "pending"))
     cam.recordings.append(_rec([_media("C.mp4")], rid="c"))
     assert review_camera(cam, sync) == sync
+
+
+def test_accepted_overlap_stays_ok_until_placement_changes():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7))
+    flagged = review_camera(cam, sync)
+    b = flagged["b"]
+    assert b.status == "needs_review"
+    accepted = b.model_copy(update={
+        "status": "ok", "decision_rev": 1,
+        "accepted_overlaps": [r.detail for r in b.reasons],
+    })
+    flagged["b"] = accepted
+    again = review_camera(cam, flagged)
+    assert again["b"].status == "ok" and again == flagged  # unchanged, same objects
+    moved = dict(again)
+    moved["b"] = again["b"].model_copy(update={"offset_s": 60.0})  # overlap now 40.0 s
+    assert review_camera(cam, moved)["b"].status == "needs_review"
+
+
+def test_clearing_overlap_keeps_needs_review_when_result_is_weak():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4))
+    sync["b"] = sync["b"].model_copy(update={"windows": []})
+    flagged = review_camera(cam, sync)
+    flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
+    assert review_camera(cam, flagged)["b"].status == "needs_review"
