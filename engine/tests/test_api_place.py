@@ -111,3 +111,55 @@ def test_place_never_clobbers_a_decision_made_while_it_ran(tmp_path, monkeypatch
         assert jobs.get(job.id).status == "done"
     finally:
         jobs.shutdown()
+
+
+def test_cancelling_a_queued_proxy_whose_chain_submits_place_does_not_deadlock(tmp_path, monkeypatch):
+    # submit_proxy cancels the queued proxy under its submit lock; JobQueue.cancel runs the
+    # proxy's done-callbacks inline: proxy_finished -> _after_proxies -> sync_recordings ->
+    # _place_after. When the batch's sync jobs are already terminal (a camera with no audio
+    # returns at once), on_done fires inline too and submit_place must not need that lock.
+    import threading
+
+    import numpy as np
+
+    from setcut.api import services as services_mod
+    from setcut.api.services import Services
+    from setcut.jobs.queue import JobQueue
+    from setcut.project.models import Camera
+    from setcut.project.store import ProjectStore
+    from test_sync_service import _media, _rec
+
+    master = tmp_path / "master.wav"
+    master.write_bytes(b"x")
+    clip = tmp_path / "A.mp4"
+    clip.write_bytes(b"x")
+    store = ProjectStore(tmp_path / "projects")
+    jobs = JobQueue(max_workers=1)
+    svc = Services(store, jobs)
+    release = threading.Event()
+    try:
+        p = store.create("Gig")
+        p.master_audio = _media(str(master))
+        p.cameras = [Camera(id="c", label="c", recordings=[_rec([_media(str(clip), dur=10.0)], rid="r1")])]
+        store.save(p)
+        monkeypatch.setattr(services_mod, "make_proxy", lambda rec, d, progress: tmp_path / "x.mp4")
+        monkeypatch.setattr(services_mod, "place_camera", lambda *a: {})
+        monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
+
+        finished = jobs.submit("sync", p.id, "r1", lambda progress: None)
+        assert jobs.wait(finished.id, 10)
+        monkeypatch.setattr(svc, "submit_sync", lambda pid, rid: finished)  # already terminal
+
+        blocker = jobs.submit("import", p.id, None, lambda progress: release.wait(10))
+        svc._queue_proxies(p.id, [p.cameras[0].recordings[0]])  # queued behind the blocker
+
+        t = threading.Thread(target=svc.submit_proxy, args=(p.id, "r1"), daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive(), "submit_proxy deadlocked on its own submit lock"
+        assert any(j.kind == "place" and j.target == "c" for j in jobs.list(p.id))
+        release.set()
+        assert jobs.wait(blocker.id, 10)
+    finally:
+        release.set()
+        jobs.shutdown()

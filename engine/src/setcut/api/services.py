@@ -109,6 +109,9 @@ class Services:
         self._specs: dict[str, dict] = {}
         self._specs_guard = threading.Lock()
         self._proxy_submit = threading.Lock()
+        # Its own lock: cancelling a queued proxy under _proxy_submit runs that job's
+        # done-callbacks inline, and that chain can reach submit_place on the same thread.
+        self._place_submit = threading.Lock()
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -259,7 +262,7 @@ class Services:
 
             self.mutate(project_id, store_results)
 
-        with self._proxy_submit:  # one live place job per camera: a newer pass supersedes
+        with self._place_submit:  # one live place job per camera: a newer pass supersedes
             for old in self.jobs.list(project_id):
                 if old.kind == "place" and old.target == cam_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
