@@ -67,7 +67,7 @@ def pick(body: PickBody):
     except OSError as exc:
         return JSONResponse({"error": "picker_unavailable", "detail": str(exc)}, status_code=500)
     if proc.returncode != 0:
-        if proc.returncode == 1 or "-128" in proc.stderr:  # user cancelled
+        if "-128" in proc.stderr:  # user cancelled (osascript exits 1 for any script error)
             return {"paths": []}
         return JSONResponse({"error": "picker_failed", "detail": proc.stderr.strip()}, status_code=500)
     paths_out = [line.rstrip("/") or "/" for line in proc.stdout.splitlines() if line.strip()]

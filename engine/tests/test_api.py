@@ -377,8 +377,9 @@ def test_pick_cancel_returns_empty(client, monkeypatch):
 
 
 def test_pick_failure_and_timeout(client, monkeypatch):
-    monkeypatch.setattr(subprocess, "run", _fake_run(returncode=2, stderr="boom"))
+    monkeypatch.setattr(subprocess, "run", _fake_run(returncode=1, stderr="execution error: Not authorized to send Apple events. (-1743)"))
     r = client.post("/api/system/pick", json={"kind": "files"})
     assert r.status_code == 500 and r.json()["error"] == "picker_failed"
+    assert "(-1743)" in r.json()["detail"]
     monkeypatch.setattr(subprocess, "run", _fake_run(raises=subprocess.TimeoutExpired("osascript", 1)))
     assert client.post("/api/system/pick", json={"kind": "files"}).status_code == 504
