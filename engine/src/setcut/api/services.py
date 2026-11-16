@@ -83,6 +83,7 @@ class Services:
         self._locks_guard = threading.Lock()
         self._specs: dict[str, dict] = {}
         self._specs_guard = threading.Lock()
+        self._proxy_submit = threading.Lock()
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -131,7 +132,11 @@ class Services:
 
             self.mutate(project_id, set_proxy)
 
-        job = self.jobs.submit("proxy", project_id, rec_id, run)
+        with self._proxy_submit:  # scan + submit are atomic: one live proxy job per recording
+            for old in self.jobs.list(project_id):
+                if old.kind == "proxy" and old.target == rec_id and old.status in ("queued", "running"):
+                    self.jobs.cancel(old.id)
+            job = self.jobs.submit("proxy", project_id, rec_id, run)
         return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id})
 
     def submit_sync(self, project_id: str, rec_id: str) -> Job:
@@ -194,13 +199,8 @@ class Services:
     # -- colour override ------------------------------------------------------
     def set_color_override(self, project_id: str, rec_id: str, profile: ColorProfile | None) -> Recording:
         """Set/clear the colour override: drop the stale proxy, re-encode, and sync afterwards
-        only if the recording had no sync result."""
+        only if the recording had no sync result. In-flight proxy jobs are cancelled by submit_proxy."""
         find_recording(self.load(project_id), rec_id)  # 404 early
-        # Stop in-flight proxy jobs first so an old-colour encode cannot land after the reset.
-        for job in self.jobs.list(project_id):
-            if job.kind == "proxy" and job.target == rec_id and job.status in ("queued", "running"):
-                self.jobs.cancel(job.id)
-                self.jobs.wait(job.id, 10)
         proxies = self.store.project_dir(project_id) / "proxies"
 
         def apply(p: Project) -> tuple[Recording, bool]:
@@ -210,7 +210,10 @@ class Services:
             return rec.model_copy(deep=True), rec_id in p.sync
 
         rec, had_sync = self.mutate(project_id, apply)
+        # Best effort: the encode signature (colour, LUT, sources) already makes a stale or
+        # late-landing proxy unusable, so a cancelled job racing this is harmless.
         (proxies / f"{rec_id}.mp4").unlink(missing_ok=True)
+        (proxies / f"{rec_id}.mp4.json").unlink(missing_ok=True)
         if had_sync:
             self.submit_proxy(project_id, rec_id)
         else:

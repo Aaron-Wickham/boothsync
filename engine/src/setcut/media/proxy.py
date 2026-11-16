@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import json
+import os
+import threading
+import uuid
 from pathlib import Path
 
 from setcut.jobs.queue import ProgressFn
@@ -55,8 +59,50 @@ def build_proxy_command(
     return cmd
 
 
-def _is_fresh(proxy: Path, rec: Recording) -> bool:
+PARAMS_VERSION = 1
+_commit_locks: dict[str, threading.Lock] = {}
+_commit_guard = threading.Lock()
+
+
+def _commit_lock(path: Path) -> threading.Lock:
+    with _commit_guard:
+        return _commit_locks.setdefault(str(path), threading.Lock())
+
+
+def _sidecar(final: Path) -> Path:
+    return final.with_name(final.name + ".json")
+
+
+def _signature(rec: Recording, profile: str, lut: Path | None) -> dict:
+    """What the proxy was encoded from: colour, LUT, sources and encode parameters."""
+    def mtime(f: str) -> int | None:
+        try:
+            return Path(f).stat().st_mtime_ns
+        except OSError:
+            return None
+
+    lut_mtime = None
+    if lut is not None:
+        try:
+            lut_mtime = lut.stat().st_mtime_ns
+        except OSError:
+            pass
+    return {
+        "color_profile_used": profile,
+        "lut_path": str(lut) if lut is not None else None,
+        "lut_mtime_ns": lut_mtime,
+        "sources": [[f, mtime(f)] for f in rec.files],
+        "params_version": PARAMS_VERSION,
+    }
+
+
+def _is_fresh(proxy: Path, rec: Recording, sig: dict) -> bool:
     if not proxy.exists():
+        return False
+    try:
+        if json.loads(_sidecar(proxy).read_text(encoding="utf-8")) != sig:
+            return False
+    except (OSError, ValueError):
         return False
     pm = proxy.stat().st_mtime
     for f in rec.files:
@@ -68,22 +114,41 @@ def _is_fresh(proxy: Path, rec: Recording) -> bool:
     return True
 
 
+def _write_sidecar(final: Path, sig: dict) -> None:
+    side = _sidecar(final)
+    tmp = side.with_name(f"{side.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(json.dumps(sig), encoding="utf-8")
+        os.replace(tmp, side)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Path:
     proxies = Path(project_dir) / "proxies"
     proxies.mkdir(parents=True, exist_ok=True)
     final = proxies / f"{rec.id}.mp4"
-    if _is_fresh(final, rec):
-        return final
-    part = proxies / f"{rec.id}.mp4.part"
-    concat_list = write_concat_list(rec, proxies / f"{rec.id}.concat.txt")
     if rec.color_override is not None:
         profile = rec.color_override
     else:
         profile = rec.media[0].color_profile if rec.media else "unknown"
-    cmd = build_proxy_command(rec, part, lut_for(profile), concat_list)
+    lut = lut_for(profile)
+    sig = _signature(rec, profile, lut)
+    if _is_fresh(final, rec, sig):
+        return final
+    # Unique part name per call: concurrent encodes of one recording never share a file.
+    part = proxies / f"{rec.id}.{uuid.uuid4().hex[:8]}.mp4.part"
+    concat_list = write_concat_list(rec, proxies / f"{rec.id}.concat.txt")
+    cmd = build_proxy_command(rec, part, lut, concat_list)
     try:
         run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Encoding proxy"))
-        part.replace(final)
+        # Rename + sidecar are one unit, so the sidecar always describes the file beside it;
+        # a crash in between leaves no sidecar, which reads as stale.
+        with _commit_lock(final):
+            _sidecar(final).unlink(missing_ok=True)
+            part.replace(final)
+            _write_sidecar(final, sig)
     except BaseException:
         part.unlink(missing_ok=True)
         raise

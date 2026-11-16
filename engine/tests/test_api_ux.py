@@ -8,7 +8,6 @@ import time
 import pytest
 
 from setcut.api import services as services_mod
-from setcut.jobs.queue import JobCancelled
 from setcut.media import proxy as proxy_mod
 from setcut.media.color import write_cube
 from setcut.project.models import Project, SyncResult
@@ -125,17 +124,11 @@ def test_color_override_syncs_only_if_it_had_none(client, media):
     wait_for(lambda: all(j["status"] == "done" for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs")
     assert n_sync() == before  # had a result: no new sync
 
-    pid2, _c, rec2 = _setup(client, media)
-    assert project(client, pid2)["sync"] == {}
-    client.put(f"/api/projects/{pid2}/master", json={"path": str(master)})  # queues sync itself
-    wait_for(lambda: project(client, pid2)["sync"].get(rec2), "sync")
-
 
 def test_color_override_requeue_chains_sync_when_none(client, media):
     master, _clip = media
     pid, cam, rec_id = _setup(client, media)
     # master set directly in the project so no sync job is auto-queued
-    info = client.app.state.store.load(pid)
     from setcut.media.probe import probe_file
     mi = probe_file(master)
 
@@ -146,6 +139,66 @@ def test_color_override_requeue_chains_sync_when_none(client, media):
     assert project(client, pid)["sync"] == {}
     client.put(f"/api/projects/{pid}/recordings/{rec_id}/color", json={"profile": "standard"})
     wait_for(lambda: project(client, pid)["sync"].get(rec_id), "sync after override")
+
+
+def test_stale_old_colour_proxy_is_not_reused(tmp_path, monkeypatch):
+    """An old-colour proxy that lands after the override (late write) has a mismatching
+    signature, so make_proxy re-encodes instead of reusing it."""
+    import shutil
+    from conftest import make_video
+    from setcut.media.probe import probe_file
+    from setcut.project.models import Recording
+
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    write_cube(tmp_path / "home" / "luts" / "gplog_to_rec709.cube", lambda rgb: rgb, size=2)
+    a = make_video(tmp_path, "a.mp4", seconds=1.0)
+    m = probe_file(a)
+    rec = Recording(id="r1", files=[str(a)], media=[m], duration_s=m.duration_s)
+    proj = tmp_path / "proj"
+    cmds: list[list[str]] = []
+    real = proxy_mod.run_ffmpeg
+    monkeypatch.setattr(proxy_mod, "run_ffmpeg", lambda cmd, *a_, **k: (cmds.append(cmd), real(cmd, *a_, **k))[1])
+    out = proxy_mod.make_proxy(rec, proj, lambda f, m_: None)
+    old_side = (proj / "proxies" / "r1.mp4.json").read_text()
+    old_bytes = tmp_path / "old.mp4"
+    shutil.copy(out, old_bytes)
+    assert len(cmds) == 1
+    proxy_mod.make_proxy(rec, proj, lambda f, m_: None)
+    assert len(cmds) == 1  # same signature: reused
+
+    rec2 = rec.model_copy(update={"color_override": "gp_log"})
+    proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)
+    assert len(cmds) == 2 and "lut3d" in " ".join(cmds[1])
+    # the old encode lands late: its file and sidecar replace the new ones
+    shutil.copy(old_bytes, out)
+    (proj / "proxies" / "r1.mp4.json").write_text(old_side)
+    proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)
+    assert len(cmds) == 3 and "lut3d" in " ".join(cmds[2])
+    # file without a sidecar is never fresh
+    (proj / "proxies" / "r1.mp4.json").unlink()
+    proxy_mod.make_proxy(rec2, proj, lambda f, m_: None)
+    assert len(cmds) == 4
+
+
+def test_double_click_color_change_leaves_valid_proxy(client, media, tmp_path):
+    import json
+    import subprocess
+    lut = tmp_path / "home" / "luts" / "gplog_to_rec709.cube"
+    write_cube(lut, lambda rgb: rgb, size=2)
+    pid, cam, rec_id = _setup(client, media)
+    url = f"/api/projects/{pid}/recordings/{rec_id}/color"
+    assert client.put(url, json={"profile": "gp_log"}).status_code == 200
+    assert client.put(url, json={"profile": "standard"}).status_code == 200
+    wait_for(lambda: all(j["status"] in ("done", "cancelled", "failed")
+                         for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs settle")
+    jobs = client.get(f"/api/projects/{pid}/jobs").json()
+    assert not [j for j in jobs if j["status"] == "failed"]
+    rec = project(client, pid)["cameras"][0]["recordings"][0]
+    assert rec["color_override"] == "standard" and rec["proxy_path"]
+    side = json.loads((tmp_path / "projects" / pid / "proxies" / f"{rec_id}.mp4.json").read_text())
+    assert side["color_profile_used"] == "standard" and side["lut_path"] is None
+    subprocess.run(["ffprobe", "-v", "error", rec["proxy_path"]], check=True)
+    assert not list((tmp_path / "projects" / pid / "proxies").glob("*.part"))
 
 
 def test_color_override_unknown_recording_404(client, media):
