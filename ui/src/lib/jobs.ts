@@ -145,3 +145,9 @@ export function useJobStats(jobs: Job[]): JobStats {
     };
   }, [jobs, etaMin, jobEta]);
 }
+
+/** The newest job of `kind` for `target` (jobs arrive oldest first), or undefined. */
+export function latestJob(jobs: Job[], kind: Job["kind"], target: string): Job | undefined {
+  for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].kind === kind && jobs[i].target === target) return jobs[i];
+  return undefined;
+}
