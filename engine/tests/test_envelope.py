@@ -85,3 +85,26 @@ def test_envelope_rejects(client, media, params, code):  # noqa: F811
     pid = new_project(client)
     client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
     assert client.get(f"/api/projects/{pid}/envelope", params=params).status_code == code
+
+
+def test_kick_leading_edge_bias_within_15ms(tmp_path):
+    """A decaying-sine kick at known times: the envelope's rise starts within 15 ms of the kick
+    and its peak lands within 15 ms after, at ~2 ms per point (left-edge convention)."""
+    t = np.arange(int(0.25 * SR)) / SR
+    kick = (np.sin(2 * np.pi * 60 * t) * np.exp(-t / 0.05)).astype(np.float32) * 0.9
+    x = np.zeros(int(4 * SR), dtype=np.float32)
+    kick_t = [1.0, 2.5]
+    for k in kick_t:
+        i = int(k * SR)
+        x[i : i + len(kick)] = kick
+    path = make_wav(tmp_path, "kick.wav", x)
+    start, end, points = 0.5, 3.5, 1500  # 2 ms per point
+    vals = np.array(window_envelope(path, start, end, points))
+    assert abs(vals.max() - 1.0) < 1e-9
+    for k in kick_t:
+        c = int((k - start) * points / (end - start))
+        seg = vals[c - 20 : c + 40]
+        peak_ms = (int(np.argmax(seg)) - 20) * 2.0
+        assert -4 <= peak_ms <= 15, peak_ms
+        rise = np.flatnonzero(seg > 0.1 * seg.max())[0]
+        assert abs((rise - 20) * 2.0) <= 15

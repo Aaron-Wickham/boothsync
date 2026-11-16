@@ -32,6 +32,7 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "⇧[ ⇧]", action: "First or last check point" },
   { keys: "⌥[ ⌥]", action: "Previous or next outlier" },
   { keys: "Z ⇧Z", action: "Zoom the window: 4 s, 1 s, 250 ms" },
+  { keys: "B", action: "Beats or waveform view" },
   { keys: "Space", action: "Audition or stop" },
   { keys: "⌥← ⌥→", action: "Nudge 1 frame back or forward" },
   { keys: "⌥⇧← ⌥⇧→", action: "Nudge 10 ms back or forward" },

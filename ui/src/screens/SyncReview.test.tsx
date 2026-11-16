@@ -4,6 +4,8 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { EngineEvent, Project, SyncReason, SyncResult, SyncWindow } from "../api/types";
+import { resetWaveMode } from "../lib/waveMode";
+import { toRecording } from "../lib/syncMap";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -13,7 +15,7 @@ vi.mock("../api/client", async (orig) => {
     api: {
       ...actual.api,
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(),
-      waveform: vi.fn(), nudge: vi.fn(), setManualOffset: vi.fn(), acceptSync: vi.fn(), resync: vi.fn(), resyncOne: vi.fn(),
+      waveform: vi.fn(), getEnvelope: vi.fn(), nudge: vi.fn(), setManualOffset: vi.fn(), acceptSync: vi.fn(), resync: vi.fn(), resyncOne: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -80,6 +82,8 @@ beforeEach(() => {
   a.getProject.mockResolvedValue(set012());
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
+  a.getEnvelope.mockResolvedValue({ values: [0, 1, 0.5, 0] });
+  resetWaveMode();
 });
 afterEach(() => {
   document.title = "";
@@ -599,12 +603,12 @@ describe("Sync review: review fixes", () => {
     renderScreen("/p/p1/sync?rec=r1");
     const zoom = await screen.findByRole("radiogroup", { name: "Window" });
     expect(within(zoom).getByRole("radio", { name: "4 s" })).toBeChecked();
-    a.waveform.mockClear();
+    a.getEnvelope.mockClear();
     await userEvent.keyboard("zz");
     expect(within(zoom).getByRole("radio", { name: "250 ms" })).toBeChecked();
     const masterT = -64.68 + 130 * (1 - 17.8e-6);
     await waitFor(() => {
-      const m = a.waveform.mock.calls.filter((c) => c[1] === "master").pop()!;
+      const m = a.getEnvelope.mock.calls.filter((c) => c[1] === "master").pop()!; // 250 ms defaults to Beats
       expect(m[2]).toBeCloseTo(masterT - 0.125, 6);
       expect(m[3]).toBeCloseTo(masterT + 0.125, 6);
     });
@@ -739,7 +743,8 @@ describe("Sync review: reasons", () => {
     expect(items[0]).toHaveTextContent("Overlaps another clip · Cam 1 GX010021 (Card A)");
     expect(items[1]).toHaveTextContent("Overlaps another clip · Cam 1 GX010021 (Card B)");
     expect(items[2]).toHaveTextContent("Note: Placed by camera clock");
-    expect(within(items[0]).getByText("Why?")).toHaveAccessibleName("Why: Overlaps another clip");
+    expect(within(items[0]).getByText("Why?")).toHaveAccessibleName("Why: Overlaps another clip · Cam 1 GX010021 (Card A)");
+    expect(within(items[1]).getByText("Why?")).toHaveAccessibleName("Why: Overlaps another clip · Cam 1 GX010021 (Card B)");
     expect(err.mock.calls.flat().join(" ")).not.toMatch(/same key/);
     err.mockRestore();
   });
@@ -765,5 +770,95 @@ describe("Sync review: reasons", () => {
     expect(insp.getByText("Checked by you")).toBeInTheDocument();
     expect(insp.getByText("Weak match").closest("li")).toHaveClass("info");
     expect(within(rows()[2]).queryByText("Weak match")).toBeNull();
+  });
+});
+
+
+describe("Sync review: beats view", () => {
+  const modes = () => screen.getByRole("radiogroup", { name: "View" });
+  const checked = () => within(modes()).getByRole("radio", { checked: true }).textContent;
+  const zoomTo = (name: string) => userEvent.click(within(screen.getByRole("radiogroup", { name: "Window" })).getByRole("radio", { name }));
+
+  it("defaults to Waveform at 4 s and Beats at 1 s and 250 ms", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("radiogroup", { name: "View" });
+    expect(checked()).toBe("Waveform");
+    expect(a.getEnvelope).not.toHaveBeenCalled();
+    await zoomTo("1 s");
+    expect(checked()).toBe("Beats");
+    await zoomTo("250 ms");
+    expect(checked()).toBe("Beats");
+    await zoomTo("4 s");
+    expect(checked()).toBe("Waveform");
+  });
+
+  it("keeps the chosen mode across zoom changes", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("radiogroup", { name: "View" });
+    await userEvent.click(within(modes()).getByRole("radio", { name: "Beats" }));
+    expect(checked()).toBe("Beats");
+    await zoomTo("1 s");
+    await zoomTo("4 s");
+    expect(checked()).toBe("Beats");
+    await userEvent.click(within(modes()).getByRole("radio", { name: "Waveform" }));
+    await zoomTo("250 ms");
+    expect(checked()).toBe("Waveform");
+  });
+
+  it("toggles with B, not while typing", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("radiogroup", { name: "View" });
+    await userEvent.keyboard("b");
+    expect(checked()).toBe("Beats");
+    await userEvent.keyboard("b");
+    expect(checked()).toBe("Waveform");
+    await userEvent.keyboard("M"); // opens the manual offset field
+    const input = await screen.findByLabelText(/offset/i, { selector: "input" });
+    await userEvent.type(input, "b");
+    expect(checked()).toBe("Waveform");
+  });
+
+  it("fetches envelopes: master in master time, camera in recording time", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("listbox", { name: "Check points" });
+    await userEvent.click(within(modes()).getByRole("radio", { name: "Beats" }));
+    const masterT = -64.68 + 130 * (1 - 17.8e-6);
+    await waitFor(() => expect(a.getEnvelope).toHaveBeenCalledWith("p1", "r1", expect.any(Number), expect.any(Number), expect.any(Number)));
+    const m = a.getEnvelope.mock.calls.find((c) => c[1] === "master")!;
+    expect(m[2]).toBeCloseTo(masterT - 2, 6);
+    expect(m[3]).toBeCloseTo(masterT + 2, 6);
+    expect(m[4]).toBeLessThanOrEqual(4000);
+    const c = a.getEnvelope.mock.calls.find((x) => x[1] === "r1")!;
+    expect(c[2]).toBeCloseTo(128, 3);
+    expect(c[3]).toBeCloseTo(132, 3);
+    expect(screen.getByRole("img", { name: /Master and Cam 1 beats, 4 s around/ })).toBeInTheDocument();
+  });
+
+  it("maps the camera range through the nudged sync", async () => {
+    const nudged = { ...cam1Sync, nudge_s: 2 * FRAME };
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: nudged } }));
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("listbox", { name: "Check points" });
+    await userEvent.click(within(modes()).getByRole("radio", { name: "Beats" }));
+    await waitFor(() => expect(a.getEnvelope.mock.calls.some((c) => c[1] === "r1")).toBe(true));
+    const m = a.getEnvelope.mock.calls.find((c) => c[1] === "master")!;
+    const c = a.getEnvelope.mock.calls.find((x) => x[1] === "r1")!;
+    expect(c[2]).toBeCloseTo(toRecording(nudged, m[2]), 4);
+    expect(c[3]).toBeCloseTo(toRecording(nudged, m[3]), 4);
+  });
+
+  it("names the trace that failed in beats mode and retries", async () => {
+    a.getEnvelope.mockImplementation(async (_p, source) => {
+      if (source === "master") return { values: [0, 1] };
+      throw new ApiError(404, "not_found", "proxy not ready");
+    });
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("radiogroup", { name: "View" });
+    await userEvent.click(within(modes()).getByRole("radio", { name: "Beats" }));
+    expect(await screen.findByText("Couldn't load the camera beats.")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /beats/ })).toBeInTheDocument();
+    a.getEnvelope.mockResolvedValue({ values: [0, 1] });
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText("Couldn't load the camera beats.")).not.toBeInTheDocument());
   });
 });

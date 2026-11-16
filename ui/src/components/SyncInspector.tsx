@@ -35,6 +35,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import ManualOffset, { timeAndTc } from "./ManualOffset";
 import RecSuffix from "./RecSuffix";
 import ProxyFrame from "./ProxyFrame";
+import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
 import Waveform, { type PeakSpan } from "./Waveform";
 
 const FALLBACK_WIDTH = 800;
@@ -140,6 +141,12 @@ export default function SyncInspector(props: Props) {
   );
   const [zoom, setZoom] = useState<Zoom>(ZOOMS[0]);
   const win = windowAround(masterT, zoom);
+  const [pickedMode, setPickedMode] = useState<WaveMode | null>(chosenWaveMode);
+  const mode: WaveMode = pickedMode ?? defaultWaveMode(zoom);
+  const pickMode = useCallback((m: WaveMode) => {
+    chooseWaveMode(m);
+    setPickedMode(m);
+  }, []);
   const ticks = useMemo(() => (zoom <= 0.25 ? frameTicks({ start: win.start, end: win.end }, fps) : []), [zoom, win.start, win.end, fps]);
   const mappedRecT = sync && stored !== "pending" && !needsOffset ? toRecording(sync, masterT) : masterT;
 
@@ -163,12 +170,15 @@ export default function SyncInspector(props: Props) {
   const [width, setWidth] = useState(FALLBACK_WIDTH);
   const onWidth = useCallback((px: number) => setWidth(px > 0 ? px : FALLBACK_WIDTH), []);
   const [masterPeaks, setMasterPeaks] = useState<PeakSpan | null>(null);
-  const [camPeaks, setCamPeaks] = useState<{ peaks: number[]; recStart: number; recEnd: number } | null>(null);
+  const [camPeaks, setCamPeaks] = useState<{ peaks: number[]; recStart: number; recEnd: number; mode: WaveMode } | null>(null);
   const [loadingMaster, setLoadingMaster] = useState(false);
   const [loadingCam, setLoadingCam] = useState(false);
   const [masterError, setMasterError] = useState(false);
   const [camError, setCamError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
+  /** Peaks (min/max pairs) or the onset envelope (one value per point) of the same window. */
+  const fetchTrace = (source: string, start: number, end: number, points: number): Promise<number[]> =>
+    mode === "beats" ? api.getEnvelope(project.id, source, start, end, points).then((r) => r.values) : api.waveform(project.id, source, start, end, points).then((r) => r.peaks);
   const pts = (span: number) => Math.max(1, Math.min(4000, Math.round((width * span) / zoom)));
 
   const masterStart = Math.max(0, win.start);
@@ -181,10 +191,10 @@ export default function SyncInspector(props: Props) {
     let live = true;
     setLoadingMaster(true);
     const t = setTimeout(() => {
-      api.waveform(project.id, "master", masterStart, masterEnd, pts(masterEnd - masterStart)).then(
+      fetchTrace("master", masterStart, masterEnd, pts(masterEnd - masterStart)).then(
         (r) => {
           if (!live) return;
-          setMasterPeaks({ peaks: r.peaks, masterStart, masterEnd });
+          setMasterPeaks({ peaks: r, masterStart, masterEnd, mode });
           setMasterError(false);
           setLoadingMaster(false);
         },
@@ -200,7 +210,7 @@ export default function SyncInspector(props: Props) {
       clearTimeout(t);
     };
     // pts() follows width and zoom, which are dependencies
-  }, [project.id, masterAvailable, masterStart, masterEnd, width, zoom, retryToken]);
+  }, [project.id, masterAvailable, masterStart, masterEnd, width, zoom, mode, retryToken]);
 
   const range = sync && hasResult ? cameraRange(sync, win, rec.duration_s) : null;
   const rangeKey = range ? `${range.recStart.toFixed(5)}|${range.recEnd.toFixed(5)}` : "";
@@ -213,10 +223,10 @@ export default function SyncInspector(props: Props) {
     const { recStart, recEnd } = range;
     setLoadingCam(true);
     const t = setTimeout(() => {
-      api.waveform(project.id, rec.id, recStart, recEnd, pts(recEnd - recStart)).then(
+      fetchTrace(rec.id, recStart, recEnd, pts(recEnd - recStart)).then(
         (r) => {
           if (!live) return;
-          setCamPeaks({ peaks: r.peaks, recStart, recEnd });
+          setCamPeaks({ peaks: r, recStart, recEnd, mode });
           setCamError(false);
           setLoadingCam(false);
         },
@@ -232,18 +242,19 @@ export default function SyncInspector(props: Props) {
       clearTimeout(t);
     };
     // rangeKey stands for range: a nudge only refetches once the mapped range really moved
-  }, [project.id, rec.id, rangeKey, width, zoom, retryToken]);
+  }, [project.id, rec.id, rangeKey, width, zoom, mode, retryToken]);
 
   const camSpan: PeakSpan | null =
-    camPeaks && sync ? { peaks: camPeaks.peaks, masterStart: toMaster(sync, camPeaks.recStart), masterEnd: toMaster(sync, camPeaks.recEnd) } : null;
+    camPeaks && sync ? { peaks: camPeaks.peaks, masterStart: toMaster(sync, camPeaks.recStart), masterEnd: toMaster(sync, camPeaks.recEnd), mode: camPeaks.mode } : null;
   const camSilent = !!camPeaks && !loadingCam && camPeaks.peaks.every((p) => Math.abs(p) < SILENT_PEAK);
+  const noun = mode === "beats" ? "beats" : "waveform";
   const waveErrorText =
     masterError && camError
-      ? "Couldn't load the waveform."
+      ? `Couldn't load the ${noun}.`
       : masterError
-        ? "Couldn't load the master waveform."
+        ? `Couldn't load the master ${noun}.`
         : camError
-          ? "Couldn't load the camera waveform."
+          ? `Couldn't load the camera ${noun}.`
           : null;
 
   // ---- audition: two engine-cut clips on one clock ----------------------------
@@ -395,8 +406,8 @@ export default function SyncInspector(props: Props) {
   );
 
   // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows });
-  keys.current = { selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows };
+  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows });
+  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -442,6 +453,9 @@ export default function SyncInspector(props: Props) {
       } else if (e.code === "KeyZ") {
         e.preventDefault();
         setZoom((z) => cycleZoom(z, e.shiftKey ? -1 : 1));
+      } else if (e.code === "KeyB" && !e.shiftKey) {
+        e.preventDefault();
+        k.pickMode(k.mode === "beats" ? "waveform" : "beats");
       } else if (e.code === "KeyM" && !e.shiftKey) {
         e.preventDefault();
         k.openManual();
@@ -518,7 +532,7 @@ export default function SyncInspector(props: Props) {
                   <span className="reason-short">{text}</span>
                   {r.detail && (
                     <details className="reason-why">
-                      <summary aria-label={`Why: ${r.short}`}>Why?</summary>
+                      <summary aria-label={`Why: ${text}`}>Why?</summary>
                       <p>{r.detail}</p>
                     </details>
                   )}
@@ -599,12 +613,19 @@ export default function SyncInspector(props: Props) {
                   onPick={(t) => setMasterT(sync && !needsOffset ? toMaster(sync, t) : t)}
                 />
               )}
-              <p className="hint">[ ] step points · ⇧[ ⇧] first, last · ⌥[ ⌥] outliers · Z zoom · Space audition</p>
+              <p className="hint">[ ] step points · ⇧[ ⇧] first, last · ⌥[ ⌥] outliers · Z zoom · B beats or waveform · Space audition</p>
             </div>
 
             <div>
               <div className="row sub-row">
                 <p className="mono muted window-line grow">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
+                <div className="segmented" role="radiogroup" aria-label="View">
+                  {(["beats", "waveform"] as const).map((m) => (
+                    <button key={m} type="button" role="radio" aria-checked={mode === m} className="btn ghost" data-space="audition" title={`${m === "beats" ? "Beats" : "Waveform"} (B)`} onClick={() => pickMode(m)}>
+                      {m === "beats" ? "Beats" : "Waveform"}
+                    </button>
+                  ))}
+                </div>
                 <div className="segmented" role="radiogroup" aria-label="Window">
                   {ZOOMS.map((z) => (
                     <button key={z} type="button" role="radio" aria-checked={zoom === z} className="btn ghost" data-space="audition" onClick={() => setZoom(z)}>
@@ -631,11 +652,12 @@ export default function SyncInspector(props: Props) {
               )}
               <Waveform
                 window={win}
+                mode={mode}
                 master={masterAvailable ? masterPeaks : null}
                 camera={camSpan}
                 ticks={ticks}
                 loading={loadingMaster || loadingCam}
-                label={`Master and ${camera.label} waveforms, ${ZOOM_LABEL[zoom]} around ${formatOffset(masterT)}`}
+                label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around ${formatOffset(masterT)}`}
                 playhead={playheadOnWindow}
                 onWidth={onWidth}
               />
