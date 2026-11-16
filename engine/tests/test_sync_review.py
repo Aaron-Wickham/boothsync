@@ -199,3 +199,28 @@ def test_short_manual_flags_the_longer_auto_it_overlaps():
 def test_two_manual_overlapping_are_both_left_alone():
     cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 1.0, "manual"), ("b", "B.mp4", 82.0, 50.0, 1.0, "manual"))
     assert review_camera(cam, sync) == sync
+
+
+def test_overlap_detail_tells_same_named_recordings_apart():
+    # Two cards in one camera both hold GX010001: the detail uses the UI's folder
+    # disambiguation (shortest unique folder chain), names as stems like the UI's sentences.
+    cam, sync = _cam(("a", "/Volumes/Card A/GX010001.MP4", 100.0, 0.0, 0.9),
+                     ("b", "/Volumes/Card B/GX010001.MP4", 82.0, 96.8, 0.7))
+    (why,) = review_camera(cam, sync)["b"].reasons
+    assert why.detail == (
+        "This camera can't record two clips at once; GX010001 (Card B) overlaps GX010001 (Card A) by 3.2 s."
+    )
+
+
+def test_overlap_detail_falls_back_to_ordinals_for_identical_paths():
+    cam, sync = _cam(("a", "/x/GX010001.MP4", 100.0, 0.0, 0.9), ("b", "/x/GX010001.mp4", 82.0, 50.0, 0.7))
+    (why,) = review_camera(cam, sync)["b"].reasons
+    assert "GX010001 (2nd) overlaps GX010001 (1st) by 50.0 s." in why.detail
+
+
+def test_overlap_detail_folder_chain_grows_until_unique():
+    cam, sync = _cam(("a", "/A/DCIM/100GOPRO/GX010001.MP4", 100.0, 0.0, 0.9),
+                     ("b", "/B/DCIM/100GOPRO/GX010001.MP4", 82.0, 50.0, 0.7),
+                     ("c", "/B/DCIM/100GOPRO/GX010002.MP4", 10.0, 300.0, 0.9))
+    (why,) = review_camera(cam, sync)["b"].reasons
+    assert "GX010001 (B/DCIM/100GOPRO) overlaps GX010001 (A/DCIM/100GOPRO)" in why.detail

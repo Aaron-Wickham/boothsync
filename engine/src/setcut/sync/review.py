@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from setcut.project.models import Camera, SyncReason, SyncResult
 
 OVERLAP_S = 0.5
@@ -20,6 +22,48 @@ def _span(sync: SyncResult, duration_s: float) -> tuple[float, float]:
 
 def _name(rec) -> str:
     return rec.files[0].replace("\\", "/").rsplit("/", 1)[-1] if rec.files else rec.id
+
+
+_ORDINALS = ("1st", "2nd", "3rd")
+
+
+def _stem(rec) -> str:
+    return re.sub(r"\.[^.]+$", "", _name(rec))
+
+
+def _folders(rec) -> list[str]:
+    """Parent folders of the first file, nearest first."""
+    if not rec.files:
+        return []
+    return [p for p in rec.files[0].replace("\\", "/").split("/")[:-1] if p][::-1]
+
+
+def _disambiguate(rec, group: list, sync: dict[str, SyncResult]) -> str:
+    """Mirror of the UI's recordingLabel: the shortest folder chain that is unique within the
+    group, else a stable ordinal by master start, then id."""
+    chains = [_folders(r) for r in group]
+    for k in range(1, max(len(c) for c in chains) + 1):
+        labels = ["/".join(reversed(c[:k])) for c in chains]
+        if all(lab and labels.count(lab) == 1 for lab in labels):
+            return labels[group.index(rec)]
+
+    def start(r) -> float:
+        from setcut.sync.service import to_master  # service imports this module
+
+        return to_master(sync[r.id], 0.0) if r.id in sync else float("inf")
+
+    n = sorted(group, key=lambda r: (start(r), r.id)).index(rec)
+    return _ORDINALS[n] if n < len(_ORDINALS) else f"{n + 1}th"
+
+
+def label_in_camera(rec, camera: Camera, sync: dict[str, SyncResult]) -> str:
+    """A recording's name in a sentence. When another recording of this camera has the same
+    stem (two cards, both GX010001), "GX010001 (Card B)", as the UI's stemText; else the file name."""
+    stem = _stem(rec).lower()
+    group = [r for r in camera.recordings if _stem(r).lower() == stem]
+    if len(group) < 2 or rec not in group:
+        return _name(rec)
+    return f"{_stem(rec)} ({_disambiguate(rec, group, sync)})"
 
 
 def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, SyncResult]:
@@ -53,8 +97,9 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
                     code="overlaps_recording",
                     short="Overlaps another clip",
                     detail=(
-                        f"This camera can't record two clips at once; {_name(loser)} "
-                        f"overlaps {_name(other)} by {overlap:.1f} s."
+                        f"This camera can't record two clips at once; "
+                        f"{label_in_camera(loser, camera, sync)} overlaps "
+                        f"{label_in_camera(other, camera, sync)} by {overlap:.1f} s."
                     ),
                     level="warn",
                     ref_recording_id=other.id,
