@@ -53,6 +53,7 @@ def make_video(
     sr: int = 48000,
     gopro_tags: bool = False,
     no_audio: bool = False,
+    vf: str | None = None,
 ) -> Path:
     tmp_path = Path(tmp_path)
     out = tmp_path / name
@@ -65,9 +66,12 @@ def make_video(
             args += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={sr}:duration={seconds}"]
     ten_bit = "10" in pix_fmt
     if ten_bit:
-        args += ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none"]
+        params = "log-level=none" + (f":transfer={color_trc}" if color_trc else "")
+        args += ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", params]
     else:
         args += ["-c:v", "libx264", "-preset", "ultrafast"]
+    if vf:
+        args += ["-vf", vf]
     args += ["-pix_fmt", pix_fmt]
     if color_trc:
         args += ["-color_trc", color_trc]

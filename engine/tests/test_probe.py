@@ -78,3 +78,41 @@ def test_run_ffmpeg_progress_and_error(tmp_path):
     assert seen and seen[-1] == 1.0
     with pytest.raises(FFmpegError):
         run_ffmpeg(["-i", str(tmp_path / "missing.mp4"), str(tmp_path / "x.mp4")])
+
+
+def _fake_probe(monkeypatch, streams, fmt=None):
+    import setcut.media.probe as probe
+
+    monkeypatch.setattr(probe, "run_ffprobe", lambda p: {"streams": streams, "format": fmt or {"duration": "1"}})
+    monkeypatch.setattr(probe, "detect_color_profile", lambda p, d: ("standard", 0.0))
+    return probe
+
+
+def _vs(**kw):
+    base = {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+            "pix_fmt": "yuv420p", "r_frame_rate": "30/1", "avg_frame_rate": "30/1"}
+    base.update(kw)
+    return base
+
+
+def test_bit_depth_from_pix_fmt(monkeypatch, tmp_path):
+    for pix, want in [("yuv420p10le", 10), ("p010le", 10), ("yuv420p12le", 12),
+                      ("yuv410p", 8), ("yuv420p", 8), ("yuv422p10le", 10)]:
+        probe = _fake_probe(monkeypatch, [_vs(pix_fmt=pix)])
+        assert probe.probe_file(tmp_path / "a.mp4").bit_depth == want, pix
+
+
+def test_variable_fps_compares_fractions(monkeypatch, tmp_path):
+    cases = [("30/1", "30000/1000", False), ("30000/1001", "30000/1001", False),
+             ("30/1", "29/1", True), ("30/1", "0/0", False)]
+    for r, a, want in cases:
+        probe = _fake_probe(monkeypatch, [_vs(r_frame_rate=r, avg_frame_rate=a)])
+        assert probe.probe_file(tmp_path / "a.mp4").variable_fps is want, (r, a)
+
+
+def test_attached_pic_ignored(monkeypatch, tmp_path):
+    cover = _vs(disposition={"attached_pic": 1}, width=500, height=500)
+    probe = _fake_probe(monkeypatch, [{"codec_type": "audio", "sample_rate": "44100"}, cover])
+    info = probe.probe_file(tmp_path / "a.mp3")
+    assert info.fps is None and info.width == 0 and info.video_codec is None
+    assert info.has_audio is True
