@@ -16,6 +16,7 @@ interface Props {
   readOnly: boolean;
   checkingLut: boolean;
   onChanged: () => Promise<unknown>;
+  upsertJob: (job: Job) => void;
   onCheckLut: () => void;
 }
 
@@ -23,9 +24,12 @@ const PREFIX = { error: "Error: ", warn: "Warning: ", info: "Note: " } as const;
 const GLYPH = { error: "✕", warn: "▲", info: "ⓘ" } as const;
 const firstLine = (s: string) => s.split("\n")[0].trim();
 
-export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, onCheckLut }: Props) {
+export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, upsertJob, onCheckLut }: Props) {
   const [colorBusy, setColorBusy] = useState(false);
   const [colorError, setColorError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  /** Set after a colour choice: the proxy is being rebuilt, whatever the job list says until a newer job shows up. */
+  const [requeuedAfter, setRequeuedAfter] = useState<{ jobId: string | null } | null>(null);
   const name = baseName(rec.files[0] ?? rec.id);
   const stem = fileStem(rec.files[0] ?? rec.id);
   const warnings = recordingWarnings(rec, project, env);
@@ -35,6 +39,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     setColorError(null);
     try {
       await api.setColor(project.id, rec.id, profile);
+      setRequeuedAfter({ jobId: latestJob(jobs, "proxy", rec.id)?.id ?? null });
       await onChanged();
     } catch (e) {
       setColorError(`Couldn't save the colour profile. ${describeError(e, "")}`.trim());
@@ -43,7 +48,30 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     }
   }
 
+  async function retry(job: Job) {
+    setRetryError(null);
+    try {
+      upsertJob(await api.retryJob(job.id));
+    } catch (e) {
+      setRetryError(describeError(e, "Couldn't retry. Try again."));
+    }
+  }
+
+  const failure = (job: Job, fallback: string, note?: string) => (
+    <>
+      <span className="badge failed">Failed</span>
+      <span className="clamp field-error" title={job.error ?? fallback}>
+        {firstLine(job.error ?? fallback)}
+      </span>
+      <button type="button" className="btn ghost" disabled={readOnly} onClick={() => void retry(job)}>
+        Retry
+      </button>
+      {note && <span className="muted">{note}</span>}
+    </>
+  );
+
   const pj = latestJob(jobs, "proxy", rec.id);
+  const rebuilding = requeuedAfter !== null && (pj?.id ?? null) === requeuedAfter.jobId;
   let proxy;
   if (pj?.status === "running") {
     const eta = jobEta[pj.id];
@@ -57,14 +85,8 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         </span>
       </>
     );
-  } else if (pj?.status === "queued") proxy = <span className="muted">Proxy queued</span>;
-  else if (pj?.status === "failed" && !rec.proxy_path)
-    proxy = (
-      <>
-        <span className="badge failed">Failed</span>
-        <span className="field-error">{firstLine(pj.error ?? "Proxy failed")}</span>
-      </>
-    );
+  } else if (pj?.status === "queued" || rebuilding) proxy = <span className="muted">Proxy queued</span>;
+  else if (pj?.status === "failed") proxy = failure(pj, "Proxy failed", rec.proxy_path ? "Showing the previous proxy" : undefined);
   else if (rec.proxy_path) proxy = <span className="muted">Proxy ready</span>;
   else proxy = <span className="muted">No proxy yet</span>;
 
@@ -73,20 +95,17 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   let syncCell;
   if (!project.master_audio) syncCell = <span className="muted">Waits for master audio</span>;
   else {
-    const shown = res?.status ?? (rec.offline ? "offline" : "pending");
+    const shown = res?.status ?? "pending";
+    const failed = sj?.status === "failed";
+    const showConfidence = res && (res.status === "ok" || res.status === "needs_review");
     syncCell = (
       <>
         {sj?.status === "running" && <span className="badge running">Running</span>}
-        {sj?.status === "failed" && (
+        {failed && failure(sj, "Sync failed")}
+        {!(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>}
+        {showConfidence && (
           <>
-            <span className="badge failed">Failed</span>
-            <span className="field-error">{firstLine(sj.error ?? "Sync failed")}</span>
-          </>
-        )}
-        <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>
-        {res && res.status !== "pending" && (
-          <>
-            <span className="mono" aria-hidden="true">
+            <span className="mono" title="Sync confidence" aria-hidden="true">
               {Math.round(res.confidence * 100)}%
             </span>
             <span className="sr-only">confidence {Math.round(res.confidence * 100)} percent</span>
@@ -141,6 +160,11 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
             </li>
           ))}
         </ul>
+      )}
+      {retryError && (
+        <p className="field-error" role="alert">
+          {retryError}
+        </p>
       )}
       {colorError && (
         <p className="field-error" role="alert">

@@ -2,6 +2,7 @@
 export default function ImportSkeleton() {
   return (
     <div className="stack-lg" aria-hidden="true">
+      <span className="skeleton sk-bar" />
       <div className="panel panel-body stack">
         <span className="skeleton sk-head" />
         <span className="skeleton sk-block" />

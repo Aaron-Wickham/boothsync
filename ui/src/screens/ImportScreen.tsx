@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
@@ -10,7 +10,11 @@ import { readiness } from "../lib/readiness";
 import { isTyping, modalOpen } from "../lib/shortcuts";
 import { useProjectContext } from "../lib/useProject";
 
-const openJobs = () => document.querySelector<HTMLButtonElement>(".jobs-btn")?.click();
+/** Open the jobs popover through its app-bar button; leave it alone when it is already open (a click would close it). */
+const openJobs = () => {
+  const btn = document.querySelector<HTMLButtonElement>(".jobs-btn");
+  if (btn && btn.getAttribute("aria-expanded") !== "true") btn.click();
+};
 
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
@@ -77,11 +81,11 @@ export default function ImportScreen() {
 
   const noCameras = project.cameras.length === 0;
   const addButton = (
-    <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
+    <button type="button" className={`btn${noCameras && project.master_audio ? " primary" : ""}`} disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : "+ Add camera"}
     </button>
   );
-  const [reasonText, jobsHint] = r.reasonOpensJobs ? r.reason.split(". ") : [r.reason, ""];
+  const reasonLine = [r.reason.text, r.reason.note].filter(Boolean).join(" · ");
 
   return (
     <>
@@ -90,25 +94,26 @@ export default function ImportScreen() {
         <div className="counts">
           <span>{`Proxies ${r.proxyDone}/${r.proxyTotal}`}</span>
           <span>{`Synced ${r.syncDone}/${r.syncTotal}`}</span>
-          {stats.etaMin != null && <span>{`~${stats.etaMin} min`}</span>}
+          {stats.etaMin != null && <span>{`~${stats.etaMin} min left`}</span>}
+          {(r.needsReview > 0 || r.needsOffset > 0) && (
+            <Link to={`/p/${project.id}/sync`} className="badge review">
+              {[r.needsReview > 0 && `${r.needsReview} needs review`, r.needsOffset > 0 && `${r.needsOffset} needs offset`].filter(Boolean).join(" · ")}
+            </Link>
+          )}
           {r.failed > 0 && <span className="badge failed">{`${r.failed} failed`}</span>}
         </div>
         <div className="right">
           <span id={reasonId} className="reason">
-            {r.reasonOpensJobs ? (
-              <>
-                {reasonText}.{" "}
-                <button type="button" className="btn ghost" onClick={openJobs}>
-                  {jobsHint}
-                </button>
-              </>
-            ) : (
-              r.reason
-            )}
+            {reasonLine}
           </span>
+          {r.reason.action === "jobs" && (
+            <button type="button" className="btn ghost" onClick={openJobs}>
+              See the jobs list
+            </button>
+          )}
           <button
             type="button"
-            className={`btn${project.master_audio ? " primary" : ""}`}
+            className={`btn${r.ready ? " primary" : ""}`}
             disabled={!r.ready}
             aria-describedby={reasonId}
             onClick={() => navigate(`/p/${project.id}/sync`)}

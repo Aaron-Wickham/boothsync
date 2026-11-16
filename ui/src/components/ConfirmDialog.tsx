@@ -8,14 +8,17 @@ interface Props {
   /** Shown above the buttons when the confirmed action failed. */
   error?: string | null;
   busy?: boolean;
+  /** Confirm button text while busy, e.g. "Replacing…". */
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** Modal confirm. Focus starts on Cancel; the filled danger button is allowed only here (DESIGN.md). */
-export default function ConfirmDialog({ title, children, confirmLabel, error, busy, onConfirm, onCancel }: Props) {
+export default function ConfirmDialog({ title, children, confirmLabel, busyLabel, error, busy, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const bodyId = useId();
   useDialogFocus(ref);
 
   useEffect(() => {
@@ -26,9 +29,9 @@ export default function ConfirmDialog({ title, children, confirmLabel, error, bu
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <div ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId}>
         <h2 id={titleId}>{title}</h2>
-        <p>{children}</p>
+        <p id={bodyId}>{children}</p>
         {error && (
           <p className="field-error" role="alert">
             {error}
@@ -39,7 +42,7 @@ export default function ConfirmDialog({ title, children, confirmLabel, error, bu
             Cancel
           </button>
           <button type="button" className="btn danger" disabled={busy} onClick={onConfirm}>
-            {confirmLabel}
+            {busy && busyLabel ? busyLabel : confirmLabel}
           </button>
         </div>
       </div>

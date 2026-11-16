@@ -1,14 +1,15 @@
 import { useId, useState, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { describeError } from "../lib/errors";
+import { normalizePath } from "../lib/path";
 
 interface Props {
-  /** Accessible name, since the field has no visible label. */
+  /** Visible label above the field. */
   label: string;
   placeholder: string;
   disabled?: boolean;
-  /** Reject to show the error under the field; resolve to clear it. */
-  onSubmit: (path: string) => Promise<void>;
+  /** Reject to show the error under the field; resolve to clear it, or resolve "keep" to leave the text (the user backed out). */
+  onSubmit: (path: string) => Promise<void | "keep">;
 }
 
 /** A mono paste-a-path field with an Add button. Enter submits. */
@@ -17,20 +18,20 @@ export default function PathInput({ label, placeholder, disabled, onSubmit }: Pr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errId = useId();
+  const inputId = useId();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const path = value.trim();
+    const path = normalizePath(value);
     if (!path || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(path);
-      setValue("");
+      if ((await onSubmit(path)) !== "keep") setValue("");
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === "not_found"
-          ? `No file or folder at ${path}. Check the drive is connected.`
+          ? `No file or folder at ${path}. Check the drive is connected and the path has no quotes.`
           : describeError(err, "Couldn't use that path. Try again."),
       );
     } finally {
@@ -40,10 +41,13 @@ export default function PathInput({ label, placeholder, disabled, onSubmit }: Pr
 
   return (
     <form className="path-input" onSubmit={submit}>
+      <label className="field-label" htmlFor={inputId}>
+        {label}
+      </label>
       <div className="row">
         <input
+          id={inputId}
           className="input mono grow"
-          aria-label={label}
           aria-describedby={error ? errId : undefined}
           aria-invalid={error ? true : undefined}
           placeholder={placeholder}

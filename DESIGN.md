@@ -23,7 +23,7 @@ Tokens live in `ui/src/styles/tokens.css` under the same names as below. Compone
 
 ## Spacing
 - Base unit 4px: `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 24, `--sp-6` 40.
-- Rhythm: dense. 4 to 8 inside a group, 16 between groups, 24 between panels. Row height 32 (`--row-h`), control height 28 (`--ctl-h`), timeline lane height 40 (`--lane-h`).
+- Rhythm: dense. 4 to 8 inside a group, 16 between groups, 24 between panels. Row height 32 (`--row-h`), control height 28 (`--ctl-h`), timeline lane height 40 (`--lane-h`), app bar 40 (`--appbar-h`), readiness bar 44 (`--bar-h`).
 - Layout: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`, full width, padding `--sp-4` vertical and `--sp-5` horizontal.
 
 ## Shape and elevation
@@ -64,11 +64,12 @@ Warning row icons: ✕ in `--danger` (error), ▲ in `--st-review` (warning), �
 - Timecode: `.mono` class, `--font-mono`.
 - Skeleton: `.skeleton`, a `--surface-2` block, no shimmer (a shimmer is an entrance-like animation, which Motion forbids).
 - Popover: `.popover`, `--surface` with border and `--shadow-pop`; non-modal dialog, Esc closes. Dialog: `.overlay` plus `.dialog`.
-- Readiness bar: `.readiness`, sticky at the top of a project screen, 44px, `--surface` with a bottom border; holds the screen title, live counts, the reason a primary action is disabled (plain text, never a tooltip) and the one primary button.
+- Readiness bar: `.readiness`, sticky at the top of a project screen, 44px, `--surface` with a bottom border; sits under the sticky app bar (`top: --appbar-h`); holds the screen title, live counts ("Synced" counts ok and set-by-hand only; a review badge links to Sync review), the reason a primary action is disabled (plain text, never a tooltip) and the one primary button.
 - Panel header: `.panel-head`, a 40px wrapped row of controls inside a `.panel`; `.panel-body` pads the content (`--sp-3`), `.stack` and `.stack-lg` space children by `--sp-3` and `--sp-4`.
 - Menu: `.menu`, an overflow menu on `--surface` with border and `--shadow-pop`; Esc closes. Destructive items use `--danger` text, never a fill.
 - Recording row: `.recs`, two lines (name with proxy and sync cells, then a mono `--fs-sm` spec line) plus a `.warnings` list indented `--sp-4`.
 - Confirm dialog: the `.btn.danger` inside `.dialog` is filled with `--danger` and `--accent-ink` text; focus starts on Cancel.
+- Import widths: proxy cell 220px, sync cell 260px, inline label editor 160px, skeleton heading 240px. They fit one recording row of the longest expected copy on a 1280px window and are not reused elsewhere.
 - App bar: 40px, brand, project name, step nav (`.step`, active has a 2px accent underline), jobs button.
 
 ## Voice

@@ -4,7 +4,7 @@ import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "
 import { describeError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
-import { formatOffset } from "../lib/timecode";
+import { formatDuration } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
 import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
@@ -50,6 +50,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const finished = useRef(false);
+  const refocus = useRef(false);
+  const labelRef = useRef<HTMLHeadingElement>(null);
 
   const [picking, setPicking] = useState<PickKind | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -68,6 +70,13 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     setDraft(view.label);
     setEditing(true);
   };
+
+  useEffect(() => {
+    if (!editing && refocus.current) {
+      refocus.current = false;
+      labelRef.current?.focus();
+    }
+  }, [editing]);
 
   useEffect(() => {
     if (!autoEdit) return;
@@ -113,8 +122,9 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     }
   }
 
-  function commitLabel() {
+  function commitLabel(keepFocus = false) {
     finished.current = true;
+    refocus.current = keepFocus;
     setEditing(false);
     const v = draft.trim();
     if (v && v !== view.label) void save({ label: v }, "name");
@@ -184,10 +194,11 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                commitLabel();
+                commitLabel(true);
               } else if (e.key === "Escape") {
                 e.stopPropagation();
                 finished.current = true;
+                refocus.current = true;
                 setEditing(false);
               }
             }}
@@ -196,7 +207,9 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         ) : (
           <>
             <h2
+              ref={labelRef}
               id={labelId}
+              aria-description="Press Enter to rename"
               className="cam-label"
               tabIndex={readOnly ? undefined : 0}
               onClick={startEdit}
@@ -234,7 +247,15 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             ))}
           </select>
         </label>
-        <span className="grow muted mono">{recs.length ? `${plural(recs.length, "recording", "recordings")} · ${formatOffset(total)}` : "No footage yet"}</span>
+        <span className="grow muted">
+          {recs.length ? (
+            <>
+              {plural(recs.length, "recording", "recordings")} · <span className="mono">{formatDuration(total)}</span>
+            </>
+          ) : (
+            "No footage yet"
+          )}
+        </span>
         {pickBtn("files", "Add files…")}
         {pickBtn("folder", "Add folder…")}
         <div className="menu-wrap" ref={menuRef}>
@@ -258,6 +279,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
                 className="btn ghost danger-text"
                 autoFocus
                 onClick={() => {
+                  menuBtn.current?.focus();
                   setMenuOpen(false);
                   setRemoving(true);
                 }}
@@ -280,6 +302,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             {pickError}
           </p>
         )}
+        {!importing && recs.length === 0 && !importFailed && <p className="muted">Add files or a folder from this camera.</p>}
         <PathInput label="Path to a file or folder" placeholder="/Volumes/… paste a path to a file or folder" disabled={readOnly} onSubmit={(p) => startImport([p])} />
         {importing && importJob && (
           <JobProgress job={{ ...importJob, message: importJob.message || "Reading files…" }} label={`Import for ${view.label}`} />
@@ -297,11 +320,10 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             )}
           </div>
         )}
-        {!importing && recs.length === 0 && !importFailed && <p className="muted">Add files or a folder from this camera.</p>}
-        {!importing && recs.length > 0 && (
+                {recs.length > 0 && (
           <ul className="rows recs">
             {recs.map((r) => (
-              <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} onCheckLut={onCheckLut} />
+              <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} />
             ))}
           </ul>
         )}
@@ -310,6 +332,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         <ConfirmDialog
           title={`Remove ${view.label}?`}
           confirmLabel="Remove camera"
+          busyLabel="Removing…"
           busy={removeBusy}
           error={removeError}
           onConfirm={() => void remove()}

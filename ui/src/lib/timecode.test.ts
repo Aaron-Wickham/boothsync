@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatOffset, formatTimecode, parseOffset } from "./timecode";
+import { formatDuration, formatOffset, formatTimecode, parseOffset } from "./timecode";
 
 const NTSC = { num: 30000, den: 1001 };
 const NTSC60 = { num: 60000, den: 1001 };
@@ -55,5 +55,13 @@ describe("parseOffset", () => {
   });
   it("round-trips formatOffset", () => {
     for (const v of [0, 1.5, -61.001, 3725.999, -0.004]) expect(parseOffset(formatOffset(v))).toBeCloseTo(v, 3);
+  });
+});
+
+describe("formatDuration", () => {
+  it("drops milliseconds and the hour when zero", () => {
+    expect(formatDuration(1992.48)).toBe("33:12");
+    expect(formatDuration(59.6)).toBe("1:00");
+    expect(formatDuration(3725)).toBe("1:02:05");
   });
 });

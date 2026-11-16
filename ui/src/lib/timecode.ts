@@ -49,3 +49,12 @@ export function parseOffset(text: string): number | null {
   const secs = parts.reduce((acc, p) => acc * 60 + p, 0) + (m[3] ? Number(m[3]) : 0);
   return m[1] === "-" ? -secs : secs;
 }
+
+/** `M:SS` (or `H:MM:SS` from an hour) rounded to the second: for summaries where milliseconds are noise. */
+export function formatDuration(seconds: number): string {
+  const t = Math.round(Math.max(0, seconds));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor(t / 60) % 60;
+  const sec = String(t % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}

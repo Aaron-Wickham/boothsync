@@ -31,6 +31,19 @@ interface Props {
   onChanged: () => Promise<unknown>;
 }
 
+/** The most common camera frame rate (first chapter of each recording); ties go to the higher rate. */
+function mostCommonFps(project: Project): Fps | null {
+  const counts = new Map<string, { fps: Fps; n: number }>();
+  for (const r of project.cameras.flatMap((c) => c.recordings)) {
+    const f = r.media[0]?.fps;
+    if (!f) continue;
+    const key = fpsLabel(f);
+    counts.set(key, { fps: f, n: (counts.get(key)?.n ?? 0) + 1 });
+  }
+  const all = [...counts.values()].sort((a, b) => b.n - a.n || b.fps.num / b.fps.den - a.fps.num / a.fps.den);
+  return all[0]?.fps ?? null;
+}
+
 function kHz(hz: number | null): string | null {
   return hz == null ? null : `${Number((hz / 1000).toFixed(1))} kHz`;
 }
@@ -39,52 +52,94 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const titleId = useId();
   const master = project.master_audio;
   const [picking, setPicking] = useState(false);
+  const [applying, setApplying] = useState(false);
   const [pickError, setPickError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [replacePath, setReplacePath] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
+  /** Settles the paste-a-path submit that opened the replace dialog. */
+  const settle = useRef<((v: void | "keep") => void) | null>(null);
   const [fmt, setFmt] = useState<{ width?: number; height?: number; fps?: Fps }>({});
   const [fmtError, setFmtError] = useState<string | null>(null);
-  const [fpsTouched, setFpsTouched] = useState(false);
 
-  /** Set the master; then queue sync for recordings that have a proxy and no sync (and no sync job already). */
+  /**
+   * Set the master; then queue sync for recordings that have a proxy and no sync (and no sync job already).
+   * The master is replaced on the engine once setMaster succeeds, so the project is refetched whatever happens next.
+   */
   async function applyMaster(path: string) {
     const p = await api.setMaster(project.id, path);
-    const active = await api.projectJobs(project.id).then(
-      (js) => new Set(js.filter((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running")).map((j) => j.target)),
-      () => new Set<string | null>(),
-    );
-    const needs = p.cameras.flatMap((c) => c.recordings).some(
-      (r) => !r.offline && r.proxy_path && (p.sync[r.id]?.status ?? "pending") === "pending" && !active.has(r.id),
-    );
-    if (needs) await api.resync(project.id);
-    await onChanged();
+    try {
+      const active = await api.projectJobs(project.id).then(
+        (js) => new Set(js.filter((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running")).map((j) => j.target)),
+        () => new Set<string | null>(),
+      );
+      const needs = p.cameras.flatMap((c) => c.recordings).some(
+        (r) => !r.offline && r.proxy_path && (p.sync[r.id]?.status ?? "pending") === "pending" && !active.has(r.id),
+      );
+      if (needs) await api.resync(project.id);
+      setSyncError(null);
+    } catch (e) {
+      setSyncError(`Master audio set, but sync didn't start. ${describeError(e, "")}`.trim());
+    } finally {
+      await onChanged();
+    }
   }
 
-  /** Replacing asks first; setting the first master does not. */
-  async function requestMaster(path: string) {
+  async function retrySync() {
+    setApplying(true);
+    try {
+      await api.resync(project.id);
+      setSyncError(null);
+      await onChanged();
+    } catch (e) {
+      setSyncError(`Sync still didn't start. ${describeError(e, "")}`.trim());
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  /** Replacing asks first (the returned promise settles when the dialog does); setting the first master does not. */
+  function requestMaster(path: string): Promise<void | "keep"> {
     if (master) {
       setReplaceError(null);
       setReplacePath(path);
-    } else await applyMaster(path);
+      return new Promise((resolve) => {
+        settle.current = resolve;
+      });
+    }
+    setApplying(true);
+    return applyMaster(path).finally(() => setApplying(false));
   }
 
   async function choose() {
     setPickError(null);
     setPicking(true);
+    let path: string | undefined;
     try {
-      const { paths } = await api.pick("audio");
-      if (paths[0]) await requestMaster(paths[0]);
+      path = (await api.pick("audio")).paths[0];
     } catch (e) {
-      setPickError(describeError(e, "Couldn't set the master audio. Try again."));
+      setPickError(describeError(e, "Couldn't open the picker. Try again."));
     } finally {
       setPicking(false);
     }
+    if (!path) return;
+    try {
+      await requestMaster(path);
+    } catch (e) {
+      setPickError(describeError(e, "Couldn't set the master audio. Try again."));
+    }
+  }
+
+  function cancelReplace() {
+    setReplacePath(null);
+    settle.current?.("keep");
+    settle.current = null;
   }
 
   const chooseRef = useRef(choose);
   chooseRef.current = choose;
-  const idle = !readOnly && !picking;
+  const idle = !readOnly && !picking && !applying;
   const idleRef = useRef(idle);
   idleRef.current = idle;
   useEffect(() => {
@@ -104,6 +159,8 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
     try {
       await applyMaster(replacePath);
       setReplacePath(null);
+      settle.current?.();
+      settle.current = null;
     } catch (e) {
       setReplaceError(describeError(e, "Couldn't replace the master audio. Try again."));
     } finally {
@@ -131,6 +188,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const resOptions = RESOLUTIONS.some(([w, h]) => w === width && h === height) ? RESOLUTIONS : [...RESOLUTIONS, [width, height] as [number, number]];
   const fpsOptions = fps && !FPS.some((f) => fpsLabel(f) === fpsLabel(fps)) ? [...FPS, fps] : FPS;
   const recCount = project.cameras.reduce((n, c) => n + c.recordings.length, 0);
+  const commonFps = mostCommonFps(project);
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
   return (
@@ -139,7 +197,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
         <h2 id={titleId}>Master audio</h2>
         {master ? (
           <div className="row">
-            <span style={{ fontWeight: 500 }}>{name}</span>
+            <span className="strong">{name}</span>
             <span className="mono muted">
               {[kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null, formatOffset(master.duration_s)].filter(Boolean).join(" · ")}
             </span>
@@ -148,7 +206,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
               {master.path}
             </span>
             <button type="button" className="btn" disabled={!idle} onClick={() => void choose()}>
-              {picking ? "Waiting for Finder…" : "Replace…"}
+              {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Replace…"}
             </button>
           </div>
         ) : (
@@ -156,18 +214,26 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
             <p className="hint">The full-set recording from the mixer or XDJ. WAV, AIFF, FLAC or MP3.</p>
             <div>
               <button type="button" className="btn primary" disabled={!idle} onClick={() => void choose()}>
-                {picking ? "Waiting for Finder…" : "Choose master audio…"}
+                {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Choose master audio…"}
               </button>
             </div>
           </>
         )}
         {picking && <p className="hint">The Finder picker may be behind this window.</p>}
+        {syncError && (
+          <div className="notice error" role="alert">
+            <span className="grow">{syncError}</span>
+            <button type="button" className="btn" disabled={readOnly || applying} onClick={() => void retrySync()}>
+              Retry sync
+            </button>
+          </div>
+        )}
         {pickError && (
           <p className="field-error" role="alert">
             {pickError}
           </p>
         )}
-        <PathInput label={master ? "Path to a replacement master" : "Path to the master audio"} placeholder="/Volumes/… paste a path to the master audio" disabled={readOnly} onSubmit={requestMaster} />
+        <PathInput label={master ? "Path to a replacement master" : "Path to the master audio"} placeholder="/Volumes/… paste a path to the master audio" disabled={readOnly || applying} onSubmit={requestMaster} />
       </div>
       <div className="row">
         <span className="field-label">Project format</span>
@@ -194,7 +260,6 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
             value={fps ? fpsLabel(fps) : ""}
             disabled={readOnly}
             onChange={(e) => {
-              setFpsTouched(true);
               void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === e.target.value)! });
             }}
           >
@@ -206,7 +271,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
             ))}
           </select>
         </label>
-        {!fpsTouched && <span className="hint">(from most common camera rate)</span>}
+        {fps && commonFps && fpsLabel(fps) === fpsLabel(commonFps) && <span className="hint">(from most common camera rate)</span>}
       </div>
       {fmtError && (
         <p className="field-error" role="alert">
@@ -215,12 +280,13 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
       )}
       {replacePath && (
         <ConfirmDialog
-          title="Replace master audio?"
+          title={`Replace master audio with ${replacePath.slice(replacePath.lastIndexOf("/") + 1)}?`}
           confirmLabel="Replace and re-sync"
+          busyLabel="Replacing…"
           busy={busy}
           error={replaceError}
           onConfirm={() => void confirmReplace()}
-          onCancel={() => setReplacePath(null)}
+          onCancel={cancelReplace}
         >
           {`All ${recCount} ${recCount === 1 ? "recording" : "recordings"} will be re-synced to the new file. Nudges and manual offsets are cleared. Your footage files are not touched.`}
         </ConfirmDialog>
