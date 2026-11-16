@@ -4,11 +4,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from setcut import paths
 from setcut.api import jobs as jobs_api, media, projects, sync, system, ws
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
+from setcut.local_guard import LOCAL_HOSTS, OriginGuard, allowed_origins, engine_port
 from setcut.project.store import ProjectStore
 
 
@@ -38,7 +40,12 @@ def _mount_ui(app: FastAPI, dist: Path) -> None:
         return FileResponse(index)
 
 
-def create_app(data_dir: Path | None = None, ui_dist: Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: Path | None = None,
+    ui_dist: Path | None = None,
+    allowed_hosts: list[str] | None = None,
+) -> FastAPI:
+    """`allowed_hosts` defaults to the loopback names; tests add TestClient's "testserver"."""
     jobs = JobQueue()
 
     @asynccontextmanager
@@ -47,6 +54,9 @@ def create_app(data_dir: Path | None = None, ui_dist: Path | None = None) -> Fas
         jobs.shutdown()
 
     app = FastAPI(title="SetCut engine", lifespan=lifespan)
+    # Last added runs first: Host is checked before Origin (see setcut.local_guard).
+    app.add_middleware(OriginGuard, origins=allowed_origins(engine_port()))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOCAL_HOSTS)
     app.state.data_dir = data_dir
     app.state.jobs = jobs
     app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")

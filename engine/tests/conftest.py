@@ -18,6 +18,9 @@ def _run(args: list[str]) -> None:
     )
 
 
+# Hosts a test app accepts: the real loopback names plus TestClient's "testserver".
+TEST_HOSTS = ["127.0.0.1", "localhost", "testserver"]
+
 _WAV_SUBTYPES = {"pcm_s16le": "PCM_16", "pcm_s24le": "PCM_24", "pcm_s32le": "PCM_32"}
 
 

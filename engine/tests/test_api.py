@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import make_video, make_wav, noise_bursts
+from conftest import TEST_HOSTS, make_video, make_wav, noise_bursts
 from setcut.app import create_app
 from setcut.media.waveform import peaks
 
@@ -19,7 +19,7 @@ TIMEOUT_S = 90.0
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    with TestClient(create_app(data_dir=tmp_path / "projects")) as c:
+    with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 
 

@@ -4,6 +4,7 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import TEST_HOSTS
 from setcut.app import create_app
 from setcut.jobs.queue import JobCancelled, JobQueue
 
@@ -123,7 +124,7 @@ def test_subscribe_receives_events_and_unregisters():
 
 
 def test_ws_receives_job_events(tmp_path):
-    app = create_app(data_dir=tmp_path)
+    app = create_app(data_dir=tmp_path, allowed_hosts=TEST_HOSTS)
     with TestClient(app) as client:
         with client.websocket_connect("/ws") as ws:
             app.state.jobs.submit("proxy", "p1", "camA", lambda p: p(0.5, "half"))

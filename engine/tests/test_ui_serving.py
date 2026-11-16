@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from conftest import TEST_HOSTS
 from setcut.app import create_app
 
 
@@ -12,7 +13,7 @@ def _dist(tmp_path):
 
 
 def test_serves_index_assets_and_spa_fallback(tmp_path):
-    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path)))
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
     assert "setcut-ui" in client.get("/").text
     assert client.get("/assets/app.js").text == "console.log(1)"
     deep = client.get("/p/abc123/timeline")
@@ -20,7 +21,7 @@ def test_serves_index_assets_and_spa_fallback(tmp_path):
 
 
 def test_api_and_ws_paths_are_not_swallowed(tmp_path):
-    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path)))
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
     assert client.get("/api/health").json()["ok"] is True
     assert client.get("/api/nope").status_code == 404
     assert client.get("/api/nope").headers["content-type"].startswith("application/json")
@@ -29,18 +30,18 @@ def test_api_and_ws_paths_are_not_swallowed(tmp_path):
 
 def test_path_traversal_falls_back_to_index(tmp_path):
     (tmp_path / "secret.txt").write_text("secret")
-    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path)))
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
     res = client.get("/..%2fsecret.txt")
     assert "secret" not in res.text
 
 
 def test_no_ui_mounted_without_built_dist(tmp_path):
-    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=tmp_path / "missing"))
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=tmp_path / "missing", allowed_hosts=TEST_HOSTS))
     assert client.get("/").status_code == 404
     assert client.get("/api/health").status_code == 200
 
 
 def test_env_var_selects_dist(tmp_path, monkeypatch):
     monkeypatch.setenv("SETCUT_UI_DIST", str(_dist(tmp_path)))
-    client = TestClient(create_app(data_dir=tmp_path / "d"))
+    client = TestClient(create_app(data_dir=tmp_path / "d", allowed_hosts=TEST_HOSTS))
     assert "setcut-ui" in client.get("/anything").text
