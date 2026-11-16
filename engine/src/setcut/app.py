@@ -1,8 +1,9 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from setcut import paths
 from setcut.api import media, projects, sync, system, ws
@@ -11,7 +12,33 @@ from setcut.jobs.queue import JobQueue
 from setcut.project.store import ProjectStore
 
 
-def create_app(data_dir: Path | None = None) -> FastAPI:
+# engine/src/setcut/app.py -> repo root is three levels up; independent of the CWD.
+DEFAULT_UI_DIST = Path(__file__).resolve().parents[3] / "ui" / "dist"
+
+
+def _resolve_ui_dist(ui_dist: Path | None) -> Path:
+    if ui_dist is not None:
+        return Path(ui_dist)
+    env = os.environ.get("SETCUT_UI_DIST")
+    return Path(env) if env else DEFAULT_UI_DIST
+
+
+def _mount_ui(app: FastAPI, dist: Path) -> None:
+    """Serve the built UI at / with SPA fallback to index.html (never for /api or /ws)."""
+    root = dist.resolve()
+    index = root / "index.html"
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str):
+        if full_path in ("api", "ws") or full_path.startswith(("api/", "ws/")):
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        candidate = (root / full_path).resolve()
+        if full_path and candidate.is_relative_to(root) and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(index)
+
+
+def create_app(data_dir: Path | None = None, ui_dist: Path | None = None) -> FastAPI:
     jobs = JobQueue()
 
     @asynccontextmanager
@@ -38,4 +65,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.include_router(media.router)
     app.include_router(sync.router)
     app.include_router(ws.router)
+    dist = _resolve_ui_dist(ui_dist)
+    if (dist / "index.html").is_file():
+        _mount_ui(app, dist)  # last: the catch-all must not shadow the routers above
     return app

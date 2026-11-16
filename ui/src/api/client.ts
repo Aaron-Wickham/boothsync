@@ -1,0 +1,147 @@
+import type {
+  Camera,
+  CameraPatch,
+  EngineEvent,
+  Fps,
+  Health,
+  Job,
+  PickKind,
+  PickResult,
+  Project,
+  ProjectSettingsPatch,
+  ProjectSummary,
+  SyncResult,
+  WaveformResult,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  detail: string;
+
+  constructor(status: number, code: string, detail = "") {
+    super(detail ? `${code}: ${detail}` : code);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+function describe(value: unknown): string {
+  if (value == null) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+  }
+  if (!res.ok) {
+    let data: Record<string, unknown> | null = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    const code = typeof data?.error === "string" ? data.error : `http_${res.status}`;
+    // Engine errors carry `detail`, sometimes `path`; FastAPI validation errors carry a `detail` list.
+    const detail = describe(data?.detail ?? data?.path ?? res.statusText);
+    throw new ApiError(res.status, code, detail);
+  }
+  return (await res.json()) as T;
+}
+
+const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
+const seg = encodeURIComponent;
+
+export const api = {
+  health: () => request<Health>("GET", "/api/health"),
+
+  listProjects: () => request<ProjectSummary[]>("GET", "/api/projects"),
+  createProject: (name: string, folder?: string) =>
+    request<Project>("POST", "/api/projects", folder ? { name, folder } : { name }),
+  getProject: (id: string) => request<Project>("GET", base(id)),
+  projectJobs: (id: string) => request<Job[]>("GET", `${base(id)}/jobs`),
+  setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
+  addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
+  patchCamera: (id: string, camId: string, patch: CameraPatch) =>
+    request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),
+  deleteCamera: (id: string, camId: string) => request<{ ok: true }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
+  importFiles: (id: string, camId: string, paths: string[]) =>
+    request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }),
+  patchSettings: (id: string, patch: ProjectSettingsPatch) => request<Project>("PATCH", `${base(id)}/settings`, patch),
+
+  resync: (id: string) => request<Job[]>("POST", `${base(id)}/sync`),
+  nudge: (id: string, recId: string, deltaS: number) =>
+    request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/nudge`, { delta_s: deltaS }),
+  setManualOffset: (id: string, recId: string, offsetS: number) =>
+    request<SyncResult>("PUT", `${base(id)}/sync/${seg(recId)}`, { offset_s: offsetS }),
+
+  /** Media URLs are used directly as <video>/<audio> src; the engine serves HTTP Range. */
+  proxyUrl: (id: string, recId: string) => `${base(id)}/proxies/${seg(recId)}`,
+  masterUrl: (id: string) => `${base(id)}/master`,
+  waveform: (id: string, source: string, start: number, end: number, points = 1000) =>
+    request<WaveformResult>(
+      "GET",
+      `${base(id)}/waveform?${new URLSearchParams({
+        source,
+        start: String(start),
+        end: String(end),
+        points: String(points),
+      })}`,
+    ),
+
+  /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
+  pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),
+};
+
+export type { Fps };
+
+const RECONNECT_MS = 1000;
+
+/**
+ * Subscribe to engine events over /ws. Reconnects every 1 s after a drop.
+ * /ws has no replay, so on every (re)connect, including the first, the callback gets a
+ * synthetic `{type: "reconnected"}` event: refetch your state then (GET .../jobs recovers jobs).
+ * Returns an unsubscribe function.
+ */
+export function subscribe(onEvent: (e: EngineEvent) => void): () => void {
+  let ws: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+
+  const connect = () => {
+    if (stopped) return;
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const sock = new WebSocket(`${proto}//${location.host}/ws`);
+    ws = sock;
+    sock.onopen = () => onEvent({ type: "reconnected" });
+    sock.onmessage = (m) => {
+      try {
+        onEvent(JSON.parse(String(m.data)) as EngineEvent);
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+    sock.onclose = () => {
+      if (ws === sock) ws = null;
+      if (!stopped) timer = setTimeout(connect, RECONNECT_MS);
+    };
+    sock.onerror = () => sock.close();
+  };
+
+  connect();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    ws?.close();
+  };
+}

@@ -1,0 +1,63 @@
+# Design System: SetCut UI
+
+Character: a dark, dense, quiet edit bay. The footage and the waveform are the colour; the chrome stays out of the way. Built for one DJ editing at night.
+
+Tokens live in `src/styles/tokens.css` under the same names as below. Components take every colour, size, spacing and radius from tokens; a value outside the system is added here first, with its why.
+
+## Color
+- `--bg` #0F1115, `--surface` #161A20, `--surface-2` #1D222A, `--surface-3` #252B35: cool graphite, a step apart per layer. Neutral black would make video thumbnails glow too hard.
+- `--border` #2A303A, `--border-strong` #3A4250: separation is by 1px borders and surface steps. No shadows except on overlays.
+- `--text` #E6E9EE (15.5:1 on bg), `--text-muted` #9AA3B0 (6.9:1 on surface, 6.3:1 on surface-2): high contrast so small dense text stays readable.
+- `--accent` #5BC8F5 (signal cyan), `--accent-ink` #04141C (9.8:1 on accent). Used ONLY for the primary action, focus ring, the playhead and the running status. Cyan sits 200 degrees from the danger red, and is not one of the generic acid-green or clay accents.
+- `--danger` #FF6B6B for destructive actions and failures. Semantic only.
+- Status colours (see Status and badges): `--st-ok`, `--st-review`, `--st-manual`, `--st-offline`, `--st-running`, `--st-failed`.
+
+## Typography
+- Family: the system stack on purpose (`system-ui` resolves to SF Pro on macOS). SetCut is a local app that must work offline, so no font downloads. Mono is `ui-monospace` (SF Mono): used for timecodes, offsets, ppm, durations and file paths only, with `font-variant-numeric: tabular-nums` so digits do not jitter while scrubbing.
+- Scale (px): 11 `--fs-xs` (badges, table meta) / 12 `--fs-sm` (dense UI, labels) / 13 `--fs-md` (body default) / 16 `--fs-lg` (panel titles) / 22 `--fs-xl` (screen titles).
+- Weights: 400 body, 500 labels and buttons, 600 titles. Sentence case everywhere; no all-caps labels.
+- Line height 1.4 body, 1.2 titles. Line length of prose under 70ch.
+
+## Spacing
+- Base unit 4px: `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 24, `--sp-6` 40.
+- Rhythm: dense. 4 to 8 inside a group, 16 between groups, 24 between panels. Row height 32 (`--row-h`), control height 28 (`--ctl-h`).
+
+## Shape and elevation
+- Radii: `--r-sm` 3px (inputs, buttons, badges), `--r-md` 6px (panels, dialogs). Nothing rounder; this is a tool, not a card kit.
+- Separation: borders and surface steps (flat). Only popovers and dialogs get `--shadow-pop`.
+
+## States
+- Hover: background moves one surface step up (`--surface` -> `--surface-2`), buttons use `--surface-3`; primary uses `color-mix(--accent 88%, white)`.
+- Focus: 2px `--accent` outline with 2px offset on every focusable element (`:focus-visible`). Never removed.
+- Disabled: 45% opacity, `cursor: not-allowed`, no hover change.
+- Active (pressed): `translateY(1px)` only.
+- Selected row or item: `--accent` at 14% over surface plus a 2px accent bar at the left edge.
+
+## Status and badges
+Text colour on a tint of 16% of the colour over `--surface` (ratios measured with the WCAG formula). Always paired with a text label, never colour alone.
+- ok: #5FD38D on #223831, 6.67:1
+- needs_review: #F2B84B on #393327, 7.00:1
+- manual_required: #FF8A4C on #3B2C27, 5.71:1
+- offline: #9AA3B0 on #2B3037, 5.21:1
+- running: #5BC8F5 on #213642, 6.60:1
+- failed: #FF6B6B on #3B272C, 5.00:1
+Labels: ok "Synced", needs_review "Needs review", manual_required "Set manually", offline "Offline", running "Running", failed "Failed".
+
+## Motion
+- 120ms `ease-out` for hover and focus, 200ms for panels. Progress bars animate width at 200ms linear. No entrance animations. `prefers-reduced-motion` disables all transitions.
+
+## Components (class names in `src/styles/app.css`)
+- Button: `.btn` secondary (surface-2, border); `.btn.primary` (accent fill, accent-ink text; one per screen region); `.btn.ghost` (no fill, muted text); `.btn.danger` (danger text and border, fills danger only in a confirm dialog). Height 28, padding 0 12.
+- Input: `.input` height 28, surface fill, border, accent border on focus. Label above in `--fs-sm` muted. Errors under the field in `--danger`, linked with `aria-describedby`.
+- Badge: `.badge` plus `.ok|.review|.manual|.offline|.running|.failed`; 11px, 500 weight, radius 3, padding 1px 6px.
+- Panel: `.panel` surface fill, border, radius 6, header row with title.
+- Table/list rows: `.rows` with 32px rows, 1px dividers, hover surface-2.
+- Progress: `JobProgress`, a 4px bar in accent, message in muted `--fs-sm`, failed turns the bar `--danger` and shows the error.
+- Notice: `.notice` (info) and `.notice.error`: inline, bordered, with a text action ("Retry").
+- Timecode: `.mono` class, `--font-mono`.
+
+## Voice
+- Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name through the flow.
+- Errors say what happened and what to do; no apologies. Example: "Can't reach the engine. Start it with scripts/dev.sh, then retry."
+- Empty states invite the next step: "No projects yet. Create one to start syncing footage."
+- Time is shown as `H:MM:SS.mmm` in mono.
