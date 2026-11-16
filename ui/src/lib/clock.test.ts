@@ -203,7 +203,87 @@ describe("MasterClock: the master audio, extended by a virtual clock over camera
     expect(c.running).toBe(false);
     expect(c.paused).toBe(true);
   });
+
+  it("clears stalled when play() resolves, even without a playing event", async () => {
+    const { c, a } = setup();
+    a!.play.mockImplementation(() => {
+      a!.paused = false;
+      return Promise.resolve();
+    });
+    c.currentTime = 10;
+    c.play();
+    expect(c.paused).toBe(true);
+    await flush();
+    expect(c.paused).toBe(false);
+  });
+
+  it("a play() resolving after pause or a switch to virtual time changes nothing", async () => {
+    const { c, a } = setup();
+    const d = deferred();
+    a!.play.mockImplementation(() => d.promise);
+    c.currentTime = 10;
+    c.play();
+    c.pause();
+    d.resolve();
+    await flush();
+    expect(c.running).toBe(false);
+    expect(c.paused).toBe(true);
+  });
+
+  it("only the latest play() counts: a superseded one's result or rejection is ignored", async () => {
+    const { c, a } = setup();
+    const [first, second, latest] = [deferred(), deferred(), deferred()];
+    a!.play
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+      .mockImplementationOnce(() => latest.promise);
+    const failed = vi.fn();
+    c.onPlayError = failed;
+    c.currentTime = 10;
+    c.play();
+    c.pause();
+    c.play();
+    c.pause();
+    c.play();
+    first.resolve();
+    await flush();
+    expect(c.paused).toBe(true); // still waiting on the latest play()
+    second.reject(new Error("NotAllowedError"));
+    await flush();
+    expect(failed).not.toHaveBeenCalled();
+    expect(c.running).toBe(true);
+    latest.resolve();
+    await flush();
+    expect(c.paused).toBe(false);
+  });
+
+  it("ignores an AbortError from play(): the pause that caused it is handled elsewhere", async () => {
+    const { c, a } = setup();
+    const failed = vi.fn();
+    c.onPlayError = failed;
+    a!.play.mockImplementation(() => Promise.reject(new DOMException("interrupted by pause()", "AbortError")));
+    c.currentTime = 10;
+    c.play();
+    await flush();
+    expect(failed).not.toHaveBeenCalled();
+    expect(c.running).toBe(true);
+  });
 });
+
+const flush = async () => {
+  for (let i = 0; i < 3; i++) await Promise.resolve();
+};
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
 
 /** Counts writes to currentTime from now on. */
 function countWrites(a: AudioLike): () => number {

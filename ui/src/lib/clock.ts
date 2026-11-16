@@ -42,6 +42,8 @@ export class MasterClock implements Clock {
   private readonly frameS: number;
   private isRunning = false;
   private stalled = false;
+  /** Bumped by every audio play(): a promise from an earlier one is superseded. */
+  private playToken = 0;
   private mode: "audio" | "virtual" = "virtual";
   /** Virtual time at `since` (ms). */
   private base = 0;
@@ -168,13 +170,19 @@ export class MasterClock implements Clock {
 
   private startAudio(): void {
     const a = this.audio!;
+    const token = ++this.playToken; // only the latest play() may change the clock
     this.stalled = true;
     const p = a.play();
+    const current = () => token === this.playToken && this.audio === a && this.mode === "audio" && this.isRunning;
     if (p && typeof p.then === "function")
       p.then(
-        () => undefined,
         () => {
-          if (this.audio !== a || this.mode !== "audio" || !this.isRunning) return;
+          // it is moving now, even if no `playing` event follows (already playing, media keys)
+          if (current()) this.stalled = false;
+        },
+        (e: unknown) => {
+          // AbortError: a pause() or a new source interrupted it; that pause is handled where it happens
+          if (!current() || (e as { name?: unknown } | null)?.name === "AbortError") return;
           // never left frozen in audio mode: stop, and let the screen say why
           this.isRunning = false;
           this.stalled = false;
