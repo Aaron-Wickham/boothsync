@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import type { EngineEvent, Job, Project } from "../api/types";
+import type { EngineEvent, Job, Project, ProjectSummary } from "../api/types";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -101,6 +101,42 @@ describe("step nav", () => {
     renderAt();
     expect(await screen.findByText("This project isn't in SetCut anymore.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("offline project folder", () => {
+  const offline = () => new ApiError(404, "project_offline", "");
+  const listed = [{ id: "p1", name: "#012 Warehouse", folder: "/Volumes/T7/Sets/012" }] as ProjectSummary[];
+
+  it("says the folder is offline, names it, and checks again", async () => {
+    getProject.mockRejectedValue(offline());
+    vi.mocked(api.listProjects).mockResolvedValue(listed);
+    renderAt();
+    expect(await screen.findByRole("heading", { name: "Project folder is offline." })).toBeInTheDocument();
+    const help = await screen.findByText(/Connect the drive with/);
+    expect(help).toHaveTextContent("Connect the drive with /Volumes/T7/Sets/012, then Check again.");
+    expect(within(help).getByText("/Volumes/T7/Sets/012")).toHaveClass("mono");
+    expect(screen.queryByText("This project isn't in SetCut anymore.")).toBeNull();
+    getProject.mockResolvedValue(twoCams());
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
+  });
+
+  it("works without the folder when the projects list can't say", async () => {
+    getProject.mockRejectedValue(offline());
+    vi.mocked(api.listProjects).mockRejectedValue(new ApiError(0, "network", ""));
+    renderAt();
+    expect(await screen.findByText("Connect the project's drive, then Check again.")).toBeInTheDocument();
+  });
+
+  it("an unplugged drive after loading reads as offline, not deleted", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue(listed);
+    renderAt();
+    await screen.findByRole("navigation", { name: "Project steps" });
+    getProject.mockRejectedValue(offline());
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByRole("heading", { name: "Project folder is offline." })).toBeInTheDocument();
+    expect(screen.queryByText("This project isn't in SetCut anymore.")).toBeNull();
   });
 });
 

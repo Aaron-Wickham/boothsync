@@ -13,6 +13,9 @@ describe("describeError", () => {
       "That folder already has a SetCut project. Choose another.",
     );
     expect(describeError(new ApiError(409, "not_retryable", ""), "x")).toBe("That job can't be retried.");
+    expect(describeError(new ApiError(404, "project_offline", ""), "x")).toBe(
+      "Project folder is offline. Connect its drive, then try again.",
+    );
   });
   it("uses the engine detail, else the fallback; never a raw code or exception", () => {
     expect(describeError(new ApiError(500, "boom", "disk full"), "x")).toBe("disk full");

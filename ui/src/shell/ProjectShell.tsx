@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
 import ImportSkeleton from "../components/ImportSkeleton";
 import SyncSkeleton from "../components/SyncSkeleton";
@@ -19,7 +20,9 @@ export default function ProjectShell() {
   const { project } = state;
 
   let body;
-  if (state.notFound) {
+  if (state.offline) {
+    body = <ProjectOffline folder={state.offlineFolder} onCheck={state.refetch} />;
+  } else if (state.notFound) {
     body = (
       <main className="workspace">
         <h1>This project isn't in SetCut anymore.</h1>
@@ -65,5 +68,36 @@ export default function ProjectShell() {
     <AppFrame projectId={id} state={state}>
       {body}
     </AppFrame>
+  );
+}
+
+/** The project folder can't be reached (its drive is unplugged): not the same as a deleted project. */
+function ProjectOffline({ folder, onCheck }: { folder: string | null; onCheck: () => Promise<unknown> }) {
+  const [checking, setChecking] = useState(false);
+  async function check() {
+    setChecking(true);
+    try {
+      await onCheck();
+    } finally {
+      setChecking(false);
+    }
+  }
+  return (
+    <main className="workspace">
+      <h1>Project folder is offline.</h1>
+      {folder ? (
+        <p>
+          Connect the drive with <span className="mono">{folder}</span>, then Check again.
+        </p>
+      ) : (
+        <p>Connect the project's drive, then Check again.</p>
+      )}
+      <p className="row">
+        <button className="btn primary" disabled={checking} onClick={() => void check()}>
+          {checking ? "Checking…" : "Check again"}
+        </button>
+        <Link to="/">Back to projects</Link>
+      </p>
+    </main>
   );
 }

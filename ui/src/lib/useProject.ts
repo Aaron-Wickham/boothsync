@@ -8,8 +8,12 @@ export interface ProjectState {
   jobs: Job[];
   /** First load in flight (no data yet). */
   loading: boolean;
-  /** 404: the project is gone. */
+  /** 404 not_found: the project is gone. */
   notFound: boolean;
+  /** 404 project_offline: the project folder can't be reached (drive unplugged). */
+  offline: boolean;
+  /** The offline project's folder, from the projects list, when known. */
+  offlineFolder: string | null;
   /** Last load error when there is no data to show. */
   error: ApiError | null;
   /** Resolves with the fresh project, or null when the request failed or was superseded. */
@@ -31,6 +35,8 @@ export function useProject(id: string): ProjectState {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [offlineFolder, setOfflineFolder] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const seq = useRef(0);
   const idRef = useRef(id);
@@ -44,6 +50,7 @@ export function useProject(id: string): ProjectState {
         setProject(p);
         setJobs(j);
         setNotFound(false);
+        setOffline(false);
         setError(null);
         setLoading(false);
         return p;
@@ -51,7 +58,14 @@ export function useProject(id: string): ProjectState {
       (e) => {
         if (mine !== seq.current) return null;
         const err = asApiError(e);
-        if (err.status === 404) setNotFound(true);
+        if (err.code === "project_offline") {
+          setOffline(true);
+          setNotFound(false);
+          api.listProjects().then(
+            (list) => mine === seq.current && setOfflineFolder(list.find((s) => s.id === idRef.current)?.folder ?? null),
+            () => {},
+          );
+        } else if (err.status === 404) setNotFound(true);
         else setError(err);
         setLoading(false);
         return null;
@@ -64,6 +78,8 @@ export function useProject(id: string): ProjectState {
     setJobs([]);
     setLoading(true);
     setNotFound(false);
+    setOffline(false);
+    setOfflineFolder(null);
     setError(null);
     void refetch();
     return () => {
@@ -90,7 +106,7 @@ export function useProject(id: string): ProjectState {
     }
   });
 
-  return { project, jobs, loading, notFound, error, refetch, upsertJob };
+  return { project, jobs, loading, notFound, offline, offlineFolder, error, refetch, upsertJob };
 }
 
 export interface ProjectContextValue extends ProjectState {

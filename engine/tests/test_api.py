@@ -395,3 +395,18 @@ def test_pick_failure_and_timeout(client, monkeypatch):
     assert "(-1743)" in r.json()["detail"]
     monkeypatch.setattr(subprocess, "run", _fake_run(raises=subprocess.TimeoutExpired("osascript", 1)))
     assert client.post("/api/system/pick", json={"kind": "files"}).status_code == 504
+
+
+def test_offline_project_folder_is_404_project_offline_for_reads_and_writes(client, tmp_path):
+    # final review #4: an unplugged drive is reported as offline, never as a deleted project
+    r = client.post("/api/projects", json={"name": "Gig", "folder": str(tmp_path / "drive")})
+    pid = r.json()["id"]
+    (tmp_path / "drive").rename(tmp_path / "unplugged")
+    for method, url, body in [
+        ("get", f"/api/projects/{pid}", None),
+        ("post", f"/api/projects/{pid}/cameras", {}),
+        ("patch", f"/api/projects/{pid}/settings", {"width": 1920}),
+    ]:
+        r = client.request(method.upper(), url, json=body)
+        assert r.status_code == 404, (url, r.text)
+        assert r.json()["error"] == "project_offline", url

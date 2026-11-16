@@ -77,6 +77,10 @@ def project_view(project: Project) -> Project:
     return project.model_copy(update=update)
 
 
+def _offline(project_id: str) -> ApiError:
+    return ApiError(404, {"error": "project_offline", "project_id": project_id})
+
+
 class Services:
     def __init__(self, store: ProjectStore, jobs: JobQueue):
         self.store = store
@@ -98,14 +102,21 @@ class Services:
         except KeyError:
             raise
         except OSError:
-            raise ApiError(404, {"error": "project_offline", "project_id": project_id}) from None
+            raise _offline(project_id) from None
 
     def mutate(self, project_id: str, fn: Callable[[Project], T]) -> T:
-        """Load-modify-save under the project's lock, then announce project_changed."""
+        """Load-modify-save under the project's lock, then announce project_changed.
+        An unreachable project folder (drive unplugged) is 404 project_offline."""
         with self._lock(project_id):
-            project = self.store.load(project_id)
+            try:
+                project = self.store.load(project_id)
+            except OSError:
+                raise _offline(project_id) from None
             result = fn(project)
-            self.store.save(project)
+            try:
+                self.store.save(project)
+            except OSError:
+                raise _offline(project_id) from None
         self.jobs.publish_project_changed(project_id)
         return result
 
