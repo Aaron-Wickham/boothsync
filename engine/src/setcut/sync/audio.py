@@ -1,0 +1,102 @@
+"""Audio loading and onset envelopes for sync."""
+
+from __future__ import annotations
+
+import subprocess
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import butter, resample_poly, sosfiltfilt
+
+from setcut.media.ffmpeg import FFmpegError
+
+_READ_CHUNK = 1 << 22  # 4 MiB
+_ENV_CHUNK_S = 60.0
+
+
+def _concat_quote(path: str) -> str:
+    # concat demuxer: single-quoted, with ' written as '\''
+    return "'" + path.replace("'", "'\\''") + "'"
+
+
+def load_audio(paths: list[Path], sr: int = 16000) -> np.ndarray:
+    """Decode the first audio stream of `paths` (concatenated in order) to mono float32.
+
+    ffmpeg resamples to `sr` and writes raw f32le to a pipe. Chunks are read into
+    one growing buffer so peak memory stays near one copy of the result.
+    """
+    if not paths:
+        raise ValueError("load_audio needs at least one path")
+    with tempfile.TemporaryDirectory(prefix="setcut-audio-") as tmp:
+        if len(paths) == 1:
+            inp = ["-i", str(paths[0])]
+        else:
+            lst = Path(tmp) / "concat.txt"
+            lst.write_text(
+                "".join(f"file {_concat_quote(str(Path(p).resolve()))}\n" for p in paths),
+                encoding="utf-8",
+            )
+            inp = ["-f", "concat", "-safe", "0", "-i", str(lst)]
+        cmd = [
+            "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
+            *inp, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(sr),
+            "-f", "f32le", "pipe:1",
+        ]
+        with tempfile.TemporaryFile(dir=tmp) as err:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err)
+            assert proc.stdout is not None
+            buf = bytearray()
+            try:
+                while chunk := proc.stdout.read(_READ_CHUNK):
+                    buf += chunk
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
+            rc = proc.wait()
+            if rc != 0:
+                err.seek(0)
+                raise FFmpegError(err.read().decode("utf-8", "replace")[-2000:])
+    usable = len(buf) - len(buf) % 4
+    del buf[usable:]
+    return np.frombuffer(buf, dtype=np.float32)
+
+
+def envelope(x: np.ndarray, sr: int, out_sr: int = 1000) -> np.ndarray:
+    """Onset-strength envelope at `out_sr`.
+
+    Rectify, low-pass and decimate (block mean, done in chunks so no full-length
+    float copy of `x` is made), smooth, log-compress relative to the signal's own
+    level (so camera and master gain differences cancel), then keep the positive
+    first difference: sharp rises (kick-drum attacks) dominate, sustained energy
+    does not.
+    """
+    x = np.asarray(x)
+    if sr % out_sr == 0:
+        f = sr // out_sr
+        n_out = len(x) // f
+        env = np.empty(n_out, dtype=np.float32)
+        step = max(1, int(_ENV_CHUNK_S * out_sr))
+        for o0 in range(0, n_out, step):
+            o1 = min(n_out, o0 + step)
+            blk = np.abs(x[o0 * f : o1 * f].astype(np.float32, copy=False))
+            env[o0:o1] = blk.reshape(-1, f).mean(axis=1)
+    else:
+        env = resample_poly(np.abs(x).astype(np.float32), out_sr, sr).astype(np.float32)
+        np.maximum(env, 0, out=env)
+    if len(env) < 16:
+        return np.zeros(len(env), dtype=np.float32)
+    # ~50 Hz smoothing: keeps attacks a few ms sharp, removes carrier ripple.
+    sos = butter(2, min(50.0, 0.4 * out_sr), fs=out_sr, output="sos")
+    env = sosfiltfilt(sos, env).astype(np.float32)
+    np.maximum(env, 0, out=env)
+    level = float(np.mean(env))
+    if level <= 0:
+        return np.zeros(len(env), dtype=np.float32)
+    comp = np.log1p(env * (100.0 / level))
+    onset = np.empty_like(comp)
+    onset[0] = 0.0
+    np.subtract(comp[1:], comp[:-1], out=onset[1:])
+    np.maximum(onset, 0, out=onset)
+    return onset.astype(np.float32, copy=False)
