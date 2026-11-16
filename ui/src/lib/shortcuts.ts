@@ -49,10 +49,13 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "← →", action: "Back or forward 1 frame" },
   { keys: "⇧← ⇧→", action: "Back or forward 5 frames" },
   { keys: "↑ ↓", action: "Previous or next coverage edge" },
-  { keys: "Home End", action: "Master start or end" },
+  { keys: "Home End", action: "First or last camera frame (before and after the master)" },
+  { keys: "⇧Home ⇧End", action: "Master start or end" },
   { keys: "= −", action: "Zoom in or out around the playhead" },
   { keys: "\\", action: "Zoom to fit" },
   { keys: "T", action: "Speak the timecode" },
+  { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },
+  { keys: "⇧ wheel", action: "Pan" },
   { keys: "↵", action: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
 ];
 

@@ -59,7 +59,10 @@
   --proxy-max-w: 480px;
   --strip-h: 72px;
   --wave-h: 120px;
-  --grid-max-h: 55vh;
+  --grid-max-h: 55dvh;
+  --selected-bar: 2px;
+  --selected-bg: color-mix(in oklab, var(--accent) 14%, var(--surface));
+  --outside-master: color-mix(in srgb, var(--bg) 55%, transparent);
   --transport-h: 40px;
   --lane-head-w: 180px;
   --ruler-h: 24px;

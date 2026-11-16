@@ -1,8 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import type { Fps } from "../api/types";
 import { peakScale, prepare, token } from "../lib/canvas";
-import { formatTimecode } from "../lib/timecode";
-import { tickLabel, tickStep, tickTimes, timeToX, xToTime, type LaneInfo, type View } from "../lib/timeline";
+import {
+  frameTicks,
+  signedTimecode,
+  tickLabel,
+  tickStep,
+  tickTimes,
+  timeToX,
+  wheelPixels,
+  xToTime,
+  type LaneInfo,
+  type View,
+} from "../lib/timeline";
 import type { MasterPeaks } from "../lib/useMasterPeaks";
 import { useCanvasSize } from "./CheckPointStrip";
 import Lane, { LaneHead } from "./Lane";
@@ -13,29 +23,33 @@ interface Props {
   projectId: string;
   lanes: LaneInfo[];
   view: View;
+  /** Playhead range (the master plus camera pre-roll and tail). */
+  extent: View;
   widthPx: number;
   onWidth: (px: number) => void;
   t: number;
+  /** While playing, the slider reports whole seconds so screen readers don't chatter every frame. */
+  playing: boolean;
   fps: Fps;
   masterDuration: number;
   master: MasterState;
   peaks: { span: MasterPeaks | null; error: boolean; retry: () => void };
   selectedCam: string | null;
   /** Pointer seeking: down, each move while dragging, release. */
-  onScrub: (masterT: number, phase: "start" | "move" | "end") => void;
+  onScrub: (t: number, phase: "start" | "move" | "end") => void;
   /** ↵ on a coverage block. */
-  onSeek: (masterT: number) => void;
-  /** Wheel zoom (factor > 1 zooms in) around a master time. */
+  onSeek: (t: number) => void;
+  /** Zoom (factor > 1 zooms in) around a time. */
   onZoomAt: (factor: number, anchorT: number) => void;
-  /** Wheel pan, seconds. */
+  /** Pan, seconds. */
   onPan: (dt: number) => void;
 }
 
-/** Vertical wheel: this much zoom per px of delta; a pinch (ctrl + wheel) reports smaller deltas. */
-const WHEEL_ZOOM = 0.002;
+/** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
 const PINCH_ZOOM = 0.01;
+const WHEEL_ZOOM = 0.002;
 
-function MasterWave({ span, view, widthPx }: { span: MasterPeaks | null; view: View; widthPx: number }) {
+function MasterWave({ span, view, widthPx, dim }: { span: MasterPeaks | null; view: View; widthPx: number; dim: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(box);
@@ -62,15 +76,28 @@ function MasterWave({ span, view, widthPx }: { span: MasterPeaks | null; view: V
     }
   }, [span, view.start, view.end, widthPx, size]);
   return (
-    <div ref={box} className="tl-wave">
+    <div ref={box} className={`tl-wave${dim ? " dim" : ""}`}>
       <canvas ref={canvas} aria-hidden="true" />
     </div>
   );
 }
 
+/** Veils over the parts of a row before master 0 and after the master's end (camera pre-roll and tail). */
+function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx: number; masterDuration: number }) {
+  if (widthPx <= 0) return null;
+  const x0 = Math.min(widthPx, Math.max(0, timeToX(0, view, widthPx)));
+  const x1 = Math.min(widthPx, Math.max(0, timeToX(masterDuration, view, widthPx)));
+  return (
+    <>
+      {x0 > 0 && <span className="outside-master" style={{ left: 0, width: `${x0}px` }} aria-hidden="true" />}
+      {x1 < widthPx && <span className="outside-master" style={{ left: `${x1}px`, width: `${widthPx - x1}px` }} aria-hidden="true" />}
+    </>
+  );
+}
+
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, widthPx, onWidth, t, fps, masterDuration, master, peaks, selectedCam, onSeek } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const size = useCanvasSize(tracks);
   const live = useRef(props);
@@ -80,22 +107,24 @@ export default function Timeline(props: Props) {
     if (tracks.current) onWidth(tracks.current.clientWidth);
   }, [size, onWidth]);
 
-  // Non-passive, so the page doesn't scroll while he zooms.
+  // Zoom needs a modifier (pinch is ctrl + wheel on a trackpad), so a plain wheel still scrolls the page.
   useEffect(() => {
     const el = tracks.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       const p = live.current;
       if (p.widthPx <= 0) return;
-      e.preventDefault();
+      const dx = wheelPixels(e.deltaX, e.deltaMode, p.widthPx);
+      const dy = wheelPixels(e.deltaY, e.deltaMode, p.widthPx);
       const secPerPx = (p.view.end - p.view.start) / p.widthPx;
-      const horizontal = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
-      if (horizontal) {
-        p.onPan((e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * secPerPx);
-        return;
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        e.preventDefault();
+        const x = e.clientX - el.getBoundingClientRect().left;
+        p.onZoomAt(Math.exp(-dy * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM)), xToTime(x, p.view, p.widthPx));
+      } else if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
+        e.preventDefault();
+        p.onPan((e.shiftKey && !dx ? dy : dx) * secPerPx);
       }
-      const x = e.clientX - el.getBoundingClientRect().left;
-      p.onZoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM)), xToTime(x, p.view, p.widthPx));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -103,7 +132,9 @@ export default function Timeline(props: Props) {
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as Element).closest("a, .lane-note")) return;
+    e.preventDefault(); // no text selection or focus jump while scrubbing
     const el = e.currentTarget;
+    el.setPointerCapture?.(e.pointerId);
     const at = (clientX: number) => {
       const p = live.current;
       const x = Math.min(p.widthPx, Math.max(0, clientX - el.getBoundingClientRect().left));
@@ -115,6 +146,7 @@ export default function Timeline(props: Props) {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      if (el.hasPointerCapture?.(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
       live.current.onScrub(at(ev.clientX), "end");
     };
     window.addEventListener("pointermove", move);
@@ -122,10 +154,11 @@ export default function Timeline(props: Props) {
     window.addEventListener("pointercancel", up);
   };
 
-  const step = widthPx > 0 ? tickStep(view.end - view.start, widthPx) : 0;
+  const frames = frameTicks(view, widthPx, fps);
+  const step = widthPx > 0 && !frames ? tickStep(view.end - view.start, widthPx) : 0;
   const ticks = step ? tickTimes(view, step) : [];
   const phX = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
-  const tc = formatTimecode(t, fps);
+  const ariaT = playing ? Math.floor(t) : t;
 
   return (
     <section className="timeline panel" aria-label="Timeline">
@@ -133,7 +166,7 @@ export default function Timeline(props: Props) {
         <div className="tl-head ruler-head" />
         <div className="tl-head master-head strong">Master</div>
         {lanes.map((l) => (
-          <LaneHead key={l.camera.id} lane={l} selected={l.camera.id === selectedCam} />
+          <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} />
         ))}
       </div>
       <div ref={tracks} className="tl-tracks" data-testid="tracks" onPointerDown={onPointerDown}>
@@ -143,11 +176,20 @@ export default function Timeline(props: Props) {
           role="slider"
           tabIndex={0}
           aria-label="Playhead"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(masterDuration * 1000) / 1000}
-          aria-valuenow={Math.round(t * 1000) / 1000}
-          aria-valuetext={tc}
+          aria-valuemin={Math.round(extent.start * 1000) / 1000}
+          aria-valuemax={Math.round(extent.end * 1000) / 1000}
+          aria-valuenow={Math.round(ariaT * 1000) / 1000}
+          aria-valuetext={signedTimecode(ariaT, fps)}
         >
+          <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
+          {frames?.lines.map((s) => (
+            <span key={`f${s}`} className="frame-line" style={{ left: `${timeToX(s, view, widthPx)}px` }} aria-hidden="true" />
+          ))}
+          {frames?.labels.map((l) => (
+            <span key={`l${l.t}`} className="tick mono" style={{ left: `${timeToX(l.t, view, widthPx)}px` }}>
+              {l.text}
+            </span>
+          ))}
           {ticks.map((s) => (
             <span key={s} className="tick mono" style={{ left: `${timeToX(s, view, widthPx)}px` }}>
               {tickLabel(s)}
@@ -155,8 +197,9 @@ export default function Timeline(props: Props) {
           ))}
         </div>
         <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane">
-          {master === "ok" && <MasterWave span={peaks.span} view={view} widthPx={widthPx} />}
-          {master === "offline" && <span className="lane-note">Master audio is offline.</span>}
+          {master === "ok" && <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} />}
+          <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
+          {master === "offline" && <span className="lane-note">Master audio is offline. Connect the drive.</span>}
           {master === "unset" && <span className="lane-note">No master audio yet.</span>}
           {master === "ok" && peaks.error && (
             <span className="lane-note">
@@ -168,7 +211,7 @@ export default function Timeline(props: Props) {
           )}
         </div>
         {lanes.map((l) => (
-          <Lane key={l.camera.id} lane={l} projectId={projectId} view={view} widthPx={widthPx} selected={l.camera.id === selectedCam} onSeek={onSeek} />
+          <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} />
         ))}
         {phX >= 0 && phX <= widthPx && <div className="tl-playhead" style={{ left: `${phX}px` }} aria-hidden="true" />}
       </div>

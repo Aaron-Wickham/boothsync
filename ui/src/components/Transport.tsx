@@ -1,4 +1,6 @@
+import { useId } from "react";
 import type { Fps } from "../api/types";
+import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
 
 interface Props {
@@ -6,60 +8,81 @@ interface Props {
   t: number;
   duration: number;
   fps: Fps;
-  /** Why play is off ("Master audio is offline."), null when it can play. */
+  /** Why play is off ("Master audio is offline. Connect the drive."), null when it can play. */
   blocked: string | null;
-  /** Shown with a Retry when the master failed to load. */
-  loadError: boolean;
-  onRetryLoad: () => void;
+  /** The master failed to load: a Retry sits next to the reason. */
+  onRetryLoad: (() => void) | null;
+  /** The master is waiting for data while playing. */
+  buffering: boolean;
   onToggle: () => void;
   zoomPos: number;
+  /** Seconds visible, for the slider's spoken value. */
+  visibleS: number;
   onZoomPos: (pos: number) => void;
   onZoomStep: (dir: 1 | -1) => void;
   onFit: () => void;
   canZoom: boolean;
+  /** Auto-follow was turned off by a manual pan: offer to turn it back on. */
+  onFollow: (() => void) | null;
 }
 
 /** "29.97", "30", "23.976" */
 export const fpsLabel = (fps: Fps): string => `${Number((fps.num / fps.den).toFixed(3))} fps`;
 
-export default function Transport({ playing, t, duration, fps, blocked, loadError, onRetryLoad, onToggle, zoomPos, onZoomPos, onZoomStep, onFit, canZoom }: Props) {
+/** Sticky under the app bar, so play and the timecode never scroll away. */
+export default function Transport(p: Props) {
+  const tcLabel = useId();
   return (
     <div className="transport">
-      <button type="button" className="btn play-btn" aria-label={playing ? "Pause" : "Play"} disabled={blocked !== null} onClick={onToggle}>
-        <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span>
+      <button type="button" className="btn play-btn" aria-label={p.playing ? "Pause" : "Play"} disabled={p.blocked !== null} onClick={p.onToggle}>
+        <span aria-hidden="true">{p.playing ? "❚❚" : "▶"}</span>
       </button>
-      <span className="mono tc" role="timer" aria-live="off" aria-label="Playhead time">
-        {formatTimecode(t, fps)}
+      <span id={tcLabel} className="sr-only">
+        Playhead time
       </span>
-      <span className="mono muted">{`/ ${formatTimecode(duration, fps)}`}</span>
-      <span className="muted fps">{fpsLabel(fps)}</span>
-      {blocked && <span className="muted transport-note">{blocked}</span>}
-      {!blocked && loadError && (
-        <span className="transport-note" role="alert">
-          Couldn't load the master audio.{" "}
-          <button type="button" className="btn ghost inline-btn" onClick={onRetryLoad}>
-            Retry
-          </button>
+      <span className="mono tc" role="timer" aria-live="off" aria-describedby={tcLabel}>
+        {signedTimecode(p.t, p.fps)}
+      </span>
+      <span className="mono muted">{`/ ${formatTimecode(p.duration, p.fps)}`}</span>
+      <span className="muted fps">{fpsLabel(p.fps)}</span>
+      {p.blocked && (
+        <span className="transport-note" role={p.onRetryLoad ? "alert" : undefined}>
+          {p.blocked}
+          {p.onRetryLoad && (
+            <>
+              {" "}
+              <button type="button" className="btn ghost inline-btn" onClick={p.onRetryLoad}>
+                Retry
+              </button>
+            </>
+          )}
         </span>
       )}
+      {!p.blocked && p.buffering && <span className="muted transport-note">Buffering master…</span>}
       <div className="zoom row">
-        <button type="button" className="btn ghost" aria-label="Zoom out" disabled={!canZoom} onClick={() => onZoomStep(-1)}>
+        {p.onFollow && (
+          <button type="button" className="btn ghost" aria-label="Follow playhead" onClick={p.onFollow}>
+            Follow
+          </button>
+        )}
+        <button type="button" className="btn ghost" aria-label="Zoom out" disabled={!p.canZoom} onClick={() => p.onZoomStep(-1)}>
           −
         </button>
         <input
           type="range"
           className="zoom-slider"
           aria-label="Zoom"
+          aria-valuetext={`${p.visibleS.toFixed(1)} s visible`}
           min={0}
           max={1000}
-          value={zoomPos}
-          disabled={!canZoom}
-          onChange={(e) => onZoomPos(Number(e.target.value))}
+          value={p.zoomPos}
+          disabled={!p.canZoom}
+          onChange={(e) => p.onZoomPos(Number(e.target.value))}
         />
-        <button type="button" className="btn ghost" aria-label="Zoom in" disabled={!canZoom} onClick={() => onZoomStep(1)}>
+        <button type="button" className="btn ghost" aria-label="Zoom in" disabled={!p.canZoom} onClick={() => p.onZoomStep(1)}>
           +
         </button>
-        <button type="button" className="btn" disabled={!canZoom} onClick={onFit}>
+        <button type="button" className="btn" disabled={!p.canZoom} onClick={p.onFit}>
           Fit
         </button>
       </div>

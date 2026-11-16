@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvent, Project, SyncResult } from "../api/types";
 import { formatTimecode } from "../lib/timecode";
+import { MINUS } from "../lib/timeline";
 import { cam, job, media, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -106,8 +107,8 @@ describe("Timeline: lanes", () => {
   it("names a block with camera, file, master span and status", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    expect(within(lane("Cam 2")).getByRole("button", { name: "Cam 2 GX010044, 0:00:50 to 0:09:10, Needs review" })).toBeInTheDocument();
-    expect(within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 0:01:40 to 0:18:20, Synced" })).toBeInTheDocument();
+    expect(within(lane("Cam 2")).getByRole("button", { name: "Cam 2 GX010044, 0:00:50.000 to 0:09:10.000, Needs review" })).toBeInTheDocument();
+    expect(within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 0:01:40.000 to 0:18:20.000, Synced" })).toBeInTheDocument();
   });
 
   it("marks a status edge on blocks that are not ok and shows +n chapters", async () => {
@@ -127,14 +128,34 @@ describe("Timeline: lanes", () => {
     expect(off).toHaveTextContent("Offline");
   });
 
-  it("lists recordings it can't place as not synced, with a Set offset link to Sync review", async () => {
+  it("lists recordings it can't place in the lane head, with Set offset per recording that needs one", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    const l3 = lane("Cam 3");
-    expect(l3).toHaveTextContent("1 not synced: GX010051");
-    expect(within(l3).queryAllByRole("button", { name: /GX/ })).toHaveLength(0);
-    const link = within(l3).getByRole("link", { name: "Set offset" });
-    expect(link).toHaveAttribute("href", "/p/p1/sync?rec=r4");
+    expect(within(lane("Cam 3")).queryAllByRole("button", { name: /GX/ })).toHaveLength(0);
+    expect(lane("Cam 3")).not.toHaveTextContent("not synced"); // never drawn over coverage
+    const head = screen.getByTestId("lane-head-c3");
+    expect(head).toHaveTextContent("1 not synced: GX010051");
+    expect(within(head).getByRole("link", { name: "Set offset for GX010051" })).toHaveAttribute("href", "/p/p1/sync?rec=r4");
+  });
+
+  it("a recording still syncing says so and offers no link", async () => {
+    const p = set012();
+    p.cameras[2].recordings.push(rec("r5", { files: ["/Volumes/T7/012/GX020051.MP4"] }));
+    a.getProject.mockResolvedValue(p);
+    a.projectJobs.mockResolvedValue([job("j5", { kind: "sync", target: "r5", status: "running" })]);
+    renderScreen();
+    const head = await screen.findByTestId("lane-head-c3");
+    expect(head).toHaveTextContent("2 not synced");
+    expect(head).toHaveTextContent("GX020051 Syncing…");
+    expect(within(head).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("set by hand gets its badge and an ok-coloured edge", async () => {
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: placed(100, { status: "manual" }) } }));
+    renderScreen();
+    const head = await screen.findByTestId("lane-head-c1");
+    expect(within(head).getByText("Set by hand")).toHaveClass("badge", "ok");
+    expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveClass("edge-ok");
   });
 
   it("puts label, role and the most urgent badge in each lane header", async () => {
@@ -223,20 +244,86 @@ describe("Timeline: video grid", () => {
   it("double-click maximises a tile, Esc restores", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    fireEvent.doubleClick(screen.getByTestId("tile-c2"));
-    // the other tiles stay mounted (their buffers survive) but hidden
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Cam 2, DJ face" }));
+    // the other tiles stay mounted (their buffers survive) but hidden, and the tile says so
     expect(screen.getByTestId("tile-c1")).not.toBeVisible();
     expect(screen.getByTestId("tile-c2")).toHaveClass("max");
+    expect(within(screen.getByTestId("tile-c2")).getByText("2 cameras hidden")).toBeInTheDocument();
+    expect(within(screen.getByTestId("tile-c2")).getByRole("button", { name: "Restore · Esc" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.getByTestId("tile-c1")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cam 2, DJ face" })).toHaveFocus();
   });
 
   it("clicking a tile selects that camera's lane", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    fireEvent.click(screen.getByTestId("tile-c2"));
+    const t2 = screen.getByRole("button", { name: "Cam 2, DJ face" });
+    expect(t2).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(t2);
     expect(screen.getByTestId("lane-head-c2")).toHaveClass("selected");
     expect(screen.getByTestId("lane-head-c1")).not.toHaveClass("selected");
+    expect(t2).toHaveAttribute("aria-pressed", "true");
+    // focus selects too
+    fireEvent.focus(screen.getByRole("button", { name: "Cam 1, Wide" }));
+    expect(screen.getByTestId("lane-head-c1")).toHaveClass("selected");
+  });
+
+  it("a visible maximise button per tile; ↵ on a focused tile maximises", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.click(screen.getByRole("button", { name: "Maximise Cam 1" }));
+    expect(screen.getByTestId("tile-c1")).toHaveClass("max");
+    fireEvent.click(screen.getByRole("button", { name: "Restore · Esc" }));
+    expect(screen.getByTestId("tile-c2")).toBeVisible();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cam 2, DJ face" }), { key: "Enter" });
+    expect(screen.getByTestId("tile-c2")).toHaveClass("max");
+  });
+
+  it("shows the selected camera's sync numbers in its caption", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.click(screen.getByRole("button", { name: "Cam 1, Wide" }));
+    expect(within(screen.getByTestId("tile-c1")).getByText("offset 1:40.000 · +0.0 ppm · nudge +0 f · 97%")).toBeInTheDocument();
+  });
+
+  it("dims a tile's picture while its seek is in flight", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 300, pointerId: 1 }); // 600 s, inside Cam 1
+    fireEvent.pointerUp(window, { clientX: 300, pointerId: 1 });
+    const v1 = document.querySelector('video[aria-label="Cam 1, Wide"]') as HTMLVideoElement;
+    fireEvent(v1, new Event("seeking"));
+    expect(screen.getByTestId("tile-c1")).toHaveClass("seeking");
+    fireEvent(v1, new Event("seeked"));
+    expect(screen.getByTestId("tile-c1")).not.toHaveClass("seeking");
+  });
+
+  it("a proxy that fails to load says so and can be retried", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 300, pointerId: 1 }); // 600 s, inside Cam 1
+    fireEvent.pointerUp(window, { clientX: 300, pointerId: 1 });
+    const v1 = document.querySelector('video[aria-label="Cam 1, Wide"]') as HTMLVideoElement;
+    const load = vi.spyOn(v1, "load");
+    fireEvent(v1, new Event("error"));
+    const tile = screen.getByTestId("tile-c1");
+    expect(within(tile).getByText("Couldn't load the proxy.")).toBeInTheDocument();
+    fireEvent.click(within(tile).getByRole("button", { name: "Retry" }));
+    expect(load).toHaveBeenCalled();
+    expect(within(tile).queryByText("Couldn't load the proxy.")).toBeNull();
+  });
+
+  it("a proxy still building says it will play when ready", async () => {
+    const p = set012();
+    p.cameras[0].recordings[0].proxy_path = null;
+    a.getProject.mockResolvedValue(p);
+    a.projectJobs.mockResolvedValue([job("jp", { kind: "proxy", target: "r1", status: "running" })]);
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "ArrowDown" }); // 50 s
+    fireEvent.keyDown(window, { key: "ArrowDown" }); // 100 s: Cam 1 starts
+    expect(within(screen.getByTestId("tile-c1")).getByText("Proxy is still building. It will play when it's ready.")).toBeInTheDocument();
   });
 
   it("puts the 16:9 crop guide on an 8:7 picture", async () => {
@@ -286,21 +373,53 @@ describe("Timeline: transport and seeking", () => {
     expect(v1.currentTime).toBeCloseTo(540);
   });
 
-  it("Space plays, K pauses; the button follows the master's state", async () => {
+  it("Space plays, K pauses", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     expect(play).toHaveBeenCalled();
-    act(() => {
-      masterAudio().dispatchEvent(new Event("play"));
-    });
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "k", code: "KeyK" });
     expect(pause).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("an external pause of the master (not ours) stops playback", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
     act(() => {
       masterAudio().dispatchEvent(new Event("pause"));
     });
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("a master that fails to load disables Play with the reason and a retry", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    const load = vi.spyOn(masterAudio(), "load");
+    act(() => {
+      masterAudio().dispatchEvent(new Event("error"));
+    });
+    expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
+    expect(screen.getByText("Couldn't load the master audio.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(load).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+  });
+
+  it("says when the master is buffering while playing", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    act(() => {
+      masterAudio().dispatchEvent(new Event("waiting"));
+    });
+    expect(screen.getByText("Buffering master…")).toBeInTheDocument();
+    act(() => {
+      masterAudio().dispatchEvent(new Event("playing"));
+    });
+    expect(screen.queryByText("Buffering master…")).toBeNull();
   });
 
   it("arrows step one frame (five with shift); Home and End jump to the master's ends", async () => {
@@ -353,8 +472,8 @@ describe("Timeline: transport and seeking", () => {
     await screen.findByRole("group", { name: "Cam 1 lane" });
     fireEvent.keyDown(window, { key: "=" });
     const b = within(lane("Cam 1")).getByRole("button", { name: /GX010021/ });
-    // view 0..1000 s: the block starts at 100 px and runs off the right edge (clipped 2 px past it)
-    expect(b).toHaveStyle({ left: "100px", width: "902px" });
+    // view 0..1000 s: the block starts at 100 px and runs off the right edge (clipped at it)
+    expect(b).toHaveStyle({ left: "100px", width: "900px" });
     fireEvent.keyDown(window, { key: "\\" });
     expect(b).toHaveStyle({ width: "500px", left: "50px" });
   });
@@ -370,13 +489,16 @@ describe("Timeline: transport and seeking", () => {
     expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveStyle({ left: "50px", width: "500px" });
   });
 
-  it("the wheel zooms around the pointer; shift + wheel pans", async () => {
+  it("pinch or ⌘ + wheel zooms around the pointer; shift + wheel pans; a plain wheel scrolls the page", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     const tracks = screen.getByTestId("tracks");
     const b = within(lane("Cam 1")).getByRole("button", { name: /GX010021/ });
-    // pointer at the block's start (x = 50): it stays put while the block widens
+    // a plain vertical wheel scrolls the page: no zoom
     fireEvent.wheel(tracks, { deltaY: -200, clientX: 50 });
+    expect(b).toHaveStyle({ left: "50px", width: "500px" });
+    // pinch (ctrl + wheel) zooms with the pointer at the block's start (x = 50): it stays put while the block widens
+    fireEvent.wheel(tracks, { deltaY: -40, clientX: 50, ctrlKey: true });
     const left = parseFloat(b.style.left);
     const width = parseFloat(b.style.width);
     expect(left).toBeCloseTo(50, 0);
@@ -406,7 +528,7 @@ describe("Timeline: transport and seeking", () => {
 describe("Timeline: states", () => {
   it("soft gate when recordings need attention, with a way to Sync review", async () => {
     renderScreen();
-    const notice = await screen.findByText(/2 recordings need review\./);
+    const notice = await screen.findByText(/1 needs review · 1 needs offset\./);
     expect(within(notice.closest(".notice") as HTMLElement).getByRole("link", { name: "Go to sync review" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
@@ -414,7 +536,7 @@ describe("Timeline: states", () => {
     a.getProject.mockResolvedValue(project({ master_audio: { ...media("/m.wav"), duration_s: 2000 }, cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: placed(0) } }));
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    expect(screen.queryByText(/need review|needs review/)).toBeNull();
+    expect(screen.queryByText(/need review|needs review|needs offset/)).toBeNull();
   });
 
   it("master unset: says what to do, transport disabled", async () => {
@@ -430,14 +552,17 @@ describe("Timeline: states", () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
-    expect(screen.getAllByText("Master audio is offline.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Master audio is offline. Connect the drive.").length).toBeGreaterThan(0);
     expect(screen.getByTestId("master-lane")).toHaveClass("hatch-offline");
   });
 
   it("no cameras: invites adding footage; the master lane still renders", async () => {
     a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
     renderScreen();
-    expect(await screen.findByText(/Nothing on the timeline yet\./)).toBeInTheDocument();
+    const empty = await screen.findByText(/Nothing on the timeline yet\./);
+    expect(empty.closest(".notice")).not.toBeNull();
+    // above the transport
+    expect(empty.compareDocumentPosition(screen.getByRole("timer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: "Add footage on Import" })).toHaveAttribute("href", "/p/p1/import");
     expect(screen.getByTestId("master-lane")).toBeInTheDocument();
   });
@@ -457,5 +582,116 @@ describe("Timeline: states", () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r4: placed(300) } }));
     await act(async () => emit({ type: "project_changed", project_id: "p1" }));
     await waitFor(() => expect(within(lane("Cam 3")).getAllByRole("button", { name: /GX010051/ })).toHaveLength(1));
+  });
+});
+
+describe("Timeline: camera pre-roll and tail (virtual clock)", () => {
+  // Cam 1 starts 60 s before the master and ends 60 s after it: extent -60..2060 over 1000 px (2.12 s/px)
+  const prePost = () =>
+    project({
+      master_audio: { ...media("/m.wav"), duration_s: 2000 },
+      cameras: [cam("Cam 1", [rec("r1", { files: ["/x/GX010021.MP4"], duration_s: 2120 })], "c1")],
+      sync: { r1: placed(-60) },
+    });
+
+  it("the playhead reaches footage before master 0, with a negative timecode; the master stays put", async () => {
+    a.getProject.mockResolvedValue(prePost());
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "Home" });
+    expect(readout()).toHaveTextContent(`${MINUS}${formatTimecode(60, FPS)}`);
+    expect(playhead()).toHaveAttribute("aria-valuemin", "-60");
+    const v1 = document.querySelector("video") as HTMLVideoElement;
+    expect(v1.currentTime).toBeCloseTo(0);
+    expect(masterAudio().currentTime).toBe(0);
+  });
+
+  it("⇧Home / ⇧End go to the master's ends, End to the extent's end", async () => {
+    a.getProject.mockResolvedValue(prePost());
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "End" });
+    expect(readout()).toHaveTextContent(formatTimecode(2060, FPS));
+    fireEvent.keyDown(window, { key: "End", shiftKey: true });
+    expect(masterAudio().currentTime).toBeCloseTo(2000);
+    fireEvent.keyDown(window, { key: "Home", shiftKey: true });
+    expect(masterAudio().currentTime).toBe(0);
+    expect(readout()).toHaveTextContent("00:00:00;00");
+  });
+
+  it("↑ lands on the camera's real first frame", async () => {
+    a.getProject.mockResolvedValue(prePost());
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "ArrowUp" });
+    expect(readout()).toHaveTextContent(`${MINUS}${formatTimecode(60, FPS)}`);
+  });
+
+  it("dims the ruler and master lane outside the master", async () => {
+    a.getProject.mockResolvedValue(prePost());
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    const pre = screen.getByTestId("master-lane").querySelector(".outside-master") as HTMLElement;
+    expect(pre).not.toBeNull();
+    expect(parseFloat(pre.style.width)).toBeCloseTo((60 / 2120) * 1000, 0);
+  });
+});
+
+describe("Timeline: followers are not jolted by re-renders", () => {
+  it("a job event (lanes recomputed) does not seek the cameras; a sync change does", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 300, pointerId: 1 }); // 600 s
+    fireEvent.pointerUp(window, { clientX: 300, pointerId: 1 });
+    const v1 = document.querySelector('video[aria-label="Cam 1, Wide"]') as HTMLVideoElement;
+    expect(v1.currentTime).toBeCloseTo(500);
+    v1.currentTime = 123; // as if the browser drifted: only a real change may move it
+    await act(async () => emit({ type: "job", job: job("jx", { kind: "proxy", target: "r2", status: "running", progress: 0.3 }) }));
+    await act(async () => emit({ type: "job", job: job("jx", { kind: "proxy", target: "r2", status: "running", progress: 0.4 }) }));
+    expect(v1.currentTime).toBe(123);
+    // a nudge on Cam 1 lands: Cam 1 is put back on its (new) frame
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: placed(100, { nudge_s: 0.5 }) } }));
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    await waitFor(() => expect(v1.currentTime).toBeCloseTo(499.5));
+  });
+
+  it("a removed recording's media is released", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    const v2 = document.querySelector('video[aria-label="Cam 2, DJ face"]') as HTMLVideoElement;
+    const load = vi.spyOn(v2, "load");
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: sync("manual_required", 0) } }));
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    expect(v2.getAttribute("src")).toBeNull();
+  });
+});
+
+describe("Timeline: deep zoom and follow", () => {
+  it("frame gridlines with drop-frame ;FF labels below 10 s of view", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    for (let i = 0; i < 8; i++) fireEvent.keyDown(window, { key: "=" }); // 2000 s / 256 ≈ 7.8 s
+    const ruler = screen.getByTestId("ruler");
+    expect(within(ruler).getAllByText(/^;\d\d$/).length).toBeGreaterThan(0);
+    expect(ruler.querySelectorAll(".frame-line").length).toBeGreaterThan(100);
+  });
+
+  it("a manual pan turns auto-follow off and shows a Follow button that turns it back on", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "=" });
+    expect(screen.queryByRole("button", { name: "Follow playhead" })).toBeNull();
+    fireEvent.wheel(screen.getByTestId("tracks"), { deltaX: 300 });
+    fireEvent.click(screen.getByRole("button", { name: "Follow playhead" }));
+    expect(screen.queryByRole("button", { name: "Follow playhead" })).toBeNull();
+    // the view came back to the playhead (0 s): Cam 1's block (100 s) is at 100 px again
+    expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveStyle({ left: "100px" });
+  });
+
+  it("the zoom slider says how much time is visible", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    expect(screen.getByRole("slider", { name: "Zoom" })).toHaveAttribute("aria-valuetext", "2000.0 s visible");
   });
 });
