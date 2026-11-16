@@ -44,6 +44,12 @@ def test_probe_wav(tmp_path):
     assert info.audio_sample_rate == 48000
 
 
+@pytest.mark.parametrize("codec,bits", [("pcm_s16le", 16), ("pcm_s24le", 24)])
+def test_probe_audio_only_bit_depth(tmp_path, codec, bits):
+    wav = make_wav(tmp_path, "g.wav", noise_bursts(1.0, 48000, 1), codec=codec)
+    assert probe_file(wav).bit_depth == bits
+
+
 def test_probe_gopro_and_custom_audio(tmp_path):
     audio = noise_bursts(2.0, 48000, 7)
     info = probe_file(

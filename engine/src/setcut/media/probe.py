@@ -47,6 +47,18 @@ def _bit_depth(pix_fmt: str) -> int:
     return int(m.group(1)) if m else 8
 
 
+def _audio_bit_depth(audio: dict) -> int | None:
+    """Bits of an audio stream: raw sample bits, else container bits, else a 16-bit sample format; None if unknown."""
+    for key in ("bits_per_raw_sample", "bits_per_sample"):
+        try:
+            n = int(audio.get(key) or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if n > 0:
+            return n
+    return 16 if audio.get("sample_fmt") in ("s16", "s16p") else None
+
+
 def _parse_time(s: str | None) -> datetime | None:
     if not s:
         return None
@@ -79,7 +91,7 @@ def probe_file(path: Path) -> MediaInfo:
     width = int(video["width"]) if video else 0
     height = int(video["height"]) if video else 0
     pix_fmt = (video or {}).get("pix_fmt") or ""
-    bit_depth = _bit_depth(pix_fmt) if video else None
+    bit_depth = _bit_depth(pix_fmt) if video else (_audio_bit_depth(audio) if audio else None)
 
     fps = None
     variable = False

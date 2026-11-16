@@ -18,9 +18,12 @@ def _run(args: list[str]) -> None:
     )
 
 
-def make_wav(tmp_path: Path, name: str, samples: np.ndarray, sr: int = 48000) -> Path:
+_WAV_SUBTYPES = {"pcm_s16le": "PCM_16", "pcm_s24le": "PCM_24", "pcm_s32le": "PCM_32"}
+
+
+def make_wav(tmp_path: Path, name: str, samples: np.ndarray, sr: int = 48000, codec: str = "pcm_s16le") -> Path:
     path = Path(tmp_path) / name
-    sf.write(str(path), np.asarray(samples, dtype=np.float32), sr, subtype="PCM_16")
+    sf.write(str(path), np.asarray(samples, dtype=np.float32), sr, subtype=_WAV_SUBTYPES[codec])
     return path
 
 
