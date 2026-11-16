@@ -434,3 +434,36 @@ def test_placed_by_clock_reason_copy_when_barely_moved():
     assert near.detail == "Audio match agrees with where this camera's clock puts it."
     far = _placed_by_clock_reason(-0.4)
     assert far.short == "Placed using camera clock" and "−0.4 s from the first guess" in far.detail
+
+
+# -- final review: a strong audio result is never silently moved ------------------------
+
+
+@pytest.mark.parametrize("err", [0.7, 1.2])
+def test_strong_result_near_clock_is_not_moved_by_a_competing_match(signals, err):
+    # The old audio result is strong and sits 0.5-1.5 s from the clock: inside the fresh
+    # search. The fresh windows settle on a competing lag (the clock's); two audio analyses
+    # disagree, so it must ask for review, never become a quiet "ok".
+    master, recs = signals
+    cam = _camera("start")
+    sync = _base_sync(signals)
+    old = _anchor("r2").model_copy(update={"offset_s": true_offset("r2") + err, "confidence": 0.8})
+    sync["r2"] = old
+    r2 = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)["r2"]
+    assert r2.status == "needs_review"
+    assert r2.offset_s == old.offset_s
+    assert any(r.code == "clock_disagrees" and r.level == "warn" for r in r2.reasons)
+
+
+def test_strong_result_that_overlaps_may_be_re_placed(signals):
+    # spec goal 4: a strong result flagged for overlapping another clip is re-placed.
+    master, recs = signals
+    cam = _camera("start")
+    sync = _base_sync(signals)
+    sync["r2"] = _anchor("r2").model_copy(update={
+        "offset_s": true_offset("r2") + 1.2, "confidence": 0.8, "status": "needs_review",
+        "reasons": [SyncReason(code="overlaps_recording", short="Overlaps another clip", detail="x",
+                               level="warn", ref_recording_id="r1")],
+    })
+    r2 = place_camera(_project(cam, sync), cam, master, _loader(recs), _noop)["r2"]
+    assert r2.status == "ok" and abs(r2.offset_s - true_offset("r2")) < 0.002

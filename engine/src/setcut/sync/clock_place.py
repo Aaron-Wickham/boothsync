@@ -307,6 +307,16 @@ def _place_one(
         if ratio < SINGLE_MIN_RATIO:
             repeat_ratio, fit = ratio, None
 
+    if (
+        fit is not None
+        and _strong(res)
+        and abs(fit[0] - start) > 0.5 / fps
+        and not any(x.code == "overlaps_recording" for x in res.reasons)
+    ):
+        # Two audio analyses disagree (e.g. the clock's lag vs a competing repeat): never
+        # move a strong result quietly. An overlapping one may be re-placed (spec goal 4).
+        return disagrees
+
     if fit is not None:
         a, d_ppm, flags = fit
         inl_scores = [w[2] for w, ok in zip(windows, flags) if ok]
