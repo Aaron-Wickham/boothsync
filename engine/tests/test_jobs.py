@@ -143,3 +143,64 @@ def test_ws_receives_job_events(tmp_path):
 
 def test_job_cancelled_is_exception():
     assert issubclass(JobCancelled, Exception)
+
+
+def test_on_done_runs_after_terminal_state_outside_lock(queue):
+    seen = []
+
+    def cb(job):
+        # the lock is not held: re-entering the queue from another thread must not block
+        t = threading.Thread(target=lambda: seen.append(queue.get(job.id).status))
+        t.start()
+        t.join(2)
+        follow = queue.submit("probe", "p1", None, lambda progress: None)
+        seen.append(follow.kind)
+
+    job = queue.submit("proxy", "p1", None, lambda progress: None)
+    queue.on_done(job.id, cb)
+    assert queue.wait(job.id, 5)
+    deadline = threading.Event()
+    for _ in range(100):
+        if len(seen) == 2:
+            break
+        deadline.wait(0.05)
+    assert seen == ["done", "probe"]
+
+
+def test_on_done_immediate_when_already_terminal_and_for_failed_and_cancelled(queue):
+    ok = queue.submit("proxy", "p1", None, lambda progress: None)
+    assert queue.wait(ok.id, 5)
+    got = []
+    queue.on_done(ok.id, lambda j: got.append(j.status))
+    assert got == ["done"]
+
+    def boom(progress):
+        raise RuntimeError("x")
+
+    gate = threading.Event()
+    blocker = queue.submit("proxy", "p1", None, lambda progress: gate.wait(5))
+    failing = queue.submit("proxy", "p1", None, boom)
+    queued = queue.submit("proxy", "p1", None, lambda progress: None)
+    for j in (failing, queued):
+        queue.on_done(j.id, lambda job: got.append(job.status))
+    queue.cancel(queued.id)  # still queued behind the blocker
+    assert got[-1] == "cancelled"
+    gate.set()
+    assert queue.wait(failing.id, 5) and queue.wait(blocker.id, 5)
+    for _ in range(100):
+        if "failed" in got:
+            break
+        threading.Event().wait(0.05)
+    assert "failed" in got
+
+
+def test_event_log_is_a_ring_buffer_with_absolute_indices(queue, monkeypatch):
+    import setcut.jobs.queue as qmod
+
+    monkeypatch.setattr(qmod, "MAX_EVENTS", 10)
+    for _ in range(30):
+        queue.publish_project_changed("p1")
+    assert queue.event_count() == 30
+    assert len(queue.events_since(0)) == 10  # older than retained: everything retained
+    assert len(queue.events_since(25)) == 5  # absolute index still addresses the tail
+    assert queue.events_since(30) == []

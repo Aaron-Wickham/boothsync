@@ -47,7 +47,9 @@ def test_custom_folder_registered(store, tmp_path, home):
     p = store.create("Gig", folder=folder)
     assert (folder / "project.json").is_file()
     assert store.project_dir(p.id) == folder
-    assert json.loads((home / "projects.json").read_text())[p.id] == str(folder)
+    assert json.loads((home / "projects.json").read_text())[p.id] == {
+        "folder": str(folder), "name": "Gig", "created_at": p.created_at.isoformat(),
+    }
     assert ProjectStore(tmp_path / "other").load(p.id).id == p.id
     assert [s.id for s in store.list()] == [p.id]
 
@@ -98,3 +100,33 @@ def test_unknown_schema_version_rejected(store):
     f.write_text(json.dumps(data))
     with pytest.raises(ValueError):
         store.load(p.id)
+
+
+def test_list_marks_unreachable_folder_offline(store, tmp_path):
+    folder = tmp_path / "drive" / "gig"
+    p = store.create("Gig", folder=folder)
+    (folder / "project.json").unlink()
+    (s,) = store.list()
+    assert (s.id, s.name, s.offline, s.camera_count) == (p.id, "Gig", True, 0)
+
+
+def test_list_skips_corrupt_project_with_flag(store):
+    good = store.create("Good")
+    bad = store.create("Bad")
+    (store.project_dir(bad.id) / "project.json").write_text("{not json")
+    by_id = {s.id: s for s in store.list()}
+    assert by_id[good.id].offline is False
+    assert by_id[bad.id].offline is True
+    assert by_id[bad.id].name == "Bad"
+
+
+def test_list_accepts_legacy_registry_strings(store, tmp_path, home):
+    p = store.create("Gig")
+    reg = home / "projects.json"
+    reg.write_text(json.dumps({p.id: str(store.project_dir(p.id))}))
+    (s,) = store.list()
+    assert (s.id, s.name, s.offline) == (p.id, "Gig", False)
+    assert store.project_dir(p.id) == tmp_path / "projects" / p.id
+    (store.project_dir(p.id) / "project.json").write_text("garbage")
+    (s,) = store.list()
+    assert s.offline is True and s.name == p.id  # folder name; legacy entries carry no name

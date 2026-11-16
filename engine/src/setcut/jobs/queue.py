@@ -8,6 +8,7 @@ to async subscribers via ``loop.call_soon_threadsafe``.
 """
 
 import asyncio
+import logging
 import threading
 import time
 import uuid
@@ -18,6 +19,9 @@ from pydantic import BaseModel
 
 ProgressFn = Callable[[float, str], None]
 
+log = logging.getLogger(__name__)
+
+MAX_EVENTS = 5000  # in-memory event log is a ring buffer of this many entries
 _PROGRESS_MIN_INTERVAL_S = 0.1  # ~10 progress events/second per job
 
 
@@ -70,6 +74,8 @@ class JobQueue:
         self._cancel_flags: dict[str, threading.Event] = {}
         self._done_events: dict[str, threading.Event] = {}
         self._events: list[dict] = []
+        self._events_base = 0  # absolute index of self._events[0]
+        self._done_callbacks: dict[str, list[Callable[[Job], None]]] = {}
         self._subs: list[Subscription] = []
 
     # -- public API -------------------------------------------------------
@@ -103,7 +109,26 @@ class JobQueue:
                 job.status = "cancelled"
                 job.message = "cancelled"
                 self._finish(job)
-            # running: the next ProgressFn call raises JobCancelled
+                snapshot = job.model_copy()
+            else:
+                return  # running: the next ProgressFn call raises JobCancelled
+        self._fire_done(snapshot)
+
+    def on_done(self, job_id: str, cb: Callable[[Job], None]) -> None:
+        """Run ``cb(job)`` once the job is terminal (done/failed/cancelled).
+
+        Runs on the thread that finished the job (a worker, or the caller of cancel()),
+        outside the queue lock, so it may submit more jobs. If the job is already
+        terminal, ``cb`` runs immediately on the calling thread. Exceptions in ``cb``
+        are logged and swallowed. Never block on other jobs inside ``cb`` or a job body.
+        """
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.status not in _TERMINAL:
+                self._done_callbacks.setdefault(job_id, []).append(cb)
+                return
+            snapshot = job.model_copy()
+        self._call(cb, snapshot)
 
     def wait(self, job_id: str, timeout: float | None = None) -> bool:
         """Block until the job reaches a terminal state (sync helper)."""
@@ -121,9 +146,22 @@ class JobQueue:
             return len(self._subs)
 
     def events_since(self, index: int) -> list[dict]:
-        """All recorded events from position ``index`` on (sync inspection)."""
+        """Recorded events from absolute position ``index`` on (sync inspection).
+
+        Indices are absolute: the Nth event ever published has index N-1, forever. Only
+        the newest MAX_EVENTS are retained, so once the log has wrapped, an ``index``
+        older than the oldest retained event returns everything still retained (the
+        dropped events are simply gone). Callers can resume with
+        ``index + len(result)`` only while nothing was dropped; ``event_count()`` is the
+        next index to ask for.
+        """
         with self._lock:
-            return list(self._events[index:])
+            return list(self._events[max(0, index - self._events_base):])
+
+    def event_count(self) -> int:
+        """Absolute index the next published event will get."""
+        with self._lock:
+            return self._events_base + len(self._events)
 
     def publish_project_changed(self, project_id: str) -> None:
         self._publish({"type": "project_changed", "project_id": project_id})
@@ -145,6 +183,10 @@ class JobQueue:
     def _publish(self, event: dict) -> None:
         with self._lock:
             self._events.append(event)
+            if len(self._events) > MAX_EVENTS:
+                drop = len(self._events) - MAX_EVENTS
+                del self._events[:drop]
+                self._events_base += drop
             subs = list(self._subs)
         for sub in subs:
             try:
@@ -200,3 +242,18 @@ class JobQueue:
             if status == "done":
                 job.progress = 1.0
             self._finish(job)
+            snapshot = job.model_copy()
+        self._fire_done(snapshot)
+
+    def _fire_done(self, job: Job) -> None:
+        with self._lock:
+            cbs = self._done_callbacks.pop(job.id, [])
+        for cb in cbs:
+            self._call(cb, job)
+
+    @staticmethod
+    def _call(cb: Callable[[Job], None], job: Job) -> None:
+        try:
+            cb(job)
+        except Exception:  # noqa: BLE001 - a bad callback must not kill the worker
+            log.exception("on_done callback failed for job %s", job.id)

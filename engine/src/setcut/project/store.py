@@ -11,6 +11,7 @@ from setcut.paths import app_dir
 
 from .models import Project, ProjectSummary
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 SUBDIRS = ("analysis", "proxies", "exports")
 
 
@@ -38,15 +39,21 @@ class ProjectStore:
     def __init__(self, root: Path):
         self.root = Path(root)
 
-    def _registry(self) -> dict[str, str]:
+    def _registry(self) -> dict[str, dict]:
+        """id -> {"folder", "name", "created_at"}.
+
+        Older registries stored a bare folder string per id; those are normalized
+        (name/created_at unknown) and rewritten in the new form on the next create.
+        """
         try:
-            return json.loads(_registry_path().read_text(encoding="utf-8"))
+            raw = json.loads(_registry_path().read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
+        return {pid: ({"folder": v} if isinstance(v, str) else dict(v)) for pid, v in raw.items()}
 
     def project_dir(self, project_id: str) -> Path:
         try:
-            return Path(self._registry()[project_id])
+            return Path(self._registry()[project_id]["folder"])
         except KeyError:
             raise KeyError(f"unknown project: {project_id}") from None
 
@@ -58,7 +65,11 @@ class ProjectStore:
             (folder / sub).mkdir(exist_ok=True)
         project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc))
         registry = self._registry()
-        registry[project_id] = str(folder)
+        registry[project_id] = {
+            "folder": str(folder),
+            "name": name,
+            "created_at": project.created_at.isoformat(),
+        }
         _atomic_write(_registry_path(), json.dumps(registry, indent=2))
         self.save(project)
         return project
@@ -80,11 +91,24 @@ class ProjectStore:
         return p
 
     def list(self) -> list[ProjectSummary]:
+        """Summaries of every registered project. Never raises for a single bad project:
+        an unreachable folder or an unreadable/corrupt project.json yields a summary with
+        offline=True, using the name stored in the registry."""
         out: list[ProjectSummary] = []
-        for pid, folder in self._registry().items():
-            if not (Path(folder) / "project.json").is_file():
-                continue  # folder gone (e.g. drive unplugged)
-            p = self.load(pid)
+        for pid, entry in self._registry().items():
+            folder = entry["folder"]
+            name = entry.get("name") or Path(folder).name or pid
+            try:
+                created = datetime.fromisoformat(entry["created_at"])
+            except (KeyError, ValueError):
+                created = _EPOCH
+            try:
+                p = self.load(pid)
+            except (OSError, ValueError):  # missing/unmounted folder, corrupt JSON, bad schema
+                out.append(ProjectSummary(
+                    id=pid, name=name, folder=folder, created_at=created, camera_count=0, offline=True,
+                ))
+                continue
             out.append(ProjectSummary(
                 id=p.id, name=p.name, folder=folder, created_at=p.created_at,
                 camera_count=len(p.cameras),
