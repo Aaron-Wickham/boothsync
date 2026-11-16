@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 
 from conftest import make_wav
-from setcut.media.envelope import window_envelope
+from setcut.media.envelope import window_envelope as _we
+
+
+def window_envelope(path, start, end, points):
+    return _we(path, start, end, points)[0]
 from test_api import all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project  # noqa: F401
 
 SR = 48000
@@ -48,7 +52,7 @@ def test_normalised_and_silent_window_is_zeros(tmp_path):
 def test_negative_start_pads_with_silence(tmp_path):
     path = _impulses(tmp_path, [1.0])
     vals = np.array(window_envelope(path, -1.0, 3.0, 400))  # file t=1.0 is at index 200
-    assert vals[:100].max() == 0.0
+    assert vals[:100].max() < 1e-6
     assert abs(int(np.argmax(vals)) - 200) <= 2
 
 
@@ -65,6 +69,7 @@ def test_envelope_endpoint(client, media):  # noqa: F811
     r = client.get(f"/api/projects/{pid}/envelope", params={"source": "master", "start": 0, "end": 8, "points": 800})
     assert r.status_code == 200, r.text
     vals = r.json()["values"]
+    assert r.json()["peak_abs"] > 0
     assert len(vals) == 800 and 0.0 <= min(vals) and max(vals) <= 1.0 and max(vals) > 0.5
     cam = new_camera(client, pid)
     import_and_wait_proxies(client, pid, cam, [clip])
@@ -108,3 +113,20 @@ def test_kick_leading_edge_bias_within_15ms(tmp_path):
         assert -4 <= peak_ms <= 15, peak_ms
         rise = np.flatnonzero(seg > 0.1 * seg.max())[0]
         assert abs((rise - 20) * 2.0) <= 15
+
+
+def test_noise_only_window_stays_low_and_reports_peak_abs(tmp_path):
+    rng = np.random.default_rng(3)
+    t = np.arange(int(0.25 * SR)) / SR
+    kick = (np.sin(2 * np.pi * 60 * t) * np.exp(-t / 0.05)).astype(np.float32) * 0.9
+    x = rng.normal(0, 0.02, int(10 * SR)).astype(np.float32)
+    for k in range(1, 9):
+        x[k * SR : k * SR + len(kick)] += kick
+    path = make_wav(tmp_path, "club.wav", x)
+    quiet, quiet_peak = _we(path, 1.5, 1.75, 250)  # between kicks: crowd only
+    hit, hit_peak = _we(path, 3.0, 3.25, 250)  # a kick
+    assert max(quiet) < 0.3, max(quiet)
+    assert abs(max(hit) - 1.0) < 1e-9
+    assert quiet_peak < 0.3 * hit_peak
+    _, silent_peak = _we(_impulses(tmp_path, [1.0]), 4.0, 4.25, 250)
+    assert silent_peak == 0.0 or silent_peak < 1e-6

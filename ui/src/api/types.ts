@@ -175,6 +175,8 @@ export interface WaveformResult {
 export interface EnvelopeResult {
   /** `points` onset-envelope values, each 0..1 */
   values: number[];
+  /** The window's raw onset peak before scaling (0 = silence); small means no audio worth judging. */
+  peak_abs: number;
 }
 
 export interface ProjectSettingsPatch {

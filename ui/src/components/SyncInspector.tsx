@@ -46,6 +46,8 @@ const MS10 = 0.01;
 const TIMEBAR_STEP_S = 30;
 const UNDO_MS = 8000;
 const SILENT_PEAK = 1e-3;
+/** Raw onset peak below this is crowd or silence (real music windows measure 0.02+, crowd noise < 0.002). */
+const QUIET_BEAT_PEAK = 0.005;
 const ZOOM_LABEL: Record<Zoom, string> = { 4: "4 s", 1: "1 s", 0.25: "250 ms" };
 
 interface Props {
@@ -143,6 +145,7 @@ export default function SyncInspector(props: Props) {
   const win = windowAround(masterT, zoom);
   const [pickedMode, setPickedMode] = useState<WaveMode | null>(chosenWaveMode);
   const mode: WaveMode = pickedMode ?? defaultWaveMode(zoom);
+  const modeLabel = mode === "beats" ? "Beats" : "Waveform";
   const pickMode = useCallback((m: WaveMode) => {
     chooseWaveMode(m);
     setPickedMode(m);
@@ -170,15 +173,17 @@ export default function SyncInspector(props: Props) {
   const [width, setWidth] = useState(FALLBACK_WIDTH);
   const onWidth = useCallback((px: number) => setWidth(px > 0 ? px : FALLBACK_WIDTH), []);
   const [masterPeaks, setMasterPeaks] = useState<PeakSpan | null>(null);
-  const [camPeaks, setCamPeaks] = useState<{ peaks: number[]; recStart: number; recEnd: number; mode: WaveMode } | null>(null);
+  const [camPeaks, setCamPeaks] = useState<{ peaks: number[]; recStart: number; recEnd: number; mode: WaveMode; peakAbs: number | null } | null>(null);
   const [loadingMaster, setLoadingMaster] = useState(false);
   const [loadingCam, setLoadingCam] = useState(false);
   const [masterError, setMasterError] = useState(false);
   const [camError, setCamError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   /** Peaks (min/max pairs) or the onset envelope (one value per point) of the same window. */
-  const fetchTrace = (source: string, start: number, end: number, points: number): Promise<number[]> =>
-    mode === "beats" ? api.getEnvelope(project.id, source, start, end, points).then((r) => r.values) : api.waveform(project.id, source, start, end, points).then((r) => r.peaks);
+  const fetchTrace = (source: string, start: number, end: number, points: number): Promise<{ data: number[]; peakAbs: number | null }> =>
+    mode === "beats"
+      ? api.getEnvelope(project.id, source, start, end, points).then((r) => ({ data: r.values, peakAbs: r.peak_abs }))
+      : api.waveform(project.id, source, start, end, points).then((r) => ({ data: r.peaks, peakAbs: null }));
   const pts = (span: number) => Math.max(1, Math.min(4000, Math.round((width * span) / zoom)));
 
   const masterStart = Math.max(0, win.start);
@@ -194,7 +199,7 @@ export default function SyncInspector(props: Props) {
       fetchTrace("master", masterStart, masterEnd, pts(masterEnd - masterStart)).then(
         (r) => {
           if (!live) return;
-          setMasterPeaks({ peaks: r, masterStart, masterEnd, mode });
+          setMasterPeaks({ peaks: r.data, masterStart, masterEnd, mode });
           setMasterError(false);
           setLoadingMaster(false);
         },
@@ -226,7 +231,7 @@ export default function SyncInspector(props: Props) {
       fetchTrace(rec.id, recStart, recEnd, pts(recEnd - recStart)).then(
         (r) => {
           if (!live) return;
-          setCamPeaks({ peaks: r, recStart, recEnd, mode });
+          setCamPeaks({ peaks: r.data, recStart, recEnd, mode, peakAbs: r.peakAbs });
           setCamError(false);
           setLoadingCam(false);
         },
@@ -246,7 +251,8 @@ export default function SyncInspector(props: Props) {
 
   const camSpan: PeakSpan | null =
     camPeaks && sync ? { peaks: camPeaks.peaks, masterStart: toMaster(sync, camPeaks.recStart), masterEnd: toMaster(sync, camPeaks.recEnd), mode: camPeaks.mode } : null;
-  const camSilent = !!camPeaks && !loadingCam && camPeaks.peaks.every((p) => Math.abs(p) < SILENT_PEAK);
+  const camSilent =
+    !!camPeaks && !loadingCam && (camPeaks.mode === "beats" && camPeaks.peakAbs !== null ? camPeaks.peakAbs < QUIET_BEAT_PEAK : camPeaks.peaks.every((p) => Math.abs(p) < SILENT_PEAK));
   const noun = mode === "beats" ? "beats" : "waveform";
   const waveErrorText =
     masterError && camError
@@ -333,6 +339,12 @@ export default function SyncInspector(props: Props) {
   // ---- mutations -------------------------------------------------------------
   const [announce, setAnnounce] = useState("");
   const say = useCallback((text: string) => setAnnounce((cur) => (cur === text ? `${text}​` : text)), []);
+  const lastMode = useRef(mode);
+  useEffect(() => {
+    if (lastMode.current === mode) return;
+    lastMode.current = mode;
+    say(`${modeLabel} view`);
+  }, [mode, modeLabel, say]);
   const canNudge = !locked && hasResult;
   const nudge = useCallback(
     (delta: number) => {
@@ -613,22 +625,22 @@ export default function SyncInspector(props: Props) {
                   onPick={(t) => setMasterT(sync && !needsOffset ? toMaster(sync, t) : t)}
                 />
               )}
-              <p className="hint">[ ] step points · ⇧[ ⇧] first, last · ⌥[ ⌥] outliers · Z zoom · B beats or waveform · Space audition</p>
+              <p className="hint">[ ] step points · ⇧[ ⇧] first, last · Z zoom · B switch beats / waveform · Space audition</p>
             </div>
 
             <div>
               <div className="row sub-row">
                 <p className="mono muted window-line grow">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
-                <div className="segmented" role="radiogroup" aria-label="View">
+                <div className="segmented" role="group" aria-label="Show">
                   {(["beats", "waveform"] as const).map((m) => (
-                    <button key={m} type="button" role="radio" aria-checked={mode === m} className="btn ghost" data-space="audition" title={`${m === "beats" ? "Beats" : "Waveform"} (B)`} onClick={() => pickMode(m)}>
+                    <button key={m} type="button" aria-pressed={mode === m} className="btn ghost" data-space="audition" title={`${m === "beats" ? "Beats" : "Waveform"} (B)`} onClick={() => pickMode(m)}>
                       {m === "beats" ? "Beats" : "Waveform"}
                     </button>
                   ))}
                 </div>
-                <div className="segmented" role="radiogroup" aria-label="Window">
+                <div className="segmented" role="group" aria-label="Time span">
                   {ZOOMS.map((z) => (
-                    <button key={z} type="button" role="radio" aria-checked={zoom === z} className="btn ghost" data-space="audition" onClick={() => setZoom(z)}>
+                    <button key={z} type="button" aria-pressed={zoom === z} className="btn ghost" data-space="audition" onClick={() => setZoom(z)}>
                       {ZOOM_LABEL[z]}
                     </button>
                   ))}
@@ -652,7 +664,6 @@ export default function SyncInspector(props: Props) {
               )}
               <Waveform
                 window={win}
-                mode={mode}
                 master={masterAvailable ? masterPeaks : null}
                 camera={camSpan}
                 ticks={ticks}
@@ -667,6 +678,7 @@ export default function SyncInspector(props: Props) {
                 <span className="swatch cam" aria-hidden="true" />
                 <span className="muted">{camera.label} (line)</span>
                 {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
+                {mode === "beats" && <span className="muted">Bumps are kick and snare hits. In sync when the line peaks on the filled bumps.</span>}
                 {camSilent && <span className="muted">No camera audio in this window</span>}
               </div>
             </div>

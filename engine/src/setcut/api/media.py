@@ -122,8 +122,9 @@ def beat_envelope(
     """Onset envelope (kick/snare transients) of [start, end] as `points` values in 0..1, at most 60 s.
 
     Same sources and time convention as /waveform and /audio: MASTER time for `source=master`,
-    RECORDING time for `source=<rec_id>`; outside the media is silence. Normalised by the
-    window's 99th percentile, so each trace is scaled on its own.
+    RECORDING time for `source=<rec_id>`; outside the media is silence. Kick-band onset,
+    normalised by max(window peak, half a typical kick) so each trace is scaled on its own but a
+    kick-less window stays low; `peak_abs` is the raw peak before scaling (0 for silence).
     """
     if end <= start:
         raise ApiError(400, {"error": "bad_range", "detail": "end must be greater than start"})
@@ -131,6 +132,7 @@ def beat_envelope(
         raise ApiError(400, {"error": "bad_range", "detail": f"at most {MAX_ENV_S:g} s per request"})
     path = _audio_source(svc, project_id, source)
     try:
-        return {"values": window_envelope(path, start, end, points)}
+        values, peak_abs = window_envelope(path, start, end, points)
+        return {"values": values, "peak_abs": peak_abs}
     except FFmpegError as exc:
         raise ApiError(422, {"error": "envelope_failed", "detail": exc.stderr_tail}) from None

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { peakScale, prepare, token } from "../lib/canvas";
+import { traceX } from "../lib/trace";
 import type { WaveMode } from "../lib/waveMode";
 import type { TimeWindow } from "../lib/syncReview";
 import { useCanvasSize } from "./CheckPointStrip";
@@ -15,7 +16,6 @@ export interface PeakSpan {
 }
 
 interface Props {
-  mode: WaveMode;
   window: TimeWindow;
   master: PeakSpan | null;
   camera: PeakSpan | null;
@@ -30,10 +30,7 @@ interface Props {
 }
 
 /** Master filled in --wave-master, camera as a 1.5px envelope in --wave-cam, centre hairline, optional frame ticks. */
-export default function Waveform({ window: win, mode, master: masterIn, camera: cameraIn, ticks, loading, label, playhead, onWidth }: Props) {
-  // a trace fetched in the other mode is not drawn (its numbers mean something else)
-  const master = masterIn?.mode === mode ? masterIn : null;
-  const camera = cameraIn?.mode === mode ? cameraIn : null;
+export default function Waveform({ window: win, master, camera, ticks, loading, label, playhead, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(box);
@@ -58,35 +55,22 @@ export default function Waveform({ window: win, mode, master: masterIn, camera: 
       for (const t of ticks) ctx.fillRect(Math.round(x(t)), 0, 1, h);
     }
 
-    if (mode === "beats") {
-      // onset envelope, 0..1: master a filled area, camera a line; point k covers its left edge
-      const base = h - 2;
-      const amp = h - 4;
-      if (master && master.peaks.length >= 1) {
-        const n = master.peaks.length;
-        const x0 = x(master.masterStart);
-        const bw = (x(master.masterEnd) - x0) / n;
-        ctx.fillStyle = token(el, "--wave-master");
-        for (let i = 0; i < n; i++) {
-          const v = Math.min(1, Math.max(0, master.peaks[i]));
-          if (v > 0) ctx.fillRect(x0 + i * bw, base - v * amp, Math.max(1, bw), v * amp);
+    // Each trace is drawn by the mode it was fetched in, so a view switch keeps the old trace
+    // (dimmed by `loading`) until the new one lands, and the two traces may differ for a moment.
+    const base = h - 2;
+    const amp = h - 4;
+    if (master && master.mode === "beats" && master.peaks.length >= 1) {
+      // onset envelope, 0..1: a filled area; point k covers its left edge
+      const n = master.peaks.length;
+      ctx.fillStyle = token(el, "--wave-master");
+      for (let i = 0; i < n; i++) {
+        const v = Math.min(1, Math.max(0, master.peaks[i]));
+        if (v > 0) {
+          const xl = traceX(master, i, n, x);
+          ctx.fillRect(xl, base - v * amp, Math.max(1, traceX(master, i + 1, n, x) - xl), v * amp);
         }
       }
-      if (camera && camera.peaks.length >= 1) {
-        const n = camera.peaks.length;
-        const x0 = x(camera.masterStart);
-        const bw = (x(camera.masterEnd) - x0) / n;
-        ctx.strokeStyle = token(el, "--wave-cam");
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const py = base - Math.min(1, Math.max(0, camera.peaks[i])) * amp;
-          if (i === 0) ctx.moveTo(x0 + i * bw, py);
-          else ctx.lineTo(x0 + i * bw, py);
-        }
-        ctx.stroke();
-      }
-    } else if (master && master.peaks.length >= 2) {
+    } else if (master && master.mode === "waveform" && master.peaks.length >= 2) {
       const pk = master.peaks;
       const n = pk.length / 2;
       const k = peakScale(pk);
@@ -100,7 +84,21 @@ export default function Waveform({ window: win, mode, master: masterIn, camera: 
       }
     }
 
-    if (mode === "waveform" && camera && camera.peaks.length >= 2) {
+    if (camera && camera.mode === "beats" && camera.peaks.length >= 1) {
+      // a step line (each value holds across its point), so it sits exactly on the master's bars
+      const n = camera.peaks.length;
+      ctx.strokeStyle = token(el, "--wave-cam");
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const py = base - Math.min(1, Math.max(0, camera.peaks[i])) * amp;
+        const xl = traceX(camera, i, n, x);
+        if (i === 0) ctx.moveTo(xl, py);
+        else ctx.lineTo(xl, py);
+        ctx.lineTo(traceX(camera, i + 1, n, x), py);
+      }
+      ctx.stroke();
+    } else if (camera && camera.mode === "waveform" && camera.peaks.length >= 2) {
       const n = camera.peaks.length / 2;
       const k = peakScale(camera.peaks);
       const x0 = x(camera.masterStart);
@@ -121,7 +119,7 @@ export default function Waveform({ window: win, mode, master: masterIn, camera: 
 
     ctx.fillStyle = token(el, "--border-strong");
     ctx.fillRect(Math.round(w / 2), 0, 1, h);
-  }, [win.start, win.end, mode, master, camera, ticks, size]);
+  }, [win.start, win.end, master, camera, ticks, size]);
 
   return (
     <div ref={box} className={`waveform${loading ? " dim" : ""}`}>
