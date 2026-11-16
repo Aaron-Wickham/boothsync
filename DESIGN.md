@@ -2,7 +2,7 @@
 
 Character: a dark, dense, quiet edit bay. The footage and the waveform are the colour; the chrome stays out of the way. Built for one DJ editing at night.
 
-Tokens live in `src/styles/tokens.css` under the same names as below. Components take every colour, size, spacing and radius from tokens; a value outside the system is added here first, with its why.
+Tokens live in `ui/src/styles/tokens.css` under the same names as below. Components take every colour, size, spacing and radius from tokens; a value outside the system is added here first, with its why.
 
 ## Color
 - `--bg` #0F1115, `--surface` #161A20, `--surface-2` #1D222A, `--surface-3` #252B35: cool graphite, a step apart per layer. Neutral black would make video thumbnails glow too hard.
@@ -46,7 +46,7 @@ Labels: ok "Synced", needs_review "Needs review", manual_required "Set manually"
 ## Motion
 - 120ms `ease-out` for hover and focus, 200ms for panels. Progress bars animate width at 200ms linear. No entrance animations. `prefers-reduced-motion` disables all transitions.
 
-## Components (class names in `src/styles/app.css`)
+## Components (class names in `ui/src/styles/app.css`)
 - Button: `.btn` secondary (surface-2, border); `.btn.primary` (accent fill, accent-ink text; one per screen region); `.btn.ghost` (no fill, muted text); `.btn.danger` (danger text and border, fills danger only in a confirm dialog). Height 28, padding 0 12.
 - Input: `.input` height 28, surface fill, border, accent border on focus. Label above in `--fs-sm` muted. Errors under the field in `--danger`, linked with `aria-describedby`.
 - Badge: `.badge` plus `.ok|.review|.manual|.offline|.running|.failed`; 11px, 500 weight, radius 3, padding 1px 6px.
