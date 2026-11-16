@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import type { EngineEvent, Project, SyncResult, SyncWindow } from "../api/types";
+import type { EngineEvent, Project, SyncReason, SyncResult, SyncWindow } from "../api/types";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -109,7 +109,7 @@ describe("Sync review: table", () => {
     expect(within(r2).getByText("-0:01:00.720")).toBeInTheDocument();
     expect(within(r2).getByText("+26.1 ppm · 1.2 f")).toBeInTheDocument();
     expect(within(r2).getByText("48%")).toBeInTheDocument();
-    expect(within(r2).getByText("+1")).toBeInTheDocument();
+    expect(within(r2).getByText(/GX010044 \+1/)).toBeInTheDocument();
     // needs offset: no offset, drift or confidence
     expect(within(rows()[0]).getAllByText("—")).toHaveLength(3);
   });
@@ -657,5 +657,69 @@ describe("Sync review: review fixes, round 2", () => {
     await userEvent.keyboard(" ");
     expect(screen.getByRole("button", { name: "Audition" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("radio", { name: "4 s" })).toBeChecked();
+  });
+});
+
+const warn = (short: string, detail: string, code: SyncReason["code"] = "low_agreement"): SyncReason => ({ code, short, detail, level: "warn" });
+const info: SyncReason = { code: "placed_by_clock", short: "Placed by camera clock", detail: "Placed 12.0 s from Cam 2's other recordings.", level: "info" };
+
+describe("Sync review: reasons", () => {
+  const withReasons = (reasons: SyncReason[]) =>
+    set012({ sync: { r1: cam1Sync, r2: { ...cam2Sync, reasons }, r3: sync("manual_required", 0) } });
+
+  it("shows only the first warn reason's short in the table row, with the detail on hover", async () => {
+    a.getProject.mockResolvedValue(withReasons([info, warn("Weak match", "Only 3 of 9 windows agree."), warn("Overlaps Cam 2 clip", "x", "overlaps_recording")]));
+    renderScreen();
+    await screen.findByRole("grid", { name: "Recordings" });
+    const row = rows()[1];
+    const line = within(row).getByText("Weak match");
+    expect(line).toHaveAttribute("title", "Only 3 of 9 windows agree.");
+    expect(within(row).queryByText("Overlaps Cam 2 clip")).toBeNull();
+    expect(within(row).queryByText("Placed by camera clock")).toBeNull();
+    // rows that are fine stay quiet
+    expect(within(rows()[2]).queryByText("Weak match")).toBeNull();
+  });
+
+  it("lists every reason in the inspector; Why? reveals the detail", async () => {
+    a.getProject.mockResolvedValue(withReasons([warn("Weak match", "Only 3 of 9 windows agree."), warn("Overlaps Cam 2 clip", "Overlaps GX010025 by 4 s.", "overlaps_recording")]));
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("grid", { name: "Recordings" });
+    const insp = within(inspector());
+    expect(insp.getByText("Weak match")).toBeInTheDocument();
+    expect(insp.getByText("Overlaps Cam 2 clip")).toBeInTheDocument();
+    expect(insp.queryByText("Only 3 of 9 windows agree.")).not.toBeVisible();
+    await userEvent.click(insp.getAllByText("Why?")[0]);
+    expect(insp.getByText("Only 3 of 9 windows agree.")).toBeVisible();
+    // the stats line is still there
+    expect(insp.getByText(/48% confidence/)).toBeInTheDocument();
+  });
+
+  it("shows an info reason as a quiet note, not a warning", async () => {
+    a.getProject.mockResolvedValue(withReasons([info]));
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("grid", { name: "Recordings" });
+    const note = within(inspector()).getByText("Placed by camera clock");
+    expect(note.closest("li")).toHaveClass("reason", "info");
+    expect(note.closest("li")?.querySelector(".wi.warn")).toBeNull();
+    // the table row has no warning line for an info-only result
+    expect(within(rows()[1]).queryByText("Placed by camera clock")).toBeNull();
+  });
+
+  it("tells same-named files in different cameras apart by camera, and in one camera by folder", async () => {
+    a.getProject.mockResolvedValue(
+      project({
+        cameras: [
+          cam("Cam 1", [rec("a", { files: ["/x/Card A/GX010024.MP4"] }), rec("b", { files: ["/x/Card B/GX010024.MP4"] })], "c1"),
+          cam("Cam 2", [rec("c", { files: ["/x/Cam 2/GX010024.MP4"] })], "c2"),
+        ],
+        sync: { a: sync("ok"), b: sync("ok"), c: sync("ok") },
+      }),
+    );
+    renderScreen();
+    await screen.findByRole("grid", { name: "Recordings" });
+    const text = rows().map((r) => r.textContent);
+    expect(text.filter((t) => t?.includes("Card A")).length).toBe(1);
+    expect(text.filter((t) => t?.includes("Card B")).length).toBe(1);
+    expect(text.filter((t) => t?.includes("Cam 2") && t.includes("GX010024") && !t.includes("Card")).length).toBe(1);
   });
 });

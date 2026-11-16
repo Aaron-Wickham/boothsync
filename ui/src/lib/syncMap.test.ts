@@ -10,6 +10,9 @@ const sync = (over: Partial<SyncResult> = {}): SyncResult => ({
   status: "ok",
   windows: [],
   nudge_s: 0.25,
+  reasons: [],
+  decision_rev: 0,
+  accepted_overlaps: [],
   ...over,
 });
 

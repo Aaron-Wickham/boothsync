@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
+import { recordingLabel } from "./recordingLabel";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Place" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Checking camera clock" };
 
 export interface EtaSample {
   /** ms timestamp */
@@ -72,9 +73,7 @@ export function groupJobs(jobs: Job[]): JobGroups {
   };
 }
 
-const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-
-/** "{Kind} · {camera label} · {first file name}". Proxy and sync jobs target a recording; import and place target a camera. */
+/** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
   if (project && job.target) {
@@ -84,7 +83,8 @@ export function jobTitle(job: Job, project: Project | null): string {
       const r = cam.recordings.find((x) => x.id === job.target);
       if (r && !byCamera) {
         parts.push(cam.label);
-        if (r.files[0]) parts.push(basename(r.files[0]));
+        const l = recordingLabel(r, cam, project);
+        parts.push(l.suffix ? `${l.name} · ${l.suffix}` : l.name);
       }
     }
   }

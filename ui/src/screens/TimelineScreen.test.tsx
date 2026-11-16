@@ -168,6 +168,19 @@ describe("Timeline: lanes", () => {
     expect(within(screen.getByTestId("lane-head-c3")).getByText("Needs offset")).toBeInTheDocument();
   });
 
+  it("says why a block needs review in its label and the lane head tooltip", async () => {
+    const base = set012();
+    a.getProject.mockResolvedValue(
+      set012({
+        sync: { ...base.sync, r2: { ...base.sync.r2, status: "needs_review", reasons: [{ code: "low_agreement", short: "Weak match", detail: "Only 3 of 9 windows agree.", level: "warn" }] } },
+      }),
+    );
+    renderScreen();
+    const head = await screen.findByTestId("lane-head-c2");
+    expect(within(head).getByText("Needs review")).toHaveAttribute("title", "Weak match");
+    expect(within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs review: Weak match/ })).toBeInTheDocument();
+  });
+
   it("shows a running badge while a camera's sync job runs", async () => {
     a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "running" })]);
     renderScreen();

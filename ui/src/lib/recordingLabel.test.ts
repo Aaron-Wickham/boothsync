@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { cam, project, rec } from "../test/fixtures";
+import { recordingLabel } from "./recordingLabel";
+
+describe("recordingLabel", () => {
+  it("is the stem with no suffix when the name is unique in its camera", () => {
+    const r = rec("r1", { files: ["/a/Card A/GX010024.MP4"] });
+    const c = cam("Cam 1", [r]);
+    expect(recordingLabel(r, c, project({ cameras: [c] }))).toEqual({ name: "GX010024", suffix: null });
+  });
+
+  it("adds +n for chapters", () => {
+    const r = rec("r1", { files: ["/a/GX010024.MP4", "/a/GX020024.MP4"] });
+    const c = cam("Cam 1", [r]);
+    expect(recordingLabel(r, c, project({ cameras: [c] })).name).toBe("GX010024 +1");
+  });
+
+  it("does not suffix the same stem on a different camera", () => {
+    const r1 = rec("r1", { files: ["/a/Cam 1/GX010024.MP4"] });
+    const r2 = rec("r2", { files: ["/a/Cam 2/GX010024.MP4"] });
+    const c1 = cam("Cam 1", [r1]);
+    const c2 = cam("Cam 2", [r2]);
+    const p = project({ cameras: [c1, c2] });
+    expect(recordingLabel(r1, c1, p).suffix).toBeNull();
+    expect(recordingLabel(r2, c2, p).suffix).toBeNull();
+  });
+
+  it("suffixes the parent folder for same-stem duplicates within a camera", () => {
+    const r1 = rec("r1", { files: ["/a/Card A/GX010001.MP4"] });
+    const r2 = rec("r2", { files: ["/a/Card B/GX010001.MP4"] });
+    const r3 = rec("r3", { files: ["/a/Card B/GX010002.MP4"] });
+    const c = cam("Cam 1", [r1, r2, r3]);
+    const p = project({ cameras: [c] });
+    expect(recordingLabel(r1, c, p)).toEqual({ name: "GX010001", suffix: "Card A" });
+    expect(recordingLabel(r2, c, p)).toEqual({ name: "GX010001", suffix: "Card B" });
+    expect(recordingLabel(r3, c, p).suffix).toBeNull();
+  });
+});

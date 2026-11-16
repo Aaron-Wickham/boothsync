@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
-import { fileStem } from "../lib/syncReview";
+import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
 import { formatOffset } from "../lib/timecode";
 import { blockGeometry, MINUS, NAME_MIN_PX, type LaneInfo, type View } from "../lib/timeline";
@@ -22,20 +22,24 @@ interface HeadProps {
  * listed here, never drawn over the track, with "Set offset" only where an offset is what's missing.
  */
 export const LaneHead = memo(function LaneHead({ lane, projectId, selected }: HeadProps) {
-  const { camera, badge, unsynced, unsyncedStatus } = lane;
+  const { camera, badge, unsynced, unsyncedStatus, reason } = lane;
   return (
     <div className={`tl-head lane-head${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
       <div className="lane-head-top">
         <span className="clamp">
           <span className="strong">{camera.label}</span> <span className="muted">{roleLabel(camera.role)}</span>
         </span>
-        {badge && <span className={`badge ${statusClass(badge)}`}>{statusLabel(badge)}</span>}
+        {badge && (
+          <span className={`badge ${statusClass(badge)}`} title={reason ?? undefined}>
+            {statusLabel(badge)}
+          </span>
+        )}
       </div>
       {unsynced.length > 0 && (
         <div className="lane-head-note clamp">
           {`${unsynced.length} not synced: `}
           {unsynced.map((r, i) => {
-            const name = fileStem(r.files[0] ?? r.id);
+            const name = stemText(recordingLabel(r, camera));
             const st = unsyncedStatus[r.id];
             return (
               <span key={r.id}>
@@ -89,13 +93,14 @@ function Lane({ lane, view, widthPx, onSeek }: Props) {
               type="button"
               className={`block${edge}${clip}${b.offline ? " hatch-offline" : ""}`}
               style={{ left: `${left}px`, width: `${right - left}px` }}
-              aria-label={`${camera.label} ${b.name}, ${spanTime(b.start)} to ${spanTime(b.end)}, ${statusLabel(b.status)}${b.offline ? ", offline" : ""}`}
+              aria-label={`${camera.label} ${b.name}${b.suffix ? ` ${b.suffix}` : ""}, ${spanTime(b.start)} to ${spanTime(b.end)}, ${statusLabel(b.status)}${b.reason ? `: ${b.reason}` : ""}${b.offline ? ", offline" : ""}`}
               // pointer clicks seek where they land (the track handles them); ↵ seeks to the start
               onClick={(e) => e.detail === 0 && onSeek(b.start)}
             >
               {right - left > NAME_MIN_PX && (
                 <span className="block-name">
                   {b.name}
+                  {b.suffix && <span className="muted">{` · ${b.suffix}`}</span>}
                   {b.chapters > 1 && <span className="muted">{` +${b.chapters - 1}`}</span>}
                 </span>
               )}

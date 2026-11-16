@@ -189,12 +189,12 @@ describe("jobs button and popover", () => {
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
     expect(btn).toHaveAttribute("aria-controls", pop.id);
     for (const h of ["Running", "Queued (1)", "Failed", "Done (1)"]) expect(within(pop).getByText(h)).toBeInTheDocument();
-    expect(within(pop).getByText("Proxy · Cam 1 · r1.MP4")).toBeInTheDocument();
+    expect(within(pop).getByText("Proxy · Cam 1 · r1")).toBeInTheDocument();
     expect(within(pop).getByText("moov atom not found")).toBeInTheDocument();
 
     await userEvent.click(within(pop).getAllByRole("button", { name: /^Cancel/ })[0]);
     expect(api.cancelJob).toHaveBeenCalledWith("run");
-    await userEvent.click(within(pop).getByRole("button", { name: "Retry Proxy · Cam 1 · r2.MP4" }));
+    await userEvent.click(within(pop).getByRole("button", { name: "Retry Proxy · Cam 1 · r2" }));
     expect(api.retryJob).toHaveBeenCalledWith("f");
   });
 
@@ -435,7 +435,7 @@ describe("review fixes", () => {
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: /1 job/ }));
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
-    expect(within(pop).getByRole("progressbar", { name: "Proxy · Cam 1 · r1.MP4" })).toBeInTheDocument();
+    expect(within(pop).getByRole("progressbar", { name: "Proxy · Cam 1 · r1" })).toBeInTheDocument();
     expect(pop.querySelector(".job-eta")).toBeNull();
     vi.setSystemTime(new Date("2026-11-16T12:00:30Z"));
     await send({ type: "job", job: at(0.4) });

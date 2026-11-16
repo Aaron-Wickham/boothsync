@@ -4,7 +4,7 @@ import { PlaybackController, type Follower, type FollowerVideo } from "./playbac
 import { toRecording } from "./syncMap";
 
 const syncOf = (over: Partial<SyncResult> = {}): SyncResult => ({
-  offset_s: -64.68, drift_ppm: -17.8, confidence: 0.97, status: "ok", windows: [], nudge_s: 0, ...over,
+  offset_s: -64.68, drift_ppm: -17.8, confidence: 0.97, status: "ok", windows: [], nudge_s: 0, reasons: [], decision_rev: 0, accepted_overlaps: [], ...over,
 });
 
 function video(currentTime = 0, paused = true): FollowerVideo & { play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> } {

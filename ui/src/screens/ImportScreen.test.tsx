@@ -87,6 +87,34 @@ describe("Import screen", () => {
     expect(c.getByText("confidence 48 percent")).toBeInTheDocument();
   });
 
+  it("shows the first warn reason next to the sync badge, nothing for a clean recording", async () => {
+    const reasons = [
+      { code: "placed_by_clock", short: "Placed by camera clock", detail: "d0", level: "info" },
+      { code: "low_agreement", short: "Weak match", detail: "Only 3 of 9 windows agree.", level: "warn" },
+      { code: "few_check_points", short: "Few check points", detail: "d2", level: "warn" },
+    ] as const;
+    a.getProject.mockResolvedValue(set012({ sync: { r1: sync("ok", 0.91), r2: { ...sync("needs_review", 0.48), reasons: [...reasons] } } }));
+    renderScreen();
+    const c2 = within(await screen.findByRole("region", { name: "Cam 2" }));
+    expect(c2.getByText("Weak match")).toHaveAttribute("title", "Only 3 of 9 windows agree.");
+    expect(c2.queryByText("Few check points")).toBeNull();
+    expect(c2.queryByText("Placed by camera clock")).toBeNull();
+    expect(within(card("Cam 1")).queryByText("Weak match")).toBeNull();
+  });
+
+  it("tells same-named recordings in one camera apart by folder", async () => {
+    a.getProject.mockResolvedValue(
+      set012({
+        cameras: [cam("Cam 1", [rec("a", { files: ["/x/Card A/GX010001.MP4"] }), rec("b", { files: ["/x/Card B/GX010001.MP4"] })], "c1")],
+        sync: {},
+      }),
+    );
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+    expect(c.getByText(/Card A/)).toBeInTheDocument();
+    expect(c.getByText(/Card B/)).toBeInTheDocument();
+  });
+
   it("changing the role patches the camera", async () => {
     a.patchCamera.mockImplementation(async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [{ ...cam("Cam 1", [rec("r1")], "c1"), role: "crowd" }, cam("Cam 2", [gp()], "c2")] }));

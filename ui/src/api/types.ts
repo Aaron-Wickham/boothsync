@@ -59,6 +59,26 @@ export interface SyncWindow {
 
 export type SyncStatus = "pending" | "ok" | "needs_review" | "manual_required" | "manual";
 
+export type ReasonCode =
+  | "few_check_points"
+  | "low_agreement"
+  | "ambiguous_match"
+  | "overlaps_recording"
+  | "clock_disagrees"
+  | "no_audio"
+  | "placed_by_clock"
+  | "clock_estimate_only";
+
+/** Why a result needs a look ("warn") or how it was placed ("info"). Show `short` and `detail` as sent. */
+export interface SyncReason {
+  code: ReasonCode;
+  /** <= 6 words, shown on the row */
+  short: string;
+  /** one sentence with the numbers */
+  detail: string;
+  level: "info" | "warn";
+}
+
 export interface SyncResult {
   offset_s: number;
   drift_ppm: number;
@@ -69,6 +89,11 @@ export interface SyncResult {
   /** The master this result was computed against; results against another master arrive as "pending". */
   master_path?: string | null;
   master_mtime_ns?: number | null;
+  reasons: SyncReason[];
+  /** Bumped by every user decision (nudge, manual offset, accept). */
+  decision_rev: number;
+  /** Overlap details the user accepted. */
+  accepted_overlaps: string[];
 }
 
 export interface SyncSummary {

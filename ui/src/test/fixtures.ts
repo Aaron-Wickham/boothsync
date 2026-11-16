@@ -16,7 +16,7 @@ export const cam = (label: string, recordings: Recording[], id = label.toLowerCa
 });
 
 export const sync = (status: SyncResult["status"], confidence = 0.9): SyncResult => ({
-  offset_s: 0, drift_ppm: 0, confidence, status, windows: [], nudge_s: 0,
+  offset_s: 0, drift_ppm: 0, confidence, status, windows: [], nudge_s: 0, reasons: [], decision_rev: 0, accepted_overlaps: [],
 });
 
 export const project = (over: Partial<Project> = {}): Project => ({

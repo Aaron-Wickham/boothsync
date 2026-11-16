@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import type { ColorProfile, Job, Project, Recording } from "../api/types";
+import { firstWarn } from "../lib/reasons";
+import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
-import { baseName, fileStem, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
+import { baseName, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
 import { statusClass, statusLabel } from "../lib/status";
 import JobProgress from "./JobProgress";
 
@@ -31,7 +33,9 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   /** Set after a colour choice: the proxy is being rebuilt, whatever the job list says until a newer job shows up. */
   const [requeuedAfter, setRequeuedAfter] = useState<{ jobId: string | null } | null>(null);
   const name = baseName(rec.files[0] ?? rec.id);
-  const stem = fileStem(rec.files[0] ?? rec.id);
+  const camera = project.cameras.find((c) => c.recordings.some((r) => r.id === rec.id));
+  const label = camera ? recordingLabel(rec, camera, project) : { name: name.replace(/\.[^.]+$/, ""), suffix: null };
+  const stem = stemText(label);
   const warnings = recordingWarnings(rec, project, env);
 
   async function setColor(profile: ColorProfile) {
@@ -97,12 +101,18 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   else {
     const shown = res?.status ?? "pending";
     const failed = sj?.status === "failed";
+    const warn = firstWarn(res);
     const showConfidence = res && (res.status === "ok" || res.status === "needs_review");
     syncCell = (
       <>
         {sj?.status === "running" && <span className="badge running">Running</span>}
         {failed && failure(sj, "Sync failed")}
         {!(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>}
+        {warn && (
+          <span className="muted reason-line" title={warn.detail || undefined}>
+            {warn.short}
+          </span>
+        )}
         {showConfidence && (
           <>
             <span className="mono" title="Sync confidence" aria-hidden="true">
@@ -122,6 +132,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
           <span className="mono rec-name" title={rec.files[0]}>
             {name}
           </span>
+          {label.suffix && <span className="muted">{`· ${label.suffix}`}</span>}
           {rec.files.length > 1 && (
             <span className="muted">
               +{rec.files.length - 1} {rec.files.length === 2 ? "chapter" : "chapters"}

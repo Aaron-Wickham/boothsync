@@ -9,7 +9,8 @@ import { describeError } from "../lib/errors";
 import { latestJob, useJobStats } from "../lib/jobs";
 import { isTyping, modalOpen } from "../lib/shortcuts";
 import { needsAttention } from "../lib/status";
-import { continueGateText, fileStem, rerunConfirmText, rerunPlan, reviewOrder, summaryCounts, type SummaryCounts } from "../lib/syncReview";
+import { recordingLabel, stemText } from "../lib/recordingLabel";
+import { continueGateText, rerunConfirmText, rerunPlan, reviewOrder, summaryCounts, type SummaryCounts } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 
@@ -262,7 +263,7 @@ export default function SyncReview() {
       ) : (
         <div ref={splitRef} className="sync-split" style={paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}>
           <div className="panel sync-pane">
-            <SyncTable rows={rows} fps={project.settings.fps ?? { num: 30, den: 1 }} selected={selected} onSelect={select} onOpen={open} />
+            <SyncTable rows={rows} project={project} fps={project.settings.fps ?? { num: 30, den: 1 }} selected={selected} onSelect={select} onOpen={open} />
           </div>
           <div
             className="divider"
@@ -329,7 +330,7 @@ export default function SyncReview() {
             if (attentionRows[0]) open(attentionRows[0].recording.id);
           }}
         >
-          {continueGateText(attentionRows.map((r) => ({ camera: r.camera.label, file: fileStem(r.recording.files[0] ?? r.recording.id) })))}
+          {continueGateText(attentionRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)) })))}
         </ConfirmDialog>
       )}
     </>

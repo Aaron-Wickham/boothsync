@@ -154,7 +154,7 @@ function CameraTile(p: TileProps) {
           type="button"
           ref={(el) => p.selectRef(camera.id, el)}
           className="tile-select"
-          aria-label={name}
+          aria-label={active?.reason ? `${name}, ${active.reason}` : name}
           aria-pressed={selected}
           aria-keyshortcuts="Enter"
           onFocus={() => onSelect(camera.id)}
@@ -188,6 +188,7 @@ function CameraTile(p: TileProps) {
             {badge && <span className={`badge ${statusClass(badge)}`}>{statusLabel(badge)}</span>}
           </div>
           {readoutSync && blocks.length > 0 && <div className="tile-readout mono">{syncReadout(readoutSync, fps)}</div>}
+          {active?.reason && <div className="tile-readout">{active.reason}</div>}
         </div>
         <div className="tile-tools">
           {maximised && hiddenCount > 0 && <span className="badge offline">{`${hiddenCount} ${hiddenCount === 1 ? "camera" : "cameras"} hidden`}</span>}

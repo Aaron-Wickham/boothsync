@@ -56,6 +56,7 @@ Warning row icons: ✕ in `--danger` (error), ▲ in `--st-review` (warning), �
 ## Components (class names in `ui/src/styles/app.css`)
 - Button: `.btn` secondary (surface-2, border); `.btn.primary` (accent fill, accent-ink text; one per screen region); `.btn.ghost` (no fill, muted text); `.btn.danger` (danger text and border, fills danger only in a confirm dialog). Height 28, padding 0 12.
 - Input: `.input` height 28, surface fill, border, accent border on focus. Label above in `--fs-sm` muted. Errors under the field in `--danger`, linked with `aria-describedby`.
+- Reasons (engine-provided `short`/`detail`, never UI copy): on a table row or Import row the first warn reason's `short` is one line in `--text-muted` `--fs-xs`, ellipsised, `detail` in the title (`.reason-line`); info reasons never show on a row. The inspector lists every reason (`.reason`), warn with the ▲ glyph, info (`.reason.info`) as plain muted text with no glyph, each with a "Why?" disclosure showing `detail`. A recording name repeated within one camera is followed by its folder (`· Card A`) in muted text; names are always shown beside their camera.
 - Badge: `.badge` plus `.ok|.review|.manual|.offline|.running|.failed`; 11px, 500 weight, radius 3, padding 1px 6px.
 - Panel: `.panel` surface fill, border, radius 6, header row with title.
 - Table/list rows: `.rows` with 32px rows, 1px dividers, hover surface-2.

@@ -3,7 +3,7 @@ import type { SyncResult } from "../api/types";
 import { attentionOrder, needsAttention, statusClass, statusLabel } from "./status";
 
 const res = (status: SyncResult["status"], confidence = 0.9): SyncResult => ({
-  offset_s: 0, drift_ppm: 0, confidence, status, windows: [], nudge_s: 0,
+  offset_s: 0, drift_ppm: 0, confidence, status, windows: [], nudge_s: 0, reasons: [], decision_rev: 0, accepted_overlaps: [],
 });
 
 describe("status labels and classes", () => {

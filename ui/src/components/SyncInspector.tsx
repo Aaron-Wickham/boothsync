@@ -4,6 +4,7 @@ import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/ty
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError } from "../lib/errors";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { labelText, recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
 import { toMaster, toRecording } from "../lib/syncMap";
 import {
@@ -11,7 +12,6 @@ import {
   cameraRange,
   cycleZoom,
   defaultCheckPoint,
-  fileStem,
   frameS as frameOf,
   frameTicks,
   jumpPoint,
@@ -105,7 +105,9 @@ export default function SyncInspector(props: Props) {
   const fitted = stored === "ok" || stored === "needs_review";
   const needsOffset = stored === "manual_required";
   const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
-  const file = fileStem(rec.files[0] ?? rec.id);
+  const label = recordingLabel(rec, camera, project);
+  const file = labelText(label);
+  const fileShort = stemText(label);
   const masterAvailable = !!project.master_audio && !project.master_offline;
   const locked = readOnly || running;
   const sectionRef = useRef<HTMLElement>(null);
@@ -472,16 +474,36 @@ export default function SyncInspector(props: Props) {
         <h2 ref={headingRef} tabIndex={-1}>
           {camera.label} · {role}
         </h2>
-        <span className="mono muted">
-          {file}
-          {rec.files.length > 1 && ` +${rec.files.length - 1}`}
-        </span>
+        <span className="mono muted">{file}</span>
         <span className={`badge ${statusClass(status)}`}>{statusLabel(status)}</span>
         {rec.offline && <span className="badge offline">Offline</span>}
       </div>
 
       <div className="panel-body stack">
         {fitted && sync && <p className="mono muted stats-line">{statsLine(sync, rec.duration_s, fps)}</p>}
+        {sync && sync.reasons.length > 0 && (
+          <ul className="reasons plain" aria-label="Why this needs a look">
+            {sync.reasons.map((r) => (
+              <li key={r.code} className={`reason ${r.level}`}>
+                {r.level === "warn" && (
+                  <>
+                    <span className="wi warn" aria-hidden="true">
+                      ▲
+                    </span>
+                    <span className="sr-only">Warning: </span>
+                  </>
+                )}
+                <span className="reason-short">{r.short}</span>
+                {r.detail && (
+                  <details className="reason-why">
+                    <summary>Why?</summary>
+                    <p>{r.detail}</p>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
         {running && (
           <div className="notice" role="status">
             <span className="grow">
@@ -709,7 +731,7 @@ export default function SyncInspector(props: Props) {
             setRerunError(null);
           }}
         >
-          {`Re-run sync for ${camera.label} ${file}? ${stored === "manual" ? "The offset set by hand" : `Its ${nudgeText(sync?.nudge_s ?? 0, fps)}`} will be replaced.`}
+          {`Re-run sync for ${camera.label} ${fileShort}? ${stored === "manual" ? "The offset set by hand" : `Its ${nudgeText(sync?.nudge_s ?? 0, fps)}`} will be replaced.`}
         </ConfirmDialog>
       )}
     </section>

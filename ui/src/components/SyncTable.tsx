@@ -1,7 +1,9 @@
 import type { KeyboardEvent } from "react";
-import type { Camera, Fps, Job, Recording, SyncResult } from "../api/types";
+import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
-import { driftText, fileStem, nudgedText, rowStatus } from "../lib/syncReview";
+import { firstWarn } from "../lib/reasons";
+import { recordingLabel } from "../lib/recordingLabel";
+import { driftText, nudgedText, rowStatus } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
 import { ROLES } from "./CameraCard";
 import { ProgressBar } from "./JobProgress";
@@ -16,6 +18,7 @@ export interface SyncRow {
 
 interface Props {
   rows: SyncRow[];
+  project: Project;
   fps: Fps;
   selected: string | null;
   onSelect: (recId: string) => void;
@@ -26,7 +29,7 @@ interface Props {
 const NONE = <span className="muted">—</span>;
 
 /** Recordings in frozen attention-first order. A real table inside role="grid" with a roving tabindex. */
-export default function SyncTable({ rows, fps, selected, onSelect, onOpen }: Props) {
+export default function SyncTable({ rows, project, fps, selected, onSelect, onOpen }: Props) {
   const focusIdx = Math.max(0, rows.findIndex((r) => r.recording.id === selected));
 
   const onKey = (e: KeyboardEvent<HTMLTableRowElement>, id: string) => {
@@ -60,6 +63,8 @@ export default function SyncTable({ rows, fps, selected, onSelect, onOpen }: Pro
           const stored = sync?.status;
           const fitted = stored === "ok" || stored === "needs_review";
           const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
+          const label = recordingLabel(rec, camera, project);
+          const warn = firstWarn(sync);
           const isSel = rec.id === selected;
           const active = syncJob?.status === "running" || syncJob?.status === "queued";
           return (
@@ -76,11 +81,11 @@ export default function SyncTable({ rows, fps, selected, onSelect, onOpen }: Pro
                 <span className="strong">{camera.label}</span> <span className="muted">{role}</span>
               </td>
               <td className="mono">
-                {fileStem(rec.files[0] ?? rec.id)}
-                {rec.files.length > 1 && (
+                {label.name}
+                {label.suffix && (
                   <>
                     {" "}
-                    <span className="muted">{`+${rec.files.length - 1}`}</span>
+                    <span className="muted">{`· ${label.suffix}`}</span>
                   </>
                 )}
               </td>
@@ -89,6 +94,11 @@ export default function SyncTable({ rows, fps, selected, onSelect, onOpen }: Pro
                   <span className={`badge ${statusClass(status)}`}>{statusLabel(status)}</span>
                   {rec.offline && <span className="badge offline">Offline</span>}
                 </span>
+                {warn && !active && (
+                  <div className="muted reason-line" title={warn.detail || undefined}>
+                    {warn.short}
+                  </div>
+                )}
                 {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}
               </td>
               <td className="mono num">

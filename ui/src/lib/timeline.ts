@@ -3,7 +3,9 @@ import { latestJob } from "./jobs";
 import type { DisplayStatus } from "./status";
 import { toMaster } from "./syncMap";
 import { formatTimecode } from "./timecode";
-import { rowStatus, fileStem } from "./syncReview";
+import { firstWarn } from "./reasons";
+import { recordingLabel } from "./recordingLabel";
+import { rowStatus } from "./syncReview";
 
 /** A span of master time, seconds. */
 export interface View {
@@ -92,6 +94,10 @@ export interface CoverageBlock {
   cameraId: string;
   /** First file's name without extension. */
   name: string;
+  /** Parent folder when another recording of the camera has the same name, else null. */
+  suffix: string | null;
+  /** First warn reason's short, null when there is none. */
+  reason: string | null;
   chapters: number;
   /** Master time, seconds. */
   start: number;
@@ -112,6 +118,8 @@ export interface LaneInfo {
   unsyncedStatus: Record<string, DisplayStatus>;
   /** Most urgent status in the lane; null when everything is synced and online. */
   badge: DisplayStatus | null;
+  /** The first warn reason's short among the lane's recordings; null when none. */
+  reason: string | null;
 }
 
 const PLACED = new Set(["ok", "needs_review", "manual"]);
@@ -134,10 +142,13 @@ export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
         unsyncedStatus[r.id] = status;
         continue;
       }
+      const label = recordingLabel(r, camera, project);
       blocks.push({
         recId: r.id,
         cameraId: camera.id,
-        name: fileStem(r.files[0] ?? r.id),
+        name: label.name.replace(/ \+\d+$/, ""),
+        suffix: label.suffix,
+        reason: firstWarn(sync)?.short ?? null,
         chapters: r.files.length,
         start: toMaster(sync, 0),
         end: toMaster(sync, r.duration_s),
@@ -148,7 +159,8 @@ export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
       });
     }
     blocks.sort((a, b) => a.start - b.start);
-    return { camera, blocks, unsynced, unsyncedStatus, badge: URGENCY.find((s) => seen.has(s)) ?? null };
+    const reason = camera.recordings.map((r) => firstWarn(project.sync[r.id])?.short).find(Boolean) ?? null;
+    return { camera, blocks, unsynced, unsyncedStatus, reason, badge: URGENCY.find((s) => seen.has(s)) ?? null };
   });
 }
 

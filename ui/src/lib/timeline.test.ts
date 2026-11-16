@@ -144,6 +144,21 @@ describe("lanes and coverage blocks", () => {
     expect(lanes[1].blocks[1].offline).toBe(true);
   });
 
+  it("carries the first warn reason on the block and the lane, the folder when a name repeats in a camera", () => {
+    const reasons = [
+      { code: "placed_by_clock", short: "Placed by camera clock", detail: "", level: "info" },
+      { code: "low_agreement", short: "Weak match", detail: "Only 3 of 9.", level: "warn" },
+    ] as const;
+    const q = project({
+      cameras: [cam("Cam 1", [rec("a", { files: ["/x/A/GX010001.MP4"] }), rec("b", { files: ["/x/B/GX010001.MP4"] })], "c1")],
+      sync: { a: fitted({ status: "needs_review", reasons: [...reasons] }), b: fitted({}) },
+    });
+    const l = laneData(q, [])[0];
+    expect(l.blocks.find((b) => b.recId === "a")).toMatchObject({ reason: "Weak match", suffix: "A", name: "GX010001" });
+    expect(l.blocks.find((b) => b.recId === "b")?.reason).toBeNull();
+    expect(l.reason).toBe("Weak match");
+  });
+
   it("lists recordings it can't place (pending, needs offset, no result) as not synced", () => {
     const lanes = laneData(p, []);
     expect(lanes[2].unsynced.map((r) => r.id)).toEqual(["r4", "r5"]);
