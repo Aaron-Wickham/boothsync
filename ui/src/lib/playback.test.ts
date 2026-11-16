@@ -133,4 +133,44 @@ describe("PlaybackController", () => {
     c.setFollowers([]);
     expect(c.outside.size).toBe(0);
   });
+
+  it("pauses a follower that is mid-seek when the master is paused", () => {
+    const { c, v } = setup(600, 0.5, { paused: true });
+    (v as { seeking?: boolean }).seeking = true;
+    c.tick();
+    expect(v.pause).toHaveBeenCalled();
+  });
+
+  it("seekFollowers() pauses followers while the clock is paused", () => {
+    const { c, v } = setup(600, 0, { paused: true });
+    c.seekFollowers(700);
+    expect(v.pause).toHaveBeenCalled();
+  });
+
+  it("onSeeked() re-asserts pause and the exact target while paused, once per seek", () => {
+    const { c, v, clock, sync } = setup(600, 0, { paused: true });
+    c.seek(700);
+    v.paused = false;
+    v.currentTime = toRecording(sync, 700) + 0.04; // the browser landed elsewhere and resumed
+    c.onSeeked("r1");
+    expect(v.pause).toHaveBeenCalled();
+    expect(v.currentTime).toBe(toRecording(sync, clock.currentTime));
+    v.currentTime += 0.04;
+    c.onSeeked("r1"); // second seeked of the same seek: no loop
+    expect(v.currentTime).toBeCloseTo(toRecording(sync, 700) + 0.04);
+  });
+
+  it("setFollowers() seeks only new or changed followers, never on an unchanged re-render", () => {
+    const { c, v, sync } = setup(600, 0, { paused: true });
+    const f: Follower = { recId: "r1", sync, duration: 1980, video: v };
+    c.setFollowers([f]);
+    v.currentTime = 1; // as if the browser moved it
+    c.setFollowers([{ ...f }]); // same recording, same mapping, same element
+    expect(v.currentTime).toBe(1);
+    c.setFollowers([{ ...f, sync: { ...sync, nudge_s: 1 / 30 } }]); // a nudge landed
+    expect(v.currentTime).toBeCloseTo(toRecording({ ...sync, nudge_s: 1 / 30 }, 600));
+    const v2 = video(0);
+    c.setFollowers([{ ...f, sync: { ...sync, nudge_s: 1 / 30 }, video: v2 }]); // a new element
+    expect(v2.currentTime).toBeCloseTo(toRecording({ ...sync, nudge_s: 1 / 30 }, 600));
+  });
 });

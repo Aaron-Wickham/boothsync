@@ -4,6 +4,11 @@ import type { SyncResult } from "../api/types";
 import { toMaster } from "./syncMap";
 import {
   activeBlock,
+  frameTicks,
+  gateText,
+  signedTimecode,
+  syncReadout,
+  wheelPixels,
   blockGeometry,
   clampView,
   coverageEdges,
@@ -103,7 +108,7 @@ describe("ruler ticks", () => {
     expect(tickLabel(300)).toBe("5:00");
     expect(tickLabel(5)).toBe("0:05");
     expect(tickLabel(3900)).toBe("1:05:00");
-    expect(tickLabel(-60)).toBe("-1:00");
+    expect(tickLabel(-60)).toBe("−1:00");
   });
 });
 
@@ -158,6 +163,19 @@ describe("lanes and coverage blocks", () => {
     expect(lanes[0].badge).toBe("running");
   });
 
+  it("set by hand shows as its own badge and edge status (never looks like an automatic ok)", () => {
+    const q = project({ cameras: [cam("Cam 5", [rec("r9")], "c5")], sync: { r9: fitted({ status: "manual" }) } });
+    const l = laneData(q, [])[0];
+    expect(l.badge).toBe("manual");
+    expect(l.blocks[0].status).toBe("manual");
+  });
+
+  it("carries the latest proxy job status per block", () => {
+    const l = laneData(p, [job("j9", { kind: "proxy", target: "r1", status: "running" })]);
+    expect(l[0].blocks[0].proxyJob).toBe("running");
+    expect(l[1].blocks[0].proxyJob).toBeNull();
+  });
+
   it("an offline recording flags the lane offline when nothing is worse", () => {
     const q = project({ cameras: [cam("Cam 4", [rec("r9", { offline: true })], "c4")], sync: { r9: fitted({}) } });
     expect(laneData(q, [])[0].badge).toBe("offline");
@@ -185,16 +203,17 @@ describe("lanes and coverage blocks", () => {
     expect(activeBlock(lanes[1].blocks, 1200)?.recId).toBe("r3");
   });
 
-  it("coverage edges sorted, inside the master, with prev/next jumps", () => {
+  it("coverage edges are the real block edges plus the master's ends, sorted", () => {
     const lanes = laneData(p, []);
     const edges = coverageEdges(lanes, 1896);
-    expect(edges[0]).toBe(0);
+    expect(edges[0]).toBeCloseTo(-64.68); // Cam 1 starts before the master
+    expect(edges).toContain(0);
+    expect(edges).toContain(1896);
+    expect(edges[edges.length - 1]).toBeCloseTo(toMaster(c1, 1980)); // and runs past it
     expect(edges).toEqual([...edges].sort((a, b) => a - b));
-    expect(edges.every((e) => e >= 0 && e <= 1896)).toBe(true);
-    expect(edges).toContain(12);
     expect(nextEdge(edges, 12, 1)).toBeCloseTo(toMaster(c2a, 1000));
     expect(nextEdge(edges, 12, -1)).toBe(0);
-    expect(nextEdge(edges, 0, -1)).toBeNull();
+    expect(nextEdge(edges, edges[0], -1)).toBeNull();
   });
 });
 
@@ -258,5 +277,56 @@ describe("throttle", () => {
     t.cancel();
     vi.advanceTimersByTime(200);
     expect(fn.mock.calls).toEqual([[1], [3]]);
+  });
+});
+
+describe("frame ticks at deep zoom", () => {
+  it("none above 10 s of view", () => {
+    expect(frameTicks({ start: 0, end: 11 }, 1000, FPS)).toBeNull();
+  });
+  it("a gridline per frame and drop-frame ;FF labels at least 72 px apart", () => {
+    const f = frameTicks({ start: 0, end: 2 }, 1000, FPS)!; // 16.7 px per frame
+    expect(f.lines.length).toBe(60); // frames 0..59 inside 0..2 s
+    expect(f.lines[1]).toBeCloseTo(1001 / 30000);
+    // labels every 5 frames (83 px)
+    expect(f.labels[0]).toEqual({ t: 0, text: ";00" });
+    expect(f.labels[1].text).toBe(";05");
+    expect(f.labels[1].t).toBeCloseTo(5 * (1001 / 30000));
+  });
+  it("labels coarser when frames are tight", () => {
+    const f = frameTicks({ start: 0, end: 6 }, 1000, FPS)!; // 5.6 px per frame: every 15th frame
+    expect(f.labels[1].text).toBe(";15");
+  });
+});
+
+describe("signed timecode", () => {
+  it("adds a true minus before the master starts", () => {
+    expect(signedTimecode(-64.68, FPS)).toMatch(/^−00:01:04;/);
+    expect(signedTimecode(0, FPS)).toBe("00:00:00;00");
+  });
+});
+
+describe("sync readout", () => {
+  it("offset, drift, nudge in frames and confidence, in one mono line", () => {
+    const s = fitted({ offset_s: -64.68, drift_ppm: -17.84, nudge_s: 2 * (1001 / 30000), confidence: 0.951 });
+    expect(syncReadout(s, FPS)).toBe("offset −1:04.680 · −17.8 ppm · nudge +2 f · 95%");
+    expect(syncReadout(fitted({ offset_s: 3725.5, drift_ppm: 0, confidence: 1 }), FPS)).toBe("offset 1:02:05.500 · +0.0 ppm · nudge +0 f · 100%");
+  });
+});
+
+describe("soft gate copy", () => {
+  it("counts each status on its own", () => {
+    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs review · 1 needs offset");
+    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need review · 3 syncs failed");
+    expect(gateText({ needs_review: 0, manual_required: 0, failed: 1 })).toBe("1 sync failed");
+    expect(gateText({ needs_review: 0, manual_required: 0, failed: 0 })).toBe("");
+  });
+});
+
+describe("wheel deltas", () => {
+  it("normalises line and page deltas to px", () => {
+    expect(wheelPixels(3, 0, 800)).toBe(3);
+    expect(wheelPixels(3, 1, 800)).toBe(48);
+    expect(wheelPixels(1, 2, 800)).toBe(800);
   });
 });

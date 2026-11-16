@@ -1,7 +1,8 @@
-import type { Camera, Fps, Job, Project, Recording } from "../api/types";
+import type { Camera, Fps, Job, JobStatus, Project, Recording, SyncResult } from "../api/types";
 import { latestJob } from "./jobs";
 import type { DisplayStatus } from "./status";
 import { toMaster } from "./syncMap";
+import { formatTimecode } from "./timecode";
 import { rowStatus, fileStem } from "./syncReview";
 
 /** A span of master time, seconds. */
@@ -56,6 +57,9 @@ export const sliderToSpan = (pos: number, min: number, max: number): number =>
 
 // ---- ruler -----------------------------------------------------------------------------------------
 
+/** The true minus sign, as everywhere else in the UI. */
+export const MINUS = "\u2212";
+
 export const TICK_STEPS = [1, 5, 10, 60, 300] as const;
 const MIN_TICK_GAP_PX = 72;
 
@@ -78,7 +82,7 @@ export function tickLabel(t: number): string {
   const m = Math.floor(a / 60) % 60;
   const s = String(a % 60).padStart(2, "0");
   const body = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
-  return t < 0 && a > 0 ? `-${body}` : body;
+  return t < 0 && a > 0 ? `${MINUS}${body}` : body;
 }
 
 // ---- lanes -----------------------------------------------------------------------------------------
@@ -95,6 +99,8 @@ export interface CoverageBlock {
   status: DisplayStatus;
   offline: boolean;
   hasProxy: boolean;
+  /** Latest proxy job for the recording, null when there is none. */
+  proxyJob: JobStatus | null;
 }
 
 export interface LaneInfo {
@@ -102,17 +108,21 @@ export interface LaneInfo {
   blocks: CoverageBlock[];
   /** Recordings with no offset yet: they can't be placed. */
   unsynced: Recording[];
+  /** Display status of each unsynced recording (Needs offset, Running, Not synced, Failed). */
+  unsyncedStatus: Record<string, DisplayStatus>;
   /** Most urgent status in the lane; null when everything is synced and online. */
   badge: DisplayStatus | null;
 }
 
 const PLACED = new Set(["ok", "needs_review", "manual"]);
-const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "running", "pending", "offline"];
+/** Most urgent first. "Set by hand" is last but still shown: a hand-set offset must never look automatic. */
+const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "running", "pending", "offline", "manual"];
 
 export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
   return project.cameras.map((camera) => {
     const blocks: CoverageBlock[] = [];
     const unsynced: Recording[] = [];
+    const unsyncedStatus: Record<string, DisplayStatus> = {};
     const seen = new Set<DisplayStatus>();
     for (const r of camera.recordings) {
       const sync = project.sync[r.id];
@@ -121,6 +131,7 @@ export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
       if (r.offline) seen.add("offline");
       if (!sync || !PLACED.has(sync.status)) {
         unsynced.push(r);
+        unsyncedStatus[r.id] = status;
         continue;
       }
       blocks.push({
@@ -133,10 +144,11 @@ export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
         status,
         offline: r.offline,
         hasProxy: r.proxy_path !== null,
+        proxyJob: latestJob(jobs, "proxy", r.id)?.status ?? null,
       });
     }
     blocks.sort((a, b) => a.start - b.start);
-    return { camera, blocks, unsynced, badge: URGENCY.find((s) => seen.has(s)) ?? null };
+    return { camera, blocks, unsynced, unsyncedStatus, badge: URGENCY.find((s) => seen.has(s)) ?? null };
   });
 }
 
@@ -167,11 +179,10 @@ export function blockGeometry(b: { start: number; end: number }, v: View, widthP
 export const activeBlock = (blocks: CoverageBlock[], t: number): CoverageBlock | null =>
   blocks.find((b) => t >= b.start && t <= b.end) ?? null;
 
-/** Every block edge inside the master, plus its start and end: ↑ / ↓ jump between them. */
+/** Every real block edge (pre-roll and tail included) plus the master's start and end: ↑ / ↓ jump between them. */
 export function coverageEdges(lanes: LaneInfo[], masterDuration: number): number[] {
   const set = new Set<number>([0, masterDuration]);
-  for (const l of lanes)
-    for (const b of l.blocks) for (const e of [b.start, b.end]) set.add(Math.min(masterDuration, Math.max(0, e)));
+  for (const l of lanes) for (const b of l.blocks) for (const e of [b.start, b.end]) set.add(e);
   return [...set].sort((a, b) => a - b);
 }
 
@@ -257,3 +268,86 @@ export function throttle<A extends unknown[]>(fn: (...args: A) => void, ms: numb
     },
   };
 }
+
+// ---- frame ticks -------------------------------------------------------------------------------------
+
+/** Frame gridlines appear below this much visible time. */
+export const FRAME_TICKS_BELOW_S = 10;
+const FRAME_LABEL_STEPS = [1, 2, 5, 10, 15, 30];
+/** Draw a line per frame only when frames are at least this far apart. */
+const FRAME_LINE_MIN_PX = 3;
+
+/**
+ * Below 10 s of view: a gridline per frame (a one-frame error reads as one cell) and drop-frame
+ * `;FF` labels at least 72 px apart. Null above 10 s.
+ */
+export function frameTicks(v: View, widthPx: number, fps: Fps): { lines: number[]; labels: { t: number; text: string }[] } | null {
+  const span = v.end - v.start;
+  if (span > FRAME_TICKS_BELOW_S || widthPx <= 0) return null;
+  const frame = fps.den / fps.num;
+  const pxPerFrame = (widthPx / span) * frame;
+  const first = Math.ceil(v.start / frame - 1e-9);
+  const last = Math.floor(v.end / frame + 1e-9);
+  const lines: number[] = [];
+  if (pxPerFrame >= FRAME_LINE_MIN_PX) for (let k = first; k <= last; k++) lines.push(k * frame);
+  const step = FRAME_LABEL_STEPS.find((n) => n * pxPerFrame >= MIN_TICK_GAP_PX) ?? FRAME_LABEL_STEPS[FRAME_LABEL_STEPS.length - 1];
+  const labels: { t: number; text: string }[] = [];
+  for (let k = Math.ceil(first / step) * step; k <= last; k += step) {
+    const t = k * frame + 0; // + 0 turns -0 into 0
+    labels.push({ t, text: signedTimecode(t + frame / 2, fps).slice(-3) });
+  }
+  return { lines, labels };
+}
+
+// ---- readouts ----------------------------------------------------------------------------------------
+
+/** Timecode with a true minus before the master starts (camera pre-roll). */
+export function signedTimecode(t: number, fps: Fps): string {
+  return t < 0 ? `${MINUS}${formatTimecode(-t, fps)}` : formatTimecode(t, fps);
+}
+
+/** `M:SS.mmm` (`H:MM:SS.mmm` from an hour) with a true minus. */
+export function shortOffset(seconds: number): string {
+  const ms = Math.round(Math.abs(seconds) * 1000);
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.floor(ms / 60_000) % 60;
+  const sec = `${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
+  const body = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+  return seconds < 0 && ms > 0 ? `${MINUS}${body}` : body;
+}
+
+const signed = (n: number, text: string) => `${n < 0 ? MINUS : "+"}${text}`;
+
+/** "offset −1:04.680 · −17.8 ppm · nudge +2 f · 95%": the numbers behind a camera's position. */
+export function syncReadout(sync: SyncResult, fps: Fps): string {
+  const nudgeFrames = Math.round(sync.nudge_s / (fps.den / fps.num));
+  const drift = Math.round(sync.drift_ppm * 10) / 10;
+  return [
+    `offset ${shortOffset(sync.offset_s)}`,
+    `${signed(drift, Math.abs(drift).toFixed(1))} ppm`,
+    `nudge ${signed(nudgeFrames, String(Math.abs(nudgeFrames)))} f`,
+    `${Math.round(sync.confidence * 100)}%`,
+  ].join(" · ");
+}
+
+/** Soft gate: each status counted on its own ("1 needs review · 1 needs offset"); "" when none. */
+export function gateText(c: { needs_review: number; manual_required: number; failed: number }): string {
+  const parts: string[] = [];
+  if (c.needs_review) parts.push(`${c.needs_review} ${c.needs_review === 1 ? "needs" : "need"} review`);
+  if (c.manual_required) parts.push(`${c.manual_required} ${c.manual_required === 1 ? "needs" : "need"} offset`);
+  if (c.failed) parts.push(`${c.failed} ${c.failed === 1 ? "sync" : "syncs"} failed`);
+  return parts.join(" · ");
+}
+
+// ---- wheel ---------------------------------------------------------------------------------------------
+
+/** Pixels per line for WheelEvent.DOM_DELTA_LINE (Firefox, some mice). */
+const WHEEL_LINE_PX = 16;
+
+/** WheelEvent delta in px whatever its deltaMode (0 px, 1 lines, 2 pages). */
+export function wheelPixels(delta: number, deltaMode: number, pagePx: number): number {
+  return deltaMode === 1 ? delta * WHEEL_LINE_PX : deltaMode === 2 ? delta * pagePx : delta;
+}
+
+/** sessionStorage key: the Timeline's camera count, so the next load's skeleton has the right shape. */
+export const cameraCountKey = (projectId: string) => `setcut.timeline.cameras.${projectId}`;
