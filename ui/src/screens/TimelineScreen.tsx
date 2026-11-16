@@ -38,13 +38,13 @@ const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
 
 // One adapter per element: the controller compares followers by element identity.
-const adapters = new WeakMap<HTMLMediaElement, FollowerVideo & AudioLike>();
+const adapters = new WeakMap<HTMLMediaElement, FollowerVideo>();
 
 /**
- * A media element as the controller and clock see it. play() is fire-and-forget: a play interrupted
- * by a pause or a seek rejects, and the next tick simply asks again.
+ * A follower <video> as the controller sees it. play() is fire-and-forget: a play interrupted by a
+ * pause or a seek rejects, and the next tick simply asks again.
  */
-function mediaAdapter(el: HTMLMediaElement): FollowerVideo & AudioLike {
+function mediaAdapter(el: HTMLMediaElement): FollowerVideo {
   let a = adapters.get(el);
   if (!a) {
     a = {
@@ -63,9 +63,6 @@ function mediaAdapter(el: HTMLMediaElement): FollowerVideo & AudioLike {
       get paused() {
         return el.paused;
       },
-      get ended() {
-        return el.ended;
-      },
       get seeking() {
         return el.seeking;
       },
@@ -75,6 +72,29 @@ function mediaAdapter(el: HTMLMediaElement): FollowerVideo & AudioLike {
     adapters.set(el, a);
   }
   return a;
+}
+
+/** The master <audio> as the clock sees it: play() hands back its promise, so a refusal is reported. */
+function audioAdapter(el: HTMLAudioElement): AudioLike {
+  return {
+    get currentTime() {
+      return el.currentTime;
+    },
+    set currentTime(v: number) {
+      el.currentTime = v;
+    },
+    get paused() {
+      return el.paused;
+    },
+    get ended() {
+      return el.ended;
+    },
+    get duration() {
+      return el.duration;
+    },
+    play: () => el.play(),
+    pause: () => el.pause(),
+  };
 }
 
 /** Stop a media element downloading once it leaves the page. */
@@ -91,7 +111,9 @@ export default function TimelineScreen() {
   const lanes = useMemo(() => laneData(project, jobs), [project, jobs]);
   const masterDuration = project.master_audio?.duration_s ?? 0;
   const master: MasterState = !project.master_audio ? "unset" : project.master_offline ? "offline" : "ok";
-  const extent = useMemo(() => timelineExtent(masterDuration, lanes), [masterDuration, lanes]);
+  // by value: lanes are recomputed on every job event, and a new extent object must not move the clock
+  const rawExtent = timelineExtent(masterDuration, lanes);
+  const extent = useMemo<View>(() => ({ start: rawExtent.start, end: rawExtent.end }), [rawExtent.start, rawExtent.end]);
   const outputAspect = project.settings.width / project.settings.height || 16 / 9;
   const counts = summaryCounts(project, jobs);
   const gate = gateText({ needs_review: counts.needs_review, manual_required: counts.manual_required, failed: failedSyncTargets(jobs).size });
@@ -105,7 +127,7 @@ export default function TimelineScreen() {
   }, [project.id, lanes.length]);
 
   // ---- clock: the master audio inside the master, a virtual clock over camera pre-roll and tail ----
-  const [clock] = useState(() => new MasterClock(null, { masterDuration, extent }));
+  const [clock] = useState(() => new MasterClock(null, { masterDuration, extent, frameS: frame }));
   const [controller] = useState(() => new PlaybackController(clock, []));
   useEffect(() => clock.setBounds(masterDuration, extent), [clock, masterDuration, extent]);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -113,7 +135,7 @@ export default function TimelineScreen() {
     (el: HTMLAudioElement | null) => {
       if (audio.current && audio.current !== el) release(audio.current);
       audio.current = el;
-      clock.setAudio(el ? mediaAdapter(el) : null);
+      clock.setAudio(el ? audioAdapter(el) : null);
     },
     [clock],
   );
@@ -122,6 +144,8 @@ export default function TimelineScreen() {
   const [playing, setPlaying] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [masterBuffering, setMasterBuffering] = useState(false);
+  /** The audio refused to play (a hand-over or a press of Play): the clock stopped; say so. */
+  const [playError, setPlayError] = useState(false);
   const [spoken, setSpoken] = useState("");
   const spokenFlip = useRef(false);
 
@@ -240,8 +264,8 @@ export default function TimelineScreen() {
   }, [controller, clock, applyT]);
   const step = useCallback(() => {
     clock.update();
-    if (clock.paused) {
-      stopLoop(); // reached the end of the extent
+    if (!clock.running) {
+      stopLoop(); // reached the end of the extent, or the audio refused to play
       return;
     }
     controller.tick();
@@ -264,6 +288,7 @@ export default function TimelineScreen() {
           : null;
   const play = useCallback(() => {
     if (playBlocked || live.current.playing) return;
+    setPlayError(false);
     if (clock.currentTime >= live.current.extent.end - 1e-3) seekTo(live.current.extent.start);
     clock.play();
     setFollow(true);
@@ -313,19 +338,31 @@ export default function TimelineScreen() {
     const onLoaded = () => setLoadError(false);
     const onWaiting = () => live.current.playing && setMasterBuffering(true);
     const onFlowing = () => setMasterBuffering(false);
+    const onPlaying = () => clock.onAudioPlaying();
     el.addEventListener("pause", onPause);
     el.addEventListener("error", onError);
     el.addEventListener("loadedmetadata", onLoaded);
     el.addEventListener("waiting", onWaiting);
+    el.addEventListener("playing", onPlaying);
     for (const ev of ["playing", "canplay", "seeked"]) el.addEventListener(ev, onFlowing);
     return () => {
       el.removeEventListener("pause", onPause);
       el.removeEventListener("error", onError);
       el.removeEventListener("loadedmetadata", onLoaded);
       el.removeEventListener("waiting", onWaiting);
+      el.removeEventListener("playing", onPlaying);
       for (const ev of ["playing", "canplay", "seeked"]) el.removeEventListener(ev, onFlowing);
     };
   }, [master, clock, stopLoop, pause]);
+  useEffect(() => {
+    clock.onPlayError = () => {
+      stopLoop();
+      setPlayError(true);
+    };
+    return () => {
+      clock.onPlayError = null;
+    };
+  }, [clock, stopLoop]);
   const retryLoad = useCallback(() => {
     setLoadError(false);
     audio.current?.load();
@@ -477,7 +514,7 @@ export default function TimelineScreen() {
         fps={fps}
         blocked={playBlocked}
         onRetryLoad={loadError && master === "ok" ? retryLoad : null}
-        buffering={masterBuffering}
+        note={playError ? "Couldn't play the master audio. Press Play to try again." : masterBuffering ? "Buffering master…" : null}
         onToggle={toggle}
         zoomPos={spanToSlider(span, minS, maxS)}
         visibleS={span}

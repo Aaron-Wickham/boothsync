@@ -61,6 +61,7 @@
   --wave-h: 120px;
   --grid-max-h: 55dvh;
   --selected-bar: 2px;
+  --tile-tool-rest: 0.6;
   --selected-bg: color-mix(in oklab, var(--accent) 14%, var(--surface));
   --outside-master: color-mix(in srgb, var(--bg) 55%, transparent);
   --transport-h: 40px;

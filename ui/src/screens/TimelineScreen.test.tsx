@@ -655,6 +655,40 @@ describe("Timeline: followers are not jolted by re-renders", () => {
     await waitFor(() => expect(v1.currentTime).toBeCloseTo(499.5));
   });
 
+  it("job and project updates while playing never seek the master audio", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    const el = masterAudio();
+    let writes = 0;
+    let v = el.currentTime;
+    Object.defineProperty(el, "currentTime", {
+      get: () => v,
+      set: (x: number) => {
+        writes++;
+        v = x;
+      },
+      configurable: true,
+    });
+    await act(async () => emit({ type: "job", job: job("jy", { kind: "proxy", target: "r2", status: "running", progress: 0.1 }) }));
+    await act(async () => emit({ type: "job", job: job("jy", { kind: "proxy", target: "r2", status: "running", progress: 0.2 }) }));
+    a.getProject.mockResolvedValue(set012());
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    expect(writes).toBe(0);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("a master that refuses to play stops playback and says so", async () => {
+    play.mockImplementation(() => Promise.reject(new Error("NotAllowedError")));
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    });
+    expect(await screen.findByText("Couldn't play the master audio. Press Play to try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+  });
+
   it("a removed recording's media is released", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });

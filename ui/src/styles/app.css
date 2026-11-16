@@ -345,7 +345,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tile:hover .tile-readout, .tile:focus-within .tile-readout, .tile.selected .tile-readout { display: block; }
 .tile-tools { position: absolute; top: var(--sp-1); right: var(--sp-1); display: flex; align-items: center; gap: var(--sp-1); }
 .tile-tools .btn { background: color-mix(in srgb, var(--surface) 80%, transparent); }
-.tile-max { opacity: 0; transition: opacity var(--t-fast); }
+.tile-max { opacity: var(--tile-tool-rest); transition: opacity var(--t-fast); }
 .tile:hover .tile-max, .tile:focus-within .tile-max, .tile-max:focus-visible { opacity: 1; }
 .transport {
   position: sticky; top: var(--appbar-h); z-index: 5;

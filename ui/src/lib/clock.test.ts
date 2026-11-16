@@ -138,4 +138,84 @@ describe("MasterClock: the master audio, extended by a virtual clock over camera
     c.update();
     expect(c.currentTime).toBeCloseTo(51);
   });
+
+  it("an unchanged setBounds while playing never touches the audio", () => {
+    const { c, a } = setup();
+    c.currentTime = 50;
+    c.play();
+    c.onAudioPlaying();
+    const writes = countWrites(a!);
+    c.setBounds(100, { start: -10, end: 110 }); // same values, new object (a re-render)
+    c.setBounds(100, { start: -10, end: 120 }); // changed, but t is still in range
+    c.setAudio(a);
+    expect(writes()).toBe(0);
+    expect(c.paused).toBe(false);
+  });
+
+  it("a seek while playing from the tail back into the master hands over to the audio", () => {
+    const { c, a } = setup();
+    c.currentTime = 105;
+    c.play();
+    a!.play.mockClear();
+    c.currentTime = 40;
+    expect(a!.currentTime).toBe(40);
+    expect(a!.play).toHaveBeenCalled();
+    expect(c.currentTime).toBe(40);
+  });
+
+  it("hand-over at master 0 within a frame plays from the parked position without seeking, stalled until the audio plays", () => {
+    const { c, a, advance } = setup();
+    c.currentTime = -1;
+    c.play();
+    advance(1.01);
+    const writes = countWrites(a!);
+    c.update();
+    expect(writes()).toBe(0); // parked at 0, 10 ms away: no seek
+    expect(a!.play).toHaveBeenCalled();
+    expect(c.running).toBe(true);
+    expect(c.paused).toBe(true); // stalled: followers are held
+    c.onAudioPlaying();
+    expect(c.paused).toBe(false);
+  });
+
+  it("uses the audio's real duration for the end hand-over when it differs from the metadata", () => {
+    const { c, a } = setup();
+    (a as { duration?: number }).duration = 95;
+    c.currentTime = 97;
+    expect(a!.play).not.toHaveBeenCalled();
+    c.play();
+    expect(a!.play).not.toHaveBeenCalled(); // 97 is the tail of a 95 s file
+    expect(c.currentTime).toBe(97);
+  });
+
+  it("a rejected play() at the hand-over stops the clock and reports it, never freezing silently", async () => {
+    const { c, a, advance } = setup();
+    const failed = vi.fn();
+    c.onPlayError = failed;
+    a!.play.mockImplementation(() => Promise.reject(new Error("NotAllowedError")));
+    c.currentTime = -1;
+    c.play();
+    advance(1.5);
+    c.update();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(failed).toHaveBeenCalled();
+    expect(c.running).toBe(false);
+    expect(c.paused).toBe(true);
+  });
 });
+
+/** Counts writes to currentTime from now on. */
+function countWrites(a: AudioLike): () => number {
+  let n = 0;
+  let v = a.currentTime;
+  Object.defineProperty(a, "currentTime", {
+    get: () => v,
+    set: (x: number) => {
+      n++;
+      v = x;
+    },
+    configurable: true,
+  });
+  return () => n;
+}

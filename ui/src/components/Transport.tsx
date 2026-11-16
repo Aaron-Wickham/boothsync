@@ -12,8 +12,8 @@ interface Props {
   blocked: string | null;
   /** The master failed to load: a Retry sits next to the reason. */
   onRetryLoad: (() => void) | null;
-  /** The master is waiting for data while playing. */
-  buffering: boolean;
+  /** A passing state of the master ("Buffering master…", a refused play), null for none. */
+  note: string | null;
   onToggle: () => void;
   zoomPos: number;
   /** Seconds visible, for the slider's spoken value. */
@@ -58,7 +58,11 @@ export default function Transport(p: Props) {
           )}
         </span>
       )}
-      {!p.blocked && p.buffering && <span className="muted transport-note">Buffering master…</span>}
+      {!p.blocked && p.note && (
+        <span className="muted transport-note" role="status">
+          {p.note}
+        </span>
+      )}
       <div className="zoom row">
         {p.onFollow && (
           <button type="button" className="btn ghost" aria-label="Follow playhead" onClick={p.onFollow}>
