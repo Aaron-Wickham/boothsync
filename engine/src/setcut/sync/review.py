@@ -24,8 +24,8 @@ def _name(rec) -> str:
 
 def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, SyncResult]:
     """Re-evaluate one camera: flag the lower-confidence of any two recordings that overlap
-    in master time. Returns a new dict; untouched results are the same objects. Manual
-    results are never changed."""
+    in master time (if one side is manual, the other side). Returns a new dict; untouched
+    results are the same objects. Manual results are never changed."""
     out = dict(sync)
     live = [
         r for r in camera.recordings
@@ -39,10 +39,15 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
             overlap = min(a1, b1) - max(a0, b0)
             if overlap <= OVERLAP_S:
                 continue
-            ca, cb = sync[a.id].confidence, sync[b.id].confidence
-            loser, other = (a, b) if (ca, a.duration_s) < (cb, b.duration_s) else (b, a)
-            if sync[loser.id].status == "manual":
-                continue
+            ma, mb = sync[a.id].status == "manual", sync[b.id].status == "manual"
+            if ma and mb:
+                continue  # the user placed both: their call
+            if ma or mb:
+                # The user's placement wins: flag the other side, whatever its score.
+                loser, other = (b, a) if ma else (a, b)
+            else:
+                ca, cb = sync[a.id].confidence, sync[b.id].confidence
+                loser, other = (a, b) if (ca, a.duration_s) < (cb, b.duration_s) else (b, a)
             found[loser.id].append(
                 SyncReason(
                     code="overlaps_recording",

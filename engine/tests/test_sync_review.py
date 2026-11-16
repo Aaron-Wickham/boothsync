@@ -183,3 +183,19 @@ def test_clearing_overlap_keeps_needs_review_when_result_is_weak():
     flagged = review_camera(cam, sync)
     flagged["b"] = flagged["b"].model_copy(update={"offset_s": 500.0})
     assert review_camera(cam, flagged)["b"].status == "needs_review"
+
+
+def test_short_manual_flags_the_longer_auto_it_overlaps():
+    # A clean auto sync often scores 1.0 too: the tie used to go by duration, so the short
+    # manual clip "lost", the pair was skipped and the wrong-but-ok auto clip stayed ok.
+    cam, sync = _cam(("a", "A.mp4", 300.0, 0.0, 1.0), ("m", "M.mp4", 20.0, 100.0, 1.0, "manual"))
+    out = review_camera(cam, sync)
+    assert out["m"] == sync["m"]
+    assert out["a"].status == "needs_review"
+    (why,) = out["a"].reasons
+    assert why.code == "overlaps_recording" and why.ref_recording_id == "m"
+
+
+def test_two_manual_overlapping_are_both_left_alone():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 1.0, "manual"), ("b", "B.mp4", 82.0, 50.0, 1.0, "manual"))
+    assert review_camera(cam, sync) == sync
