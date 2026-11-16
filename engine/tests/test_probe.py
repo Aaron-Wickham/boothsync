@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from conftest import make_video, make_wav, noise_bursts
 from setcut.media.probe import probe_file
@@ -116,3 +117,46 @@ def test_attached_pic_ignored(monkeypatch, tmp_path):
     info = probe.probe_file(tmp_path / "a.mp3")
     assert info.fps is None and info.width == 0 and info.video_codec is None
     assert info.has_audio is True
+
+
+def test_run_ffmpeg_callback_raise_kills_child(tmp_path, monkeypatch):
+    import subprocess
+
+    from setcut.media import ffmpeg as ff
+
+    procs = []
+    real_popen = subprocess.Popen
+
+    def spy(*a, **kw):
+        p = real_popen(*a, **kw)
+        procs.append(p)
+        return p
+
+    monkeypatch.setattr(ff.subprocess, "Popen", spy)
+
+    class Boom(Exception):
+        pass
+
+    def cb(_f):
+        raise Boom()
+
+    with pytest.raises(Boom):
+        ff.run_ffmpeg(
+            ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3000",
+             "-f", "null", "-"],
+            3000.0, cb,
+        )
+    assert len(procs) == 1 and procs[0].poll() is not None
+
+
+def test_run_ffmpeg_progress_not_duplicated(tmp_path):
+    from conftest import make_video
+    from setcut.media.ffmpeg import run_ffmpeg
+
+    src = make_video(tmp_path, "d.mp4", seconds=1.0)
+    seen: list[float] = []
+    run_ffmpeg(["-i", str(src), "-c", "copy", str(tmp_path / "o2.mp4")], 1.0, seen.append)
+    # one callback per progress block, plus the final 1.0; never two identical per block
+    assert seen[-1] == 1.0
+    pairs = [(a, b) for a, b in zip(seen, seen[1:]) if a == b and a != 1.0]
+    assert pairs == []

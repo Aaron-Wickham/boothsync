@@ -49,14 +49,25 @@ def run_ffmpeg(
     t = threading.Thread(target=_drain, daemon=True)
     t.start()
     assert proc.stdout is not None
-    for line in proc.stdout:
-        key, _, val = line.strip().partition("=")
-        if key in ("out_time_us", "out_time_ms") and on_progress and duration_s:
-            try:
-                secs = int(val) / 1_000_000
-            except ValueError:
-                continue
-            on_progress(max(0.0, min(1.0, secs / duration_s)))
+    # ffmpeg emits out_time_us and out_time_ms in every block; report once per
+    # block (on its closing `progress=` line) using out_time_us.
+    secs: float | None = None
+    try:
+        for line in proc.stdout:
+            key, _, val = line.strip().partition("=")
+            if key == "out_time_us":
+                try:
+                    secs = int(val) / 1_000_000
+                except ValueError:
+                    secs = None
+            elif key == "progress" and secs is not None and on_progress and duration_s:
+                on_progress(max(0.0, min(1.0, secs / duration_s)))
+                secs = None
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        t.join(timeout=2)
+        raise
     rc = proc.wait()
     t.join(timeout=2)
     if rc != 0:
