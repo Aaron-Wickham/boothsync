@@ -12,13 +12,13 @@ _NAME = re.compile(r"^(GX|GH|GS)(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
 _LEGACY_FIRST = re.compile(r"^GOPR(\d{4})\.MP4$", re.IGNORECASE)
 _LEGACY_NEXT = re.compile(r"^GP(\d{2})(\d{4})\.MP4$", re.IGNORECASE)
 _VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".mts", ".m2ts", ".avi"}
-_NATURAL_SPLIT = re.compile(r"(\d+)")
+_NATURAL_SPLIT = re.compile(r"([0-9]+)")
 
 
 def natural_key(name: str) -> tuple:
     """Case-insensitive natural sort key: digit runs compare numerically."""
     return tuple(
-        (0, int(part), "") if part.isdigit() else (1, 0, part.lower())
+        (0, int(part), "") if part.isdecimal() and part.isascii() else (1, 0, part.lower())
         for part in _NATURAL_SPLIT.split(name)
         if part != ""
     )
@@ -51,13 +51,31 @@ def _is_media(p: Path) -> bool:
     return p.suffix.lower() in _VIDEO_EXTS
 
 
+def _expand(p: Path) -> list[Path]:
+    if not p.is_dir():
+        return [p]
+    by_name = lambda c: natural_key(c.name)  # noqa: E731
+    dcim = p if p.name.upper() == "DCIM" else next(
+        (c for c in p.iterdir() if c.is_dir() and c.name.upper() == "DCIM"), None
+    )
+    if dcim is None:
+        return sorted(p.iterdir(), key=by_name)
+    out: list[Path] = []
+    for sub in sorted(dcim.iterdir(), key=by_name):
+        if sub.is_dir():
+            out.extend(sorted(sub.iterdir(), key=by_name))
+        else:
+            out.append(sub)
+    return out
+
+
 def collect_media_files(paths: list[Path]) -> list[Path]:
     """Expand folders (non-recursively), drop ignored files, keep videos only."""
     out: list[Path] = []
     seen: set[Path] = set()
     for raw in paths:
         p = Path(raw)
-        candidates = sorted(p.iterdir(), key=lambda c: natural_key(c.name)) if p.is_dir() else [p]
+        candidates = _expand(p)
         for c in candidates:
             if c.is_file() and _is_media(c) and c not in seen:
                 seen.add(c)

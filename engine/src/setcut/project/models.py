@@ -70,6 +70,27 @@ class SyncWindow(BaseModel):
 SyncStatus = Literal["pending", "ok", "needs_review", "manual_required", "manual"]
 
 
+ReasonCode = Literal[
+    "few_check_points",
+    "low_agreement",
+    "ambiguous_match",
+    "overlaps_recording",
+    "clock_disagrees",
+    "no_audio",
+    "placed_by_clock",
+    "clock_estimate_only",
+]
+
+
+class SyncReason(BaseModel):
+    """Why a result needs a look ("warn") or how it was placed ("info")."""
+
+    code: ReasonCode
+    short: str  # <= 6 words, shown on the row
+    detail: str = ""  # one sentence with the numbers
+    level: Literal["info", "warn"] = "warn"
+
+
 class SyncResult(BaseModel):
     offset_s: float
     drift_ppm: float
@@ -81,6 +102,7 @@ class SyncResult(BaseModel):
     # results written before this was recorded.
     master_path: str | None = None
     master_mtime_ns: int | None = None
+    reasons: list[SyncReason] = Field(default_factory=list)
 
 
 class SyncSummary(BaseModel):

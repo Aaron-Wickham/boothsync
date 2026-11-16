@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+import pytest
+
+from conftest import make_camera, noise_bursts
+from setcut.project.models import Camera, Project, Recording, SyncReason, SyncResult
+from setcut.sync.review import fmt_mss, review_camera
+from setcut.sync.service import sync_arrays
+
+from test_sync_service import FPS, SR, _media, _noop, _rec  # noqa: F401
+from test_sync_service import master900  # noqa: F401  (fixture)
+
+
+def _codes(res: SyncResult) -> list[str]:
+    return [r.code for r in res.reasons]
+
+
+def test_fmt_mss():
+    assert fmt_mss(125.0) == "2:05"
+    assert fmt_mss(2.4) == "0:02"
+    assert fmt_mss(0) == "0:00"
+
+
+def test_few_check_points_reason_copy(master900):
+    cam = make_camera(master900, start_s=50.0, seconds=125)  # 2:05, 4 windows
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "needs_review"
+    assert _codes(res) == ["few_check_points"]
+    r = res.reasons[0]
+    assert r.level == "warn"
+    assert r.short == "Short clip, few check points"
+    assert r.detail == "Only 4 check points in a 2:05 clip."
+
+
+def test_unrelated_audio_reasons(master900):
+    cam = make_camera(noise_bursts(400.0, SR, seed=77), start_s=0.0, seconds=300)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert "low_agreement" in _codes(res)
+    low = next(r for r in res.reasons if r.code == "low_agreement")
+    assert low.short == "Check points disagree"
+    assert low.detail.endswith("check points agree.")
+    assert all(r.level == "warn" for r in res.reasons)
+
+
+def test_ok_result_has_no_reasons(master900):
+    cam = make_camera(master900, start_s=50.0, seconds=400)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "ok"
+    assert res.reasons == []
+
+
+def test_tiny_clip_zero_check_points(master900):
+    cam = make_camera(master900, start_s=50.0, seconds=2.4)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "needs_review"
+    few = next(r for r in res.reasons if r.code == "few_check_points")
+    assert few.detail == "Only 0 check points in a 0:02 clip."
+
+
+def test_no_audio_reason(tmp_path):
+    from setcut.sync.service import sync_recording
+    from test_sync_service import _project
+
+    rec = _rec([_media("a.mp4", audio=False)])
+    res = sync_recording(_project([rec]), rec, tmp_path / "x.wav", _noop)
+    assert res.status == "manual_required"
+    assert [(r.code, r.short, r.level) for r in res.reasons] == [("no_audio", "No camera audio", "warn")]
+
+
+def test_reasons_default_empty_and_old_json_loads():
+    old = {"offset_s": 1.0, "drift_ppm": 0.0, "confidence": 0.9, "status": "ok"}
+    assert SyncResult.model_validate(old).reasons == []
+    res = SyncResult(
+        offset_s=1.0, drift_ppm=0.0, confidence=0.9, status="needs_review",
+        reasons=[SyncReason(code="few_check_points", short="s", detail="d", level="warn")],
+    )
+    assert SyncResult.model_validate(json.loads(res.model_dump_json())) == res
+
+
+# -- same-camera overlap -------------------------------------------------------
+
+
+def _cam(*specs) -> tuple[Camera, dict[str, SyncResult]]:
+    """specs: (id, file, duration, offset, confidence[, status])"""
+    recs, sync = [], {}
+    for s in specs:
+        rid, f, dur, off, conf = s[:5]
+        status = s[5] if len(s) > 5 else "ok"
+        recs.append(_rec([_media(f, dur=dur)], rid=rid))
+        sync[rid] = SyncResult(offset_s=off, drift_ppm=0.0, confidence=conf, status=status)
+    return Camera(id="c", label="c", recordings=recs), sync
+
+
+def test_overlap_marks_lower_confidence():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7))
+    out = review_camera(cam, sync)
+    assert out["a"] == sync["a"]
+    b = out["b"]
+    assert b.status == "needs_review"
+    assert [(r.code, r.short, r.level) for r in b.reasons] == [
+        ("overlaps_recording", "Overlaps A.mp4", "warn")
+    ]
+    assert b.reasons[0].detail == (
+        "This camera can't record two clips at once; B.mp4 overlaps A.mp4 by 50.0 s."
+    )
+    assert sync["b"].status == "ok"  # input untouched
+
+
+def test_overlap_tie_marks_shorter():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.8), ("b", "B.mp4", 30.0, 90.0, 0.8))
+    out = review_camera(cam, sync)
+    assert out["a"].status == "ok" and out["b"].status == "needs_review"
+
+
+def test_overlap_threshold_and_drift_nudge():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 50.0, 99.6, 0.7))
+    assert review_camera(cam, sync)["b"].status == "ok"  # 0.4 s overlap
+    sync["b"] = sync["b"].model_copy(update={"nudge_s": -0.5})  # now 0.9 s
+    assert review_camera(cam, sync)["b"].status == "needs_review"
+
+
+def test_overlap_clears_when_resolved():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7))
+    flagged = review_camera(cam, sync)
+    flagged["b"] = flagged["b"].model_copy(update={"offset_s": 200.0})
+    again = review_camera(cam, flagged)
+    assert again["b"].status == "ok" and again["b"].reasons == []
+
+
+def test_overlap_keeps_other_reasons_and_idempotent():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.7, "needs_review"))
+    few = SyncReason(code="few_check_points", short="s", detail="d", level="warn")
+    sync["b"] = sync["b"].model_copy(update={"reasons": [few]})
+    once = review_camera(cam, sync)
+    assert [r.code for r in once["b"].reasons] == ["few_check_points", "overlaps_recording"]
+    assert review_camera(cam, once) == once
+    once["b"] = once["b"].model_copy(update={"offset_s": 500.0})
+    cleared = review_camera(cam, once)
+    assert cleared["b"].status == "needs_review"  # still has few_check_points
+    assert [r.code for r in cleared["b"].reasons] == ["few_check_points"]
+
+
+def test_manual_never_changed():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 1.0, "manual"))
+    out = review_camera(cam, sync)
+    assert out["b"] == sync["b"]
+    assert out["a"].status == "needs_review"  # manual (1.0) outranks it; manual itself untouched
+
+
+def test_pending_and_missing_skipped():
+    cam, sync = _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.0, "pending"))
+    cam.recordings.append(_rec([_media("C.mp4")], rid="c"))
+    assert review_camera(cam, sync) == sync

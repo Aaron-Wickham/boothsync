@@ -188,3 +188,23 @@ def test_two_cameras_same_names_distinct_ids(tmp_path):
     r1 = group_recordings(c1, infos(*c1))
     r2 = group_recordings(c2, infos(*c2))
     assert r1[0].id != r2[0].id
+
+
+def test_natural_key_survives_unicode_digits():
+    from setcut.media.gopro import natural_key
+
+    natural_key("clip².mov")  # superscript two: isdigit() but not int()-able
+    natural_key("clip٣.mov")
+    assert natural_key("a2") < natural_key("a10")
+
+
+def test_collect_card_root_and_dcim_descend(tmp_path):
+    for sub, name in [("100GOPRO", "GX010001.MP4"), ("101GOPRO", "GX010002.MP4")]:
+        (tmp_path / "DCIM" / sub).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "DCIM" / sub / name).write_bytes(b"x")
+    (tmp_path / "DCIM" / "100GOPRO" / "deep").mkdir()
+    (tmp_path / "DCIM" / "100GOPRO" / "deep" / "GX010099.MP4").write_bytes(b"x")
+    want = [tmp_path / "DCIM" / "100GOPRO" / "GX010001.MP4", tmp_path / "DCIM" / "101GOPRO" / "GX010002.MP4"]
+    assert collect_media_files([tmp_path]) == want
+    assert collect_media_files([tmp_path / "DCIM"]) == want
+    assert collect_media_files([tmp_path / "DCIM" / "100GOPRO"]) == want[:1]

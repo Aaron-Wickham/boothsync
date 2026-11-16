@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 
 from setcut.jobs.queue import ProgressFn
-from setcut.project.models import Fps, Project, Recording, SyncResult, SyncWindow
+from setcut.project.models import Fps, Project, Recording, SyncReason, SyncResult, SyncWindow
+from setcut.sync.review import fmt_mss
 from setcut.sync.audio import load_audio
 from setcut.sync.correlate import coarse_offset, fine_offset
 from setcut.sync.drift import fit_drift
@@ -158,15 +159,42 @@ def sync_arrays(
     on_progress(1.0, "done")
 
     n_inliers = sum(inliers)
-    if confidence < MIN_CONFIDENCE or peak_ratio < MIN_PEAK_RATIO or n_inliers < MIN_INLIER_WINDOWS:
-        status = "needs_review"
-    else:
-        status = "ok"
+    n = len(windows)
+    reasons: list[SyncReason] = []
+    if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
+        reasons.append(
+            SyncReason(
+                code="low_agreement",
+                short="Check points disagree",
+                detail=f"{n_inliers} of {n} check points agree.",
+                level="warn",
+            )
+        )
+    if peak_ratio < MIN_PEAK_RATIO:
+        reasons.append(
+            SyncReason(
+                code="ambiguous_match",
+                short="Music repeats; match unsure",
+                detail=f"The best match is only {peak_ratio:.1f}\u00d7 stronger than the next.",
+                level="warn",
+            )
+        )
+    if n_inliers < MIN_INLIER_WINDOWS:
+        reasons.append(
+            SyncReason(
+                code="few_check_points",
+                short="Short clip, few check points",
+                detail=f"Only {n} check point{'' if n == 1 else 's'} in a {fmt_mss(rec_len)} clip.",
+                level="warn",
+            )
+        )
+    status = "needs_review" if reasons else "ok"
     return SyncResult(
         offset_s=_finite(offset),
         drift_ppm=_finite(drift_ppm),
         confidence=_finite(confidence),
         status=status,
+        reasons=reasons,
         windows=[
             SyncWindow(rec_t=_finite(w[0]), offset_s=_finite(w[1]), score=_finite(w[2]), inlier=ok)
             for w, ok in zip(windows, inliers)
@@ -178,7 +206,13 @@ def sync_recording(
     project: Project, rec: Recording, master_path: Path, on_progress: ProgressFn
 ) -> SyncResult:
     if any(not m.has_audio for m in rec.media):
-        return SyncResult(offset_s=0.0, drift_ppm=0.0, confidence=0.0, status="manual_required")
+        return SyncResult(
+            offset_s=0.0,
+            drift_ppm=0.0,
+            confidence=0.0,
+            status="manual_required",
+            reasons=[SyncReason(code="no_audio", short="No camera audio", detail="", level="warn")],
+        )
     on_progress(0.0, "loading master audio")
     master = _load_master(master_path, SYNC_SR)
     on_progress(0.0, "loading recording audio")

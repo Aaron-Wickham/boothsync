@@ -26,6 +26,7 @@ from setcut.media.proxy import make_proxy
 from setcut.project.models import Camera, ColorProfile, MediaInfo, Project, Recording, SyncResult
 from setcut.project.store import ProjectStore
 from setcut.project.sync_state import current_result, current_sync, master_stamp
+from setcut.sync.review import review_camera
 from setcut.sync.service import default_project_fps, sync_recording
 
 T = TypeVar("T")
@@ -179,6 +180,12 @@ class Services:
                 if _sync_stamp(p.sync.get(rec_id)) != before:
                     return  # user decision (or newer result) since submit
                 p.sync[rec_id] = result
+                for cam in p.cameras:  # re-evaluate the camera: overlaps show up at once
+                    if any(r.id == rec_id for r in cam.recordings):
+                        cur = current_sync(p)
+                        for rid, res in review_camera(cam, cur).items():
+                            if res != cur[rid]:
+                                p.sync[rid] = res
 
             self.mutate(project_id, store_result)
 
