@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import ShotInspector from "../components/ShotInspector";
+import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
 import type { CamChipInfo } from "../components/Lane";
 import { programState, type ProgramState } from "../components/ProgramMonitor";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
@@ -13,7 +16,11 @@ import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
-import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
+import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
+import { coverageFraction, placedBlocks } from "../lib/editPanel";
+import { redoSide, undoSide } from "../lib/history";
+import type { EditRange, EffectivePart, Shot } from "../api/types";
+import { ENGINE_WAIT, NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
 import { beatPeriod } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
@@ -506,11 +513,33 @@ export default function TimelineScreen() {
   );
   const panView = useCallback((dt: number) => applyView(panBy(live.current.view, dt, live.current.extent)), [applyView]);
   const now = useCallback(() => live.current.t, []);
-  const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly });
+
+  // ---- one undo history over the song map and the edit, in time order (UX spec Ruling 7) ----
+  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, speak });
+  const uSide = undoSide({ mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt });
+  const rSide = redoSide({ mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt });
+  const stepEdit = (dir: "undo" | "redo") => {
+    if (readOnly) return speak(ENGINE_WAIT);
+    const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
+    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+  };
+  const history = {
+    undoLabel: uSide === "edit" ? edit.undoLabel : uSide === "map" ? map.edits.undoLabel : null,
+    redoLabel: rSide === "edit" ? edit.redoLabel : rSide === "map" ? map.edits.redoLabel : null,
+    undo: () => (uSide === "edit" ? stepEdit("undo") : uSide === "map" ? map.edits.undo() : undefined),
+    redo: () => (rSide === "edit" ? stepEdit("redo") : rSide === "map" ? map.edits.redo() : undefined),
+  };
+  const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history });
 
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
-  const editKeys = { hasEdit, shots, editSel, selectShots, toggleView: () => setVideoView(videoView === "program" ? "cameras" : "program") };
+  /** the range ⇧R, Re-roll selection and the inspectors act on: shots, a part or a range of parts */
+  const sel = map.resolved;
+  const target: EditRange | null = editSel ? { start: editSel.start, end: editSel.end } : sel?.kind === "part" ? { start: sel.part.start, end: sel.part.end } : sel?.kind === "range" ? { start: sel.start, end: sel.end } : null;
+  const editKeys = {
+    hasEdit, shots, editSel, selectShots, toggleView: () => setVideoView(videoView === "program" ? "cameras" : "program"),
+    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
+  };
   const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys });
   keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys };
   useEffect(() => {
@@ -528,6 +557,12 @@ export default function TimelineScreen() {
       }
       if (modalOpen() || isTyping(e.target)) return;
       const k = keys.current;
+      // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {
+        if (!(e.shiftKey ? k.history.redoLabel : k.history.undoLabel)) return;
+        e.preventDefault();
+        return e.shiftKey ? k.history.redo() : k.history.undo();
+      }
       // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
       if (k.mapKey(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -539,6 +574,32 @@ export default function TimelineScreen() {
       };
       if (k.hasEdit) {
         if (e.code === "KeyP" && !e.shiftKey) return act(k.toggleView);
+        if (e.code === "KeyL" && e.shiftKey) {
+          const r = k.editSel ?? shotAt(k.shots, now);
+          return act(() => {
+            if (e.repeat) return;
+            if (r) k.actions.toggleLock({ start: r.start, end: r.end });
+            else k.speak("No shot at the playhead.");
+          });
+        }
+        if (e.code === "KeyR" && e.shiftKey)
+          return act(() => {
+            if (e.repeat) return;
+            if (!k.target) return k.speak(NO_SELECTION_SAY);
+            const picks = shotsIn(k.shots, k.target);
+            if (picks.length > 0 && picks.every((s) => s.locked)) return k.speak("Every shot is locked. Unlock some to re-roll.");
+            k.actions.rerollRange(k.target);
+          });
+        if (!e.shiftKey && /^Digit[1-6]$/.test(e.code))
+          return act(() => {
+            const n = Number(e.code.slice(5));
+            const cam = k.cameras[n - 1];
+            const at = shotAt(k.shots, now);
+            if (!cam) k.speak(`There is no camera ${n}.`);
+            else if (!at) k.speak("No shot at the playhead.");
+            else k.actions.setCamera(at, cam.id);
+          });
+        if (e.code === "KeyA" && !e.shiftKey && k.editSel) return act(() => k.playFrom(k.editSel!.start));
         if (e.code === "Comma" || e.code === "Period") {
           const dir = e.code === "Period" ? 1 : -1;
           if (e.shiftKey) return act(() => k.selectShots(extendBy(k.shots, k.editSel, now, dir)));
@@ -601,8 +662,59 @@ export default function TimelineScreen() {
     };
   }, [fps, speak]);
 
-  // The generator controls (EditPanel, Task 9) go in the right column of `.tl-top`; until then it is one column.
-  const editPanel: ReactNode = null;
+  // ---- the generator controls, the shot menu and the inspector ----
+  const coverage = useMemo(() => Object.fromEntries(lanes.map((l) => [l.camera.id, coverageFraction(placedBlocks(l.blocks), masterDuration)])), [lanes, masterDuration]);
+  const lockedN = shots.filter((s) => s.locked).length;
+  const wholeSet: EditRange | null = shots.length ? { start: shots[0].start, end: shots[shots.length - 1].end } : null;
+  const editMenu: MenuItem[] = [
+    { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
+    { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
+    { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
+    { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
+    { label: "Reset camera mix", edit: true, disabled: !editView || Object.keys(editView.settings.ratios).length === 0, run: () => actions.setRatios({}) },
+    { label: videoView === "program" ? "Show Cameras" : "Show Program", run: editKeys.toggleView },
+  ];
+  const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
+  const editPanel = showPanel ? (
+    <EditPanel
+      project={project}
+      view={editView}
+      error={edit.error}
+      actions={actions}
+      analysis={{ phase: map.ms.phase, pct: map.ms.pct }}
+      coverage={coverage}
+      target={editView?.edit ? target : null}
+      menu={editMenu}
+      onRetryLoad={() => void edit.refetch()}
+    />
+  ) : null;
+  const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot; cameras: boolean } | null>(null);
+  const openShotMenu = useCallback(
+    (shot: Shot, x: number, y: number) => {
+      selectShots(shotSelection(shot));
+      setShotMenu({ x, y, shot, cameras: false });
+    },
+    [selectShots],
+  );
+  const shotMenuItems = (m: NonNullable<typeof shotMenu>): MenuItem[] => {
+    const s = m.shot;
+    if (m.cameras)
+      return project.cameras.map((c) => ({
+        label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · no footage for part of it"}`,
+        edit: true,
+        run: () => actions.setCamera(s, c.id),
+      }));
+    return [
+      { label: s.locked ? "Unlock shot" : "Lock shot", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
+      { label: "Re-roll shot", edit: true, disabled: s.locked, hint: "Unlock it to re-roll.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
+      { label: "Camera ▸", edit: true, keep: true, run: () => setShotMenu((x) => x && { ...x, cameras: true }) },
+      { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
+    ];
+  };
+  const projectMixNow = projectMix(project, editView);
+  const partExtras = hasEdit && editView
+    ? (part: EffectivePart) => <PartControls part={part} settings={editView.settings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} />
+    : undefined;
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
   const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
@@ -612,7 +724,7 @@ export default function TimelineScreen() {
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead view={editView} error={edit.error} saving={edit.saving} onRetry={() => void edit.refetch()} />,
+        head: <EditLaneHead view={editView} error={edit.error} saving={edit.saving} busy={actions.busy} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={readOnly} reason={ENGINE_WAIT} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -627,6 +739,7 @@ export default function TimelineScreen() {
             note={editNote}
             overlay={dropLines}
             onSelect={selectShots}
+            onShotMenu={openShotMenu}
             onSeek={seekTo}
             onDragActive={onDragActive}
             onPan={panView}
@@ -676,7 +789,7 @@ export default function TimelineScreen() {
       )}
 
       {lanes.length > 0 && (
-        <div className={editPanel && master !== "unset" ? "tl-top" : "tl-top solo"}>
+        <div className={editPanel ? "tl-top" : "tl-top solo"}>
           <VideoGrid
             lanes={lanes}
             projectId={project.id}
@@ -766,7 +879,10 @@ export default function TimelineScreen() {
           gridDim: ms.dim,
         }}
       />
-      {master !== "unset" && (
+      {master !== "unset" && editSel && hasEdit && editView && (
+        <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} />
+      )}
+      {master !== "unset" && !(editSel && hasEdit) && (
         <TimelineSide
           state={ms}
           selection={map.resolved}
@@ -781,9 +897,14 @@ export default function TimelineScreen() {
           renderActions={mapUi.renderActions}
           editsAction={mapUi.editsAction}
           headerMenu={mapUi.headerMenu}
+          partExtras={partExtras}
         />
       )}
       {mapUi.dialog}
+      <UnlockDialog actions={actions} />
+      {shotMenu && (
+        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Shot actions" items={shotMenuItems(shotMenu)} readOnly={readOnly} reason={ENGINE_WAIT} onClose={() => setShotMenu(null)} />
+      )}
       </div>
     </div>
   );

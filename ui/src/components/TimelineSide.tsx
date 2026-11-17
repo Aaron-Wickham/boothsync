@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import type { AnalysisData, EffectiveDrop, Job } from "../api/types";
+import type { AnalysisData, EffectiveDrop, EffectivePart, Job } from "../api/types";
 import {
   analysedFooter,
   barsIn,
@@ -54,6 +54,8 @@ interface Props {
   editsAction?: ReactNode;
   /** Task 9: the ⋯ menu in the panel header (same items as the context menu) */
   headerMenu?: ReactNode;
+  /** the edit's controls for a selected part: Cut every, Cameras, Re-roll this part */
+  partExtras?: (part: EffectivePart) => ReactNode;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -302,7 +304,7 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
 
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras } = props;
   const a = state.data;
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
@@ -377,6 +379,7 @@ function TimelineSide(props: Props) {
       <>
         <ItemBody a={a} sel={sel} />
         {renderActions?.(sel)}
+        {sel.kind === "part" && partExtras?.(sel.part)}
       </>
     );
   else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} />;

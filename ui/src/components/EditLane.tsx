@@ -70,6 +70,8 @@ interface Props {
   /** drop lines and anything else that runs through the lane */
   overlay?: ReactNode;
   onSelect: (sel: EditSelection | null) => void;
+  /** right-click on a shot: the screen opens the shot menu at the pointer */
+  onShotMenu?: (shot: Shot, x: number, y: number) => void;
   onSeek: (t: number) => void;
   /** a drag is on (auto-follow is suspended for it) */
   onDragActive: (on: boolean) => void;
@@ -209,6 +211,10 @@ const EditLane = memo(function EditLane(props: Props) {
             aria-label={name}
             aria-current={isPicked && !inRange ? "true" : undefined}
             aria-selected={isPicked && inRange ? true : undefined}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              live.current.onShotMenu?.(s, e.clientX, e.clientY);
+            }}
             // pointer clicks are the lane's (select and seek where they land); ↵ selects the shot and goes to its start
             onClick={(e) => {
               if (e.detail !== 0) return;
@@ -271,12 +277,14 @@ interface HeadProps {
   saving: boolean;
   /** Retry after "Not saved": asks the engine for the edit again */
   onRetry: () => void;
-  /** the ⋯ menu (Task 9): omitted until then */
+  /** the ⋯ menu */
   menu?: ReactNode;
+  /** what a request in flight is called: "Saving…" (default) or "Updating…" */
+  busy?: string | null;
 }
 
 /** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, saving, onRetry, menu }: HeadProps) {
+export function EditLaneHead({ view, error, saving, onRetry, menu, busy }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
@@ -301,7 +309,7 @@ export function EditLaneHead({ view, error, saving, onRetry, menu }: HeadProps) 
                 </button>
               </span>
             ) : saving ? (
-              "Saving…"
+              (busy ?? "Saving…")
             ) : edit ? (
               "Saved"
             ) : null}

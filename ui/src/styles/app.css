@@ -614,5 +614,37 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .shot-gap, .shot-held { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; } /* over the top edge: none above no footage */
 .shot-gap { display: grid; place-items: center; background: var(--hatch-offline); font-size: var(--fs-xs); color: var(--text-muted); }
 .shot-held { background: var(--hatch-unsure); }
-.shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; }
+.shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; z-index: 2; } /* above the no-footage / held hatch */
+.shot.locked::after { z-index: 2; }
 .shot-range { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; z-index: 2; }
+
+/* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */
+.edit-panel { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.tl-top .edit-panel { align-self: stretch; } /* the row is as tall as the video; the panel scrolls inside it */
+.edit-panel .panel-head { flex: none; }
+.edit-panel .side-title { font-size: var(--fs-lg); font-weight: 600; }
+.edit-panel p, .tl-side .panel-body p { margin: 0; }
+.edit-panel .notice p { margin: 0; }
+.edit-panel .help, .tl-side .help { font-size: var(--fs-sm); }
+.edit-panel .term { min-width: 56px; font-size: var(--fs-sm); }
+.edit-panel .save-state { font-size: var(--fs-sm); min-height: var(--sp-4); }
+.edit-panel .alive { font-size: var(--fs-lg); font-weight: 600; }
+.row.wrap { flex-wrap: wrap; }
+.mix-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.mix-head .side-sub { margin: 0; }
+.mix-col { font-size: var(--fs-xs); width: var(--pct-input-w); text-align: right; }
+.mix-rows { list-style: none; margin: 0; padding: 0; }
+.mix-item { padding: 0; }
+.mix-row { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--row-h); }
+.mix-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.mix-label { width: 56px; flex: none; font-size: var(--fs-sm); }
+.pct-input { width: var(--pct-input-w); flex: none; padding: 0 var(--sp-1); text-align: right; }
+.mix-actual { width: var(--pct-input-w); flex: none; text-align: right; font-size: var(--fs-sm); }
+.mix-reason { font-size: var(--fs-xs); color: var(--text-muted); margin: 0 0 var(--sp-1); padding-left: calc(var(--cam-chip) + var(--sp-1)); }
+.mix-foot { font-size: var(--fs-sm); }
+.shares { flex-wrap: wrap; }
+.share { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.camera-menu .menu { right: auto; left: 0; min-width: 100%; }
+.camera-menu .menu .btn { display: flex; align-items: center; gap: var(--sp-1); }
+.part-controls { border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-3); }
+.part-controls .side-sub { margin: 0; }
