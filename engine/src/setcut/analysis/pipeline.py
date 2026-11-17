@@ -8,7 +8,8 @@ Order (each stage needs the ones before it):
 4. envelopes  drums-stem `kick_onset_envelope` at ENV_RATE (refine, drops) and ALIGN_RATE
               (align), master `band_onset_envelopes` (align's corroboration)
 5. refine     `refine_grid` then `align_grid` on the grid built in this run (a grid is never
-              refined after a JSON round trip: refine needs build_grid's working state)
+              refined after a JSON round trip: refine needs build_grid's working state), then
+              `kick_cuts` (R12) on the final grid
 6. features   `bar_features` from the stems on the final grid
 7. structure  `find_drops` (kick envelope required), `energy_curve`, `mix_spans`, `songs`, `parts`
 
@@ -30,6 +31,7 @@ import numpy as np
 from setcut.analysis import beats as B
 from setcut.analysis import features as F
 from setcut.analysis import grid as G
+from setcut.analysis import kicks as K
 from setcut.analysis import stems as S
 from setcut.analysis import structure as ST
 from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
@@ -133,6 +135,7 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
     grid = G.refine_grid(grid, raw, kick, kick_rate)
     grid = G.align_grid(grid, kick_fine, fine_rate, bands)
     del kick_fine, bands
+    cuts = K.kick_cuts(grid, kick, kick_rate)
 
     st.begin("features")
     feats = steps.bar_features(stems, grid)
@@ -161,4 +164,5 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
         songs=song_list,
         parts=part_list,
         timings=timings,
+        kick_cuts=cuts,
     )

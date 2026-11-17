@@ -109,6 +109,7 @@ class EffectiveAnalysis(BaseModel):
     # the stored overrides, each entry with an `orphaned` flag
     overrides: dict[str, list[dict]]
     timings: dict[str, float]
+    kick_cuts: list[float] | None = None  # stored as analysed; None = analysis made before 2b
 
 
 # ------------------------------------------------------------------ grid helpers
@@ -396,7 +397,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
         stamp=stored.stamp, created_at=stored.created_at, duration_s=stored.duration_s,
         music_span=stored.music_span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
         energy=_energy(stored, g, shifted), mix=stored.mix, drops=drops, songs=songs, parts=parts,
-        overrides=overrides, timings=stored.timings,
+        overrides=overrides, timings=stored.timings, kick_cuts=stored.kick_cuts,
     )
 
 

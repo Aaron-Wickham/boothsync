@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 # Bump when the pipeline's output changes meaningfully: older analyses then read as stale.
-ANALYSIS_VERSION = "2a.1"
+ANALYSIS_VERSION = "2b.1"
 FILE_NAME = "analysis.json"
 
 
@@ -70,6 +70,8 @@ class StoredAnalysis(BaseModel):
     songs: list[Song] = Field(default_factory=list)
     parts: list[Part] = Field(default_factory=list)  # as analysed (no user edits)
     timings: dict[str, float] = Field(default_factory=dict)  # seconds per pipeline stage
+    # master times of trustworthy kicks inside beat-unsure spans (R12); None = made before 2b
+    kick_cuts: list[float] | None = None
 
 
 def analysis_path(project_dir: Path) -> Path:
