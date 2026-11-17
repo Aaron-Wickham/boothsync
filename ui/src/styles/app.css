@@ -542,3 +542,18 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stack-tight > * + * { margin-top: var(--sp-1); }
 .disabled-reason { font-size: var(--fs-sm); margin: 0; }
 .lane-note .muted { font-size: var(--fs-xs); }
+
+/* ---- song map editing (Phase 2a Task 9) ---- */
+.song-map:not(.read-only) .drop-flag:not(.possible) { cursor: grab; }
+.song-map:not(.read-only) .drop-flag.possible .drop-head { cursor: copy; }
+/* the drag: the origin stays as a dashed line, downbeat ticks along the bottom of the parts row */
+.drag-origin { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--text-muted); pointer-events: none; z-index: 1; }
+.downbeat-tick { position: absolute; bottom: 0; width: 1px; height: var(--sp-2); background: var(--border-strong); pointer-events: none; }
+.popover.drag-readout {
+  top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); right: auto; width: auto; max-height: none; transform: translateX(-50%);
+  display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none;
+}
+.menu.context-menu { position: fixed; right: auto; min-width: 200px; }
+.save-state.danger-text, .danger-text { color: var(--danger); }
+.save-state .inline-btn.danger-text { color: var(--danger); }
+.name-field { display: flex; flex-direction: column; font-size: var(--fs-sm); }

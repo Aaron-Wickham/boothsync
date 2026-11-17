@@ -12,6 +12,8 @@ export interface AnalysisHook {
   refetch: () => Promise<AnalysisView | null>;
   /** POST /analysis (Re-run analysis / Retry). Rejects with the ApiError. */
   reanalyze: () => Promise<Job>;
+  /** Take a view the engine answered with (a PATCH response); an older GET still in flight is dropped. */
+  accept: (v: AnalysisView) => void;
 }
 
 const TERMINAL = ["done", "failed", "cancelled"];
@@ -115,5 +117,11 @@ export function useAnalysis(
     return job;
   }, [refetch]);
 
-  return useMemo(() => ({ view, error, refetch, reanalyze }), [view, error, refetch, reanalyze]);
+  const accept = useCallback((v: AnalysisView) => {
+    seq.current++;
+    setView(v);
+    setError(null);
+  }, []);
+
+  return useMemo(() => ({ view, error, refetch, reanalyze, accept }), [view, error, refetch, reanalyze, accept]);
 }

@@ -275,6 +275,8 @@ export interface EffectiveDrop {
   anchor_t: number | null;
   /** a user bar shift left it off the effective downbeat: untimed until moved onto a bar line */
   off_downbeat: boolean;
+  /** the user confirmed its time ("Drop time is right") */
+  confirmed?: boolean;
 }
 
 export interface EffectiveSong {
@@ -307,7 +309,21 @@ export type OverrideKey =
   | "song_splits"
   | "song_merges"
   | "names"
-  | "bar_shifts";
+  | "bar_shifts"
+  | "bars_confirmed"
+  | "drops_confirmed";
+
+/** Every override list (the `restore` op's snapshot; `orphaned` flags may stay, the engine ignores them). */
+export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unknown>[]>>;
+
+/** PATCH /analysis/overrides ops (engine analysis/effective.py). Times are seconds on the master. */
+export type OverrideOp =
+  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "split_song" | "merge_songs"; t: number }
+  | { op: "move_drop"; t: number; to: number }
+  | { op: "rename_song" | "rename_part"; t: number; name: string | null }
+  | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
+  | { op: "confirm_bars"; start: number; end: number }
+  | { op: "restore"; overrides: OverridesSnapshot };
 
 /** EffectiveAnalysis.model_dump(mode="json") */
 export interface AnalysisData {
@@ -347,4 +363,8 @@ export interface AnalysisJobState {
  * GET /api/projects/{id}/analysis: the effective analysis with a `status`, or the status alone
  * (pending, running and failed without data; stale for another master path).
  */
-export type AnalysisView = AnalysisJobState & { status: AnalysisStatus } & Partial<AnalysisData>;
+export type AnalysisView = AnalysisJobState & {
+  status: AnalysisStatus;
+  /** with data only: true when it is an analysis of the current master (editable even if a re-run failed) */
+  current?: boolean;
+} & Partial<AnalysisData>;

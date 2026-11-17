@@ -53,6 +53,26 @@ describe("music analysis", () => {
   });
 });
 
+describe("song map edits", () => {
+  it("PATCHes override ops and DELETEs the stem cache", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "ready" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ deleted: true, freed_bytes: 10 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await api.patchOverrides("p1", [{ op: "add_drop", t: 4 }])).toEqual({ status: "ready" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects/p1/analysis/overrides");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "PATCH", body: JSON.stringify({ ops: [{ op: "add_drop", t: 4 }] }) });
+    expect(await api.deleteStems("p1")).toEqual({ deleted: true, freed_bytes: 10 });
+    expect(fetchMock.mock.calls[1]).toEqual(["/api/projects/p1/analysis/stems", expect.objectContaining({ method: "DELETE" })]);
+  });
+
+  it("a rejected op is a 400 invalid_op with the engine detail", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "invalid_op", index: 0, detail: "no drop at 1:00.0" }), { status: 400 })));
+    await expect(api.patchOverrides("p1", [{ op: "remove_drop", t: 60 }])).rejects.toMatchObject({ status: 400, code: "invalid_op", detail: "no drop at 1:00.0" });
+  });
+});
+
 describe("subscribe", () => {
   it("emits reconnected on every open and reconnects after 1 s", () => {
     vi.useFakeTimers();

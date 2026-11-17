@@ -27,6 +27,7 @@ export const part = (id: string, kind: EffectivePart["kind"], start: number, end
 
 const EMPTY_OVERRIDES = {
   drops_added: [], drops_removed: [], drops_moved: [], drops_promoted: [], song_splits: [], song_merges: [], names: [], bar_shifts: [],
+  bars_confirmed: [], drops_confirmed: [],
 };
 
 /**
@@ -76,4 +77,4 @@ export function analysisData(over: Partial<AnalysisData> = {}): AnalysisData {
   };
 }
 
-export const ready = (over: Partial<AnalysisData> = {}): AnalysisView => ({ status: "ready", job_id: "a1", ...analysisData(over) });
+export const ready = (over: Partial<AnalysisData> = {}): AnalysisView => ({ status: "ready", current: true, job_id: "a1", ...analysisData(over) });

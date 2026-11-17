@@ -61,7 +61,15 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "[ ]", action: "Previous or next drop" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
   { keys: "A", action: "Play from 2 bars before the selected drop, boundary or stretch" },
-  { keys: "Esc", action: "Clear the song map selection" },
+  { keys: "D", action: "Drop at the playhead (nearest bar line); with a possible drop selected, make it a drop" },
+  { keys: "⌫ Delete", action: "Remove the selected drop; merge songs at the selected boundary" },
+  { keys: "⌥← ⌥→", action: "Move the selected drop or song boundary one bar" },
+  { keys: "⌥⇧← ⌥⇧→", action: "Move it 8 bars (one phrase)" },
+  { keys: "S", action: "Split the song at the playhead (nearest bar line)" },
+  { keys: "R", action: "Rename the selected song or part" },
+  { keys: "B ⇧B", action: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a song map edit" },
+  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection" },
 ];
 
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */

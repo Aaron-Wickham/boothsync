@@ -1,0 +1,80 @@
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { COPY, editCount, type Resolved } from "../lib/songMap";
+import type { SongMapEditing } from "../lib/useSongMapEditing";
+import type { StripEditor } from "./SongMap";
+import { HeadMenuItems, ItemActions, itemMenu, PanelMenu, ResetEditsDialog, SaveNote, type EditCtx } from "./SongMapActions";
+
+interface Screen {
+  /** a drag started / ended (the screen suspends auto-follow) */
+  onDragActive: (on: boolean) => void;
+  /** pan the view by dt seconds */
+  onPan: (dt: number) => void;
+  /** the playhead now */
+  now: () => number;
+  /** engine lost */
+  engineLost: boolean;
+}
+
+export interface SongMapUi {
+  stripEditor: StripEditor;
+  /** head line 3 after "{k} to check" */
+  saveNote: ReactNode;
+  /** head ⋯ menu items */
+  headMenu: (close: () => void) => ReactNode;
+  /** TimelineSide's renderActions / editsAction / headerMenu */
+  renderActions: (item: Resolved) => ReactNode;
+  editsAction: ReactNode;
+  headerMenu: ReactNode;
+  /** the Reset dialog, when open */
+  dialog: ReactNode;
+}
+
+/** The song map's edit controls for the Timeline: strip editor, head line and menu, panel actions, Reset dialog. */
+export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
+  const { ms } = map;
+  const data = ms.data;
+  const { onDragActive, onPan, now, engineLost } = screen;
+  const [resetOpen, setResetOpen] = useState(false);
+  const openReset = useCallback(() => setResetOpen(true), []);
+
+  const stripEditor = useMemo<StripEditor>(
+    () => ({ onEdit: map.edit, onPreview: map.setPreview, onDragActive, onPan, onPlayFrom: map.playFrom, onRename: map.rename, playheadSong: map.playheadSong, now }),
+    [map.edit, map.setPreview, onDragActive, onPan, map.playFrom, map.rename, map.playheadSong, now],
+  );
+  const ctx = useMemo<EditCtx | null>(
+    () => (data ? { data, readOnly: ms.readOnly, onEdit: map.edit, onPlayFrom: map.playFrom, onRename: map.rename, playheadSong: map.playheadSong, now } : null),
+    [data, ms.readOnly, map.edit, map.playFrom, map.rename, map.playheadSong, now],
+  );
+  const focus = useMemo(() => ({ token: map.renameToken, consumed: map.renameConsumed }), [map.renameToken, map.renameConsumed]);
+  const renderActions = useCallback((item: Resolved) => (ctx ? <ItemActions item={item} c={ctx} focus={focus} /> : null), [ctx, focus]);
+  const editsAction = useMemo(
+    () => (
+      <button type="button" className="btn ghost" disabled={ms.readOnly} onClick={openReset}>
+        Reset edits…
+      </button>
+    ),
+    [ms.readOnly, openReset],
+  );
+  const headerMenu = useMemo(
+    () => (ctx && map.resolved ? <PanelMenu items={itemMenu(map.resolved, ctx)} readOnly={ctx.readOnly} /> : null),
+    [ctx, map.resolved],
+  );
+  const q = map.edits;
+  const saveNote = <SaveNote save={q.save} onRetry={q.retry} sep={!!data && !ms.dim && ms.toCheck > 0} />;
+  const headMenu = (close: () => void) => (
+    <HeadMenuItems
+      close={close}
+      undoLabel={q.undoLabel}
+      redoLabel={q.redoLabel}
+      onUndo={q.undo}
+      onRedo={q.redo}
+      canReset={!!data && editCount(data.overrides) > 0}
+      onReset={openReset}
+      onFreeStems={map.freeStems}
+      readOnly={ms.readOnly || !data}
+      stemsBlocked={ms.live ? COPY.rerunRunning : engineLost ? COPY.engineLost : null}
+    />
+  );
+  const dialog = resetOpen && data ? <ResetEditsDialog data={data} onEdit={map.edit} onClose={() => setResetOpen(false)} /> : null;
+  return { stripEditor, saveNote, headMenu, renderActions, editsAction, headerMenu, dialog };
+}

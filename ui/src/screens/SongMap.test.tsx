@@ -101,7 +101,7 @@ describe("Song map: layout and drawing", () => {
     const tri = d2.querySelector(".wi.warn");
     expect(tri).toHaveTextContent("▲");
     expect(tri).toHaveAttribute("aria-hidden", "true");
-    expect(within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." })).toHaveClass("drop-flag", "possible");
+    expect(within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back. Make it a drop." })).toHaveClass("drop-flag", "possible");
     // the drop lines run on through the master lane: visible drops only
     expect(screen.getByTestId("master-lane").querySelectorAll(".drop-line")).toHaveLength(3);
   });
@@ -132,25 +132,26 @@ describe("Song map: selection", () => {
     expect(side()).toHaveTextContent("Found by SetCut.");
   });
 
-  it("the drop panel lists its flags as reasons, read-only (no edit buttons yet)", async () => {
+  it("the drop panel lists its flags as reasons, then its edit buttons", async () => {
     renderScreen();
     await loaded();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Drop 2, Song 1/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1"));
     expect(side()).toHaveTextContent("Time not confirmed. The auto-cut will hold through it instead of cutting here.");
     expect(playheadAt()).toBe(810);
-    expect(within(side()).queryByRole("button", { name: /Remove drop|1 bar/ })).toBeNull();
+    expect(within(side()).getByRole("button", { name: "Remove drop" })).toBeInTheDocument();
+    expect(within(side()).getByRole("button", { name: "Drop time is right" })).toBeInTheDocument();
   });
 
-  it("a click on a possible drop only selects it in 2a", async () => {
+  it("a click on a possible drop's dashed line (below its head) selects it", async () => {
     renderScreen();
     await loaded();
-    fireEvent.pointerDown(parts(), { clientX: 300, pointerId: 1, button: 0 });
+    fireEvent.pointerDown(parts(), { clientX: 300, clientY: 28, pointerId: 1, button: 0 });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
     expect(side()).toHaveTextContent("Only the kick comes back.");
     expect(side()).toHaveTextContent("Confidence: medium.");
     expect(side()).toHaveTextContent("Not used for cuts until you make it a drop.");
-    expect(within(side()).queryByRole("button", { name: "Make it a drop" })).toBeNull();
+    expect(within(side()).getByRole("button", { name: "Make it a drop" })).toHaveClass("btn", "primary");
     expect(a.getAnalysis).toHaveBeenCalledTimes(1);
   });
 
@@ -489,7 +490,7 @@ describe("Song map: shortcut sheet", () => {
     expect(sheet).toHaveTextContent("Previous or next drop");
     expect(sheet).toHaveTextContent("Next thing to check");
     expect(sheet).toHaveTextContent("Play from 2 bars before the selected drop, boundary or stretch");
-    expect(sheet).toHaveTextContent("Clear the song map selection");
+    expect(sheet).toHaveTextContent("Cancel a drag; otherwise clear the song map selection");
   });
 });
 
@@ -507,7 +508,7 @@ describe("Song map: fix round 1", () => {
   });
 
   it("failed with a previous map: dimmed, read-only, out of date, failure notice above the summary, no review queue", async () => {
-    view({ ...ready(), status: "failed", job_id: "a2", detail: "RuntimeError: boom" });
+    view({ ...ready(), status: "failed", current: false, job_id: "a2", detail: "RuntimeError: boom" });
     renderScreen();
     await loaded();
     const g = strip();

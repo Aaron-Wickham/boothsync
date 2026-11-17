@@ -1,25 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import { DropLines, SongMapHead, SongMapStrip, type SelectFn } from "../components/SongMap";
+import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
+import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide from "../components/TimelineSide";
 import Transport from "../components/Transport";
-import type { Job } from "../api/types";
-import { useClaimAnnouncements, useSpeechQueue } from "../lib/announce";
-import { describeError } from "../lib/errors";
-import { useJobStats } from "../lib/jobs";
-import {
-  mapState,
-  nextCheck,
-  preRoll,
-  resolveSelection,
-  selectionTime,
-  stepDrop,
-  toCheck,
-  type Selection,
-} from "../lib/songMap";
-import { useAnalysis } from "../lib/useAnalysis";
+import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
@@ -399,67 +386,35 @@ export default function TimelineScreen() {
     return out;
   }, [activeKey]);
 
-  // ---- song map: the analysis, its state, the selection (kept by kind and time, never by id) ----
-  const [mapSpoken, sayMap] = useSpeechQueue();
-  useClaimAnnouncements("analyze"); // "Music analysis done: 9 drops, 1 song." is said here, with the result
-  const analysis = useAnalysis(project.id, {
-    masterKey: `${project.master_audio?.path ?? ""}|${project.master_offline}`,
-    onAnnounce: sayMap,
+  // ---- song map: analysis, state, selection, edits and their keys (lib/useSongMapEditing) ----
+  const map = useSongMapEditing({
+    project, jobs, engineLost: readOnly, masterSet: master !== "unset", seekTo, play, now: () => live.current.t, t,
   });
-  const ms = useMemo(
-    () =>
-      mapState(analysis.view, {
-        masterSet: master !== "unset", masterOffline: project.master_offline, engineLost: readOnly, fetchError: analysis.error !== null,
-      }),
-    [analysis.view, analysis.error, master, project.master_offline, readOnly],
-  );
+
+  const { ms, setSelection } = map;
   const mapData = ms.data;
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const resolved = useMemo(() => (mapData ? resolveSelection(mapData, selection) : null), [mapData, selection]);
-  useEffect(() => {
-    // the item is gone (merged, removed, re-analysed away): back to the summary
-    if (selection && mapData && !resolved) setSelection(null);
-  }, [selection, mapData, resolved]);
-  const select = useCallback<SelectFn>(
-    (sel, seekT) => {
-      setSelection(sel);
-      if (seekT !== null) seekTo(seekT);
+  // auto-follow is suspended for the whole drag and comes back on release; playback never pauses
+  const followBeforeDrag = useRef<boolean | null>(null);
+  const onDragActive = useCallback(
+    (on: boolean) => {
+      if (on) {
+        followBeforeDrag.current = live.current.following;
+        setFollow(false);
+      } else if (followBeforeDrag.current !== null) {
+        setFollow(followBeforeDrag.current);
+        followBeforeDrag.current = null;
+      }
     },
-    [seekTo],
+    [setFollow],
   );
-  const checkNext = useCallback(() => {
-    if (!mapData) return;
-    const ref = resolved && (resolved.kind === "drop" || resolved.kind === "contested") ? selectionTime(resolved) : live.current.t;
-    const c = nextCheck(toCheck(mapData), ref);
-    if (c) select({ kind: c.kind, t: c.t }, c.t);
-  }, [mapData, resolved, select]);
-  const rerunBlocked = ms.rerunBlocked;
-  // the head's confirm dialog shows its own error: this one is for the panel and lane-note buttons only
-  const rerunFromDialog = useCallback(async () => {
-    await analysis.reanalyze();
-  }, [analysis]);
-  const [rerunError, setRerunError] = useState<string | null>(null);
-  const rerunNow = useCallback(() => {
-    setRerunError(null);
-    analysis.reanalyze().catch((e) => setRerunError(describeError(e, "Couldn't start the music analysis. Try again.")));
-  }, [analysis]);
-  // a job that started (or a state that moved on) makes a start error old news
-  useEffect(() => setRerunError(null), [analysis.view?.job_id, ms.phase]);
-  const reload = useCallback(() => void analysis.refetch(), [analysis]);
-  const jobStats = useJobStats(jobs);
-  const analysisJob = useMemo<Job | null>(() => {
-    const v = analysis.view;
-    if (!v || typeof v.progress !== "number") return null;
-    return {
-      id: v.job_id ?? "analysis", kind: "analyze", project_id: project.id, target: null,
-      status: ms.phase === "queued" ? "queued" : "running", progress: v.progress, message: v.message ?? "", error: null,
-    };
-  }, [analysis.view, ms.phase, project.id]);
+  const panView = useCallback((dt: number) => applyView(panBy(live.current.view, dt, live.current.extent)), [applyView]);
+  const now = useCallback(() => live.current.t, []);
+  const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly });
 
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
-  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapData, resolved, select, checkNext });
-  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapData, resolved, select, checkNext };
+  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection });
+  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -467,33 +422,14 @@ export default function TimelineScreen() {
         if (modalOpen()) return;
         if (keys.current.maximised) setMaximised(null);
         // a popover or menu closes first (its own handler); a field reverts first
-        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) setSelection(null);
+        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) keys.current.setSelection(null);
         return;
       }
-      if (modalOpen() || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (modalOpen() || isTyping(e.target)) return;
       const k = keys.current;
-      // song map keys: ⇧N, [ ], A (by e.code: the bracket keys move with the keyboard layout)
-      if (k.mapData) {
-        const sel = k.resolved;
-        const dropRef = sel && (sel.kind === "drop" || sel.kind === "possible") ? sel.drop.t : live.current.t;
-        if (e.shiftKey && e.code === "KeyN") {
-          e.preventDefault();
-          k.checkNext();
-          return;
-        }
-        if (!e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
-          e.preventDefault();
-          const d = stepDrop(k.mapData.drops, dropRef, e.code === "BracketRight" ? 1 : -1);
-          if (d) k.select({ kind: d.visible ? "drop" : "possible", t: d.t }, d.t);
-          return;
-        }
-        if (!e.shiftKey && e.code === "KeyA" && sel) {
-          e.preventDefault();
-          k.seekTo(preRoll(k.mapData.grid, selectionTime(sel)));
-          k.play();
-          return;
-        }
-      }
+      // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
+      if (k.mapKey(e)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const now = live.current.t;
       const fr = live.current.frame;
       const act = (fn: () => void) => {
@@ -565,7 +501,7 @@ export default function TimelineScreen() {
         {spoken}
       </span>
       <span className="sr-only" aria-live="polite" data-testid="song-map-live">
-        {mapSpoken}
+        {map.spoken}
       </span>
       {master === "ok" && <audio ref={audioRef} src={api.masterUrl(project.id)} preload="auto" />}
 
@@ -647,19 +583,28 @@ export default function TimelineScreen() {
         onZoomAt={zoomAround}
         onPan={pan}
         songMap={{
-          head: <SongMapHead state={ms} onRerun={rerunFromDialog} rerunBlocked={rerunBlocked} />,
+          head: (
+            <SongMapHead
+              state={ms}
+              onRerun={map.rerunFromDialog}
+              rerunBlocked={ms.rerunBlocked}
+              saveState={mapUi.saveNote}
+              menuItems={mapUi.headMenu}
+            />
+          ),
           strip: (
             <SongMapStrip
               state={ms}
               view={view}
               widthPx={widthPx}
-              selection={resolved}
-              rawSelection={selection}
-              onSelect={select}
-              onRerun={rerunNow}
-              onReload={reload}
-              rerunBlocked={rerunBlocked}
+              selection={map.resolved}
+              rawSelection={map.selection}
+              onSelect={map.select}
+              onRerun={map.rerunNow}
+              onReload={map.reload}
+              rerunBlocked={ms.rerunBlocked}
               masterDuration={masterDuration}
+              editor={mapUi.stripEditor}
             />
           ),
           masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
@@ -670,17 +615,21 @@ export default function TimelineScreen() {
       {master !== "unset" && (
         <TimelineSide
           state={ms}
-          selection={resolved}
-          onSelect={select}
-          onCheckNext={checkNext}
-          onRerun={rerunNow}
-          onReload={reload}
-          rerunBlocked={rerunBlocked}
-          rerunError={rerunError}
-          job={analysisJob}
-          etaMin={analysisJob ? (jobStats.jobEta[analysisJob.id] ?? null) : null}
+          selection={map.resolved}
+          onSelect={map.select}
+          onCheckNext={map.checkNext}
+          onRerun={map.rerunNow}
+          onReload={map.reload}
+          rerunBlocked={ms.rerunBlocked}
+          rerunError={map.rerunError}
+          job={map.analysisJob}
+          etaMin={map.etaMin}
+          renderActions={mapUi.renderActions}
+          editsAction={mapUi.editsAction}
+          headerMenu={mapUi.headerMenu}
         />
       )}
+      {mapUi.dialog}
       </div>
     </div>
   );

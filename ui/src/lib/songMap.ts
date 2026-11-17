@@ -355,6 +355,12 @@ export type Resolved =
   | { kind: "range"; parts: EffectivePart[]; start: number; end: number }
   | { kind: "unsure" | "contested"; span: Span };
 
+/**
+ * Select an item. `seekT` seeks there; null leaves the seek to the track (a pointer click on a part
+ * or song lets the track's own scrub seek to the point clicked).
+ */
+export type SelectFn = (sel: Selection, seekT: number | null) => void;
+
 /** The item a selection names in this analysis, or null (it no longer exists: show the summary). */
 export function resolveSelection(a: AnalysisData, sel: Selection | null): Resolved | null {
   if (!sel) return null;
@@ -485,6 +491,8 @@ const ORPHAN_TEXT: [OverrideKey, (e: OverrideEntry) => string][] = [
   ["song_merges", (e) => `Songs merged at ${fmtShort(num(e, "t"))}: no song boundary there now`],
   ["names", (e) => `Name “${String(e.name ?? "")}” at ${fmtShort(num(e, "t"))}: nothing there now`],
   ["bar_shifts", (e) => `Beat 1 moved in ${fmtShort(num(e, "start"))} – ${fmtShort(num(e, "end"))}: no beats there now`],
+  ["bars_confirmed", (e) => `Bar lines confirmed in ${fmtShort(num(e, "start"))} – ${fmtShort(num(e, "end"))}: no bar start unsure stretch there now`],
+  ["drops_confirmed", (e) => `Drop time confirmed at ${fmtShort(num(e, "t"))}: no drop found there now`],
 ];
 
 /** One plain sentence per orphaned edit (its target is gone after a re-run; it has no effect). */
@@ -610,6 +618,9 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
         : v.code === "unreadable_analysis"
           ? { text: COPY.unreadable, detail: v.detail ?? "", action: "rerun" as const }
           : { text: COPY.failed, detail: v.detail ?? "", action: "retry" as const };
+    // a re-run of the current master failed: that map is still the answer (full strength, editable);
+    // the failure notice sits above it in the panel, and no lane-note covers the strip
+    if (data && v.current) return { ...s, phase: "failed", head: "Analysis failed", failure, note: s.noBeats ? { text: COPY.noBeats } : null };
     return {
       ...s, phase: "failed", head: "Analysis failed", failure, note: { text: COPY.failed, action: failure.action },
       ...(data ? { dim: true, readOnly: true, badge: "Out of date" as const } : {}),

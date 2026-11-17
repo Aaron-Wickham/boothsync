@@ -212,6 +212,11 @@ describe("summary lines", () => {
       }),
     ).toEqual(["Drop moved from 0:22:37: no drop found there now", "Drop added at 0:01:05: no bar line there now", "Name “Opener” at 0:00:05: nothing there now"]);
   });
+  it("orphaned confirmations read as plain sentences too", () => {
+    expect(
+      orphanLines({ bars_confirmed: [{ start: 1695, end: 1726, orphaned: true }], drops_confirmed: [{ t: 810, orphaned: true }] }),
+    ).toEqual(["Bar lines confirmed in 0:28:15 – 0:28:46: no bar start unsure stretch there now", "Drop time confirmed at 0:13:30: no drop found there now"]);
+  });
 });
 
 describe("mapState", () => {
@@ -285,7 +290,13 @@ describe("mapState", () => {
     });
   });
   it("failed while a previous analysis exists: shown at 45%, read-only", () => {
-    expect(st({ ...ready(), status: "failed", detail: "boom" })).toMatchObject({ phase: "failed", dim: true, readOnly: true, badge: "Out of date" });
+    expect(st({ ...ready(), status: "failed", current: false, detail: "boom" })).toMatchObject({ phase: "failed", dim: true, readOnly: true, badge: "Out of date" });
+  });
+  it("failed re-run of the current master: the map stays at full strength and editable, the failure notice above it", () => {
+    const s = st({ ...ready(), status: "failed", current: true, detail: "boom" });
+    expect(s).toMatchObject({ phase: "failed", dim: false, readOnly: false, head: "Analysis failed", note: null, failure: { text: "Music analysis failed.", action: "retry" } });
+    expect(s.badge).toBeUndefined();
+    expect(s.toCheck).toBe(3);
   });
   it("master offline: none -> connect the drive; with an analysis -> shown, re-run blocked", () => {
     expect(st({ status: "pending", detail: "master_offline" }, { ...ok, masterOffline: true })).toMatchObject({
