@@ -8,7 +8,8 @@ All pure (numpy in, models out); the only audio this module reads is what `music
 - `find_drops(features, grid, *, kick_env, env_rate)`: a drop candidate is a downbeat after 4
   bars of low/absent kick or bass where kick and/or bass come back as a step (not a fade-in),
   sustained >= 4 bars. Candidates within MERGE_BARS of the first one are one event, and a
-  single-stem return is joined by the other stem's return up to STAGED_BARS later. A drop is
+  single-stem return is joined by the other stem's return up to STAGED_BARS later if the first
+  stem stayed up (>= SUSTAIN) all the way to it. A drop is
   the FULL return: when both stems come back, the drop is at the later of the kick and bass
   return bars; an earlier single-stem stage (kick first, bass a few bars later) is a separate
   possible drop (kick_only / bass_only). `confidence` "high" needs all of: a full return with a
@@ -28,7 +29,8 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   onset within a quarter beat of it that starts a chain of hits one, two and three beats later
   (each chain hit the largest peak within CHAIN_REGION beats of its slot; the strongest chain
   wins, nearest on a tie -- a pre-drop fill a 16th/8th early or a 16th ghost has no such chain),
-  flagged `beat_unsure`. A drop whose phase or timing can't be resolved keeps the grid time, is never
+  flagged `beat_unsure`; if a chain half a beat off (off-beat hits leaking into the kick band) is
+  >= ANTI_PHASE of its strength, the beat can't be told from the off-beat and it stays untimed. A drop whose phase or timing can't be resolved keeps the grid time, is never
   "high" and carries `timed=False` (promotable, but the generator holds through it).
 - `energy_curve(features)`: per bar, 0.6 low band + 0.4 loudness, smoothed over SMOOTH_BARS.
 - `mix_spans(grid, features)`: tempo glides / steps (a blend between two tracks): bars where the
@@ -81,7 +83,8 @@ MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
 ONSET_FRAC = 0.3  # a kick-onset peak this strong (vs the typical post-drop peak) is a hit
 ONSET_WIN = 0.25  # beats: an unsure drop is retimed at most this far from its grid beat
 CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close ...
-CHAIN_REGION = 0.375  # ... and be the largest peak within this many beats of their slot
+CHAIN_REGION = 0.5  # ... and be the largest peak within this many beats of their slot (a whole beat)
+ANTI_PHASE = 0.7  # a chain half a beat off this strong (vs the best) makes the timing ambiguous
 STAGED_BARS = 8  # a single-stem return is joined by the other stem's return this many bars later
 # energy / parts
 SMOOTH_BARS = 4
@@ -269,6 +272,13 @@ def _onset_time(env: np.ndarray, rate: int, c: float, p: float, h: float) -> flo
         key = (round(strength + y1, 6), -abs(x - c))
         if best_key is None or key > best_key:
             best, best_key = x, key
+    if best is not None:
+        # anti-phase check: off-beat ("and") hits leaking into the kick band make a chain half a
+        # beat off; if that one is nearly as strong, which is the beat can't be told -> hold
+        anti = max(sum(_peak_near(env, rate, best + sgn * 0.5 * p + k * p, CHAIN_TOL * p)[1] for k in range(4))
+                   for sgn in (-1, 1))
+        if anti >= ANTI_PHASE * best_key[0]:
+            return None
     return best
 
 
@@ -313,7 +323,15 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             gap = c[0] - g[0][0]
             has_k, has_b = any(x[1] for x in g), any(x[2] for x in g)
             completes = (c[1] and not has_k) or (c[2] and not has_b)  # the other stem's return
-            if gap <= MERGE_BARS or (gap <= STAGED_BARS and not (has_k and has_b) and completes):
+            # ... and the first stem stayed up from its return to here (else it left again and
+            # this is a new return, not a stage of the same drop)
+            x0 = k if has_k else b
+            stays = bool(np.all(x0[g[0][0] : c[0]] >= SUSTAIN))
+            if completes and not (has_k and has_b):
+                join = gap <= STAGED_BARS and stays
+            else:
+                join = gap <= MERGE_BARS  # a duplicate of a stem already in the group
+            if join:
                 g.append(c)
                 continue
         groups.append([c])

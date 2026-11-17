@@ -250,6 +250,36 @@ def test_unsure_drop_is_not_timed_at_sixteenth_ghosts_when_the_grid_is_late(late
     assert d.visible and d.timed
 
 
+@pytest.mark.parametrize("a", [0.3, 0.5, 0.8, 1.2])
+@pytest.mark.parametrize("late", [0.25, 0.3, 0.4, 0.45])
+def test_unsure_drop_is_never_timed_on_an_off_beat_chain(a, late):
+    # off-beat ("and") hits of height `a` leak into the kick band; the unsure grid is late, so the
+    # off-beat sits nearer the grid time than the kick
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    true = t_down - late * P
+    hits = [(true + k * P, 1.0) for k in range(-8, 32)] + [(true + k * P + P / 2, a) for k in range(-8, 32)]
+    d = fd(feats, grid, hits)[0]
+    off = (d.t - true) / P
+    on_beat = abs(off - round(off)) <= 0.1
+    assert on_beat or not d.timed
+    assert not d.timed or d.t == pytest.approx(true, abs=0.011)
+    assert d.visible == d.timed
+
+
+def test_unsure_drop_with_weak_off_beats_is_still_timed():
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    true = t_down - 0.1 * P
+    hits = [(true + k * P, 1.0) for k in range(32)] + [(true + k * P + P / 2, 0.3) for k in range(32)]
+    d = fd(feats, grid, hits)[0]
+    assert d.timed and d.visible and d.t == pytest.approx(true, abs=0.011)
+
+
 def test_drop_timed_flag():
     bars = build_drop()
     _, feats0 = make(bars)
@@ -275,6 +305,41 @@ def test_long_staged_return_is_still_one_full_drop_plus_a_stage(gap):
     drops = fd(feats, grid)
     assert [(d.bar, d.kind) for d in drops] == [(49 - gap, "kick_only"), (49, "full")]
     assert drops[1].visible and not drops[0].visible
+
+
+def test_staged_join_needs_the_first_stem_to_stay_up():
+    # A: kick-only stage (41-44), kick out again (45-48, riser), bass alone (49-56), kick back at 57:
+    # the full return is bar 57, not the kickless bass-only bar 49
+    b = [dict(FULL) for _ in range(32)] + [dict(BREAK) for _ in range(8)]
+    b += [dict(BREAK, kick=0.95, low=0.5, loudness=0.6, other=0.5) for _ in range(4)]
+    b += [dict(BREAK, riser=0.9) for _ in range(4)]
+    b += [dict(BREAK, bass=0.95, low=0.5, loudness=0.6, other=0.5) for _ in range(8)]
+    b += [dict(FULL) for _ in range(24)]
+    grid, feats = make(b)
+    drops = fd(feats, grid)
+    assert [d.bar for d in drops if d.visible] == [57]
+    assert next(d for d in drops if d.bar == 49).kind == "bass_only"
+    # C: kick stage 41-44, both out 45-48, bass alone 49-52, kick back at 53
+    b = [dict(FULL) for _ in range(32)] + [dict(BREAK) for _ in range(8)]
+    b += [dict(BREAK, kick=0.95, low=0.5, loudness=0.6) for _ in range(4)]
+    b += [dict(BREAK, riser=0.9) for _ in range(4)]
+    b += [dict(BREAK, bass=0.95, low=0.5, loudness=0.6) for _ in range(4)]
+    b += [dict(FULL) for _ in range(24)]
+    grid, feats = make(b)
+    drops = fd(feats, grid)
+    assert [d.bar for d in drops if d.visible] == [53]
+    assert all(d.kind != "full" for d in drops if d.bar < 53)
+
+
+def test_staged_join_when_the_first_stem_stays_up():
+    # B: the kick comes back at 41 and stays; the bass joins at 49 -> full drop at 49
+    b = [dict(FULL) for _ in range(32)] + [dict(BREAK) for _ in range(8)]
+    b += [dict(BREAK, kick=0.95, low=0.5, loudness=0.6, other=0.5) for _ in range(8)]
+    b += [dict(FULL) for _ in range(24)]
+    grid, feats = make(b)
+    drops = fd(feats, grid)
+    assert [(d.bar, d.kind) for d in drops] == [(41, "kick_only"), (49, "full")]
+    assert drops[1].visible
 
 
 def test_kick_envelope_must_reach_the_end_of_the_last_bar():
