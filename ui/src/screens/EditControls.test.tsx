@@ -450,6 +450,26 @@ describe("Shot inspector, lock and re-roll", () => {
   });
 });
 
+describe("Shot inspector: no-footage words", () => {
+  it("says who has no footage: a chosen camera, a handover without a cut point, or nobody", async () => {
+    const at = (over: Partial<Shot>) => withShots((s, i) => (i === 3 ? { ...s, ...over } : s));
+    a.getEdit.mockResolvedValue(at({ camera_id: "c1", recording_id: null, locked: true }));
+    const { unmount } = renderScreen();
+    await press(550);
+    let s = within(inspector());
+    expect(s.getByText("Cam 1 has no footage here. You chose it for this shot.")).toBeInTheDocument();
+    expect(s.queryByText(/No camera has footage/)).toBeNull();
+    unmount();
+
+    a.getEdit.mockResolvedValue(at({ camera_id: "c2", recording_id: null }));
+    renderScreen();
+    await press(550);
+    s = within(inspector());
+    expect(s.getByText(/^No beat to cut on while Cam 2 hands over: .* has no picture\.$/)).toBeInTheDocument();
+    expect(s.queryByText(/No camera has footage/)).toBeNull();
+  });
+});
+
 describe("Context menu, ⋯ menu, Unlock all", () => {
   it("right-click a shot: Lock, Re-roll, Camera and Play from", async () => {
     a.patchShots.mockResolvedValue(mkView());

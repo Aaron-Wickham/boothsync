@@ -227,6 +227,15 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const gapTo = gaps.length ? gaps[gaps.length - 1][1] : s.end;
   const seconds = s.end - s.start;
   const only = s.flags.includes("only_footage");
+  // who has no footage (the engine's notes: no_footage when nobody has picture, no_cut_point when another camera does)
+  const othersHave = Object.entries(blocks).some(([id, b]) => id !== camera?.id && spans(b).some(([a, z]) => a < gapTo - 1e-6 && z > gapFrom + 1e-6));
+  const noFootageWords = !camera
+    ? null
+    : s.locked
+      ? `${l.label} has no footage here. You chose it for this shot.`
+      : othersHave
+        ? `No beat to cut on while ${l.label} hands over: ${clockWords(gapFrom)}–${clockWords(gapTo)} has no picture.`
+        : null;
   return (
     <section className="tl-side panel" aria-label="Shot details">
       {head(
@@ -244,7 +253,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
         </div>
         {s.flags.length > 0 && (
           <ul className="reasons">
-            {s.flags.includes("no_footage") && <Reason level="warn">{`No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The program shows a slate there.`}</Reason>}
+            {s.flags.includes("no_footage") && <Reason level="warn">{noFootageWords ?? `No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The program shows a slate there.`}</Reason>}
             {s.flags.includes("held_unsure") && <Reason level="info">Held through a beat-unsure stretch: there's no safe place to cut.</Reason>}
             {s.flags.includes("held_ratio") && <Reason level="info">Held longer to keep the camera mix on target.</Reason>}
             {only && <Reason level="info">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Reason>}
