@@ -7,7 +7,8 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   beats or drops are invented there.
 - `find_drops(features, grid, *, kick_env, env_rate)`: a drop candidate is a downbeat after 4
   bars of low/absent kick or bass where kick and/or bass come back as a step (not a fade-in),
-  sustained >= 4 bars. Candidates within MERGE_BARS of the first one are one event. A drop is
+  sustained >= 4 bars. Candidates within MERGE_BARS of the first one are one event, and a
+  single-stem return is joined by the other stem's return up to STAGED_BARS later. A drop is
   the FULL return: when both stems come back, the drop is at the later of the kick and bass
   return bars; an earlier single-stem stage (kick first, bass a few bars later) is a separate
   possible drop (kick_only / bass_only). `confidence` "high" needs all of: a full return with a
@@ -25,9 +26,10 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   the first with a kick hit after a beat without one and hits on the next 3 beats is the drop
   (`phase_contested`). Then, if that beat is in an `unsure` span, the drop is timed at a kick
   onset within a quarter beat of it that starts a chain of hits one, two and three beats later
-  (the nearest such onset: a pre-drop fill or impact a 16th/8th early has no chain), flagged
-  `beat_unsure`. A drop whose phase or timing can't be resolved keeps the grid time and is never
-  "high".
+  (each chain hit the largest peak within CHAIN_REGION beats of its slot; the strongest chain
+  wins, nearest on a tie -- a pre-drop fill a 16th/8th early or a 16th ghost has no such chain),
+  flagged `beat_unsure`. A drop whose phase or timing can't be resolved keeps the grid time, is never
+  "high" and carries `timed=False` (promotable, but the generator holds through it).
 - `energy_curve(features)`: per bar, 0.6 low band + 0.4 loudness, smoothed over SMOOTH_BARS.
 - `mix_spans(grid, features)`: tempo glides / steps (a blend between two tracks): bars where the
   median tempo of the first vs last GLIDE_END bars of a +-GLIDE_HALF-bar window differs by >=
@@ -78,7 +80,9 @@ RISER_BUILD = 0.5  # or a riser this strong in the 8 bars before
 MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
 ONSET_FRAC = 0.3  # a kick-onset peak this strong (vs the typical post-drop peak) is a hit
 ONSET_WIN = 0.25  # beats: an unsure drop is retimed at most this far from its grid beat
-CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close
+CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close ...
+CHAIN_REGION = 0.375  # ... and be the largest peak within this many beats of their slot
+STAGED_BARS = 8  # a single-stem return is joined by the other stem's return this many bars later
 # energy / parts
 SMOOTH_BARS = 4
 CALM_E = 0.45
@@ -117,6 +121,10 @@ class Drop(BaseModel):
     phase_contested: bool = False  # in a contested span: bar phase from the onset if found
     absence_bars: int = 0  # bars of low/absent kick or bass before it (the build length)
     promoted: bool = False  # a possible drop the user promoted (shown, makes parts)
+    # time confirmed: by a kick-onset chain (unsure / contested drops) or a confident grid
+    # downbeat. An untimed drop may still be promoted and makes parts, but the generator must hold
+    # through it rather than cut on it.
+    timed: bool = True
 
     @property
     def visible(self) -> bool:
@@ -217,26 +225,50 @@ def _typical_hit(env: np.ndarray, rate: int, t: float, p: float) -> float:
     return float(np.median(m[m >= np.median(m)])) if len(m) else 0.0
 
 
-def _chain(env: np.ndarray, rate: int, x: float, p: float, h: float) -> bool:
-    """Kick hits >= h one, two and three beats after x."""
-    return all(_env_max(env, rate, x + k * p, CHAIN_TOL * p) >= h for k in (1, 2, 3))
+def _peak_near(env: np.ndarray, rate: int, x: float, half: float) -> tuple[float, float]:
+    """(time, height) of the largest envelope value within +-half of x; (x, 0) if out of range."""
+    a, b = max(0, int(round((x - half) * rate))), min(len(env), int(round((x + half) * rate)) + 1)
+    if b <= a:
+        return x, 0.0
+    f = a + int(np.argmax(env[a:b]))
+    return f / rate, float(env[f])
+
+
+def _chain(env: np.ndarray, rate: int, x: float, p: float, h: float) -> float | None:
+    """Strength of the chain of kick hits one, two and three beats after x: each must be >= h,
+    within CHAIN_TOL beats of x + k beats, and the largest peak within CHAIN_REGION beats of it
+    (so a 16th-note ghost's "chain" -- which has the real kicks a 16th away -- fails). Returns the
+    summed chain-hit heights, or None."""
+    total = 0.0
+    for k in (1, 2, 3):
+        tk, hk = _peak_near(env, rate, x + k * p, CHAIN_REGION * p)
+        if hk < h or abs(tk - (x + k * p)) > CHAIN_TOL * p:
+            return None
+        total += hk
+    return total
 
 
 def _onset_time(env: np.ndarray, rate: int, c: float, p: float, h: float) -> float | None:
-    """The kick-onset peak (sub-frame) within ONSET_WIN beats of c, >= h, that starts a chain of
-    hits a beat apart; the nearest to c if several. None if there is none."""
+    """The kick-onset peak (sub-frame) within ONSET_WIN beats of c, >= h, that starts the strongest
+    chain of hits a beat apart (peak + chain summed; nearest to c on a tie). None if none."""
     a, b = max(1, int(np.ceil((c - ONSET_WIN * p) * rate))), min(len(env) - 1, int(np.floor((c + ONSET_WIN * p) * rate)) + 1)
     if b <= a:
         return None
     seg = env[a:b]
     pk = a + np.flatnonzero((seg >= env[a - 1 : b - 1]) & (seg >= env[a + 1 : b + 1]) & (seg >= h) & (seg > 0))
-    best = None
+    best, best_key = None, None
     for f in pk:
         y0, y1, y2 = float(env[f - 1]), float(env[f]), float(env[f + 1])
         den = y0 - 2 * y1 + y2
         x = (f + (float(np.clip(0.5 * (y0 - y2) / den, -0.5, 0.5)) if den < 0 else 0.0)) / rate
-        if abs(x - c) <= ONSET_WIN * p and _chain(env, rate, x, p, h) and (best is None or abs(x - c) < abs(best - c)):
-            best = x
+        if abs(x - c) > ONSET_WIN * p:
+            continue
+        strength = _chain(env, rate, x, p, h)
+        if strength is None:
+            continue
+        key = (round(strength + y1, 6), -abs(x - c))
+        if best_key is None or key > best_key:
+            best, best_key = x, key
     return best
 
 
@@ -245,7 +277,7 @@ def _phase_from_onset(grid: Grid, env: np.ndarray, rate: int, t: float, p: float
     without one, and hits on the next 3 beats -> (t, bar) of that beat, or None."""
     for b in (b for b in grid.beats if abs(b.t - t) <= 2.2 * p):
         if (_env_max(env, rate, b.t, CHAIN_TOL * p) >= h and _env_max(env, rate, b.t - p, CHAIN_TOL * p) < h
-                and _chain(env, rate, b.t, p, h)):
+                and _chain(env, rate, b.t, p, h) is not None):
             return b.t, b.bar
     return None
 
@@ -258,9 +290,9 @@ def _jump(x: np.ndarray, i: int) -> float:
 
 def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray, env_rate: int) -> list[Drop]:
     n = len(features)
-    if n and len(kick_env) / env_rate < features[-1].start - 1e-6:
-        raise ValueError(f"kick envelope ends at {len(kick_env) / env_rate:.1f} s, before the last bar "
-                         f"({features[-1].start:.1f} s)")
+    if n and len(kick_env) / env_rate < features[-1].end - 2.0 / env_rate:
+        raise ValueError(f"kick envelope ends at {len(kick_env) / env_rate:.2f} s, before the last bar "
+                         f"ends ({features[-1].end:.2f} s)")
     if n < 8:
         return []
     k, b, low = _col(features, "kick"), _col(features, "bass"), _col(features, "low")
@@ -276,10 +308,15 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             cands.append((i, ks, bs, _back(k, i), _back(b, i)))
     groups: list[list[tuple]] = []
     for c in cands:  # anchored on the group's first candidate
-        if groups and c[0] - groups[-1][0][0] <= MERGE_BARS:
-            groups[-1].append(c)
-        else:
-            groups.append([c])
+        if groups:
+            g = groups[-1]
+            gap = c[0] - g[0][0]
+            has_k, has_b = any(x[1] for x in g), any(x[2] for x in g)
+            completes = (c[1] and not has_k) or (c[2] and not has_b)  # the other stem's return
+            if gap <= MERGE_BARS or (gap <= STAGED_BARS and not (has_k and has_b) and completes):
+                g.append(c)
+                continue
+        groups.append([c])
 
     def ret_bar(g, step, back):
         return next((c[0] for c in g if c[step]), next((c[0] for c in g if c[back]), None))
@@ -322,7 +359,7 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             j = _jump(k, i) if kind == "kick_only" else _jump(b, i)
             conf = "medium" if run >= MEDIUM_RUN and j >= HIGH_STEM_JUMP and not in_mix else "low"
         return Drop(id="", t=float(t), bar=int(bar), confidence=conf, kind=kind, beat_unsure=beat_unsure,
-                    phase_contested=contested, absence_bars=run)
+                    phase_contested=contested, absence_bars=run, timed=timed)
 
     drops = []
     for g in groups:

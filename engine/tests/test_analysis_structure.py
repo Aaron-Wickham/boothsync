@@ -234,6 +234,56 @@ def test_unsure_drop_is_not_timed_at_a_fill_before_the_downbeat(early):
     assert d.visible
 
 
+@pytest.mark.parametrize("late", [0.13, 0.15, 0.2])
+def test_unsure_drop_is_not_timed_at_sixteenth_ghosts_when_the_grid_is_late(late):
+    # the (unsure) grid downbeat is late by `late` beats; 16th-note ghost hits (0.35) follow
+    # every kick, so a ghost sits nearer the grid time than the true kick and also has a chain
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    true = t_down - late * P
+    hits = [(true + k * P, 1.0) for k in range(32)]
+    hits += [(true + k * P + q * P / 4, 0.35) for k in range(32) for q in (1, 2, 3)]
+    d = fd(feats, grid, hits)[0]
+    assert d.t == pytest.approx(true, abs=0.011)
+    assert d.visible and d.timed
+
+
+def test_drop_timed_flag():
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars)
+    assert fd(feats, grid)[0].timed  # a confident grid downbeat
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    resolved = fd(feats, grid, [(t_down + 0.03 + k * P, 1.0) for k in range(32)])[0]
+    unresolved = fd(feats, grid)[0]
+    assert resolved.timed and not unresolved.timed
+    # the user may promote an untimed drop: it gets its parts, but stays untimed (no cut there)
+    pd = promoted([unresolved])
+    assert not pd[0].timed
+    assert "drop" in {p.kind for p in parts(feats, grid, pd)}
+
+
+@pytest.mark.parametrize("gap", [5, 6, 8])
+def test_long_staged_return_is_still_one_full_drop_plus_a_stage(gap):
+    bars = build_drop(breakdown=16)
+    for i in range(48 - gap, 48):
+        bars[i] = dict(BREAK, kick=0.95, low=0.5, loudness=0.6)
+    grid, feats = make(bars)
+    drops = fd(feats, grid)
+    assert [(d.bar, d.kind) for d in drops] == [(49 - gap, "kick_only"), (49, "full")]
+    assert drops[1].visible and not drops[0].visible
+
+
+def test_kick_envelope_must_reach_the_end_of_the_last_bar():
+    grid, feats = make(build_drop())
+    env = np.zeros(int((feats[-1].start + 0.2) * RATE), dtype=np.float32)
+    with pytest.raises(ValueError):
+        find_drops(feats, grid, kick_env=env, env_rate=RATE)
+
+
 def test_unsure_drop_with_only_an_off_beat_hit_is_not_high():
     bars = build_drop()
     _, feats0 = make(bars)
