@@ -1,6 +1,6 @@
 # SetCut Phase 2 — Music analysis and auto-edit (design)
 
-Date: 2026-11-16 · Status: ready for user approval (builder check done)
+Date: 2026-11-16 · Status: approved by the user 2026-11-16 (with faster default cut rates)
 Builds on: Phase 1 spec (`2026-11-16-setcut-design.md` §6.4–6.7, §11), Phase 1 UX spec, Phase 1.1 spec, `DESIGN.md`.
 
 ## 1. Intent
@@ -71,7 +71,7 @@ Per 0.5 s: usable (not black / not blocked / not blown-out / not extreme shake),
 - **Cut rate** per bar from the part type and energy, in beats per shot:
   - drop: 8 (user's habit), post-drop high energy: 8
   - build: accelerating 16 → 8 → 4 → 2 over its length, ending with a cut on the drop's first downbeat
-  - calm: 32 (one shot per 8 bars), very low energy: 64
+  - calm: 16 (one shot per 4 bars), very low energy: 32
   - mix: 16; no cut within a long blend unless allowed
   - Global "Energy" control scales all rates by ×0.5 … ×2 (snapped to powers of two so cuts stay on bar lines). Per-part overrides replace the computed rate.
 - **Cut points** always on grid beats (downbeats preferred when the rate ≥ 4 beats); drops' first downbeat always a cut. **No cuts inside `grid_unsure`**: the shot holds through it (builder-check decision — snapping to an onset could itself be off-beat).
@@ -101,7 +101,7 @@ Project-level: Energy, camera ratios (default equal), per-part overrides, effect
 - **2c Effects + clip bank** (Add as clip from drops, clip list; the clip dial-in workflow is Phase 4).
 
 ## 7. Calls made by Claude (user to check)
-- Rates: calm 32 beats, very calm 64, mix 16, build 16→2, drop 8.
+- Rates (user: "seems too slow, not set in stone" → faster defaults): calm 16 beats, very calm 32, mix 16, build 16→2, drop 8. These are defaults only; Energy scales them, per-part overrides replace them, and 2b adds a measurement of the user's past .prproj edits (#012: median shot ≈ 6.8 s ≈ 16 beats at 140 BPM) to calibrate.
 - Beat grid target: bar phase correct ≥ 98% on #012/#013 (verified against confident drops landing on beat 1); song map gets a "shift bar by one beat" fix for a selected region.
 - A visible (auto) drop requires kick AND bass returning; bass-only / kick-only returns are "possible drops" (one click to add). Only high-confidence drops shown by default.
 - Preview cuts are frame-accurate by switching visibility between the already-synced camera players (no new playback engine).
