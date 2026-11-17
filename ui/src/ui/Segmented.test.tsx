@@ -22,4 +22,12 @@ describe("Segmented", () => {
     expect(screen.getByRole("radiogroup", { name: "Pick" })).toBeInTheDocument();
     expect(b).toHaveClass("btn", "ghost");
   });
+
+  it("passes a tooltip, a key hint and the Space-audition marker to each radio", () => {
+    render(<Segmented label="Pick" value="a" onChange={() => {}} dataSpace="audition" options={[{ value: "a", label: "A", title: "A (B)", keyShortcuts: "B" }]} />);
+    const a = screen.getByRole("radio", { name: "A" });
+    expect(a).toHaveAttribute("title", "A (B)");
+    expect(a).toHaveAttribute("aria-keyshortcuts", "B");
+    expect(a).toHaveAttribute("data-space", "audition");
+  });
 });

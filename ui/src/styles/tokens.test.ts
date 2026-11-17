@@ -103,6 +103,35 @@ describe("Booth tokens", () => {
     expect(hueDiff(manual, failed) >= 25 || ratio(manual, failed) >= 1.4).toBe(true);
   });
 
+  test("app.css uses no literal colours, z-indexes or 0.45", () => {
+    const body = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    // colour keywords inside var() / color-mix() arguments are token plumbing; the one allowed raw white is --fx-flash, reached through var(--fx-flash)
+    let bare = body;
+    for (let i = 0; i < 4; i++) bare = bare.replace(/(?:var|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "");
+    expect(bare.match(/#[0-9a-fA-F]{3,8}\b/g), "hex").toBeNull();
+    expect(bare.match(/\brgba?\(/g), "rgb()").toBeNull();
+    expect(bare.match(/\b(?:white|black)\b(?!-)/g), "named colour").toBeNull();
+    expect(body.match(/z-index:\s*\d/g), "z-index literal").toBeNull();
+    expect(body.match(/opacity:\s*0?\.45\b/g), "0.45").toBeNull();
+    expect(body.match(/color-mix\(in oklab, var\(--accent\) 14%, var\(--surface\)\)/g), "selected mix").toBeNull();
+    expect(body.match(/border-radius:\s*50%/g), "circle radius").toBeNull();
+    for (const m of body.matchAll(/var\(--fx-flash\)/g)) expect(m[0]).toBe("var(--fx-flash)");
+  });
+
+  test("each app.css rule that primitives own or that was duplicated lives once", () => {
+    const rules = appCss.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.includes("{")).flatMap((l) => l.slice(0, l.indexOf("{")).split(",").map((x) => x.trim()));
+    const count = (sel: string) => rules.filter((r) => r === sel).length;
+    for (const sel of [".inspector", ".tile-box .slate", ".shot.locked::after", ".btn:disabled", ".switch:disabled", ".segmented", ".icon-btn", ".overlay"]) expect(count(sel), sel).toBeLessThanOrEqual(1);
+    expect(count(".btn:disabled"), ".btn:disabled").toBe(0);
+    expect(count(".switch:disabled"), ".switch:disabled").toBe(0);
+  });
+
+  test("the audit's missing rules exist", () => {
+    expect(appCss).toMatch(/\.shot\.no-footage\s*\{[^}]*--hatch-offline/);
+    expect(appCss).toMatch(/\.shot\.held-unsure\s*\{[^}]*--hatch-unsure/);
+    expect(appCss).toMatch(/\.tile\.on-air[^{]*\{[^}]*--accent/);
+  });
+
   test("no network URLs", () => {
     for (const [f, text] of Object.entries({ tokens: css, fonts: fontsCss, app: appCss })) expect(text, f).not.toMatch(/https?:\/\//);
   });

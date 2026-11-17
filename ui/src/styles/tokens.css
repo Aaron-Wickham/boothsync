@@ -115,6 +115,16 @@
   --z-popover: 40;
   --z-dialog: 50;
   --z-toast: 60;
+  /* page chrome, under every overlay: transport < readiness bar < app bar */
+  --z-transport: 5;
+  --z-readiness: 10;
+  --z-appbar: 15;
+  /* stacking inside one component (lane marks, hit targets) */
+  --z-1: 1;
+  --z-2: 2;
+  --z-3: 3;
+  --z-4: 4;
+  --z-5: 5;
   --disabled-opacity: 0.45;
 
   --scrim: rgba(7, 7, 8, 0.7);

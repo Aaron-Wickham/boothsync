@@ -26,6 +26,7 @@ import {
 import { recordingLabel, labelText } from "../lib/recordingLabel";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../lib/useEditActions";
 import { Segmented, type RadioOption } from "../ui/Segmented";
+import { Tabs } from "../ui/Tabs";
 import CamChip from "./CamChip";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
@@ -270,37 +271,19 @@ export interface PanelTabsProps {
   clips: ReactNode;
 }
 
-/** `.panel-tabs`: Edit and Clips (roving tabindex, ← → between them). */
+/** `.panel-tabs`: Edit and Clips (the Tabs primitive: roving tabindex, ← → between them). The caller remembers the choice. */
 function PanelTabs({ tabs, id }: { tabs: PanelTabsProps; id: string }) {
-  const names: ["edit" | "clips", string][] = [["edit", "Edit"], ["clips", "Clips"]];
   return (
-    <div className="panel-tabs grow" role="tablist" aria-label="Edit panel">
-      {names.map(([k, label]) => (
-        <button
-          key={k}
-          type="button"
-          role="tab"
-          id={`${id}-tab-${k}`}
-          className="panel-tab"
-          aria-selected={tabs.tab === k}
-          aria-controls={`${id}-panel-${k}`}
-          tabIndex={tabs.tab === k ? 0 : -1}
-          aria-label={k === "clips" && tabs.count > 0 ? `Clips, ${tabs.count}` : undefined}
-          onClick={() => tabs.onTab(k)}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-            e.preventDefault();
-            e.stopPropagation(); // not a frame step
-            const to = k === "edit" ? "clips" : "edit";
-            tabs.onTab(to);
-            document.getElementById(`${id}-tab-${to}`)?.focus();
-          }}
-        >
-          {label}
-          {k === "clips" && tabs.count > 0 && <span className="tab-count mono">{tabs.count}</span>}
-        </button>
-      ))}
-    </div>
+    <Tabs
+      label="Edit panel"
+      idPrefix={id}
+      value={tabs.tab}
+      onChange={(t) => tabs.onTab(t as PanelTabsProps["tab"])}
+      tabs={[
+        { id: "edit", label: "Edit" },
+        { id: "clips", label: "Clips", count: tabs.count, ariaLabel: tabs.count > 0 ? `Clips, ${tabs.count}` : undefined },
+      ]}
+    />
   );
 }
 
