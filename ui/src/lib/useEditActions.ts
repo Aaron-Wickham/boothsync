@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import type { EditRange, EditSettingsPatch, EditView, PartRate, Project, Shot } from "../api/types";
 import { clockWords, clampTyped, plural, withPartOverride, type Energy } from "./editPanel";
@@ -32,6 +32,12 @@ export interface EditActions {
   retryGenerate: () => void;
   /** lock, or unlock when everything in the range is locked */
   toggleLock: (r: EditRange) => void;
+  /** ⇧L: like toggleLock, but unlocking a fully locked run of more than one shot asks first (Ruling 19) */
+  toggleLockKey: (r: EditRange) => void;
+  /** the project the actions act on now (a pending commit of another project is dropped) */
+  projectId: () => string;
+  /** "Not saved. Retry": ask the engine for the edit again and clear the message */
+  retrySave: () => void;
   lock: (r: EditRange) => void;
   unlock: (r: EditRange) => void;
   setCamera: (shot: Shot, cameraId: string) => void;
@@ -49,7 +55,7 @@ export interface EditActions {
 
 interface Args {
   edit: EditHook;
-  project: Pick<Project, "cameras">;
+  project: Pick<Project, "cameras" | "id">;
   shots: Shot[];
   engineLost: boolean;
   speak: (text: string) => void;
@@ -188,12 +194,26 @@ export function useEditActions({ edit, project, shots, engineLost, speak }: Args
     if (k > 0) setUnlockAsk({ range: r, k });
     else live.current.speak("No locked shots.");
   }, []);
+  const askRef = useRef(unlockAsk);
+  askRef.current = unlockAsk;
   const confirmUnlock = useCallback(() => {
-    setUnlockAsk((a) => {
-      if (a) unlock(a.range);
-      return null;
-    });
+    const a = askRef.current;
+    setUnlockAsk(null);
+    if (a) unlock(a.range);
   }, [unlock]);
+  const toggleLockKey = useCallback(
+    (r: EditRange) => {
+      const inR = shotsIn(live.current.shots, r);
+      if (inR.length > 1 && inR.every((s) => s.locked)) askUnlock(r);
+      else toggleLock(r);
+    },
+    [askUnlock, toggleLock],
+  );
+  const projectId = useCallback(() => live.current.project.id, []);
+  const retrySave = useCallback(() => {
+    setSaveFail(null);
+    void live.current.edit.refetch();
+  }, []);
   const cancelUnlock = useCallback(() => setUnlockAsk(null), []);
 
   const settings = useCallback(
@@ -215,8 +235,12 @@ export function useEditActions({ edit, project, shots, engineLost, speak }: Args
     [settings],
   );
 
-  return {
-    blocked, busy: live.current.edit.saving ? kind : null, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
-    toggleLock, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, say,
-  };
+  const busy = edit.saving ? kind : null;
+  return useMemo(
+    () => ({
+      blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
+      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, say,
+    }),
+    [blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, say],
+  );
 }

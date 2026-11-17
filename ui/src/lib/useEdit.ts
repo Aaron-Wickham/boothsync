@@ -62,6 +62,8 @@ export interface EditHook {
   /** Time of the latest change that can be undone (= undoAt). */
   lastChangeAt: number | null;
   refetch: () => Promise<EditView | null>;
+  /** drop the redo steps (a change was made in the song map: one history, one redo line) */
+  clearRedo: () => void;
 }
 
 const snapshotOf = (e: Edit): Snapshot => ({ shots: e.shots, settings: e.settings, seed: e.seed });
@@ -295,6 +297,9 @@ export function useEdit(projectId: string): EditHook {
     },
     [mutate, setStack],
   );
+  const clearRedo = useCallback(() => {
+    if (stackRef.current.redo.length) setStack({ undo: stackRef.current.undo, redo: [] });
+  }, [setStack]);
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
 
@@ -318,7 +323,8 @@ export function useEdit(projectId: string): EditHook {
       redoAt: topRedo?.at ?? null,
       lastChangeAt: topUndo?.at ?? null,
       refetch,
+      clearRedo,
     }),
-    [view, error, pending, generate, setSettings, applyOps, undo, redo, topUndo, topRedo, refetch],
+    [view, error, pending, generate, setSettings, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

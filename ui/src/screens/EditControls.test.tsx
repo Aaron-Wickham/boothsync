@@ -3,8 +3,13 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraShare, Edit, EditSettings, EditView, Project, Shot, SyncResult } from "../api/types";
 import { ready } from "../test/analysisFixtures";
+import type { EngineEvent } from "../api/types";
 import { cam, media, project, rec, sync } from "../test/fixtures";
 
+vi.mock("../lib/editPanel", async (orig) => {
+  const actual = await orig<typeof import("../lib/editPanel")>();
+  return { ...actual, mixReason: vi.fn(actual.mixReason) };
+});
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
@@ -20,6 +25,9 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
+import { mixReason } from "../lib/editPanel";
+
+let emit: (e: EngineEvent) => void = () => {};
 
 const a = vi.mocked(api);
 const TRACK_W = 1000; // master 2000 s: 1 px = 2 s
@@ -92,7 +100,10 @@ beforeEach(() => {
   } catch {
     /* none */
   }
-  vi.mocked(subscribe).mockImplementation(() => () => {});
+  vi.mocked(subscribe).mockImplementation((cb) => {
+    emit = cb;
+    return () => {};
+  });
   a.getProject.mockResolvedValue(set012());
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
@@ -123,6 +134,15 @@ const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(wi
 const lockKey = () => key("KeyL", { key: "L", shiftKey: true });
 const rerollKey = () => key("KeyR", { key: "R", shiftKey: true });
 const undoKey = (shift = false) => key("KeyZ", { key: "z", metaKey: true, shiftKey: shift });
+/** the engine goes away and the screen notices (3 s) */
+const lose = () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  act(() => {
+    emit({ type: "disconnected" } as EngineEvent);
+    vi.advanceTimersByTime(3100);
+  });
+  vi.useRealTimers();
+};
 const slider = (name: string) => screen.getByRole("slider", { name });
 
 describe("Edit panel: generate", () => {
@@ -544,5 +564,159 @@ describe("Part inspector additions", () => {
     expect(s.getByRole("radio", { name: "4" })).toBeChecked();
     expect(s.getByRole("radio", { name: "Custom" })).toBeChecked();
     expect(s.getByRole("slider", { name: "Cam 1 Wide target" })).toHaveValue("70");
+  });
+});
+
+describe("Disabled controls name their reason for every control", () => {
+  const selectBuild = async () => {
+    await shotButtons();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: "Build, Song 1, bars 146 to 200." }));
+    return within(await screen.findByRole("region", { name: "Song map details" }));
+  };
+  const describedBy = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+
+  it("range: Lock all when all are locked, Unlock all when none are", async () => {
+    a.getEdit.mockResolvedValue(withShots((s, i) => ({ ...s, locked: i < 2 })));
+    const { unmount } = renderScreen();
+    await press(75, { to: 225 });
+    let s = within(inspector());
+    expect(s.getByRole("button", { name: "Lock all" })).toBeDisabled();
+    expect(describedBy(s.getByRole("button", { name: "Lock all" }))).toMatch(/already locked/);
+    unmount();
+    a.getEdit.mockResolvedValue(withShots((sh) => ({ ...sh, locked: false })));
+    renderScreen();
+    await press(75, { to: 225 });
+    s = within(inspector());
+    expect(describedBy(s.getByRole("button", { name: "Unlock all" }))).toMatch(/No shots here are locked/);
+  });
+
+  it("part: every disabled control is linked to a visible reason when the engine is lost, and Cameras with one camera", async () => {
+    renderScreen();
+    const s = await selectBuild();
+    lose();
+    await waitFor(() => expect(s.getByRole("button", { name: "Re-roll this part" })).toBeDisabled());
+    for (const el of [s.getByRole("radiogroup", { name: "Cut every" }), s.getByRole("radiogroup", { name: "Cameras" }), s.getByRole("button", { name: "Re-roll this part" })]) {
+      expect(describedBy(el)).toMatch(/Reconnecting to the engine/);
+    }
+    // the panel too
+    const p = within(await panel());
+    for (const n of ["Re-roll all", "Cam 1 Wide target"]) {
+      const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
+      expect(describedBy(el)).toMatch(/Reconnecting to the engine/);
+    }
+  });
+
+  it("part Cameras with fewer than two cameras says why", async () => {
+    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit([shot(100, 1600, "c1")], { stats: { alive: 58, shots: 1, median_shot_beats: 4, shares: [SHARES[0]] } }) }));
+    renderScreen();
+    const s = await selectBuild();
+    expect(describedBy(s.getByRole("radiogroup", { name: "Cameras" }))).toBe("Needs two cameras with footage.");
+  });
+
+  it("the shot's Lock and camera menu point at the engine wait text", async () => {
+    renderScreen();
+    await press(75);
+    lose();
+    const s = within(inspector());
+    await waitFor(() => expect(s.getByRole("button", { name: "Lock shot" })).toBeDisabled());
+    expect(describedBy(s.getByRole("button", { name: "Lock shot" }))).toMatch(/Reconnecting/);
+    expect(describedBy(s.getByRole("button", { name: /^Camera, / }))).toMatch(/Reconnecting/);
+    expect(describedBy(s.getByRole("button", { name: "Re-roll shot" }))).toMatch(/Reconnecting/);
+  });
+});
+
+describe("Rendering", () => {
+  it("the panel does not re-render for a tick of the playhead", async () => {
+    a.getEdit.mockResolvedValue(mkView({ settings: { ...settings, ratios: { c1: 50, c2: 50 } }, edit: mkEdit(SHOTS, { stats: { alive: 64, shots: 5, median_shot_beats: 8, shares: [{ camera_id: "c1", target: 0.5, actual: 0.7, no_footage_s: 0 }, { camera_id: "c2", target: 0.5, actual: 0.3, no_footage_s: 0 }] } }) }));
+    renderScreen();
+    await panel();
+    await screen.findByTestId("mix-c1");
+    const before = vi.mocked(mixReason).mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    for (const x of [100, 300, 500]) {
+      fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: x, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: x, pointerId: 1 });
+    }
+    expect(vi.mocked(mixReason).mock.calls.length).toBe(before);
+  });
+});
+
+describe("Keys and pending changes", () => {
+  it("⇧L with a part selected locks the part's range", async () => {
+    a.patchShots.mockResolvedValue(mkView());
+    renderScreen();
+    await shotButtons();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: "Build, Song 1, bars 146 to 200." }));
+    lockKey();
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 300, end: 410 }]));
+  });
+
+  it("⇧L on a fully locked range of several shots asks before unlocking", async () => {
+    a.getEdit.mockResolvedValue(withShots((s) => ({ ...s, locked: true })));
+    renderScreen();
+    await press(75, { to: 225 });
+    lockKey();
+    expect(screen.getByRole("dialog", { name: "Unlock all shots?" })).toBeInTheDocument();
+    expect(a.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("an arrow-key change is not lost when its mix goes away", async () => {
+    const st = { ...settings, part_overrides: [{ t: 305, ratios: { c1: 70, c2: 30 } }] };
+    a.getEdit.mockResolvedValue(mkView({ settings: st, edit: mkEdit(SHOTS, { settings: st }) }));
+    a.patchEditSettings.mockResolvedValue(mkView({ settings: st }));
+    renderScreen();
+    await shotButtons();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: "Build, Song 1, bars 146 to 200." }));
+    const side = within(await screen.findByRole("region", { name: "Song map details" }));
+    fireEvent.change(side.getByRole("slider", { name: "Cam 1 Wide target" }), { target: { value: "60" } });
+    expect(a.patchEditSettings).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Groove, Song 1/ })); // another part: the mix goes away
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 30 } }] }));
+  });
+
+  it("Unlock all confirms once", async () => {
+    a.patchShots.mockResolvedValue(withShots((s) => ({ ...s, locked: false })));
+    renderScreen();
+    const p = within(await panel());
+    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("menuitem", { name: "Unlock all shots…" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlock all" }));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalled());
+    expect(a.patchShots).toHaveBeenCalledTimes(1);
+  });
+
+  it("the shot menu's camera list has chips and one entry per camera", async () => {
+    renderScreen();
+    const shots = await shotButtons();
+    fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
+    const items = within(screen.getByRole("menu", { name: "Shot actions" })).getAllByRole("menuitem");
+    expect(items).toHaveLength(3);
+    for (const it of items) expect(it.querySelector(".cam-chip")).not.toBeNull();
+  });
+
+  it("redo after a new change in the other hook does not bring back an abandoned step", async () => {
+    a.patchShots.mockResolvedValue(withShots((s, i) => (i === 0 ? { ...s, locked: true } : s)));
+    renderScreen();
+    await shotButtons();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    key("Backspace", { key: "Backspace" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 5));
+    undoKey(); // undo M1
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 5));
+    await press(75);
+    lockKey(); // E1
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 5));
+    undoKey(); // undo E1
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 5));
+    undoKey(true); // redo: E1, never M1
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
+    undoKey(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchOverrides).toHaveBeenCalledTimes(2);
   });
 });

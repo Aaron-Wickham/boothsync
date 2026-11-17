@@ -37,6 +37,8 @@ export interface SongMapEdits {
   /** ms timestamps of those steps' changes (for the merged undo history), or null */
   undoAt: number | null;
   redoAt: number | null;
+  /** drop the redo steps (an edit was changed: one history, one redo line) */
+  clearRedo: () => void;
   /** re-send the edit that failed on the network */
   retry: () => void;
   /** the selections queued edits will make (a new drop or boundary exists only once the engine answers) */
@@ -184,6 +186,7 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   }, []);
   const undo = useCallback(() => history("undo"), [history]);
   const redo = useCallback(() => history("redo"), [history]);
+  const clearRedo = useCallback(() => setStack((s) => (s.redo.length ? { ...s, redo: [] } : s)), []);
   const retry = useCallback(() => setSave((s) => (s.kind === "failed" ? { kind: "saving" } : s)), []);
 
   const display = useMemo(() => {
@@ -210,5 +213,5 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   const pending = useMemo(() => queue.flatMap((p) => (p.kind === "edit" && p.edit?.select ? [p.edit.select] : [])), [queue]);
   const shownSave: SaveState = queue.length && !held ? { kind: "saving" } : save;
 
-  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, undoAt: topUndo?.at ?? null, redoAt: topRedo?.at ?? null, retry, pending };
+  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, undoAt: topUndo?.at ?? null, redoAt: topRedo?.at ?? null, clearRedo, retry, pending };
 }

@@ -33,6 +33,10 @@ export interface MenuItem {
   edit?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** a stable key (labels can repeat) */
+  id?: string;
+  /** shown before the label (a camera chip) */
+  icon?: ReactNode;
   /** the menu stays open (a submenu step) */
   keep?: boolean;
   /** why the item is disabled, as text under it */
@@ -145,7 +149,7 @@ function MenuButtons({ items, readOnly, reason, onDone }: { items: MenuItem[]; r
   return (
     <>
       {items.map((m, i) => (
-        <Fragment key={m.label}>
+        <Fragment key={m.id ?? m.label}>
           <button
             type="button"
             role="menuitem"
@@ -158,6 +162,8 @@ function MenuButtons({ items, readOnly, reason, onDone }: { items: MenuItem[]; r
               m.run();
             }}
           >
+            {m.icon}
+            {m.icon && " "}
             {m.label}
           </button>
           {m.hint && m.disabled && (

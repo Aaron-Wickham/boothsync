@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
 import type { CamChipInfo } from "../components/Lane";
@@ -18,7 +19,7 @@ import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, placedBlocks } from "../lib/editPanel";
-import { redoSide, undoSide } from "../lib/history";
+import { freshChange, redoSide, undoSide } from "../lib/history";
 import type { EditRange, EffectivePart, Shot } from "../api/types";
 import { ENGINE_WAIT, NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
@@ -523,21 +524,38 @@ export default function TimelineScreen() {
     const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
     void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
-  const history = {
-    undoLabel: uSide === "edit" ? edit.undoLabel : uSide === "map" ? map.edits.undoLabel : null,
-    redoLabel: rSide === "edit" ? edit.redoLabel : rSide === "map" ? map.edits.redoLabel : null,
+  const histFns = useRef({ undo: () => {}, redo: () => {} });
+  histFns.current = {
     undo: () => (uSide === "edit" ? stepEdit("undo") : uSide === "map" ? map.edits.undo() : undefined),
     redo: () => (rSide === "edit" ? stepEdit("redo") : rSide === "map" ? map.edits.redo() : undefined),
   };
+  const undoLabel = uSide === "edit" ? edit.undoLabel : uSide === "map" ? map.edits.undoLabel : null;
+  const redoLabel = rSide === "edit" ? edit.redoLabel : rSide === "map" ? map.edits.redoLabel : null;
+  // stable: the panels re-render for a change of step, not for a frame of playback
+  const history = useMemo(() => ({ undoLabel, redoLabel, undo: () => histFns.current.undo(), redo: () => histFns.current.redo() }), [undoLabel, redoLabel]);
+  // a fresh change in one hook ends the other's redo line (one history, one redo line)
+  const seenMax = useRef(0);
+  const { undoAt: mUndo, redoAt: mRedo } = map.edits;
+  const { undoAt: eUndo, redoAt: eRedo, clearRedo: clearEditRedo } = edit;
+  const clearMapRedo = map.edits.clearRedo;
+  useEffect(() => {
+    const f = freshChange({ mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo }, seenMax.current);
+    seenMax.current = f.seenMax;
+    if (f.clearEditRedo) clearEditRedo();
+    if (f.clearMapRedo) clearMapRedo();
+  }, [mUndo, mRedo, eUndo, eRedo, clearEditRedo, clearMapRedo]);
   const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history });
 
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
   /** the range ⇧R, Re-roll selection and the inspectors act on: shots, a part or a range of parts */
   const sel = map.resolved;
-  const target: EditRange | null = editSel ? { start: editSel.start, end: editSel.end } : sel?.kind === "part" ? { start: sel.part.start, end: sel.part.end } : sel?.kind === "range" ? { start: sel.start, end: sel.end } : null;
+  const tStart = editSel ? editSel.start : sel?.kind === "part" ? sel.part.start : sel?.kind === "range" ? sel.start : null;
+  const tEnd = editSel ? editSel.end : sel?.kind === "part" ? sel.part.end : sel?.kind === "range" ? sel.end : null;
+  const target = useMemo<EditRange | null>(() => (tStart !== null && tEnd !== null ? { start: tStart, end: tEnd } : null), [tStart, tEnd]);
+  const toggleView = useCallback(() => setVideoView(videoView === "program" ? "cameras" : "program"), [setVideoView, videoView]);
   const editKeys = {
-    hasEdit, shots, editSel, selectShots, toggleView: () => setVideoView(videoView === "program" ? "cameras" : "program"),
+    hasEdit, shots, editSel, selectShots, toggleView,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
   };
   const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys });
@@ -575,10 +593,10 @@ export default function TimelineScreen() {
       if (k.hasEdit) {
         if (e.code === "KeyP" && !e.shiftKey) return act(k.toggleView);
         if (e.code === "KeyL" && e.shiftKey) {
-          const r = k.editSel ?? shotAt(k.shots, now);
+          const r = k.target ?? shotAt(k.shots, now);
           return act(() => {
             if (e.repeat) return;
-            if (r) k.actions.toggleLock({ start: r.start, end: r.end });
+            if (r) k.actions.toggleLockKey({ start: r.start, end: r.end });
             else k.speak("No shot at the playhead.");
           });
         }
@@ -665,15 +683,24 @@ export default function TimelineScreen() {
   // ---- the generator controls, the shot menu and the inspector ----
   const coverage = useMemo(() => Object.fromEntries(lanes.map((l) => [l.camera.id, coverageFraction(placedBlocks(l.blocks), masterDuration)])), [lanes, masterDuration]);
   const lockedN = shots.filter((s) => s.locked).length;
-  const wholeSet: EditRange | null = shots.length ? { start: shots[0].start, end: shots[shots.length - 1].end } : null;
-  const editMenu: MenuItem[] = [
-    { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
-    { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
-    { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
-    { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
-    { label: "Reset camera mix", edit: true, disabled: !editView || Object.keys(editView.settings.ratios).length === 0, run: () => actions.setRatios({}) },
-    { label: videoView === "program" ? "Show Cameras" : "Show Program", run: editKeys.toggleView },
-  ];
+  const wholeSetStart = shots.length ? shots[0].start : null;
+  const wholeSetEnd = shots.length ? shots[shots.length - 1].end : null;
+  const wholeSet: EditRange | null = wholeSetStart !== null && wholeSetEnd !== null ? { start: wholeSetStart, end: wholeSetEnd } : null;
+  const noRatios = !editView || Object.keys(editView.settings.ratios).length === 0;
+  const editMenu = useMemo<MenuItem[]>(
+    () => [
+      { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
+      { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
+      { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
+      { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
+      { label: "Reset camera mix", edit: true, disabled: noRatios, run: () => actions.setRatios({}) },
+      { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView],
+  );
+  const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
+  const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editPanel = showPanel ? (
     <EditPanel
@@ -681,11 +708,11 @@ export default function TimelineScreen() {
       view={editView}
       error={edit.error}
       actions={actions}
-      analysis={{ phase: map.ms.phase, pct: map.ms.pct }}
+      analysis={analysisBrief}
       coverage={coverage}
       target={editView?.edit ? target : null}
       menu={editMenu}
-      onRetryLoad={() => void edit.refetch()}
+      onRetryLoad={retryEdit}
     />
   ) : null;
   const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot; cameras: boolean } | null>(null);
@@ -700,6 +727,8 @@ export default function TimelineScreen() {
     const s = m.shot;
     if (m.cameras)
       return project.cameras.map((c) => ({
+        id: c.id,
+        icon: <CamChip n={cameraNumber(project.cameras, c.id)} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
         label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · no footage for part of it"}`,
         edit: true,
         run: () => actions.setCamera(s, c.id),
@@ -711,10 +740,17 @@ export default function TimelineScreen() {
       { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
     ];
   };
-  const projectMixNow = projectMix(project, editView);
-  const partExtras = hasEdit && editView
-    ? (part: EffectivePart) => <PartControls part={part} settings={editView.settings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} />
-    : undefined;
+  const projectMixNow = useMemo(() => projectMix(project, editView), [project, editView]);
+  const editSettings = editView?.settings;
+  const partExtras = useMemo(
+    () =>
+      hasEdit && editSettings
+        ? (part: EffectivePart) => (
+            <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />
+          )
+        : undefined,
+    [hasEdit, editSettings, projectMixNow, shots, actions, project.id],
+  );
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
   const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);

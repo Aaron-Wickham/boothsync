@@ -30,3 +30,15 @@ export function redoSide(t: HistoryTops): HistorySide | null {
   if (map === null) return "edit";
   return map <= edit ? "map" : "edit";
 }
+
+/**
+ * A fresh change (a new undo step, not an undo or redo that brings an old one back) ends the redo line
+ * of the other hook. A fresh step is stamped later than every step seen before it. Returns which hook's
+ * redo stack to clear, and the new high-water mark.
+ */
+export function freshChange(t: HistoryTops, seenMax: number): { clearMapRedo: boolean; clearEditRedo: boolean; seenMax: number } {
+  const map = t.mapUndo !== null && t.mapUndo > seenMax;
+  const edit = t.editUndo !== null && t.editUndo > seenMax;
+  const all = [t.mapUndo, t.mapRedo, t.editUndo, t.editRedo].filter((x): x is number => x !== null);
+  return { clearMapRedo: edit, clearEditRedo: map, seenMax: Math.max(seenMax, ...all) };
+}

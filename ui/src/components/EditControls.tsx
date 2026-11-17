@@ -3,7 +3,7 @@
  * the camera mix with actual shares and their reasons, Alive, the stale and footage-check notices.
  * Also the part inspector's additions (Cut every, Cameras, Re-roll this part) and the Unlock all dialog.
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ApiError } from "../api/client";
 import type { CameraShare, EditNote, EditRange, EditSettings, EditView, PartRate, Project, Shot } from "../api/types";
@@ -75,17 +75,22 @@ interface MixProps {
   onCommit: (values: Record<string, number>) => void;
   onReset?: () => void;
   idBase: string;
+  /** the visible reason the controls are disabled (linked by aria-describedby) */
+  describedBy?: string;
+  /** the project this mix belongs to, and the project now: a pending change is flushed on unmount only for the same one */
+  scope: string;
+  getScope: () => string;
 }
 
 /** `.mix`: one row per camera. Sliders are independent; the total shows and "scaled to 100%" says what the engine does. */
-export function MixEditor({ cams, values, equal, shares, notes = [], coverage = {}, locks = false, disabled, onCommit, onReset, idBase }: MixProps) {
+export function MixEditor({ cams, values, equal, shares, notes = [], coverage = {}, locks = false, disabled, onCommit, onReset, idBase, describedBy, scope, getScope }: MixProps) {
   const [draft, setDraft] = useState<Record<string, number> | null>(null);
   const [typing, setTyping] = useState<{ id: string; text: string } | null>(null);
   const draftRef = useRef<Record<string, number> | null>(null);
   const timer = useRef(0);
   const down = useRef(false);
-  const live = useRef({ values, onCommit });
-  live.current = { values, onCommit };
+  const live = useRef({ values, onCommit, getScope });
+  live.current = { values, onCommit, getScope };
   const cur = draft ?? values;
 
   const commit = (v: Record<string, number> | null) => {
@@ -98,7 +103,15 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
     if (cams.every((c) => v[c.id] === base[c.id])) return; // nothing changed
     live.current.onCommit(v);
   };
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // a pending arrow-key change is not lost when the mix goes away (another selection); never into another project
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      const v = draftRef.current;
+      if (v && live.current.getScope() === scope) live.current.onCommit(v);
+    },
+    [scope],
+  );
 
   const slide = (id: string, value: number) => {
     const next = { ...(draftRef.current ?? values), [id]: value };
@@ -111,11 +124,13 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
     down.current = true;
     window.clearTimeout(timer.current);
     const up = () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       down.current = false;
       commit(draftRef.current);
     };
-    window.addEventListener("pointerup", up, { once: true });
-    window.addEventListener("pointercancel", up, { once: true });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
   const typed = (id: string) => {
     if (typing?.id !== id) return;
@@ -157,7 +172,7 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
                   disabled={disabled}
                   aria-label={`${name} target`}
                   aria-valuetext={`${v} percent${actual !== null ? `, actual ${actual} percent` : ""}`}
-                  aria-describedby={reason ? reasonId : undefined}
+                  aria-describedby={reason ? reasonId : disabled ? describedBy : undefined}
                   onPointerDown={press}
                   onChange={(e) => slide(c.id, clampPercent(Number(e.target.value)))}
                   onBlur={() => commit(draftRef.current)}
@@ -172,6 +187,7 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
                   value={typing?.id === c.id ? typing.text : String(v)}
                   disabled={disabled}
                   aria-label={`${name} target percent`}
+                  aria-describedby={disabled ? describedBy : undefined}
                   onChange={(e) => setTyping({ id: c.id, text: e.target.value })}
                   onBlur={() => typed(c.id)}
                   onKeyDown={(e) => {
@@ -197,7 +213,7 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
       <div className="row mix-foot">
         <span className="grow muted">{equal && !draft ? "Equal mix" : `Total ${total}%${total !== 100 ? " · scaled to 100%" : ""}`}</span>
         {onReset && !equal && (
-          <button type="button" className="btn ghost" disabled={disabled} onClick={onReset}>
+          <button type="button" className="btn ghost" disabled={disabled} aria-describedby={disabled ? describedBy : undefined} onClick={onReset}>
             Reset to equal
           </button>
         )}
@@ -285,7 +301,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-export function EditPanel({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
   if (!view)
@@ -327,15 +343,17 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
   const picks = target ? shotsIn(shots, target) : [];
   const targetLocked = picks.length > 0 && picks.every((s) => s.locked);
   const energyOff = oneCamera || !!blocked;
-  const reasonIds = { all: `${uid}-all`, sel: `${uid}-sel`, gen: `${uid}-gen`, energy: `${uid}-energy` };
+  const reasonIds = { all: `${uid}-all`, sel: `${uid}-sel`, gen: `${uid}-gen`, energy: `${uid}-energy`, blocked: `${uid}-blocked` };
+  const bid = blocked ? reasonIds.blocked : undefined;
+  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)];
 
   const energy = (
     <div className="stack-tight">
       <div className="row">
         <span className="muted term">Energy</span>
-        <Segmented label="Energy" options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))} value={settings.energy} onChange={(v) => a.setEnergy(v as 0.5 | 1 | 2)} disabled={energyOff} describedBy={energyOff ? reasonIds.energy : undefined} />
+        <Segmented label="Energy" options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))} value={settings.energy} onChange={(v) => a.setEnergy(v as 0.5 | 1 | 2)} disabled={energyOff} describedBy={oneCamera ? reasonIds.energy : bid} />
       </div>
-      {oneCamera ? <Why id={reasonIds.energy}>Needs two cameras with footage.</Why> : blocked ? <Why id={reasonIds.energy}>{blocked}</Why> : <p className="muted help">{energyHelp(settings.energy)}</p>}
+      {oneCamera ? <Why id={reasonIds.energy}>Needs two cameras with footage.</Why> : !blocked && <p className="muted help">{energyHelp(settings.energy)}</p>}
     </div>
   );
   const mix = (
@@ -349,6 +367,9 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
       coverage={coverage}
       locks={lockedN > 0}
       disabled={!!blocked}
+      describedBy={bid}
+      scope={project.id}
+      getScope={a.projectId}
       onCommit={a.setRatios}
       onReset={() => a.setRatios({})}
     />
@@ -362,6 +383,7 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
         {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Edit actions" />}
       </div>
       <div className="panel-body stack">
+        {blocked && <Why id={reasonIds.blocked}>{blocked}</Why>}
         {unreadable && (
           <p className="reason">
             <span className="wi warn" aria-hidden="true">
@@ -377,7 +399,7 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
               <p>{edit ? "Couldn't generate the edit. Your last edit is unchanged." : "Couldn't generate the edit. Retry, or check the jobs menu."}</p>
               {a.genFail.detail && <p className="muted">{`Why: ${a.genFail.detail}`}</p>}
             </div>
-            <button type="button" className="btn" disabled={!!blocked} onClick={a.retryGenerate}>
+            <button type="button" className="btn" disabled={!!blocked} aria-describedby={bid} onClick={a.retryGenerate}>
               Retry
             </button>
           </div>
@@ -391,15 +413,15 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
                 type="button"
                 className="btn primary"
                 disabled={!!block || !!blocked || a.generating}
-                aria-describedby={block ? reasonIds.gen : blocked ? reasonIds.gen : undefined}
+                aria-describedby={block && !blocked ? reasonIds.gen : bid}
                 onClick={a.generate}
               >
                 {a.generating ? "Generating…" : "Generate edit"}
               </button>
-              {(block || blocked) && (
+              {block && !blocked && (
                 <Why id={reasonIds.gen}>
-                  {blocked ?? block?.text}
-                  {!blocked && block?.link && (
+                  {block.text}
+                  {block.link && (
                     <>
                       {" "}
                       <Link to={`/p/${project.id}/sync`}>Go to sync review</Link>
@@ -432,7 +454,7 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
               <div className="notice stack-tight">
                 <div className="grow stack-tight">
                   <p>Music, sync or footage check changed since this edit.</p>
-                  <button type="button" className="btn primary" disabled={!!blocked || a.generating} onClick={a.updateEdit}>
+                  <button type="button" className="btn primary" disabled={!!blocked || a.generating} aria-describedby={bid} onClick={a.updateEdit}>
                     Update edit
                   </button>
                   <p className="muted">Locked shots stay.</p>
@@ -466,22 +488,17 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
             <div className="stack-tight">
               <div className="row wrap">
                 {target && (
-                  <button type="button" className="btn" disabled={!!blocked || targetLocked} aria-describedby={blocked || targetLocked ? reasonIds.sel : undefined} onClick={() => a.rerollRange(target)}>
+                  <button type="button" className="btn" disabled={!!blocked || targetLocked} aria-describedby={blocked ? bid : targetLocked ? reasonIds.sel : undefined} onClick={() => a.rerollRange(target)}>
                     Re-roll selection
                   </button>
                 )}
-                <button type="button" className="btn" disabled={!!blocked || allLocked} aria-describedby={blocked || allLocked ? reasonIds.all : undefined} onClick={a.rerollAll}>
+                <button type="button" className="btn" disabled={!!blocked || allLocked} aria-describedby={blocked ? bid : allLocked ? reasonIds.all : undefined} onClick={a.rerollAll}>
                   Re-roll all
                 </button>
               </div>
-              {blocked ? (
-                <Why id={reasonIds.all}>{blocked}</Why>
-              ) : allLocked ? (
-                <Why id={reasonIds.all}>{ALL_LOCKED}</Why>
-              ) : null}
+              {!blocked && allLocked && <Why id={reasonIds.all}>{ALL_LOCKED}</Why>}
               {target && targetLocked && !blocked && <Why id={reasonIds.sel}>{ALL_LOCKED}</Why>}
-              {lockedN > 0 && !allLocked && <p className="muted help">{`${lockedN} locked ${lockedN === 1 ? "shot stays" : "shots stay"}.`}</p>}
-              {lockedN > 0 && allLocked && <p className="muted help">{`${lockedN} locked ${lockedN === 1 ? "shot stays" : "shots stay"}.`}</p>}
+              {lockedN > 0 && <p className="muted help">{`${lockedN} locked ${lockedN === 1 ? "shot stays" : "shots stay"}.`}</p>}
             </div>
 
             {energy}
@@ -495,9 +512,9 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
           </>
         )}
 
-        {(notes.length > 0 || footageNote(project, view).length > 0) && (
+        {notesList.length > 0 && (
           <ul className="reasons">
-            {[...notes.map((n) => n.text), ...footageNote(project, view)].map((t) => (
+            {notesList.map((t) => (
               <li key={t} className="reason info">
                 <span className="wi info" aria-hidden="true">
                   ⓘ
@@ -510,12 +527,28 @@ export function EditPanel({ project, view, error, actions: a, analysis, coverage
         )}
 
         <p className="save-state muted" data-testid="edit-save">
-          {a.busy ?? (a.saveFail ? (a.saveFail === "Retry" ? "Not saved. Retry" : `Not saved. ${a.saveFail}`) : a.changed && edit ? "Saved" : "")}
+          {a.busy ??
+            (a.saveFail ? (
+              <>
+                {a.saveFail === "Retry" ? "Not saved. " : `Not saved. ${a.saveFail}`}
+                {a.saveFail === "Retry" && (
+                  <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
+                    Retry
+                  </button>
+                )}
+              </>
+            ) : a.changed && edit ? (
+              "Saved"
+            ) : (
+              ""
+            ))}
         </p>
       </div>
     </section>
   );
 }
+
+export const EditPanel = memo(EditPanelImpl);
 
 // ---- Unlock all dialog --------------------------------------------------------------------------------
 
@@ -539,12 +572,13 @@ interface PartProps {
   projectMix: Record<string, number>;
   shots: Shot[];
   actions: EditActions;
+  projectId: string;
 }
 
 type RateValue = PartRate | null;
 
 /** "Cut every", "Cameras" and "Re-roll this part", below the 2a part panel. */
-export function PartControls({ part, settings, cams, projectMix, shots, actions: a }: PartProps) {
+function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a, projectId }: PartProps) {
   const uid = useId();
   const range: EditRange = { start: part.start, end: part.end };
   const ov = partOverrideAt(settings.part_overrides, part);
@@ -555,8 +589,12 @@ export function PartControls({ part, settings, cams, projectMix, shots, actions:
   const allLocked = inPart.length > 0 && inPart.every((s) => s.locked);
   const reroll = blocked ?? (allLocked ? ALL_LOCKED : inPart.length === 0 ? "No shots in this part yet." : null);
   const values = Object.fromEntries(cams.map((c) => [c.id, ov?.ratios?.[c.id] ?? projectMix[c.id] ?? 0]));
+  const oneCam = cams.length < 2;
+  const bid = blocked ? `${uid}-blocked` : undefined;
+  const camId = oneCam ? `${uid}-onecam` : bid;
   return (
     <div className="stack part-controls">
+      {blocked && <Why id={`${uid}-blocked`}>{blocked}</Why>}
       <div className="stack-tight">
         <div className="row">
           <h3 className="side-sub">Cut every</h3>
@@ -568,6 +606,7 @@ export function PartControls({ part, settings, cams, projectMix, shots, actions:
             value={rate}
             onChange={(v) => a.setPart(range, { rate: v })}
             disabled={!!blocked}
+            describedBy={bid}
           />
           <span className="muted">beats</span>
         </div>
@@ -585,16 +624,19 @@ export function PartControls({ part, settings, cams, projectMix, shots, actions:
           ]}
           value={custom}
           onChange={(v) => a.setPart(range, { ratios: v ? projectMix : null })}
-          disabled={!!blocked || cams.length < 2}
+          disabled={!!blocked || oneCam}
+          describedBy={camId}
         />
-        {custom && cams.length > 0 && <MixEditor idBase={uid} cams={cams} values={values} equal={false} disabled={!!blocked} onCommit={(v) => a.setPart(range, { ratios: v })} />}
+        {oneCam && <Why id={`${uid}-onecam`}>Needs two cameras with footage.</Why>}
+        {custom && cams.length > 0 && <MixEditor idBase={uid} cams={cams} values={values} equal={false} disabled={!!blocked} describedBy={bid} scope={projectId} getScope={a.projectId} onCommit={(v) => a.setPart(range, { ratios: v })} />}
       </div>
       <div className="stack-tight">
-        <button type="button" className="btn" disabled={!!reroll} aria-describedby={reroll ? `${uid}-rr` : undefined} onClick={() => a.rerollRange(range)}>
+        <button type="button" className="btn" disabled={!!reroll} aria-describedby={blocked ? bid : reroll ? `${uid}-rr` : undefined} onClick={() => a.rerollRange(range)}>
           Re-roll this part
         </button>
-        {reroll && <Why id={`${uid}-rr`}>{reroll}</Why>}
+        {reroll && !blocked && <Why id={`${uid}-rr`}>{reroll}</Why>}
       </div>
     </div>
   );
 }
+export const PartControls = memo(PartControlsImpl);

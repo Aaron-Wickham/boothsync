@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { clockWords, placedBlocks, plural, whyCut } from "../lib/editPanel";
@@ -42,11 +42,11 @@ const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => place
 const covers = (blocks: CoverageBlock[] | undefined, s: Pick<Shot, "start" | "end">) => uncovered(s.start, s.end, spans(blocks)).length === 0;
 
 /** Re-roll with its reason as text beside it (never only a tooltip). */
-function ReasonButton({ label, reason, disabled, onClick }: { label: string; reason: string | null; disabled?: boolean; onClick: () => void }) {
+function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label: string; reason: string | null; disabled?: boolean; describedBy?: string; onClick: () => void }) {
   const id = useId();
   return (
     <div className="stack-tight">
-      <button type="button" className="btn" disabled={disabled || !!reason} aria-describedby={reason ? id : undefined} onClick={onClick}>
+      <button type="button" className="btn" disabled={disabled || !!reason} aria-describedby={reason ? id : disabled ? describedBy : undefined} onClick={onClick}>
         {label}
       </button>
       {reason && (
@@ -59,7 +59,7 @@ function ReasonButton({ label, reason, disabled, onClick }: { label: string; rea
 }
 
 /** The camera menu: every camera, each with its chip; one without footage for the whole shot can still be chosen. */
-function CameraMenu({ shot, project, blocks, actions }: { shot: Shot; project: Project; blocks: Props["blocks"]; actions: EditActions }) {
+function CameraMenu({ shot, project, blocks, actions, describedBy }: { shot: Shot; project: Project; blocks: Props["blocks"]; actions: EditActions; describedBy?: string }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -92,7 +92,7 @@ function CameraMenu({ shot, project, blocks, actions }: { shot: Shot; project: P
   }, [open]);
   return (
     <div className="menu-wrap camera-menu" ref={wrap}>
-      <button ref={btn} type="button" className="btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Camera, ${cur.camera ? cur.label : "none"}`} disabled={!!actions.blocked} onClick={() => setOpen((o) => !o)}>
+      <button ref={btn} type="button" className="btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Camera, ${cur.camera ? cur.label : "none"}`} disabled={!!actions.blocked} aria-describedby={actions.blocked ? describedBy : undefined} onClick={() => setOpen((o) => !o)}>
         {cur.camera && <CamChip n={cur.number} color={cur.color} reuse={cur.reuse} />} <span className="clamp">{cur.camera ? cur.label : "No camera"}</span> ▾
       </button>
       {open && (
@@ -136,7 +136,9 @@ function rangeShares(shots: Shot[], cameras: Camera[]) {
 }
 
 /** `.tl-side` for a selected shot or a range of shots (UX spec, ShotInspector). */
-export default function ShotInspector({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom }: Props) {
+function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom }: Props) {
+  const uid = useId();
+  const bid = actions.blocked ? `${uid}-blocked` : undefined;
   const picked = useMemo(() => selectedShots(shots, selection), [shots, selection]);
   const range: EditRange = { start: selection.start, end: selection.end };
   const blocked = actions.blocked;
@@ -156,7 +158,11 @@ export default function ShotInspector({ shots, selection, project, blocks, beatP
       <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Shot actions" />
     </div>
   );
-  const note = blocked && <p className="muted disabled-reason">{blocked}</p>;
+  const note = blocked && (
+    <p id={bid} className="muted disabled-reason">
+      {blocked}
+    </p>
+  );
 
   if (selection.kind === "range") {
     const shares = rangeShares(picked, project.cameras);
@@ -181,15 +187,29 @@ export default function ShotInspector({ shots, selection, project, blocks, beatP
             )}
           </div>
           <div className="row wrap">
-            <button type="button" className="btn" disabled={!!blocked || allLocked} onClick={() => actions.lock(range)}>
-              Lock all
-            </button>
-            <button type="button" className="btn" disabled={!!blocked || locked === 0} onClick={() => actions.askUnlock(range)}>
-              Unlock all
-            </button>
+            <div className="stack-tight">
+              <button type="button" className="btn" disabled={!!blocked || allLocked} aria-describedby={blocked ? bid : allLocked ? `${uid}-lockall` : undefined} onClick={() => actions.lock(range)}>
+                Lock all
+              </button>
+              {allLocked && !blocked && (
+                <p id={`${uid}-lockall`} className="muted disabled-reason">
+                  Every shot here is already locked.
+                </p>
+              )}
+            </div>
+            <div className="stack-tight">
+              <button type="button" className="btn" disabled={!!blocked || locked === 0} aria-describedby={blocked ? bid : locked === 0 ? `${uid}-unlockall` : undefined} onClick={() => actions.askUnlock(range)}>
+                Unlock all
+              </button>
+              {locked === 0 && !blocked && (
+                <p id={`${uid}-unlockall`} className="muted disabled-reason">
+                  No shots here are locked.
+                </p>
+              )}
+            </div>
           </div>
           <div className="row wrap">
-            <ReasonButton label="Re-roll selection" reason={blocked ?? (allLocked ? ALL_LOCKED : null)} onClick={() => actions.rerollRange(range)} />
+            <ReasonButton label="Re-roll selection" reason={blocked ? null : allLocked ? ALL_LOCKED : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
             {locked > 0 && !allLocked && <span className="muted">{`(${locked} ${locked === 1 ? "stays" : "stay"})`}</span>}
           </div>
           {note}
@@ -231,17 +251,19 @@ export default function ShotInspector({ shots, selection, project, blocks, beatP
           </ul>
         )}
         <div className="stack-tight">
-          <CameraMenu shot={s} project={project} blocks={blocks} actions={actions} />
+          <CameraMenu shot={s} project={project} blocks={blocks} actions={actions} describedBy={bid} />
           <p className="muted">Choosing a camera locks the shot.</p>
         </div>
         <div className="row wrap">
-          <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blocked} onClick={() => actions.toggleLock(range)}>
+          <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>
             {s.locked ? "Unlock shot" : "Lock shot"}
           </button>
-          <ReasonButton label="Re-roll shot" reason={blocked ?? (s.locked ? "Unlock it to re-roll." : null)} onClick={() => actions.rerollRange(range)} />
+          <ReasonButton label="Re-roll shot" reason={blocked ? null : s.locked ? "Unlock it to re-roll." : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
         </div>
         {note}
       </div>
     </section>
   );
 }
+
+export default memo(ShotInspectorImpl);
