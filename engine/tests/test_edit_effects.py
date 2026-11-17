@@ -337,3 +337,30 @@ def test_the_untouched_2c_dict_takes_the_new_defaults_but_any_edit_migrates_as_s
     assert kept.flash == EffectSetting(on=True, intensity=70)
     off_kept = EffectSettings.model_validate(old(punch_in={"on": False, "intensity": 50}))
     assert off_kept.flash == EffectSetting(on=False, intensity=50) and off_kept.motion.on
+
+
+def check_pairs(out, d_beats, ia_beat, seam_beat, ib_beat):
+    d = dirs_of(out)
+    starts = [round(s.start / P) for s in out]
+    ia, seam, ib = starts.index(ia_beat), starts.index(seam_beat), starts.index(ib_beat)
+    for k in range(ia, seam):
+        assert d[starts[k]] == ((k - ia) % 2 == 0)
+    for k in range(seam, ib + 1):
+        assert d[starts[k]] == ((ib - k) % 2 == 0)
+    assert d[ib_beat] is True and d[starts[ib - 1]] is False
+
+
+def test_a_drop_part_starting_20_ms_before_the_drop_still_seams_at_the_build_and_the_shot_before_is_in():
+    ds = 80 * P - 0.02  # the drop part starts 20 ms before the drop t
+    a = make(200, parts=[("drop", 32, 50), ("groove", 50, 58), ("build", 58, 80 - 0.02 / P), ("drop", 80 - 0.02 / P, 200)],
+             drops=[dict(beat=32), dict(beat=80)])
+    assert a.parts[3].start == pytest.approx(ds)
+    out = place_effects(shots_for(200, every=4, cuts=(58,)), a, bars_for(200), fx(motion=ON, flash=ON))
+    check_pairs(out, None, 32, 58, 80)
+
+
+def test_the_seam_is_clamped_to_the_shot_before_the_drop_when_the_build_starts_after_that_shots_start():
+    # the build starts at beat 79, after the start (76) of the shot before the drop at 80
+    a = make(200, parts=[("drop", 32, 79), ("build", 79, 80), ("drop", 80, 200)], drops=[dict(beat=32), dict(beat=80)])
+    out = place_effects(shots_for(200, every=4, cuts=(34,)), a, bars_for(200), fx(motion=ON, flash=ON))  # an extra shot flips the parity from the first drop
+    check_pairs(out, None, 32, 76, 80)

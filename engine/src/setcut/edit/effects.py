@@ -85,7 +85,7 @@ class _Placer:
         Anchors A1..Ak are the shots starting at an effect drop; each is out and the one before it in.
         Before A1 and after Ak the parity counts from the nearest anchor. Between Ak and Ak+1 it
         counts forward from Ak up to a seam and back from Ak+1 after it; the seam is the first shot
-        starting at or after the start of the part that ends at Ak+1's drop (the build), or after the
+        starting at or after the start of the part before Ak+1's own drop part (the build), clamped to the shot before Ak+1, or after the
         midpoint of the two anchors when that part starts at or before Ak. No effect drops: even = in."""
         n = len(self.starts)
         anchors: list[tuple[int, float]] = []  # (shot index, drop t)
@@ -102,12 +102,16 @@ class _Placer:
         for i in range(last, n):
             out[i] = (i - last) % 2 == 0
         for (a, _), (b, tb) in zip(anchors[:-1], anchors[1:]):
-            part = next((p for p in self.a.parts if p.start - _EPS <= tb - 1e-3 < p.end - _EPS), None)
+            own = next((p for p in self.a.parts if p.start - _EPS <= tb < p.end - _EPS), None)
+            before = (min(tb, own.start) if own is not None else tb) - 1e-3  # a beat-unsure drop sits inside its own part
+            part = next((p for p in self.a.parts if p.start - _EPS <= before < p.end - _EPS), None)
             if part is not None and part.start > self.starts[a] + _EPS:
                 seam_t = part.start
             else:
                 seam_t = (self.starts[a] + self.starts[b]) / 2
             seam = min(max(int(np.searchsorted(self.starts, seam_t - _EPS, "left")), a + 1), b)
+            if b - 1 >= a + 1:
+                seam = min(seam, b - 1)  # the shot just before a drop always counts back from it: in
             for i in range(a, seam):
                 out[i] = (i - a) % 2 == 0
             for i in range(seam, b + 1):
