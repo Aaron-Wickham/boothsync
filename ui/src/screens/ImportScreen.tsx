@@ -5,11 +5,16 @@ import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
 import { describeError } from "../lib/errors";
+import { useHelpTour } from "../lib/help";
 import { useJobStats } from "../lib/jobs";
-import { readiness } from "../lib/readiness";
+import { baseName } from "../lib/mediaWarnings";
+import { nextStep, readiness, type NextStep } from "../lib/readiness";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
+import { NextStepStrip } from "../ui/NextStepStrip";
+import { Tour, useTour } from "../ui/Tour";
 import { useProjectContext } from "../lib/useProject";
+import { IMPORT_TOUR } from "./importTour";
 
 /** Open the jobs popover through its app-bar button; leave it alone when it is already open (a click would close it). */
 const openJobs = () => {
@@ -22,7 +27,11 @@ export default function ImportScreen() {
   const navigate = useNavigate();
   const stats = useJobStats(jobs);
   const r = readiness(project, jobs);
+  const step = nextStep(project, jobs, stats.etaMin);
   const reasonId = useId();
+  const master = useRef<{ choose(): void } | null>(null);
+  const tour = useTour("import");
+  useHelpTour("Show the Import tour", tour.start);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [checking, setChecking] = useState(false);
@@ -61,6 +70,33 @@ export default function ImportScreen() {
     }
   }
 
+  const [starting, setStarting] = useState(false);
+  const [startErrors, setStartErrors] = useState<string[]>([]);
+  /** Queue whatever each stuck recording is missing; one failure doesn't stop the others. */
+  async function startStuck() {
+    if (starting || readOnly) return;
+    setStarting(true);
+    setStartErrors([]);
+    const recs = project.cameras.flatMap((c) => c.recordings);
+    const ids = r.stuckIds;
+    const results = await Promise.allSettled(ids.map((id) => api.processRecording(project.id, id)));
+    const errors: string[] = [];
+    results.forEach((res, i) => {
+      if (res.status === "fulfilled") res.value.forEach(upsertJob);
+      else {
+        const rec = recs.find((x) => x.id === ids[i]);
+        const name = rec?.files[0] ? baseName(rec.files[0]) : "a recording";
+        errors.push(describeError(res.reason, `Couldn't start ${name}. Try again.`));
+      }
+    });
+    setStartErrors(errors);
+    try {
+      await refetch();
+    } finally {
+      setStarting(false);
+    }
+  }
+
   const live = useRef({ addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) });
   live.current = { addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) };
   useEffect(() => {
@@ -83,50 +119,93 @@ export default function ImportScreen() {
 
   const noCameras = project.cameras.length === 0;
   const addButton = (
-    <button type="button" className={`btn${noCameras && project.master_audio ? " primary" : ""}`} disabled={adding || readOnly} onClick={() => void addCamera()}>
+    <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : "+ Add camera"}
     </button>
   );
-  const reasonLine = [r.reason.text, r.reason.note].filter(Boolean).join(" · ");
+  const goSync = () => navigate(`/p/${project.id}/sync`);
+
+  function stripAction(s: NextStep) {
+    switch (s.action) {
+      case "master":
+        return (
+          <button type="button" className="btn primary" disabled={readOnly} onClick={() => master.current?.choose()}>
+            Choose master audio…
+          </button>
+        );
+      case "camera":
+        return (
+          <button type="button" className="btn primary" disabled={adding || readOnly} onClick={() => void addCamera()}>
+            {adding ? "Adding…" : "+ Add camera"}
+          </button>
+        );
+      case "restart":
+        return (
+          <button type="button" className="btn primary" disabled={starting || readOnly} onClick={() => void startStuck()}>
+            {starting ? "Starting…" : "Start them"}
+          </button>
+        );
+      case "continue":
+        return (
+          <>
+            {!s.enabled && s.reason && (
+              <span id={reasonId} className="next-step-reason muted">
+                {s.reason}
+              </span>
+            )}
+            <button type="button" className="btn primary" disabled={!s.enabled} aria-describedby={!s.enabled && s.reason ? reasonId : undefined} onClick={goSync}>
+              Continue to Sync
+            </button>
+          </>
+        );
+    }
+  }
+
+  const secondary =
+    step.secondary?.kind === "review" ? (
+      <Link to={`/p/${project.id}/sync`} className="next-step-link">
+        {`Check the ${step.secondary.count} that are done ›`}
+      </Link>
+    ) : step.secondary?.kind === "jobs" ? (
+      <button type="button" className="btn ghost" onClick={openJobs}>
+        See the jobs list
+      </button>
+    ) : null;
+
+  const needs = (k: number) => (k === 1 ? "needs" : "need");
+  const reviewLink = [
+    r.needsReview > 0 && `${r.needsReview} ${needs(r.needsReview)} a listen`,
+    r.needsOffset > 0 && `${r.needsOffset} ${needs(r.needsOffset)} ${r.needsOffset === 1 ? "an offset" : "offsets"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <>
-      <div className="readiness">
-        <h1>Import</h1>
-        <div className="counts">
-          <span>{`Proxies ${r.proxyDone}/${r.proxyTotal}`}</span>
-          <span>{`Synced ${r.syncDone}/${r.syncTotal}`}</span>
-          {stats.etaMin != null && <span>{`~${stats.etaMin} min left`}</span>}
-          {(r.needsReview > 0 || r.needsOffset > 0) && (
-            <Link to={`/p/${project.id}/sync`} className="badge review">
-              {[r.needsReview > 0 && `${r.needsReview} needs review`, r.needsOffset > 0 && `${r.needsOffset} needs offset`].filter(Boolean).join(" · ")}
-            </Link>
-          )}
-          {r.failed > 0 && <span className="badge failed">{`${r.failed} failed`}</span>}
-        </div>
-        <div className="right">
-          <span id={reasonId} className="reason">
-            {reasonLine}
-          </span>
-          {r.reason.action === "jobs" && (
-            <button type="button" className="btn ghost" onClick={openJobs}>
-              See the jobs list
-            </button>
-          )}
-          <button
-            type="button"
-            className={`btn${r.ready ? " primary" : ""}`}
-            disabled={!r.ready}
-            aria-describedby={reasonId}
-            onClick={() => navigate(`/p/${project.id}/sync`)}
-          >
-            Continue to sync review
-          </button>
-        </div>
+      <h1>Import</h1>
+      <div className="import-strip">
+        <NextStepStrip title={step.title} action={stripAction(step)} secondary={secondary}>
+          {step.body}
+        </NextStepStrip>
       </div>
+      <div className="import-counts">
+        <span>{`Proxies ${r.proxyDone} of ${r.proxyTotal}`}</span>
+        <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
+        {reviewLink && (
+          <Link to={`/p/${project.id}/sync`} className="counts-link">
+            {`${reviewLink} ›`}
+          </Link>
+        )}
+        {r.reason.note && <span>{r.reason.note}</span>}
+      </div>
+      {step.action === "restart" && startErrors.length > 0 && (
+        <p className="field-error" role="alert">
+          {startErrors.join(" ")}
+        </p>
+      )}
 
       <div className="stack-lg">
-        <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} />
+        <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
         {noCameras ? (
           <div className="panel panel-body empty">
             <p>No cameras yet. Add one for each GoPro you filmed with.</p>
@@ -163,6 +242,7 @@ export default function ImportScreen() {
           </p>
         )}
       </div>
+      <Tour id="import" steps={IMPORT_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
     </>
   );
 }

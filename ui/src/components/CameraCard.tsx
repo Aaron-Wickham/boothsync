@@ -150,7 +150,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   );
 
   return (
-    <section className="panel" aria-labelledby={labelId}>
+    <section className="panel cam-card" aria-labelledby={labelId}>
       <div className="panel-head">
         {editing ? (
           <input

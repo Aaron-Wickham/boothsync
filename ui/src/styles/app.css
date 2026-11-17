@@ -178,15 +178,14 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* ---- Import & cameras ---- */
 .dialog .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: transparent; }
 .dialog .btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 88%, var(--text)); }
-.readiness {
-  position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); min-height: var(--bar-h);
-  display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap;
-  margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-5)) var(--sp-4); padding: var(--sp-2) var(--sp-5);
-  background: var(--surface); border-bottom: 1px solid var(--border);
-}
-.readiness .counts { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--text-muted); }
-.readiness .right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-3); }
-.readiness .reason { font-size: var(--fs-sm); color: var(--text-muted); }
+/* Import's next-step strip sticks under the app bar (the window scrolls, not .workspace); the counts line sits under it. */
+.import-strip { position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); margin: var(--sp-3) 0 var(--sp-2); background: var(--bg); }
+.import-strip .next-step { box-shadow: 0 1px 0 var(--bg); }
+.next-step-reason { font-size: var(--fs-sm); }
+.next-step-link { display: inline-flex; align-items: center; min-height: var(--hit-min); font-size: var(--fs-sm); }
+.import-counts { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
+.counts-link { display: inline-flex; align-items: center; min-height: var(--hit-min); color: var(--st-review); }
+.format-row { padding-top: var(--sp-2); }
 .panel-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); min-height: 40px; }
 .panel-body { padding: var(--sp-3); }
 .stack > * + * { margin-top: var(--sp-3); }

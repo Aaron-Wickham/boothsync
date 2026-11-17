@@ -29,7 +29,7 @@ export const HOME_SHORTCUTS: Shortcut[] = [
 export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
   { keys: "⇧M", action: "Choose master audio" },
-  { keys: "⌘↵", action: "Continue to sync review" },
+  { keys: "⌘↵", action: "Continue to Sync" },
   { keys: "↵", action: "Edit the focused camera name" },
 ];
 

@@ -53,6 +53,8 @@ function renderAt(path = "/p/p1/import") {
 }
 
 beforeEach(() => {
+  // the Import tour opens on a first visit; these tests are about the frame around it
+  localStorage.setItem("setcut:tour:import", "1");
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
   vi.mocked(subscribe).mockImplementation((cb) => {
@@ -374,7 +376,8 @@ describe("help menu", () => {
     expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     const menu = screen.getByRole("menu", { name: "Help" });
-    expect(within(menu).queryByRole("menuitem", { name: /tour/ })).toBeNull();
+    // Import offers its own tour; screens without one list only the shortcuts
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.dataset.label)).toEqual(["Keyboard shortcuts", "Show the Import tour"]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["This screen", "Everywhere"]);
