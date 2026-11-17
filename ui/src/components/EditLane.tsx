@@ -1,9 +1,9 @@
-import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
 import type { EditView, Project, Shot } from "../api/types";
 import { shotGeometry } from "../lib/edit";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
-import { shotLabel } from "../lib/shotLabel";
+import { shotLabel, type ShotLabel } from "../lib/shotLabel";
 import { DRAG_THRESHOLD_PX, EDGE_PAN_PX } from "../lib/songMapEdit";
 import { timeToX, xToTime, type CoverageBlock, type View } from "../lib/timeline";
 import CamChip from "./CamChip";
@@ -77,12 +77,64 @@ interface Props {
   onPan: (dt: number) => void;
 }
 
-/** The EDIT lane: one button per shot, click / ⇧-click / drag selection snapped to whole shots. */
-export default function EditLane(props: Props) {
+/** What a shot looks like apart from where it is: computed when the edit, cameras or analysis change, not per frame. */
+interface Prepared {
+  shot: Shot;
+  index: number;
+  l: ShotLabel;
+  gaps: Span[];
+  held: Span[];
+  name: string;
+  cls: string;
+}
+
+function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks"], unsure: Span[], beatPeriod: number | null): Prepared[] {
+  return shots.map((s, i) => {
+    const l = shotLabel(s, project);
+    const covered: Span[] = l.camera ? (blocks[l.camera.id] ?? []).map((b): Span => [b.start, b.end]) : [];
+    const noFootage = s.flags.includes("no_footage");
+    const gaps: Span[] = !noFootage ? [] : !l.camera ? [[s.start, s.end]] : s.recording_id === null ? uncovered(s.start, s.end, covered) : [];
+    const heldIn = s.flags.includes("held_unsure") ? intersect(unsure, s.start, s.end) : [];
+    const held: Span[] = s.flags.includes("held_unsure") ? (heldIn.length ? heldIn : [[s.start, s.end]]) : [];
+    const beats = beatPeriod ? Math.round((s.end - s.start) / beatPeriod) : null;
+    const words = [
+      CUT_WORDS[s.cut],
+      noFootage && (gaps.length ? gaps : [[s.start, s.end] as Span]).map(([a, b]) => `no footage from ${spanTime(a)} to ${spanTime(b)}`).join(", "),
+      s.flags.includes("held_unsure") && "held through beat unsure",
+      s.flags.includes("held_ratio") && "held longer to keep the camera mix on target",
+      s.flags.includes("only_footage") && "the only camera with footage here",
+      s.locked && "locked",
+    ].filter(Boolean);
+    const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
+    const name = `Shot ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
+    const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", l.reuse && "reuse", !l.camera && "no-camera"].filter(Boolean).join(" ");
+    return { shot: s, index: i, l, gaps, held, name, cls };
+  });
+}
+
+/** Index of the first shot ending at or after `t` (shots are in time order). */
+function firstEndingAfter(shots: Shot[], t: number): number {
+  let lo = 0;
+  let hi = shots.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (shots[mid].end < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The EDIT lane: one button per shot, click / ⇧-click / drag selection snapped to whole shots.
+ * Memoised, and everything that does not depend on the view is prepared once per edit: a frame of
+ * playback (which only moves the playhead) does not render it.
+ */
+const EditLane = memo(function EditLane(props: Props) {
   const { shots, project, blocks, view, widthPx, masterDuration, selection, unsure, beatPeriod, note, overlay } = props;
   const live = useRef(props);
   live.current = props;
-  const picked = selectedShots(shots, selection);
+  const prepared = useMemo(() => prepare(shots, project, blocks, unsure, beatPeriod), [shots, project, blocks, unsure, beatPeriod]);
+  const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const inRange = selection?.kind === "range";
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -133,42 +185,26 @@ export default function EditLane(props: Props) {
     window.addEventListener("pointercancel", up);
   };
 
-  const visible = widthPx > 0 ? shots.filter((s) => s.end >= view.start && s.start <= view.end) : [];
-  const first = picked[0];
-  const last = picked[picked.length - 1];
+  const visible: Prepared[] = [];
+  if (widthPx > 0) for (let i = firstEndingAfter(shots, view.start); i < prepared.length && prepared[i].shot.start <= view.end; i++) visible.push(prepared[i]);
+  const rangeShots = inRange ? shots.filter((s) => picked.has(s)) : [];
+  const first = rangeShots[0];
+  const last = rangeShots[rangeShots.length - 1];
 
   return (
     <div className="edit-lane" role="group" aria-label="Edit" data-testid="edit-lane" onPointerDown={onPointerDown}>
-      {visible.map((s) => {
-        const i = shots.indexOf(s);
+      {visible.map(({ shot: s, l, gaps, held, name, cls }) => {
         const g = shotGeometry(s, view, widthPx);
         const left = Math.max(0, g.left);
         const right = Math.min(widthPx, g.left + g.width);
         const w = right - left;
-        const l = shotLabel(s, project);
-        const covered: Span[] = l.camera ? (blocks[l.camera.id] ?? []).map((b): Span => [b.start, b.end]) : [];
-        const gaps = s.flags.includes("no_footage") ? (l.camera && s.recording_id === null ? uncovered(s.start, s.end, covered) : l.camera ? [] : [[s.start, s.end] as Span]) : [];
-        const held = s.flags.includes("held_unsure") ? (intersect(unsure, s.start, s.end).length ? intersect(unsure, s.start, s.end) : ([[s.start, s.end]] as Span[])) : [];
         const px = (a: number, b: number) => ({ left: `${timeToX(a, view, widthPx) - left}px`, width: `${timeToX(b, view, widthPx) - timeToX(a, view, widthPx)}px` });
-        const beats = beatPeriod ? Math.round((s.end - s.start) / beatPeriod) : null;
-        const words = [
-          CUT_WORDS[s.cut],
-          s.flags.includes("no_footage") && (gaps.length ? gaps : [[s.start, s.end] as Span]).map(([a, b]) => `no footage from ${spanTime(a)} to ${spanTime(b)}`).join(", "),
-          s.flags.includes("held_unsure") && "held through beat unsure",
-          s.flags.includes("held_ratio") && "held longer to keep the camera mix on target",
-          s.flags.includes("only_footage") && "the only camera with footage here",
-          s.locked && "locked",
-        ].filter(Boolean);
-        const name = `Shot ${i + 1}, ${l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera"}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
-        const isPicked = picked.includes(s);
-        const cls = ["shot", s.locked && "locked", s.flags.includes("no_footage") && "no-footage", s.flags.includes("held_unsure") && "held-unsure", l.reuse && "reuse", g.clipL && "clip-l", g.clipR && "clip-r", w < TINY_PX && "tiny", !l.camera && "no-camera"]
-          .filter(Boolean)
-          .join(" ");
+        const isPicked = picked.has(s);
         return (
           <button
             key={`${s.start}-${s.end}`}
             type="button"
-            className={cls}
+            className={`${cls}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${w < TINY_PX ? " tiny" : ""}`}
             style={{ left: `${left}px`, width: `${w}px`, "--shot-color": l.color } as CSSProperties}
             aria-label={name}
             aria-current={isPicked && !inRange ? "true" : undefined}
@@ -176,8 +212,8 @@ export default function EditLane(props: Props) {
             // pointer clicks are the lane's (select and seek where they land); ↵ selects the shot and goes to its start
             onClick={(e) => {
               if (e.detail !== 0) return;
-              props.onSelect(shotSelection(s));
-              props.onSeek(s.start);
+              live.current.onSelect(shotSelection(s));
+              live.current.onSeek(s.start);
             }}
           >
             {gaps.map(([a, b]) => (
@@ -199,7 +235,7 @@ export default function EditLane(props: Props) {
           </button>
         );
       })}
-      {first && last && inRange && widthPx > 0 && (
+      {first && last && widthPx > 0 && (
         <span
           className="shot-range"
           data-testid="shot-range"
@@ -215,7 +251,8 @@ export default function EditLane(props: Props) {
       {note && <span className="lane-note">{note}</span>}
     </div>
   );
-}
+});
+export default EditLane;
 
 // ---- head and states ----------------------------------------------------------------------------------
 

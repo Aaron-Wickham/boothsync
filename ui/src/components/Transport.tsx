@@ -115,9 +115,10 @@ function ViewToggle({ value, onChange }: { value: VideoView; onChange: (v: Video
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
         e.preventDefault();
         e.stopPropagation(); // not a frame step
+        const group = e.currentTarget; // React clears currentTarget once the handler returns
         const next = value === "program" ? "cameras" : "program";
         onChange(next);
-        requestAnimationFrame(() => e.currentTarget.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus());
+        requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus());
       }}
     >
       {VIEWS.map(([v, label]) => (

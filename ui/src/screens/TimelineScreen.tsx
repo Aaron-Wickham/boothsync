@@ -48,6 +48,7 @@ const J_BACK_S = 5;
 const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
+const NO_SPANS: [number, number][] = [];
 
 const viewKey = (projectId: string) => `setcut:view:${projectId}`;
 /** The remembered Program / Cameras choice of a project, null when there is none (or storage is unavailable). */
@@ -226,7 +227,8 @@ export default function TimelineScreen() {
   // ---- view: null = fit the whole set ----
   const [widthPx, setWidthPx] = useState(0);
   const [explicitView, setExplicitView] = useState<View | null>(null);
-  const view = explicitView ? clampView(explicitView, extent) : extent;
+  // memoised: the EDIT lane skips a render when only the playhead moved
+  const view = useMemo(() => (explicitView ? clampView(explicitView, extent) : extent), [explicitView, extent]);
   const minS = minSpan(widthPx, fps);
   const [following, setFollowing] = useState(true);
   const live = useRef({ view, extent, minS, t, playing, masterDuration, frame, following });
@@ -337,11 +339,12 @@ export default function TimelineScreen() {
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(step);
   }, [playBlocked, clock, seekTo, setFollow, step]);
-  const pause = useCallback(() => {
+  /** `announce` false: a scrub is not a pause the user asked for */
+  const pause = useCallback((announce = true) => {
     const wasPlaying = live.current.playing;
     clock.pause();
     stopLoop();
-    const text = wasPlaying ? pausedText.current() : null; // camera switches are not announced while playing; pausing says where it stopped
+    const text = wasPlaying && announce ? pausedText.current() : null; // camera switches are not announced while playing; pausing says where it stopped
     if (text) speak(text);
   }, [clock, stopLoop, speak]);
   const toggle = useCallback(() => (live.current.playing ? pause() : play()), [play, pause]);
@@ -352,7 +355,7 @@ export default function TimelineScreen() {
     (x: number, phase: "start" | "move" | "end") => {
       if (phase === "start") {
         resumeAfterScrub.current = live.current.playing;
-        if (live.current.playing) pause();
+        if (live.current.playing) pause(false);
         seekTo(x);
       } else if (phase === "move") {
         clock.currentTime = x;
@@ -436,7 +439,8 @@ export default function TimelineScreen() {
    */
   const [editSel, setEditSel] = useState<EditSelection | null>(null);
   const [pref, setPref] = useState<{ id: string; v: VideoView | null }>(() => ({ id: project.id, v: readViewPref(project.id) }));
-  const stored = pref.id === project.id ? pref.v : readViewPref(project.id);
+  if (pref.id !== project.id) setPref({ id: project.id, v: readViewPref(project.id) }); // another project: read its choice once
+  const stored = pref.id === project.id ? pref.v : null;
   const videoView: VideoView = hasEdit ? (stored ?? "program") : "cameras";
   useEffect(() => {
     // the first edit switches to Program, once; after that the choice is the user's
@@ -599,6 +603,11 @@ export default function TimelineScreen() {
 
   // The generator controls (EditPanel, Task 9) go in the right column of `.tl-top`; until then it is one column.
   const editPanel: ReactNode = null;
+  // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
+  const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
+  const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
+  const dropLines = useMemo(() => <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />, [mapData, view, widthPx, ms.dim]);
+  const editNote = editLaneNote(editView, edit.error);
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane
     ? {
@@ -613,10 +622,10 @@ export default function TimelineScreen() {
             widthPx={widthPx}
             masterDuration={masterDuration}
             selection={editSel}
-            unsure={mapData?.grid.unsure ?? []}
-            beatPeriod={mapData?.grid ? beatPeriod(mapData.grid) : null}
-            note={editLaneNote(editView, edit.error)}
-            overlay={<DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />}
+            unsure={unsure}
+            beatPeriod={beatS}
+            note={editNote}
+            overlay={dropLines}
             onSelect={selectShots}
             onSeek={seekTo}
             onDragActive={onDragActive}

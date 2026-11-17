@@ -6,6 +6,10 @@ import { programState } from "../components/ProgramMonitor";
 import { analysisData, ready } from "../test/analysisFixtures";
 import { cam, media, project, rec, sync } from "../test/fixtures";
 
+vi.mock("../lib/edit", async (orig) => {
+  const actual = await orig<typeof import("../lib/edit")>();
+  return { ...actual, shotGeometry: vi.fn(actual.shotGeometry) };
+});
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
@@ -20,6 +24,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { api, ApiError, subscribe } from "../api/client";
+import { shotGeometry } from "../lib/edit";
 import App from "../App";
 
 const a = vi.mocked(api);
@@ -238,6 +243,22 @@ describe("EDIT lane", () => {
   });
 });
 
+describe("EDIT lane rendering", () => {
+  it("a tick of the playhead does not render the lane again; a selection does", async () => {
+    renderScreen();
+    await shotButtons();
+    const geometry = vi.mocked(shotGeometry);
+    const before = geometry.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    seekPx(125);
+    seekPx(225);
+    seekPx(400);
+    expect(geometry.mock.calls.length).toBe(before);
+    await press(125);
+    expect(geometry.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
 describe("EDIT lane states", () => {
   it("no edit yet: the lane says so, there is no toggle", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
@@ -360,10 +381,18 @@ describe("Program monitor", () => {
         cb?.(performance.now());
       });
     };
+    const writes = { n: 0 };
+    for (const label of ["Cam 1, Wide", "Cam 2, DJ face"]) {
+      const v = document.querySelector(`video[aria-label="${label}"]`) as HTMLVideoElement;
+      let cur = v.currentTime;
+      Object.defineProperty(v, "currentTime", { get: () => cur, set: (x: number) => ((cur = x), writes.n++), configurable: true });
+    }
     tickTo(399.9);
     expect(onAir()).toEqual(["c1"]);
+    const before = writes.n;
     tickTo(400.0);
     expect(onAir()).toEqual(["c2"]);
+    expect(writes.n).toBe(before); // the switch moved no follower
     tickTo(500.0);
     expect(onAir()).toEqual(["c1"]);
     expect(audio.currentTime).toBe(500); // no seek was needed to switch
@@ -400,6 +429,31 @@ describe("Program monitor", () => {
     fireEvent.keyDown(window, { code: "KeyP", key: "p" });
     expect(screen.getByRole("region", { name: "Program" })).toBeInTheDocument();
     expect(Array.from(document.querySelectorAll("video"))).toEqual(videos);
+  });
+
+  it("arrow keys on the toggle move between Program and Cameras and keep focus", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => (cb(0), 1));
+    renderScreen();
+    await screen.findByRole("region", { name: "Program" });
+    const program = screen.getByRole("radio", { name: "Program" });
+    program.focus();
+    fireEvent.keyDown(program, { key: "ArrowRight" });
+    expect(screen.getByRole("radio", { name: "Cameras" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Cameras" })).toHaveFocus();
+  });
+
+  it("pausing says where it stopped; scrubbing while playing says nothing", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    renderScreen();
+    await screen.findByRole("region", { name: "Program" });
+    seekPx(225); // 450 s: Cam 2
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent(masterAudio(), new Event("playing"));
+    fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 225, pointerId: 1 }); // a scrub pauses, silently
+    expect(screen.getByTestId("tl-live")).not.toHaveTextContent("Paused");
+    fireEvent.pointerUp(window, { clientX: 225, pointerId: 1 }); // and resumes
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByTestId("tl-live")).toHaveTextContent("Paused on Cam 2, DJ face.");
   });
 
   it("remembers the choice per project in localStorage", async () => {

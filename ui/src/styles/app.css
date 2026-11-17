@@ -596,21 +596,22 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); overflow: hidden;
   white-space: nowrap; font: 400 var(--fs-sm) var(--font-ui); color: var(--text); text-align: left; cursor: pointer; z-index: 1;
   background-color: color-mix(in oklab, var(--shot-color) var(--shot-tint), var(--surface-2));
-  border: 0; border-left: 1px solid var(--bg); border-top: var(--shot-edge) solid var(--shot-color); border-radius: var(--r-sm);
+  border: 0; border-left: 1px solid var(--bg); padding-top: var(--shot-edge); border-radius: var(--r-sm);
   transition: background-color var(--t-fast);
 }
 .shot:hover { background-color: color-mix(in oklab, var(--shot-color) var(--shot-tint-hover), var(--surface-2)); }
 .shot.clip-l { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .shot.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .shot.reuse { background-image: var(--cam-pattern); }
-.shot.tiny { border-top-width: 0; padding: 0; }
-.shot.no-camera { border-top-color: transparent; }
+.shot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--shot-edge); background: var(--shot-color); }
+.shot.tiny { padding: 0; }
+.shot.tiny::before, .shot.no-camera::before { display: none; }
 .shot[aria-current="true"], .shot[aria-selected="true"] { background-color: var(--selected-bg); }
 .shot[aria-current="true"] { box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
 .shot.locked::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--lock-bar); background: var(--text-muted); }
 .shot-lock { flex: none; margin-left: auto; color: var(--text); }
 .shot-label { display: flex; min-width: 0; overflow: hidden; }
-.shot-gap, .shot-held { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.shot-gap, .shot-held { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; } /* over the top edge: none above no footage */
 .shot-gap { display: grid; place-items: center; background: var(--hatch-offline); font-size: var(--fs-xs); color: var(--text-muted); }
 .shot-held { background: var(--hatch-unsure); }
 .shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; }
