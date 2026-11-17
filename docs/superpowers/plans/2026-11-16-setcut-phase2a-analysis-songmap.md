@@ -73,6 +73,7 @@
 
 ### Task 9: Song map editing
 **Files:** song map components; client `patchOverrides`. Tests.
+- Engine first (`analysis/effective.py`, tests in the existing effective/API tests): new override ops `restore {overrides}` (replace all overrides with a snapshot, atomic; for undo/redo/reset), `confirm_bars {start, end}` (clears `contested` in the range, no shift), `confirm_drop {t}` (drop counts as timed; flags cleared).
 - Drag drop markers (snap to downbeats), add/remove/promote drops, split/merge songs, rename songs/parts, "Shift bar by one beat" for a selected range; optimistic with rollback; keyboard support per the UX spec.
 - [ ] Tests first; implement; commit. Task review + UX review.
 
