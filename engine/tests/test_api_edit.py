@@ -133,6 +133,31 @@ def test_stale_after_sync_nudge_and_update_edit_clears_it(client, rig):
     assert gen(client, pid, keep_seed=True)["status"] == "ready"
 
 
+def _undo_restore(cur, snap):
+    """The restore op the UI sends for undo: the current edit with the snapshot's shots, settings,
+    seed and inputs hash."""
+    keys = ("shots", "settings", "seed", "inputs_hash")
+    return {"op": "restore", "edit": {**cur, **{k: snap[k] for k in keys}}}
+
+
+def test_undo_of_a_settings_change_stays_ready_and_undo_of_update_is_stale_again(client, rig):
+    pid, cams = rig
+    first = gen(client, pid)["edit"]
+    cur = client.patch(url(pid, "/settings"), json={"energy": 2}).json()["edit"]
+    assert cur["inputs_hash"] != first["inputs_hash"]
+    v = ops(client, pid, _undo_restore(cur, first)).json()
+    assert v["status"] == "ready" and v["edit"]["settings"]["energy"] == 1
+    client.app.state.services.mutate(
+        pid, lambda p: p.sync.__setitem__(f"{cams[0]}-r", p.sync[f"{cams[0]}-r"].model_copy(update={"nudge_s": 0.2})))
+    before = client.get(url(pid)).json()
+    assert before["status"] == "stale"
+    cur = gen(client, pid, keep_seed=True)["edit"]
+    v = ops(client, pid, _undo_restore(cur, before["edit"])).json()
+    assert v["status"] == "stale"
+    v = ops(client, pid, _undo_restore(v["edit"], cur)).json()  # redo
+    assert v["status"] == "ready"
+
+
 def test_stale_after_analysis_override(client, rig):
     pid, _ = rig
     gen(client, pid)

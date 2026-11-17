@@ -188,6 +188,37 @@ describe("useEdit actions", () => {
     expect(mocked.patchShots.mock.calls[0][1][0].edit.seed).toBe(99);
   });
 
+  it("undo of an Energy change restores the earlier edit's inputs_hash, so it stays ready", async () => {
+    const e0 = { ...base(), inputs_hash: "h-energy-1" };
+    const hook = await mount(view(e0));
+    const e1 = { ...mkEdit(1, base().shots, settings(2)), inputs_hash: "h-energy-2" };
+    mocked.patchEditSettings.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.setSettings({ energy: 2 })));
+    mocked.patchShots.mockResolvedValueOnce(view(e0));
+    await act(async () => void (await hook.result.current.undo()));
+    const sent = mocked.patchShots.mock.calls[0][1][0].edit;
+    expect(sent.inputs_hash).toBe("h-energy-1");
+    expect(sent.settings.energy).toBe(1);
+    expect(hook.result.current.view?.status).toBe("ready");
+    // redo puts the later hash back
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.redo()));
+    expect(mocked.patchShots.mock.calls[1][1][0].edit.inputs_hash).toBe("h-energy-2");
+  });
+
+  it("undo of Update edit restores the out-of-date edit's inputs_hash, so it is stale again", async () => {
+    const old = { ...base(), inputs_hash: "h-before-nudge" };
+    const hook = await mount(view(old, "stale"));
+    const updated = { ...base(), inputs_hash: "h-after-nudge" };
+    mocked.generateEdit.mockResolvedValueOnce(view(updated));
+    await act(async () => void (await hook.result.current.generate({ keepSeed: true })));
+    expect(hook.result.current.view?.status).toBe("ready");
+    mocked.patchShots.mockResolvedValueOnce(view(old, "stale"));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(mocked.patchShots.mock.calls[0][1][0].edit.inputs_hash).toBe("h-before-nudge");
+    expect(hook.result.current.view?.status).toBe("stale");
+  });
+
   it("the first generate (no edit before) is not undoable, and a failure keeps the old edit", async () => {
     const hook = await mount(view(null, "none"));
     mocked.generateEdit.mockResolvedValueOnce(view(base()));

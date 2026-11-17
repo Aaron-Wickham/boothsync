@@ -15,11 +15,16 @@ import {
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
 
-/** What undo puts back: the edit's shots, settings and seed (sent as a `restore` op). */
+/**
+ * What undo puts back: the edit's shots, settings, seed and inputs hash (sent as a `restore` op). The
+ * hash goes back too: the engine compares it with the current inputs to say "Out of date", so undoing
+ * Update edit is out of date again and undoing a settings change is not.
+ */
 export interface Snapshot {
   shots: Shot[];
   settings: EditSettings;
   seed: number;
+  inputs_hash: string;
 }
 
 /** One undo or redo step: `snap` is the state to restore, `at` is when the change was made (ms, for merging with the song map's history by time). */
@@ -66,7 +71,7 @@ export interface EditHook {
   clearRedo: () => void;
 }
 
-const snapshotOf = (e: Edit): Snapshot => ({ shots: e.shots, settings: e.settings, seed: e.seed });
+const snapshotOf = (e: Edit): Snapshot => ({ shots: e.shots, settings: e.settings, seed: e.seed, inputs_hash: e.inputs_hash });
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
 /**
