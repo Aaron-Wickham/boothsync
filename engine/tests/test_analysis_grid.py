@@ -6,6 +6,55 @@ from setcut.analysis import grid as G
 from setcut.analysis.beats import RawBeats
 
 RATE = G.ENV_RATE
+MODE = {"refine": False}
+
+
+@pytest.fixture(autouse=True, params=["build", "refine"])
+def grid_mode(request):
+    """Every test runs twice: on build_grid's output, and on refine_grid's (with the kick-onset
+    envelope of the drums stem of the same synthetic audio). Refinement may only make unsure
+    beats confident, so every safety assertion must still hold."""
+    MODE["refine"] = request.param == "refine"
+    yield request.param
+    MODE["refine"] = False
+
+
+class Env(np.ndarray):
+    """A master low-band onset envelope carrying the drums-stem kick envelope of the same audio
+    (`.kick`, same frames). Zeroing frames (no evidence there) zeroes both; copy() copies both."""
+
+    def __new__(cls, master, kick):
+        obj = np.array(master, dtype=float).view(cls)
+        obj.kick = np.array(kick, dtype=float)
+        assert len(obj.kick) == len(obj)
+        return obj
+
+    def __array_finalize__(self, obj):
+        self.kick = getattr(obj, "kick", None)
+
+    def copy(self):
+        return Env(np.asarray(self), self.kick)
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        self.kick[key] = value
+
+
+def envs(audio, drums, sr):
+    return Env(G.low_onset_from_signal(audio, sr, RATE), G.kick_onset_from_signal(drums, sr, RATE))
+
+
+def check_refined(g, r):
+    """refine_grid changes confidences only, never downwards, and only shrinks unsure spans."""
+    assert [(b.t, b.bar, b.beat_in_bar) for b in r.beats] == [(b.t, b.bar, b.beat_in_bar) for b in g.beats]
+    assert r.tempo == g.tempo and r.contested == g.contested and r.repaired == g.repaired
+    c0 = np.array([b.confidence for b in g.beats])
+    c1 = np.array([b.confidence for b in r.beats])
+    assert np.all(c1 >= c0)
+    assert all(any(s0 <= s and e <= e0 for s0, e0 in g.unsure) for s, e in r.unsure)
+    t = np.array([b.t for b in r.beats])
+    inside = np.array([any(s <= x <= e for s, e in r.unsure) for x in t])
+    assert np.all(c1[inside] < G.CONF_THRESHOLD)
 
 
 def q(times):
@@ -14,13 +63,19 @@ def q(times):
 
 
 def loop(bpm, bars, **kw):
-    audio, sr, beats, downs = make_drum_loop(bpm, bars, **kw)
-    env = G.low_onset_from_signal(audio, sr, RATE)
-    return env, np.array(beats), np.array(downs), len(audio) / sr
+    audio, sr, beats, downs, stems = make_drum_loop(bpm, bars, return_stems=True, **kw)
+    return envs(audio, stems["drums"], sr), np.array(beats), np.array(downs), len(audio) / sr
 
 
 def build(raw_beats, raw_downs, env, span):
-    return G.build_grid(RawBeats(beats=list(raw_beats), downbeats=list(raw_downs)), env, RATE, span)
+    raw = RawBeats(beats=list(raw_beats), downbeats=list(raw_downs))
+    g = G.build_grid(raw, env, RATE, span)
+    if not MODE["refine"] or not g.beats:
+        return g
+    assert getattr(env, "kick", None) is not None, "refine mode needs an Env (master + kick envelope)"
+    r = G.refine_grid(g, raw, env.kick, RATE)
+    check_refined(g, r)
+    return r
 
 
 def times(grid):
@@ -188,7 +243,7 @@ def test_beats_outside_music_span_dropped():
     junk_after = end + 0.5 + 0.43 * np.arange(10)  # and in applause after the music
     raw = np.concatenate([junk_before, beats + 5.0, junk_after])
     pad = np.zeros(int(5.0 * RATE))
-    env2 = np.concatenate([pad, env, pad])
+    env2 = Env(np.concatenate([pad, env, pad]), np.concatenate([pad, env.kick, pad]))
     span = (5.0, end)
     g = build(q(raw), q(np.concatenate([[0.2], downs + 5.0, [end + 1.0]])), env2, span)
     gt = times(g)
@@ -357,7 +412,7 @@ def test_half_beat_discontinuity_is_capped_and_unsure():
     env, beats, downs, dur = loop((140, 140), 40)
     shift = (beats[1] - beats[0]) / 2
     raw = np.concatenate([beats[:80], beats[80:] + shift])
-    g = build(q(raw), q(downs), np.zeros_like(env), (0.0, dur + shift))
+    g = build(q(raw), q(downs), Env(np.zeros(len(env)), np.zeros(len(env))), (0.0, dur + shift))
     gt = times(g)
     conf = np.array([b.confidence for b in g.beats])
     seam = (gt > beats[79] - 0.01) & (gt < beats[80] + shift + 0.01)
@@ -377,7 +432,9 @@ def test_unsure_spans_merge_and_edges():
     assert G._spans(t, p, bad, 0.1, 19.6) == [(0.1, 0.75), (4.75, 7.25), (14.75, 15.25)]
     assert G._merge([(0, 1), (2, 3), (10, 11)], 4.0) == [(0, 3), (10, 11)]
     env, beats, downs, dur = loop((140, 140), 16)
-    g = build(q(beats + 5.0), q(downs + 5.0), np.concatenate([np.zeros(500), env]), (0.0, dur + 5.0))
+    pad = np.zeros(500)
+    g = build(q(beats + 5.0), q(downs + 5.0), Env(np.concatenate([pad, env]), np.concatenate([pad, env.kick])),
+              (0.0, dur + 5.0))
     assert g.unsure and g.unsure[0][0] == 0.0 and abs(g.unsure[0][1] - (5.0 - 0.214)) < 0.02
 
 
@@ -413,7 +470,7 @@ def test_half_beat_discontinuity_with_onsets_keeps_confirmed_beats():
     for x in audio_beats:
         e[int(round(x * RATE))] = 1.0
     raw = np.delete(audio_beats, [78, 79, 80, 81])  # no raw beats right at the seam
-    g = build(q(raw), q(downs), e, (0.0, dur + shift))
+    g = build(q(raw), q(downs), Env(e, e), (0.0, dur + shift))  # the onsets are kicks
     gt = times(g)
     conf = np.array([b.confidence for b in g.beats])
     near = np.array([np.min(np.abs(audio_beats - t)) for t in gt])
@@ -434,10 +491,11 @@ def ghost_loop(b1, offs, gain, kind, bars=40, sr=44100):
         times.append(t)
         t += 60.0 / (140 if i / total < 0.5 else b1)
     end_t = t
-    out = np.zeros(int(round((end_t + 0.6) * sr)))
+    drums = np.zeros(int(round((end_t + 0.6) * sr)))
+    bass = np.zeros_like(drums)
     rng = np.random.default_rng(1)
 
-    def add(at, sig):
+    def add(at, sig, out=drums):
         i = int(round(at * sr))
         n = min(len(sig), len(out) - i)
         if n > 0:
@@ -449,7 +507,7 @@ def ghost_loop(b1, offs, gain, kind, bars=40, sr=44100):
     snare = rng.standard_normal(len(st)) * np.exp(-st * 28) * 0.45
     bt_ = np.arange(int(0.09 * sr)) / sr
     stab = np.sin(2 * np.pi * 65 * bt_) * np.exp(-bt_ * 25)
-    extra = {"kick": kick, "bass": stab}[kind]
+    extra, extra_out = {"kick": (kick, drums), "bass": (stab, bass)}[kind]
     for i, bt in enumerate(times):
         nxt = times[i + 1] if i + 1 < total else end_t
         if i % 2 == 0:
@@ -457,11 +515,11 @@ def ghost_loop(b1, offs, gain, kind, bars=40, sr=44100):
         if i % 4 in (1, 3):
             add(bt, snare)
         tt = np.arange(int((nxt - bt) * sr)) / sr
-        add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if i % 4 == 0 else 0.2) * np.exp(-tt * 3))
+        add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if i % 4 == 0 else 0.2) * np.exp(-tt * 3), bass)
         for f in offs:
-            add(bt + f * (nxt - bt), extra * gain)
-    audio = np.clip(out, -1, 1).astype(np.float32)
-    return G.low_onset_from_signal(audio, sr, RATE), np.array(times), np.array(times[::4]), len(audio) / sr
+            add(bt + f * (nxt - bt), extra * gain, extra_out)
+    audio = np.clip(drums + bass, -1, 1).astype(np.float32)
+    return envs(audio, drums, sr), np.array(times), np.array(times[::4]), len(audio) / sr
 
 
 @pytest.mark.parametrize("b1", [140, 146])
@@ -492,8 +550,10 @@ def test_made_up_beat_without_onset_peak_is_unsure():
     conf = np.array([b.confidence for b in g.beats])
     near = np.array([np.min(np.abs(beats - t)) for t in gt])
     assert np.all(near[conf >= 0.5] < 0.02)
-    pk = G._onset_peaks(env.astype(float), RATE, gt, 0.3 * float(np.median(env[env > 0])))
-    assert np.all(conf[np.isnan(pk) & (gt > beats[88]) & (gt < beats[151])] < 0.5)
+    none = np.ones(len(gt), dtype=bool)  # no significant onset peak in any envelope used
+    for e in [np.asarray(env)] + ([env.kick] if MODE["refine"] else []):
+        none &= np.isnan(G._onset_peaks(e, RATE, gt, 0.3 * float(np.median(e[e > 0]))))
+    assert np.all(conf[none & (gt > beats[88]) & (gt < beats[151])] < 0.5)
 
 
 @pytest.mark.parametrize("b1", [161, 162])
@@ -526,10 +586,11 @@ def zone_loop(b1, bars, zone, offs, gain, kind, kick_in_zone=0.9, bass_in_zone=1
         times.append(t)
         t += 60.0 / (140 if i / total < 0.5 else b1)
     end_t = t
-    out = np.zeros(int(round((end_t + 0.6) * sr)))
+    drums = np.zeros(int(round((end_t + 0.6) * sr)))
+    bass = np.zeros_like(drums)
     rng = np.random.default_rng(1)
 
-    def add(at, sig):
+    def add(at, sig, out=drums):
         i = int(round(at * sr))
         n = min(len(sig), len(out) - i)
         if n > 0:
@@ -541,7 +602,7 @@ def zone_loop(b1, bars, zone, offs, gain, kind, kick_in_zone=0.9, bass_in_zone=1
     snare = rng.standard_normal(len(st)) * np.exp(-st * 28) * 0.45
     bt_ = np.arange(int(0.09 * sr)) / sr
     stab = np.sin(2 * np.pi * 65 * bt_) * np.exp(-bt_ * 25)
-    extra = {"kick": kick, "bass": stab}[kind]
+    extra, extra_out = {"kick": (kick, drums), "bass": (stab, bass)}[kind]
     for i, bt in enumerate(times):
         nxt = times[i + 1] if i + 1 < total else end_t
         inz = zone[0] <= i < zone[1]
@@ -553,12 +614,12 @@ def zone_loop(b1, bars, zone, offs, gain, kind, kick_in_zone=0.9, bass_in_zone=1
         bg = bass_in_zone if inz else 1.0
         if bg > 0:
             tt = np.arange(int((nxt - bt) * sr)) / sr
-            add(bt, bg * np.sin(2 * np.pi * 55 * tt) * (0.35 if i % 4 == 0 else 0.2) * np.exp(-tt * 3))
+            add(bt, bg * np.sin(2 * np.pi * 55 * tt) * (0.35 if i % 4 == 0 else 0.2) * np.exp(-tt * 3), bass)
         if inz:
             for f in offs:
-                add(bt + f * (nxt - bt), extra * gain)
-    audio = np.clip(out, -1, 1).astype(np.float32)
-    return G.low_onset_from_signal(audio, sr, RATE), np.array(times), np.array(times[::4]), len(audio) / sr
+                add(bt + f * (nxt - bt), extra * gain, extra_out)
+    audio = np.clip(drums + bass, -1, 1).astype(np.float32)
+    return envs(audio, drums, sr), np.array(times), np.array(times[::4]), len(audio) / sr
 
 
 def drift_case(b1, gap, off, kind, gain, kz, bz, bars):
@@ -629,3 +690,97 @@ def test_tempo_jump_guard_is_symmetric_in_bpm():
     near = np.array([np.min(np.abs(beats - t)) for t in gt])
     assert np.all(near[conf >= 0.5] < 0.02), [(round(t, 3), round(e * 1000), c) for t, e, c in
                                               zip(gt, near, conf) if c >= 0.5 and e >= 0.02]
+
+
+# ---------------------------------------------------------------- refine_grid (kick stem, R8)
+
+
+def smeared(env, lo_t, hi_t):
+    """The master envelope with no usable evidence between lo_t and hi_t (as a smeared real-mix
+    low band); the kick envelope of the drums stem is left intact."""
+    m = np.asarray(env).copy()
+    m[int(lo_t * RATE) : int(hi_t * RATE)] = 0.0
+    return m
+
+
+def refine_case(env, raw, downs, dur, lo_t, hi_t):
+    rb = RawBeats(beats=q(raw), downbeats=q(downs))
+    g = G.build_grid(rb, smeared(env, lo_t, hi_t), RATE, (0.0, dur))
+    r = G.refine_grid(g, rb, env.kick, RATE)
+    check_refined(g, r)
+    return g, r
+
+
+@pytest.mark.parametrize("gap", [12, 24, 40])
+def test_refine_confirms_made_up_beats_from_kick_stem(grid_mode, gap):
+    """A raw gap where the master's low band says nothing but the drums stem has a clean kick on
+    every beat: build_grid leaves it unsure, refine_grid confirms it beat by beat."""
+    if grid_mode == "refine":
+        pytest.skip("drives refine_grid itself")
+    env, beats, downs, dur = loop((140, 140), 40, kick_on_1=False)
+    keep = np.ones(len(beats), bool)
+    keep[60 : 60 + gap] = False
+    g, r = refine_case(env, beats[keep], downs, dur, beats[58], beats[62 + gap])
+    assert g.unsure and r.unsure == []
+    c1 = np.array([b.confidence for b in r.beats])
+    near = nearest_err(beats, times(r))  # every true beat on the grid ...
+    assert np.max(near) < 0.02
+    err = np.array([np.min(np.abs(beats - t)) for t in times(r)])
+    assert np.all(err[c1 >= 0.5] < 0.02) and np.all(c1 >= 0.5)  # ... and confident where right
+
+
+@pytest.mark.parametrize("off", [0.125, 0.75, 0.875])
+@pytest.mark.parametrize("gain", [0.3, 1.0])
+@pytest.mark.parametrize("b1", [140, 146])
+def test_refine_ghost_kicks_in_stem_never_confident_and_wrong(grid_mode, b1, off, gain):
+    """B-1 against the kick stem: off-beat ghost kicks in the drums stem, master envelope blind in
+    a 12-beat raw gap (across a tempo step for b1=146)."""
+    if grid_mode == "refine":
+        pytest.skip("drives refine_grid itself")
+    env, beats, downs, dur = ghost_loop(b1, [off], gain, "kick")
+    keep = np.ones(len(beats), bool)
+    keep[74:86] = False
+    g, r = refine_case(env, beats[keep], downs, dur, beats[72], beats[88])
+    gt, c1 = times(r), np.array([b.confidence for b in r.beats])
+    err = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(err[c1 >= 0.5] < 0.02), (err[c1 >= 0.5].max(), gt[(c1 >= 0.5) & (err >= 0.02)])
+
+
+def test_refine_needs_the_build_state_and_same_raw(grid_mode):
+    if grid_mode == "refine":
+        pytest.skip("drives refine_grid itself")
+    env, beats, downs, dur = loop((140, 140), 16)
+    rb = RawBeats(beats=q(beats), downbeats=q(downs))
+    g = G.build_grid(rb, env, RATE, (0.0, dur))
+    with pytest.raises(ValueError):
+        G.refine_grid(G.Grid.model_validate(g.model_dump()), rb, env.kick, RATE)  # reloaded: no state
+    with pytest.raises(ValueError):
+        G.refine_grid(g, RawBeats(beats=q(beats[1:]), downbeats=q(downs)), env.kick, RATE)
+    empty = G.build_grid(RawBeats(beats=[], downbeats=[]), env, RATE, (0.0, dur))
+    assert G.refine_grid(empty, RawBeats(beats=[], downbeats=[]), env.kick, RATE) == empty
+    assert G.refine_grid(g, rb, env.kick, RATE) == g  # nothing unsure: nothing to do
+
+
+def test_grid_equality_ignores_working_state(grid_mode):
+    env, beats, downs, dur = loop((140, 140), 8)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    assert g == G.Grid.model_validate(g.model_dump())
+
+
+def test_discontinuity_fill_drift_bound():
+    """Second defence on the discontinuity path: the k-th beat extrapolated from its anchor
+    carries a drift bound of k |pa - pb| (the tempo may have stepped right after the anchor)."""
+    pa, pb = 0.43, 0.40
+    ka = np.arange(40)
+    ta = ka * pa
+    tb0 = ta[-1] + 10.5 * (pa + pb) / 2  # ambiguous beat count across the gap
+    kb = np.arange(40)
+    t, sup, sw, disc, drift = G._assemble([(ka, ta), (kb, tb0 + kb * pb)])
+    fill = np.flatnonzero((t > ta[-1] + 0.01) & (t < tb0 - 0.01))
+    assert len(fill) >= 8 and np.all(disc[fill])
+    k_fwd = np.round((t[fill] - ta[-1]) / pa)
+    k_bwd = np.round((tb0 - t[fill]) / pb)
+    fwd = np.abs(t[fill] - (ta[-1] + k_fwd * pa)) < 1e-6
+    expect = np.where(fwd, k_fwd, k_bwd) * abs(pa - pb)
+    assert np.allclose(drift[fill], expect, atol=1e-3)
+    assert drift[np.flatnonzero(t >= tb0 - 1e-6)[0]] == 0.0  # the seam beat is tracked

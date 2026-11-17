@@ -83,17 +83,20 @@ Output contract (`Grid`):
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from pydantic import BaseModel
-from scipy.signal import butter, sosfiltfilt
+from pydantic import BaseModel, PrivateAttr
+from scipy.signal import butter, sosfilt, sosfiltfilt
 
 from setcut.analysis.beats import RawBeats, decode_mono
 
 ENV_RATE = 100  # onset envelope frames per second
 ENV_SR = 8000  # decode rate for the low-band envelope (band tops out at 200 Hz)
 LOW_BAND = (40.0, 200.0)
+KICK_LP = 150.0  # Hz: kick-onset envelope of the drums stem (`refine_grid`) is below this
+KICK_WIN = 0.015  # s: energy windows either side of a frame in the kick-onset envelope
 BEATS_PER_BAR = 4
 CONF_THRESHOLD = 0.5
 
@@ -135,16 +138,70 @@ class Grid(BaseModel):
     contested: list[tuple[float, float]] = []  # bar phase uncertain, beat timing trusted
     # contracts for all fields: module docstring, "Output contract"
 
+    # per-beat working state of `build_grid` (not serialised), needed by `refine_grid`
+    _state: "_State | None" = PrivateAttr(default=None)
+
+    def __eq__(self, other: object) -> bool:  # the stored fields only, never the working state
+        return isinstance(other, Grid) and self.model_dump() == other.model_dump()
+
+    __hash__ = None  # mutable model
+
+
+@dataclass(eq=False)
+class _State:
+    """What `build_grid` knew about each beat, kept so `refine_grid` can re-judge made-up beats
+    with another envelope. Arrays with suffix `_all` cover every assembled beat (before the
+    music-span cut, `keep`); the rest cover the output beats."""
+
+    t_all: np.ndarray
+    p_all: np.ndarray
+    synth_all: np.ndarray  # made up by the fit (bridge, fill, unmatched run indices)
+    made_all: np.ndarray  # synth | discontinuity seam: judged by `_made_up_ok`
+    drift_all: np.ndarray  # worst-case placement drift (bridges and discontinuity fills)
+    conf_own_all: np.ndarray  # `_confidence` before any cap (made-up beats: own evidence only)
+    keep: np.ndarray
+    per: np.ndarray  # tempo periods of the output beats
+    conf: np.ndarray  # output beats' confidence after every cap except the span backstop
+    bib: np.ndarray
+    b: np.ndarray  # raw beats inside the music span
+    span: tuple[float, float]
+
 
 # ---------------------------------------------------------------------------------- envelope
 
 
 def low_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.ndarray:
     """Low-band (40-200 Hz) onset strength at `rate` frames/s; frame i is time i / rate."""
+    return band_onset_from_signal(x, sr, LOW_BAND, rate)
+
+
+def kick_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.ndarray:
+    """Kick-onset strength of a drums stem at `rate` frames/s: the stem below KICK_LP (no
+    bass-line sustain, so sharp transients), as the log-energy rise from the KICK_WIN before each
+    frame to the KICK_WIN after it. Causal filter and split windows: a zero-phase band-pass
+    rings ahead of the attack and a centred-window slope (`band_onset_from_signal`) peaks half a
+    window early (together ~9 ms early on a clean kick); this one peaks ~3 ms before the attack,
+    well inside the made-up-beat centre clamp."""
+    x = np.asarray(x, dtype=np.float64)
+    n = int(len(x) * rate / sr)
+    if len(x) < sr // 10:
+        return np.zeros(max(1, n), dtype=np.float32)
+    y = sosfilt(butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos"), x)
+    w = max(1, int(round(KICK_WIN * sr)))
+    c = np.concatenate([[0.0], np.cumsum(y * y)])
+    centres = np.round(np.arange(n) * sr / rate).astype(np.int64)
+    pre = (c[np.clip(centres, 0, len(y))] - c[np.clip(centres - w, 0, len(y))]) / w
+    post = (c[np.clip(centres + w, 0, len(y))] - c[np.clip(centres, 0, len(y))]) / w
+    floor = 0.01 * float(np.mean(y * y)) + 1e-12
+    return np.maximum(np.log10(post + floor) - np.log10(pre + floor), 0.0).astype(np.float32)
+
+
+def band_onset_from_signal(x: np.ndarray, sr: int, band: tuple[float, float], rate: int = ENV_RATE) -> np.ndarray:
+    """Onset strength (positive log-energy slope, 20 ms windows) of `band` at `rate` frames/s."""
     x = np.asarray(x, dtype=np.float64)
     if len(x) < sr // 10:
         return np.zeros(max(1, int(len(x) * rate / sr)), dtype=np.float32)
-    y = sosfiltfilt(butter(4, LOW_BAND, btype="bandpass", fs=sr, output="sos"), x)
+    y = sosfiltfilt(butter(4, band, btype="bandpass", fs=sr, output="sos"), x)
     hop = sr / rate
     n = int(len(x) / hop)
     half = int(round(hop))  # 20 ms energy window centred on the frame
@@ -162,6 +219,11 @@ def low_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.nd
 def low_onset_envelope(master_path: Path) -> tuple[np.ndarray, int]:
     """Decode the master (ffmpeg) and return its low-band onset envelope and frame rate."""
     return low_onset_from_signal(decode_mono(Path(master_path), ENV_SR), ENV_SR, ENV_RATE), ENV_RATE
+
+
+def kick_onset_envelope(drums_path: Path) -> tuple[np.ndarray, int]:
+    """Decode a drums stem (ffmpeg) and return its kick-onset envelope and frame rate."""
+    return kick_onset_from_signal(decode_mono(Path(drums_path), ENV_SR), ENV_SR, ENV_RATE), ENV_RATE
 
 
 # ---------------------------------------------------------------------------------- helpers
@@ -585,7 +647,8 @@ def _assemble(runs):
     """Smoothed runs joined by bridged gaps -> (t, made-up marker, switch-cost scale,
     discontinuity flag, drift bound) per beat. The marker is NaN for beats with their own raw match
     and 0 for beats the grid made up (bridges, discontinuity fills, run indices the tracker missed).
-    The drift bound (`_drift_bound`) is non-zero only for bridged beats."""
+    The drift bound is non-zero only for bridged beats (`_drift_bound`) and discontinuity fill
+    beats (k |pa - pb| for the k-th beat extrapolated from its anchor)."""
     sm = []
     for ks, rt in runs:
         t, p, matched = _smooth_run(ks, rt)
@@ -615,13 +678,16 @@ def _assemble(runs):
                 ts.extend(fill), sup.extend([0.0] * len(fill))
                 sw.extend([1.0] * len(fill)), disc.extend([False] * len(fill))
             else:  # beat count across the gap is ambiguous: a phase discontinuity
-                fwd = ta + pa * np.arange(1, 64)
-                fwd = fwd[fwd < ta + d / 2 - 0.25 * pa]
-                bwd = tb - pb * np.arange(1, 64)
-                bwd = bwd[bwd > ta + d / 2 + 0.25 * pb][::-1]
-                fill = np.concatenate([fwd, bwd])
+                k = np.arange(1, 64)
+                fwd = ta + pa * k
+                kf = k[fwd < ta + d / 2 - 0.25 * pa]
+                bwd = tb - pb * k
+                kb = k[bwd > ta + d / 2 + 0.25 * pb][::-1]
+                fill = np.concatenate([ta + pa * kf, tb - pb * kb])
                 ts.extend(fill), sup.extend([0.0] * len(fill)), sw.extend([0.1] * len(fill))
-                drift.extend([0.0] * (len(fill) + 1))
+                # extrapolated k beats from its anchor: off by up to k |pa - pb| if the tempo
+                # stepped to the other side's right after the anchor (the seam beat is tracked)
+                drift.extend(np.concatenate([kf, kb]) * abs(pa - pb)), drift.append(0.0)
                 disc[-1] = True  # the seam's neighbours are not safe cut points either
                 disc.extend([True] * len(fill))
                 if len(fill) == 0:
@@ -811,6 +877,24 @@ def _spans(t, p, bad, lo, hi):
     return spans
 
 
+def _confirm_made_up(t, made, synth, r_loc, a, env, rate) -> np.ndarray:
+    """`_made_up_ok` with everything it learns taken from `env`: the significant-peak height
+    (0.3 x the median on-beat onset `a` of raw-supported beats) and where real (tracked,
+    raw-supported) beats find their nearest peak in this envelope."""
+    sup_ok = (r_loc >= 0.75) & ~synth
+    h_min = 0.3 * float(np.median(a[sup_ok] if sup_ok.sum() >= 16 else a))  # significant onset peak
+    window = _onset_window(t, ~made & (r_loc >= 0.75), env, rate, h_min)
+    return _made_up_ok(t, made, env, rate, window, h_min)
+
+
+def _capped(conf, made, ok, drift) -> np.ndarray:
+    """Made-up beats are capped unless confirmed (`ok`), and whenever their worst-case placement
+    drift exceeds DRIFT_MAX: across a tempo step the bridge / extrapolation can put a beat half a
+    beat off, onto an off-beat hit whose peak would otherwise vouch for it."""
+    conf = np.where(made & ~ok, np.minimum(conf, DISC_CONF), conf)
+    return np.where(drift > DRIFT_MAX, np.minimum(conf, DISC_CONF), conf)
+
+
 def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: tuple[float, float]) -> Grid:
     s0, s1 = float(music_span[0]), float(music_span[1])
     env = np.asarray(onset_env, dtype=np.float64)
@@ -828,22 +912,18 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     t, sup, sw, disc, drift = _assemble(runs)
     p = _periods(t)
     bias = _env_bias(env, env_rate, t, _window_mean(_raw_support(t, p, b), 4) >= 0.75)
-    conf, r_loc, a, bb, floor = _confidence(t, p, ~np.isnan(sup), b, env, env_rate, bias)
-    sup_ok = (r_loc >= 0.75) & np.isnan(sup)
-    h_min = 0.3 * float(np.median(a[sup_ok] if sup_ok.sum() >= 16 else a))  # significant onset peak
 
     # every made-up beat (bridged or discontinuity fill) is judged on its own, as placed by the
     # anchor-interpolated tempo: confident only if its own onset peak, uncontested, sits on it
     synth = ~np.isnan(sup)
-    conf, r_loc, a, bb, floor = _confidence(t, p, synth, b, env, env_rate, bias)
-    window = _onset_window(t, ~(synth | disc) & (r_loc >= 0.75), env, env_rate, h_min)
-    ok = _made_up_ok(t, synth | disc, env, env_rate, window, h_min)
-    conf = np.where((synth | disc) & ~ok, np.minimum(conf, DISC_CONF), conf)
-    # a bridged beat's onset peak cannot vouch for it if the bridge itself may have drifted onto
-    # an off-beat hit: across a tempo step the interpolated period can put it half a beat off
-    conf = np.where(drift > DRIFT_MAX, np.minimum(conf, DISC_CONF), conf)
+    made = synth | disc
+    conf_own, r_loc, a, bb, floor = _confidence(t, p, synth, b, env, env_rate, bias)
+    ok = _confirm_made_up(t, made, synth, r_loc, a, env, env_rate)
+    conf = _capped(conf_own, made, ok, drift)
 
     keep = (t >= s0 - 0.02) & (t <= s1)
+    state = dict(t_all=t, p_all=p, synth_all=synth, made_all=made, drift_all=drift, conf_own_all=conf_own,
+                 keep=keep, b=b, span=(s0, s1))
     t, p, conf, a, sw, disc = t[keep], p[keep], conf[keep], a[keep], sw[keep], disc[keep]
     if len(t) == 0:
         return Grid(unsure=whole)
@@ -852,7 +932,14 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     ph, voted = _phase(t, conf, a, sw, d)
     bib = (np.arange(len(t)) - ph) % BEATS_PER_BAR + 1
     contested = _contested(t, p, bib, ph, voted)
+    return _finish(_State(**state, per=per, conf=conf, bib=bib), contested)
 
+
+def _finish(st: _State, contested) -> Grid:
+    """Unsure spans from the per-beat confidence, the span backstop, and the output Grid."""
+    s0, s1 = st.span
+    t, p, per, bib = st.t_all[st.keep], st.p_all[st.keep], st.per, st.bib
+    conf = st.conf.copy()
     unsure = _spans(t, p, conf < CONF_THRESHOLD, s0, s1)
     bar_s = BEATS_PER_BAR * float(np.median(p))
     if t[0] - s0 > bar_s:
@@ -873,8 +960,48 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
         beats.append(GridBeat(t=round(float(t[i]), 4), bar=bar, beat_in_bar=int(bib[i]),
                               confidence=round(float(conf[i]), 3)))
 
-    return Grid(beats=beats, tempo=tempo, unsure=unsure,
-                contested=[(round(s, 3), round(e, 3)) for s, e in contested])
+    g = Grid(beats=beats, tempo=tempo, unsure=unsure,
+             contested=[(round(s, 3), round(e, 3)) for s, e in contested])
+    g._state = st
+    return g
+
+
+def refine_grid(grid: Grid, raw: RawBeats, kick_env: np.ndarray, env_rate: int) -> Grid:
+    """Re-judge the grid's made-up beats against a kick-onset envelope (the drums stem's low band,
+    `kick_onset_envelope`), whose transients are far sharper than the master's low band.
+
+    The SAME strict test as `build_grid` (`_made_up_ok`, never moving a beat): the nearest
+    significant kick peak sits where real beats' kick peaks sit (learned from this envelope),
+    within the ERR_MAX bound, with no competing peak and both intervals within ANCHOR_DEV of
+    the anchor tempo; plus the drift cap and the >15% tempo-jump guard. A made-up beat that
+    passes gets the better of its own-evidence confidence on either envelope. Nothing else
+    changes: beat times, bar phase, tempo and contested spans are kept, a beat can only move
+    from unsure to confident, and the unsure spans are recomputed (so they only shrink) with the
+    same backstop. `grid` must come from `build_grid` in this process (it carries the per-beat
+    working state); `raw` is the RawBeats it was built from."""
+    st = grid._state
+    if not grid.beats:
+        return grid
+    if st is None:
+        raise ValueError("refine_grid needs a grid returned by build_grid in this process")
+    s0, s1 = st.span
+    b = np.sort(np.asarray(raw.beats, dtype=float))
+    b = b[(b >= s0 - 0.02) & (b <= s1)]
+    if len(b) != len(st.b) or not np.allclose(b, st.b):
+        raise ValueError("refine_grid: raw beats differ from the ones the grid was built from")
+    env = np.asarray(kick_env, dtype=np.float64)
+    t, p, synth, made = st.t_all, st.p_all, st.synth_all, st.made_all
+    bias = _env_bias(env, env_rate, t, _window_mean(_raw_support(t, p, b), 4) >= 0.75)
+    conf_k, r_loc, a, _, _ = _confidence(t, p, synth, b, env, env_rate, bias)
+    ok = _confirm_made_up(t, made, synth, r_loc, a, env, env_rate)
+    lifted = _capped(np.maximum(st.conf_own_all, conf_k), made, ok, st.drift_all)
+    cand = (made & ok)[st.keep]
+    new = np.where(cand, np.maximum(st.conf, lifted[st.keep]), st.conf)
+    guarded = _tempo_jump_guard([p[st.keep], st.per], new)
+    # only lifted beats take new values: nothing confident before can become unsure here
+    conf = np.where(cand & (guarded >= CONF_THRESHOLD), guarded, st.conf)
+    out = _State(**{**st.__dict__, "conf": conf})
+    return _finish(out, grid.contested)
 
 
 def _merge(spans, gap):
