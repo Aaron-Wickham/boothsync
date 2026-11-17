@@ -16,7 +16,7 @@ import {
 } from "../lib/timeline";
 import type { MasterPeaks } from "../lib/useMasterPeaks";
 import { useCanvasSize } from "./CheckPointStrip";
-import Lane, { LaneHead } from "./Lane";
+import Lane, { LaneHead, type CamChipInfo } from "./Lane";
 
 export type MasterState = "ok" | "offline" | "unset";
 
@@ -59,6 +59,8 @@ interface Props {
   /** Pan, seconds. */
   onPan: (dt: number) => void;
   songMap?: SongMapSlots;
+  /** The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes. */
+  edit?: { head: ReactNode; lane: ReactNode; chips?: Record<string, CamChipInfo> } | null;
 }
 
 /** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
@@ -121,7 +123,7 @@ function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
 }
 
 /** Veils over the parts of a row before master 0 and after the master's end (camera pre-roll and tail). */
-function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx: number; masterDuration: number }) {
+export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx: number; masterDuration: number }) {
   if (widthPx <= 0) return null;
   const x0 = Math.min(widthPx, Math.max(0, timeToX(0, view, widthPx)));
   const x1 = Math.min(widthPx, Math.max(0, timeToX(masterDuration, view, widthPx)));
@@ -135,7 +137,7 @@ function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx:
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const size = useCanvasSize(tracks);
   const live = useRef(props);
@@ -204,8 +206,9 @@ export default function Timeline(props: Props) {
         <div className="tl-head ruler-head" />
         {songMap?.head}
         <div className="tl-head master-head strong">Master</div>
+        {edit?.head}
         {lanes.map((l) => (
-          <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} />
+          <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} chip={edit?.chips?.[l.camera.id] ?? null} />
         ))}
       </div>
       <div ref={tracks} className="tl-tracks" data-testid="tracks" onPointerDown={onPointerDown}>
@@ -253,6 +256,7 @@ export default function Timeline(props: Props) {
             </span>
           )}
         </div>
+        {edit?.lane}
         {lanes.map((l) => (
           <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} />
         ))}

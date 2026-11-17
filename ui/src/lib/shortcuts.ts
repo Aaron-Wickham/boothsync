@@ -70,7 +70,10 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "R", action: "Rename the selected song or part" },
   { keys: "B ⇧B", action: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
   { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a song map edit" },
-  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection" },
+  { keys: "P", action: "Program or Cameras (once there is an edit)" },
+  { keys: ", .", action: "Previous or next cut: go there and select that shot" },
+  { keys: "⇧, ⇧.", action: "Extend the shot selection one shot back or forward" },
+  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the shot selection)" },
 ];
 
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */

@@ -6,27 +6,37 @@ import { formatOffset } from "../lib/timecode";
 import RecSuffix from "./RecSuffix";
 import { blockGeometry, MINUS, NAME_MIN_PX, SUFFIX_MIN_PX, type LaneInfo, type View } from "../lib/timeline";
 import { ROLES } from "./CameraCard";
+import CamChip from "./CamChip";
 
 export const roleLabel = (role: string) => ROLES.find(([v]) => v === role)?.[1] ?? role;
 
 /** `H:MM:SS.mmm` with a true minus: block spans read aloud (DESIGN.md voice). */
 export const spanTime = (seconds: number) => formatOffset(seconds).replace("-", MINUS);
 
+/** The camera's chip: shown once an edit exists, so the lane head and the shots name a camera the same way. */
+export interface CamChipInfo {
+  n: number;
+  color: string;
+  reuse: boolean;
+}
+
 interface HeadProps {
   lane: LaneInfo;
   projectId: string;
   selected: boolean;
+  chip?: CamChipInfo | null;
 }
 
 /**
  * Label, role and the most urgent badge; under them, recordings that can't be placed yet. They are
  * listed here, never drawn over the track, with "Set offset" only where an offset is what's missing.
  */
-export const LaneHead = memo(function LaneHead({ lane, projectId, selected }: HeadProps) {
+export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip }: HeadProps) {
   const { camera, badge, unsynced, unsyncedStatus, note } = lane;
   return (
     <div className={`tl-head lane-head${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
       <div className="lane-head-top">
+        {chip && <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} />}
         <span className="clamp">
           <span className="strong">{camera.label}</span> <span className="muted">{roleLabel(camera.role)}</span>
         </span>

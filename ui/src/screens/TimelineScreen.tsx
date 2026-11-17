@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import type { CamChipInfo } from "../components/Lane";
+import { programState, type ProgramState } from "../components/ProgramMonitor";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide from "../components/TimelineSide";
-import Transport from "../components/Transport";
+import Transport, { type VideoView } from "../components/Transport";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
+import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
+import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
+import { beatPeriod } from "../lib/songMap";
+import { useEdit } from "../lib/useEdit";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping, modalOpen } from "../lib/shortcuts";
 import { summaryCounts } from "../lib/syncReview";
@@ -40,6 +47,28 @@ const SCRUB_THROTTLE_MS = 100;
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
+const NO_SHOTS: never[] = [];
+
+const viewKey = (projectId: string) => `setcut:view:${projectId}`;
+/** The remembered Program / Cameras choice of a project, null when there is none (or storage is unavailable). */
+function readViewPref(projectId: string): VideoView | null {
+  try {
+    const v = localStorage.getItem(viewKey(projectId));
+    return v === "program" || v === "cameras" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function writeViewPref(projectId: string, v: VideoView) {
+  try {
+    localStorage.setItem(viewKey(projectId), v);
+  } catch {
+    /* storage unavailable: the choice lasts for this visit */
+  }
+}
+
+const sameProgram = (a: ProgramState | null, b: ProgramState | null) =>
+  a === b || (!!a && !!b && a.shot === b.shot && a.cameraId === b.cameraId && a.slate === b.slate && JSON.stringify(a.caption) === JSON.stringify(b.caption));
 
 // One adapter per element: the controller compares followers by element identity.
 const adapters = new WeakMap<HTMLMediaElement, FollowerVideo>();
@@ -152,6 +181,13 @@ export default function TimelineScreen() {
   const [playError, setPlayError] = useState(false);
   const [spoken, setSpoken] = useState("");
   const spokenFlip = useRef(false);
+  /** "Paused on Cam 2, DJ face." in Program mode; null otherwise (set below, read by pause) */
+  const pausedText = useRef<() => string | null>(() => null);
+  const speak = useCallback((text: string) => {
+    // a zero-width toggle makes the same text re-read
+    spokenFlip.current = !spokenFlip.current;
+    setSpoken(text + (spokenFlip.current ? "\u200b" : ""));
+  }, []);
 
   // ---- followers: one <video> per recording with a proxy, registered by the grid ----
   const videos = useRef(new Map<string, HTMLVideoElement>());
@@ -302,9 +338,12 @@ export default function TimelineScreen() {
     raf.current = requestAnimationFrame(step);
   }, [playBlocked, clock, seekTo, setFollow, step]);
   const pause = useCallback(() => {
+    const wasPlaying = live.current.playing;
     clock.pause();
     stopLoop();
-  }, [clock, stopLoop]);
+    const text = wasPlaying ? pausedText.current() : null; // camera switches are not announced while playing; pausing says where it stopped
+    if (text) speak(text);
+  }, [clock, stopLoop, speak]);
   const toggle = useCallback(() => (live.current.playing ? pause() : play()), [play, pause]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
@@ -386,6 +425,49 @@ export default function TimelineScreen() {
     return out;
   }, [activeKey]);
 
+  // ---- the cut: the edit, the Program / Cameras view and the selection on the EDIT lane ----
+  const edit = useEdit(project.id);
+  const editView = edit.view;
+  const shots = useMemo(() => editView?.edit?.shots ?? NO_SHOTS, [editView]);
+  const hasEdit = master !== "unset" && lanes.length > 0 && !!editView?.edit;
+  /**
+   * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
+   * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–6 keys.
+   */
+  const [editSel, setEditSel] = useState<EditSelection | null>(null);
+  const [pref, setPref] = useState<{ id: string; v: VideoView | null }>(() => ({ id: project.id, v: readViewPref(project.id) }));
+  const stored = pref.id === project.id ? pref.v : readViewPref(project.id);
+  const videoView: VideoView = hasEdit ? (stored ?? "program") : "cameras";
+  useEffect(() => {
+    // the first edit switches to Program, once; after that the choice is the user's
+    if (hasEdit && stored === null) {
+      writeViewPref(project.id, "program");
+      setPref({ id: project.id, v: "program" });
+    }
+  }, [hasEdit, stored, project.id]);
+  const setVideoView = useCallback(
+    (v: VideoView) => {
+      writeViewPref(project.id, v);
+      setPref({ id: project.id, v });
+    },
+    [project.id],
+  );
+
+  // the program: recomputed on every clock tick (t) and seek, never from video events
+  const programNow = hasEdit && videoView === "program" ? programState(shots, project, active, t) : null;
+  const programRef = useRef<ProgramState | null>(null);
+  if (!sameProgram(programRef.current, programNow)) programRef.current = programNow;
+  const program = programRef.current;
+  pausedText.current = () => (program?.caption ? `Paused on ${program.caption.label}, ${program.caption.role}.` : null);
+
+  const chips = useMemo<Record<string, CamChipInfo> | undefined>(() => {
+    if (!hasEdit) return undefined;
+    const out: Record<string, CamChipInfo> = {};
+    for (const c of project.cameras) out[c.id] = { n: cameraNumber(project.cameras, c.id) ?? 0, color: cameraColor(project.cameras, c.id), reuse: cameraReuses(project.cameras, c.id) };
+    return out;
+  }, [hasEdit, project.cameras]);
+  const blocksByCamera = useMemo(() => Object.fromEntries(lanes.map((l) => [l.camera.id, l.blocks])), [lanes]);
+
   // ---- song map: analysis, state, selection, edits and their keys (lib/useSongMapEditing) ----
   const map = useSongMapEditing({
     project, jobs, engineLost: readOnly, masterSet: master !== "unset", seekTo, play, now: () => live.current.t, t,
@@ -393,6 +475,17 @@ export default function TimelineScreen() {
 
   const { ms, setSelection } = map;
   const mapData = ms.data;
+  // the song map and the EDIT lane share the side panel: choosing in one clears the other
+  const selectShots = useCallback(
+    (sel: EditSelection | null) => {
+      setEditSel(sel);
+      if (sel) setSelection(null);
+    },
+    [setSelection],
+  );
+  useEffect(() => {
+    if (map.selection) setEditSel(null);
+  }, [map.selection]);
   // auto-follow is suspended for the whole drag and comes back on release; playback never pauses
   const followBeforeDrag = useRef<boolean | null>(null);
   const onDragActive = useCallback(
@@ -413,8 +506,9 @@ export default function TimelineScreen() {
 
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
-  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection });
-  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection };
+  const editKeys = { hasEdit, shots, editSel, selectShots, toggleView: () => setVideoView(videoView === "program" ? "cameras" : "program") };
+  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys });
+  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -422,7 +516,10 @@ export default function TimelineScreen() {
         if (modalOpen()) return;
         if (keys.current.maximised) setMaximised(null);
         // a popover or menu closes first (its own handler); a field reverts first
-        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) keys.current.setSelection(null);
+        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) {
+          keys.current.setSelection(null);
+          keys.current.selectShots(null);
+        }
         return;
       }
       if (modalOpen() || isTyping(e.target)) return;
@@ -436,6 +533,19 @@ export default function TimelineScreen() {
         e.preventDefault();
         fn();
       };
+      if (k.hasEdit) {
+        if (e.code === "KeyP" && !e.shiftKey) return act(k.toggleView);
+        if (e.code === "Comma" || e.code === "Period") {
+          const dir = e.code === "Period" ? 1 : -1;
+          if (e.shiftKey) return act(() => k.selectShots(extendBy(k.shots, k.editSel, now, dir)));
+          const to = cutTarget(k.shots, now, dir);
+          return act(() => {
+            if (!to) return;
+            k.selectShots(shotSelection(to));
+            k.seekTo(to.start);
+          });
+        }
+      }
       // e.code first for the punctuation keys: their e.key varies with the keyboard layout
       const key = e.code === "Backslash" ? "\\" : e.code === "Equal" ? "=" : e.code === "Minus" ? "-" : e.key;
       switch (key) {
@@ -470,9 +580,7 @@ export default function TimelineScreen() {
       else if (e.code === "KeyJ") act(() => k.seekTo(now - J_BACK_S));
       else if (e.code === "KeyT")
         act(() => {
-          // a zero-width toggle makes the same time re-read
-          spokenFlip.current = !spokenFlip.current;
-          setSpoken(signedTimecode(now, fps) + (spokenFlip.current ? "​" : ""));
+          speak(signedTimecode(now, fps));
         });
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -487,7 +595,36 @@ export default function TimelineScreen() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp, true);
     };
-  }, [fps]);
+  }, [fps, speak]);
+
+  // The generator controls (EditPanel, Task 9) go in the right column of `.tl-top`; until then it is one column.
+  const editPanel: ReactNode = null;
+  const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
+  const editSlot = showEditLane
+    ? {
+        chips,
+        head: <EditLaneHead view={editView} error={edit.error} saving={edit.saving} onRetry={() => void edit.refetch()} />,
+        lane: (
+          <EditLane
+            shots={shots}
+            project={project}
+            blocks={blocksByCamera}
+            view={view}
+            widthPx={widthPx}
+            masterDuration={masterDuration}
+            selection={editSel}
+            unsure={mapData?.grid.unsure ?? []}
+            beatPeriod={mapData?.grid ? beatPeriod(mapData.grid) : null}
+            note={editLaneNote(editView, edit.error)}
+            overlay={<DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />}
+            onSelect={selectShots}
+            onSeek={seekTo}
+            onDragActive={onDragActive}
+            onPan={panView}
+          />
+        ),
+      }
+    : null;
 
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
@@ -530,19 +667,25 @@ export default function TimelineScreen() {
       )}
 
       {lanes.length > 0 && (
-        <VideoGrid
-          lanes={lanes}
-          projectId={project.id}
-          sync={project.sync}
-          fps={fps}
-          active={active}
-          outputAspect={outputAspect}
-          selectedCam={selectedCam}
-          maximised={maximised}
-          onSelect={setSelectedCam}
-          onToggleMax={toggleMax}
-          events={events}
-        />
+        <div className={editPanel && master !== "unset" ? "tl-top" : "tl-top solo"}>
+          <VideoGrid
+            lanes={lanes}
+            projectId={project.id}
+            sync={project.sync}
+            fps={fps}
+            active={active}
+            outputAspect={outputAspect}
+            selectedCam={selectedCam}
+            maximised={maximised}
+            onSelect={setSelectedCam}
+            onToggleMax={toggleMax}
+            events={events}
+            mode={videoView}
+            program={program}
+            chips={chips}
+          />
+          {master !== "unset" && editPanel}
+        </div>
       )}
 
       <Transport
@@ -561,6 +704,7 @@ export default function TimelineScreen() {
         onFit={fit}
         canZoom={canZoom}
         onFollow={following ? null : followNow}
+        viewMode={hasEdit ? { value: videoView, onChange: setVideoView } : null}
       />
 
       <div className={master === "unset" ? "tl-body solo" : "tl-body"}>
@@ -582,6 +726,7 @@ export default function TimelineScreen() {
         onSeek={seekTo}
         onZoomAt={zoomAround}
         onPan={pan}
+        edit={editSlot}
         songMap={{
           head: (
             <SongMapHead

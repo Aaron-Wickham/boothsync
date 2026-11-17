@@ -557,3 +557,61 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .save-state.danger-text, .danger-text { color: var(--danger); }
 .save-state .inline-btn.danger-text { color: var(--danger); }
 .name-field { display: flex; flex-direction: column; font-size: var(--fs-sm); }
+
+/* ---- The cut: EDIT lane and Program monitor (Phase 2b) ---- */
+.tl-top { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); gap: var(--sp-2); align-items: start; margin-bottom: var(--sp-3); }
+.tl-top.solo { grid-template-columns: minmax(0, 1fr); }
+.tl-top .video-grid { margin-bottom: 0; }
+
+.cam-chip {
+  display: inline-grid; place-items: center; flex: none; width: var(--cam-chip); height: var(--cam-chip); border-radius: var(--r-sm);
+  font-size: var(--fs-xs); font-weight: 600; line-height: 1; color: var(--bg);
+}
+.cam-chip.reuse { background-image: var(--cam-pattern); }
+.lane-head-top .cam-chip, .tile-cap .cam-chip { margin-right: 0; }
+
+/* Program: every tile in one cell, one visible. The picture is 16:9 and never taller than --program-max-h. */
+.video-grid.program { grid-template-columns: minmax(0, 1fr); max-width: calc(var(--program-max-h) * 16 / 9); position: relative; }
+.video-grid.program .tile, .video-grid.program .program-overlay { grid-area: 1 / 1; }
+.video-grid.program .tile-box { border-color: var(--border); }
+.program-overlay { position: relative; aspect-ratio: 16 / 9; pointer-events: none; min-width: 0; }
+.program-overlay .slate, .tile-box .slate {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: var(--sp-3); text-align: center;
+  color: var(--text-muted); font-size: var(--fs-sm); background: var(--surface-2); pointer-events: none;
+}
+.program-overlay .slate { border: 1px solid var(--border); border-radius: var(--r-sm); }
+.program-overlay .tile-cap { top: 0; bottom: auto; left: 0; border-top-right-radius: 0; border-bottom-right-radius: var(--r-sm); border-top-left-radius: var(--r-sm); }
+.program-overlay .tile-cap .row { display: flex; align-items: center; gap: var(--sp-2); }
+.cap-locked { font-size: var(--fs-xs); }
+
+/* The EDIT lane: shots are quiet tints; the drop line stays the brightest thing in the row. */
+.edit-head { height: var(--edit-lane-h); overflow: hidden; }
+.edit-head .lane-head-note { line-height: 1.1; }
+.edit-lane { position: relative; height: var(--edit-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; cursor: pointer; }
+.edit-lane .lane-note { z-index: 4; }
+.edit-lane .outside-master { z-index: 3; }
+.edit-lane .drop-line { z-index: 5; }
+.shot {
+  --shot-color: var(--text-muted);
+  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); overflow: hidden;
+  white-space: nowrap; font: 400 var(--fs-sm) var(--font-ui); color: var(--text); text-align: left; cursor: pointer; z-index: 1;
+  background-color: color-mix(in oklab, var(--shot-color) var(--shot-tint), var(--surface-2));
+  border: 0; border-left: 1px solid var(--bg); border-top: var(--shot-edge) solid var(--shot-color); border-radius: var(--r-sm);
+  transition: background-color var(--t-fast);
+}
+.shot:hover { background-color: color-mix(in oklab, var(--shot-color) var(--shot-tint-hover), var(--surface-2)); }
+.shot.clip-l { border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.shot.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.shot.reuse { background-image: var(--cam-pattern); }
+.shot.tiny { border-top-width: 0; padding: 0; }
+.shot.no-camera { border-top-color: transparent; }
+.shot[aria-current="true"], .shot[aria-selected="true"] { background-color: var(--selected-bg); }
+.shot[aria-current="true"] { box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
+.shot.locked::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--lock-bar); background: var(--text-muted); }
+.shot-lock { flex: none; margin-left: auto; color: var(--text); }
+.shot-label { display: flex; min-width: 0; overflow: hidden; }
+.shot-gap, .shot-held { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.shot-gap { display: grid; place-items: center; background: var(--hatch-offline); font-size: var(--fs-xs); color: var(--text-muted); }
+.shot-held { background: var(--hatch-unsure); }
+.shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; }
+.shot-range { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; z-index: 2; }

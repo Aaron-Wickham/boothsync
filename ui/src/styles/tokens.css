@@ -37,6 +37,20 @@
     color-mix(in oklab, var(--st-review) 16%, transparent) 3px 6px
   );
 
+  /* The cut (Phase 2b). Camera identity only, never status. Ratios are against --surface. */
+  --cam-1: #7aa2ff;
+  --cam-2: #f08bd6;
+  --cam-3: #bfd95e;
+  --cam-4: #4cc4ae;
+  --cam-5: #b8a2ff;
+  --cam-6: #e3cf78;
+  /* camera 7 and up: --cam-((n-1) mod 6 + 1) plus horizontal lines, so it never reads as a diagonal hatch */
+  --cam-pattern: repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in oklab, var(--bg) 40%, transparent) 3px 4px);
+  --shot-tint: 22%;
+  --shot-tint-hover: 30%;
+  --shot-edge: 3px;
+  --lock-bar: 2px;
+
   --font-ui: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
@@ -67,6 +81,10 @@
   --strip-h: 72px;
   --wave-h: 120px;
   --grid-max-h: 55dvh;
+  --program-max-h: 45dvh;
+  --edit-lane-h: 40px;
+  --cam-chip: 16px;
+  --pct-input-w: 48px;
   --selected-bar: 2px;
   --tile-tool-rest: 0.6;
   --reason-max-w: 24ch;

@@ -1,0 +1,73 @@
+import type { Project, Shot } from "../api/types";
+import { shotAt } from "../lib/edit";
+import { shotLabel } from "../lib/shotLabel";
+import CamChip from "./CamChip";
+import { roleLabel } from "./Lane";
+import RecSuffix from "./RecSuffix";
+
+export const OUTSIDE_SLATE = "Outside the edit. The program starts at 0:00:00.000.";
+export const NO_FOOTAGE_SLATE = "No camera has footage here.";
+
+/** What the program shows at one moment: the shot, the camera on air, or a slate in its place. */
+export interface ProgramState {
+  shot: Shot | null;
+  /** the camera whose tile is visible; null when a slate covers the picture */
+  cameraId: string | null;
+  slate: string | null;
+  /** the shot's camera, for the caption (also over a slate the user chose) */
+  caption: {
+    number: number | null;
+    color: string;
+    reuse: boolean;
+    label: string;
+    role: string;
+    suffix: string | null;
+    locked: boolean;
+  } | null;
+}
+
+/**
+ * Which camera is on air at master time `t`. `active` is the recording under the playhead per
+ * camera (null where the camera has no footage). A no_footage shot that still carries a camera
+ * shows that camera wherever it covers the playhead and a slate over the rest.
+ */
+export function programState(shots: Shot[], project: Pick<Project, "cameras"> & Partial<Project>, active: Record<string, string | null>, t: number): ProgramState {
+  const shot = shotAt(shots, t);
+  if (!shot) return { shot: null, cameraId: null, slate: OUTSIDE_SLATE, caption: null };
+  const l = shotLabel(shot, project);
+  const caption = l.camera
+    ? { number: l.number, color: l.color, reuse: l.reuse, label: l.label, role: roleLabel(l.camera.role), suffix: l.suffix, locked: shot.locked }
+    : null;
+  if (!l.camera) return { shot, cameraId: null, slate: NO_FOOTAGE_SLATE, caption };
+  const id = l.camera.id;
+  if (active[id]) return { shot, cameraId: id, slate: null, caption };
+  if (shot.flags.includes("no_footage") || shot.recording_id === null) {
+    const slate = shot.locked ? `${l.camera.label} has no footage here. You chose it for this shot.` : NO_FOOTAGE_SLATE;
+    return { shot, cameraId: null, slate, caption };
+  }
+  return { shot, cameraId: id, slate: null, caption }; // the tile's own slate explains it
+}
+
+/** Caption and program slates over the stacked tiles. The tiles themselves are in VideoGrid (they never unmount). */
+export function ProgramOverlay({ state }: { state: ProgramState }) {
+  const c = state.caption;
+  return (
+    <div className="program-overlay">
+      {state.slate && (
+        <div className="slate">
+          <span>{state.slate}</span>
+        </div>
+      )}
+      {c && (
+        <div className="tile-cap">
+          <div className="row">
+            <CamChip n={c.number} color={c.color} reuse={c.reuse} />
+            <span className="clamp">{`${c.label} · ${c.role}`}</span>
+            <RecSuffix suffix={c.suffix} />
+            {c.locked && <span className="muted cap-locked">Locked</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
