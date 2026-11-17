@@ -8,3 +8,4 @@ ui/dist/
 
 # tsc -b build info
 ui/tsconfig.tsbuildinfo
+.design-steward/

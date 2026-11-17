@@ -12,6 +12,7 @@ import JobsButton from "./JobsButton";
 import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
+import Logo from "../ui/Logo";
 
 const NO_JOBS: Job[] = [];
 const STEP_SLUGS = ["import", "sync", "timeline"];
@@ -84,7 +85,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
     <>
       <header className="app-bar">
         <Link to="/" className="brand">
-          SetCut
+          <Logo />
         </Link>
         {projectId && (
           <>

@@ -19,7 +19,7 @@ a.btn, .brand, .step { text-decoration: none; }
   height: var(--appbar-h); padding: 0 var(--sp-4);
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.brand { font-weight: 600; color: var(--text); }
+.brand { display: inline-flex; align-items: center; color: var(--text); }
 .brand:hover { text-decoration: none; }
 .screen { max-width: 880px; margin: 0 auto; padding: var(--sp-5) var(--sp-4); }
 .screen-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-4); }
