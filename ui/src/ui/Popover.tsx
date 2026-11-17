@@ -1,0 +1,54 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLocation } from "react-router-dom";
+import { useLayer } from "./layers";
+
+/**
+ * Non-modal panel under its anchor. Esc (through the layer stack), a mousedown outside it and the
+ * anchor, or a route change closes it. Needs a router above it.
+ */
+export function Popover({ anchorRef, open, onClose, label, children }: { anchorRef: RefObject<HTMLElement | null>; open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const cb = useRef(onClose);
+  cb.current = onClose;
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useLayer(open, () => {
+    cb.current();
+    anchorRef.current?.focus();
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !anchorRef.current?.contains(t)) cb.current();
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open, anchorRef]);
+
+  const { key } = useLocation();
+  const first = useRef(key);
+  useEffect(() => {
+    if (key === first.current) return;
+    first.current = key;
+    cb.current();
+  }, [key]);
+
+  // under the anchor, right edges aligned, kept inside the viewport
+  useLayoutEffect(() => {
+    if (!open) return setPos(null);
+    const a = anchorRef.current?.getBoundingClientRect();
+    const p = ref.current?.getBoundingClientRect();
+    if (!a || !p) return;
+    const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
+    setPos({ top: a.bottom + 4, left });
+  }, [open, anchorRef]);
+
+  if (!open) return null;
+  return (
+    <div ref={ref} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
+      {children}
+    </div>
+  );
+}

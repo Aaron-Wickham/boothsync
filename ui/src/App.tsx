@@ -6,6 +6,7 @@ import SyncReview from "./screens/SyncReview";
 import TimelineScreen from "./screens/TimelineScreen";
 import HomeShell from "./shell/HomeShell";
 import ProjectShell from "./shell/ProjectShell";
+import { ToastProvider } from "./ui/Toast";
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -19,18 +20,20 @@ function Placeholder({ title }: { title: string }) {
 export default function App() {
   return (
     <EngineProvider>
-      <Routes>
-        <Route element={<HomeShell />}>
-          <Route path="/" element={<ProjectsHome />} />
-          <Route path="*" element={<main className="screen"><Placeholder title="Not found" /></main>} />
-        </Route>
-        <Route path="/p/:id" element={<ProjectShell />}>
-          <Route index element={<Navigate to="import" replace />} />
-          <Route path="import" element={<ImportScreen />} />
-          <Route path="sync" element={<SyncReview />} />
-          <Route path="timeline" element={<TimelineScreen />} />
-        </Route>
-      </Routes>
+      <ToastProvider>
+        <Routes>
+          <Route element={<HomeShell />}>
+            <Route path="/" element={<ProjectsHome />} />
+            <Route path="*" element={<main className="screen"><Placeholder title="Not found" /></main>} />
+          </Route>
+          <Route path="/p/:id" element={<ProjectShell />}>
+            <Route index element={<Navigate to="import" replace />} />
+            <Route path="import" element={<ImportScreen />} />
+            <Route path="sync" element={<SyncReview />} />
+            <Route path="timeline" element={<TimelineScreen />} />
+          </Route>
+        </Routes>
+      </ToastProvider>
     </EngineProvider>
   );
 }

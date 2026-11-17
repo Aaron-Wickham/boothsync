@@ -1,4 +1,4 @@
-/* Design-system primitives (Button, Field, Segmented, Switch, Slider). Loaded after app.css. */
+/* Design-system primitives (Button, Field, Segmented, Switch, Slider, Menu, Popover, Dialog, Toast). Loaded after app.css. */
 
 /* Button: md 32px, sm 28px, lg 40px */
 .btn { border-radius: var(--r-sm); }
@@ -28,3 +28,28 @@
 .slider-range { flex: 1; min-width: 0; accent-color: var(--accent); }
 .slider-range:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .slider-number { width: 64px; flex: none; }
+
+/* Overlays: one elevation (--shadow-pop, --r-md), stacked menu < popover < dialog < toast */
+.menu { z-index: var(--z-menu); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
+.menu.menu-start { right: auto; left: 0; }
+.menu-item { display: flex; align-items: center; gap: var(--sp-1); }
+.menu-item .menu-check { flex: none; width: 1em; text-align: center; }
+.menu-item .menu-label { flex: 1; min-width: 0; }
+.menu-item .menu-sub { flex: none; color: var(--text-muted); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.popover { z-index: var(--z-popover); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
+.popover.ui-popover { position: fixed; right: auto; max-width: calc(100vw - 2 * var(--sp-2)); }
+.overlay { z-index: var(--z-dialog); }
+.dialog { border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
+.dialog-body { overflow-y: auto; max-height: calc(100dvh - 30vh); }
+
+/* Toast: bottom centre, above everything */
+.toast-region {
+  position: fixed; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: var(--z-toast);
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); max-width: calc(100vw - 2 * var(--sp-4));
+}
+.toast {
+  display: flex; align-items: center; gap: var(--sp-3); min-height: var(--ctl-h); padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop); font-size: var(--fs-md);
+}
