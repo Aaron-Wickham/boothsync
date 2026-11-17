@@ -285,14 +285,52 @@ def test_sustained_rephase_switches_at_first_new_vote():
     assert any(s <= beats[92] + 0.05 and e >= beats[98] - 0.05 for s, e in g.contested)
 
 
-def test_rephase_after_long_vote_free_stretch_contests_at_most_16_bars():
-    """I-3: contested spans never bridge more than 16 bars of vote-free time."""
+def test_rephase_after_long_vote_free_stretch_is_contested_whole():
+    """I-3 (round 2): at a bar-phase change the WHOLE vote-free stretch before the first
+    new-phase vote is contested (the change could be anywhere in it), however long."""
     env, beats, _, dur = loop((140, 140), 80)
-    true_d = [beats[i * 4] for i in range(10)] + [beats[i * 4 + 2] for i in range(50, 79)]
-    g = build(q(beats), q(true_d), env, (0.0, dur))
-    bar_s = 4 * 60 / 140
-    for s, e in g.contested:
-        assert e - s <= 16 * bar_s + 0.5
+    raw_d = [beats[i * 4] for i in range(10)] + [beats[i * 4 + 2] for i in range(50, 79)]
+    g = build(q(beats), q(raw_d), env, (0.0, dur))
+    assert any(s <= beats[36] + 0.05 and e >= beats[202] - 0.05 for s, e in g.contested)
+
+
+def test_sparse_disagreeing_votes_do_not_chain_beyond_16_bars():
+    """I-3: disagreeing raw downbeats more than 16 bars apart never chain into one span."""
+    env, beats, _, dur = loop((140, 140), 80)
+    stray = {10, 30, 50, 70}
+    raw_d = [beats[i * 4 + (2 if i in stray else 0)] for i in range(80)]
+    g = build(q(beats), q(raw_d), env, (0.0, dur))
+    assert g.contested == []
+    downs_g = np.array([b.t for b in g.beats if b.beat_in_bar == 1])
+    assert np.max(nearest_err(downs_g, beats[::4])) < 0.02
+
+
+@pytest.mark.parametrize("b1", [146, 148])
+@pytest.mark.parametrize("gap", [8, 12, 16, 20])
+def test_tempo_step_inside_gap_with_onsets_never_confident_and_wrong(b1, gap):
+    """I-1 (round 2): drums audible in the gap (raw beats missing, envelope intact) and the
+    tempo steps inside it: every confident beat must be within 20 ms of a true beat."""
+    env, beats, downs, dur = loop(step_curve(140, b1), 40)
+    lo = 80 - gap // 2
+    keep = np.ones(len(beats), bool)
+    keep[lo : lo + gap] = False
+    g = build(q(beats[keep]), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02), (near[conf >= 0.5].max(), g.repaired)
+
+
+@pytest.mark.parametrize("b1", [156, 158])
+def test_large_instant_tempo_step_never_confident_and_wrong(b1):
+    """An instant 11-13% tempo step (clean raw beats, ~6 min loop): beyond what the tracker
+    follows smoothly; may become unsure but never confident-and-wrong."""
+    env, beats, downs, dur = loop(step_curve(140, b1), 200)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02)
 
 
 def test_half_beat_discontinuity_is_capped_and_unsure():
@@ -343,3 +381,23 @@ def test_bar_zero_before_first_downbeat():
     env, beats, downs, dur = loop((140, 140), 16)
     g = build(q(beats[2:]), q(downs[1:]), env, (0.0, dur))
     assert [(b.bar, b.beat_in_bar) for b in g.beats[:3]] == [(0, 3), (0, 4), (1, 1)]
+
+
+def test_half_beat_discontinuity_with_onsets_keeps_confirmed_beats():
+    """A seam between runs half a beat apart: fill beats the onsets confirm (within SNAP_TOL of
+    their onset peaks) are not blanket-capped; anything confident is on an onset."""
+    env, beats, downs, dur = loop((140, 140), 40)
+    shift = (beats[1] - beats[0]) / 2
+    audio_beats = np.concatenate([beats[:80], beats[80:] + shift])
+    # rebuild an envelope whose onsets follow the shifted beats
+    e = np.zeros(int((dur + 1) * RATE))
+    for x in audio_beats:
+        e[int(round(x * RATE))] = 1.0
+    raw = np.delete(audio_beats, [78, 79, 80, 81])  # no raw beats right at the seam
+    g = build(q(raw), q(downs), e, (0.0, dur + shift))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(audio_beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02)
+    seam = (gt > audio_beats[77] + 0.01) & (gt < audio_beats[82] - 0.01)
+    assert (conf[seam] >= 0.5).any()  # onset-confirmed seam beats are usable

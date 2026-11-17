@@ -8,7 +8,11 @@ Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
    50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
    the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
    x2; a genuine tempo change of more than 15% inside one set is therefore not followed (it would be
-   rejected as a lock-up and end up unsure) -- acceptable for beat-matched DJ sets.
+   rejected as a lock-up and end up unsure) -- acceptable for beat-matched DJ sets. The +-60 s
+   prior also lags an *instant* tempo step: after a step of more than ~6-7% (the run tolerance),
+   runs near the step on the minority side are rejected, so up to tens of seconds around it are
+   bridged / re-tracked and come out either onset-confirmed or unsure (never confident-and-wrong);
+   the shorter the clip, the larger that share. Gradual DJ tempo moves are followed normally.
 2. Runs: a tracker walks the raw beats predicting each next beat from a linear regression of beat
    time vs beat index over the last 16 matches, taking the nearest raw beat within ~7% of a period
    and ignoring spurious extras. Runs whose tempo is > 6% off the local prior (x1.25 / x1.5 / x2 /
@@ -20,11 +24,16 @@ Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
    the output is sub-frame and not +-10 ms jittery, and follows gradual tempo glides.
 4. Gaps between runs are bridged with an interpolated tempo (edge periods from 32-match fits)
    when the beat count across the gap is unambiguous (|n - round(n)| <= 0.2); otherwise the gap
-   is a phase discontinuity: filled, confidence capped at DISC_CONF unless re-tracked.
+   is a phase discontinuity: filled, confidence capped at DISC_CONF unless its own onsets
+   confirm the beat (onset target within SNAP_TOL).
 5. Weak regions (little raw-beat support: lock-ups, long gaps) are re-tracked by dynamic
    programming over the low-band onset envelope, constrained to +-4% of the neighbouring tempo and
-   anchored at the confident beats on either side. The re-track replaces the grid only if the
-   onset envelope clearly prefers it.
+   anchored at the confident beats on either side. The re-track replaces the grid when it differs
+   anywhere by more than SNAP_TOL and the onsets prefer it (better on/off-beat agreement or closer
+   to the onset peaks). Then every made-up beat is checked on its own against its onset target
+   (local fit of sub-frame onset peaks): moved onto it when > SNAP_MOVE off and the move stays
+   beat-like, and never confident when still > SNAP_TOL off. A discontinuity beat is capped at
+   DISC_CONF unless confirmed (target within SNAP_TOL, or its own peak within SNAP_TOL / 2).
 6. Confidence per beat = raw-beat support (+-4 beats) and low-band onset agreement (+-8 beats:
    onset energy on the beat vs between beats). Beats the grid made up (bridged gaps, discontinuity
    fills, re-tracks) longer than SHORT_FILL beats are judged on their own beats only -- no support
@@ -52,8 +61,8 @@ Output contract (`Grid`):
   confidence still applies): (a) >= 4 consecutive raw downbeats agree on a beat other than the
   grid's beat 1 (the grid kept the surrounding phase), and (b) at a bar-phase change, the
   vote-free stretch between the last raw downbeat of the old phase and the first of the new.
-  A span never bridges more than CONTEST_MAX_BARS (16) bars of vote-free time; spans < 2 bars
-  apart merge. Inside one, cutting on a beat is fine, but "beat 1" may be beat 3 (or 2/4): drop
+  For (a), consecutive disagreeing votes more than CONTEST_MAX_BARS (16) bars apart never chain
+  into one span; (b) covers the whole vote-free stretch however long. Spans < 2 bars apart merge. Inside one, cutting on a beat is fine, but "beat 1" may be beat 3 (or 2/4): drop
   detection should not promote a drop there to high confidence on bar phase alone, and bar-
   aligned edits should prefer bar lines outside it.
 - `tempo`: (t, bpm) at each downbeat, from a +-16 beat fit within continuous stretches.
@@ -83,9 +92,14 @@ TEMPO_DEV = 0.06  # run tempo vs local prior
 RETRACK_DEV = 0.04  # DP re-track tempo freedom vs neighbours
 SHORT_FILL = 2  # made-up stretches up to this long keep their neighbours' evidence
 SWITCH_COST = 10.0  # Viterbi cost of a bar-phase change (in vote-weight units)
-CONTEST_MAX_BARS = 16  # a contested span never bridges more vote-free time than this
+CONTEST_MAX_BARS = 16  # disagreeing votes further apart than this never chain into one span
 DISC_PEN = 24.0  # run-chain cost of a phase discontinuity (in matched beats)
 DISC_CONF = 0.3  # confidence cap for beats at an unrepaired phase discontinuity
+PEAK_WIN = 0.06  # s: onset peaks this close to a made-up beat are evidence for/against it
+SNAP_TOL = 0.012  # s: a made-up beat further than this from its onset target is never confident
+#   (12 ms + ~5 ms target noise keeps every confident made-up beat within the 20 ms bar)
+SNAP_MOVE = 0.008  # s: a made-up beat further than this from its onset target is moved onto it
+SYNTH_RAW_TOL = 0.015  # s: raw-beat support tolerance for made-up beats
 
 
 class GridBeat(BaseModel):
@@ -349,18 +363,88 @@ def _agreement(a: np.ndarray, b: np.ndarray, floor: float, half: int = FIT_HALF)
     return (sa - sb) / (sa + sb + n * floor)
 
 
+def _onset_peaks(env, rate, x, h_min: float, half: float = PEAK_WIN) -> np.ndarray:
+    """Strongest local onset-envelope peak (>= h_min) within +-half of each time in x, at sub-frame
+    precision (parabolic interpolation); NaN where there is none."""
+    out = np.full(len(x), np.nan)
+    h = int(round(half * rate))
+    n = len(env)
+    for i, xi in enumerate(np.asarray(x)):
+        c = int(round(xi * rate))
+        lo, hi = max(1, c - h), min(n - 1, c + h + 1)
+        if hi <= lo:
+            continue
+        seg = env[lo:hi]
+        f = lo + np.flatnonzero((seg >= env[lo - 1 : hi - 1]) & (seg >= env[lo + 1 : hi + 1])
+                                & (seg > 0) & (seg >= h_min))
+        if not len(f):
+            continue
+        f = int(f[np.argmax(env[f])])
+        y0, y1, y2 = float(env[f - 1]), float(env[f]), float(env[f + 1])
+        den = y0 - 2 * y1 + y2
+        d = 0.5 * (y0 - y2) / den if den < 0 else 0.0
+        out[i] = (f + float(np.clip(d, -0.5, 0.5))) / rate
+    return out
+
+
 def _env_bias(env, rate, t, mask) -> float:
     """Systematic offset of envelope peaks vs grid beats (from well-supported beats)."""
-    h = 4
-    offs = []
-    for x in t[mask][:: max(1, int(mask.sum() // 2000))]:
-        c = int(round(x * rate))
-        if c - h < 0 or c + h + 1 > len(env):
-            continue
-        seg = env[c - h : c + h + 1]
-        if seg.max() > 0:
-            offs.append((int(np.argmax(seg)) - h) / rate)
+    x = t[mask][:: max(1, int(mask.sum() // 2000))]
+    pk = _onset_peaks(env, rate, x, 0.0, half=0.04)
+    offs = (pk - x)[~np.isnan(pk)]
     return float(np.clip(np.median(offs), -0.03, 0.03)) if len(offs) >= 16 else 0.0
+
+
+def _onset_targets(t, synth, env, rate, bias, h_min) -> np.ndarray:
+    """Where the onsets put each made-up beat: a local linear fit (beat index vs onset-peak time,
+    peaks of tracked neighbours included) of the bias-corrected onset peaks, over +-3 beats or, when
+    clearly better (a tempo step inside the window), over the 3 beats on one side. Single peaks
+    scatter ~+-9 ms at 100 fps (kick vs bass-only beats); the fit halves that. NaN where fewer
+    than 3 peaks are near."""
+    out = np.full(len(t), np.nan)
+    idx = np.flatnonzero(synth)
+    if not len(idx):
+        return out
+    near = np.unique(np.clip(np.concatenate([idx + k for k in range(-3, 4)]), 0, len(t) - 1))
+    pk = np.full(len(t), np.nan)
+    pk[near] = _onset_peaks(env, rate, t[near] + bias, h_min) - bias
+    for i in idx:
+        best = None
+        for lo, hi in ((i - 3, i + 4), (i - 3, i + 1), (i, i + 4)):  # centred, left, right
+            js = np.arange(max(0, lo), min(len(t), hi))
+            js = js[~np.isnan(pk[js])]
+            if len(js) < 3 or not np.any(js == i):
+                continue
+            a, c = _linfit(js.astype(float), pk[js])
+            rms = float(np.sqrt(np.mean((pk[js] - (c + a * js)) ** 2)))
+            if best is None or rms < best[0] - 0.002:  # one-sided only if clearly better (a kink)
+                best = (rms, c + a * i)
+        if best is not None:
+            out[i] = best[1]
+    return out
+
+
+def _snap_made_up(t, synth, p, env, rate, bias, h_min) -> np.ndarray:
+    """Move each made-up beat onto its onset target (see `_onset_targets`) when it is more than
+    SNAP_MOVE away and the move keeps the interval to the previous beat beat-like."""
+    t = t.copy()
+    tgt = _onset_targets(t, synth, env, rate, bias, h_min)
+    for i in np.flatnonzero(synth & ~np.isnan(tgt)):
+        if abs(tgt[i] - t[i]) <= SNAP_MOVE:
+            continue
+        if i == 0 or 0.9 * p[i] <= tgt[i] - t[i - 1] <= 1.1 * p[i]:
+            t[i] = tgt[i]
+    return t
+
+
+def _peak_misfit(env, rate, x, bias, h_min) -> float:
+    """Mean distance (s, capped at PEAK_WIN) from beats to their onset peaks; beats with no peak
+    count as PEAK_WIN."""
+    if len(x) == 0:
+        return PEAK_WIN
+    pk = _onset_peaks(env, rate, np.asarray(x) + bias, h_min)
+    d = np.where(np.isnan(pk), PEAK_WIN, np.minimum(np.abs(pk - (np.asarray(x) + bias)), PEAK_WIN))
+    return float(d.mean())
 
 
 def _dp_retrack(env, rate, ta, tb, period, bias):
@@ -501,10 +585,12 @@ def _tempo_periods(t: np.ndarray, disc: np.ndarray) -> np.ndarray:
     return out
 
 
-def _raw_support(t: np.ndarray, p: np.ndarray, b: np.ndarray) -> np.ndarray:
+def _raw_support(t: np.ndarray, p: np.ndarray, b: np.ndarray, tol: float = 0.025) -> np.ndarray:
+    if len(t) == 0:
+        return np.zeros(0)
     idx = np.clip(np.searchsorted(b, t), 1, len(b) - 1)
     near = np.minimum(np.abs(b[idx] - t), np.abs(b[idx - 1] - t))
-    return (near <= np.maximum(0.025, 0.06 * p)).astype(float)
+    return (near <= np.maximum(tol, 0.06 * p)).astype(float)
 
 
 def _periods(t: np.ndarray) -> np.ndarray:
@@ -523,6 +609,7 @@ def _confidence(t, p, synth, b, env, rate, bias):
     interpolating one or two beats between tracked beats cannot drift.
     """
     r = _raw_support(t, p, b)
+    r[synth] = _raw_support(t[synth], np.zeros(int(synth.sum())), b, tol=SYNTH_RAW_TOL)
     r_loc = _window_mean(r, 4)
     a, bb = _onsets(env, rate, t, p, bias)
     base = a[(r_loc >= 0.75) & ~synth]
@@ -532,7 +619,9 @@ def _confidence(t, p, synth, b, env, rate, bias):
     for i, j in _segments(synth):
         if j - i > SHORT_FILL:
             rs = _window_mean(r[i:j], 4)
-            os_ = _agreement(a[i:j], bb[i:j], floor)
+            # evaluated per beat as well: good beats near the anchors must not vouch for
+            # drifted ones in the middle of the same stretch
+            os_ = np.minimum(_agreement(a[i:j], bb[i:j], floor), _agreement(a[i:j], bb[i:j], floor, half=0))
             conf[i:j] = np.clip(0.2 + 0.6 * rs + 0.5 * os_, 0.0, 1.0)
             r_loc[i:j] = rs
     return conf, r_loc, a, bb, floor
@@ -591,9 +680,10 @@ def _contested(t, p, bib, ph, voted) -> list[tuple[float, float]]:
     """Spans where the grid's bar phase is uncertain (see module doc, "contested"):
     (a) >= 4 consecutive raw downbeats agree with each other on a beat other than the grid's
         beat 1 (the grid kept the surrounding phase);
-    (b) at a bar-phase change, the vote-free stretch between the last raw downbeat of the old
-        phase and the first one of the new phase (where the change could equally have been).
-    No span bridges more than CONTEST_MAX_BARS of vote-free time; spans < 2 bars apart merge."""
+    (b) at a bar-phase change, the WHOLE vote-free stretch between the last raw downbeat of the
+        old phase and the first one of the new phase (the change could be anywhere in it).
+    A run of (a) breaks when two consecutive votes are more than CONTEST_MAX_BARS apart, so (a)
+    never chains across a long vote-free stretch; (b) is not capped. Spans < 2 bars apart merge."""
     bar_s = BEATS_PER_BAR * float(np.median(p))
     cap = CONTEST_MAX_BARS * bar_s
     idx = np.flatnonzero(voted)
@@ -611,7 +701,7 @@ def _contested(t, p, bib, ph, voted) -> list[tuple[float, float]]:
         after = idx[idx >= c]
         end = float(t[after[0]]) if len(after) else float(t[c])
         start = float(t[before[-1]]) if len(before) else float(t[0])
-        spans.append((max(start, end - cap), end))
+        spans.append((start, end))
     return _merge(spans, 2 * bar_s)
 
 
@@ -652,6 +742,8 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     p = _periods(t)
     bias = _env_bias(env, env_rate, t, _window_mean(_raw_support(t, p, b), 4) >= 0.75)
     conf, r_loc, a, bb, floor = _confidence(t, p, ~np.isnan(sup), b, env, env_rate, bias)
+    sup_ok = (r_loc >= 0.75) & np.isnan(sup)
+    h_min = 0.3 * float(np.median(a[sup_ok] if sup_ok.sum() >= 16 else a))  # significant onset peak
 
     # re-track weak regions (and discontinuities) from the onset envelope, anchored on
     # supported beats either side; replace only where the envelope clearly prefers the re-track
@@ -679,8 +771,11 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
                 ca, cb = a[i : j + 1], bb[i : j + 1]
                 score_dp = (da.sum() - db.sum()) / (da.sum() + db.sum() + len(da) * floor)
                 score_cur = (ca.sum() - cb.sum()) / (ca.sum() + cb.sum() + len(ca) * floor)
-                same = len(dp) == len(cur) and np.median(np.abs(dp - cur)) < 0.02
-                better = score_dp > score_cur + 0.15 or (disc[i : j + 1].any() and score_dp > score_cur)
+                same = len(dp) == len(cur) and np.max(np.abs(dp - cur)) < SNAP_TOL
+                align_dp = _peak_misfit(env, env_rate, dp[1:-1], bias, h_min)
+                align_cur = _peak_misfit(env, env_rate, cur[1:-1], bias, h_min)
+                better = (score_dp > score_cur + 0.15 or align_dp < align_cur - 0.003
+                          or (disc[i : j + 1].any() and score_dp > score_cur))
                 if not same and score_dp > 0.3 and better:
                     m = len(dp) - 2
                     pieces.append(cols(last, ia + 1))
@@ -692,9 +787,22 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
         pieces.append(cols(last, len(t)))
         t, sup, sw, disc = (np.concatenate([x[c] for x in pieces]) for c in range(4))
         p = _periods(t)
-        # re-tracked beats carry no raw support: their confidence is the onset agreement alone
-        conf, r_loc, a, bb, floor = _confidence(t, p, ~np.isnan(sup), b, env, env_rate, bias)
-    conf = np.where(disc, np.minimum(conf, DISC_CONF), conf)
+    # per-beat onset check of every made-up beat (bridged, discontinuity fill, re-tracked): move it
+    # onto its onset peak when that stays beat-like, else it can never be confident
+    synth = ~np.isnan(sup)
+    t = _snap_made_up(t, synth, p, env, env_rate, bias, h_min)
+    p = _periods(t)
+    conf, r_loc, a, bb, floor = _confidence(t, p, synth, b, env, env_rate, bias)
+    tgt = _onset_targets(t, synth | disc, env, env_rate, bias, h_min)
+    own = _onset_peaks(env, env_rate, t + bias, h_min) - bias
+    # confirmed by the fitted onset target, or by the beat's own peak when it is very close (single
+    # peaks scatter ~+-9 ms, so <= SNAP_TOL / 2 still bounds the error to ~15 ms)
+    on_onset = ((~np.isnan(tgt) & (np.abs(tgt - t) <= SNAP_TOL))
+                | (~np.isnan(own) & (np.abs(own - t) <= SNAP_TOL / 2)))
+    tgt = np.where(np.isnan(tgt), own, tgt)
+    conf = np.where(synth & ~np.isnan(tgt) & ~on_onset, np.minimum(conf, DISC_CONF), conf)
+    # a discontinuity beat is capped unless its own onsets confirm it
+    conf = np.where(disc & ~on_onset, np.minimum(conf, DISC_CONF), conf)
 
     keep = (t >= s0 - 0.02) & (t <= s1)
     t, p, conf, a, sw, disc = t[keep], p[keep], conf[keep], a[keep], sw[keep], disc[keep]
