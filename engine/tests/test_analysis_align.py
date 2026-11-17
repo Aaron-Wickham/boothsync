@@ -14,11 +14,14 @@ P = 60.0 / BPM
 ZONE = (32, 64)  # beat indices [lo, hi): 8 bars
 
 
-def synth(bars=24, zone=None, shift=0.06, parts=("kick", "hats", "mids"), kick_pattern=None, seed=0, extra=None):
+def synth(bars=24, zone=None, shift=0.06, parts=("kick", "hats", "mids"), kick_pattern=None, seed=0, extra=None,
+          offsets=None, hat_pattern=None, mid_pattern=None):
     """Techno-ish loop at 140 BPM, beats at 0.5 + k P. Inside beat indices `zone` the listed parts
     play `shift` s late (all of them: the grid is off; only some: something else is going on).
     `kick_pattern` (beat_in_bar -> list of offsets in beats) replaces the on-beat kick in `zone`.
     `extra` (beat index -> s): beats outside `zone` where every part plays that late.
+    `offsets(part, i)` -> s: added to every part's timing. In `zone`, `hat_pattern` (16th
+    positions in beats -> gain) and `mid_pattern` (16th positions) replace the hats / mids.
     Returns (master, drums stem, nominal beats)."""
     beats = 0.5 + P * np.arange(bars * 4)
     n = int((beats[-1] + 1.0) * SR)
@@ -44,18 +47,24 @@ def synth(bars=24, zone=None, shift=0.06, parts=("kick", "hats", "mids"), kick_p
         inz = zone is not None and zone[0] <= i < zone[1]
 
         def d(part):
-            return shift if inz and part in parts else (extra or {}).get(i, 0.0)
+            base = offsets(part, i) if offsets is not None else 0.0
+            return base + (shift if inz and part in parts else (extra or {}).get(i, 0.0))
 
         if inz and kick_pattern is not None:
             for f in kick_pattern[i % 4]:
                 add(bt + f * P, 0.8 * kick, drums)
         else:
             add(bt + d("kick"), 0.8 * kick, drums)
-        add(bt + d("hats"), 0.15 * hat, drums)
-        add(bt + P / 2 + d("hats"), 0.25 * hat, drums)  # louder off-beat hat
+        if inz and hat_pattern is not None:
+            for f, gain in hat_pattern.items():
+                add(bt + f * P, 0.25 * gain * hat, drums)
+        else:
+            add(bt + d("hats"), 0.15 * hat, drums)
+            add(bt + P / 2 + d("hats"), 0.25 * hat, drums)  # louder off-beat hat
         if i % 2 == 1:
             add(bt + d("mids"), clap, drums)
-        add(bt + d("mids"), pluck, rest)
+        for f in (mid_pattern if inz and mid_pattern is not None else [0.0]):
+            add(bt + f * P + d("mids"), pluck, rest)
         tt = np.arange(int(P * 0.8 * SR)) / SR  # bass on the 8th after the kick
         add(bt + P / 2 + d("kick"), 0.3 * np.sin(2 * np.pi * 55 * tt) * np.minimum(1, tt / 0.005), rest)
     master = np.clip(drums + rest, -1, 1)
@@ -127,9 +136,19 @@ OFFBEAT = {0: [0.5], 1: [0.5], 2: [0.5], 3: [0.5]}  # off-beat kick bar
 SHUFFLE = {0: [0.0], 1: [0.0, 0.75], 2: [0.0], 3: [0.25]}
 
 
-@pytest.mark.parametrize("pattern", [BROKEN, OFFBEAT, SHUFFLE])
-def test_syncopated_kick_is_neither_shifted_nor_flagged(pattern):
-    master, drums, beats = synth(zone=ZONE, kick_pattern=pattern)
+SIXTEENTH_LATE = {k: [0.25] for k in range(4)}  # kick on the "e" of every beat ...
+SIXTEENTH_EARLY = {k: [-0.25] for k in range(4)}
+HATS_E_A = {0.25: 1.0, 0.75: 1.0}  # ... hats on "e" and "a", mids on "e", "&", "a": every
+MIDS_E_AND_A = [0.25, 0.5, 0.75]  # band agrees with a +-1/4-beat shift modulo an 8th note
+
+
+@pytest.mark.parametrize("pattern, hats, mids", [
+    (BROKEN, None, None), (OFFBEAT, None, None), (SHUFFLE, None, None),
+    (SIXTEENTH_LATE, HATS_E_A, MIDS_E_AND_A),  # reviewer att3.py: was shifted 107 ms, confident
+    (SIXTEENTH_EARLY, HATS_E_A, MIDS_E_AND_A),
+])
+def test_syncopated_kick_is_neither_shifted_nor_flagged(pattern, hats, mids):
+    master, drums, beats = synth(zone=ZONE, kick_pattern=pattern, hat_pattern=hats, mid_pattern=mids)
     kick, bands = envs(master, drums)
     g = grid_of(beats)
     assert G.align_grid(g, kick, RATE, bands) == g
@@ -210,3 +229,54 @@ def test_envelope_helpers_from_files(tmp_path):
     assert abs(np.nanmedian(pk - beats[1:-1])) < 0.008
     pk = G._onset_peaks(bands["hats"], RATE, beats[1:-1], 0.0, half=0.02)
     assert abs(np.nanmedian(pk - beats[1:-1])) < 0.004
+
+
+def contract(a, truth):
+    t, c = arr(a), arr(a, "confidence")
+    near = np.array([np.min(np.abs(truth - x)) for x in t])
+    bad = (c >= G.CONF_THRESHOLD) & (near >= 0.02)
+    return [(i, round(near[i] * 1e3)) for i in np.flatnonzero(bad)]
+
+
+@pytest.mark.parametrize("lo, hi, first, last", [
+    (32, 96, 0.025, 0.095),  # reviewer att1.py A: 34 confident beats were left 25-95 ms off
+    (16, 112, 0.030, 0.060),  # A2: 11 left
+])
+def test_glide_of_the_offset_inside_a_stretch_is_never_confident_and_wrong(lo, hi, first, last):
+    """beat_this drifting away from the drums (the offset glides): one shift per stretch cannot
+    follow a glide, so whatever the shift does not bring within 20 ms must not stay confident --
+    the ends a stretch was trimmed to, and shifted beats whose own kick is far from the shift."""
+    extra = {i: first + (last - first) * (i - lo) / (hi - lo - 1) for i in range(lo, hi)}
+    master, drums, beats = synth(bars=32, extra=extra)
+    kick, bands = envs(master, drums)
+    a = G.align_grid(grid_of(beats), kick, RATE, bands)
+    truth = beats + np.array([extra.get(i, 0.0) for i in range(len(beats))])
+    assert contract(a, truth) == []
+
+
+@pytest.mark.parametrize("lead, late", [(0.022, 0.035), (0.025, 0.040)])
+def test_band_reference_never_taken_from_another_track(lead, late):
+    """Reviewer att4.py: track 1 (kick on the grid, its hats and mids `lead` early) runs straight
+    into track 2 (hats and mids on the grid, kick `late`). Measured from track 1's bands, track 2's
+    bands look `lead` late and so 'corroborate' the kick: track 2 was shifted, confident, `late` off
+    its own hats and mids. The reference may not carry the corroboration more than ~15 ms."""
+    def off(part, i):
+        if i < 64:
+            return -lead if part != "kick" else 0.0
+        return late if part == "kick" else 0.0
+
+    master, drums, beats = synth(bars=40, offsets=off)
+    kick, bands = envs(master, drums)
+    a = G.align_grid(grid_of(beats), kick, RATE, bands)
+    assert a.shifted == []
+    assert np.all(arr(a, "confidence")[66:158] < G.CONF_THRESHOLD)
+
+
+def test_span_values_are_plain_floats():
+    master, drums, beats = synth(zone=ZONE, shift=0.06, parts=("kick",))
+    kick, bands = envs(master, drums)
+    a = G.align_grid(grid_of(beats), kick, RATE, bands)
+    assert a.unsure and all(type(x) is float for span in a.unsure for x in span)
+    g = G.build_grid(RawBeats(beats=[0.5 + P * k for k in range(40)], downbeats=[0.5]), G.low_onset_from_signal(
+        master, SR, G.ENV_RATE), G.ENV_RATE, (0.0, len(master) / SR))
+    assert g.unsure and all(type(x) is float for span in g.unsure for x in span)
