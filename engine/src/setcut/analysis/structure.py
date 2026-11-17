@@ -30,8 +30,14 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   (each chain hit the largest peak within CHAIN_REGION beats of its slot; the strongest chain
   wins, nearest on a tie -- a pre-drop fill a 16th/8th early or a 16th ghost has no such chain),
   flagged `beat_unsure`; if a chain half a beat off (off-beat hits leaking into the kick band) is
-  >= ANTI_PHASE of its strength, the beat can't be told from the off-beat and it stays untimed. A drop whose phase or timing can't be resolved keeps the grid time, is never
-  "high" and carries `timed=False` (promotable, but the generator holds through it).
+  >= ANTI_PHASE of its strength, the beat can't be told from the off-beat and it stays untimed;
+  and the onset must be the first hit of the return: a hit >= h within HEAD_GAP beats before it
+  (a syncopated groove's "1" before an off-beat chain -- kicks on 1, 2&, 3&, 4& -- or a pre-drop
+  fill, which the envelope can't tell apart) leaves it untimed too. CHAIN_REGION is a whole beat
+  (ruling R18): the sets are four-on-the-floor house/EDM, so a return with extra off-beat kicks
+  loses its chain and is held (an accepted recall cost), never timed off-beat. A drop whose
+  phase or timing can't be resolved keeps the grid time, is never "high" and carries
+  `timed=False` (promotable, but the generator holds through it).
 - `energy_curve(features)`: per bar, 0.6 low band + 0.4 loudness, smoothed over SMOOTH_BARS.
 - `mix_spans(grid, features)`: tempo glides / steps (a blend between two tracks): bars where the
   median tempo of the first vs last GLIDE_END bars of a +-GLIDE_HALF-bar window differs by >=
@@ -83,8 +89,11 @@ MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
 ONSET_FRAC = 0.3  # a kick-onset peak this strong (vs the typical post-drop peak) is a hit
 ONSET_WIN = 0.25  # beats: an unsure drop is retimed at most this far from its grid beat
 CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close ...
-CHAIN_REGION = 0.5  # ... and be the largest peak within this many beats of their slot (a whole beat)
+# ... and be the largest peak within this many beats of their slot: a whole beat (ruling R18 --
+# four-on-the-floor sets; a beat with an extra off-beat kick as strong breaks the chain -> held)
+CHAIN_REGION = 0.5
 ANTI_PHASE = 0.7  # a chain half a beat off this strong (vs the best) makes the timing ambiguous
+HEAD_GAP = 0.5  # beats: a retimed onset must be the first hit of the return -- none this far before
 STAGED_BARS = 8  # a single-stem return is joined by the other stem's return this many bars later
 # energy / parts
 SMOOTH_BARS = 4
@@ -251,6 +260,17 @@ def _chain(env: np.ndarray, rate: int, x: float, p: float, h: float) -> float | 
     return total
 
 
+def _hit_before(env: np.ndarray, rate: int, x: float, p: float, h: float) -> bool:
+    """A distinct kick-onset peak >= h within HEAD_GAP (+ CHAIN_TOL) beats before x (not x's own
+    rising edge: only local maxima more than CHAIN_TOL beats before x count)."""
+    a = max(1, int(np.floor((x - (HEAD_GAP + CHAIN_TOL) * p) * rate)))
+    z = min(len(env) - 1, int(np.ceil((x - CHAIN_TOL * p) * rate)))
+    if z <= a:
+        return False
+    seg = env[a:z]
+    return bool(np.any((seg >= h) & (seg > 0) & (seg >= env[a - 1 : z - 1]) & (seg >= env[a + 1 : z + 1])))
+
+
 def _onset_time(env: np.ndarray, rate: int, c: float, p: float, h: float) -> float | None:
     """The kick-onset peak (sub-frame) within ONSET_WIN beats of c, >= h, that starts the strongest
     chain of hits a beat apart (peak + chain summed; nearest to c on a tie). None if none."""
@@ -278,6 +298,11 @@ def _onset_time(env: np.ndarray, rate: int, c: float, p: float, h: float) -> flo
         anti = max(sum(_peak_near(env, rate, best + sgn * 0.5 * p + k * p, CHAIN_TOL * p)[1] for k in range(4))
                    for sgn in (-1, 1))
         if anti >= ANTI_PHASE * best_key[0]:
+            return None
+        # the first hit of the return: a hit within half a beat before it (a syncopated groove's
+        # "1" before an off-beat chain, or a pre-drop fill -- the envelope can't tell them apart)
+        # means it may be an off-beat -> hold
+        if _hit_before(env, rate, best, p, h):
             return None
     return best
 

@@ -231,7 +231,44 @@ def test_unsure_drop_is_not_timed_at_a_fill_before_the_downbeat(early):
     hits = [(t_down - early * P, 1.0)] + [(t_down + k * P, 0.6) for k in range(32)]
     d = fd(feats, grid, hits)[0]
     assert d.t == pytest.approx(t_down, abs=0.011)
-    assert d.visible
+    # a hit within half a beat before the kick: from the envelope alone it can't be told from a
+    # syncopated groove whose "1" precedes an off-beat chain, so the drop is held (never off-beat)
+    assert not d.timed and not d.visible
+
+
+@pytest.mark.parametrize("early", [0.75, 1.0, 2.0])
+def test_unsure_drop_is_timed_after_a_fill_more_than_half_a_beat_early(early):
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    hits = [(t_down - early * P, 1.0)] + [(t_down + k * P, 0.6) for k in range(32)]
+    d = fd(feats, grid, hits)[0]
+    assert d.timed and d.visible and d.t == pytest.approx(t_down, abs=0.011)
+
+
+SYNCOPATED = {
+    "1 2& 3& 4& + hat 1&": [(0, 1.0), (1.5, 1.0), (2.5, 1.0), (3.5, 1.0), (0.5, 0.4)],
+    "1 1& 2& 3& 4&": [(0, 1.0), (0.5, 1.0), (1.5, 1.0), (2.5, 1.0), (3.5, 1.0)],
+    "1 2& 3& 4&": [(0, 1.0), (1.5, 1.0), (2.5, 1.0), (3.5, 1.0)],
+    "1 2& 3 4&": [(0, 1.0), (1.5, 1.0), (2.0, 1.0), (3.5, 1.0)],
+}
+
+
+@pytest.mark.parametrize("pattern", list(SYNCOPATED))
+@pytest.mark.parametrize("late", [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5])
+def test_unsure_drop_with_syncopated_kicks_is_never_timed_off_beat(pattern, late):
+    # syncopated kicks from the drop on; the unsure grid is late, so the off-beat kick after the
+    # "1" sits nearer the grid time and has a chain of off-beat kicks one, two, three beats on
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    true = t_down - late * P
+    hits = [(true + 4 * b * P + q * P, h) for b in range(8) for q, h in SYNCOPATED[pattern]]
+    d = fd(feats, grid, hits)[0]
+    assert not d.timed or d.t == pytest.approx(true, abs=0.011)
+    assert not d.visible or d.timed
 
 
 @pytest.mark.parametrize("late", [0.13, 0.15, 0.2])
