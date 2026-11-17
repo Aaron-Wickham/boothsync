@@ -18,5 +18,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // `?raw` CSS imports (the /_design token table) must keep their text under test.
+    css: { include: [/tokens\.css/] },
   },
 });
