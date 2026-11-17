@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { MemoryRouter, useNavigate } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Popover } from "./Popover";
 
 function Demo() {
@@ -50,6 +50,31 @@ describe("Popover", () => {
     expect(screen.getByRole("dialog", { name: "Jobs" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("navigation while closed does not call onClose", () => {
+    const onClose = vi.fn();
+    function Closed() {
+      const anchor = useRef<HTMLButtonElement>(null);
+      const navigate = useNavigate();
+      return (
+        <>
+          <button ref={anchor} type="button" onClick={() => navigate("/x")}>
+            Go
+          </button>
+          <Popover anchorRef={anchor} open={false} onClose={onClose} label="Jobs">
+            <p>x</p>
+          </Popover>
+        </>
+      );
+    }
+    render(
+      <MemoryRouter>
+        <Closed />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("closes on Esc and focus returns to the anchor", async () => {

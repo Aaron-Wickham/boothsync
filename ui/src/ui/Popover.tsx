@@ -32,8 +32,9 @@ export function Popover({ anchorRef, open, onClose, label, children }: { anchorR
   useEffect(() => {
     if (key === first.current) return;
     first.current = key;
+    if (!open) return;
     cb.current();
-  }, [key]);
+  }, [key, open]);
 
   // under the anchor, right edges aligned, kept inside the viewport
   useLayoutEffect(() => {

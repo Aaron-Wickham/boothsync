@@ -81,11 +81,15 @@ function useOutsideDown(open: boolean, inside: Array<RefObject<HTMLElement | nul
 function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () => void; rootRef: RefObject<HTMLElement | null> }) {
   const [sub, setSub] = useState<MenuItem | null>(null);
   const hintId = useId();
+  // after Back: focus returns to the submenu item that opened it
+  const [returnTo, setReturnTo] = useState<number | null>(null);
   const list = sub?.submenu ?? items;
   // a passive effect: the menu's own ref is attached by then
   useEffect(() => {
-    rootRef.current?.querySelector<HTMLElement>(ITEM)?.focus();
-  }, [sub, rootRef]);
+    const root = rootRef.current;
+    const back = returnTo !== null ? root?.querySelector<HTMLElement>(`[data-index="${returnTo}"]`) : null;
+    (back ?? root?.querySelector<HTMLElement>(ITEM))?.focus();
+  }, [sub, returnTo, rootRef]);
   const rows: ReactNode[] = list.map((m, i) => {
     const hid = m.hint ? `${hintId}-${i}` : undefined;
     return (
@@ -95,12 +99,16 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
           role="menuitem"
           className={`btn ghost menu-item${m.danger ? " danger-text" : ""}`}
           data-label={m.label}
+          data-index={sub ? undefined : i}
           disabled={m.disabled}
           aria-haspopup={m.submenu ? "menu" : undefined}
           aria-current={m.checked ? "true" : undefined}
           aria-describedby={hid}
           onClick={() => {
-            if (m.submenu) return setSub(m);
+            if (m.submenu) {
+              setReturnTo(null);
+              return setSub(m);
+            }
             onDone();
             m.onSelect?.();
           }}
@@ -109,11 +117,6 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             {m.checked ? "✓" : ""}
           </span>
           <span className="menu-label">{m.label}</span>
-          {m.submenu && (
-            <span className="menu-sub" aria-hidden="true">
-              ▸
-            </span>
-          )}
         </button>
         {m.hint && (
           <span role="none" id={hid} className="menu-note">
@@ -126,7 +129,10 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
   return (
     <>
       {sub && (
-        <button type="button" role="menuitem" className="btn ghost menu-item menu-back" data-label="Back" onClick={() => setSub(null)}>
+        <button type="button" role="menuitem" className="btn ghost menu-item menu-back" data-label="Back" onClick={() => {
+            setReturnTo(items.indexOf(sub));
+            setSub(null);
+          }}>
           <span className="menu-check" aria-hidden="true">
             ◂
           </span>

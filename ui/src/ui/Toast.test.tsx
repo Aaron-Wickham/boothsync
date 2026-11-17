@@ -21,9 +21,13 @@ describe("Toast", () => {
         <Demo />
       </ToastProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Fire" }));
-    const region = screen.getByRole("status");
+    const region = document.querySelector(".toast-region")!;
+    // always present (announced on change), and no role: screens keep their own role="status" unique
     expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).toHaveAttribute("aria-atomic", "true");
+    expect(region).not.toHaveAttribute("role");
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Fire" }));
     expect(region).toHaveTextContent("Shot locked.");
   });
 
@@ -38,6 +42,20 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Shot locked.")).toBeNull();
+  });
+
+  it("a mouseleave without a mouseenter does not leave a second timer running", () => {
+    render(
+      <ToastProvider>
+        <Demo ms={2000} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Fire" }));
+    const toast = screen.getByText("Shot locked.").closest(".toast")!;
+    fireEvent.mouseLeave(toast);
+    fireEvent.mouseEnter(toast);
+    act(() => vi.advanceTimersByTime(10000));
+    expect(screen.getByText("Shot locked.")).toBeInTheDocument();
   });
 
   it("the toast leaves after ms; hovering pauses it", () => {

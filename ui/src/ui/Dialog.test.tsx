@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "./Dialog";
 
@@ -52,6 +53,34 @@ describe("Dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.mouseDown(screen.getByRole("dialog").parentElement!);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closing a Dialog returns focus to the element that opened it", async () => {
+    function Demo() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          {open && (
+            <Dialog title="D" onClose={() => setOpen(false)} actions={<button type="button" onClick={() => setOpen(false)}>Close</button>}>
+              <p>x</p>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<Demo />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    await userEvent.click(opener);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+    await userEvent.click(opener);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(opener).toHaveFocus();
   });
 
   it("initialFocus picks the focused element", async () => {

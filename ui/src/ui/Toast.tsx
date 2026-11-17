@@ -21,6 +21,7 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
   const done = useRef(onDone);
   done.current = onDone;
   const start = useCallback(() => {
+    clearTimeout(timer.current);
     started.current = Date.now();
     timer.current = setTimeout(() => done.current(), left.current);
   }, []);
@@ -63,14 +64,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      {/* rendered only while it holds a toast: screens own their other status regions */}
-      {toasts.length > 0 && (
-        <div className="toast-region" role="status" aria-live="polite">
-          {toasts.map((t) => (
-            <ToastView key={t.id} t={t} onDone={() => remove(t.id)} />
-          ))}
-        </div>
-      )}
+      {/* always present so additions are announced; no role, so screens' own role="status" regions stay unique */}
+      <div className="toast-region" aria-live="polite" aria-atomic="true">
+        {toasts.map((t) => (
+          <ToastView key={t.id} t={t} onDone={() => remove(t.id)} />
+        ))}
+      </div>
     </ToastContext.Provider>
   );
 }

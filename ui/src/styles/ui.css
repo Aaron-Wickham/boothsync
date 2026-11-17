@@ -35,13 +35,16 @@
 .menu-item { display: flex; align-items: center; gap: var(--sp-1); }
 .menu-item .menu-check { flex: none; width: 1em; text-align: center; }
 .menu-item .menu-label { flex: 1; min-width: 0; }
-.menu-item .menu-sub { flex: none; color: var(--text-muted); }
 .menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .popover { z-index: var(--z-popover); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
 .popover.ui-popover { position: fixed; right: auto; max-width: calc(100vw - 2 * var(--sp-2)); }
 .overlay { z-index: var(--z-dialog); }
-.dialog { border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
-.dialog-body { overflow-y: auto; max-height: calc(100dvh - 30vh); }
+.dialog {
+  display: flex; flex-direction: column; max-height: calc(100dvh - 15vh - var(--sp-4));
+  border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+}
+.dialog > h2, .dialog-actions { flex: none; }
+.dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 /* Toast: bottom centre, above everything */
 .toast-region {
