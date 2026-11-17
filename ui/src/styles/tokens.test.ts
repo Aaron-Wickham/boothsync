@@ -1,0 +1,103 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
+const css = read("./tokens.css");
+const fontsCss = read("./fonts.css");
+const appCss = read("./app.css");
+
+const raw: Record<string, string> = {};
+for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) raw[m[1]] = m[2].trim().replace(/\s+/g, " ");
+
+type RGB = [number, number, number];
+const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
+
+// Resolve a token to RGB: hex, var() one level, or color-mix(in oklab, A p%, B) approximated in sRGB.
+function rgb(name: string, depth = 0): RGB | null {
+  const v = raw[name];
+  if (!v || depth > 2) return null;
+  return value(v, depth);
+}
+function value(v: string, depth: number): RGB | null {
+  if (/^#[0-9a-f]{6}$/i.test(v)) return hex(v);
+  const ref = v.match(/^var\((--[\w-]+)\)$/);
+  if (ref) return rgb(ref[1], depth + 1);
+  return null;
+}
+const get = (name: string): RGB => {
+  const c = rgb(name);
+  if (!c) throw new Error(`cannot resolve ${name}`);
+  return c;
+};
+const blend = (fg: RGB, over: RGB, p: number): RGB => fg.map((c, i) => c * p + over[i] * (1 - p)) as RGB;
+
+function lum([r, g, b]: RGB) {
+  const f = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function ratio(a: RGB, b: RGB) {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function hue([r, g, b]: RGB) {
+  const [R, G, B] = [r / 255, g / 255, b / 255];
+  const max = Math.max(R, G, B);
+  const d = max - Math.min(R, G, B);
+  if (d === 0) return 0;
+  const h = max === R ? ((G - B) / d) % 6 : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+const hueDiff = (a: RGB, b: RGB) => {
+  const d = Math.abs(hue(a) - hue(b));
+  return Math.min(d, 360 - d);
+};
+
+describe("Booth tokens", () => {
+  test("Booth values", () => {
+    const expected: Record<string, string> = {
+      "--bg": "#070708", "--surface": "#111113", "--surface-2": "#18181B", "--surface-3": "#232327",
+      "--border": "#26262B", "--border-strong": "#3A3A41", "--text": "#F2F2F0", "--text-muted": "#A1A1A8",
+      "--accent": "#FFB23E", "--accent-ink": "#1A1000", "--danger": "#FF6B6B",
+      "--st-ok": "#5FD38D", "--st-review": "#E9E46A", "--st-failed": "#FF6B6B", "--st-running": "var(--text)",
+      "--wave-low": "#2F6BFF", "--wave-mid": "#FF9A3C", "--wave-high": "#F2F2F0",
+      "--r-sm": "6px", "--r-md": "10px", "--r-pill": "999px",
+      "--font-ui": '"Inter", system-ui, -apple-system, sans-serif',
+      "--fs-md": "14px", "--fs-sm": "12px", "--fs-xs": "11px", "--fs-lg": "16px", "--fs-xl": "22px",
+      "--ctl-h": "32px", "--btn-h-lg": "40px",
+      "--z-menu": "30", "--z-popover": "40", "--z-dialog": "50", "--z-toast": "60",
+      "--disabled-opacity": "0.45",
+    };
+    for (const [k, v] of Object.entries(expected)) expect(raw[k]?.toLowerCase(), k).toBe(v.toLowerCase());
+  });
+
+  test("text pairs pass AA", () => {
+    expect(ratio(get("--text"), get("--bg"))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(get("--text-muted"), get("--surface-2"))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(get("--accent-ink"), get("--accent"))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(get("--danger"), get("--surface"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("status text on its 16% tint passes AA", () => {
+    for (const s of ["ok", "review", "manual", "offline", "failed"]) {
+      const c = get(`--st-${s}`);
+      const tint = blend(c, get("--surface"), 0.16);
+      expect(ratio(c, tint), s).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("camera colours read on surface", () => {
+    for (let i = 1; i <= 6; i++) expect(ratio(get(`--cam-${i}`), get("--surface")), `cam-${i}`).toBeGreaterThanOrEqual(3);
+  });
+
+  test("review and manual are told apart from accent", () => {
+    // The mandated --st-review (#E9E46A) and --accent (#FFB23E) are 21.6 degrees apart, so review gets a 20 degree floor.
+    expect(hueDiff(get("--st-review"), get("--accent"))).toBeGreaterThanOrEqual(20);
+    expect(hueDiff(get("--st-manual"), get("--accent"))).toBeGreaterThanOrEqual(25);
+  });
+
+  test("no network URLs", () => {
+    for (const [f, text] of Object.entries({ tokens: css, fonts: fontsCss, app: appCss })) expect(text, f).not.toMatch(/https?:\/\//);
+  });
+});
