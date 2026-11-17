@@ -200,6 +200,8 @@ export function useEdit(projectId: string): EditHook {
     optimistic: ((v: EditView) => EditView) | null;
     /** runs inside the request's turn, right after the engine took it: the stacks are updated before the next request starts */
     onDone: (prev: EditView | null) => void;
+    /** true when a failed `call` had already changed the engine (a multi-call step): the view must be read again */
+    partial?: () => boolean;
   }
 
   /**
@@ -231,7 +233,7 @@ export function useEdit(projectId: string): EditHook {
           setView(prev);
           const err = asApiError(e);
           setError(err);
-          if (err.status === 409) void load(true); // the view may be stale; keep the reason on screen
+          if (err.status === 409 || p.partial?.()) void load(true); // the view may be stale; keep the reason on screen
           return false;
         }
       });
@@ -319,11 +321,16 @@ export function useEdit(projectId: string): EditHook {
         const op: ShotOp = { op: "restore", edit: { ...cur, ...cut } };
         const effectsMoved = !sameEffects(effects, prevView.effects);
         const cutMoved = cutOf(entry.snap) !== cutOf(snapshotOf(prevView));
+        let engineMoved = false;
         return {
+          partial: () => engineMoved,
           // effects first (the project's settings), then the cut: a step that moved only one of them sends only that
           call: async () => {
             let v: EditView | null = null;
-            if (effectsMoved) v = await api.patchEffects(idRef.current, effects);
+            if (effectsMoved) {
+              v = await api.patchEffects(idRef.current, effects);
+              engineMoved = cutMoved; // a second call follows: if it fails, the engine already holds the new effects
+            }
             if (cutMoved || !effectsMoved) v = await api.patchShots(idRef.current, [op]);
             return v!;
           },

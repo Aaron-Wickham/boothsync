@@ -30,8 +30,8 @@ export function cleanClipName(name: string): { name: string | null } | null {
 
 /**
  * The bank as the ops will leave it, for rename / remove (the engine's answer replaces it). Adds are not
- * drawn early: the engine picks the span, the name and the id. A restore draws its clips as views of the
- * ones already known (unknown ones are kept out until the answer).
+ * drawn early: the engine picks the span, the name and the id. A restore is not drawn either (undo / redo
+ * wait for the engine's answer).
  */
 export function applyClipOpsOptimistic(clips: Clip[], ops: ClipOp[]): Clip[] {
   let cur = clips;
@@ -40,12 +40,6 @@ export function applyClipOpsOptimistic(clips: Clip[], ops: ClipOp[]): Clip[] {
       cur = cur.map((c) => (c.id === op.id ? { ...c, name: op.name === null ? c.name : op.name, auto_name: op.name === null && c.source === "drop" } : c));
     } else if (op.op === "remove") {
       cur = cur.filter((c) => c.id !== op.id);
-    } else if (op.op === "restore") {
-      const byId = new Map(cur.map((c) => [c.id, c]));
-      cur = op.clips.flatMap((r) => {
-        const known = byId.get(r.id);
-        return known ? [{ ...known, start: r.start, end: r.end }] : [];
-      });
     }
   }
   return cur;

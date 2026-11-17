@@ -413,3 +413,56 @@ describe("useEdit effects", () => {
     expect(mocked.patchShots).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useEdit two-call undo steps", () => {
+  const fx80 = { on: true, intensity: 80 };
+  const locked = () => mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
+  const withFx = (v: EditView): EditView => ({ ...v, effects: { ...v.effects, flash: fx80 } });
+
+  /** a step whose snapshot differs from the current view in both the effects and the cut */
+  async function bothMoved() {
+    const hook = await mount(view(base()));
+    mocked.patchEffects.mockResolvedValueOnce(withFx(view(locked())));
+    await act(async () => void (await hook.result.current.setEffects({ flash: fx80 })));
+    expect(hook.result.current.view?.edit?.shots[0].locked).toBe(true);
+    mocked.patchEffects.mockClear();
+    return hook;
+  }
+
+  it("an undo that moves both the effects and the cut sends the effects patch, then the restore", async () => {
+    const hook = await bothMoved();
+    const order: string[] = [];
+    mocked.patchEffects.mockImplementationOnce(async () => (order.push("effects"), view(locked())));
+    mocked.patchShots.mockImplementationOnce(async () => (order.push("shots"), view(base())));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(order).toEqual(["effects", "shots"]);
+    expect(mocked.patchEffects.mock.calls[0][1].flash).toEqual({ on: false, intensity: 50 });
+    expect(mocked.patchShots.mock.calls[0][1][0].op).toBe("restore");
+    expect(hook.result.current.view).toEqual(view(base()));
+    expect(hook.result.current.canUndo).toBe(false);
+    expect(hook.result.current.canRedo).toBe(true);
+  });
+
+  it("effects patch ok, restore fails with 500: the view is read again and matches the engine; the step stays on the undo stack", async () => {
+    const hook = await bothMoved();
+    mocked.patchEffects.mockResolvedValueOnce(view(locked()));
+    mocked.patchShots.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
+    // what the engine now holds: the earlier effects, the cut as it was
+    const engine = view(locked());
+    mocked.getEdit.mockResolvedValue(engine);
+    const gets = mocked.getEdit.mock.calls.length;
+    let ok = true;
+    await act(async () => void (ok = await hook.result.current.undo()));
+    expect(ok).toBe(false);
+    await waitFor(() => expect(mocked.getEdit.mock.calls.length).toBeGreaterThan(gets));
+    await waitFor(() => expect(hook.result.current.view).toEqual(engine));
+    expect(hook.result.current.error?.status).toBe(500);
+    // the step is still there: undoing again only has the cut left to move, so only the restore goes out
+    expect(hook.result.current.canUndo).toBe(true);
+    mocked.patchEffects.mockClear();
+    mocked.patchShots.mockResolvedValueOnce(view(base()));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(mocked.patchEffects).not.toHaveBeenCalled();
+    expect(hook.result.current.view).toEqual(view(base()));
+  });
+});

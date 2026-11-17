@@ -124,6 +124,7 @@ export function useClips(projectId: string): ClipsHook {
       const task = async (): Promise<boolean> => {
         if (id !== idRef.current) return false;
         const prev = clipsRef.current;
+        if (!ops.some((o) => o.op === "add_drop" || o.op === "add_span")) setLast({ added: null, existing: null });
         if (optimistic) setClips(applyClipOpsOptimistic(prev, ops));
         try {
           const r = await api.patchClips(id, ops);
@@ -209,7 +210,9 @@ export function useClips(projectId: string): ClipsHook {
           return true;
         } catch (e) {
           if (id !== idRef.current) return false;
-          setError(asApiError(e));
+          const err = asApiError(e);
+          setError(err);
+          if (err.status === 409) void load(true);
           return false;
         }
       };
@@ -220,7 +223,7 @@ export function useClips(projectId: string): ClipsHook {
         setPending((n) => n - 1);
       });
     },
-    [setClips, setStacks],
+    [load, setClips, setStacks],
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
