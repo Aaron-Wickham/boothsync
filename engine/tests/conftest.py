@@ -185,6 +185,44 @@ def video_factory(tmp_path):
     return _make
 
 
+# The user's real app dir. Tests must never write here (the project registry
+# lives at app_dir()/projects.json); see _isolated_home and the session guard.
+_REAL_HOME = Path.home() / ".setcut"
+_REAL_REGISTRY = _REAL_HOME / "projects.json"
+
+
+def _registry_stamp():
+    try:
+        st = _REAL_REGISTRY.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def pytest_sessionstart(session):
+    session.config._setcut_registry_stamp = _registry_stamp()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    before = getattr(session.config, "_setcut_registry_stamp", None)
+    if _registry_stamp() != before:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        tr = session.config.pluginmanager.get_plugin("terminalreporter")
+        if tr is not None:
+            tr.write_line(f"FAILED: the test run changed the real {_REAL_REGISTRY}", red=True)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(request, tmp_path, monkeypatch):
+    """Every test gets its own SETCUT_HOME, so nothing reaches the real ~/.setcut.
+
+    Slow (real-model) tests keep the real home: they need the cached model weights.
+    """
+    if request.node.get_closest_marker("slow"):
+        return
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+
+
 def pytest_collection_modifyitems(config, items):
     if os.environ.get("SETCUT_SLOW_TESTS") == "1":
         return
@@ -295,3 +333,13 @@ def _no_real_analysis_models(monkeypatch):
     from setcut.analysis import pipeline
 
     monkeypatch.setattr(pipeline, "DEFAULT_STEPS", empty_analysis_steps())
+
+
+@pytest.fixture(autouse=True)
+def _no_device_warmup(request, monkeypatch):
+    """App start warms the torch device in a thread; tests skip that torch import."""
+    if request.node.get_closest_marker("slow"):
+        return
+    from setcut.analysis import models
+
+    monkeypatch.setattr(models, "warm_device", lambda: None)
