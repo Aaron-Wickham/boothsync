@@ -21,6 +21,7 @@ class ShotEffect(BaseModel):
     amount: float  # intensity / 100
     ramp: tuple[float, float] | None = None  # push_in only: (build start, drop t), the full ramp
     slice_s: float | None = None  # stutter only: the looped slice of the beat
+    decay_s: float | None = None  # punch_in / pulse / flash: the UNCLIPPED decay length in seconds (end may be clipped)
 
 
 class Shot(BaseModel):

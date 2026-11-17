@@ -234,3 +234,20 @@ def test_old_edit_json_without_effects_loads():
         "stats": {"alive": 0, "shots": 1, "median_shot_beats": 8, "shares": []}, "notes": [],
     })
     assert e.shots[0].effects == [] and e.effects_hash == ""
+
+
+def test_decay_s_is_the_unclipped_length_when_a_shot_clips_the_event():
+    a = make(200, parts=[("drop", 32, 200)], drops=[dict(beat=32)])
+    out = place_effects(shots_for(200, cuts=(34,)), a, bars_for(200),
+                        fx(punch_in=ON, flash=ON, pulse=ON))
+    (p,) = events(out, "punch_in")
+    assert p.end - p.start == pytest.approx(2 * P) and p.decay_s == pytest.approx(4 * P)
+    (f,) = events(out, "flash")
+    assert f.decay_s == pytest.approx(max(0.5 * P, 0.12))
+    pulses = events(out, "pulse")
+    assert pulses and all(e.decay_s == pytest.approx(0.5 * P) for e in pulses)
+    out = place_effects(shots_for(200, cuts=(40,)), a, bars_for(200), fx(pulse=ON))
+    cut_t = 40 * P
+    clipped = [e for e in events(out, "pulse") if e.end - e.start < 0.5 * P - 1e-9]
+    assert all(e.decay_s == pytest.approx(0.5 * P) for e in clipped)
+    assert events(place_effects(shots_for(200), a, bars_for(200), fx(stutter=ON)), "stutter")[0].decay_s is None

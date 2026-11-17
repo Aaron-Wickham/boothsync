@@ -93,11 +93,12 @@ class _Placer:
                 ps = setting_at(self.fx, self.a, "punch_in", d.t)
                 if _active(ps):
                     nxt = self.drops[j + 1].t if j + 1 < len(self.drops) else float("inf")
-                    self.add(i, "punch_in", d.t, min(d.t + PUNCH_BEATS * b, nxt), ps)
+                    self.add(i, "punch_in", d.t, min(d.t + PUNCH_BEATS * b, nxt), ps, decay_s=PUNCH_BEATS * b)
                     self.punched.append(d.t)
                 fs = setting_at(self.fx, self.a, "flash", d.t)
                 if _active(fs):
-                    self.add(i, "flash", d.t, d.t + max(FLASH_BEATS * b, FLASH_MIN_S), fs)
+                    self.add(i, "flash", d.t, d.t + max(FLASH_BEATS * b, FLASH_MIN_S), fs,
+                             decay_s=max(FLASH_BEATS * b, FLASH_MIN_S))
             self.stutter(d, self.drops[j - 1] if j else None, b)
 
     def stutter(self, d: EffectiveDrop, prev: EffectiveDrop | None, b: float) -> None:
@@ -147,7 +148,7 @@ class _Placer:
                     continue
                 i = self.shot_at(t)
                 if i is not None:
-                    self.add(i, "pulse", t, t + PULSE_BEATS * b, st)
+                    self.add(i, "pulse", t, t + PULSE_BEATS * b, st, decay_s=PULSE_BEATS * b)
 
     def push_in(self) -> None:
         for p in self.a.parts:
@@ -179,6 +180,7 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot]) -> str:
     """sha256 over everything placement reads: drops, parts and grid, kick features, settings and shot edges."""
     h = hashlib.sha256()
+    h.update(b"effects-v2|")  # v2: events carry decay_s, so edits placed before it re-place on next view
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())

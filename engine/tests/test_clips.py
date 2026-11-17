@@ -223,3 +223,14 @@ def test_span_view_and_bars_outside_grid_is_none(a):
     assert v.name == "Mine" and not v.auto_name and v.bars == 8.0 and v.drop_n is None and not v.drop_missing
     out = clip(a.grid.beats[-1].t + 5, a.grid.beats[-1].t + 20)
     assert clip_views([out], a)[0].bars is None
+
+
+def test_clip_view_carries_drop_t_and_created_at_for_restore():
+    from datetime import datetime, timezone
+
+    from setcut.clips import clip_views
+    from setcut.project.models import Clip
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    (v,) = clip_views([Clip(id="a" * 12, start=1.0, end=9.0, name=None, source="drop", drop_t=5.0, created_at=now)], None)
+    assert v.drop_t == 5.0 and v.created_at == now and v.drop_missing

@@ -53,6 +53,8 @@ class ClipView(BaseModel):
     drop_n: int | None
     bars: float | None
     drop_missing: bool
+    drop_t: float | None  # the drop's anchor time (a drop clip), so the UI can send `restore` for undo / redo
+    created_at: datetime
 
 
 # ------------------------------------------------------------------ helpers
@@ -167,7 +169,7 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None) -> list[ClipView]
         bars = round((pb - pa) / 4, 2) if pa is not None and pb is not None else None
         out.append(ClipView(id=c.id, start=c.start, end=c.end, name=name, auto_name=auto, source=c.source,
                             song_id=song.id if song else None, song_label=label, drop_n=drop_n,
-                            bars=bars, drop_missing=missing))
+                            bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at))
     return out
 
 
