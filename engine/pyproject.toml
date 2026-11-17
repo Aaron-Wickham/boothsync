@@ -30,6 +30,7 @@ packages = ["src/setcut"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: real-model tests, run only with SETCUT_SLOW_TESTS=1"]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]

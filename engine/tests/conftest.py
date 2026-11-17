@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -181,3 +182,73 @@ def video_factory(tmp_path):
         return make_video(tmp_path, name, **kw)
 
     return _make
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.environ.get("SETCUT_SLOW_TESTS") == "1":
+        return
+    skip = pytest.mark.skip(reason="slow: set SETCUT_SLOW_TESTS=1")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
+
+
+def make_drum_loop(
+    bpm_curve,
+    bars: int,
+    sr: int = 44100,
+    kick_on_1: bool = True,
+    breakdown_bars=(),
+    beats_per_bar: int = 4,
+):
+    """Synthetic 4/4 drum loop with a tempo curve.
+
+    `bpm_curve`: callable(progress in [0, 1]) -> bpm, or (start_bpm, end_bpm) glided linearly
+    across the whole loop. Per bar: bass note (accented on beat 1), kick, snare on beats 2 and 4,
+    closed hats on 8ths. `kick_on_1=True`: kick on beats 1 and 3; False: kick on every beat
+    (four-on-the-floor, no bar accent). Bars listed in `breakdown_bars` drop kick and bass.
+    Returns (audio float32 mono, sr, true_beats, true_downbeats) with times in seconds.
+    """
+    if not callable(bpm_curve):
+        a, b = bpm_curve
+        bpm_curve = lambda p, a=a, b=b: a + (b - a) * p  # noqa: E731
+    breakdown = set(breakdown_bars)
+    total = bars * beats_per_bar
+    times, t = [], 0.0
+    for i in range(total):
+        times.append(t)
+        t += 60.0 / bpm_curve(i / total)
+    end_t = t
+    out = np.zeros(int(round((end_t + 0.6) * sr)), dtype=np.float64)
+    rng = np.random.default_rng(1)
+
+    def add(at: float, sig: np.ndarray) -> None:
+        i = int(round(at * sr))
+        n = min(len(sig), len(out) - i)
+        if n > 0:
+            out[i : i + n] += sig[:n]
+
+    kt = np.arange(int(0.18 * sr)) / sr
+    kick = np.sin(2 * np.pi * (50 * kt + 100 * (1 - np.exp(-kt * 30)) / 30)) * np.exp(-kt * 22)
+    st = np.arange(int(0.15 * sr)) / sr
+    snare = rng.standard_normal(len(st)) * np.exp(-st * 28) * 0.45
+    ht = np.arange(int(0.04 * sr)) / sr
+    hat = np.diff(rng.standard_normal(len(ht) + 1)) * np.exp(-ht * 120) * 0.25
+    for i, bt in enumerate(times):
+        bar, beat = divmod(i, beats_per_bar)
+        nxt = times[i + 1] if i + 1 < total else end_t
+        has_low = bar not in breakdown
+        if has_low and (not kick_on_1 or beat % 2 == 0):
+            add(bt, kick * 0.9)
+        if beat in (1, 3):
+            add(bt, snare)
+        add(bt, hat)
+        add(bt + (nxt - bt) / 2, hat * 0.7)
+        if has_low:
+            n = int((nxt - bt) * sr)
+            tt = np.arange(n) / sr
+            add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if beat == 0 else 0.2) * np.exp(-tt * 3))
+    out = np.clip(out, -1.0, 1.0).astype(np.float32)
+    true_beats = list(times)
+    true_downbeats = [times[i] for i in range(0, total, beats_per_bar)]
+    return out, sr, true_beats, true_downbeats
