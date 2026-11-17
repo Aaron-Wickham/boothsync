@@ -634,7 +634,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .mix-head .side-sub { margin: 0; }
 .mix-col { font-size: var(--fs-xs); width: var(--pct-input-w); text-align: right; }
 .mix-rows { list-style: none; margin: 0; padding: 0; }
-.mix-item { padding: 0; }
+.rows > li.mix-item { display: block; padding: 0; }
 .mix-row { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--row-h); }
 .mix-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .mix-label { width: 56px; flex: none; font-size: var(--fs-sm); }

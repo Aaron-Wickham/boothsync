@@ -320,10 +320,11 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
         {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
         {menu}
       </div>
-      {second && <div className="lane-head-note clamp">{second}</div>}
-      {(edit || error) && (
+      {(second || error) && (
         <div className="lane-head-note clamp">
-          {edit && `${locked} locked · `}
+          <span>{second}</span>
+          {edit && locked > 0 && ` · ${locked} locked`}
+          {(error || saving || edit) && (second ? " · " : "")}
           <span className="save-state">
             {error ? (
               <span className="danger-text">
