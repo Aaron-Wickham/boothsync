@@ -19,6 +19,17 @@ def test_missing_or_unreadable_defaults_are_the_built_ins():
         assert defaults.load_defaults() == defaults.ProjectDefaults(), text
 
 
+def test_a_2c_defaults_file_loads_to_motion_default_and_flash_as_saved():
+    app_dir().mkdir(parents=True, exist_ok=True)
+    off = {"on": False, "intensity": 50}
+    (app_dir() / "defaults.json").write_text(json.dumps({"energy": 2, "effects": {
+        "punch_in": {"on": True, "intensity": 70}, "push_in": off, "pulse": off, "stutter": off,
+        "flash": {"on": True, "intensity": 65}, "parts": []}}))
+    d = defaults.load_defaults()
+    assert d.energy == 2 and d.effects.motion == EffectSetting(on=True, intensity=50)
+    assert d.effects.flash == EffectSetting(on=True, intensity=65)
+
+
 def test_save_round_trips_and_empties_parts_inside_setcut_home(tmp_path):
     fx = EffectSettings(flash=EffectSetting(on=True, intensity=80),
                         parts=[PartEffects(t=3.0, effects={"flash": EffectSetting(on=False)})])
@@ -33,11 +44,11 @@ def test_save_round_trips_and_empties_parts_inside_setcut_home(tmp_path):
 
 def test_new_projects_start_from_the_saved_defaults_without_ratios_or_parts(client):
     defaults.save_defaults(defaults.ProjectDefaults(
-        energy=0.5, effects=EffectSettings(pulse=EffectSetting(on=True, intensity=30))))
+        energy=0.5, effects=EffectSettings(motion=EffectSetting(on=True, intensity=30))))
     p = client.app.state.store.load(new_project(client))
     assert p.edit_settings == EditSettings(energy=0.5)
     assert p.edit_settings.ratios == {} and p.edit_settings.part_overrides == []
-    assert p.effect_settings.pulse == EffectSetting(on=True, intensity=30) and p.effect_settings.parts == []
+    assert p.effect_settings.motion == EffectSetting(on=True, intensity=30) and p.effect_settings.parts == []
 
 
 def test_new_projects_without_saved_defaults_get_the_built_ins(client):

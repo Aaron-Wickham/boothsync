@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Fps(BaseModel):
@@ -207,7 +207,8 @@ class EditSettings(BaseModel):
     part_overrides: list[PartOverride] = Field(default_factory=list)
 
 
-EffectKind = Literal["punch_in", "pulse", "flash", "stutter", "push_in"]
+EffectKind = Literal["motion", "flash"]
+EFFECT_KINDS = ("motion", "flash")  # a 2c file may carry punch_in / pulse / stutter / push_in: dropped on load
 
 
 class EffectSetting(BaseModel):
@@ -222,13 +223,17 @@ class PartEffects(BaseModel):
     t: float
     effects: dict[EffectKind, EffectSetting] = Field(default_factory=dict)
 
+    @field_validator("effects", mode="before")
+    @classmethod
+    def _drop_removed_kinds(cls, v):
+        return {k: x for k, x in v.items() if k in EFFECT_KINDS} if isinstance(v, dict) else v
+
 
 class EffectSettings(BaseModel):
-    punch_in: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
-    push_in: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
-    pulse: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
-    flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
-    stutter: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
+    """Unknown top-level keys (a 2c file's punch_in, pulse, ...) are ignored; a missing kind takes its default."""
+
+    motion: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
+    flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     parts: list[PartEffects] = Field(default_factory=list)
 
 
