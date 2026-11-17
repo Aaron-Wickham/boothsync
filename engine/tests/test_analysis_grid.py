@@ -92,7 +92,7 @@ def test_lockup_repaired_from_onsets(ratio):
     assert np.max(nearest_err(downs_g, downs)) < 0.02
 
 
-@pytest.mark.parametrize("ratio", [1.25, 1.27])
+@pytest.mark.parametrize("ratio", [1.25, 1.27, 2.0, 0.75])
 def test_lockup_without_onset_evidence_is_unsure_not_wrong(ratio):
     env, beats, downs, dur = loop((140, 140), 72)
     t0, t1 = beats[80], beats[80] + 30.0
@@ -104,6 +104,9 @@ def test_lockup_without_onset_evidence_is_unsure_not_wrong(ratio):
     near = np.array([np.min(np.abs(beats - t)) for t in gt])
     conf = np.array([b.confidence for b in g.beats])
     assert np.all(near[conf >= 0.5] < 0.02)  # never wrong-and-confident
+    if ratio == 2.0:  # every true beat is still in the raw output: the beats are supported
+        assert np.max(nearest_err(gt, beats)) < 0.02
+        return
     assert g.unsure, "a 30 s lock-up with no onset evidence must be flagged"
     covered = sum(min(e, t1) - max(s, t0) for s, e in g.unsure if e > t0 and s < t1)
     assert covered > 20.0
@@ -192,3 +195,151 @@ def test_low_onset_envelope_from_file(tmp_path):
     # kick/bass onsets land on the beats
     peaks = [np.argmax(env[int(b * rate) - 3 : int(b * rate) + 4]) - 3 for b in beats[1:-1]]
     assert np.median(np.abs(peaks)) <= 1
+
+
+# ---------------------------------------------------------------- review fixes (C-1, I-1..3, M-*)
+
+
+@pytest.mark.parametrize("bpm", range(120, 151))
+def test_clean_constant_tempo_any_bpm(bpm):
+    """C-1: a perfectly steady tempo has a very narrow IBI range; the mode must not crash/shift."""
+    env, beats, downs, dur = loop((bpm, bpm), 24)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    assert_matches(g, beats, downs, tol=0.011)
+    assert g.unsure == []
+    assert all(abs(x - bpm) < 0.3 for _, x in g.tempo)
+
+
+def test_mode_narrow_range_is_exact():
+    vals = np.array([0.42, 0.44] * 50)
+    assert abs(G._mode(vals) - 0.43) < 0.002
+    assert abs(G._mode(np.full(20, 0.43)) - 0.43) < 0.001
+
+
+def test_gap_without_onsets_is_unsure():
+    """I-1: 12 missing raw beats and no low-band evidence there -> the bridge is not trusted."""
+    env, beats, downs, dur = loop((140, 140), 40)
+    keep = np.ones(len(beats), bool)
+    keep[60:72] = False
+    env = env.copy()
+    env[int(beats[58] * RATE) : int(beats[74] * RATE)] = 0.0
+    g = build(q(beats[keep]), q(downs), env, (0.0, dur))
+    conf = np.array([b.confidence for b in g.beats])
+    gt = times(g)
+    inside = (gt > beats[61] - 0.01) & (gt < beats[70] + 0.01)
+    assert inside.sum() >= 8 and np.all(conf[inside] < 0.5)
+    assert any(s <= beats[62] and e >= beats[69] for s, e in g.unsure)
+
+
+def step_curve(b0, b1):
+    return lambda p: b0 if p < 0.5 else b1
+
+
+@pytest.mark.parametrize("b1", [143, 146, 148])
+def test_tempo_step_inside_gap_never_confident_and_wrong(b1):
+    """I-1: the true tempo steps 140 -> b1 inside a 12-beat raw gap with no onsets there."""
+    env, beats, downs, dur = loop(step_curve(140, b1), 40)
+    keep = np.ones(len(beats), bool)
+    keep[74:86] = False
+    env = env.copy()
+    env[int(beats[72] * RATE) : int(beats[88] * RATE)] = 0.0
+    g = build(q(beats[keep]), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02)
+
+
+@pytest.mark.parametrize("b1", [143, 146, 148])
+def test_instant_tempo_step_clean_raw(b1):
+    """M-1: an instant tempo step with clean raw beats is followed, never confident-and-wrong."""
+    env, beats, downs, dur = loop(step_curve(140, b1), 40)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02)
+    assert np.max(nearest_err(gt, beats)) < 0.02  # every true beat is on the grid
+    assert (conf >= 0.5).mean() > 0.9
+    bpms = [x for _, x in g.tempo]
+    assert abs(bpms[0] - 140) < 0.5 and abs(bpms[-1] - b1) < 0.5
+
+
+def test_sustained_rephase_switches_at_first_new_vote():
+    """I-2: the next track's beat 1 is two beats later from bar 24 on (a 6-beat bar 23)."""
+    env, beats, _, dur = loop((140, 140), 48)
+    true_d = np.array([beats[i * 4] for i in range(24)] + [beats[i * 4 + 2] for i in range(24, 47)])
+    g = build(q(beats), q(true_d), env, (0.0, dur))
+    gt = times(g)
+    downs_g = np.array([b.t for b in g.beats if b.beat_in_bar == 1 and b.t < true_d[-1] + 0.1])
+    assert np.max(nearest_err(downs_g, true_d)) < 0.02  # every true downbeat is a grid downbeat
+    # a grid downbeat that is not a true one may only sit in a contested span (the old phase's
+    # next bar line, before the first raw downbeat of the new phase)
+    extra = [x for x in downs_g if np.min(np.abs(true_d - x)) > 0.02]
+    assert extra and all(any(s - 0.01 <= x <= e for s, e in g.contested) for x in extra)
+    assert all(x > beats[92] for x in extra)  # no 1-beat bar right after the last old vote
+    assert G.grid_stats(g, RawBeats(beats=q(beats), downbeats=q(true_d)))["phase_changes"] == [
+        round(float(gt[np.argmin(np.abs(gt - beats[98]))]), 2)
+    ]
+    # the vote-free stretch between the two phases is contested
+    assert any(s <= beats[92] + 0.05 and e >= beats[98] - 0.05 for s, e in g.contested)
+
+
+def test_rephase_after_long_vote_free_stretch_contests_at_most_16_bars():
+    """I-3: contested spans never bridge more than 16 bars of vote-free time."""
+    env, beats, _, dur = loop((140, 140), 80)
+    true_d = [beats[i * 4] for i in range(10)] + [beats[i * 4 + 2] for i in range(50, 79)]
+    g = build(q(beats), q(true_d), env, (0.0, dur))
+    bar_s = 4 * 60 / 140
+    for s, e in g.contested:
+        assert e - s <= 16 * bar_s + 0.5
+
+
+def test_half_beat_discontinuity_is_capped_and_unsure():
+    """M-3: two long runs half a beat apart (with no onsets at the seam) -> seam unsure."""
+    env, beats, downs, dur = loop((140, 140), 40)
+    shift = (beats[1] - beats[0]) / 2
+    raw = np.concatenate([beats[:80], beats[80:] + shift])
+    g = build(q(raw), q(downs), np.zeros_like(env), (0.0, dur + shift))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    seam = (gt > beats[79] - 0.01) & (gt < beats[80] + shift + 0.01)
+    assert seam.sum() >= 2 and np.all(conf[seam] <= G.DISC_CONF)
+    assert any(s <= beats[79] and e >= beats[80] + shift - 0.01 for s, e in g.unsure)
+
+
+def test_unsure_spans_merge_and_edges():
+    """M-3: spans < 2 bars apart merge; spans clip to the music span; uncovered edges unsure."""
+    t = np.arange(0, 40) * 0.5
+    p = np.full(len(t), 0.5)
+    bad = np.zeros(len(t), bool)
+    bad[[0, 1]] = True  # touches the start
+    bad[10] = True
+    bad[14] = True  # 2 s after beat 10 (< 2 bars = 4 s): merged
+    bad[30] = True  # 8 s later: separate
+    assert G._spans(t, p, bad, 0.1, 19.6) == [(0.1, 0.75), (4.75, 7.25), (14.75, 15.25)]
+    assert G._merge([(0, 1), (2, 3), (10, 11)], 4.0) == [(0, 3), (10, 11)]
+    env, beats, downs, dur = loop((140, 140), 16)
+    g = build(q(beats + 5.0), q(downs + 5.0), np.concatenate([np.zeros(500), env]), (0.0, dur + 5.0))
+    assert g.unsure and g.unsure[0][0] == 0.0 and abs(g.unsure[0][1] - (5.0 - 0.214)) < 0.02
+
+
+def test_grid_stats_empty_and_no_confident_tempo_is_consistent(recwarn):
+    """M-4: same keys for empty and non-empty grids, and no NaN warnings."""
+    env, beats, downs, dur = loop((140, 140), 16)
+    full = G.grid_stats(build(q(beats), q(downs), env, (0.0, dur)), RawBeats(beats=q(beats), downbeats=q(downs)))
+    empty = G.grid_stats(G.Grid(unsure=[(0.0, 10.0)]), RawBeats(beats=[], downbeats=[]))
+    assert set(empty) == set(full)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    for b in g.beats:
+        b.confidence = 0.1
+    s = G.grid_stats(g, RawBeats(beats=q(beats), downbeats=q(downs)))
+    assert s["tempo_min"] is None and s["downbeat_agreement"] is None
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+
+def test_bar_zero_before_first_downbeat():
+    """M-5: beats before the first downbeat belong to bar 0."""
+    env, beats, downs, dur = loop((140, 140), 16)
+    g = build(q(beats[2:]), q(downs[1:]), env, (0.0, dur))
+    assert [(b.bar, b.beat_in_bar) for b in g.beats[:3]] == [(0, 3), (0, 4), (1, 1)]

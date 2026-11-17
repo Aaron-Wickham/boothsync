@@ -41,7 +41,7 @@
 
 ### Task 3: Grid repair (pure)
 **Files:** `analysis/grid.py`; tests `test_analysis_grid.py`.
-**Interfaces:** `build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: tuple[float,float]) -> Grid` where `Grid(beats: list[GridBeat(t, bar, beat_in_bar 1-4, confidence)], tempo: list[(t, bpm)], unsure: list[(start, end)])`.
+**Interfaces:** `build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: tuple[float,float]) -> Grid` where `Grid(beats: list[GridBeat(t, bar, beat_in_bar 1-4, confidence)], tempo: list[(t, bpm)], unsure: list[(start, end)], repaired: list[(start, end)], contested: list[(start, end)])`; `low_onset_envelope(master_path) -> (env, rate)`; `grid_stats(grid, raw) -> dict`. Field contracts (as built; full text in the `analysis/grid.py` module docstring): `bar` 0 before the first downbeat; `confidence` is beat *timing* (≥ 0.5 = safe to cut on the beat); `unsure` covers every beat < 0.5 (± half a beat, clipped to the music span, merged when < 2 bars apart, plus uncovered music > 1 bar at either end) — never cut inside; `repaired` = spans re-tracked from the onset envelope (informational); `contested` = bar phase uncertain, beat timing trusted (≥ 4 consecutive raw downbeats on another beat, or the vote-free stretch at a bar-phase change; never bridging > 16 bars of vote-free time; merged when < 2 bars apart).
 - Tempo continuity: windows of 8 beats; flag a region where tempo jumps > 6% vs neighbours or sits near ×1.25/×1.5/×2/×0.5/×0.75 of them; re-track it constrained to ±4% of neighbouring tempo (onset autocorrelation + DP over the onset envelope), else interpolate if ≤ 16 beats, else mark unsure.
 - Bar phase: 4-beat bars between anchors; phase per stretch by majority vote of raw downbeats weighted by low-band onset strength on beat 1; breakdowns inherit phase from neighbouring confident stretches.
 - Confidence per beat from local onset agreement + raw-beat agreement; < 0.5 → part of an unsure span (merge spans < 2 bars apart).
@@ -49,7 +49,7 @@
 
 ### Task 4: Stems and per-bar features
 **Files:** `analysis/stems.py`, `analysis/features.py`; tests.
-**Interfaces:** `separate(master_path, out_dir, on_progress) -> Stems(paths: dict[str, Path])` (htdemucs, MPS, cached by master stamp; deletable); `bar_features(stems, grid) -> list[BarFeatures(bar, start, end, kick, bass, low, riser, vocal, loudness)]` each 0–1 normalised over the set (robust percentiles).
+**Interfaces:** `separate(master_path, out_dir, on_progress) -> Stems(paths: dict[str, Path])` (htdemucs, MPS, cached by master stamp; deletable); `bar_features(stems, grid) -> list[BarFeatures(bar, start, end, kick, bass, low, riser, vocal, loudness)]` each 0–1 normalised over the set (robust percentiles). Bars come from `grid.beats` downbeats (`bar` ≥ 1; skip bar 0 lead-in beats); carry per-bar flags `unsure` (bar overlaps a `grid.unsure` span) and `contested` (overlaps `grid.contested`) so Task 5 can keep drops off unsure bars and not rate a drop "high" on bar phase alone inside a contested span.
 - [ ] Tests: features on synthetic stems (sine bass, kick clicks) — kick/bass presence toggles where expected; normalisation; stems cache reuse (mock separation). Implement; commit.
 
 ### Task 5: Drops, energy, parts, songs, music span (pure)
@@ -59,6 +59,7 @@
 
 ### Task 6: Analyze job, storage, overrides, API
 **Files:** `analysis/pipeline.py` (`analyze_project(...)`), `analysis/store.py` (`analysis.json` v1, stamp = master path + mtime + analysis version), `project/models.py` (`AnalysisOverrides`: drops_added, drops_removed, drops_moved, drops_promoted, song_splits, song_merges, names, bar_shifts `[{start, end, shift: -1|1}]`), `api/analysis.py`; services: submit `analyze` job after master set/replaced (chained like sync; never blocks a worker); Job kind "analyze" (engine + ui types). Tests: `test_analysis_pipeline.py`, `test_api_analysis.py`.
+**Grid in `analysis.json`:** store `beats` (t, bar, beat_in_bar, confidence), `tempo`, `unsure`, `repaired`, `contested` and `grid_stats` as-is (contracts in Task 3). The UI hatches `unsure` ("Beat unsure"); `contested` is shown as "Bar start uncertain" (beats still snap), `repaired` is informational. Cut snapping (Phase 2b+) never lands inside `unsure`; bar-aligned edits prefer bar lines outside `contested`; `bar_shifts` overrides apply on top of the grid's phase (a user shift inside a contested span resolves it).
 **Interfaces:** `GET /api/projects/{id}/analysis` → effective analysis (raw ⊕ overrides; overrides re-snapped to the current grid) or `{status: "pending"|"running"|"failed"|"stale", ...}`; `POST /api/projects/{id}/analysis` (re-run); `PATCH /api/projects/{id}/analysis/overrides` (ops: add/remove/move/promote drop, split/merge song, rename song/part, shift bars in range). `DELETE /api/projects/{id}/analysis/stems` (free disk).
 - [ ] Tests: job chaining on master set; stale on master replace; overrides survive re-analysis; each override op; heavy steps mocked. Implement; commit.
 

@@ -5,7 +5,10 @@ made trustworthy is reported as an `unsure` span instead.
 
 Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
 1. Period prior: robust local mode of raw inter-beat intervals (never the plain median, which the
-   50 fps frame quantisation of beat_this biases).
+   50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
+   the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
+   x2; a genuine tempo change of more than 15% inside one set is therefore not followed (it would be
+   rejected as a lock-up and end up unsure) -- acceptable for beat-matched DJ sets.
 2. Runs: a tracker walks the raw beats predicting each next beat from a linear regression of beat
    time vs beat index over the last 16 matches, taking the nearest raw beat within ~7% of a period
    and ignoring spurious extras. Runs whose tempo is > 6% off the local prior (x1.25 / x1.5 / x2 /
@@ -23,12 +26,37 @@ Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
    anchored at the confident beats on either side. The re-track replaces the grid only if the
    onset envelope clearly prefers it.
 6. Confidence per beat = raw-beat support (+-4 beats) and low-band onset agreement (+-8 beats:
-   onset energy on the beat vs between beats). < 0.5 -> unsure; spans < 2 bars apart are merged.
+   onset energy on the beat vs between beats). Beats the grid made up (bridged gaps, discontinuity
+   fills, re-tracks) longer than SHORT_FILL beats are judged on their own beats only -- no support
+   or onsets borrowed from the tracked beats around them -- so a bridge is confident only when its
+   own onsets agree. < 0.5 -> unsure.
 7. Bar phase: Viterbi over the 4 phases with a high switching cost; emissions are raw downbeats
    weighted by the low-band onset strength at that beat, so short wrong stretches (breakdowns)
    inherit the phase of the confident music around them while a sustained re-phase still wins.
-   Where >= 4 consecutive raw downbeats agree on another beat, the span is reported as
-   `contested` rather than silently overridden.
+   Ties break toward the latest switch, so a re-phase lands right before the first raw downbeat
+   of the new phase (no invented short bar after the last old-phase vote).
+
+Output contract (`Grid`):
+- `beats`: every grid beat in time order. `bar` counts downbeats from 1; beats before the first
+  downbeat have `bar` 0. Bars are 4 beats except at a bar-phase change, where one bar is shorter or
+  longer (1..7 beats). `confidence` is about beat *timing*: >= CONF_THRESHOLD means "safe to cut
+  here, on the beat".
+- `unsure`: (start, end) spans in seconds covering every beat with confidence < CONF_THRESHOLD,
+  each extended half a beat either side, clipped to `music_span`, sorted and non-overlapping;
+  spans less than 2 bars apart are merged into one. Music not covered by any beat for more than a
+  bar at either end of `music_span` is unsure too. Downstream code never places a cut inside one.
+- `repaired`: spans whose beats were replaced by the onset-envelope re-track (step 5). Beat
+  timing there is as trustworthy as its per-beat confidence says (no separate rule); the span is
+  informational (UI / reports).
+- `contested`: spans where the *bar phase* is uncertain while beat timing is trusted (per-beat
+  confidence still applies): (a) >= 4 consecutive raw downbeats agree on a beat other than the
+  grid's beat 1 (the grid kept the surrounding phase), and (b) at a bar-phase change, the
+  vote-free stretch between the last raw downbeat of the old phase and the first of the new.
+  A span never bridges more than CONTEST_MAX_BARS (16) bars of vote-free time; spans < 2 bars
+  apart merge. Inside one, cutting on a beat is fine, but "beat 1" may be beat 3 (or 2/4): drop
+  detection should not promote a drop there to high confidence on bar phase alone, and bar-
+  aligned edits should prefer bar lines outside it.
+- `tempo`: (t, bpm) at each downbeat, from a +-16 beat fit within continuous stretches.
 """
 from __future__ import annotations
 
@@ -53,15 +81,16 @@ MAX_MISS = 8  # consecutive predicted beats without a raw beat before a run ends
 MIN_RUN = 8  # matched beats for a run to count
 TEMPO_DEV = 0.06  # run tempo vs local prior
 RETRACK_DEV = 0.04  # DP re-track tempo freedom vs neighbours
-INTERP_MAX = 16  # gaps up to this many beats count as interpolated, not unknown
+SHORT_FILL = 2  # made-up stretches up to this long keep their neighbours' evidence
 SWITCH_COST = 10.0  # Viterbi cost of a bar-phase change (in vote-weight units)
+CONTEST_MAX_BARS = 16  # a contested span never bridges more vote-free time than this
 DISC_PEN = 24.0  # run-chain cost of a phase discontinuity (in matched beats)
 DISC_CONF = 0.3  # confidence cap for beats at an unrepaired phase discontinuity
 
 
 class GridBeat(BaseModel):
     t: float
-    bar: int
+    bar: int  # 1-based count of downbeats; 0 before the first downbeat
     beat_in_bar: int  # 1..4
     confidence: float
 
@@ -71,8 +100,8 @@ class Grid(BaseModel):
     tempo: list[tuple[float, float]] = []  # (t, bpm) at each downbeat
     unsure: list[tuple[float, float]] = []
     repaired: list[tuple[float, float]] = []  # spans re-tracked from the onset envelope
-    # beats fine, but raw downbeats persistently disagree with the grid's bar phase here
-    contested: list[tuple[float, float]] = []
+    contested: list[tuple[float, float]] = []  # bar phase uncertain, beat timing trusted
+    # contracts for all fields: module docstring, "Output contract"
 
 
 # ---------------------------------------------------------------------------------- envelope
@@ -121,14 +150,20 @@ def _linfit(x: np.ndarray, y: np.ndarray, w: np.ndarray | None = None) -> tuple[
 def _mode(vals: np.ndarray) -> float:
     """Robust mode of interval values (1 ms histogram, smoothed), refined by a local mean so
     frame-quantised values (e.g. 0.42 / 0.44 s for a 0.4286 s beat) average out."""
-    lo, hi = float(vals.min()), float(vals.max())
-    nb = max(1, int((hi - lo) / 0.001) + 1)
+    # pad the range by more than the kernel half-width so a narrow (steady-tempo) range never
+    # yields fewer bins than the kernel; 'full' convolution sliced back keeps bins aligned
+    lo, hi = float(vals.min()) - 0.03, float(vals.max()) + 0.03
+    nb = int((hi - lo) / 0.001) + 1
     h, edges = np.histogram(vals, bins=nb, range=(lo, lo + nb * 0.001))
     k = np.exp(-0.5 * (np.arange(-24, 25) / 8.0) ** 2)
-    hs = np.convolve(h.astype(float), k, mode="same")
+    hs = np.convolve(h.astype(float), k, mode="full")[24 : 24 + nb]
     m = edges[int(np.argmax(hs))] + 0.0005
-    near = vals[np.abs(vals - m) < 0.04 * m]
-    return float(near.mean()) if len(near) else m
+    for _ in range(3):  # re-centre: the window must span both neighbouring frame values
+        near = vals[np.abs(vals - m) <= max(0.03, 0.05 * m)]
+        if not len(near):
+            break
+        m = float(near.mean())
+    return float(m)
 
 
 class _Prior:
@@ -429,8 +464,7 @@ def _assemble(runs):
                 per = pa + (pb - pa) * (np.arange(nn) + 0.5) / nn
                 per *= d / per.sum()
                 fill = ta + np.cumsum(per)[:-1]
-                s = (0.75 if frac <= 0.1 else 0.4) if nn <= INTERP_MAX else 0.0
-                ts.extend(fill), sup.extend([s] * len(fill))
+                ts.extend(fill), sup.extend([0.0] * len(fill))
                 sw.extend([1.0] * len(fill)), disc.extend([False] * len(fill))
             else:  # beat count across the gap is ambiguous: a phase discontinuity
                 fwd = ta + pa * np.arange(1, 64)
@@ -479,17 +513,44 @@ def _periods(t: np.ndarray) -> np.ndarray:
     return np.gradient(t)
 
 
-def _confidence(t, p, sup_override, b, env, rate, bias):
+def _confidence(t, p, synth, b, env, rate, bias):
+    """Per-beat confidence = 0.2 + 0.6 * raw support (+-4 beats) + 0.5 * onset agreement (+-8).
+
+    `synth` marks beats the grid made up (bridged gaps, discontinuity fills, re-tracks). A made-up
+    stretch longer than SHORT_FILL beats is judged on its own beats only: its raw support and onset
+    agreement are not borrowed from the tracked beats around it, so it is confident only if the
+    onsets (or raw beats) inside it agree. A 1-2 beat fill keeps the neighbourhood evidence:
+    interpolating one or two beats between tracked beats cannot drift.
+    """
     r = _raw_support(t, p, b)
-    ov = ~np.isnan(sup_override)
-    r = np.where(ov & (r < 1), np.nan_to_num(sup_override), r)
     r_loc = _window_mean(r, 4)
     a, bb = _onsets(env, rate, t, p, bias)
-    base = a[r_loc >= 0.75]
+    base = a[(r_loc >= 0.75) & ~synth]
     floor = 0.1 * float(np.median(base if len(base) >= 16 else a)) + 1e-9
     o = _agreement(a, bb, floor)
     conf = np.clip(0.2 + 0.6 * r_loc + 0.5 * o, 0.0, 1.0)
+    for i, j in _segments(synth):
+        if j - i > SHORT_FILL:
+            rs = _window_mean(r[i:j], 4)
+            os_ = _agreement(a[i:j], bb[i:j], floor)
+            conf[i:j] = np.clip(0.2 + 0.6 * rs + 0.5 * os_, 0.0, 1.0)
+            r_loc[i:j] = rs
     return conf, r_loc, a, bb, floor
+
+
+def _segments(mask: np.ndarray) -> list[tuple[int, int]]:
+    """Half-open [i, j) index ranges of consecutive True values."""
+    out, i, n = [], 0, len(mask)
+    while i < n:
+        if not mask[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and mask[j]:
+            j += 1
+        out.append((i, j))
+        i = j
+    return out
 
 
 def _phase(t, conf, a, sw, d):
@@ -514,7 +575,10 @@ def _phase(t, conf, a, sw, d):
         best = int(np.argmax(score))
         stay = score
         move = score[best] - cost
-        back[i] = np.where(stay >= move, k, best)
+        # ties go to the switch: scores only tie across vote-free beats, and backtracking then
+        # places the change right before the first vote of the new phase, not after the last
+        # vote of the old one (which would invent a short bar and a wrong downbeat)
+        back[i] = np.where(stay > move, k, best)
         score = np.maximum(stay, move) + np.where((i - k) % BEATS_PER_BAR == 0, w[i], 0.0)
     ph = np.zeros(n, dtype=np.int64)
     ph[-1] = int(np.argmax(score))
@@ -523,19 +587,32 @@ def _phase(t, conf, a, sw, d):
     return ph, (votes > 0) & (conf >= CONF_THRESHOLD)
 
 
-def _contested(t, p, bib, voted) -> list[tuple[float, float]]:
-    """Stretches where >= 4 consecutive raw downbeats agree with each other on a different
-    beat than the grid's beat 1 (the grid kept the surrounding phase; see module doc)."""
+def _contested(t, p, bib, ph, voted) -> list[tuple[float, float]]:
+    """Spans where the grid's bar phase is uncertain (see module doc, "contested"):
+    (a) >= 4 consecutive raw downbeats agree with each other on a beat other than the grid's
+        beat 1 (the grid kept the surrounding phase);
+    (b) at a bar-phase change, the vote-free stretch between the last raw downbeat of the old
+        phase and the first one of the new phase (where the change could equally have been).
+    No span bridges more than CONTEST_MAX_BARS of vote-free time; spans < 2 bars apart merge."""
+    bar_s = BEATS_PER_BAR * float(np.median(p))
+    cap = CONTEST_MAX_BARS * bar_s
     idx = np.flatnonzero(voted)
     spans, i = [], 0
     while i < len(idx):
         j = i
-        while j + 1 < len(idx) and bib[idx[j + 1]] == bib[idx[i]] != 1:
+        while (j + 1 < len(idx) and bib[idx[j + 1]] == bib[idx[i]] != 1
+               and t[idx[j + 1]] - t[idx[j]] <= cap):
             j += 1
         if bib[idx[i]] != 1 and j - i + 1 >= 4:
             spans.append((float(t[idx[i]]), float(t[idx[j]] + p[idx[j]])))
         i = j + 1
-    return _merge(spans, 2 * BEATS_PER_BAR * float(np.median(p)))
+    for c in np.flatnonzero(np.diff(ph) != 0) + 1:  # beat c starts the new phase
+        before = idx[idx < c]
+        after = idx[idx >= c]
+        end = float(t[after[0]]) if len(after) else float(t[c])
+        start = float(t[before[-1]]) if len(before) else float(t[0])
+        spans.append((max(start, end - cap), end))
+    return _merge(spans, 2 * bar_s)
 
 
 def _spans(t, p, bad, lo, hi):
@@ -574,7 +651,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     t, sup, sw, disc = _assemble(runs)
     p = _periods(t)
     bias = _env_bias(env, env_rate, t, _window_mean(_raw_support(t, p, b), 4) >= 0.75)
-    conf, r_loc, a, bb, floor = _confidence(t, p, sup, b, env, env_rate, bias)
+    conf, r_loc, a, bb, floor = _confidence(t, p, ~np.isnan(sup), b, env, env_rate, bias)
 
     # re-track weak regions (and discontinuities) from the onset envelope, anchored on
     # supported beats either side; replace only where the envelope clearly prefers the re-track
@@ -607,7 +684,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
                 if not same and score_dp > 0.3 and better:
                     m = len(dp) - 2
                     pieces.append(cols(last, ia + 1))
-                    pieces.append((dp[1:-1], np.full(m, np.nan), np.full(m, 0.3), np.zeros(m, dtype=bool)))
+                    pieces.append((dp[1:-1], np.zeros(m), np.full(m, 0.3), np.zeros(m, dtype=bool)))
                     last = ib
                     repaired.append((float(t[ia]), float(t[ib])))
         i = j + 1
@@ -616,7 +693,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
         t, sup, sw, disc = (np.concatenate([x[c] for x in pieces]) for c in range(4))
         p = _periods(t)
         # re-tracked beats carry no raw support: their confidence is the onset agreement alone
-        conf, r_loc, a, bb, floor = _confidence(t, p, sup, b, env, env_rate, bias)
+        conf, r_loc, a, bb, floor = _confidence(t, p, ~np.isnan(sup), b, env, env_rate, bias)
     conf = np.where(disc, np.minimum(conf, DISC_CONF), conf)
 
     keep = (t >= s0 - 0.02) & (t <= s1)
@@ -626,7 +703,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     per = _tempo_periods(t, disc)
     ph, voted = _phase(t, conf, a, sw, d)
     bib = (np.arange(len(t)) - ph) % BEATS_PER_BAR + 1
-    contested = _contested(t, p, bib, voted)
+    contested = _contested(t, p, bib, ph, voted)
 
     beats, tempo, bar = [], [], 0
     for i in range(len(t)):
@@ -663,11 +740,12 @@ def _merge(spans, gap):
 
 def grid_stats(grid: Grid, raw: RawBeats) -> dict:
     """Summary numbers for reports / UI: downbeat agreement, unsure share, tempo range."""
+    spans = {"unsure_seconds": round(sum(e - s for s, e in grid.unsure), 2),
+             "contested_seconds": round(sum(e - s for s, e in grid.contested), 2)}
     if not grid.beats:
         return {"n_beats": 0, "n_bars": 0, "downbeat_agreement": None, "downbeat_agreement_all": None,
-                "pct_unsure": 100.0, "unsure_seconds": sum(e - s for s, e in grid.unsure),
-                "tempo_min": None, "tempo_max": None, "tempo_median": None, "beat_support": None,
-                "phase_changes": []}
+                "pct_unsure": 100.0, "tempo_min": None, "tempo_max": None, "tempo_median": None,
+                "beat_support": None, "phase_changes": [], **spans}
     t = np.array([x.t for x in grid.beats])
     conf = np.array([x.confidence for x in grid.beats])
     bib = np.array([x.beat_in_bar for x in grid.beats])
@@ -690,18 +768,19 @@ def grid_stats(grid: Grid, raw: RawBeats) -> dict:
     downs = np.flatnonzero(bib == 1)
     changes = [round(float(t[j]), 2) for i, j in zip(downs[:-1], downs[1:]) if j - i != BEATS_PER_BAR]
     conf_at = dict(zip(t.tolist(), conf.tolist()))
-    bpm = np.array([x[1] for x in grid.tempo if conf_at.get(x[0], 0.0) >= CONF_THRESHOLD] or [np.nan])
+    bpm = np.array([x[1] for x in grid.tempo if conf_at.get(x[0], 0.0) >= CONF_THRESHOLD])
+    tempo = {"tempo_min": None, "tempo_max": None, "tempo_median": None}
+    if len(bpm):  # over confident downbeats only
+        tempo = {"tempo_min": round(float(bpm.min()), 2), "tempo_max": round(float(bpm.max()), 2),
+                 "tempo_median": round(float(np.median(bpm)), 2)}
     return {
         "n_beats": len(t),
         "n_bars": int(len(downs)),
         "downbeat_agreement": round(agree_c / n_c, 4) if n_c else None,
         "downbeat_agreement_all": round(agree_a / n_a, 4) if n_a else None,
         "pct_unsure": round(100.0 * float((~ok).mean()), 2),
-        "unsure_seconds": round(sum(e - s for s, e in grid.unsure), 2),
-        "tempo_min": round(float(np.nanmin(bpm)), 2),
-        "tempo_max": round(float(np.nanmax(bpm)), 2),
-        "tempo_median": round(float(np.nanmedian(bpm)), 2),
+        **tempo,
         "beat_support": round(float(support[ok].mean()), 4) if ok.any() else None,
         "phase_changes": changes,
-        "contested_seconds": round(sum(e - s for s, e in grid.contested), 2),
+        **spans,
     }
