@@ -138,6 +138,51 @@ class ProjectSettings(BaseModel):
     fps: Fps | None = None
 
 
+class DropRef(BaseModel):
+    """A drop named by time: a user-added drop, or an analysed drop by its analysed time."""
+
+    t: float
+
+
+class DropMove(BaseModel):
+    from_t: float  # the analysed drop's own time (its anchor)
+    to_t: float  # where the user put it (re-snapped to the nearest downbeat at read time)
+
+
+class SongCut(BaseModel):
+    t: float  # a song boundary: added (split) or removed (merge)
+
+
+class NameOverride(BaseModel):
+    target: Literal["song", "part"]
+    t: float  # a time inside the named song / part (its midpoint when named)
+    name: str
+
+
+class BarShift(BaseModel):
+    """Move bar lines by one beat for the grid beats in [start, end) (+1: beat 1 one beat later)."""
+
+    start: float
+    end: float
+    shift: Literal[-1, 1]
+
+
+class AnalysisOverrides(BaseModel):
+    """User edits on top of the stored analysis (analysis.json). Keyed by time, never by the
+    analysis' own ids, so they survive a re-analysis: at read time each is re-snapped to the
+    current grid, and one whose target is gone is kept but reported orphaned
+    (setcut.analysis.effective)."""
+
+    drops_added: list[DropRef] = Field(default_factory=list)
+    drops_removed: list[DropRef] = Field(default_factory=list)
+    drops_moved: list[DropMove] = Field(default_factory=list)
+    drops_promoted: list[DropRef] = Field(default_factory=list)
+    song_splits: list[SongCut] = Field(default_factory=list)
+    song_merges: list[SongCut] = Field(default_factory=list)
+    names: list[NameOverride] = Field(default_factory=list)
+    bar_shifts: list[BarShift] = Field(default_factory=list)
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -148,3 +193,4 @@ class Project(BaseModel):
     cameras: list[Camera] = Field(default_factory=list)
     sync: dict[str, SyncResult] = Field(default_factory=dict)
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
+    analysis_overrides: AnalysisOverrides = Field(default_factory=AnalysisOverrides)

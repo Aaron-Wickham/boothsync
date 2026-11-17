@@ -95,6 +95,7 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
     svc.mutate(project_id, set_it)
     project = svc.load(project_id)
     svc.sync_recordings(project)
+    svc.analyze_if_needed(project_id)  # beside the sync pipeline, on its own lane
     return project_view(project)
 
 

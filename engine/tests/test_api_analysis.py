@@ -1,0 +1,278 @@
+"""Analyze job (chained on master set), GET / POST / PATCH / DELETE analysis routes."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+
+import pytest
+
+from setcut.analysis import pipeline
+from setcut.analysis.models import ModelUnavailable
+from setcut.analysis.stems import stems_dir
+from setcut.analysis.structure import Drop
+
+from test_analysis_effective import bar_t, make_stored
+from test_api import (  # noqa: F401  (fixtures + helpers)
+    all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project, wait_for,
+)
+
+EVIL = {"Origin": "http://evil.example"}
+
+
+class FakeAnalyzer:
+    """Stands in for pipeline.analyze_project: returns `make()` stamped for the master it was
+    given; holds at a cancellable progress loop while `gate` is set and not yet released."""
+
+    def __init__(self):
+        self.make = make_stored
+        self.gate: threading.Event | None = None
+        self.started = threading.Event()
+        self.error: Exception | None = None
+        self.calls = 0
+
+    def __call__(self, master, project_dir, progress, stamp, steps=None):
+        self.calls += 1
+        progress(0.0, "Finding beats")
+        self.started.set()
+        if self.gate is not None:
+            while not self.gate.wait(0.02):
+                progress(0.3, "Separating stems")  # a stage boundary: cancel lands here
+        if self.error is not None:
+            raise self.error
+        return self.make().model_copy(update={"stamp": stamp})
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeAnalyzer()
+    monkeypatch.setattr(pipeline, "analyze_project", f)
+    return f
+
+
+def analysis(client, pid) -> dict:
+    r = client.get(f"/api/projects/{pid}/analysis")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def wait_status(client, pid, status) -> dict:
+    return wait_for(lambda: (a := analysis(client, pid))["status"] == status and a, f"analysis {status}")
+
+
+def analyze_jobs(client, pid) -> list[dict]:
+    return [j for j in client.get(f"/api/projects/{pid}/jobs").json() if j["kind"] == "analyze"]
+
+
+def with_master(client, master, name="Gig") -> str:
+    pid = new_project(client, name)
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    return pid
+
+
+def patch(client, pid, *ops, headers=None):
+    return client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": list(ops)}, headers=headers)
+
+
+def test_no_master_is_pending(client, fake):
+    pid = new_project(client)
+    assert analysis(client, pid) == {"status": "pending", "detail": "no_master"}
+    assert analyze_jobs(client, pid) == [] and fake.calls == 0
+    assert client.post(f"/api/projects/{pid}/analysis").json()["error"] == "no_master"
+
+
+def test_setting_master_queues_one_analysis_and_stores_it(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    (job,) = analyze_jobs(client, pid)
+    assert (job["kind"], job["target"]) == ("analyze", "master")
+    a = wait_status(client, pid, "ready")
+    assert a["stamp"]["master_path"] == str(master) and a["stamp"]["master_mtime_ns"] == os.stat(master).st_mtime_ns
+    assert [d["t"] for d in a["drops"] if d["visible"]] == [bar_t(33)]
+    assert {"grid", "grid_stats", "songs", "parts", "energy", "overrides", "timings"} <= set(a)
+    stored = json.loads((client.app.state.store.project_dir(pid) / "analysis" / "analysis.json").read_text())
+    assert stored["schema_version"] == 1
+    # the same master again: the stored analysis is current, nothing is recomputed
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    assert len(analyze_jobs(client, pid)) == 1 and fake.calls == 1
+    assert analysis(client, pid)["status"] == "ready"
+
+
+def test_replacing_the_master_makes_the_analysis_stale_until_rerun(client, media, fake, tmp_path):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    fake.gate = threading.Event()
+    fake.started.clear()
+    new_master = shutil.copy(master, tmp_path / "master_v2.wav")
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(new_master)}).status_code == 200
+    fake.started.wait(10)
+    a = analysis(client, pid)
+    assert a["status"] == "stale" and "grid" not in a and 0 <= a["progress"] <= 1
+    fake.gate.set()
+    a = wait_status(client, pid, "ready")
+    assert a["stamp"]["master_path"] == str(new_master)
+
+
+def test_master_edited_in_place_is_reanalysed_on_next_read(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    st = os.stat(master)
+    os.utime(master, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    assert analysis(client, pid)["status"] in ("stale", "running", "pending")
+    a = wait_status(client, pid, "ready")
+    assert a["stamp"]["master_mtime_ns"] == st.st_mtime_ns + 10**9 and fake.calls == 2
+
+
+def test_overrides_survive_reanalysis(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    r = patch(client, pid, {"op": "move_drop", "t": bar_t(33), "to": bar_t(36)},
+              {"op": "add_drop", "t": bar_t(100) + 0.2}, {"op": "rename_song", "t": 5.0, "name": "Opener"},
+              {"op": "promote_drop", "t": bar_t(81)})
+    assert r.status_code == 200, r.text
+    assert [(d["t"], d["source"]) for d in r.json()["drops"] if d["visible"]] == [
+        (bar_t(36), "auto"), (bar_t(81), "auto"), (bar_t(100), "user")]
+    # re-analysis: a grid 23 ms later, the drop 30 ms later, the possible drop gone
+    fake.make = lambda: make_stored(offset=0.023, drops=[
+        Drop(id="d1", t=bar_t(33, 0.053), bar=33, confidence="high", kind="full", absence_bars=8)])
+    job = client.post(f"/api/projects/{pid}/analysis")
+    assert job.status_code == 200 and job.json()["kind"] == "analyze"
+    a = wait_for(lambda: (x := analysis(client, pid))["status"] == "ready" and x["grid"]["beats"][0]["t"] == 0.023
+                 and x, "re-analysis")
+    assert [(d["t"], d["source"]) for d in a["drops"] if d["visible"]] == [
+        (bar_t(36, 0.023), "auto"), (bar_t(100, 0.023), "user")]
+    assert a["songs"][0]["name"] == "Opener"
+    assert [e["orphaned"] for e in a["overrides"]["drops_promoted"]] == [True]
+    assert client.app.state.store.load(pid).analysis_overrides.drops_promoted  # kept in project.json
+
+
+def test_patch_validation(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    for body, index, needle in [
+        ({"ops": [{"op": "add_drop", "t": bar_t(97)}, {"op": "remove_drop", "t": bar_t(120)}]}, 1, "no drop"),
+        ({"ops": [{"op": "explode"}]}, 0, "ops.0"),
+        ({"ops": [{"op": "shift_bars", "start": 1, "end": 5, "shift": 3}]}, 0, "shift"),
+        ({"ops": []}, None, "ops"),
+        ([1, 2], None, ""),
+        (None, None, ""),
+    ]:
+        r = client.patch(f"/api/projects/{pid}/analysis/overrides", json=body)
+        assert r.status_code == 400, (body, r.text)
+        assert r.json()["error"] == "invalid_op" and r.json()["index"] == index and needle in r.json()["detail"]
+    assert client.app.state.store.load(pid).analysis_overrides.drops_added == []  # all or nothing
+    assert patch(client, "nope", {"op": "reset"}).status_code == 404
+
+
+def test_patch_without_a_current_analysis_is_409(client, media, fake):
+    pid = new_project(client)
+    r = patch(client, pid, {"op": "reset"})
+    assert r.status_code == 409 and r.json()["error"] == "no_analysis"
+
+
+def test_rerun_and_stems_delete_refused_while_analysing(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    d = stems_dir(client.app.state.store.project_dir(pid))
+    d.mkdir(parents=True)
+    (d / "drums.wav").write_bytes(b"x" * 1000)
+    fake.gate = threading.Event()
+    fake.started.clear()
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    fake.started.wait(10)
+    a = analysis(client, pid)
+    assert a["status"] == "running" and "grid" in a  # the current analysis stays readable meanwhile
+    assert patch(client, pid, {"op": "add_drop", "t": bar_t(97)}).status_code == 200  # edits still allowed
+    r = client.post(f"/api/projects/{pid}/analysis")
+    assert r.status_code == 409 and r.json()["error"] == "analysis_running"
+    r = client.delete(f"/api/projects/{pid}/analysis/stems")
+    assert r.status_code == 409 and r.json()["error"] == "analysis_running"
+    assert (d / "drums.wav").exists()
+    fake.gate.set()
+    wait_status(client, pid, "ready")
+    r = client.delete(f"/api/projects/{pid}/analysis/stems")
+    assert r.status_code == 200 and r.json() == {"deleted": True, "freed_bytes": 1000}
+    assert not d.exists()
+    assert client.delete(f"/api/projects/{pid}/analysis/stems").json() == {"deleted": False, "freed_bytes": 0}
+    assert analysis(client, pid)["status"] == "ready"  # the analysis outlives its stems
+
+
+def test_model_unavailable_is_reported_and_retryable(client, media, fake):
+    master, _ = media
+    fake.error = ModelUnavailable("Could not load the demucs model: offline")
+    pid = with_master(client, master)
+    a = wait_status(client, pid, "failed")
+    assert a["code"] == "model_unavailable" and "demucs" in a["detail"] and "grid" not in a
+    assert analysis(client, pid)["status"] == "failed" and fake.calls == 1  # a failure is not retried on read
+    fake.error = None
+    (job,) = analyze_jobs(client, pid)
+    r = client.post(f"/api/jobs/{job['id']}/retry")
+    assert r.status_code == 200 and r.json()["kind"] == "analyze"
+    wait_status(client, pid, "ready")
+
+
+def test_cancelled_analysis_waits_for_post(client, media, fake):
+    master, _ = media
+    fake.gate = threading.Event()
+    pid = with_master(client, master)
+    fake.started.wait(10)
+    (job,) = analyze_jobs(client, pid)
+    assert client.post(f"/api/jobs/{job['id']}/cancel").status_code == 200
+    wait_for(lambda: analyze_jobs(client, pid)[0]["status"] == "cancelled", "cancelled")
+    assert analysis(client, pid)["status"] == "pending" and len(analyze_jobs(client, pid)) == 1
+    fake.gate.set()
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    wait_status(client, pid, "ready")
+
+
+def test_restart_without_a_job_queues_one_on_read(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    (client.app.state.store.project_dir(pid) / "analysis" / "analysis.json").unlink()
+    svc = client.app.state.services
+    svc.jobs._order = [i for i in svc.jobs._order if svc.jobs._jobs[i].kind != "analyze"]  # a fresh process
+    assert analyze_jobs(client, pid) == []
+    analysis(client, pid)
+    assert len(analyze_jobs(client, pid)) == 1
+    wait_status(client, pid, "ready")
+
+
+def test_mutating_analysis_routes_need_same_origin(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    for r in (client.post(f"/api/projects/{pid}/analysis", headers=EVIL),
+              patch(client, pid, {"op": "reset"}, headers=EVIL),
+              client.delete(f"/api/projects/{pid}/analysis/stems", headers=EVIL)):
+        assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}
+    assert client.get(f"/api/projects/{pid}/analysis", headers={"Host": "evil.example"}).status_code == 400
+    ok = {"Origin": "http://127.0.0.1:8765"}
+    assert patch(client, pid, {"op": "reset"}, headers=ok).status_code == 200
+
+
+def test_analysis_runs_beside_sync_without_blocking_it(client, media, fake):
+    """Two default workers: a long analysis (own lane) never holds up import -> proxy -> sync -> place."""
+    master, clip = media
+    fake.gate = threading.Event()
+    pid = with_master(client, master)
+    fake.started.wait(10)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+    wait_for(lambda: project(client, pid)["sync"].get(rec["id"], {}).get("status") not in (None, "pending"), "sync")
+    kinds = lambda: {j["kind"]: j["status"] for j in client.get(f"/api/projects/{pid}/jobs").json()}  # noqa: E731
+    wait_for(lambda: kinds().get("place") == "done", "place")
+    assert kinds()["analyze"] == "running"
+    # and a second project's analysis queues behind it rather than taking a sync worker
+    pid2 = with_master(client, master, "Gig 2")
+    assert analyze_jobs(client, pid2)[0]["status"] == "queued"
+    fake.gate.set()
+    wait_status(client, pid, "ready")
+    wait_status(client, pid2, "ready")

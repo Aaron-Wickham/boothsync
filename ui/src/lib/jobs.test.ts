@@ -66,6 +66,9 @@ describe("jobTitle", () => {
   it("names place jobs by their camera's clock", () => {
     expect(jobTitle(job("5", { kind: "place", target: "c1" }), p)).toBe("Clock check · Cam 1");
   });
+  it("names the project's music analysis job", () => {
+    expect(jobTitle(job("6", { kind: "analyze", target: "master" }), p)).toBe("Music analysis");
+  });
   it("adds the folder when a camera has the same file name twice", () => {
     const dup = project({
       cameras: [cam("Cam 1", [rec("a", { files: ["/x/Card A/GX010001.MP4"] }), rec("b", { files: ["/x/Card B/GX010001.MP4"] })], "c1")],

@@ -270,3 +270,28 @@ def make_drum_loop(
     if return_stems:
         return out, sr, true_beats, true_downbeats, {"drums": drums.astype(np.float32), "bass": bass.astype(np.float32)}
     return out, sr, true_beats, true_downbeats
+
+
+def empty_analysis_steps():
+    """Analysis steps that load no model and read no audio: an empty analysis, instantly."""
+    from setcut.analysis import pipeline, stems
+    from setcut.analysis.beats import RawBeats
+    from setcut.analysis.grid import ENV_SR
+
+    return pipeline.Steps(
+        track_beats=lambda master, project_dir, progress: RawBeats(beats=[], downbeats=[]),
+        decode_low=lambda master: np.zeros(ENV_SR, dtype=np.float32),
+        separate=lambda master, out_dir, progress: stems.Stems(
+            paths={n: Path(out_dir) / f"{n}.wav" for n in stems.STEM_NAMES}),
+        kick_envelope=lambda path, rate: (np.zeros(rate, dtype=np.float32), rate),
+        band_envelopes=lambda master, rate: ({k: np.zeros(rate, dtype=np.float32) for k in ("hats", "mids")}, rate),
+        bar_features=lambda stems_, grid: [],
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_analysis_models(monkeypatch):
+    """Setting a master queues an analyze job; in tests it never runs beat_this / Demucs."""
+    from setcut.analysis import pipeline
+
+    monkeypatch.setattr(pipeline, "DEFAULT_STEPS", empty_analysis_steps())
