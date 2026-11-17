@@ -200,6 +200,7 @@ def make_drum_loop(
     kick_on_1: bool = True,
     breakdown_bars=(),
     beats_per_bar: int = 4,
+    return_stems: bool = False,
 ):
     """Synthetic 4/4 drum loop with a tempo curve.
 
@@ -207,7 +208,8 @@ def make_drum_loop(
     across the whole loop. Per bar: bass note (accented on beat 1), kick, snare on beats 2 and 4,
     closed hats on 8ths. `kick_on_1=True`: kick on beats 1 and 3; False: kick on every beat
     (four-on-the-floor, no bar accent). Bars listed in `breakdown_bars` drop kick and bass.
-    Returns (audio float32 mono, sr, true_beats, true_downbeats) with times in seconds.
+    Returns (audio float32 mono, sr, true_beats, true_downbeats) with times in seconds, plus
+    {"drums": kick+snare+hats, "bass": bass} (unclipped float32) with `return_stems=True`.
     """
     if not callable(bpm_curve):
         a, b = bpm_curve
@@ -219,10 +221,11 @@ def make_drum_loop(
         times.append(t)
         t += 60.0 / bpm_curve(i / total)
     end_t = t
-    out = np.zeros(int(round((end_t + 0.6) * sr)), dtype=np.float64)
+    drums = np.zeros(int(round((end_t + 0.6) * sr)), dtype=np.float64)
+    bass = np.zeros_like(drums)
     rng = np.random.default_rng(1)
 
-    def add(at: float, sig: np.ndarray) -> None:
+    def add(at: float, sig: np.ndarray, out: np.ndarray = drums) -> None:
         i = int(round(at * sr))
         n = min(len(sig), len(out) - i)
         if n > 0:
@@ -247,8 +250,10 @@ def make_drum_loop(
         if has_low:
             n = int((nxt - bt) * sr)
             tt = np.arange(n) / sr
-            add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if beat == 0 else 0.2) * np.exp(-tt * 3))
-    out = np.clip(out, -1.0, 1.0).astype(np.float32)
+            add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if beat == 0 else 0.2) * np.exp(-tt * 3), bass)
+    out = np.clip(drums + bass, -1.0, 1.0).astype(np.float32)
     true_beats = list(times)
     true_downbeats = [times[i] for i in range(0, total, beats_per_bar)]
+    if return_stems:
+        return out, sr, true_beats, true_downbeats, {"drums": drums.astype(np.float32), "bass": bass.astype(np.float32)}
     return out, sr, true_beats, true_downbeats

@@ -1,0 +1,206 @@
+import json
+import os
+
+import numpy as np
+import pytest
+import soundfile as sf
+from scipy.signal import resample_poly
+
+from conftest import make_drum_loop, make_wav
+from setcut.analysis import grid as G
+from setcut.analysis import models
+from setcut.analysis import stems as S
+
+GAINS = {"drums": 0.1, "bass": 0.2, "other": 0.3, "vocals": 0.4}
+
+
+class FakeModel:
+    sources = ["drums", "bass", "other", "vocals"]
+
+
+@pytest.fixture(autouse=True)
+def home(request, tmp_path, monkeypatch):
+    if request.node.get_closest_marker("slow"):
+        return  # real model, real device, real SETCUT_HOME
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(models, "ensure_demucs_model", lambda: None)
+    monkeypatch.setattr(models, "device", lambda: "cpu")
+    # short pieces so a few seconds of audio exercise the chunking and crossfades
+    monkeypatch.setattr(S, "CHUNK_S", 1.0)
+    monkeypatch.setattr(S, "PAD_S", 0.25)
+    monkeypatch.setattr(S, "XF_S", 0.1)
+
+
+@pytest.fixture
+def fake_demucs(monkeypatch):
+    """A linear 'separation': stem k = GAINS[k] x the (normalised) mix. Records every call."""
+    calls = []
+
+    def _load(dev):
+        calls.append(("load", dev))
+        return FakeModel()
+
+    def _apply(model, mix, dev):
+        calls.append(("apply", mix.shape[1], dev))
+        return np.stack([GAINS[n] * mix for n in S.STEM_NAMES])
+
+    monkeypatch.setattr(S, "_load_model", _load)
+    monkeypatch.setattr(S, "_apply", _apply)
+    return calls
+
+
+def signal(seconds=3.7, sr=44100):
+    rng = np.random.default_rng(0)
+    t = np.arange(int(seconds * sr)) / sr
+    x = 0.3 * np.sin(2 * np.pi * 110 * t) + 0.1 * rng.standard_normal(len(t))
+    return x.astype(np.float32), sr
+
+
+@pytest.fixture
+def master(tmp_path):
+    x, sr = signal()
+    return make_wav(tmp_path, "master.wav", np.stack([x, x], axis=1), sr=sr, codec="pcm_s24le")
+
+
+def test_separates_into_cache_with_seamless_pieces(tmp_path, master, fake_demucs):
+    out = S.stems_dir(tmp_path / "proj")
+    prog = []
+    st = S.separate(master, out, lambda f, m="": prog.append(f))
+    assert set(st.paths) == set(S.STEM_NAMES) and st.sr == S.STEM_SR and st.device == "cpu"
+    assert prog[0] == 0.0 and prog[-1] == 1.0 and prog == sorted(prog)
+    assert len([c for c in fake_demucs if c[0] == "apply"]) == 4  # 3.7 s in 1 s pieces
+    x, _ = signal()
+    ref = resample_poly(x.astype(np.float64), 1, 2)
+    for name in S.STEM_NAMES:
+        y, sr = sf.read(str(st.paths[name]))
+        assert sr == S.STEM_SR and y.ndim == 1 and abs(len(y) - len(ref)) <= 1
+        n = min(len(y), len(ref))
+        err = np.abs(y[:n] - GAINS[name] * ref[:n])
+        # no seam anywhere (16-bit storage, resampling edges only at the very ends)
+        assert err[200:-200].max() < 2e-3, (name, int(np.argmax(err[200:-200])) + 200)
+    assert (out / S.CACHE_NAME).is_file() and not list(out.glob(".sep.*"))
+
+
+def test_cache_reused_and_invalidated_by_master_change(tmp_path, master, fake_demucs):
+    out = tmp_path / "proj" / "analysis" / "stems"
+    a = S.separate(master, out, lambda f, m="": None)
+    n_apply = len(fake_demucs)
+    msgs = []
+    b = S.separate(master, out, lambda f, m="": msgs.append(m))
+    assert b == a and len(fake_demucs) == n_apply and msgs == ["Stems cached"]
+    st = master.stat()
+    os.utime(master, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    S.separate(master, out, lambda f, m="": None)
+    assert len(fake_demucs) > n_apply
+
+
+def test_missing_stem_file_or_corrupt_meta_recomputes(tmp_path, master, fake_demucs):
+    out = tmp_path / "stems"
+    st = S.separate(master, out, lambda f, m="": None)
+    st.paths["bass"].unlink()
+    n = len(fake_demucs)
+    S.separate(master, out, lambda f, m="": None)
+    assert len(fake_demucs) > n and st.paths["bass"].is_file()
+    (out / S.CACHE_NAME).write_text("{nope")
+    n = len(fake_demucs)
+    S.separate(master, out, lambda f, m="": None)
+    assert len(fake_demucs) > n
+    assert json.loads((out / S.CACHE_NAME).read_text())["stamp"] == S.master_stamp(master)
+
+
+def test_cancel_leaves_nothing_partial(tmp_path, master, fake_demucs):
+    class Cancelled(Exception):
+        pass
+
+    def prog(f, m=""):
+        if "(3/" in m:
+            raise Cancelled
+
+    out = tmp_path / "stems"
+    with pytest.raises(Cancelled):
+        S.separate(master, out, prog)
+    assert not (out / S.CACHE_NAME).exists() and not list(out.glob("*.wav")) and not list(out.glob(".sep.*"))
+    assert [c[2] for c in fake_demucs if c[0] == "apply"] == ["cpu", "cpu"]  # stopped mid-way
+
+
+def test_cancel_on_mps_does_not_retry_on_cpu(tmp_path, master, fake_demucs, monkeypatch):
+    monkeypatch.setattr(models, "device", lambda: "mps")
+
+    class Cancelled(Exception):
+        pass
+
+    def prog(f, m=""):
+        if "(2/" in m:
+            raise Cancelled
+
+    with pytest.raises(Cancelled):
+        S.separate(master, tmp_path / "stems", prog)
+    assert ("load", "cpu") not in fake_demucs
+
+
+def test_mps_failure_falls_back_to_cpu(tmp_path, master, fake_demucs, monkeypatch):
+    monkeypatch.setattr(models, "device", lambda: "mps")
+    real_apply = S._apply
+
+    def _apply(model, mix, dev):
+        if dev == "mps":
+            raise RuntimeError("MPS out of memory")
+        return real_apply(model, mix, dev)
+
+    monkeypatch.setattr(S, "_apply", _apply)
+    st = S.separate(master, tmp_path / "stems", lambda f, m="": None)
+    assert st.device == "cpu" and ("load", "cpu") in fake_demucs
+    y, _ = sf.read(str(st.paths["drums"]))
+    assert len(y) > 0.9 * 3.7 * S.STEM_SR
+
+
+def test_cpu_failure_propagates(tmp_path, master, monkeypatch):
+    monkeypatch.setattr(S, "_load_model", lambda dev: (_ for _ in ()).throw(RuntimeError("boom")))
+    with pytest.raises(RuntimeError, match="boom"):
+        S.separate(master, tmp_path / "stems", lambda f, m="": None)
+    assert not list((tmp_path / "stems").glob(".sep.*"))
+
+
+def test_model_unavailable_is_reported(tmp_path, master, monkeypatch):
+    def fail():
+        raise models.ModelUnavailable("Could not load the demucs model: offline")
+
+    monkeypatch.setattr(models, "ensure_demucs_model", fail)
+    with pytest.raises(models.ModelUnavailable):
+        S.separate(master, tmp_path / "stems", lambda f, m="": None)
+
+
+def test_delete_stems(tmp_path, master, fake_demucs):
+    proj = tmp_path / "proj"
+    S.separate(master, S.stems_dir(proj), lambda f, m="": None)
+    assert S.delete_stems(proj) is True
+    assert not S.stems_dir(proj).exists() and (proj / "analysis").is_dir()
+    assert S.delete_stems(proj) is False
+
+
+def test_mono_master_is_separated(tmp_path, fake_demucs):
+    x, sr = signal(1.5, 48000)
+    m = make_wav(tmp_path, "mono48k.wav", x, sr=sr)
+    st = S.separate(m, tmp_path / "stems", lambda f, m="": None)
+    y, ysr = sf.read(str(st.paths["vocals"]))
+    assert ysr == S.STEM_SR and abs(len(y) - 1.5 * S.STEM_SR) < 5
+
+
+@pytest.mark.slow
+def test_real_separation_short_loop(tmp_path):
+    """htdemucs on a 12 s synthetic loop: the drums stem carries the kicks (its kick-onset
+    envelope peaks on the beats) and the stems sum back to the mix."""
+    audio, sr, beats, _, parts = make_drum_loop((140, 140), 7, sr=44100, return_stems=True)
+    m = make_wav(tmp_path, "loop.wav", audio, sr=sr, codec="pcm_s24le")
+    st = S.separate(m, S.stems_dir(tmp_path / "proj"), lambda f, msg="": print(f"{f:.2f} {msg}"))
+    drums, _ = sf.read(str(st.paths["drums"]))
+    env = G.kick_onset_from_signal(drums, S.STEM_SR)
+    kicks = [b for i, b in enumerate(beats[1:-1], 1) if i % 2 == 0]
+    off = [np.argmax(env[int(b * 100) - 3 : int(b * 100) + 4]) - 3 for b in kicks]
+    print("device", st.device, "kick peak offsets (frames)", off)
+    assert np.median(np.abs(off)) <= 1
+    # the stems add back up to the mix (no piece lost, misaligned or doubled)
+    mix = resample_poly(audio.astype(np.float64), 1, 2)
+    total = sum(sf.read(str(p))[0] for p in st.paths.values())
+    n = min(len(mix), len(total))
+    assert np.corrcoef(mix[:n], total[:n])[0, 1] > 0.95
