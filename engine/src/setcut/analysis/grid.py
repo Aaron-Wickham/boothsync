@@ -3,7 +3,7 @@
 Every cut snaps to this grid, so the rule is "never confident-and-wrong": anything that cannot be
 made trustworthy is reported as an `unsure` span instead.
 
-Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
+Pipeline (all pure numpy; the only I/O is `low_onset_envelope` / `kick_onset_envelope`):
 1. Period prior: robust local mode of raw inter-beat intervals (never the plain median, which the
    50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
    the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
@@ -43,12 +43,19 @@ Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
    test. A bridged beat is also capped unless its worst-case interpolation drift
    (`_drift_bound`: beat k of an N-beat bridge may be off by k (N - k) / N * |pa - pb| if the
    tempo stepped anywhere in the gap) is <= DRIFT_MAX (10 ms): across a step the bridge can put a
-   beat half a beat off, onto an off-beat hit whose peak would otherwise vouch for it. A tempo
+   beat half a beat off, onto an off-beat hit whose peak would otherwise vouch for it. A
+   discontinuity fill beat extrapolated k beats from its anchor gets the bound k |pa - pb| (the
+   tempo may have stepped right after the anchor), so the span backstop is not the only defence
+   on that path. A tempo
    change of more than TEMPO_JUMP (15%) between confident stretches is never bridged
    confidently (judged in BPM, on both the local beat interval and the reported tempo): from a
    bar before the last confident old-tempo beat to a bar past the first confident new-tempo beat
    is unsure. < 0.5 -> unsure. Finally, every beat inside a merged unsure span is
    capped too (the output-contract backstop below).
+5b. `refine_grid` (optional, after Demucs): the same per-beat made-up test (`_confirm_made_up`)
+   re-run on the drums stem's kick-onset envelope (`kick_onset_envelope`), learning peak height and
+   offsets from that envelope. Only beat confidences change, only upwards; unsure spans are
+   recomputed with the same backstop, so they can only shrink.
 6. (No onset-envelope re-tracking: an earlier DP re-track could follow ghost hits and was removed;
    `Grid.repaired` is therefore always empty and kept only for schema stability.)
 7. Bar phase: Viterbi over the 4 phases with a high switching cost; emissions are raw downbeats
