@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -233,6 +233,35 @@ describe("Import screen", () => {
       expect(a.patchCamera).not.toHaveBeenCalled();
     });
 
+    it("a blur after Esc (as a browser may fire on removal) does not save the typed text", async () => {
+      renderScreen();
+      const user = userEvent.setup();
+      const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      const input = c.getByLabelText("Role name");
+      await user.type(input, "Bal");
+      // simulate a browser that blurs the input as it is removed
+      input.addEventListener("keydown", (e) => {
+        if ((e as KeyboardEvent).key === "Escape") queueMicrotask(() => fireEvent.blur(input));
+      });
+      await user.keyboard("{Escape}");
+      fireEvent.blur(input);
+      expect(a.patchCamera).not.toHaveBeenCalled();
+      expect(c.getByLabelText("Role")).toHaveFocus();
+    });
+
+    it("Enter saves once even if a blur follows", async () => {
+      a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
+      renderScreen();
+      const user = userEvent.setup();
+      const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      const input = c.getByLabelText("Role name");
+      await user.type(input, "Balcony{Enter}");
+      fireEvent.blur(input);
+      expect(a.patchCamera).toHaveBeenCalledTimes(1);
+    });
+
     it("a failed custom-role save says so and reverts", async () => {
       a.patchCamera.mockRejectedValue(new ApiError(422, "bad", "Too long"));
       renderScreen();
@@ -253,6 +282,16 @@ describe("Import screen", () => {
       await user.click(c.getByRole("button", { name: "About Motion" }));
       expect(screen.getByText("How steady this camera is. SetCut uses it to judge shaky footage; it isn't the Motion effect.")).toBeInTheDocument();
     });
+  });
+
+  it("Remove camera says '1 running job stops' for a single job", async () => {
+    a.projectJobs.mockResolvedValue([job("j1", { kind: "proxy", target: "r2", status: "running" })]);
+    renderScreen();
+    const user = userEvent.setup();
+    await screen.findByRole("region", { name: "Cam 2" });
+    await user.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove camera" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Its 1 running job stops\.$/)).toBeInTheDocument();
   });
 
   it("Remove camera says how many running jobs stop", async () => {
@@ -508,6 +547,16 @@ describe("Import screen", () => {
       await userEvent.type(input, "/Volumes/T7/GOPRO 1{Enter}");
       expect(a.importFiles).toHaveBeenLastCalledWith("p1", "c1", ["/Volumes/T7/GOPRO 1"]);
       await waitFor(() => expect(c.queryByLabelText("Path for Cam 1")).not.toBeInTheDocument());
+      expect(c.getByRole("button", { name: "Paste a path…" })).toHaveFocus();
+    });
+
+    it("Esc in the revealed path field folds it and returns focus to Paste a path…", async () => {
+      renderScreen();
+      const user = userEvent.setup();
+      const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      await user.click(c.getByRole("button", { name: "Paste a path…" }));
+      await user.type(c.getByLabelText("Path for Cam 1"), "/x{Escape}");
+      expect(c.queryByLabelText("Path for Cam 1")).not.toBeInTheDocument();
       expect(c.getByRole("button", { name: "Paste a path…" })).toHaveFocus();
     });
 

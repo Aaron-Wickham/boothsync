@@ -48,6 +48,9 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
 
   const [newRole, setNewRole] = useState<string | null>(null);
   const [pathOpen, setPathOpen] = useState(false);
+  const roleDone = useRef(false);
+  const roleSelectRef = useRef<HTMLSelectElement>(null);
+  const refocusRole = useRef(false);
   const pasteRef = useRef<HTMLButtonElement>(null);
   const refocusPaste = useRef(false);
 
@@ -107,6 +110,13 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   }
 
   useEffect(() => {
+    if (newRole === null && refocusRole.current) {
+      refocusRole.current = false;
+      roleSelectRef.current?.focus();
+    }
+  }, [newRole]);
+
+  useEffect(() => {
     if (!pathOpen && refocusPaste.current) {
       refocusPaste.current = false;
       pasteRef.current?.focus();
@@ -114,6 +124,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   }, [pathOpen]);
 
   function commitRole(keep: boolean) {
+    roleDone.current = true;
+    refocusRole.current = true;
     const v = (newRole ?? "").trim();
     setNewRole(null);
     if (keep && v && v !== view.role) void save({ role: v }, "role");
@@ -158,6 +170,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     }
   }
 
+  const roles = roleOptions(project);
   const recs = camera.recordings;
   const total = recs.reduce((s, r) => s + r.duration_s, 0);
   const importJob = latestJob(jobs, "import", camera.id);
@@ -214,17 +227,18 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           <label className="inline-field">
             Role
             <select
+              ref={roleSelectRef}
               className="input"
               value={view.role}
               disabled={readOnly}
-              onChange={(e) => (e.target.value === NEW_ROLE ? setNewRole("") : void save({ role: e.target.value as Role }, "role"))}
+              onChange={(e) => (e.target.value === NEW_ROLE ? (roleDone.current = false, setNewRole("")) : void save({ role: e.target.value as Role }, "role"))}
             >
-              {roleOptions(project).map(([v, l]) => (
+              {roles.map(([v, l]) => (
                 <option key={v} value={v}>
                   {l}
                 </option>
               ))}
-              {!roleOptions(project).some(([v]) => v === view.role) && <option value={view.role}>{view.role}</option>}
+              {!roles.some(([v]) => v === view.role) && <option value={view.role}>{view.role}</option>}
               <option value={NEW_ROLE}>New role…</option>
             </select>
           </label>
@@ -245,7 +259,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
                 commitRole(false);
               }
             }}
-            onBlur={() => commitRole(true)}
+            onBlur={() => !roleDone.current && commitRole(true)}
           />
         )}
         <label className="inline-field">
@@ -303,6 +317,14 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             placeholder="/Volumes/… paste a path to a file or folder"
             disabled={readOnly}
             autoFocus={pathOpen}
+            onCancel={
+              recs.length > 0
+                ? () => {
+                    refocusPaste.current = true;
+                    setPathOpen(false);
+                  }
+                : undefined
+            }
             onSubmit={async (p) => {
               await startImport([p]);
               if (recs.length > 0) {
