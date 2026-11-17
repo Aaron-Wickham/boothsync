@@ -62,11 +62,12 @@ def _bars(grid: Grid, dur: float) -> list[tuple[int, float, float]]:
 
 
 def _bar_db(x: np.ndarray, edges: list[tuple[int, float, float]], sr: int) -> np.ndarray:
-    c = np.concatenate([[0.0], np.cumsum(np.asarray(x, dtype=np.float64) ** 2)])
+    """RMS level (dB) of x over each bar; sums in float64 per bar, no full-length float64 copy."""
+    sq = np.square(np.asarray(x, dtype=np.float32))
     out = np.empty(len(edges))
     for i, (_, s, e) in enumerate(edges):
         a, b = min(len(x), int(s * sr)), min(len(x), int(e * sr))
-        out[i] = 10 * np.log10((c[b] - c[a]) / (b - a) + 1e-10) if b > a else -100.0
+        out[i] = 10 * np.log10(float(np.sum(sq[a:b], dtype=np.float64)) / (b - a) + 1e-10) if b > a else -100.0
     return out
 
 
@@ -97,24 +98,33 @@ def _overlaps(s: float, e: float, spans) -> bool:
 
 
 def bar_features(stems: Stems, grid: Grid) -> list[BarFeatures]:
-    sig = {n: decode_mono(p, FEAT_SR).astype(np.float64) for n, p in stems.paths.items()}
+    # float32 throughout (decoded stems at FEAT_SR, filtered bands); each is freed once measured
+    sig = {n: decode_mono(p, FEAT_SR) for n, p in stems.paths.items()}
     n = min(len(x) for x in sig.values())
     sig = {k: x[:n] for k, x in sig.items()}
     edges = _bars(grid, n / FEAT_SR)
     if not edges:
         return []
+    levels = {"vocal": _bar_db(sig["vocals"], edges, FEAT_SR)}
+    total = sig.pop("vocals")
+    for x in sig.values():
+        total = total + x
+    levels["loudness"] = _bar_db(total, edges, FEAT_SR)
+    del total
     low = butter(4, LOW_HZ, "low", fs=FEAT_SR, output="sos")
-    kick_lp, bass_lp = sosfiltfilt(low, sig["drums"]), sosfiltfilt(low, sig["bass"])
-    hi = sosfiltfilt(butter(4, RISER_BAND, "bandpass", fs=FEAT_SR, output="sos"), sig["other"])
-    levels = {
-        "kick": _bar_db(kick_lp, edges, FEAT_SR),
-        "bass": _bar_db(bass_lp, edges, FEAT_SR),
-        "low": _bar_db(kick_lp + bass_lp, edges, FEAT_SR),
-        "vocal": _bar_db(sig["vocals"], edges, FEAT_SR),
-        "loudness": _bar_db(sum(sig.values()), edges, FEAT_SR),
-    }
-    norm = {k: _normalise(v) for k, v in levels.items()}
-    rise = _riser(_bar_db(hi, edges, FEAT_SR))  # >= 0; 0 = no rise
+    kick_lp = sosfiltfilt(low, sig.pop("drums")).astype(np.float32)
+    bass_lp = sosfiltfilt(low, sig.pop("bass")).astype(np.float32)
+    levels["kick"] = _bar_db(kick_lp, edges, FEAT_SR)
+    levels["bass"] = _bar_db(bass_lp, edges, FEAT_SR)
+    kick_lp += bass_lp
+    del bass_lp
+    levels["low"] = _bar_db(kick_lp, edges, FEAT_SR)
+    del kick_lp
+    hi = sosfiltfilt(butter(4, RISER_BAND, "bandpass", fs=FEAT_SR, output="sos"), sig.pop("other")).astype(np.float32)
+    hi_db = _bar_db(hi, edges, FEAT_SR)
+    del hi
+    norm = {k: _normalise(levels[k]) for k in ("kick", "bass", "low", "vocal", "loudness")}
+    rise = _riser(hi_db)  # >= 0; 0 = no rise
     norm["riser"] = np.clip(rise / max(float(np.percentile(rise, 95)), RISER_MIN_RANGE), 0.0, 1.0)
     return [
         BarFeatures(bar=bar, start=round(s, 4), end=round(e, 4),

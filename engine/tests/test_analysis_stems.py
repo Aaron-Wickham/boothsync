@@ -1,5 +1,6 @@
 import json
 import os
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -29,6 +30,7 @@ def home(request, tmp_path, monkeypatch):
     monkeypatch.setattr(S, "CHUNK_S", 1.0)
     monkeypatch.setattr(S, "PAD_S", 0.25)
     monkeypatch.setattr(S, "XF_S", 0.1)
+    monkeypatch.setattr(S, "READ_S", 0.7)  # ffmpeg reads smaller than a piece: several per window
 
 
 @pytest.fixture
@@ -186,10 +188,57 @@ def test_mono_master_is_separated(tmp_path, fake_demucs):
     assert ysr == S.STEM_SR and abs(len(y) - 1.5 * S.STEM_SR) < 5
 
 
+def test_cache_stamp_has_storage_version_and_meta_has_bare_filenames(tmp_path, master, fake_demucs):
+    out = tmp_path / "proj" / "analysis" / "stems"
+    S.separate(master, out, lambda f, m="": None)
+    meta = json.loads((out / S.CACHE_NAME).read_text())
+    assert meta["stamp"] == S.master_stamp(master) and meta["stamp"].endswith(S.STORAGE_VERSION)
+    assert meta["stems"]["paths"] == {n: f"{n}.wav" for n in S.STEM_NAMES}
+    # the project folder moved (same master): the cache still resolves, next to its stems.json
+    moved = tmp_path / "elsewhere" / "stems"
+    moved.parent.mkdir()
+    out.rename(moved)
+    n = len(fake_demucs)
+    st = S.separate(master, moved, lambda f, m="": None)
+    assert len(fake_demucs) == n and all(p.parent == moved and p.is_file() for p in st.paths.values())
+    # a cache written in another storage format (or with paths outside the folder) is redone
+    meta["stamp"] = meta["stamp"].rsplit("|", 1)[0]
+    (moved / S.CACHE_NAME).write_text(json.dumps(meta))
+    S.separate(master, moved, lambda f, m="": None)
+    assert len(fake_demucs) > n
+    meta = json.loads((moved / S.CACHE_NAME).read_text())
+    meta["stems"]["paths"]["drums"] = "../drums.wav"
+    (moved / S.CACHE_NAME).write_text(json.dumps(meta))
+    n = len(fake_demucs)
+    S.separate(master, moved, lambda f, m="": None)
+    assert len(fake_demucs) > n
+
+
+def test_master_is_streamed_not_decoded_whole(tmp_path, fake_demucs):
+    """Memory is bounded by the piece size, not the master's length: 4x the master, same peak."""
+    peaks = []
+    for seconds in (20.0, 80.0):
+        x, sr = signal(seconds=seconds)
+        m = make_wav(tmp_path, f"m{seconds:.0f}.wav", np.stack([x, x], axis=1), sr=sr, codec="pcm_s24le")
+        tracemalloc.start()
+        try:
+            st = S.separate(m, tmp_path / f"stems{seconds:.0f}", lambda f, msg="": None)
+            peaks.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+    whole = 2 * len(x) * 4  # the 80 s master as stereo float32: 28 MB
+    assert peaks[1] < 1.2 * peaks[0] and peaks[1] < whole / 4, (peaks, whole)
+    y, _ = sf.read(str(st.paths["drums"]))
+    ref = resample_poly(x.astype(np.float64), 1, 2)
+    assert abs(len(y) - len(ref)) <= 1 and np.abs(y[200:-200] - GAINS["drums"] * ref[200 : len(y) - 200]).max() < 2e-3
+
+
 @pytest.mark.slow
-def test_real_separation_short_loop(tmp_path):
-    """htdemucs on a 12 s synthetic loop: the drums stem carries the kicks (its kick-onset
-    envelope peaks on the beats) and the stems sum back to the mix."""
+def test_real_separation_short_loop(tmp_path, monkeypatch):
+    """htdemucs on a 12 s synthetic loop, in 4 s pieces (so it crosses piece seams): the drums
+    stem carries the kicks (its kick-onset envelope peaks on the beats) and the stems sum back to
+    the mix."""
+    monkeypatch.setattr(S, "CHUNK_S", 4.0)
     audio, sr, beats, _, parts = make_drum_loop((140, 140), 7, sr=44100, return_stems=True)
     m = make_wav(tmp_path, "loop.wav", audio, sr=sr, codec="pcm_s24le")
     st = S.separate(m, S.stems_dir(tmp_path / "proj"), lambda f, msg="": print(f"{f:.2f} {msg}"))

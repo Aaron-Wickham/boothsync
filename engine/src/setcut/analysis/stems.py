@@ -1,12 +1,15 @@
 """Source separation with Demucs (htdemucs; MPS, CPU fallback) into a deletable stem cache.
 
 Stems are written to <project>/analysis/stems/ (`stems_dir`) as mono 16-bit WAV at STEM_SR, one per
-source, plus `stems.json` naming the master stamp (resolved path + mtime_ns + model) they were made
-from; a replaced or edited master invalidates them. Mono at 22.05 kHz is all the analysis needs
-(per-bar features and the kick-onset envelope) and keeps a 35-min set at ~350 MB instead of
-~1.3 GB. The master is separated in CHUNK_S pieces (with PAD_S of context either side and an
-XF_S crossfade between pieces), so progress is reported -- and a cancel raised from `on_progress`
-is honoured -- between pieces, and memory stays bounded.
+source, plus `stems.json` naming the master stamp (resolved path + mtime_ns + model + storage
+format) they were made from and the stem files by bare name (resolved next to `stems.json`, so a
+moved project keeps its cache); a replaced or edited master, another model or another storage
+format invalidates them. Mono at 22.05 kHz is all the analysis needs (per-bar features and the
+kick-onset envelope) and keeps a 35-min set at ~350 MB instead of ~1.3 GB. The master is streamed
+from ffmpeg twice -- once for the normalisation statistics, once for separation -- and separated
+in CHUNK_S pieces (with PAD_S of context either side and an XF_S crossfade between pieces), so
+memory is bounded by a piece, not the master's length, and progress is reported -- and a cancel
+raised from `on_progress` is honoured -- between pieces.
 """
 from __future__ import annotations
 
@@ -32,10 +35,12 @@ STEM_NAMES = ("drums", "bass", "other", "vocals")
 MODEL_SR = 44100  # htdemucs works at 44.1 kHz stereo
 STEM_SR = 22050  # stored rate (MODEL_SR / 2)
 MODEL_VERSION = f"demucs:{models.DEMUCS_MODEL}"
+STORAGE_VERSION = "stems:mono-pcm16-22050:1"  # bump when the stored stem format changes
 CACHE_NAME = "stems.json"
 CHUNK_S = 60.0  # separated per piece (progress / cancel granularity)
 PAD_S = 5.0  # context either side of a piece (> half an htdemucs segment)
 XF_S = 1.0  # crossfade between consecutive pieces
+READ_S = 5.0  # seconds read from ffmpeg at a time
 
 
 class Stems(BaseModel):
@@ -51,7 +56,7 @@ def stems_dir(project_dir: Path) -> Path:
 
 def master_stamp(master_path: Path) -> str:
     p = Path(master_path).resolve()
-    return f"{p}|{p.stat().st_mtime_ns}|{MODEL_VERSION}"
+    return f"{p}|{p.stat().st_mtime_ns}|{MODEL_VERSION}|{STORAGE_VERSION}"
 
 
 def delete_stems(project_dir: Path) -> bool:
@@ -63,17 +68,76 @@ def delete_stems(project_dir: Path) -> bool:
     return True
 
 
-def _decode_stereo(path: Path, sr: int = MODEL_SR) -> np.ndarray:
-    """Whole file to (2, n) float32 at `sr` via ffmpeg (mono sources are duplicated)."""
-    proc = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
-         "-vn", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"],
-        capture_output=True,
-    )
-    if proc.returncode != 0 or not proc.stdout:
-        raise FFmpegError(proc.stderr.decode("utf-8", "replace")[-2000:] or "no audio decoded")
-    raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 8]
-    return np.frombuffer(raw, dtype="<f4").reshape(-1, 2).T.copy()
+class _Decoder:
+    """A file streamed through ffmpeg as stereo float32 frames at `sr` (mono sources duplicated),
+    read in order: `read(n)` -> (2, m) with m < n only at the end."""
+
+    def __init__(self, path: Path, sr: int = MODEL_SR):
+        self.proc = subprocess.Popen(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
+             "-vn", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        self.frames = 0
+
+    def read(self, n: int) -> np.ndarray:
+        data = self.proc.stdout.read(n * 8) if n > 0 else b""
+        data = data[: len(data) - len(data) % 8]
+        self.frames += len(data) // 8
+        if not data and self.frames == 0:
+            self.close()
+            raise FFmpegError(self.err or "no audio decoded")
+        return np.frombuffer(data, dtype="<f4").reshape(-1, 2).T
+
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.kill()
+        _, err = self.proc.communicate()
+        self.err = err.decode("utf-8", "replace")[-2000:]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+def _mix_stats(path: Path) -> tuple[int, float, float]:
+    """(frames, mean, std) of the master's mono reference (channel mean), streamed: the same
+    whole-track normalisation Demucs applies, without holding the track."""
+    total = s1 = s2 = 0.0
+    with _Decoder(path) as dec:
+        while True:
+            x = dec.read(int(READ_S * MODEL_SR))
+            if not x.shape[1]:
+                break
+            ref = x.mean(axis=0, dtype=np.float64)
+            total, s1, s2 = total + len(ref), s1 + float(ref.sum()), s2 + float(np.dot(ref, ref))
+    n = int(total)
+    mean = s1 / n
+    return n, mean, float(np.sqrt(max(s2 / n - mean * mean, 0.0)))
+
+
+class _Window:
+    """Consecutive, overlapping, forward-moving [a, b) frame windows of a `_Decoder`, holding only
+    the current one."""
+
+    def __init__(self, dec: _Decoder):
+        self.dec, self.start = dec, 0
+        self.buf = np.zeros((2, 0), dtype=np.float32)
+
+    def get(self, a: int, b: int) -> np.ndarray:
+        self.buf, self.start = self.buf[:, a - self.start :], a
+        parts = [self.buf]
+        have = self.buf.shape[1]
+        while self.start + have < b:
+            x = self.dec.read(min(b - self.start - have, int(READ_S * MODEL_SR)))
+            if not x.shape[1]:
+                break
+            parts.append(x)
+            have += x.shape[1]
+        self.buf = np.concatenate(parts, axis=1) if len(parts) > 1 else self.buf
+        return self.buf[:, : b - a]
 
 
 def _load_model(dev: str):
@@ -99,45 +163,65 @@ def _apply(model, mix: np.ndarray, dev: str) -> np.ndarray:
 
 
 def _read_cache(out_dir: Path, stamp: str) -> Stems | None:
+    """The cached stems if `stems.json` matches `stamp` and names every stem file (bare names,
+    resolved in `out_dir`)."""
     try:
         data = json.loads((out_dir / CACHE_NAME).read_text())
         if data.get("stamp") != stamp:
             return None
-        stems = Stems(**data["stems"])
-        if set(stems.paths) != set(STEM_NAMES) or not all(Path(p).is_file() for p in stems.paths.values()):
+        names = data["stems"]["paths"]
+        if set(names) != set(STEM_NAMES) or any(Path(v).name != v or v in ("", ".", "..") for v in names.values()):
+            return None
+        stems = Stems(**{**data["stems"], "paths": {k: out_dir / v for k, v in names.items()}})
+        if not all(p.is_file() for p in stems.paths.values()):
             return None
         return stems
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def _separate_into(mix: np.ndarray, model, dev: str, writers: dict, on_progress: ProgressFn) -> None:
-    """Separate `mix` piece by piece, writing mono STEM_SR audio to `writers` (one per stem)."""
-    n = mix.shape[1]
-    ref = mix.mean(0)
-    mean, std = float(ref.mean()), float(ref.std()) or 1.0
+def _separate_into(master_path: Path, stats: tuple[int, float, float], model, dev: str, writers: dict,
+                   on_progress: ProgressFn) -> None:
+    """Separate the master (streamed; `stats` from `_mix_stats`) piece by piece, writing mono
+    STEM_SR audio to `writers` (one per stem)."""
+    n, mean, std = stats
+    std = std or 1.0
     step = int(CHUNK_S * MODEL_SR) // 2 * 2
     pad = int(PAD_S * MODEL_SR) // 2 * 2
     xf = int(XF_S * STEM_SR)
     starts = list(range(0, n, step)) or [0]
     tail = None  # previous piece's output over the next crossfade region, per stem
-    for k, c0 in enumerate(starts):
-        on_progress(0.1 + 0.85 * k / len(starts), f"Separating stems ({k + 1}/{len(starts)})")
-        c1 = min(n, c0 + step)
-        a, b = max(0, c0 - pad), min(n, c1 + pad)
-        out = _apply(model, ((mix[:, a:b] - mean) / std).astype(np.float32), dev) * std + mean
-        mono = resample_poly(out.mean(1), 1, 2, axis=-1)  # (stems, m) at STEM_SR
-        off = (c0 - a) // 2  # piece start inside `mono`
-        core = (c1 - c0 + 1) // 2 if c1 == n else (c1 - c0) // 2
-        lo = off - (xf // 2 if tail is not None else 0)
-        hi = off + core - (xf // 2 if c1 < n else 0)
-        seg = mono[:, lo:hi].copy()
-        if tail is not None:
-            w = np.linspace(0.0, 1.0, tail.shape[1], endpoint=False)
-            seg[:, : tail.shape[1]] = tail * (1 - w) + seg[:, : tail.shape[1]] * w
-        for i, name in enumerate(STEM_NAMES):
-            writers[name].write(np.clip(seg[i], -1.0, 1.0))
-        tail = mono[:, hi : hi + xf].copy() if c1 < n else None
+    with _Decoder(master_path) as dec:
+        win = _Window(dec)
+        for k, c0 in enumerate(starts):
+            on_progress(0.1 + 0.85 * k / len(starts), f"Separating stems ({k + 1}/{len(starts)})")
+            tail = _piece(win, c0, n, step, pad, xf, mean, std, model, dev, writers, tail)
+
+
+def _piece(win: _Window, c0: int, n: int, step: int, pad: int, xf: int, mean: float, std: float, model,
+           dev: str, writers: dict, tail):
+    """Separate the piece starting at frame c0 and write its core (crossfaded with `tail`, the
+    previous piece's output over the crossfade); returns this piece's tail for the next one."""
+    c1 = min(n, c0 + step)
+    a, b = max(0, c0 - pad), min(n, c1 + pad)
+    mix = win.get(a, b)
+    if mix.shape[1] < b - a:  # the stream ended early (shorter than the first pass counted)
+        mix = np.pad(mix, ((0, 0), (0, b - a - mix.shape[1])))
+    out = _apply(model, ((mix - mean) / std).astype(np.float32), dev)
+    del mix
+    mono = resample_poly(out.mean(1) * std + mean, 1, 2, axis=-1)  # (stems, m) at STEM_SR
+    del out
+    off = (c0 - a) // 2  # piece start inside `mono`
+    core = (c1 - c0 + 1) // 2 if c1 == n else (c1 - c0) // 2
+    lo = off - (xf // 2 if tail is not None else 0)
+    hi = off + core - (xf // 2 if c1 < n else 0)
+    seg = mono[:, lo:hi].copy()
+    if tail is not None:
+        w = np.linspace(0.0, 1.0, tail.shape[1], endpoint=False)
+        seg[:, : tail.shape[1]] = tail * (1 - w) + seg[:, : tail.shape[1]] * w
+    for i, name in enumerate(STEM_NAMES):
+        writers[name].write(np.clip(seg[i], -1.0, 1.0))
+    return mono[:, hi : hi + xf].copy() if c1 < n else None
 
 
 def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems:
@@ -154,7 +238,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
     on_progress(0.0, "Loading separation model")
     models.ensure_demucs_model()  # also configures the cache dirs
     on_progress(0.03, "Decoding audio")
-    mix = _decode_stereo(master_path)
+    stats = _mix_stats(master_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / CACHE_NAME).unlink(missing_ok=True)  # stale stems stop being valid right away
     tmp = Path(tempfile.mkdtemp(dir=out_dir, prefix=".sep."))
@@ -173,7 +257,7 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
             progress(0.08, "Loading separation model" + (" (CPU)" if dev == "cpu" else ""))
             writers = {n: sf.SoundFile(str(tmp / f"{n}.wav"), "w", STEM_SR, 1, "PCM_16") for n in STEM_NAMES}
             try:
-                _separate_into(mix, _load_model(dev), dev, writers, progress)
+                _separate_into(master_path, stats, _load_model(dev), dev, writers, progress)
                 break
             except Exception as exc:
                 if dev == "cpu" or any(exc is r for r in raised):
@@ -189,7 +273,8 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
             paths[n] = out_dir / f"{n}.wav"
         stems = Stems(paths=paths, device=dev)
         meta = tmp / CACHE_NAME
-        meta.write_text(json.dumps({"stamp": stamp, "stems": stems.model_dump(mode="json")}))
+        record = {**stems.model_dump(mode="json"), "paths": {n: f"{n}.wav" for n in STEM_NAMES}}
+        meta.write_text(json.dumps({"stamp": stamp, "stems": record}))
         os.replace(meta, out_dir / CACHE_NAME)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
