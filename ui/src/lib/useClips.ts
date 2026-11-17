@@ -198,6 +198,7 @@ export function useClips(projectId: string): ClipsHook {
         const entry = stackRef.current[from][stackRef.current[from].length - 1];
         if (!entry || id !== idRef.current) return false;
         const prev = clipsRef.current;
+        setLast({ added: null, existing: null });
         try {
           const r = await api.patchClips(id, [{ op: "restore", clips: entry.snap }]);
           if (id !== idRef.current) return false;

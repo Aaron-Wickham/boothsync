@@ -147,6 +147,61 @@ describe("useClips", () => {
   });
 });
 
+describe("useClips lastAdded / lastExisting", () => {
+  const a = clip("a");
+  const b = clip("b", { start: 100, end: 140, drop_t: 110 });
+
+  async function added() {
+    const hook = await mount([a]);
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b], "b"));
+    await act(async () => void (await hook.result.current.add({ op: "add_drop", t: 110 })));
+    expect(hook.result.current.lastAdded).toBe("b");
+    return hook;
+  }
+
+  it("reset after rename and after remove", async () => {
+    const hook = await added();
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b]));
+    await act(async () => void (await hook.result.current.rename("a", "Peak")));
+    expect(hook.result.current.lastAdded).toBeNull();
+
+    const h2 = await added();
+    mocked.patchClips.mockResolvedValueOnce(result_([a]));
+    await act(async () => void (await h2.result.current.remove("b")));
+    expect(h2.result.current.lastAdded).toBeNull();
+  });
+
+  it("reset after undo and after redo, existing included", async () => {
+    const hook = await added();
+    mocked.patchClips.mockResolvedValueOnce(result_([a]));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(hook.result.current.lastAdded).toBeNull();
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b], null, "b"));
+    await act(async () => void (await hook.result.current.add({ op: "add_drop", t: 110 })));
+    expect(hook.result.current.lastExisting).toBe("b");
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b]));
+    await act(async () => void (await hook.result.current.redo()));
+    expect(hook.result.current.lastExisting).toBeNull();
+    expect(hook.result.current.lastAdded).toBeNull();
+  });
+
+  it("a 409 in undo or redo refetches", async () => {
+    const hook = await added();
+    const gets = mocked.getClips.mock.calls.length;
+    mocked.patchClips.mockRejectedValueOnce(new ApiError(409, "no_analysis", "Wait for the music analysis to finish, then try again."));
+    await act(async () => void (await hook.result.current.undo()));
+    await waitFor(() => expect(mocked.getClips.mock.calls.length).toBe(gets + 1));
+    expect(hook.result.current.error?.status).toBe(409);
+    expect(hook.result.current.canUndo).toBe(true);
+    mocked.patchClips.mockResolvedValueOnce(result_([a]));
+    await act(async () => void (await hook.result.current.undo()));
+    const gets2 = mocked.getClips.mock.calls.length;
+    mocked.patchClips.mockRejectedValueOnce(new ApiError(409, "no_analysis", "x"));
+    await act(async () => void (await hook.result.current.redo()));
+    await waitFor(() => expect(mocked.getClips.mock.calls.length).toBe(gets2 + 1));
+  });
+});
+
 // keeps the object literal in `mockResolvedValueOnce` calls short
 function result_(clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult {
   return result(clips, added, existing);

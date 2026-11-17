@@ -1,6 +1,6 @@
 import { FX } from "./fxFixture";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EngineEvent, Shot } from "../api/types";
 
 const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }));
@@ -415,6 +415,7 @@ describe("useEdit effects", () => {
 });
 
 describe("useEdit two-call undo steps", () => {
+  afterEach(() => mocked.getEdit.mockReset()); // the 500 test sets a persistent getEdit answer
   const fx80 = { on: true, intensity: 80 };
   const locked = () => mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
   const withFx = (v: EditView): EditView => ({ ...v, effects: { ...v.effects, flash: fx80 } });
