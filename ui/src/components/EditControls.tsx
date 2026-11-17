@@ -430,7 +430,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
     />
   );
   const effects = (
-    <EffectsSection view={view} shots={shots} actions={a} defaults={defaults} drops={drops} blockedId={bid} engineDown={engineDown} />
+    <EffectsSection view={view} actions={a} defaults={defaults} drops={drops} blockedId={bid} engineDown={engineDown} />
   );
 
   return (

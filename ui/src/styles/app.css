@@ -577,7 +577,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* Effects live on the picture only: the caption, slates and crop guide sit outside .program-fx and never zoom */
 .program-fx { position: absolute; inset: 0; transform-origin: 50% 50%; overflow: hidden; }
 .program-fx .fx-flash { position: absolute; inset: 0; background: var(--fx-flash); opacity: 0; pointer-events: none; }
-.program-fx canvas.fx-stutter { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; pointer-events: none; }
 .tile-cap .fx-off { font-size: var(--fs-xs); color: var(--text-muted); }
 .program-overlay { position: relative; aspect-ratio: 16 / 9; pointer-events: none; min-width: 0; }
 .program-overlay .slate, .tile-box .slate {
@@ -678,11 +677,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* effect marks: a 6px band above the lock bar, under the drop line (z 5) */
 .fx-band { position: absolute; left: 0; right: 0; bottom: var(--lock-bar); height: var(--fx-band-h); overflow: hidden; pointer-events: none; z-index: 2; }
 .fx-mark { position: absolute; bottom: 0; background: var(--fx-mark); }
-.fx-mark.push, .fx-mark.punch { height: 100%; }
-.fx-mark.push { clip-path: polygon(0 100%, 100% 100%, 100% 0); }
 .fx-mark.flash { width: 3px; height: 100%; }
-.fx-mark.stutter { width: 2px; height: 2px; }
-.fx-mark.pulse { width: 1px; height: 3px; }
 /* edit panel tabs and the clip bank */
 .edit-panel [hidden] { display: none; }
 .panel-tabs { display: flex; align-items: stretch; gap: var(--sp-3); align-self: stretch; margin: calc(-1 * var(--sp-2)) 0; }

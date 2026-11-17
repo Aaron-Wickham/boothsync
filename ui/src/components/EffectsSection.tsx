@@ -5,8 +5,8 @@
  * gains or loses marks.
  */
 import { memo, useEffect, useId, useRef, useState } from "react";
-import type { EditView, EffectiveDrop, EffectKind, EffectSetting, EffectSettings, PartKind, Shot } from "../api/types";
-import { BUILD_FX, DROP_FX, FX_NAME, FX_ORDER, FX_WHERE, fxPlaces, fxSummary, noEffectsReason, partFxAt, settingFor } from "../lib/effectsPanel";
+import type { EditView, EffectiveDrop, EffectKind, EffectSetting, EffectSettings, PartKind } from "../api/types";
+import { FX_NAME, FX_ORDER, FX_WHERE, fxSummary, noFlashReason, partKinds, partFxAt, settingFor } from "../lib/effectsPanel";
 import type { EditActions } from "../lib/useEditActions";
 import type { SaveDefaults } from "../lib/useSaveDefaults";
 import { useFxPreview } from "../lib/useProgramEffects";
@@ -150,7 +150,6 @@ function FxRow({ kind, setting, onChange, actions, disabled, describedBy, where,
 
 interface SectionProps {
   view: EditView;
-  shots: Shot[];
   actions: EditActions;
   defaults: SaveDefaults;
   /** visible drops in the song map; null while the analysis isn't there */
@@ -201,14 +200,13 @@ const Info = ({ children }: { children: string }) => (
   </p>
 );
 
-function EffectsSectionImpl({ view, shots, actions: a, defaults, drops, blockedId, engineDown }: SectionProps) {
+function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engineDown }: SectionProps) {
   const uid = useId();
   const hasEdit = !!view.edit;
   const stale = view.status === "stale" && hasEdit;
   const disabled = !hasEdit || !!a.blocked;
   const noEdit = `${uid}-noedit`;
   const reasonId = !hasEdit ? noEdit : blockedId;
-  const places = fxPlaces(shots);
   const fx = view.effects;
   const state = a.fxSave ? (a.busy ?? (a.saveFail ? null : a.changed ? "Saved" : "")) : "";
   return (
@@ -239,7 +237,7 @@ function EffectsSectionImpl({ view, shots, actions: a, defaults, drops, blockedI
             actions={a}
             disabled={disabled}
             describedBy={reasonId}
-            where={`${FX_WHERE[k]}${hasEdit && fx[k].on ? ` · ${places[k]}` : ""}`}
+            where={FX_WHERE[k]}
             onChange={(c) => a.setEffect(k, c)}
           />
         ))}
@@ -276,7 +274,6 @@ interface PartProps {
 
 function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
   const uid = useId();
-  if (part.kind !== "drop" && part.kind !== "build") return null;
   const head = <h3 className="side-sub">Effects here</h3>;
   if (!view.edit)
     return (
@@ -285,15 +282,9 @@ function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
         <p className="muted">Generate an edit to use effects.</p>
       </div>
     );
-  const reason = noEffectsReason(part, drops);
-  if (reason)
-    return (
-      <div className="stack-tight part-fx">
-        {head}
-        <p className="muted">{reason}</p>
-      </div>
-    );
-  const kinds = part.kind === "drop" ? DROP_FX : BUILD_FX;
+  // Motion is for every part; Flash only for a drop part whose drop is timed and on a downbeat
+  const flashReason = part.kind === "drop" ? noFlashReason(part, drops) : null;
+  const kinds = partKinds(part.kind).filter((k) => k !== "flash" || !flashReason);
   const fx: EffectSettings = view.effects;
   const override = partFxAt(fx.parts, part);
   const blocked = a.blocked;
@@ -337,6 +328,7 @@ function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
       ) : (
         <p className="muted">{fxSummary(fx, kinds)}</p>
       )}
+      {flashReason && <p className="muted">{flashReason}</p>}
     </div>
   );
 }

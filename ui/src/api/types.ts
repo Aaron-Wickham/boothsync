@@ -377,7 +377,7 @@ export type AnalysisView = AnalysisJobState & {
 export type CutKind = "start" | "beat" | "kick" | "drop" | "lock";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
 
-export type EffectKind = "punch_in" | "pulse" | "flash" | "stutter" | "push_in";
+export type EffectKind = "motion" | "flash";
 
 /** One effect event on a shot (engine/src/setcut/edit/models.py ShotEffect). */
 export interface ShotEffect {
@@ -386,11 +386,10 @@ export interface ShotEffect {
   end: number;
   /** intensity / 100 */
   amount: number;
-  /** push_in only: (build start, drop t), the full ramp */
-  ramp: [number, number] | null;
-  /** stutter only: the looped slice of the beat, seconds */
-  slice_s: number | null;
-  /** punch_in / pulse / flash: the UNCLIPPED decay length in seconds (end may be clipped to the shot) */
+  /** motion only: the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
+  scale_from: number | null;
+  scale_to: number | null;
+  /** flash: the UNCLIPPED decay length in seconds (end may be clipped to the shot) */
   decay_s: number | null;
 }
 
@@ -407,11 +406,8 @@ export interface PartEffects {
 }
 
 export interface EffectSettings {
-  punch_in: EffectSetting;
-  push_in: EffectSetting;
-  pulse: EffectSetting;
+  motion: EffectSetting;
   flash: EffectSetting;
-  stutter: EffectSetting;
   parts: PartEffects[];
 }
 

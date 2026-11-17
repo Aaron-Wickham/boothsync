@@ -437,7 +437,7 @@ describe("useEdit two-call undo steps", () => {
     mocked.patchShots.mockImplementationOnce(async () => (order.push("shots"), view(base())));
     await act(async () => void (await hook.result.current.undo()));
     expect(order).toEqual(["effects", "shots"]);
-    expect(mocked.patchEffects.mock.calls[0][1].flash).toEqual({ on: false, intensity: 50 });
+    expect(mocked.patchEffects.mock.calls[0][1].flash).toEqual({ on: true, intensity: 50 });
     expect(mocked.patchShots.mock.calls[0][1][0].op).toBe("restore");
     expect(hook.result.current.view).toEqual(view(base()));
     expect(hook.result.current.canUndo).toBe(false);

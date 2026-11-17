@@ -279,7 +279,7 @@ export default function TimelineScreen() {
     (x: number) => {
       live.current.t = x;
       setT(x);
-      fx.tick(x, live.current.playing);
+      fx.tick(x);
     },
     [fx],
   );
