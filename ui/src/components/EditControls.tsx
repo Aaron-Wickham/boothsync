@@ -330,7 +330,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const lockedN = shots.filter((s) => s.locked).length;
   const allLocked = shots.length > 0 && lockedN === shots.length;
   const shares = edit?.stats.shares ?? [];
-  const oneCamera = !!edit && shares.length === 1;
+  // the engine's rule (one camera with usable footage): the panel then shows that note itself, once
+  const oneNote = edit?.notes.find((n) => n.code === "one_camera") ?? null;
+  const oneCamera = !!oneNote;
   const { cams, equal, values } = projectMix(project, view);
   const shareMap = Object.fromEntries(shares.map((s) => [s.camera_id, s]));
   // the engine says the edit is blocked (edit or not); a.blocked then carries the same text
@@ -341,7 +343,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const checking = footage.some((s) => s === "running" || s === "pending");
   const checked = footage.filter((s) => s !== "running" && s !== "pending").length;
   const stale = view.status === "stale" && !!edit;
-  const notes = (edit?.notes ?? []).filter((n) => n.camera_id === null || !shareMap[n.camera_id]);
+  const notes = (edit?.notes ?? []).filter((n) => n !== oneNote && (n.camera_id === null || !shareMap[n.camera_id]));
   const picks = target ? shotsIn(shots, target) : [];
   const targetLocked = picks.length > 0 && picks.every((s) => s.locked);
   const energyOff = oneCamera || !!blocked;
@@ -493,7 +495,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                   ⓘ
                 </span>
                 <span className="sr-only">Note: </span>
-                <span>One camera: nothing to cut between. Sync another camera to get cuts.</span>
+                <span>{oneNote?.text}</span>
               </p>
             )}
 

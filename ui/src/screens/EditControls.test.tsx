@@ -221,10 +221,13 @@ describe("Edit panel: stale, one camera, footage check", () => {
   });
 
   it("one camera: nothing to cut between, Energy and the mix are disabled with their reason", async () => {
-    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit([shot(100, 1600, "c1")], { stats: { alive: 58, shots: 1, median_shot_beats: 4, shares: [SHARES[0]] } }) }));
+    const note = { code: "one_camera", text: "One camera: nothing to cut between. Sync another camera to get cuts.", camera_id: null };
+    // the engine's rule (one camera with usable footage), not the number of shares: a second camera without footage still has a share
+    const shares = [SHARES[0], { camera_id: "c2", target: 0.5, actual: 0, no_footage_s: 0 }];
+    a.getEdit.mockResolvedValue(mkView({ edit: mkEdit([shot(100, 1600, "c1")], { notes: [note], stats: { alive: 58, shots: 1, median_shot_beats: 4, shares } }) }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toBeInTheDocument();
+    expect(p.getAllByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toHaveLength(1);
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
