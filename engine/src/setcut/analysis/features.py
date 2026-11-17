@@ -11,6 +11,8 @@ feature is not blown up into noise). Features:
   RISER_MIN_RANGE): noise sweeps and builds before a drop
 Flags: `unsure` (the bar overlaps a grid unsure span: no cut, no drop there) and `contested` (it
 overlaps a contested span: bar phase uncertain, so a drop there is not "high" on phase alone).
+Memory: the four stems are decoded whole at FEAT_SR as float32 (~370 MB for a 35-min set) plus
+one or two filtered float32 copies at a time.
 """
 from __future__ import annotations
 

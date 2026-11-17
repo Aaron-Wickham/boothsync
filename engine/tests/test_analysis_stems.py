@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import tracemalloc
 
 import numpy as np
@@ -11,6 +12,7 @@ from conftest import make_drum_loop, make_wav
 from setcut.analysis import grid as G
 from setcut.analysis import models
 from setcut.analysis import stems as S
+from setcut.media.ffmpeg import FFmpegError
 
 GAINS = {"drums": 0.1, "bass": 0.2, "other": 0.3, "vocals": 0.4}
 
@@ -231,6 +233,27 @@ def test_master_is_streamed_not_decoded_whole(tmp_path, fake_demucs):
     y, _ = sf.read(str(st.paths["drums"]))
     ref = resample_poly(x.astype(np.float64), 1, 2)
     assert abs(len(y) - len(ref)) <= 1 and np.abs(y[200:-200] - GAINS["drums"] * ref[200 : len(y) - 200]).max() < 2e-3
+
+
+def test_ffmpeg_failing_after_partial_output_raises(tmp_path, master, fake_demucs, monkeypatch):
+    """ffmpeg dying mid-stream (a truncated or corrupt master) must not pass for a short master."""
+    monkeypatch.setattr(S, "_ffmpeg_cmd", lambda path, sr: [
+        "sh", "-c", "head -c 400000 /dev/zero; echo 'boom: corrupt frame' >&2; exit 1"])
+    with pytest.raises(FFmpegError, match="boom"):
+        S.separate(master, tmp_path / "stems", lambda f, m="": None)
+    assert not (tmp_path / "stems" / S.CACHE_NAME).exists() and not list((tmp_path / "stems").glob("*.wav"))
+
+
+def test_chatty_ffmpeg_stderr_cannot_block_the_stream(tmp_path, master, fake_demucs, monkeypatch):
+    """ffmpeg's stderr is never left in an undrained pipe (it would fill and stall ffmpeg)."""
+    monkeypatch.setattr(S, "_ffmpeg_cmd", lambda path, sr: [
+        "sh", "-c", "head -c 4000000 /dev/urandom >&2; head -c 400000 /dev/zero"])
+    done = []
+    th = threading.Thread(target=lambda: done.append(S.separate(master, tmp_path / "stems", lambda f, m="": None)),
+                          daemon=True)
+    th.start()
+    th.join(20)
+    assert done, "separation stalled on ffmpeg's stderr"
 
 
 @pytest.mark.slow

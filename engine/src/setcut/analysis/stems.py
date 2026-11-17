@@ -68,32 +68,45 @@ def delete_stems(project_dir: Path) -> bool:
     return True
 
 
+def _ffmpeg_cmd(path: Path, sr: int) -> list[str]:
+    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
+            "-vn", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"]
+
+
 class _Decoder:
     """A file streamed through ffmpeg as stereo float32 frames at `sr` (mono sources duplicated),
-    read in order: `read(n)` -> (2, m) with m < n only at the end."""
+    read in order: `read(n)` -> (2, m) with m < n only at the end. ffmpeg's stderr goes to a temp
+    file (an undrained pipe would stall it); at the end of the stream its exit status is checked,
+    so a decode that dies part-way raises FFmpegError instead of passing for a short master."""
 
     def __init__(self, path: Path, sr: int = MODEL_SR):
-        self.proc = subprocess.Popen(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
-             "-vn", "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
+        self.err_file = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(_ffmpeg_cmd(path, sr), stdout=subprocess.PIPE, stderr=self.err_file)
         self.frames = 0
+        self.done = False
+
+    def _err(self) -> str:
+        self.err_file.seek(0)
+        return self.err_file.read()[-2000:].decode("utf-8", "replace")
 
     def read(self, n: int) -> np.ndarray:
-        data = self.proc.stdout.read(n * 8) if n > 0 else b""
+        data = self.proc.stdout.read(n * 8) if n > 0 and not self.done else b""
         data = data[: len(data) - len(data) % 8]
         self.frames += len(data) // 8
+        if len(data) < n * 8 and not self.done:  # end of stream: did ffmpeg finish cleanly?
+            self.done = True
+            if self.proc.wait() != 0:
+                raise FFmpegError(self._err() or f"ffmpeg exited with {self.proc.returncode}")
         if not data and self.frames == 0:
-            self.close()
-            raise FFmpegError(self.err or "no audio decoded")
+            raise FFmpegError(self._err() or "no audio decoded")
         return np.frombuffer(data, dtype="<f4").reshape(-1, 2).T
 
     def close(self) -> None:
         if self.proc.poll() is None:
             self.proc.kill()
-        _, err = self.proc.communicate()
-        self.err = err.decode("utf-8", "replace")[-2000:]
+        self.proc.wait()
+        self.proc.stdout.close()
+        self.err_file.close()
 
     def __enter__(self):
         return self
