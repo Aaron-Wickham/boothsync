@@ -1,3 +1,4 @@
+import { FX } from "./fxFixture";
 import { describe, expect, it } from "vitest";
 import type { Camera, Edit, Shot } from "../api/types";
 import { applyOpsOptimistic, applySettingsOptimistic, cameraColor, cameraNumber, cameraReuses, opsLabel, settingsLabel, shotAt, shotGeometry } from "./edit";
@@ -11,7 +12,7 @@ const shot = (start: number, end: number, camera_id: string | null = "a"): Shot 
   part_id: null,
   cut: "beat",
   alive: 0.5,
-  flags: [],
+  flags: [], effects: [],
 });
 const cam = (id: string, label = id): Camera => ({ id, label, role: "wide", motion: "fixed", recordings: [] }) as unknown as Camera;
 
@@ -87,7 +88,7 @@ describe("undo labels", () => {
 describe("optimistic ops", () => {
   const edit = (shots: Shot[]) =>
     ({ schema_version: 1, created_at: "", seed: 1, inputs_hash: "h", settings: { energy: 1, ratios: {}, part_overrides: [] }, shots, stats: { alive: 0, shots: 0, median_shot_beats: 0, shares: [] }, notes: [] }) as Edit;
-  const v = (shots: Shot[]) => ({ status: "ready" as const, edit: edit(shots), settings: { energy: 1 as const, ratios: {}, part_overrides: [] }, footage: {}, blocked_reason: null, warning: null });
+  const v = (shots: Shot[]) => ({ status: "ready" as const, edit: edit(shots), settings: { energy: 1 as const, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
   it("lock / unlock touch every overlapping shot, set_camera the shot at t and locks it", () => {
     const base = v([shot(0, 10), shot(10, 20), shot(20, 30)]);
     const locked = applyOpsOptimistic(base, [{ op: "lock", start: 5, end: 10 }]);

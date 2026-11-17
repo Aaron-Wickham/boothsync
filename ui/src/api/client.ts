@@ -5,6 +5,11 @@ import type {
   ColorProfile,
   CameraPatch,
   EditSettingsPatch,
+  EffectSettingsPatch,
+  ClipOp,
+  ClipsResult,
+  Clip,
+  ProjectDefaults,
   EditView,
   EngineEvent,
   GenerateBody,
@@ -144,6 +149,15 @@ export const api = {
   patchEditSettings: (id: string, patch: EditSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/settings`, patch),
   /** Shot ops, all or nothing. 400 invalid_op (with index), 409 no_edit / edit_unreadable. */
   patchShots: (id: string, ops: ShotOp[]) => request<EditView>("PATCH", `${base(id)}/edit/shots`, { ops }),
+  /** Save effect settings (any kinds; `parts` replaces the list) and re-place the edit's effects; the cut is untouched. 400 invalid_body. */
+  patchEffects: (id: string, patch: EffectSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/effects`, patch),
+  /** Save this project's Energy and effect settings as what new projects start from. */
+  saveDefaultsFromProject: (id: string) => request<ProjectDefaults>("POST", `/api/defaults/from-project/${seg(id)}`),
+
+  /** The clip bank, sorted by start. */
+  getClips: (id: string) => request<{ clips: Clip[] }>("GET", `${base(id)}/clips`),
+  /** Clip ops, all or nothing. 400 invalid_op (with index), 409 no_analysis for add_drop / add_span. */
+  patchClips: (id: string, ops: ClipOp[]) => request<ClipsResult>("PATCH", `${base(id)}/clips`, { ops }),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),

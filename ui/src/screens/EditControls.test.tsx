@@ -1,3 +1,4 @@
+import { FX } from "../lib/fxFixture";
 import { clockWords } from "../lib/editPanel";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -51,7 +52,7 @@ const set012 = (over: Partial<Project> = {}) =>
 const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
 const shot = (start: number, end: number, camera_id: string | null, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : camera_id === "c2" ? "r2" : null,
-  locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], ...over,
+  locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
 /** px: 100–400 → 50/150, 400–500 → 200/50 (locked), 500–1000 → 250/250, 1000–1200 → no footage, 1200–1600 */
 const SHOTS: Shot[] = [
@@ -70,7 +71,7 @@ const mkEdit = (shots: Shot[] = SHOTS, over: Partial<Edit> = {}): Edit => ({
   stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: SHARES }, notes: [], ...over,
 });
 const mkView = (over: Partial<EditView> = {}): EditView => ({
-  status: "ready", edit: mkEdit(), settings, footage: {}, blocked_reason: null, warning: null, ...over,
+  status: "ready", edit: mkEdit(), settings, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over,
 });
 const none = (over: Partial<EditView> = {}) => mkView({ status: "none", edit: null, ...over });
 /** the view after `change` is applied to the shots */

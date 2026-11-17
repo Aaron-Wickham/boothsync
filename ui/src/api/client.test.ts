@@ -152,3 +152,34 @@ describe("edit", () => {
     await expect(api.patchShots("p1", [])).rejects.toMatchObject({ status: 409, code: "edit_unreadable" });
   });
 });
+
+describe("effects, defaults and clips", () => {
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  it("PATCHes effects, POSTs defaults, GETs and PATCHes clips", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(ok({})));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.patchEffects("p 1", { flash: { on: true, intensity: 80 } });
+    await api.saveDefaultsFromProject("p 1");
+    await api.getClips("p 1");
+    await api.patchClips("p1", [{ op: "add_drop", t: 12 }, { op: "rename", id: "a", name: null }]);
+    const calls = fetchMock.mock.calls.map(([u, i]) => [i.method, u, i.body]);
+    expect(calls).toEqual([
+      ["PATCH", "/api/projects/p%201/edit/effects", JSON.stringify({ flash: { on: true, intensity: 80 } })],
+      ["POST", "/api/defaults/from-project/p%201", undefined],
+      ["GET", "/api/projects/p%201/clips", undefined],
+      ["PATCH", "/api/projects/p1/clips", JSON.stringify({ ops: [{ op: "add_drop", t: 12 }, { op: "rename", id: "a", name: null }] })],
+    ]);
+  });
+
+  it("maps clip errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify({ error: "invalid_op", index: 0, detail: "Use a name of 1 to 80 characters." }), { status: 400 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ error: "no_analysis", detail: "Wait for the music analysis to finish, then try again." }), { status: 409 })),
+    );
+    await expect(api.patchClips("p1", [])).rejects.toMatchObject({ status: 400, code: "invalid_op" });
+    await expect(api.patchClips("p1", [])).rejects.toMatchObject({ status: 409, code: "no_analysis" });
+  });
+});

@@ -1,3 +1,4 @@
+import { FX } from "../lib/fxFixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +60,7 @@ const set012 = (over: Partial<Project> = {}) =>
 const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
 const shot = (start: number, end: number, camera_id: string | null, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : camera_id === "c2" ? "r2" : null,
-  locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], ...over,
+  locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
 /** px (1 px = 2 s): 100–400 → 50/150, 400–500 → 200/50, 500–1000 → 250/250, 1000–1200 → 500/100 (no footage), 1200–1600 → 600/200 (CardB) */
 const SHOTS: Shot[] = [
@@ -74,7 +75,7 @@ const mkEdit = (shots: Shot[] = SHOTS): Edit => ({
   stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: [] }, notes: [],
 });
 const mkView = (over: Partial<EditView> = {}): EditView => ({
-  status: "ready", edit: mkEdit(), settings, footage: {}, blocked_reason: null, warning: null, ...over,
+  status: "ready", edit: mkEdit(), settings, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over,
 });
 
 function renderScreen() {

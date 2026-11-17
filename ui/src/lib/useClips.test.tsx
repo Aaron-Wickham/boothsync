@@ -1,0 +1,153 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clip, ClipsResult, EngineEvent } from "../api/types";
+
+const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }));
+vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
+vi.mock("../api/client", async (orig) => {
+  const real = await orig<typeof import("../api/client")>();
+  return { ...real, api: { getClips: vi.fn(), patchClips: vi.fn() } };
+});
+import { api, ApiError } from "../api/client";
+import { undoSide } from "./history";
+import { useClips } from "./useClips";
+
+const mocked = api as unknown as Record<"getClips" | "patchClips", ReturnType<typeof vi.fn>>;
+
+const clip = (id: string, o: Partial<Clip> = {}): Clip => ({
+  id, start: 10, end: 50, name: "Set · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Set",
+  drop_n: 1, bars: 24, drop_missing: false, drop_t: 20, created_at: "2026-01-01T00:00:00Z", ...o,
+});
+const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
+
+async function mount(initial: Clip[]) {
+  mocked.getClips.mockResolvedValue({ clips: initial });
+  const hook = renderHook(() => useClips("p1"));
+  await waitFor(() => expect(hook.result.current.clips).toEqual(initial));
+  return hook;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.restoreAllMocks();
+  h.handler = null;
+});
+
+describe("useClips", () => {
+  it("fetches on mount and refetches on project_changed (own project) and reconnect", async () => {
+    await mount([clip("a")]);
+    expect(mocked.getClips).toHaveBeenCalledTimes(1);
+    const send = (e: EngineEvent) => act(async () => void h.handler!(e));
+    await send({ type: "project_changed", project_id: "other" });
+    expect(mocked.getClips).toHaveBeenCalledTimes(1);
+    await send({ type: "project_changed", project_id: "p1" });
+    await send({ type: "reconnected" });
+    expect(mocked.getClips).toHaveBeenCalledTimes(3);
+  });
+
+  it("add keeps the engine's answer and reports added; undo restores the previous bank, redo the new one", async () => {
+    const a = clip("a");
+    const b = clip("b", { start: 100, end: 140, drop_t: 110 });
+    const { result } = await mount([a]);
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b], "b"));
+    await act(async () => void (await result.current.add({ op: "add_drop", t: 110 })));
+    expect(result.current.clips.map((c) => c.id)).toEqual(["a", "b"]);
+    expect(result.current.lastAdded).toBe("b");
+    expect(result.current.undoLabel).toBe("Save clip");
+
+    mocked.patchClips.mockResolvedValueOnce(result_([a]));
+    await act(async () => void (await result.current.undo()));
+    expect(mocked.patchClips.mock.calls[1][1]).toEqual([
+      { op: "restore", clips: [{ id: "a", start: 10, end: 50, name: null, source: "drop", drop_t: 20, created_at: "2026-01-01T00:00:00Z" }] },
+    ]);
+    expect(result.current.clips.map((c) => c.id)).toEqual(["a"]);
+    expect(result.current.canRedo).toBe(true);
+
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b]));
+    await act(async () => void (await result.current.redo()));
+    expect(mocked.patchClips.mock.calls[2][1][0].clips.map((c: { id: string }) => c.id)).toEqual(["a", "b"]);
+    expect(result.current.clips).toHaveLength(2);
+    expect(result.current.canUndo).toBe(true);
+  });
+
+  it("adding a drop that already has a clip adds nothing: existing is set, no undo step", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    mocked.patchClips.mockResolvedValueOnce(result_([a], null, "a"));
+    await act(async () => void (await result.current.add({ op: "add_drop", t: 20 })));
+    expect(result.current.lastExisting).toBe("a");
+    expect(result.current.lastAdded).toBeNull();
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("rename is drawn before the engine answers; remove drops the clip", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    let release!: (r: ClipsResult) => void;
+    mocked.patchClips.mockReturnValueOnce(new Promise((res) => (release = res)));
+    let p!: Promise<boolean>;
+    act(() => void (p = result.current.rename("a", "Peak")));
+    await waitFor(() => expect(result.current.clips[0].name).toBe("Peak")); // before the engine answers
+    await act(async () => {
+      release(result_([clip("a", { name: "Peak", auto_name: false })]));
+      await p;
+    });
+    expect(result.current.undoLabel).toBe("Rename clip");
+
+    mocked.patchClips.mockResolvedValueOnce(result_([clip("a", { name: "Peak", auto_name: false })]));
+    await act(async () => void (await result.current.remove("a")));
+    expect(result.current.clips).toHaveLength(1);
+    mocked.patchClips.mockResolvedValueOnce(result_([]));
+    await act(async () => void (await result.current.remove("a")));
+    expect(result.current.clips).toHaveLength(0);
+  });
+
+  it("rolls back and says why on a 400, and the failed change is not an undo step", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    mocked.patchClips.mockRejectedValueOnce(new ApiError(400, "invalid_op", "Use a name of 1 to 80 characters."));
+    let ok = true;
+    await act(async () => void (ok = await result.current.rename("a", "x".repeat(81))));
+    expect(ok).toBe(false);
+    expect(result.current.clips).toEqual([a]);
+    expect(result.current.error).toMatchObject({ status: 400, code: "invalid_op" });
+    expect(result.current.canUndo).toBe(false);
+    mocked.patchClips.mockResolvedValueOnce(result_([clip("a", { name: "ok", auto_name: false })]));
+    await act(async () => void (await result.current.rename("a", "ok")));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("a 409 no_analysis refetches and keeps the reason", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    mocked.patchClips.mockRejectedValueOnce(new ApiError(409, "no_analysis", "Wait for the music analysis to finish, then try again."));
+    await act(async () => void (await result.current.add({ op: "add_drop", t: 5 })));
+    expect(result.current.error?.code).toBe("no_analysis");
+    expect(mocked.getClips).toHaveBeenCalledTimes(2);
+  });
+
+  it("its steps interleave with the edit's in time order (one history)", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValue(1000);
+    mocked.patchClips.mockResolvedValueOnce(result_([a], "a"));
+    await act(async () => void (await result.current.add({ op: "add_span", start: 1, end: 9 })));
+    const clipsAt = result.current.undoAt!;
+    const tops = (editUndo: number | null) => ({ mapUndo: null, mapRedo: null, editUndo, editRedo: null, clipsUndo: result.current.undoAt, clipsRedo: result.current.redoAt });
+    expect(clipsAt).toBe(1000);
+    expect(undoSide(tops(2000))).toBe("edit"); // an edit change after the clip: undo the edit first
+    expect(undoSide(tops(500))).toBe("clips");
+    mocked.patchClips.mockResolvedValueOnce(result_([]));
+    await act(async () => void (await result.current.undo()));
+    expect(result.current.undoAt).toBeNull();
+    expect(result.current.redoAt).toBe(1000);
+    expect(undoSide(tops(2000))).toBe("edit");
+    expect(undoSide(tops(null))).toBeNull();
+  });
+});
+
+// keeps the object literal in `mockResolvedValueOnce` calls short
+function result_(clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult {
+  return result(clips, added, existing);
+}

@@ -3,7 +3,7 @@ import type { Shot } from "../api/types";
 import { cutTarget, extendBy, extendTo, rangeSelection, selectedShots, shotSelection } from "./editSelection";
 
 const sh = (start: number, end: number): Shot => ({
-  start, end, camera_id: "a", recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [],
+  start, end, camera_id: "a", recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [],
 });
 const shots = [sh(0, 10), sh(10, 20), sh(20, 30), sh(30, 40)];
 
