@@ -250,6 +250,19 @@ describe("Import screen", () => {
       expect(c.getByLabelText("Role")).toHaveFocus();
     });
 
+    it("Tab out of the role input saves once and leaves focus on the next control", async () => {
+      a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
+      renderScreen();
+      const user = userEvent.setup();
+      const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      await user.type(c.getByLabelText("Role name"), "Balcony");
+      await user.tab();
+      expect(a.patchCamera).toHaveBeenCalledTimes(1);
+      expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { role: "Balcony" });
+      expect(c.getByLabelText("Motion")).toHaveFocus();
+    });
+
     it("Enter saves once even if a blur follows", async () => {
       a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
       renderScreen();

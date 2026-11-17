@@ -123,9 +123,9 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     }
   }, [pathOpen]);
 
-  function commitRole(keep: boolean) {
+  function commitRole(keep: boolean, refocus = true) {
     roleDone.current = true;
-    refocusRole.current = true;
+    refocusRole.current = refocus;
     const v = (newRole ?? "").trim();
     setNewRole(null);
     if (keep && v && v !== view.role) void save({ role: v }, "role");
@@ -259,7 +259,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
                 commitRole(false);
               }
             }}
-            onBlur={() => !roleDone.current && commitRole(true)}
+            onBlur={() => !roleDone.current && commitRole(true, false)}
           />
         )}
         <label className="inline-field">
