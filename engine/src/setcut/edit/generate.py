@@ -46,6 +46,7 @@ _EPS = 1e-6
 NOTE_ONE_CAMERA = "One camera: nothing to cut between. Sync another camera to get cuts."
 NOTE_NO_CUTS = "No safe place to cut: no confident beats or kick hits."
 NOTE_NO_FOOTAGE = "No camera has footage from {t0} to {t1}."
+NOTE_NO_CUT_POINT = "No beat to cut on while {camera} hands over: {t0}–{t1} has no picture."
 NOTE_ZERO_ONLY = "Set to 0 % but used where it is the only footage. Sync another camera there to replace it."
 
 
@@ -122,6 +123,58 @@ class _Alive:
         return float((self.ca[b] - self.ca[a]) / d) if d > 0 else 0.0
 
 
+class _Picture:
+    """Per-beat picture of one track: which recording, and usable seconds, for the shots that
+    no single recording covers (`no_footage`)."""
+
+    def __init__(self, tr: CamTrack):
+        bt = tr.beat_times
+        self.bt = bt
+        if len(bt) > 1:
+            dur = np.diff(np.append(bt, bt[-1] + float(np.median(np.diff(bt)))))
+        else:
+            dur = np.full(len(bt), 0.5)
+        self.rids = sorted({r for r in tr.rec_at if r})
+        code = {r: j for j, r in enumerate(self.rids)}
+        self.code = np.array([code[r] if r else -1 for r in tr.rec_at], dtype=np.int64)
+        self.usable = np.asarray(tr.usable, bool) & (self.code >= 0)
+        self.w = np.where(self.usable, tr.usable_frac * dur, 0.0) if len(bt) else np.zeros(0)
+
+    def span(self, t0: float, t1: float) -> tuple[int, int]:
+        """Beat index range [a, b) touching [t0, t1) (as `_Alive.over`)."""
+        n = len(self.bt)
+        a = max(int(np.searchsorted(self.bt, t0 + _EPS, "right")) - 1, 0)
+        b = min(max(int(np.searchsorted(self.bt, t1 - _EPS, "left")), a + 1), n)
+        return a, b
+
+    def best(self, t0: float, t1: float) -> tuple[str, float] | None:
+        """The recording with the most usable seconds in [t0, t1), and those seconds."""
+        if not len(self.bt) or not self.rids:
+            return None
+        a, b = self.span(t0, t1)
+        m = self.usable[a:b]
+        if not m.any():
+            return None
+        secs = np.bincount(self.code[a:b][m], weights=self.w[a:b][m], minlength=len(self.rids))
+        j = int(np.argmax(secs))
+        return (self.rids[j], float(secs[j])) if secs[j] > 0 else None
+
+    def bad(self, t0: float, t1: float, rid: str | None) -> list[tuple[int, int]]:
+        """Runs [i, j) of beats in [t0, t1) without a usable picture from `rid`."""
+        a, b = self.span(t0, t1)
+        ok = self.usable[a:b] & (self.code[a:b] == (self.rids.index(rid) if rid in self.rids else -2))
+        runs, i = [], None
+        for k, good in enumerate(ok):
+            if not good and i is None:
+                i = k
+            elif good and i is not None:
+                runs.append((a + i, a + k))
+                i = None
+        if i is not None:
+            runs.append((a + i, b))
+        return runs
+
+
 @dataclass
 class _Open:
     start: float
@@ -140,6 +193,7 @@ class _Gen:
         self.by_id = {t.camera_id: t for t in self.tracks}
         self.ids = [t.camera_id for t in self.tracks]
         self.alive = {t.camera_id: _Alive(t) for t in self.tracks}
+        self.pic = {t.camera_id: _Picture(t) for t in self.tracks}
         self.rng = Generator(PCG64(seed))
         self.beats = _Beats(a, s)
         self.cands = candidates(a, s)
@@ -204,6 +258,16 @@ class _Gen:
         best = max(scores.values())
         tied = [c for c in choices if scores[c] >= best * (1 - TIE)]
         return min(tied, key=lambda c: (ROLE_ORDER.get(self.by_id[c].role, 99), -scores[c]))
+
+    def partial(self, p: float, q: float) -> tuple[str, str] | None:
+        """When no recording covers [p, q): the camera and recording with the most usable picture
+        there (ties by track order), else None."""
+        best, secs = None, 0.0
+        for tr in self.tracks:
+            r = self.pic[tr.camera_id].best(p, q)
+            if r is not None and r[1] > secs + 1e-9:
+                best, secs = (tr.camera_id, r[0]), r[1]
+        return best
 
     def _ratio_hold(self, p: float, q: float, pool: list[str], targ: dict[str, float], open_: _Open) -> bool:
         """The camera on screen is the one furthest behind its target and the shot, held to q,
@@ -275,9 +339,11 @@ class _Gen:
             screen = self.seq[-1] if self.seq else None
             cur = open_.cam if open_ is not None else None
             avoid = avoid_end if q >= f1 - _EPS else None
-            others = [x for x in pool if x != screen and x != avoid] or [x for x in pool if x != screen]
+            # never onto the camera of the fixed shot this one may run into, unless nothing else can
+            # be on screen (a cut onto it would be a hold anyway)
+            others = [x for x in pool if x != screen and x != avoid]
             can_hold = (not first and cur is not None and cur in pool and cov[cur] == open_.rid
-                        and not (cur == avoid and any(x not in (cur, avoid) for x in pool)))
+                        and not (cur == avoid and others))
 
             if first:
                 kind: CutKind = "start" if f0 <= _EPS else "lock"
@@ -285,26 +351,39 @@ class _Gen:
                 kind = c.kind
             rate = c.rate if c is not None else self.beats.rate_at(p)
 
-            cut, cam = True, None
+            cut, cam, rid, nf = True, None, None, False
             if not pool:
-                cut = open_ is None or open_.cam is not None  # extend a no-footage shot
+                part_cam = self.partial(p, q)
+                if part_cam is None:  # nobody has any footage here
+                    cut = open_ is None or open_.cam is not None
+                    nf = True
+                elif open_ is not None and (open_.cam, open_.rid) == part_cam:
+                    cut = False  # the camera on screen keeps the most picture: extend, flagged
+                    open_.flags.add("no_footage")
+                    open_.flags.discard("held_ratio")
+                else:
+                    (cam, rid), nf = part_cam, True
             elif first:
-                cam = self.pick(others or pool, p, q, targ, len(cov))
+                cam = self.pick(others or [x for x in pool if x != screen] or pool, p, q, targ, len(cov))
             elif not forced and can_hold and others and self._ratio_hold(p, q, pool, targ, open_):
                 cut = False
                 open_.flags.add("held_ratio")
             elif others:
                 cam = self.pick(others, p, q, targ, len(cov))
             elif can_hold:
-                cut = False  # nobody else has footage here: hold
-            else:  # only the camera on screen, on another recording (or next to a fixed shot)
-                cam = self.pick(pool, p, q, targ, len(cov))
+                cut = False  # nobody else (but the next fixed shot's camera) has footage: hold
+                open_.flags.discard("held_ratio")  # its length is now down to coverage, not ratios
+            else:  # only the next fixed shot's camera, or the one on screen on another recording
+                cam = self.pick([x for x in pool if x != screen] or pool, p, q, targ, len(cov))
             if cut:
                 if open_ is not None:
                     self.close(open_, p)
-                open_ = _Open(start=p, cam=cam, rid=cov.get(cam) if cam else None, cut=kind,
-                              part_id=part_id, rate=rate)
-                if cam is not None and zero_only:
+                if cam is not None and rid is None:
+                    rid = cov.get(cam)
+                open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate)
+                if nf:
+                    open_.flags.add("no_footage")
+                elif cam is not None and zero_only:
                     open_.flags.add("only_footage")
                     self.zero_used.add(cam)
                 self.seq.append(cam)
@@ -332,9 +411,9 @@ class _Gen:
         # a generated no-footage shot names the camera that comes back after it
         for i in sorted(self.generated):
             sh = self.out[i]
-            if "no_footage" in sh.flags:
+            if "no_footage" in sh.flags and sh.camera_id is None:
                 nxt = self.out[i + 1] if i + 1 < len(self.out) else None
-                cam = nxt.camera_id if nxt is not None and "no_footage" not in nxt.flags else None
+                cam = nxt.camera_id if nxt is not None else None
                 self.out[i] = sh.model_copy(update={"camera_id": cam})
         return self.out
 
@@ -353,15 +432,48 @@ class _Gen:
         return EditStats(alive=int(round(100 * alive)), shots=len(shots),
                          median_shot_beats=round(float(np.median(lens)), 2) if lens else 0.0, shares=shares)
 
+    def gaps(self, shots: list[Shot]) -> list[tuple[str, str | None, float, float]]:
+        """The stretches without picture inside `no_footage` shots, merged across shots:
+        ("no_footage", None, t0, t1) where no camera has a usable picture, ("no_cut_point", camera,
+        t0, t1) where another camera does but there is no cut point to reach it."""
+        out: list[tuple[str, str | None, float, float]] = []
+        for s in shots:
+            if "no_footage" not in s.flags:
+                continue
+            ref = self.pic.get(s.camera_id) if s.recording_id is not None else None
+            if ref is None:
+                ref = next(iter(self.pic.values()), None)
+            if ref is None or not len(ref.bt):
+                runs = [(s.start, s.end, False)]
+            else:
+                runs = []
+                for i, j in ref.bad(s.start, s.end, s.recording_id):
+                    t0 = max(s.start, float(ref.bt[i]))
+                    t1 = min(s.end, float(ref.bt[j])) if j < len(ref.bt) else s.end
+                    others = s.recording_id is not None and any(
+                        p.usable[i:j].any() for c, p in self.pic.items() if c != s.camera_id)
+                    if t1 > t0 + _EPS:
+                        runs.append((t0, t1, others))
+            for t0, t1, others in runs:
+                code, cam = ("no_cut_point", s.camera_id) if others else ("no_footage", None)
+                if out and out[-1][0] == code and out[-1][1] == cam and abs(out[-1][3] - t0) < 1e-6:
+                    out[-1] = (code, cam, out[-1][2], t1)
+                else:
+                    out.append((code, cam, t0, t1))
+        return out
+
     def notes(self, shots: list[Shot]) -> list[EditNote]:
         notes = []
         if sum(1 for t in self.tracks if t.usable.any()) == 1:
             notes.append(EditNote(code="one_camera", text=NOTE_ONE_CAMERA))
         if not self.cands:
             notes.append(EditNote(code="no_cuts", text=NOTE_NO_CUTS))
-        for s in shots:
-            if "no_footage" in s.flags:
-                notes.append(EditNote(code="no_footage", text=NOTE_NO_FOOTAGE.format(t0=_mmss(s.start), t1=_mmss(s.end))))
+        for code, cam, t0, t1 in self.gaps(shots):
+            if code == "no_footage":
+                text = NOTE_NO_FOOTAGE.format(t0=_mmss(t0), t1=_mmss(t1))
+            else:
+                text = NOTE_NO_CUT_POINT.format(camera=cam, t0=_mmss(t0), t1=_mmss(t1))
+            notes.append(EditNote(code=code, text=text, camera_id=cam))
         for c in self.ids:
             if c in self.zero_used:
                 notes.append(EditNote(code="zero_only", text=NOTE_ZERO_ONLY, camera_id=c))

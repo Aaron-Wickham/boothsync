@@ -15,6 +15,7 @@ ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure"]
 class Shot(BaseModel):
     start: float
     end: float
+    # a no_footage shot may carry a camera without (all of its) picture, and may repeat a neighbour's camera
     camera_id: str | None
     recording_id: str | None
     locked: bool = False

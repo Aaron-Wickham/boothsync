@@ -364,16 +364,79 @@ def test_no_camera_has_footage_is_one_flagged_shot_with_a_note():
     e = gen(a, tracks, recs)
     check_valid(e, d)
     footage_ok(e, tracks, recs)
-    gaps = [s for s in e.shots if "no_footage" in s.flags]
-    assert len(gaps) == 1
-    g = gaps[0]
-    assert g.start <= 200.0 + 8 * P and g.end >= 300.0 and g.recording_id is None and g.alive == 0
-    nxt = e.shots[e.shots.index(g) + 1]
-    assert g.camera_id == nxt.camera_id  # the camera that comes back
+    flagged = [s for s in e.shots if "no_footage" in s.flags]
+    black = [s for s in flagged if s.recording_id is None]
+    assert len(black) == 1  # the span nobody has footage for is one shot
+    g = black[0]
+    assert g.start <= 200.0 + 8 * P and g.end >= 300.0 - 8 * P and g.alive == 0
+    assert g.camera_id == e.shots[e.shots.index(g) + 1].camera_id  # the camera that comes back
+    # the stretches around it, where a recording ends / starts between two cut points, keep the
+    # camera with the most picture, flagged
+    assert all(s.camera_id is not None and s.recording_id is not None for s in flagged if s is not g)
     notes = [n for n in e.notes if n.code == "no_footage"]
-    assert len(notes) == 1 and notes[0].text.startswith("No camera has footage from 3:")
+    assert len(notes) == 1 and notes[0].text == "No camera has footage from 3:20 to 5:00."
+    assert not [n for n in e.notes if n.code == "no_cut_point"]
     sh = {c.camera_id: c for c in e.stats.shares}
-    assert sh[g.camera_id].no_footage_s == pytest.approx(g.end - g.start)
+    for cam in ("a", "b"):
+        assert sh[cam].no_footage_s == pytest.approx(sum(s.end - s.start for s in flagged if s.camera_id == cam))
+
+
+def test_handover_without_a_cut_point_keeps_the_camera_with_most_picture():
+    # no candidates 200-260 beats (85.7-111.4 s: unsure, no kicks); a ends at 104 s, b starts at 98 s
+    a = long_set(1200)
+    a.grid.unsure = [(200 * P, 260 * P)]
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 105.0)]), ("b", "decks", [("b1", 98.0, d)])])
+    for seed in range(3):
+        e = gen(a, tracks, recs, seed=seed)
+        check_valid(e, d)
+        footage_ok(e, tracks, recs)
+        hand = next(s for s in e.shots if s.start <= 105.0 < s.end)
+        assert hand.camera_id == "a" and hand.recording_id == "a1" and "no_footage" in hand.flags
+        assert hand.start <= 98.0 and hand.end >= 104.0  # no new cut time in between
+        codes = [n.code for n in e.notes]
+        assert "no_footage" not in codes
+        n = next(n for n in e.notes if n.code == "no_cut_point")
+        assert n.camera_id == "a" and n.text.startswith("No beat to cut on while a hands over: 1:44–")
+        assert n.text.endswith("has no picture.")
+        assert [s for s in e.shots if "no_footage" in s.flags] == [hand]
+
+
+def test_no_candidates_with_partial_coverage_is_mostly_picture():
+    a = make(800, parts=[("drop", 0, 800)], low=[(0, 800)], kicks=[])
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 0.6 * d + 1)]), ("b", "decks", [("b1", 0.5 * d, d)])])
+    e = gen(a, tracks, recs)
+    check_valid(e, d)
+    assert len(e.shots) == 1
+    s = e.shots[0]
+    assert (s.camera_id, s.recording_id) == ("a", "a1") and s.flags == ["no_footage"] and s.alive > 0
+    assert {n.code for n in e.notes} == {"no_cuts", "no_cut_point"}
+
+
+def test_two_cameras_never_cut_onto_a_locks_camera():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    base = gen(a, tracks, recs, EditSettings(ratios={"a": 70, "b": 30}), seed=1)
+    lock_sets = [
+        [base.shots[k] for k in range(3, len(base.shots), 7)],
+        [Shot(start=t, end=t + 9.7, camera_id=c, recording_id=f"{c}-r", locked=True, cut="lock", alive=0.5)
+         for t, c in ((33.3, "b"), (120.1, "a"), (250.0, "b"), (401.7, "b"))],
+        [Shot(start=0.0, end=20.0, camera_id="b", recording_id="b-r", locked=True, cut="lock", alive=0.5),
+         Shot(start=d - 20.0, end=d, camera_id="a", recording_id="a-r", locked=True, cut="lock", alive=0.5)],
+    ]
+    for locks in lock_sets:
+        locks = [x.model_copy(update={"locked": True}) for x in locks]
+        for seed in range(1, 6):
+            e = gen(a, tracks, recs, EditSettings(ratios={"a": 70, "b": 30}), seed=seed, fixed=locks)
+            check_valid(e, d)
+            for k, sh in enumerate(e.shots):
+                if not sh.locked:
+                    continue
+                for j in (k - 1, k + 1):
+                    if 0 <= j < len(e.shots) and not e.shots[j].locked:
+                        assert e.shots[j].camera_id != sh.camera_id, (seed, j, e.shots[j], sh)
 
 
 def test_no_cameras_at_all():
