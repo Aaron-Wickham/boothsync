@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type Mo
 import type { AnalysisData, EffectiveDrop, GridBeat } from "../api/types";
 import {
   barNumbers,
+  COPY,
   beatPeriod,
   barsIn,
   chipLayout,
@@ -32,6 +33,7 @@ import {
   dropDragTarget,
   EDGE_PAN_PX,
   edits,
+  PAUSED,
   type Edit,
   type Optimistic,
 } from "../lib/songMapEdit";
@@ -91,6 +93,8 @@ interface RowEdit {
   openMenu: (e: ReactMouseEvent, items: MenuItem[]) => void;
   editor?: StripEditor;
   ctx: EditCtx | null;
+  /** after a keyboard promote: the time of the drop flag that takes focus */
+  focusDropAt: { current: number | null };
 }
 
 interface DragSpec {
@@ -213,7 +217,23 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       const d = m.drop;
       // the possible drop's head promotes it in one click; the dashed line below it selects
       if (m.kind === "possible" && edit.editable && edit.editor && e.clientY - box.top < HEAD_PX && !hiddenPossible(d, data.drops, view, widthPx)) {
-        edit.editor.onEdit(edits.promote(data, d));
+        // promote on release inside the head: a press that drags off cancels
+        const ed = edit.editor;
+        const inHead = (ev: PointerEvent) => {
+          const r = row.getBoundingClientRect();
+          return Math.abs(ev.clientX - r.left - timeToX(d.t, view, widthPx)) <= HEAD_PX / 2 && ev.clientY - r.top >= 0 && ev.clientY - r.top < HEAD_PX;
+        };
+        const up = (ev: PointerEvent) => {
+          window.removeEventListener("pointerup", up);
+          window.removeEventListener("pointercancel", cancel);
+          if (inHead(ev)) ed.onEdit(edits.promote(data, d));
+        };
+        const cancel = () => {
+          window.removeEventListener("pointerup", up);
+          window.removeEventListener("pointercancel", cancel);
+        };
+        window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", cancel);
         return;
       }
       onSelect({ kind: m.kind, t: m.t }, m.t);
@@ -347,7 +367,10 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
           onClick={(e) => {
             if (e.detail !== 0) return;
             // the head is a promote button; without edits it selects
-            if (edit.editable && edit.editor) edit.editor.onEdit(edits.promote(data, d));
+            if (edit.editable && edit.editor) {
+              edit.focusDropAt.current = d.t; // focus follows to the new drop flag
+              edit.editor.onEdit(edits.promote(data, d));
+            }
             else onSelect({ kind: "possible", t: d.t }, d.t);
           }}
         >
@@ -396,14 +419,26 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
   const { drag, startDrag } = useDrag(view, widthPx, editor, data);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const noBeats = !!data && data.grid.beats.length === 0;
+  const focusDropAt = useRef<number | null>(null);
+  useEffect(() => {
+    const t = focusDropAt.current;
+    if (t === null) return;
+    const el = document.querySelector<HTMLElement>(`.song-map .drop-flag:not(.possible)[data-t="${t}"]`);
+    if (el) {
+      focusDropAt.current = null;
+      el.focus();
+    }
+  });
   const ctx = useMemo<EditCtx | null>(
     () =>
       editor && data
-        ? { data, readOnly: state.readOnly, onEdit: editor.onEdit, onPlayFrom: editor.onPlayFrom, onRename: editor.onRename, playheadSong: editor.playheadSong, now: editor.now }
+        ? { data, readOnly: state.readOnly || noBeats, blockedText: noBeats ? COPY.noBeats : PAUSED, onEdit: editor.onEdit, onPlayFrom: editor.onPlayFrom, onRename: editor.onRename, playheadSong: editor.playheadSong, now: editor.now }
         : null,
-    [editor, data, state.readOnly],
+    [editor, data, state.readOnly, noBeats],
   );
   const rowEdit: RowEdit = {
+    focusDropAt,
     editable,
     startDrag,
     drag,
@@ -444,7 +479,7 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
           {readout.line2 && <span>{readout.line2}</span>}
         </div>
       )}
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} readOnly={state.readOnly} onClose={closeMenu} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} readOnly={!!ctx?.readOnly} reason={ctx?.blockedText ?? PAUSED} onClose={closeMenu} />}
       {state.note && (
         <span className="lane-note" id={noteId}>
           {state.note.text}

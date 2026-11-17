@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, ty
 import type { AnalysisData, EffectiveDrop, EffectivePart } from "../api/types";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
-import { edits, PAUSED, stepDownbeat, boundaryDragTarget, type Edit } from "../lib/songMapEdit";
+import { edits, stepDownbeat, boundaryDragTarget, type Edit } from "../lib/songMapEdit";
 import type { SaveState } from "../lib/useSongMapEdits";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -13,7 +13,10 @@ const MOVE_HELP = "Use when the bar lines are a beat off from where the phrase s
 /** What the song map's edit controls need. */
 export interface EditCtx {
   data: AnalysisData;
+  /** no edits: the map is out of date, or there is no beat grid */
   readOnly: boolean;
+  /** why (shown beside disabled edit items) */
+  blockedText: string;
   onEdit: (e: Edit) => void;
   onPlayFrom: (t: number) => void;
   onRename: (sel: Selection) => void;
@@ -98,7 +101,23 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
     case "song":
       if (at !== undefined)
         return [{ label: "Split song here", edit: true, run: () => { const e = edits.splitSong(a, at); if (e) c.onEdit(e); } }];
-      return [{ label: "Rename", edit: true, run: () => c.onRename({ kind: "song", t: item.song.start }) }];
+      return [
+        { label: "Rename", edit: true, run: () => c.onRename({ kind: "song", t: item.song.start }) },
+        {
+          label: "Split at playhead",
+          edit: true,
+          disabled: c.playheadSong !== item.index,
+          run: () => {
+            const e = edits.splitSong(a, c.now());
+            if (e) c.onEdit(e);
+          },
+        },
+        ...(item.index < a.songs.length - 1
+          ? [{ label: "Merge with next", edit: true, run: () => c.onEdit(edits.merge(a.songs[item.index + 1].start)) }]
+          : item.index > 0
+            ? [{ label: "Merge with previous", edit: true, run: () => c.onEdit(edits.merge(item.song.start)) }]
+            : []),
+      ];
     case "boundary":
       return [{ label: "Merge songs", edit: true, run: () => c.onEdit(edits.merge(item.t)) }];
     case "part":
@@ -117,7 +136,7 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
   }
 }
 
-function MenuButtons({ items, readOnly, onDone }: { items: MenuItem[]; readOnly: boolean; onDone: () => void }) {
+function MenuButtons({ items, readOnly, reason, onDone }: { items: MenuItem[]; readOnly: boolean; reason: string; onDone: () => void }) {
   return (
     <>
       {items.map((m, i) => (
@@ -138,7 +157,7 @@ function MenuButtons({ items, readOnly, onDone }: { items: MenuItem[]; readOnly:
       ))}
       {readOnly && items.some((m) => m.edit) && (
         <span role="none" className="menu-note">
-          {PAUSED}
+          {reason}
         </span>
       )}
     </>
@@ -146,14 +165,32 @@ function MenuButtons({ items, readOnly, onDone }: { items: MenuItem[]; readOnly:
 }
 
 /** Right-click menu on the strip, at the pointer. `Esc` or a click elsewhere closes it. */
-export function ContextMenu({ x, y, items, readOnly, onClose }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; onClose: () => void }) {
+export function ContextMenu({ x, y, items, readOnly, reason, onClose }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; reason: string; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  // kept inside the viewport near the right and bottom edges
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({ x: Math.max(0, Math.min(x, window.innerWidth - r.width)), y: Math.max(0, Math.min(y, window.innerHeight - r.height)) });
+  }, [x, y]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopImmediatePropagation();
         onClose();
+        return;
       }
+      // ↑ ↓ Home End move through the enabled items (and never reach the timeline)
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const list = [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement as HTMLButtonElement);
+      const n = list.length;
+      const next = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n;
+      list[next].focus();
     };
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
@@ -166,14 +203,14 @@ export function ContextMenu({ x, y, items, readOnly, onClose }: { x: number; y: 
     };
   }, [onClose]);
   return (
-    <div ref={ref} className="menu context-menu" role="menu" aria-label="Song map item" style={{ left: `${x}px`, top: `${y}px` }}>
-      <MenuButtons items={items} readOnly={readOnly} onDone={onClose} />
+    <div ref={ref} className="menu context-menu" role="menu" aria-label="Song map item" style={{ left: `${pos.x}px`, top: `${pos.y}px` }}>
+      <MenuButtons items={items} readOnly={readOnly} reason={reason} onDone={onClose} />
     </div>
   );
 }
 
 /** The ⋯ menu in the panel header: the selected item's verbs. */
-export function PanelMenu({ items, readOnly }: { items: MenuItem[]; readOnly: boolean }) {
+export function PanelMenu({ items, readOnly, reason }: { items: MenuItem[]; readOnly: boolean; reason: string }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -204,7 +241,7 @@ export function PanelMenu({ items, readOnly }: { items: MenuItem[]; readOnly: bo
       </button>
       {open && (
         <div className="menu" role="menu">
-          <MenuButtons items={items} readOnly={readOnly} onDone={() => setOpen(false)} />
+          <MenuButtons items={items} readOnly={readOnly} reason={reason} onDone={() => setOpen(false)} />
         </div>
       )}
     </div>
@@ -292,7 +329,22 @@ function NameField({ name, placeholder, focus, onSave }: { name: string | null; 
   const [value, setValue] = useState(name ?? "");
   const input = useRef<HTMLInputElement>(null);
   const skipBlur = useRef(false);
-  useEffect(() => setValue(name ?? ""), [name]);
+  // keyed per item by the caller: typed text belongs to this item. It is saved here on blur, ↵, or
+  // when the field goes away (another item selected, a drop clicked), never to the next item.
+  const latest = useRef({ value, name, onSave });
+  latest.current = { value, name, onSave };
+  const saved = useRef(name ?? "");
+  useEffect(() => {
+    saved.current = name ?? "";
+    setValue(name ?? "");
+  }, [name]);
+  useEffect(
+    () => () => {
+      const l = latest.current;
+      if (l.value.trim() !== saved.current) l.onSave(l.value);
+    },
+    [],
+  );
   useLayoutEffect(() => {
     // on mount too: a double-click selects the song and asks for its field in one go
     if (focus.token > focus.consumed.current) {
@@ -302,7 +354,9 @@ function NameField({ name, placeholder, focus, onSave }: { name: string | null; 
     }
   }, [focus]);
   const commit = () => {
-    if (value.trim() !== (name ?? "")) onSave(value);
+    if (value.trim() === saved.current) return;
+    saved.current = value.trim();
+    onSave(value);
   };
   return (
     <label className="stack-tight name-field">
@@ -327,6 +381,7 @@ function NameField({ name, placeholder, focus, onSave }: { name: string | null; 
           } else if (e.key === "Escape") {
             e.preventDefault();
             setValue(name ?? "");
+            latest.current.value = name ?? ""; // reverted: nothing to save when the field goes away
             skipBlur.current = true;
             input.current?.blur();
             document.querySelector<HTMLElement>('.song-map [aria-current="true"]')?.focus();
@@ -390,7 +445,7 @@ function DropActions({ d, item, c }: { d: EffectiveDrop; item: Resolved; c: Edit
 function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: NameFocus }) {
   return (
     <>
-      <NameField name={p.name} placeholder={kindWord(p.kind)} focus={focus} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
+      <NameField key={`part:${p.start}`} name={p.name} placeholder={kindWord(p.kind)} focus={focus} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
       <MoveBeat label="Move beat 1 in this part" range={[p.start, p.end]} c={c} />
       {p.kind === "mix" && (
         <button
@@ -410,7 +465,7 @@ function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: Nam
 
 /** The edit controls of the selected item (TimelineSide's renderActions). */
 export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; focus: NameFocus }): ReactNode {
-  if (c.readOnly) return <p className="muted">{PAUSED}</p>;
+  if (c.readOnly) return <p className="muted">{c.blockedText}</p>;
   const a = c.data;
   switch (item.kind) {
     case "drop":
@@ -427,7 +482,7 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       const inSong = c.playheadSong === i;
       return (
         <>
-          <NameField name={item.song.name} placeholder={songName({ ...item.song, name: null }, i)} focus={focus} onSave={(v) => c.onEdit(edits.renameSong(a, i, v))} />
+          <NameField key={`song:${item.song.start}`} name={item.song.name} placeholder={songName({ ...item.song, name: null }, i)} focus={focus} onSave={(v) => c.onEdit(edits.renameSong(a, i, v))} />
           <div className="stack-tight">
             <button
               type="button"

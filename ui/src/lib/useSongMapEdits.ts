@@ -34,6 +34,8 @@ export interface SongMapEdits {
   redoLabel: string | null;
   /** re-send the edit that failed on the network */
   retry: () => void;
+  /** the selections queued edits will make (a new drop or boundary exists only once the engine answers) */
+  pending: Selection[];
 }
 
 interface Options {
@@ -152,12 +154,19 @@ export function useSongMapEdits(o: Options): SongMapEdits {
     );
   }, [queue, inFlight, held]);
 
+  const heldRef = useRef(held);
+  heldRef.current = held;
+  /** refuse while paused, or while a failed save waits for Retry (a new edit would build on a reverted view) */
+  const refused = (c: Options) => {
+    if (c.readOnly || !c.data) c.announce(PAUSED);
+    else if (heldRef.current) c.announce("Not saved. Retry");
+    else return false;
+    return true;
+  };
+
   const submit = useCallback((edit: Edit) => {
     const c = ctx.current;
-    if (c.readOnly || !c.data) {
-      c.announce(PAUSED);
-      return;
-    }
+    if (refused(c)) return;
     const prevSelection = c.selection;
     if (edit.select) c.setSelection(edit.select);
     setQueue((q) => [...q, { kind: "edit", edit, prevSelection }]);
@@ -165,10 +174,7 @@ export function useSongMapEdits(o: Options): SongMapEdits {
 
   const history = useCallback((kind: "undo" | "redo") => {
     const c = ctx.current;
-    if (c.readOnly || !c.data) {
-      c.announce(PAUSED);
-      return;
-    }
+    if (refused(c)) return;
     setQueue((q) => [...q, { kind, prevSelection: c.selection }]);
   }, []);
   const undo = useCallback(() => history("undo"), [history]);
@@ -182,12 +188,20 @@ export function useSongMapEdits(o: Options): SongMapEdits {
     return applyOptimistic(o.data, list);
   }, [o.data, queue, held]);
 
-  // count steps that are queued but not yet on the stack, so ⌘Z twice undoes twice
-  const queuedUndos = queue.filter((p) => p.kind === "undo").length;
-  const queuedRedos = queue.filter((p) => p.kind === "redo").length;
-  const undoLabel = stack.undo[stack.undo.length - 1 - queuedUndos]?.label ?? null;
-  const redoLabel = stack.redo[stack.redo.length - 1 - queuedRedos]?.label ?? null;
+  // the labels after everything queued (the in-flight edit included) has landed: what clicking would undo
+  const undoLabels = stack.undo.map((x) => x.label);
+  const redoLabels = stack.redo.map((x) => x.label);
+  for (const p of queue) {
+    if (p.kind === "edit" && p.edit) {
+      undoLabels.push(p.edit.label);
+      redoLabels.length = 0;
+    } else if (p.kind === "undo" && undoLabels.length) redoLabels.push(undoLabels.pop()!);
+    else if (p.kind === "redo" && redoLabels.length) undoLabels.push(redoLabels.pop()!);
+  }
+  const undoLabel = undoLabels[undoLabels.length - 1] ?? null;
+  const redoLabel = redoLabels[redoLabels.length - 1] ?? null;
+  const pending = useMemo(() => queue.flatMap((p) => (p.kind === "edit" && p.edit?.select ? [p.edit.select] : [])), [queue]);
   const shownSave: SaveState = queue.length && !held ? { kind: "saving" } : save;
 
-  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, retry };
+  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, retry, pending };
 }

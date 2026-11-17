@@ -476,12 +476,6 @@ def test_confirm_drop_makes_a_drop_needing_a_check_timed(stored):
         apply(stored, EMPTY, {"op": "confirm_drop", "t": bar_t(100)})
 
 
-def test_confirm_drop_does_not_time_a_drop_off_the_bar_line(stored):
-    ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(30), end=bar_t(40), shift=1)])
-    ov = apply(stored, ov, {"op": "confirm_drop", "t": bar_t(33)})
-    d = drop_at(effective_analysis(stored, ov), bar_t(33))
-    assert d.off_downbeat and not d.timed  # it still has to be moved onto a bar line
-
 
 def test_confirm_drop_survives_reanalysis_and_orphans(stored):
     ov = apply(stored, EMPTY, {"op": "promote_drop", "t": bar_t(81)}, {"op": "confirm_drop", "t": bar_t(81)})
@@ -491,3 +485,20 @@ def test_confirm_drop_survives_reanalysis_and_orphans(stored):
     assert d.visible and d.timed and d.confirmed
     eff = effective_analysis(make_stored(drops=[]), ov)
     assert eff.overrides["drops_confirmed"][0]["orphaned"] is True
+
+
+# ------------------------------------------------------------------ Task 9 fix round 1
+
+def test_a_bar_shift_over_a_confirmed_range_does_not_orphan_the_confirm(stored):
+    ov = apply(stored, EMPTY, {"op": "confirm_bars", "start": bar_t(60), "end": bar_t(64)})
+    ov = apply(stored, ov, {"op": "shift_bars", "start": bar_t(58), "end": bar_t(66), "shift": 1})
+    eff = effective_analysis(stored, ov)
+    assert eff.grid.contested == []
+    assert [e["orphaned"] for e in eff.overrides["bars_confirmed"]] == [False]
+    assert [e["orphaned"] for e in eff.overrides["bar_shifts"]] == [False]
+
+
+def test_confirm_drop_off_the_bar_line_is_refused(stored):
+    ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(30), end=bar_t(40), shift=1)])
+    with pytest.raises(InvalidOp, match="off the bar line"):
+        apply(stored, ov, {"op": "confirm_drop", "t": bar_t(33)})

@@ -5,6 +5,7 @@ import { useClaimAnnouncements, useSpeechQueue } from "./announce";
 import { describeError } from "./errors";
 import { useJobStats } from "./jobs";
 import {
+  COPY,
   mapState,
   nextCheck,
   preRoll,
@@ -122,11 +123,20 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   const ms = useMemo<MapState>(() => (display === base.data ? base : { ...base, data: display }), [base, display]);
   const data = ms.data;
 
-  const resolved = useMemo(() => (data ? resolveSelection(data, selection) : null), [data, selection]);
+  // while dragging, the selected item is drawn at the preview's target: resolve it there
+  const shown = useMemo<Selection | null>(() => {
+    if (!selection || !preview || preview.kind === "promote") return selection;
+    const kind = preview.kind === "move" ? "drop" : "boundary";
+    return selection.kind === kind && Math.abs(selection.t - preview.from) < 1e-6 ? { ...selection, t: preview.to } : selection;
+  }, [selection, preview]);
+  const resolved = useMemo(() => (data ? resolveSelection(data, shown) : null), [data, shown]);
+  const pendingSel = queue.pending;
   useEffect(() => {
-    // the item is gone (merged, removed, re-analysed away): back to the summary
-    if (selection && data && !resolved && !preview) setSelection(null);
-  }, [selection, data, resolved, preview]);
+    // the item is gone (merged, removed, re-analysed away): back to the summary. A drop or boundary
+    // an edit is still creating exists only once the engine answers: keep it selected meanwhile.
+    const waiting = selection && pendingSel.some((p) => p.kind === selection.kind && Math.abs(p.t - selection.t) < 1e-6);
+    if (selection && data && !resolved && !preview && !waiting) setSelection(null);
+  }, [selection, data, resolved, preview, pendingSel]);
   const select = useCallback<SelectFn>(
     (sel, seekT) => {
       setSelection(sel);
@@ -141,7 +151,15 @@ export function useSongMapEditing(o: Options): SongMapEditing {
     if (c) select({ kind: c.kind, t: c.t }, c.t);
   }, [data, resolved, select]);
 
-  const edit = queue.submit;
+  const noBeats = !!data && data.grid.beats.length === 0;
+  const submit = queue.submit;
+  const edit = useCallback(
+    (e: Edit) => {
+      if (noBeats) say(COPY.noBeats); // no bar lines to put anything on
+      else submit(e);
+    },
+    [noBeats, submit, say],
+  );
   const playFrom = useCallback(
     (t: number) => {
       if (!data) return;
@@ -246,6 +264,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
       }
       if (e.shiftKey) return false;
       if (e.repeat && ["KeyD", "KeyS", "KeyR", "Backspace", "Delete"].includes(e.code)) return handled(() => {});
+      if (!a.grid.beats.length && (e.code === "KeyD" || e.code === "KeyS")) return handled(() => k.say(COPY.noBeats));
       if (e.code === "KeyD")
         return handled(() => {
           if (sel?.kind === "possible") k.edit(edits.promote(a, sel.drop));

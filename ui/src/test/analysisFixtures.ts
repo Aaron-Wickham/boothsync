@@ -16,7 +16,7 @@ export function steadyGrid(from = 10, to = 1990, period = 0.5): Grid {
 
 export const drop = (t: number, over: Partial<EffectiveDrop> = {}): EffectiveDrop => ({
   id: "d0", t, bar: Math.round((t - 10) / 2) + 1, confidence: "high", kind: "full", beat_unsure: false, phase_contested: false,
-  absence_bars: 16, promoted: false, timed: true, visible: true, source: "auto", moved: false, anchor_t: t, off_downbeat: false, ...over,
+  absence_bars: 16, promoted: false, timed: true, visible: true, source: "auto", moved: false, anchor_t: t, off_downbeat: false, confirmed: false, ...over,
 });
 
 export const song = (id: string, start: number, end: number, bpm: number, name: string | null = null): EffectiveSong => ({ id, start, end, bpm, name });

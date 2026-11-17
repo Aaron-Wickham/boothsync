@@ -182,7 +182,6 @@ export const edits = {
       ops: [{ op: "rename_song", t: mid(s), name: n }],
       label: `Rename ${songName(s, index)}`,
       done: n ? `Song renamed to ${n}.` : "Song name cleared.",
-      select: { kind: "song", t: s.start },
     };
   },
   renamePart: (p: EffectivePart, name: string): Edit => {
@@ -191,7 +190,6 @@ export const edits = {
       ops: [{ op: "rename_part", t: mid(p), name: n }],
       label: `Rename ${p.name || p.kind.charAt(0).toUpperCase() + p.kind.slice(1)}`,
       done: n ? `Part renamed to ${n}.` : "Part name cleared.",
-      select: { kind: "part", t: p.start },
     };
   },
   shiftBars: (start: number, end: number, shift: -1 | 1): Edit => ({
@@ -238,6 +236,7 @@ export function rejectionText(detail: string, edit: Edit, g: Grid): string {
     if (b) return `Not saved: there's already a drop at bar ${b.bar}.`;
   }
   if (/no downbeat near/.test(detail)) return `Not saved: there's no bar line near ${fmtTime(at)}.`;
+  if (/off the bar line/.test(detail)) return "Not saved: move the drop onto a bar line first.";
   return `Couldn't make that change: ${detail}`;
 }
 

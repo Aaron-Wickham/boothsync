@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { COPY, editCount, type Resolved } from "../lib/songMap";
+import { PAUSED } from "../lib/songMapEdit";
 import type { SongMapEditing } from "../lib/useSongMapEditing";
 import type { StripEditor } from "./SongMap";
 import { HeadMenuItems, ItemActions, itemMenu, PanelMenu, ResetEditsDialog, SaveNote, type EditCtx } from "./SongMapActions";
@@ -42,8 +43,8 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
     [map.edit, map.setPreview, onDragActive, onPan, map.playFrom, map.rename, map.playheadSong, now],
   );
   const ctx = useMemo<EditCtx | null>(
-    () => (data ? { data, readOnly: ms.readOnly, onEdit: map.edit, onPlayFrom: map.playFrom, onRename: map.rename, playheadSong: map.playheadSong, now } : null),
-    [data, ms.readOnly, map.edit, map.playFrom, map.rename, map.playheadSong, now],
+    () => (data ? { data, readOnly: ms.readOnly || ms.noBeats, blockedText: ms.noBeats ? COPY.noBeats : PAUSED, onEdit: map.edit, onPlayFrom: map.playFrom, onRename: map.rename, playheadSong: map.playheadSong, now } : null),
+    [data, ms.readOnly, ms.noBeats, map.edit, map.playFrom, map.rename, map.playheadSong, now],
   );
   const focus = useMemo(() => ({ token: map.renameToken, consumed: map.renameConsumed }), [map.renameToken, map.renameConsumed]);
   const renderActions = useCallback((item: Resolved) => (ctx ? <ItemActions item={item} c={ctx} focus={focus} /> : null), [ctx, focus]);
@@ -56,7 +57,7 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
     [ms.readOnly, openReset],
   );
   const headerMenu = useMemo(
-    () => (ctx && map.resolved ? <PanelMenu items={itemMenu(map.resolved, ctx)} readOnly={ctx.readOnly} /> : null),
+    () => (ctx && map.resolved ? <PanelMenu items={itemMenu(map.resolved, ctx)} readOnly={ctx.readOnly} reason={ctx.blockedText} /> : null),
     [ctx, map.resolved],
   );
   const q = map.edits;

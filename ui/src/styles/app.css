@@ -553,7 +553,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); right: auto; width: auto; max-height: none; transform: translateX(-50%);
   display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none;
 }
-.menu.context-menu { position: fixed; right: auto; min-width: 200px; }
+.menu.context-menu { position: fixed; right: auto; min-width: calc(5 * var(--sp-6)); }
 .save-state.danger-text, .danger-text { color: var(--danger); }
 .save-state .inline-btn.danger-text { color: var(--danger); }
 .name-field { display: flex; flex-direction: column; font-size: var(--fs-sm); }

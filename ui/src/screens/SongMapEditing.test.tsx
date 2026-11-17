@@ -233,6 +233,7 @@ describe("Song map editing: possible drops", () => {
     renderScreen();
     await loaded();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 4, pointerId: 1 });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }]));
     expect(dropAt(600)).not.toBeNull();
     await act(async () => res.resolve(answer((d) => (d.drops[1] = { ...d.drops[1], visible: true, promoted: true }))));
@@ -587,3 +588,183 @@ describe("Song map editing: shortcut sheet", () => {
 });
 
 void drop;
+
+describe("Song map editing: fix round 1", () => {
+  const withDrop = (t: number) =>
+    answer((d) => {
+      d.drops.push(drop(t, { source: "user", bar: (t - 10) / 2 + 1 }));
+      d.overrides.drops_added = [{ t, orphaned: false }];
+    });
+
+  it("D selects the new drop once the engine has it (and keeps it selected)", async () => {
+    a.patchOverrides.mockResolvedValue(withDrop(1300));
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 650, pointerId: 1, button: 0 }); // 1300 s, in the groove
+    await waitFor(() => expect(playheadAt()).toBe(1300));
+    key("d", { code: "KeyD" });
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    expect(sideTitle()).toHaveTextContent("Drop 1 · Song 2");
+    expect(dropAt(1300)).toHaveAttribute("aria-current", "true");
+  });
+
+  it("S and the split verbs select the new song boundary", async () => {
+    const split = answer((d) => {
+      d.songs = [d.songs[0], { ...d.songs[1], end: 1400 }, { id: "s3", start: 1400, end: 1990, bpm: 122, name: null }];
+      d.overrides.song_splits = [{ t: 1400, orphaned: false }];
+    });
+    a.patchOverrides.mockResolvedValue(split);
+    renderScreen();
+    await loaded();
+    fireEvent.contextMenu(songsRow(), { clientX: 700, clientY: 10 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Split song here" }));
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    expect(sideTitle()).toHaveTextContent("Song boundary");
+    expect(side()).toHaveTextContent("Song 2 and Song 3");
+  });
+
+  it("text typed in one song's Name is saved to that song when another song is selected", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / }));
+    const name = await within(side()).findByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "Opener" } });
+    fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 2, / }));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 2"));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
+    expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "rename_song", t: 505, name: "Opener" }]);
+    expect(within(side()).getByRole("textbox", { name: "Name" })).toHaveValue(""); // Song 2's own field, empty
+  });
+
+  it("text typed in a part's Name is not lost when a drop is clicked", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 175, pointerId: 1, button: 0 }); // the build
+    const name = await within(side()).findByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "Riser" } });
+    fireEvent.pointerDown(parts(), { clientX: 405, pointerId: 1, button: 0 }); // Drop 2 (no blur: pointerdown is prevented)
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2"));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "rename_part", t: 355, name: "Riser" }]));
+  });
+
+  it("the selection stays on the dragged drop during the drag", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 205, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
+    await within(strip()).findByRole("status");
+    expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1");
+    expect(dropAt(520)).toHaveAttribute("aria-current", "true");
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+  });
+
+  it("no beat grid: D and S say why, menus offer no edits", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ grid: { ...analysisData().grid, beats: [], tempo: [] } }));
+    renderScreen();
+    await loaded();
+    key("d", { code: "KeyD" });
+    key("s", { code: "KeyS" });
+    await waitFor(() => expect(live()).toHaveTextContent("No steady beat found in this master."));
+    fireEvent.contextMenu(parts(), { clientX: 405, clientY: 10 });
+    expect(await screen.findByRole("menuitem", { name: "Remove drop" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Play from 2 bars before" })).toBeEnabled();
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+  });
+
+  it("while a failed save is held, new edits are refused with Not saved. Retry", async () => {
+    a.patchOverrides.mockRejectedValueOnce(new ApiError(0, "network", "offline"));
+    renderScreen();
+    await loaded();
+    await selectDrop(/^Drop 1, Song 1/);
+    key("ArrowRight", { altKey: true });
+    await within(head()).findByRole("button", { name: "Retry" });
+    key("Backspace", { code: "Backspace" });
+    // queued behind "Not saved." by the announcer's 1 s gap
+    await waitFor(() => expect(live()).toHaveTextContent("Not saved. Retry"), { timeout: 3000 });
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+  });
+
+  it("while an edit saves, Undo names that edit", async () => {
+    const res = deferred<AnalysisView>();
+    a.patchOverrides.mockResolvedValueOnce(ready()).mockReturnValueOnce(res.promise);
+    renderScreen();
+    await loaded();
+    await selectDrop(/^Drop 1, Song 1/);
+    key("ArrowRight", { altKey: true });
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    await selectDrop(/^Drop 2, Song 1/);
+    fireEvent.click(within(side()).getByRole("button", { name: "Remove drop" }));
+    await waitFor(() => expect(head()).toHaveTextContent("Saving…"));
+    fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Undo Remove Drop 2" })).toBeEnabled();
+    await act(async () => res.resolve(ready()));
+  });
+
+  it("a confirm refused because the drop is off the bar line reads plainly", async () => {
+    a.patchOverrides.mockRejectedValue(new ApiError(400, "invalid_op", "the drop at 13:30.0 is off the bar line; move it onto a bar line first"));
+    renderScreen();
+    await loaded();
+    await selectDrop(/^Drop 2, Song 1/);
+    fireEvent.click(within(side()).getByRole("button", { name: "Drop time is right" }));
+    await waitFor(() => expect(head()).toHaveTextContent("Not saved: move the drop onto a bar line first."));
+  });
+
+  it("a keyboard promote moves focus to the new drop flag", async () => {
+    renderScreen();
+    await loaded();
+    const head = within(parts()).getByRole("button", { name: /^Possible drop.*Make it a drop\.$/ });
+    head.focus();
+    fireEvent.click(head); // keyboard activation: detail 0
+    await waitFor(() => expect(dropAt(600)).toHaveFocus());
+  });
+
+  it("a press on the possible-drop head promotes on release inside it; dragging off cancels", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(window, { clientX: 340, clientY: 4, pointerId: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+    fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
+    expect(a.patchOverrides).not.toHaveBeenCalled(); // not on press
+    fireEvent.pointerUp(window, { clientX: 301, clientY: 5, pointerId: 1 });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }]));
+  });
+
+  it("the context menu stays inside the viewport and arrow keys move through it", async () => {
+    renderScreen();
+    await loaded();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("context-menu")
+        ? ({ left: 990, top: 700, right: 1190, bottom: 780, width: 200, height: 80, x: 990, y: 700, toJSON: () => ({}) } as DOMRect)
+        : ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 });
+    fireEvent.contextMenu(parts(), { clientX: 405, clientY: 700 });
+    const menu = await screen.findByRole("menu", { name: "Song map item" });
+    expect(parseFloat(menu.style.left)).toBeLessThanOrEqual(1024 - 200);
+    expect(parseFloat(menu.style.top)).toBeLessThanOrEqual(768 - 80);
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    key("ArrowDown");
+    expect(items[1]).toHaveFocus();
+    key("ArrowDown");
+    expect(items[0]).toHaveFocus(); // wraps
+    key("ArrowUp");
+    expect(items[1]).toHaveFocus();
+    expect(playheadAt()).toBe(0); // the arrows did not reach the timeline
+  });
+
+  it("a song's panel ⋯ has Rename, Split at playhead and the merge verbs", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 1, / }));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 1"));
+    fireEvent.click(within(side()).getByRole("button", { name: "Item actions" }));
+    const menu = within(side()).getByRole("menu");
+    for (const n of ["Rename", "Split at playhead", "Merge with next"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Split at playhead" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 10 }]));
+  });
+});

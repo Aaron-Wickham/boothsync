@@ -276,7 +276,7 @@ export interface EffectiveDrop {
   /** a user bar shift left it off the effective downbeat: untimed until moved onto a bar line */
   off_downbeat: boolean;
   /** the user confirmed its time ("Drop time is right") */
-  confirmed?: boolean;
+  confirmed: boolean;
 }
 
 export interface EffectiveSong {

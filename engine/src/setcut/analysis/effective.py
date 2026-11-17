@@ -363,9 +363,12 @@ def _containing(items, t: float):
 
 def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> EffectiveAnalysis:
     flags = {k: [False] * len(getattr(ov, k)) for k in AnalysisOverrides.model_fields}
-    g, shift_orphans = apply_bar_shifts(stored.grid, ov.bar_shifts)
+    # confirms first, on the analysed contested stretches: a later bar shift over a confirmed range
+    # (which also clears contested there) must not make the confirm look orphaned
+    g0 = Grid.model_validate(stored.grid.model_dump())
+    flags["bars_confirmed"] = apply_bar_confirms(g0, ov.bars_confirmed)
+    g, shift_orphans = apply_bar_shifts(g0, ov.bar_shifts)
     flags["bar_shifts"] = shift_orphans
-    flags["bars_confirmed"] = apply_bar_confirms(g, ov.bars_confirmed)
     drops = _effective_drops(stored, ov, g, flags)
     songs = _effective_songs(stored, ov, g, flags)
     as_drops = [Drop(**{k: v for k, v in d.model_dump().items() if k in Drop.model_fields}) for d in drops]
@@ -678,6 +681,8 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
         ov.bars_confirmed.append(BarRange(start=start, end=end))
     elif isinstance(op, ConfirmDrop):
         d = target_drop(op.t)
+        if d.off_downbeat:
+            raise ValueError(f"the drop at {_fmt(d.t)} is off the bar line; move it onto a bar line first")
         if not d.confirmed and (not d.timed or d.beat_unsure or d.phase_contested):
             ov.drops_confirmed.append(DropRef(t=d.t))
 
