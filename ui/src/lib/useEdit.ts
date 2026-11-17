@@ -46,6 +46,8 @@ export interface EditHook {
   view: EditView | null;
   /** The last request failed (the view is the one before it); cleared by the next success. */
   error: ApiError | null;
+  /** what failed: asking for the edit ("load") or a change (generate, settings, shot ops, undo) */
+  errorKind: "load" | "change" | null;
   /** A request is in flight (or queued). */
   saving: boolean;
   /** Generate, re-roll or Update edit. Resolves true when the engine took it. */
@@ -85,7 +87,9 @@ const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, 
  */
 export function useEdit(projectId: string): EditHook {
   const [view, setViewState] = useState<EditView | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
+  const [failure, setFailure] = useState<{ error: ApiError; kind: "load" | "change" } | null>(null);
+  const error = failure?.error ?? null;
+  const setError = useCallback((e: ApiError | null, kind: "load" | "change" = "change") => setFailure(e ? { error: e, kind } : null), []);
   const [pending, setPending] = useState(0);
   const [stacks, setStacks] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
 
@@ -131,11 +135,11 @@ export function useEdit(projectId: string): EditHook {
         },
         (e) => {
           if (mine !== seq.current || id !== idRef.current) return null;
-          if (!keepError) setError(asApiError(e));
+          if (!keepError) setError(asApiError(e), "load");
           return null;
         },
       );
-  }, [setView]);
+  }, [setView, setError]);
   const refetch = useCallback(() => load(false), [load]);
 
   useEffect(() => {
@@ -147,7 +151,7 @@ export function useEdit(projectId: string): EditHook {
     return () => {
       seq.current++;
     };
-  }, [projectId, refetch, setView, setStack]);
+  }, [projectId, refetch, setView, setStack, setError]);
 
   useEngineEvents((e) => {
     if (e.type === "reconnected") void refetch();
@@ -221,7 +225,7 @@ export function useEdit(projectId: string): EditHook {
         }
       });
     },
-    [enqueue, load, setView],
+    [enqueue, load, setView, setError],
   );
 
   const record = useCallback(
@@ -314,6 +318,7 @@ export function useEdit(projectId: string): EditHook {
     () => ({
       view,
       error,
+      errorKind: failure?.kind ?? null,
       saving: pending > 0,
       generate,
       setSettings,
@@ -330,6 +335,6 @@ export function useEdit(projectId: string): EditHook {
       refetch,
       clearRedo,
     }),
-    [view, error, pending, generate, setSettings, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [view, error, failure, pending, generate, setSettings, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

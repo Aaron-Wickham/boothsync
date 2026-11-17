@@ -274,9 +274,15 @@ export function editLaneNote(view: EditView | null, error: ApiError | null): str
 interface HeadProps {
   view: EditView | null;
   error: ApiError | null;
+  /** what failed (EditHook.errorKind): a load reads "Couldn't load the edit.", a change "Not saved." */
+  errorKind?: "load" | "change" | null;
+  /** the failed change was a generate / re-roll / update (EditActions.genFail): "Couldn't generate the edit." */
+  genFailed?: boolean;
   saving: boolean;
-  /** Retry after "Not saved": asks the engine for the edit again */
+  /** Retry after a failed load or "Not saved": asks the engine for the edit again */
   onRetry: () => void;
+  /** Retry after a failed generate: runs it again */
+  onRetryGenerate?: () => void;
   /** the ⋯ menu */
   menu?: ReactNode;
   /** what a request in flight is called: "Saving…" (default) or "Updating…" */
@@ -286,11 +292,14 @@ interface HeadProps {
 }
 
 /** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, saving, onRetry, menu, busy, blocked }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${edit.shots.length} shot${edit.shots.length === 1 ? "" : "s"} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? "Couldn't load the edit." : "No edit yet.";
+  const loadFailed = !!error && (!view || errorKind === "load");
+  const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
+  const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
+  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${edit.shots.length} shot${edit.shots.length === 1 ? "" : "s"} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head">
       <div className="lane-head-top">
@@ -298,15 +307,15 @@ export function EditLaneHead({ view, error, saving, onRetry, menu, busy, blocked
         {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
         {menu}
       </div>
-      <div className="lane-head-note clamp">{second}</div>
+      {second && <div className="lane-head-note clamp">{second}</div>}
       {(edit || error) && (
         <div className="lane-head-note clamp">
           {edit && `${locked} locked · `}
           <span className="save-state">
             {error ? (
               <span className="danger-text">
-                {"Not saved. "}
-                <button type="button" className="btn ghost inline-btn danger-text" onClick={onRetry}>
+                {failWords}
+                <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
                   Retry
                 </button>
               </span>

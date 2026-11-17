@@ -761,7 +761,7 @@ export default function TimelineScreen() {
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead view={editView} error={edit.error} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
