@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import {
   barNumbers,
   barsIn,
+  chipLayout,
   dropAccessibleName,
   fitLabel,
   fmtTime,
@@ -20,6 +21,7 @@ import {
   type Selection,
 } from "../lib/songMap";
 import { timeToX, xToTime, type View } from "../lib/timeline";
+import { describeError } from "../lib/errors";
 import ConfirmDialog from "./ConfirmDialog";
 
 /**
@@ -27,8 +29,6 @@ import ConfirmDialog from "./ConfirmDialog";
  * or song lets the track's own scrub seek to the point clicked).
  */
 export type SelectFn = (sel: Selection, seekT: number | null) => void;
-
-const CHIP_FONT_PX = 11;
 
 interface StripProps {
   state: MapState;
@@ -40,7 +40,12 @@ interface StripProps {
   onSelect: SelectFn;
   /** lane-note action: Retry / Re-run analysis (POST) */
   onRerun: () => void;
-  rerunDisabled: boolean;
+  /** lane-note action after a failed GET: fetch the analysis again */
+  onReload: () => void;
+  /** why Re-run / Retry is disabled (shown beside it), or null */
+  rerunBlocked: string | null;
+  /** the master's length: the strip is veiled outside 0..masterDuration */
+  masterDuration: number;
 }
 
 const inView = (a: number, b: number, v: View) => b >= v.start && a <= v.end;
@@ -74,13 +79,29 @@ function SongsRow({ data, view, widthPx, selection, onSelect }: { data: Analysis
   return (
     <div className="tl-songs" data-testid="songs-row" onPointerDown={onPointerDown}>
       {data.songs.map((s, i) => {
-        if (!inView(s.start, s.end, view)) return null;
+        // in time order: the boundary at a song's start comes before the song (it sits above it by z-index)
+        const bar = i > 0 ? barsIn(data.grid, s.start, s.end)?.[0] : undefined;
+        const boundaryOn = selection?.kind === "boundary" && selection.index === i;
+        const boundary =
+          i > 0 && inView(s.start, s.start, view) ? (
+            <button
+              key={`b${s.start}`}
+              type="button"
+              className={`song-boundary${boundaryOn ? " selected" : ""}`}
+              style={{ left: `${timeToX(s.start, view, widthPx)}px` }}
+              aria-label={`Song boundary between ${songName(data.songs[i - 1], i - 1)} and ${songName(s, i)}${bar ? `, bar ${bar}` : ""}.`}
+              aria-current={boundaryOn || undefined}
+              onClick={(e) => e.detail === 0 && onSelect({ kind: "boundary", t: s.start }, s.start)}
+            />
+          ) : null;
+        if (!inView(s.start, s.end, view)) return boundary;
         const g = span(s.start, s.end, view, widthPx);
         const name = songName(s, i);
         const bpm = songBpmText(data.grid, s);
         const shown = fitLabel(g.width, [bpm ? `${name} · ${bpm}` : name, name]);
         const current = selection?.kind === "song" && selection.song === s;
-        return (
+        return [
+          boundary,
           <button
             key={`${s.start}`}
             type="button"
@@ -93,32 +114,15 @@ function SongsRow({ data, view, widthPx, selection, onSelect }: { data: Analysis
           >
             {shown && <span className="song-name">{name}</span>}
             {shown && shown !== name && <span className="mono muted song-bpm">{` · ${bpm}`}</span>}
-          </button>
-        );
-      })}
-      {data.songs.slice(1).map((s, k) => {
-        if (!inView(s.start, s.start, view)) return null;
-        const i = k + 1;
-        const bar = barsIn(data.grid, s.start, s.end)?.[0];
-        const current = selection?.kind === "boundary" && selection.index === i;
-        return (
-          <button
-            key={`b${s.start}`}
-            type="button"
-            className={`song-boundary${current ? " selected" : ""}`}
-            style={{ left: `${timeToX(s.start, view, widthPx)}px` }}
-            aria-label={`Song boundary between ${songName(data.songs[i - 1], i - 1)} and ${songName(s, i)}${bar ? `, bar ${bar}` : ""}.`}
-            aria-current={current || undefined}
-            onClick={(e) => e.detail === 0 && onSelect({ kind: "boundary", t: s.start }, s.start)}
-          />
-        );
+          </button>,
+        ];
       })}
     </div>
   );
 }
 
-/** Parts row: parts, grid spans, possible drops, drops (in that stacking order), bar numbers. */
-function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect }: { data: AnalysisData } & Omit<StripProps, "state" | "onRerun" | "rerunDisabled">) {
+/** Parts row: parts, grid spans, possible drops and drops in time order (stacked by z-index), bar numbers. */
+function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect }: { data: AnalysisData } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect">) {
   const markers = useMemo(() => data.drops.map((d) => ({ kind: d.visible ? ("drop" as const) : ("possible" as const), t: d.t, drop: d })), [data.drops]);
   const songOf = (p: AnalysisData["parts"][number]) => {
     const s = partSong(data, p);
@@ -150,111 +154,149 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect }: { 
   const inRange = (p: AnalysisData["parts"][number]) =>
     (selection?.kind === "part" && selection.part === p) || (selection?.kind === "range" && selection.parts.includes(p));
 
+  // one list in time order (tab order follows time; stacking comes from z-index), ties by layer
+  const items: { t: number; layer: number; node: ReactNode }[] = [];
+  for (const p of data.parts) {
+    if (!inView(p.start, p.end, view)) continue;
+    const g = span(p.start, p.end, view, widthPx);
+    const label = fitLabel(g.width, [partLabel(p), partShortLabel(p)]);
+    const bars = barsIn(data.grid, p.start, p.end);
+    const song = songOf(p);
+    const current = inRange(p);
+    items.push({
+      t: p.start,
+      layer: 0,
+      node: (
+        <button
+          key={`p${p.start}`}
+          type="button"
+          className={`part ${p.kind}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
+          style={{ left: `${g.left}px`, width: `${g.width}px` }}
+          title={partLabel(p)}
+          data-t={p.start}
+          aria-label={`${p.name ? `${p.name}, ` : ""}${kindWord(p.kind)}${song ? `, ${song}` : ""}${bars ? `, bars ${bars[0]} to ${bars[1]}` : ""}.`}
+          aria-current={current || undefined}
+          onClick={(e) => e.detail === 0 && onSelect({ kind: "part", t: p.start }, p.start)}
+        >
+          {label && <span className="part-label">{label}</span>}
+        </button>
+      ),
+    });
+  }
+  const chips = chipLayout(data.grid, view, widthPx);
+  for (const c of chips) {
+    const g = span(c.a, c.b, view, widthPx);
+    const word = c.kind === "unsure" ? "Beat unsure" : "Bar start unsure";
+    const current = selection?.kind === c.kind && selection.span[0] === c.a;
+    items.push({
+      t: c.a,
+      layer: 1,
+      node: (
+        <div key={`${c.kind}${c.a}`} className={`grid-span ${c.kind}`} style={{ left: `${g.left}px`, width: `${g.width}px` }}>
+          <button
+            type="button"
+            className={`span-chip${c.fits ? "" : " tight"}${current ? " selected" : ""}`}
+            style={{ left: `${c.left - g.left}px` }}
+            data-span={c.kind}
+            data-t={c.a}
+            aria-label={`${word}, ${fmtTime(c.a)} to ${fmtTime(c.b)}.`}
+            aria-current={current || undefined}
+            onClick={(e) => e.detail === 0 && onSelect({ kind: c.kind, t: c.a }, c.a)}
+          >
+            <span className="chip-text">{word}</span>
+          </button>
+        </div>
+      ),
+    });
+  }
+  for (const d of data.drops) {
+    if (!inView(d.t, d.t, view) || (!d.visible && hiddenPossible(d, data.drops, view, widthPx))) continue;
+    const current = selectedDrop(selection, d);
+    const name = dropAccessibleName(data, d);
+    items.push({
+      t: d.t,
+      layer: d.visible ? 3 : 2,
+      node: d.visible ? (
+        <button
+          key={`d${d.t}`}
+          type="button"
+          className={`drop-flag${current ? " selected" : ""}`}
+          style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
+          title={name}
+          data-t={d.t}
+          aria-label={name}
+          aria-current={current || undefined}
+          onClick={(e) => e.detail === 0 && onSelect({ kind: "drop", t: d.t }, d.t)}
+        >
+          <span className="flag" aria-hidden="true" />
+          {needsCheck(d) && (
+            <span className="wi warn" aria-hidden="true">
+              ▲
+            </span>
+          )}
+        </button>
+      ) : (
+        <button
+          key={`q${d.t}`}
+          type="button"
+          className={`drop-flag possible${current ? " selected" : ""}`}
+          style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
+          title={name}
+          data-t={d.t}
+          aria-label={name}
+          aria-current={current || undefined}
+          onClick={(e) => e.detail === 0 && onSelect({ kind: "possible", t: d.t }, d.t)}
+        >
+          <span className="drop-head" aria-hidden="true">
+            <span className="flag" />+
+          </span>
+        </button>
+      ),
+    });
+  }
+  items.sort((x, y) => x.t - y.t || x.layer - y.layer);
+
   return (
     <div className="tl-parts" data-testid="parts-row" onPointerDown={onPointerDown}>
-      {data.parts.map((p) => {
-        if (!inView(p.start, p.end, view)) return null;
-        const g = span(p.start, p.end, view, widthPx);
-        const label = fitLabel(g.width, [partLabel(p), partShortLabel(p)]);
-        const bars = barsIn(data.grid, p.start, p.end);
-        const song = songOf(p);
-        const current = inRange(p);
-        return (
-          <button
-            key={`${p.start}`}
-            type="button"
-            className={`part ${p.kind}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
-            style={{ left: `${g.left}px`, width: `${g.width}px` }}
-            title={partLabel(p)}
-            aria-label={`${p.name ? `${p.name}, ` : ""}${kindWord(p.kind)}${song ? `, ${song}` : ""}${bars ? `, bars ${bars[0]} to ${bars[1]}` : ""}.`}
-            aria-current={current || undefined}
-            onClick={(e) => e.detail === 0 && onSelect({ kind: "part", t: p.start }, p.start)}
-          >
-            {label && <span className="part-label">{label}</span>}
-          </button>
-        );
-      })}
-      {(["unsure", "contested"] as const).flatMap((kind) =>
-        data.grid[kind].map(([a, b]) => {
-          if (!inView(a, b, view)) return null;
-          const g = span(a, b, view, widthPx);
-          const word = kind === "unsure" ? "Beat unsure" : "Bar start unsure";
-          const fits = fitLabel(g.width, [word], CHIP_FONT_PX) !== "";
-          const current = selection?.kind === kind && selection.span[0] === a;
-          return (
-            <div key={`${kind}${a}`} className={`grid-span ${kind}`} style={{ left: `${g.left}px`, width: `${g.width}px` }}>
-              <button
-                type="button"
-                className={`span-chip${fits ? "" : " tight"}${current ? " selected" : ""}`}
-                data-span={kind}
-                data-t={a}
-                aria-label={`${word}, ${fmtTime(a)} to ${fmtTime(b)}.`}
-                aria-current={current || undefined}
-                onClick={(e) => e.detail === 0 && onSelect({ kind, t: a }, a)}
-              >
-                {word}
-              </button>
-            </div>
-          );
-        }),
-      )}
-      {barNumbers(data.grid, view, widthPx).map((b) => (
+      {barNumbers(data.grid, view, widthPx, chips).map((b) => (
         <span key={`n${b.bar}`} className="bar-num mono" style={{ left: `${b.x}px` }} aria-hidden="true">
           {b.bar}
         </span>
       ))}
-      {data.drops.map((d) => {
-        if (d.visible || !inView(d.t, d.t, view) || hiddenPossible(d, data.drops, view, widthPx)) return null;
-        const current = selectedDrop(selection, d);
-        return (
-          <button
-            key={`p${d.t}`}
-            type="button"
-            className={`drop-flag possible${current ? " selected" : ""}`}
-            style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
-            aria-label={dropAccessibleName(data, d)}
-            aria-current={current || undefined}
-            onClick={(e) => e.detail === 0 && onSelect({ kind: "possible", t: d.t }, d.t)}
-          >
-            <span className="drop-head" aria-hidden="true">
-              <span className="flag" />+
-            </span>
-          </button>
-        );
-      })}
-      {data.drops.map((d) => {
-        if (!d.visible || !inView(d.t, d.t, view)) return null;
-        const current = selectedDrop(selection, d);
-        return (
-          <button
-            key={`d${d.t}`}
-            type="button"
-            className={`drop-flag${current ? " selected" : ""}`}
-            style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
-            aria-label={dropAccessibleName(data, d)}
-            aria-current={current || undefined}
-            onClick={(e) => e.detail === 0 && onSelect({ kind: "drop", t: d.t }, d.t)}
-          >
-            <span className="flag" aria-hidden="true" />
-            {needsCheck(d) && (
-              <span className="wi warn" aria-hidden="true">
-                ▲
-              </span>
-            )}
-          </button>
-        );
-      })}
+      {items.map((i) => i.node)}
     </div>
+  );
+}
+
+/** Veils over the strip before master 0 and after the master's end (camera pre-roll and tail). */
+function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx: number; masterDuration: number }) {
+  if (widthPx <= 0) return null;
+  const x0 = Math.min(widthPx, Math.max(0, timeToX(0, view, widthPx)));
+  const x1 = Math.min(widthPx, Math.max(0, timeToX(masterDuration, view, widthPx)));
+  return (
+    <>
+      {x0 > 0 && <span className="outside-master" style={{ left: 0, width: `${x0}px` }} aria-hidden="true" />}
+      {x1 < widthPx && <span className="outside-master" style={{ left: `${x1}px`, width: `${widthPx - x1}px` }} aria-hidden="true" />}
+    </>
   );
 }
 
 /** The song map strip: songs row and parts row between the ruler and the master lane. */
 export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
-  const { state, onRerun, rerunDisabled } = props;
+  const { state, onRerun, onReload, rerunBlocked, view, widthPx, masterDuration } = props;
   const data = state.data;
+  const noteId = useId();
+  const action = state.note?.action;
+  // a reload is a GET: only an unreachable engine blocks it
+  const blocked = action === "reload" ? null : rerunBlocked;
   return (
-    <div className={`song-map${state.dim ? " dim" : ""}${state.readOnly ? " read-only" : ""}`} role="group" aria-label="Song map">
-      {data && props.widthPx > 0 ? (
+    <div
+      className={`song-map${state.dim ? " dim" : ""}${state.readOnly ? " read-only" : ""}`}
+      role="group"
+      aria-label={state.dim ? "Song map, out of date" : "Song map"}
+      aria-describedby={state.note ? noteId : undefined}
+    >
+      {data && widthPx > 0 ? (
         <>
           <SongsRow data={data} {...props} />
           <PartsRow data={data} {...props} />
@@ -265,15 +307,17 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
           <div className="tl-parts" data-testid="parts-row" />
         </>
       )}
+      <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
       {state.note && (
-        <span className="lane-note">
+        <span className="lane-note" id={noteId}>
           {state.note.text}
-          {state.note.action && (
+          {action && (
             <>
               {" "}
-              <button type="button" className="btn ghost inline-btn" disabled={rerunDisabled} onClick={onRerun}>
-                {state.note.action === "retry" ? "Retry" : "Re-run analysis"}
+              <button type="button" className="btn ghost inline-btn" disabled={!!blocked} onClick={action === "reload" ? onReload : onRerun}>
+                {action === "rerun" ? "Re-run analysis" : "Retry"}
               </button>
+              {blocked && <span className="muted">{` ${blocked}`}</span>}
             </>
           )}
         </span>
@@ -316,6 +360,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
   const [error, setError] = useState<string | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
+  const reasonId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -347,7 +392,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
       await onRerun();
       setConfirming(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(describeError(e, "Couldn't start the music analysis. Try again."));
     } finally {
       setBusy(false);
     }
@@ -378,6 +423,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
                 className="btn ghost"
                 autoFocus
                 disabled={!!rerunBlocked}
+                aria-describedby={rerunBlocked ? reasonId : undefined}
                 onClick={() => {
                   close();
                   setError(null);
@@ -386,7 +432,11 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
               >
                 Re-run analysis…
               </button>
-              {rerunBlocked && <p className="menu-note">{rerunBlocked}</p>}
+              {rerunBlocked && (
+                <span id={reasonId} role="none" className="menu-note">
+                  {rerunBlocked}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -397,7 +447,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
         {state.head}
       </div>
       <div className="lane-head-note clamp">
-        {state.data && state.toCheck > 0 && `${state.toCheck} to check`}
+        {state.data && !state.dim && state.toCheck > 0 && `${state.toCheck} to check`}
         {saveState}
       </div>
       {confirming && (

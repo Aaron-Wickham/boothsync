@@ -407,8 +407,11 @@ export default function TimelineScreen() {
     onAnnounce: sayMap,
   });
   const ms = useMemo(
-    () => mapState(analysis.view, { masterSet: master !== "unset", masterOffline: project.master_offline, engineLost: readOnly }),
-    [analysis.view, master, project.master_offline, readOnly],
+    () =>
+      mapState(analysis.view, {
+        masterSet: master !== "unset", masterOffline: project.master_offline, engineLost: readOnly, fetchError: analysis.error !== null,
+      }),
+    [analysis.view, analysis.error, master, project.master_offline, readOnly],
   );
   const mapData = ms.data;
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -430,19 +433,19 @@ export default function TimelineScreen() {
     const c = nextCheck(toCheck(mapData), ref);
     if (c) select({ kind: c.kind, t: c.t }, c.t);
   }, [mapData, resolved, select]);
-  const [rerunError, setRerunError] = useState<string | null>(null);
-  const rerunBlocked = readOnly ? "Can't reach the engine." : ms.rerunBlocked;
-  const rerun = useCallback(async () => {
-    setRerunError(null);
-    try {
-      await analysis.reanalyze();
-    } catch (e) {
-      const msg = describeError(e, "Couldn't start the music analysis. Try again.");
-      setRerunError(msg);
-      throw new Error(msg);
-    }
+  const rerunBlocked = ms.rerunBlocked;
+  // the head's confirm dialog shows its own error: this one is for the panel and lane-note buttons only
+  const rerunFromDialog = useCallback(async () => {
+    await analysis.reanalyze();
   }, [analysis]);
-  const rerunNow = useCallback(() => void rerun().catch(() => {}), [rerun]);
+  const [rerunError, setRerunError] = useState<string | null>(null);
+  const rerunNow = useCallback(() => {
+    setRerunError(null);
+    analysis.reanalyze().catch((e) => setRerunError(describeError(e, "Couldn't start the music analysis. Try again.")));
+  }, [analysis]);
+  // a job that started (or a state that moved on) makes a start error old news
+  useEffect(() => setRerunError(null), [analysis.view?.job_id, ms.phase]);
+  const reload = useCallback(() => void analysis.refetch(), [analysis]);
   const jobStats = useJobStats(jobs);
   const analysisJob = useMemo<Job | null>(() => {
     const v = analysis.view;
@@ -644,7 +647,7 @@ export default function TimelineScreen() {
         onZoomAt={zoomAround}
         onPan={pan}
         songMap={{
-          head: <SongMapHead state={ms} onRerun={rerun} rerunBlocked={rerunBlocked} />,
+          head: <SongMapHead state={ms} onRerun={rerunFromDialog} rerunBlocked={rerunBlocked} />,
           strip: (
             <SongMapStrip
               state={ms}
@@ -654,7 +657,9 @@ export default function TimelineScreen() {
               rawSelection={selection}
               onSelect={select}
               onRerun={rerunNow}
-              rerunDisabled={!!rerunBlocked}
+              onReload={reload}
+              rerunBlocked={rerunBlocked}
+              masterDuration={masterDuration}
             />
           ),
           masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
@@ -669,7 +674,8 @@ export default function TimelineScreen() {
           onSelect={select}
           onCheckNext={checkNext}
           onRerun={rerunNow}
-          rerunDisabled={!!rerunBlocked}
+          onReload={reload}
+          rerunBlocked={rerunBlocked}
           rerunError={rerunError}
           job={analysisJob}
           etaMin={analysisJob ? (jobStats.jobEta[analysisJob.id] ?? null) : null}

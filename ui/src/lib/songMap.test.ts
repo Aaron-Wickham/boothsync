@@ -5,6 +5,7 @@ import {
   analysedFooter,
   barNumbers,
   barsIn,
+  chipLayout,
   beatLines,
   bpmText,
   dropName,
@@ -23,6 +24,7 @@ import {
   stepDrop,
   toCheck,
   unsureSummary,
+  type MapContext,
 } from "./songMap";
 
 const FIT = { start: 0, end: 2000 };
@@ -199,6 +201,7 @@ describe("summary lines", () => {
   });
   it("footer from created_at and the sum of timings", () => {
     expect(analysedFooter("2026-11-17T21:14:05", { stems: 100, beats: 51 })).toBe("Analysed 17 Nov, 21:14 · took 2:31");
+    expect(analysedFooter("not a date", { stems: 100, beats: 51 })).toBe("Took 2:31");
   });
   it("orphaned edits read as plain sentences", () => {
     expect(
@@ -212,7 +215,7 @@ describe("summary lines", () => {
 });
 
 describe("mapState", () => {
-  const ok = { masterSet: true, masterOffline: false, engineLost: false };
+  const ok: MapContext = { masterSet: true, masterOffline: false, engineLost: false };
   const st = (v: AnalysisView | null, o = ok) => mapState(v, o);
 
   it("master unset", () => {
@@ -240,7 +243,7 @@ describe("mapState", () => {
   });
   it("stale with the previous map: 45%, read-only, badge, note by job state", () => {
     const live = st({ ...ready(), status: "stale", progress: 0.42 });
-    expect(live).toMatchObject({ phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: "42%" });
+    expect(live).toMatchObject({ phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: "Re-analysing… 42%" });
     expect(live.note).toEqual({ text: "Master changed. Showing the previous analysis until the new one is ready." });
     const idle = st({ ...ready(), status: "stale" });
     expect(idle).toMatchObject({ head: "", note: { text: "Master changed.", action: "rerun" } });
@@ -250,6 +253,22 @@ describe("mapState", () => {
       phase: "running", head: "Analysing… 20%", note: { text: "Analysing the new master." }, data: null,
     });
     expect(st({ status: "stale" })).toMatchObject({ phase: "queued", head: "Queued", note: { text: "Analysing the new master." } });
+  });
+  it("stale for another path with the master offline: nothing can run", () => {
+    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Master offline", note: { text: "Connect the drive with the master audio to analyse the music." } });
+  });
+  it("a cancelled job (a job id, no progress, no data) is idle with Re-run, never 'queued'", () => {
+    for (const status of ["pending", "stale"] as const)
+      expect(st({ status, job_id: "a1" })).toMatchObject({
+        phase: "idle", head: "Cancelled", live: false, note: { text: "Music analysis was cancelled.", action: "rerun" }, rerunBlocked: null,
+      });
+    expect(st({ status: "pending", job_id: "a1" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline" });
+  });
+  it("GET failed: no data -> a reload note; with data -> kept, dimmed and read-only", () => {
+    expect(st(null, { ...ok, fetchError: true })).toMatchObject({ phase: "error", note: { text: "Couldn't load the song map.", action: "reload" } });
+    expect(st(ready(), { ...ok, fetchError: true })).toMatchObject({ phase: "ready", dim: true, readOnly: true, badge: "Out of date" });
+    // engine lost: last data read-only, not dimmed (the shell's notice says why)
+    expect(st(ready(), { ...ok, fetchError: true, engineLost: true })).toMatchObject({ dim: false, readOnly: true });
   });
   it("failed, with the copy by code", () => {
     expect(st({ status: "failed", detail: "boom" })).toMatchObject({
@@ -276,5 +295,28 @@ describe("mapState", () => {
   });
   it("engine lost: last data read-only", () => {
     expect(st(ready(), { ...ok, engineLost: true })).toMatchObject({ phase: "ready", readOnly: true, dim: false });
+  });
+});
+
+describe("span chips", () => {
+  const g = steadyGrid();
+  it("a chip fits its span or is tight; a chip that would overlap the previous one is tight", () => {
+    g.unsure = [[100, 300]];
+    g.contested = [[200, 600], [700, 710]];
+    const chips = chipLayout(g, FIT, 1000);
+    // 2 s per px: the unsure chip covers ~54..135 px; the overlapping contested span's chip would start at 104 px
+    expect(chips.map((c) => [c.kind, c.a, c.fits])).toEqual([
+      ["unsure", 100, true],
+      ["contested", 200, false],
+      ["contested", 700, false], // 5 px: too narrow
+    ]);
+  });
+  it("bar numbers under a visible chip are left out", () => {
+    g.unsure = [[10, 20]];
+    g.contested = [];
+    const view = { start: 10, end: 20 }; // 200 px per bar
+    const chips = chipLayout(g, view, 1000);
+    expect(chips[0].fits).toBe(true);
+    expect(barNumbers(g, view, 1000, chips).map((b) => b.bar)).toEqual([2, 3, 4, 5]);
   });
 });

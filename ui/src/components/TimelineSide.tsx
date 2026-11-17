@@ -38,7 +38,10 @@ interface Props {
   onCheckNext: () => void;
   /** POST /analysis (Retry / Re-run analysis) */
   onRerun: () => void;
-  rerunDisabled: boolean;
+  /** why Retry / Re-run analysis is disabled (shown beside the button), or null */
+  rerunBlocked: string | null;
+  /** GET the analysis again (after a failed load) */
+  onReload: () => void;
   /** why the last re-run failed to start */
   rerunError: string | null;
   /** the running analysis job, for the progress bar */
@@ -156,8 +159,8 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
         <Facts
           rows={[
             ["Range", mono(fmtRange(s.start, s.end))],
-            ["Bars", (barsIn(a.grid, s.start, s.end) ?? []).join("–")],
-            ["Tempo", songBpmText(a.grid, s)],
+            ...(barsIn(a.grid, s.start, s.end) ? [["Bars", (barsIn(a.grid, s.start, s.end) ?? []).join("–")] as [string, ReactNode]] : []),
+            ...(songBpmText(a.grid, s) ? [["Tempo", songBpmText(a.grid, s)] as [string, ReactNode]] : []),
             ["Drops", dropCounts(dropsIn(a, s.start, s.end))],
           ]}
         />
@@ -191,7 +194,14 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       );
     }
     case "range":
-      return <Facts rows={[["Range", mono(fmtRange(sel.start, sel.end))], ["Bars", barsText(barsIn(a.grid, sel.start, sel.end))]]} />;
+      return (
+        <Facts
+          rows={[
+            ["Range", mono(fmtRange(sel.start, sel.end))],
+            ...(barsIn(a.grid, sel.start, sel.end) ? [["Bars", barsText(barsIn(a.grid, sel.start, sel.end))] as [string, ReactNode]] : []),
+          ]}
+        />
+      );
     case "unsure":
     case "contested": {
       const [s, e] = sel.span;
@@ -210,7 +220,8 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
   }
 }
 
-function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; onSelect: SelectFn; onCheckNext: () => void; editsAction?: ReactNode }) {
+/** `onCheckNext` null: the queue belongs to an out-of-date analysis; list it, but offer no walk through it. */
+function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; onSelect: SelectFn; onCheckNext: (() => void) | null; editsAction?: ReactNode }) {
   const items = toCheck(a);
   const visible = a.drops.filter((d) => d.visible).length;
   const unsure = unsureSummary(a.grid);
@@ -241,16 +252,18 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
               </li>
             ))}
           </ul>
-          <div className="row">
-            {items.length > CHECK_ROWS && (
-              <button type="button" className="btn ghost" onClick={onCheckNext}>
-                {`+${items.length - CHECK_ROWS} more`}
+          {onCheckNext && (
+            <div className="row">
+              {items.length > CHECK_ROWS && (
+                <button type="button" className="btn ghost" onClick={onCheckNext}>
+                  {`+${items.length - CHECK_ROWS} more`}
+                </button>
+              )}
+              <button type="button" className="btn" onClick={onCheckNext}>
+                Check next
               </button>
-            )}
-            <button type="button" className="btn" onClick={onCheckNext}>
-              Check next
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       )}
       {unsure && (
@@ -289,19 +302,41 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
 
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, rerunDisabled, rerunError, job, etaMin, renderActions, editsAction, headerMenu } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu } = props;
   const a = state.data;
   const sel = a ? selection : null;
+  // the disabled reason is plain text beside the control, never only a tooltip
   const rerunBtn = (label: string, primary = false) => (
-    <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={rerunDisabled} onClick={onRerun}>
-      {label}
-    </button>
+    <div className="stack-tight">
+      <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!!rerunBlocked} onClick={onRerun}>
+        {label}
+      </button>
+      {rerunBlocked && <p className="muted disabled-reason">{rerunBlocked}</p>}
+    </div>
   );
 
   let status: ReactNode = null;
-  if (state.phase === "failed" && state.failure) {
+  if (state.loadFailed) {
     status = (
-      <div className="notice error stack-tight">
+      <div className="notice error">
+        <p className="grow">{COPY.loadFailed}</p>
+        <button type="button" className="btn" onClick={onReload}>
+          Retry
+        </button>
+      </div>
+    );
+  } else if (state.phase === "idle") {
+    status = (
+      <div className="stack">
+        <div className="notice">
+          <p className="grow">{COPY.cancelled}</p>
+        </div>
+        {rerunBtn("Re-run analysis", true)}
+      </div>
+    );
+  } else if (state.phase === "failed" && state.failure) {
+    status = (
+      <div className="notice error">
         <div className="grow">
           <p>{state.failure.text}</p>
           {state.failure.detail && (
@@ -344,7 +379,7 @@ function TimelineSide(props: Props) {
         {renderActions?.(sel)}
       </>
     );
-  else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={onCheckNext} editsAction={editsAction} />;
+  else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} />;
 
   return (
     <section className="tl-side panel" aria-label="Song map details">
@@ -359,7 +394,8 @@ function TimelineSide(props: Props) {
             {rerunError}
           </p>
         )}
-        {body}
+        {/* an out-of-date map reads at the disabled 45%, like the strip */}
+        {body && <div className={`side-body stack${state.dim ? " dim" : ""}`}>{body}</div>}
       </div>
     </section>
   );

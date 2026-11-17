@@ -50,7 +50,7 @@ export function partLabel(p: Pick<EffectivePart, "kind" | "name">): string {
 /** The glyph alone, for a part too narrow for its label ("" for kinds without one). */
 export const partShortLabel = (p: Pick<EffectivePart, "kind">) => KIND_GLYPH[p.kind];
 
-/** Estimated width of a `--fs-sm` label: 0.6 em per character (no layout in a canvas-free test DOM). */
+/** Estimated width of a label (default `--fs-sm`, 12 px): 0.6 em per character (no layout in a canvas-free test DOM). */
 export const textWidth = (text: string, fontPx = 12) => [...text].length * fontPx * 0.6;
 
 /** The first candidate that fits `widthPx` with `--sp-2` padding each side, else "". */
@@ -279,12 +279,60 @@ export function beatLines(g: Grid, view: View, widthPx: number): { x: number; do
 }
 
 /** Downbeat bar numbers in view once a bar is >= 40 px wide; else none. */
-export function barNumbers(g: Grid, view: View, widthPx: number): { x: number; bar: number }[] {
+export function barNumbers(g: Grid, view: View, widthPx: number, chips: SpanChip[] = []): { x: number; bar: number }[] {
   if (widthPx <= 0 || !g.beats.length) return [];
   if (beatPeriod(g) * BEATS_PER_BAR * pxPerS(view, widthPx) < BAR_NUM_MIN_PX - EPS) return [];
+  const shown = chips.filter((c) => c.fits);
   return beatsInView(g, view)
     .filter((b) => b.beat_in_bar === 1 && b.bar >= 1)
-    .map((b) => ({ x: timeToX(b.t, view, widthPx), bar: b.bar }));
+    .map((b) => ({ x: timeToX(b.t, view, widthPx), bar: b.bar }))
+    // a chip's words win over a bar number (the number's box: --sp-1 padding plus its digits)
+    .filter((b) => {
+      const right = b.x + CHIP_INSET_PX + textWidth(String(b.bar), CHIP_FONT_PX);
+      return !shown.some((c) => b.x < c.right && right > c.left);
+    });
+}
+
+/** `--fs-xs`: the span chip's font size, mirrored for the width estimate. */
+export const CHIP_FONT_PX = 11;
+/** `--sp-1`: the chip's inset from the span start and its own side padding. */
+const CHIP_INSET_PX = 4;
+/** `--hit-min` */
+const HIT_MIN_PX = 24;
+
+export interface SpanChip {
+  kind: "unsure" | "contested";
+  a: number;
+  b: number;
+  /** the chip's box on the track, px */
+  left: number;
+  right: number;
+  /** shown with its words; otherwise drawn tight (visually hidden until focused) */
+  fits: boolean;
+}
+
+/**
+ * "Beat unsure" / "Bar start unsure" chips in view, by start time: a chip shows when its span is
+ * wide enough for it (the fit rule) and it would not overlap the previous shown chip.
+ */
+export function chipLayout(g: Grid, view: View, widthPx: number): SpanChip[] {
+  const spans = [
+    ...g.unsure.map(([a, b]) => ({ kind: "unsure" as const, a, b })),
+    ...g.contested.map(([a, b]) => ({ kind: "contested" as const, a, b })),
+  ]
+    .filter((s) => s.b >= view.start && s.a <= view.end)
+    .sort((x, y) => x.a - y.a);
+  let lastRight = -Infinity;
+  return spans.map((s) => {
+    const word = s.kind === "unsure" ? "Beat unsure" : "Bar start unsure";
+    const x0 = Math.max(0, timeToX(s.a, view, widthPx));
+    const x1 = Math.min(widthPx, timeToX(s.b, view, widthPx));
+    const left = x0 + CHIP_INSET_PX;
+    const right = left + Math.max(HIT_MIN_PX, textWidth(word, CHIP_FONT_PX) + 2 * CHIP_INSET_PX);
+    const fits = fitLabel(x1 - x0, [word], CHIP_FONT_PX) !== "" && left >= lastRight;
+    if (fits) lastRight = right;
+    return { ...s, left, right, fits };
+  });
 }
 
 // ---- selection ----------------------------------------------------------------------------------------
@@ -423,7 +471,7 @@ export function analysedFooter(createdAt: string, timings: Record<string, number
   const when = Number.isNaN(d.getTime())
     ? ""
     : `${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `Analysed ${when} · took ${fmtMinSec(took)}`;
+  return when ? `Analysed ${when} · took ${fmtMinSec(took)}` : `Took ${fmtMinSec(took)}`;
 }
 
 const num = (e: OverrideEntry, k: string) => (typeof e[k] === "number" ? (e[k] as number) : 0);
@@ -464,6 +512,9 @@ export const COPY = {
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied.",
   rerunOffline: "Connect the drive to re-run.",
+  cancelled: "Music analysis was cancelled.",
+  engineLost: "Can't reach the engine. Start it with SetCut.command, then retry.",
+  loadFailed: "Couldn't load the song map.",
   rerunRunning: "Music analysis is already running.",
   beatUnsure: "The beat couldn't be tracked here. The auto-cut holds the shot through this stretch instead of cutting.",
   barStartUnsure: "SetCut isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines.",
@@ -472,12 +523,13 @@ export const COPY = {
   oneSong: "One song so far. Press S at a track change to split it.",
 } as const;
 
-export type MapPhase = "loading" | "unset" | "offline" | "queued" | "running" | "ready" | "stale" | "failed";
+/** idle: the last job was cancelled and nothing runs; error: GET /analysis failed with nothing to show */
+export type MapPhase = "loading" | "unset" | "offline" | "queued" | "running" | "idle" | "ready" | "stale" | "failed" | "error";
 
 export interface MapNote {
   text: string;
   /** an inline button after the text */
-  action?: "retry" | "rerun";
+  action?: "retry" | "rerun" | "reload";
 }
 
 export interface MapState {
@@ -503,13 +555,19 @@ export interface MapState {
   failure?: { text: string; detail: string; action: "retry" | "rerun" };
   /** why Re-run is disabled (plain text), or null */
   rerunBlocked: string | null;
+  /** the last GET /analysis failed (offer Retry) */
+  loadFailed: boolean;
 }
 
 export interface MapContext {
   masterSet: boolean;
   masterOffline: boolean;
   engineLost: boolean;
+  /** the last GET /analysis failed */
+  fetchError?: boolean;
 }
+
+const cancelled = (s: MapState): MapState => ({ ...s, phase: "idle", head: "Cancelled", note: { text: COPY.cancelled, action: "rerun" } });
 
 export const hasData = (v: AnalysisView | null): v is AnalysisView & AnalysisData => !!v && !!v.grid && Array.isArray(v.drops);
 
@@ -519,13 +577,25 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function mapState(v: AnalysisView | null, ctx: MapContext): MapState {
   const base: MapState = {
     phase: "loading", data: null, head: "", note: null, dim: false, readOnly: ctx.engineLost, live: false, pct: null, toCheck: 0, noBeats: false,
-    rerunBlocked: null,
+    rerunBlocked: ctx.engineLost ? COPY.engineLost : null, loadFailed: false,
   };
   if (!ctx.masterSet || v?.detail === "no_master") return { ...base, phase: "unset", note: { text: COPY.noMaster }, rerunBlocked: COPY.noMaster };
-  if (!v) return base;
+  const failedLoad = ctx.fetchError && !ctx.engineLost; // engine lost: the shell's notice says why
+  if (!v) return failedLoad ? { ...base, phase: "error", loadFailed: true, note: { text: COPY.loadFailed, action: "reload" } } : base;
+  const s0 = mapView(v, ctx, base);
+  // a failed refetch: keep the last map, but never let it read as current
+  if (failedLoad)
+    return {
+      ...s0, loadFailed: true, note: { text: COPY.loadFailed, action: "reload" },
+      ...(s0.data ? { dim: true, readOnly: true, badge: "Out of date" as const } : {}),
+    };
+  return s0;
+}
+
+function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
   const live = typeof v.progress === "number";
   const pct = live ? Math.round(Math.min(1, Math.max(0, v.progress ?? 0)) * 100) : null;
-  const rerunBlocked = ctx.masterOffline ? COPY.rerunOffline : live ? COPY.rerunRunning : null;
+  const rerunBlocked = ctx.engineLost ? COPY.engineLost : ctx.masterOffline ? COPY.rerunOffline : live ? COPY.rerunRunning : null;
   const data = hasData(v) ? (v as AnalysisData) : null;
   const s: MapState = { ...base, data, live, pct, rerunBlocked };
   if (data) {
@@ -548,16 +618,20 @@ export function mapState(v: AnalysisView | null, ctx: MapContext): MapState {
   if (v.status === "stale") {
     if (data)
       return {
-        ...s, phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: pct !== null ? `${pct}%` : "",
+        ...s, phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: pct !== null ? `Re-analysing… ${pct}%` : "",
         note: live ? { text: COPY.stale } : { text: COPY.staleIdle, action: "rerun" },
       };
     // another master path: the engine queues the new analysis
+    if (ctx.masterOffline && !live) return { ...s, phase: "offline", head: "Master offline", note: { text: COPY.offline } };
+    if (v.job_id && !live) return cancelled(s);
     return live && (v.progress ?? 0) > 0
       ? { ...s, phase: "running", head: `Analysing… ${pct}%`, note: { text: COPY.newMaster } }
       : { ...s, phase: "queued", head: "Queued", note: { text: COPY.newMaster } };
   }
   if (v.status === "pending") {
     if (v.detail === "master_offline" || (ctx.masterOffline && !live)) return { ...s, phase: "offline", head: "Master offline", note: { text: COPY.offline } };
+    // the job is gone without a result (cancelled): the engine won't queue it again by itself
+    if (v.job_id && !live) return cancelled(s);
     return { ...s, phase: "queued", head: "Queued", note: { text: COPY.queued } };
   }
   if (v.status === "running" && !data) return { ...s, phase: "running", head: `Analysing… ${pct ?? 0}%`, note: { text: COPY.running } };

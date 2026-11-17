@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready, song, steadyGrid } from "../test/analysisFixtures";
-import { job, media, project } from "../test/fixtures";
+import { cam, job, media, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -44,9 +44,12 @@ beforeEach(() => {
   a.getAnalysis.mockResolvedValue(ready());
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(TRACK_W);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
-const strip = () => screen.getByRole("group", { name: "Song map" });
+const strip = () => screen.getByRole("group", { name: /^Song map/ });
 const side = () => screen.getByRole("region", { name: "Song map details" });
 const head = () => screen.getByTestId("song-map-head");
 const parts = () => screen.getByTestId("parts-row");
@@ -54,7 +57,7 @@ const playheadAt = () => Number(screen.getByRole("slider", { name: "Playhead" })
 const sideTitle = () => within(side()).getByRole("heading", { level: 2 });
 /** The value of a `.facts` term in the side panel. */
 const fact = (term: string) => within(side()).getByText(term, { selector: "dt" }).nextElementSibling?.textContent;
-const stripReady = () => screen.findByRole("group", { name: "Song map" });
+const stripReady = () => screen.findByRole("group", { name: /^Song map/ });
 const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
@@ -487,5 +490,136 @@ describe("Song map: shortcut sheet", () => {
     expect(sheet).toHaveTextContent("Next thing to check");
     expect(sheet).toHaveTextContent("Play from 2 bars before the selected drop, boundary or stretch");
     expect(sheet).toHaveTextContent("Clear the song map selection");
+  });
+});
+
+describe("Song map: fix round 1", () => {
+  const view = (v: AnalysisView) => a.getAnalysis.mockResolvedValue(v);
+
+  it("veils the strip outside the master, like every other row", async () => {
+    // a camera starts 100 s before master 0: the extent is -100..2000 s
+    a.getProject.mockResolvedValue(
+      withMaster({ cameras: [cam("Cam 1", [rec("r1", { duration_s: 300 })], "c1")], sync: { r1: { ...sync("ok"), offset_s: -100 } } }),
+    );
+    renderScreen();
+    await loaded();
+    expect(strip().querySelectorAll(".outside-master").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("failed with a previous map: dimmed, read-only, out of date, failure notice above the summary, no review queue", async () => {
+    view({ ...ready(), status: "failed", job_id: "a2", detail: "RuntimeError: boom" });
+    renderScreen();
+    await loaded();
+    const g = strip();
+    expect(g).toHaveClass("dim");
+    expect(g).toHaveAccessibleName("Song map, out of date");
+    expect(g).toHaveAccessibleDescription(/Music analysis failed\./);
+    expect(within(head()).getByText("Out of date")).toHaveClass("badge", "review");
+    expect(head()).toHaveTextContent("Analysis failed");
+    expect(head()).not.toHaveTextContent("to check");
+    const notice = side().querySelector(".notice.error");
+    expect(notice).toHaveTextContent("Music analysis failed.");
+    expect(side().querySelector(".side-body.dim")).not.toBeNull();
+    expect(side()).toHaveTextContent("3 drops · 1 possible");
+    expect(within(side()).queryByRole("button", { name: "Check next" })).toBeNull();
+  });
+
+  it("stale: the panel body is dimmed and the queue is not offered", async () => {
+    view({ ...ready(), status: "stale", job_id: "a2", progress: 0.42, message: "Beats" });
+    renderScreen();
+    await loaded();
+    expect(head()).toHaveTextContent("Re-analysing… 42%");
+    expect(head()).not.toHaveTextContent("to check");
+    expect(strip()).toHaveAccessibleName("Song map, out of date");
+    expect(side().querySelector(".side-body.dim")).not.toBeNull();
+    expect(within(side()).queryByRole("button", { name: "Check next" })).toBeNull();
+  });
+
+  it("stale for another master path: analysing the new master", async () => {
+    view({ status: "stale", job_id: "a2", progress: 0.2, message: "Stems" });
+    renderScreen();
+    expect(await within(await stripReady()).findByText("Analysing the new master.")).toBeInTheDocument();
+    expect(head()).toHaveTextContent("Analysing… 20%");
+    expect(within(side()).getByRole("progressbar", { name: "Music analysis" })).toBeInTheDocument();
+  });
+
+  it("a cancelled analysis is not 'queued': it offers Re-run analysis", async () => {
+    view({ status: "pending", job_id: "a1" });
+    a.reanalyze.mockResolvedValue(job("a2", { kind: "analyze", status: "queued" }));
+    renderScreen();
+    expect(await within(await stripReady()).findByText(/Music analysis was cancelled\./)).toBeInTheDocument();
+    expect(head()).toHaveTextContent("Cancelled");
+    expect(screen.queryByText("Music analysis is queued.")).toBeNull();
+    fireEvent.click(within(strip()).getByRole("button", { name: "Re-run analysis" }));
+    await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(side()).getByRole("button", { name: "Re-run analysis" }));
+    await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(2));
+  });
+
+  it("a failed GET says so and retries; the map appears when it loads", async () => {
+    a.getAnalysis.mockRejectedValueOnce(new Error("boom"));
+    renderScreen();
+    expect(await within(await stripReady()).findByText(/Couldn't load the song map\./)).toBeInTheDocument();
+    expect(side()).toHaveTextContent("Couldn't load the song map.");
+    fireEvent.click(within(strip()).getByRole("button", { name: "Retry" }));
+    await loaded();
+    expect(screen.queryByText(/Couldn't load the song map/)).toBeNull();
+  });
+
+  it("engine lost: the last map stays, read-only, and Re-run says why it is disabled", async () => {
+    renderScreen();
+    await loaded();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    act(() => emit({ type: "disconnected" }));
+    act(() => vi.advanceTimersByTime(3100));
+    expect(strip()).toHaveClass("read-only");
+    expect(strip()).not.toHaveClass("dim");
+    fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
+    const item = screen.getByRole("menuitem", { name: "Re-run analysis…" });
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with SetCut.command, then retry.");
+  });
+
+  it("a disabled Re-run shows its reason in the lane-note and the panel", async () => {
+    a.getProject.mockResolvedValue(withMaster({ master_offline: true }));
+    view({ ...ready(), status: "stale" });
+    renderScreen();
+    await loaded();
+    expect(within(strip()).getByRole("button", { name: "Re-run analysis" })).toBeDisabled();
+    expect(within(strip()).getByText("Connect the drive to re-run.")).toBeInTheDocument();
+    expect(within(side()).getByRole("button", { name: "Re-run analysis" })).toBeDisabled();
+    expect(within(side()).getByText("Connect the drive to re-run.")).toBeInTheDocument();
+  });
+
+  it("tabs through the parts row in time order", async () => {
+    renderScreen();
+    await loaded();
+    const ts = within(parts())
+      .getAllByRole("button")
+      .map((b) => Number(b.getAttribute("data-t")));
+    expect(ts.every((t) => Number.isFinite(t))).toBe(true);
+    expect(ts).toEqual([...ts].sort((x, y) => x - y));
+    expect(ts).toContain(410);
+  });
+
+  it("a re-run start error clears once a job starts, and a dialog error is not repeated in the panel", async () => {
+    view({ ...ready(), status: "stale" });
+    a.reanalyze.mockRejectedValue(new Error("nope"));
+    renderScreen();
+    await loaded();
+    fireEvent.click(within(side()).getByRole("button", { name: "Re-run analysis" }));
+    expect(await within(side()).findByRole("alert")).toBeInTheDocument();
+    a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale", job_id: "a3", progress: 0, message: "" });
+    act(() => emit({ type: "job", job: job("a3", { kind: "analyze", status: "queued" }) }));
+    await waitFor(() => expect(within(side()).queryByRole("alert")).toBeNull());
+    // the dialog path: the error shows once, in the dialog
+    view({ ...ready() });
+    act(() => emit({ type: "reconnected" }));
+    await waitFor(() => expect(head()).toHaveTextContent("3 drops"));
+    fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Re-run analysis…" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Re-run analysis" }));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toBeInTheDocument());
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 });
