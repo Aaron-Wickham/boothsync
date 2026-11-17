@@ -168,6 +168,23 @@ def test_shares_hold_with_long_held_unsure_spans(ratios):
                 assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * rate[k] + 1e-6, s
 
 
+def test_two_camera_target_out_of_reach_gets_a_note():
+    a = long_set()
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 90, "b": 10}))
+    assert shares(e)["a"] < 0.85  # the 3x hold cap stays: 90 % is out of reach
+    notes = [n for n in e.notes if n.code == "ratio_unreachable"]
+    assert [(n.camera_id, n.text) for n in notes] == [
+        ("a", "With two cameras, shots would get too long to go higher.")]
+    for ratios in ({"a": 70, "b": 30}, {"a": 30, "b": 70}, {}):
+        e = gen(a, tracks, recs, EditSettings(ratios=ratios))
+        assert not [n for n in e.notes if n.code == "ratio_unreachable"], ratios
+    # three cameras never get it
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 90, "b": 5, "c": 5}))
+    assert not [n for n in e.notes if n.code == "ratio_unreachable"]
+
+
 def test_missing_camera_in_ratio_map_gets_100_over_n_and_empty_is_equal():
     a = long_set(1200)
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])

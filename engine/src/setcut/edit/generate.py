@@ -48,12 +48,15 @@ TIE = 0.02
 VARY = 0.08  # seeded chance to hold one more candidate when only one other camera can be cut to
 PARTIAL_NEAR = 0.10  # a partial-picture pick prefers a camera off screen within 10 % of the best
 ROLE_ORDER = {"dj_face": 0, "crowd": 1, "decks": 2, "wide": 3, "other": 4}
+UNREACHABLE_TWO = 0.72  # with two cameras and the HOLD_MAX cap, targets above this may not be met
+UNREACHABLE_SHORT = 0.05  # ... and the note shows when the share falls this far short
 _EPS = 1e-6
 
 NOTE_ONE_CAMERA = "One camera: nothing to cut between. Sync another camera to get cuts."
 NOTE_NO_CUTS = "No safe place to cut: no confident beats or kick hits."
 NOTE_NO_FOOTAGE = "No camera has footage from {t0} to {t1}."
 NOTE_NO_CUT_POINT = "No beat to cut on while {camera} hands over: {t0}–{t1} has no picture."
+NOTE_UNREACHABLE = "With two cameras, shots would get too long to go higher."
 NOTE_ZERO_ONLY = "Set to 0 % but used where it is the only footage. Sync another camera there to replace it."
 
 
@@ -521,6 +524,13 @@ class _Gen:
         for c in self.ids:
             if c in self.zero_used:
                 notes.append(EditNote(code="zero_only", text=NOTE_ZERO_ONLY, camera_id=c))
+        usable = [t.camera_id for t in self.tracks if t.usable.any()]
+        if len(usable) == 2:
+            actual = {sh.camera_id: sh.actual for sh in self.stats(shots).shares}
+            for c in usable:
+                t = self.global_t[c]
+                if t > UNREACHABLE_TWO and actual[c] < t - UNREACHABLE_SHORT - 1e-9:
+                    notes.append(EditNote(code="ratio_unreachable", text=NOTE_UNREACHABLE, camera_id=c))
         return notes
 
 
