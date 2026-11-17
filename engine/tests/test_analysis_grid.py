@@ -86,8 +86,13 @@ def test_lockup_repaired_from_onsets(ratio):
     # every confident grid beat is a true beat (within 20 ms) ...
     near = np.array([np.min(np.abs(beats - t)) for t in gt])
     assert np.all(near[conf >= 0.5] < 0.02)
-    # ... and with the drums audible the whole lock-up is repaired, not abandoned
-    assert np.max(err) < 0.02 and g.unsure == []
+    # ... every true beat is on the grid, and with the drums audible the lock-up is mostly
+    # confirmed beat by beat (round 3: a bridged beat is confident only if its own onset peak
+    # bounds its error to ERR_MAX whatever sound made it, so a few bass-only beats a couple of ms
+    # off stay unsure -- by design, never confident-and-wrong)
+    assert np.max(err) < 0.02
+    lock = (gt > beats[81]) & (gt < beats[80] + 30.0)
+    assert (conf[lock] >= 0.5).mean() >= 0.8
     downs_g = np.array([b.t for b in g.beats if b.beat_in_bar == 1])
     assert np.max(nearest_err(downs_g, downs)) < 0.02
 
@@ -401,3 +406,93 @@ def test_half_beat_discontinuity_with_onsets_keeps_confirmed_beats():
     assert np.all(near[conf >= 0.5] < 0.02)
     seam = (gt > audio_beats[77] + 0.01) & (gt < audio_beats[82] - 0.01)
     assert (conf[seam] >= 0.5).any()  # onset-confirmed seam beats are usable
+
+
+# ---------------------------------------------------------------- review round 3 (B-1, B-2, >15%)
+
+
+def ghost_loop(b1, offs, gain, kind, bars=40, sr=44100):
+    """Drum loop (140 -> b1 at the midpoint) plus an off-beat low-band hit (`kind` 'kick' or
+    'bass' stab) at each fraction in `offs` of every beat, at `gain`."""
+    total = bars * 4
+    times, t = [], 0.0
+    for i in range(total):
+        times.append(t)
+        t += 60.0 / (140 if i / total < 0.5 else b1)
+    end_t = t
+    out = np.zeros(int(round((end_t + 0.6) * sr)))
+    rng = np.random.default_rng(1)
+
+    def add(at, sig):
+        i = int(round(at * sr))
+        n = min(len(sig), len(out) - i)
+        if n > 0:
+            out[i : i + n] += sig[:n]
+
+    kt = np.arange(int(0.18 * sr)) / sr
+    kick = np.sin(2 * np.pi * (50 * kt + 100 * (1 - np.exp(-kt * 30)) / 30)) * np.exp(-kt * 22)
+    st = np.arange(int(0.15 * sr)) / sr
+    snare = rng.standard_normal(len(st)) * np.exp(-st * 28) * 0.45
+    bt_ = np.arange(int(0.09 * sr)) / sr
+    stab = np.sin(2 * np.pi * 65 * bt_) * np.exp(-bt_ * 25)
+    extra = {"kick": kick, "bass": stab}[kind]
+    for i, bt in enumerate(times):
+        nxt = times[i + 1] if i + 1 < total else end_t
+        if i % 2 == 0:
+            add(bt, kick * 0.9)
+        if i % 4 in (1, 3):
+            add(bt, snare)
+        tt = np.arange(int((nxt - bt) * sr)) / sr
+        add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if i % 4 == 0 else 0.2) * np.exp(-tt * 3))
+        for f in offs:
+            add(bt + f * (nxt - bt), extra * gain)
+    audio = np.clip(out, -1, 1).astype(np.float32)
+    return G.low_onset_from_signal(audio, sr, RATE), np.array(times), np.array(times[::4]), len(audio) / sr
+
+
+@pytest.mark.parametrize("b1", [140, 146])
+@pytest.mark.parametrize("kind", ["kick", "bass"])
+@pytest.mark.parametrize("off", [0.125, 0.875, 0.75])
+@pytest.mark.parametrize("gain", [0.3, 0.5, 1.0])
+def test_ghost_hits_in_gap_never_confident_and_wrong(b1, kind, off, gain):
+    """B-1: off-beat low-band hits (ghost kicks, bass stabs) near the beats of a 12-beat raw gap
+    must never turn a made-up beat into a confident off-beat one."""
+    env, beats, downs, dur = ghost_loop(b1, [off], gain, kind)
+    keep = np.ones(len(beats), bool)
+    keep[74:86] = False
+    g = build(q(beats[keep]), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02), (near[conf >= 0.5].max(), gt[(conf >= 0.5) & (near >= 0.02)])
+
+
+def test_made_up_beat_without_onset_peak_is_unsure():
+    """B-2: a long raw gap across a 140 -> 155 step: made-up beats with no significant onset peak
+    near them are unsure, whatever raw support their neighbours have."""
+    env, beats, downs, dur = loop(step_curve(140, 155), 60)
+    keep = np.ones(len(beats), bool)
+    keep[88:152] = False
+    g = build(q(beats[keep]), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02)
+    pk = G._onset_peaks(env.astype(float), RATE, gt, 0.3 * float(np.median(env[env > 0])))
+    assert np.all(conf[np.isnan(pk) & (gt > beats[88]) & (gt < beats[151])] < 0.5)
+
+
+@pytest.mark.parametrize("b1", [161, 162])
+def test_step_beyond_15_percent_is_unsure(b1):
+    """A tempo step of more than 15%: the transition between the two confident stretches is
+    unsure, nothing is confident-and-wrong, and no two adjacent confident tempi differ by > 15%."""
+    env, beats, downs, dur = loop(step_curve(140, b1), 100)
+    g = build(q(beats), q(downs), env, (0.0, dur))
+    gt = times(g)
+    conf = np.array([b.confidence for b in g.beats])
+    near = np.array([np.min(np.abs(beats - t)) for t in gt])
+    assert np.all(near[conf >= 0.5] < 0.02)
+    step_t = beats[200]
+    assert any(s <= step_t + 0.5 and e >= step_t - 0.5 for s, e in g.unsure)
+    ok = [x for (tt, x) in g.tempo if conf[np.argmin(np.abs(gt - tt))] >= 0.5]
+    assert all(max(a, b) / min(a, b) <= 1.15 for a, b in zip(ok[:-1], ok[1:]))
