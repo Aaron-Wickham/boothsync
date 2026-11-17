@@ -4,6 +4,7 @@ const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
 const css = read("./tokens.css");
 const fontsCss = read("./fonts.css");
 const appCss = read("./app.css");
+const uiCss = read("./ui.css");
 
 const raw: Record<string, string> = {};
 for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) raw[m[1]] = m[2].trim().replace(/\s+/g, " ");
@@ -130,5 +131,17 @@ describe("Booth tokens", () => {
 
   test("no network URLs", () => {
     for (const [f, text] of Object.entries({ tokens: css, fonts: fontsCss, app: appCss })) expect(text, f).not.toMatch(/https?:\/\//);
+  });
+
+  test("accent only in allowed places", () => {
+    // .shot-range is a selection outline, so match range sliders (type=range / slider-range), not the bare word
+    const banned = /progress|\[type="?range"?\]|slider|divider:hover/;
+    for (const [f, text] of Object.entries({ app: appCss, ui: uiCss })) {
+      const flat = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/,\s*\n\s*/g, ", ");
+      for (const m of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/var\(--accent\)/.test(m[2])) continue;
+        expect(m[1].trim(), `${f}: ${m[1].trim()}`).not.toMatch(banned);
+      }
+    }
   });
 });

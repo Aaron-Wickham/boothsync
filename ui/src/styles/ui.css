@@ -27,7 +27,7 @@
 
 /* Slider */
 .slider { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.slider-range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.slider-range { flex: 1; min-width: 0; accent-color: var(--text); }
 .slider-range:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .slider-number { width: 64px; flex: none; }
 

@@ -64,7 +64,7 @@ Separation is by borders and surface steps, a step apart per layer. True black i
 
 Not for: status, hover, decoration, "on" states, program-mode tiles. The program monitor keeps a neutral tile border; `.tile.on-air` is a state class only, with no style.
 
-Known leftovers that break the rule, to be settled in each screen's own phase: the progress bar fill (`.progress-bar`), the range-slider fill (`accent-color` on `.slider-range`, `.fx-slider`, the camera-mix sliders) and the split divider's hover line (`.divider`).
+The earlier leftovers (progress bar fill, range-slider fill, split divider hover) are fixed: they now use `--text` / `--text-muted`, and `tokens.test.ts` guards against accent returning to them.
 
 ### Danger
 | Token | Value | Role | Measured |
