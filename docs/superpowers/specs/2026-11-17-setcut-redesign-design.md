@@ -375,7 +375,7 @@ Every pair is re-measured for WCAG AA in `DESIGN.md`, as today.
 - **Engine work this phase needs:**
   1. 3-band peaks for the master waveform. Stems or a filterbank already exist for analysis; reuse them.
   2. Shot edit ops: set length / move a cut edge (beat-snapped, neighbour absorbs), split at time, merge with next. All are undoable, and each locks the shots it touches.
-  3. Settings at the song, kind and range levels for cut rate, camera mix and effects. Today there are whole-set and per-part settings, and per-shot camera.
+  3. Settings at the song and kind levels for cut rate, camera mix and Motion (a range writes to sections or cuts). Today there are whole-set and per-part settings, and per-shot camera.
   4. Per-shot Motion overrides (on/off and strength).
   5. "Why it cut" reasons exposed per shot. The data exists ("Why it cut" today); expose it in words for the hover.
   6. Remove Flash: drop the kind, migrate saved settings and edits, re-place effects (salt bump).
