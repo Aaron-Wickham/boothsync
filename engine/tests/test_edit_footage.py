@@ -202,3 +202,19 @@ def test_usable_samples_follow_drifted_position():
     assert t.usable[int(31 / 0.5)]  # rec 28.2 s
     assert t.usable[int(32.5 / 0.5)]  # rec 29.5 s
     assert not t.usable[int(34 / 0.5)]  # rec 30.9 s
+
+
+def test_gimbal_shake_weight():
+    from setcut.edit import footage
+    assert footage.GIMBAL_SHAKE_W == 0.7
+    n = 120
+    motion, shake = np.linspace(0.0, 1.0, n), np.linspace(0.0, 1.0, n)
+    cams = [Camera(id=m, label=m, role="wide", motion=m, recordings=[_rec(f"r{m}", 60.0)])
+            for m in ("fixed", "gimbal", "mobile")]
+    p = _project(cams, {f"r{m}": _sync(0.0) for m in ("fixed", "gimbal", "mobile")})
+    vids = {f"r{m}": _video(f"r{m}", 60.0, motion=motion, shake=shake) for m in ("fixed", "gimbal", "mobile")}
+    tf, tg, tm = footage_tracks(p, vids, BEATS)
+    i = int(55 / 0.5)
+    assert tf.alive[i] < tg.alive[i] < tm.alive[i]
+    # weights 1.0 / 0.7 / 0.4 are evenly spaced, so the alive gaps are equal
+    assert tg.alive[i] - tf.alive[i] == pytest.approx(tm.alive[i] - tg.alive[i])

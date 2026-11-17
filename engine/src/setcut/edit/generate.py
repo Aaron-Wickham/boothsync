@@ -47,7 +47,12 @@ REPEAT_PENALTY = 0.8  # the camera on screen two shots ago, when >= 3 cameras ca
 TIE = 0.02
 VARY = 0.08  # seeded chance to hold one more candidate when only one other camera can be cut to
 PARTIAL_NEAR = 0.10  # a partial-picture pick prefers a camera off screen within 10 % of the best
-ROLE_ORDER = {"dj_face": 0, "crowd": 1, "decks": 2, "wide": 3, "other": 4}
+ROLE_ORDER = {"dj_face": 0, "crowd": 1, "booth": 2, "behind_dj": 3, "decks": 4, "wide": 5, "other": 6}
+
+
+def role_rank(role: str) -> int:
+    """Tie-break rank of a camera role; a custom role ranks like "other"."""
+    return ROLE_ORDER.get(role, ROLE_ORDER["other"])
 UNREACHABLE_TWO = 0.72  # with two cameras and the HOLD_MAX cap, targets above this may not be met
 UNREACHABLE_SHORT = 0.05  # ... and the note shows when the share falls this far short
 _EPS = 1e-6
@@ -269,7 +274,7 @@ class _Gen:
             scores[c] = sc
         best = max(scores.values())
         tied = [c for c in choices if scores[c] >= best * (1 - TIE)]
-        return min(tied, key=lambda c: (ROLE_ORDER.get(self.by_id[c].role, 99), -scores[c]))
+        return min(tied, key=lambda c: (role_rank(self.by_id[c].role), -scores[c]))
 
     def partial(self, p: float, q: float, avoid: set) -> tuple[str, str] | None:
         """When no recording covers [p, q): the camera and recording with the most usable picture

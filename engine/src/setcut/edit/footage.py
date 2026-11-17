@@ -19,7 +19,8 @@ from setcut.sync.service import to_master
 PLACED = frozenset({"ok", "manual", "needs_review"})
 UNMEASURED_ALIVE = 0.5
 MOTION_WEIGHT, STEADY_WEIGHT = 0.75, 0.25
-MOBILE_SHAKE_W, FIXED_SHAKE_W = 0.4, 1.0
+MOBILE_SHAKE_W, GIMBAL_SHAKE_W, FIXED_SHAKE_W = 0.4, 0.7, 1.0
+SHAKE_WEIGHT = {"fixed": FIXED_SHAKE_W, "gimbal": GIMBAL_SHAKE_W, "mobile": MOBILE_SHAKE_W}
 COVER_MIN_USABLE = 0.9
 BEAT_USABLE_MIN = 0.5
 
@@ -84,7 +85,7 @@ def footage_tracks(
             if sync is not None and sync.status in PLACED:
                 placed.append((to_master(sync, 0.0), to_master(sync, rec.duration_s), rec, sync))
         placed.sort(key=lambda p: p[0])
-        w = MOBILE_SHAKE_W if cam.motion == "mobile" else FIXED_SHAKE_W
+        w = SHAKE_WEIGHT.get(cam.motion, FIXED_SHAKE_W)
 
         # Normalisation pool: this camera's own usable samples, across its recordings.
         vids = {p[2].id: videos.get(p[2].id) for p in placed}

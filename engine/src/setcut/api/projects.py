@@ -171,3 +171,14 @@ def patch_settings(project_id: str, body: SettingsPatch, svc: Services = Depends
 @router.put("/{project_id}/recordings/{rec_id}/color")
 def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Depends(get_services)) -> Recording:
     return svc.set_color_override(project_id, rec_id, body.profile)
+
+
+@router.delete("/{project_id}/recordings/{rec_id}")
+def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
+    svc.remove_recording(project_id, rec_id)
+    return {"ok": True}
+
+
+@router.post("/{project_id}/recordings/{rec_id}/process")
+def process_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> list[Job]:
+    return svc.process_recording(project_id, rec_id)

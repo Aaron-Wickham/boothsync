@@ -4,6 +4,7 @@ import json
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -102,6 +103,8 @@ def test_unknown_ids_are_404_json(client, media):
         ("get", "/api/projects/nope/jobs", None),
         ("patch", f"/api/projects/{pid}/cameras/nope", {"label": "x"}),
         ("delete", f"/api/projects/{pid}/cameras/nope", None),
+        ("delete", f"/api/projects/{pid}/recordings/nope", None),
+        ("post", f"/api/projects/{pid}/recordings/nope/process", None),
         ("post", f"/api/projects/{pid}/cameras/nope/files", {"paths": [str(media[1])]}),
         ("get", f"/api/projects/{pid}/proxies/nope", None),
         ("post", f"/api/projects/{pid}/sync/nope/nudge", {"delta_s": 0.1}),
@@ -413,3 +416,112 @@ def test_offline_project_folder_is_404_project_offline_for_reads_and_writes(clie
         r = client.request(method.upper(), url, json=body)
         assert r.status_code == 404, (url, r.text)
         assert r.json()["error"] == "project_offline", url
+
+
+def _jobs(client, pid) -> list[dict]:
+    return client.get(f"/api/projects/{pid}/jobs").json()
+
+
+def _live(client, pid, rec_id=None) -> list[dict]:
+    return [j for j in _jobs(client, pid)
+            if j["status"] in ("queued", "running") and (rec_id is None or j["target"] == rec_id)]
+
+
+def test_delete_recording(client, media):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    clip2 = clip.with_name("clip2.mp4")
+    clip2.write_bytes(clip.read_bytes())
+    import_and_wait_proxies(client, pid, cam, [clip])
+    import_and_wait_proxies(client, pid, cam, [clip2])
+    wait_for(lambda: len(all_recs(project(client, pid))) == 2 and all(r["proxy_path"] for r in all_recs(project(client, pid))), "two recordings")
+    recs = all_recs(project(client, pid))
+    assert len(recs) == 2
+    gone, kept = recs[0], recs[1]
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+    kept = next(r for r in all_recs(project(client, pid)) if r["id"] == kept["id"])
+    before_kept = json.dumps(kept, sort_keys=True)
+    r = client.delete(f"/api/projects/{pid}/recordings/{gone['id']}")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    p = project(client, pid)
+    assert [x["id"] for x in all_recs(p)] == [kept["id"]]
+    assert gone["id"] not in p["sync"]
+    assert all(Path(f).is_file() for f in gone["files"])
+    assert json.dumps(all_recs(p)[0], sort_keys=True) == before_kept
+
+
+def test_delete_recording_while_proxy_runs(client, media):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    assert client.post(f"/api/projects/{pid}/cameras/{cam}/files", json={"paths": [str(clip)]}).status_code == 200
+    rec = wait_for(lambda: (rs := all_recs(project(client, pid))) and rs[0], "recording")
+    assert client.delete(f"/api/projects/{pid}/recordings/{rec['id']}").status_code == 200
+    wait_for(lambda: not _live(client, pid), "jobs settled")
+    assert all_recs(project(client, pid)) == []
+    assert not _live(client, pid, rec["id"])
+
+
+def test_process_recording_requeues_missing_proxy(client, media):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+    rid = all_recs(project(client, pid))[0]["id"]
+    url = f"/api/projects/{pid}/recordings/{rid}/process"
+    # nothing missing (no master, proxy present)
+    assert client.post(url).json() == []
+
+    def clear(p):
+        for c in p.cameras:
+            for r in c.recordings:
+                r.proxy_path = None
+
+    svc = client.app.state.services
+    svc.mutate(pid, clear)
+    jobs = client.post(url).json()
+    assert [(j["kind"], j["target"]) for j in jobs] == [("proxy", rid)]
+    wait_for(lambda: all_recs(project(client, pid))[0]["proxy_path"], "proxy rebuilt")
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+
+    # master set, proxy present, sync pending, no live job -> one sync job
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    wait_for(lambda: project(client, pid)["sync"].get(rid), "sync result")
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+    svc.mutate(pid, lambda p: p.sync.pop(rid))
+    jobs = client.post(url).json()
+    assert [(j["kind"], j["target"]) for j in jobs] == [("sync", rid)]
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+    assert client.post(url).json() == []  # synced now: nothing missing
+
+    # a live job already on it: no duplicate
+    gate = threading.Event()
+    held = svc.jobs.submit("sync", pid, rid, lambda progress: gate.wait(TIMEOUT_S))
+    try:
+        svc.mutate(pid, lambda p: setattr(p.sync[rid], "status", "pending"))
+        assert client.post(url).json() == []
+        svc.mutate(pid, lambda p: setattr(p.cameras[0].recordings[0], "proxy_path", None))
+        assert client.post(url).json() == []
+    finally:
+        gate.set()
+        svc.jobs.wait(held.id, TIMEOUT_S)
+
+
+def test_custom_role_rules(client):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    url = f"/api/projects/{pid}/cameras/{cam}"
+
+    def role(value):
+        return client.patch(url, json={"role": value})
+
+    assert role("Behind the bar").json()["role"] == "Behind the bar"
+    assert role("  Wide ").json()["role"] == "wide"
+    assert role("DJ face").json()["role"] == "dj_face"
+    assert role("x" * 41).status_code == 422
+    assert role("").status_code == 422
+    assert role("   ").status_code == 422
+    assert client.patch(url, json={"motion": "gimbal"}).json()["motion"] == "gimbal"
+    assert client.patch(url, json={"motion": "wobbly"}).status_code == 422

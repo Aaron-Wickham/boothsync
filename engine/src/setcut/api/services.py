@@ -466,6 +466,48 @@ class Services:
             self._queue_proxies(project_id, [rec])
         return rec
 
+    def remove_recording(self, project_id: str, rec_id: str) -> None:
+        """Remove a recording from the project. Its files and proxy stay on disk; jobs still
+        working on it are cancelled (a running one's result is dropped by its own checks)."""
+
+        def apply(p: Project) -> None:
+            for cam in p.cameras:
+                rec = next((r for r in cam.recordings if r.id == rec_id), None)
+                if rec is None:
+                    continue
+                cam.recordings.remove(rec)
+                p.sync.pop(rec_id, None)
+                for res in p.sync.values():
+                    for reason in res.reasons:
+                        if reason.ref_recording_id == rec_id:
+                            reason.ref_recording_id = None
+                if cam.recordings:
+                    review_camera_of(p, cam.recordings[0].id)
+                return
+            raise KeyError(f"unknown recording: {rec_id}")
+
+        self.mutate(project_id, apply)
+        with self._proxy_submit:
+            for job in self.jobs.list(project_id):
+                if job.target == rec_id and job.status in ("queued", "running"):
+                    self.jobs.cancel(job.id)
+
+    def process_recording(self, project_id: str, rec_id: str) -> list[Job]:
+        """Queue whatever a recording is missing (its proxy, else its sync); [] when nothing is."""
+        project = self.load(project_id)
+        rec = find_recording(project, rec_id)
+        if any(j.kind in ("proxy", "sync") and j.target == rec_id and j.status in ("queued", "running")
+               for j in self.jobs.list(project_id)):
+            return []
+        if rec.proxy_path is None and not rec.offline:
+            job = self.submit_proxy(project_id, rec_id)
+            self.jobs.on_done(job.id, lambda _j: self._after_proxies(project_id, [rec_id]))
+            return [job]
+        cur = current_result(project, rec_id)
+        if project.master_audio is not None and not project.master_offline and (cur is None or cur.status == "pending"):
+            return [self.resync(project_id, rec_id)]
+        return []
+
     def accept_sync(self, project_id: str, rec_id: str) -> SyncResult:
         def apply(p: Project) -> SyncResult:
             find_recording(p, rec_id)
