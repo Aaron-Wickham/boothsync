@@ -2,11 +2,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectSummary } from "../api/types";
-import { useDialogFocus } from "../lib/dialog";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { Dialog } from "../ui/Dialog";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
 
@@ -192,14 +192,13 @@ export default function ProjectsHome() {
 
 function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const ref = useRef<HTMLFormElement>(null);
+  const formId = useId();
   const [name, setName] = useState("");
   const [folder, setFolder] = useState<string | undefined>();
   const [defaultDir, setDefaultDir] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useDialogFocus(ref);
 
   useEffect(() => {
     let live = true;
@@ -211,12 +210,6 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
       live = false;
     };
   }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   async function chooseFolder() {
     setError(null);
@@ -248,9 +241,23 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const shown = folder ?? defaultDir;
   const target = shown ? projectFolder(shown, name) : null;
   return (
-    <div className="overlay">
-      <form ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby="np-title" onSubmit={submit}>
-        <h2 id="np-title">New project</h2>
+    // typed input is not thrown away by a stray Esc or scrim click; an empty form closes as usual
+    <Dialog
+      title="New project"
+      onClose={onClose}
+      dismissible={!busy && name === ""}
+      actions={
+        <>
+          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" form={formId} className="btn primary" disabled={!name.trim() || busy}>
+            {busy ? "Creating…" : "Create project"}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit}>
         <div className="field">
           <label htmlFor="np-name">Name</label>
           <input
@@ -290,15 +297,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
             {error}
           </p>
         )}
-        <div className="row dialog-actions">
-          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn primary" disabled={!name.trim() || busy}>
-            {busy ? "Creating…" : "Create project"}
-          </button>
-        </div>
       </form>
-    </div>
+    </Dialog>
   );
 }

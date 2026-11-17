@@ -54,11 +54,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (open.current.help) setHelpOpen(false);
-        else if (open.current.jobs) closeJobs();
-        return;
-      }
+      // Esc: the jobs popover and the shortcut sheet are on the layer stack, which closes them
       if (isTyping(e.target)) return;
       if (e.key === "?" && open.current.help) {
         setHelpOpen(false);
@@ -110,6 +106,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
               project={project}
               open={jobsOpen}
               onToggle={() => (jobsOpen ? closeJobs() : setJobsOpen(true))}
+              onClose={() => setJobsOpen(false)}
               buttonRef={jobsBtn}
               onJobChanged={state.upsertJob}
               readOnly={lost}

@@ -41,6 +41,7 @@ import {
 import ConfirmDialog from "./ConfirmDialog";
 import type { ClipUi } from "../lib/useClipBank";
 import { ContextMenu, itemMenu, type EditCtx, type MenuItem } from "./SongMapActions";
+import { MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
 /** Edit hooks for the strip (absent: display only). */
 export interface StripEditor {
@@ -593,43 +594,18 @@ interface HeadProps {
   rerunBlocked: string | null;
   /** line 3 after "{k} to check": the save state (Task 9) */
   saveState?: ReactNode;
-  /** more ⋯ menu items (Task 9: Undo / Redo, Reset edits…, Free stem cache) */
-  menuItems?: (close: () => void) => ReactNode;
+  /** more ⋯ menu items (Task 9: Undo / Redo, Reset edits…, Free stem cache), before Re-run */
+  menuItems?: UiMenuItem[];
+  /** the ⋯ menu opened */
+  onMenuOpen?: () => void;
 }
 
 /** Head cell beside the strip: title and ⋯ menu, analysis status, "{k} to check". */
-export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems }: HeadProps) {
-  const [open, setOpen] = useState(false);
+export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen }: HeadProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  const wrap = useRef<HTMLDivElement>(null);
-  const reasonId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        btn.current?.focus();
-      }
-    };
-    const onDown = (e: MouseEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    btn.current?.focus();
-  };
   const confirm = async () => {
     setBusy(true);
     setError(null);
@@ -642,49 +618,24 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
       setBusy(false);
     }
   };
+  const items: UiMenuItem[] = [
+    ...(menuItems ?? []),
+    {
+      label: "Re-run analysis…",
+      disabled: !!rerunBlocked,
+      hint: rerunBlocked ?? undefined,
+      onSelect: () => {
+        setError(null);
+        setConfirming(true);
+      },
+    },
+  ];
 
   return (
     <div className="tl-head song-map-head" data-testid="song-map-head">
       <div className="song-map-title">
         <span className="strong grow">Song map</span>
-        <div className="menu-wrap" ref={wrap}>
-          <button
-            ref={btn}
-            type="button"
-            className="btn ghost icon-btn"
-            aria-label="Song map actions"
-            aria-haspopup="menu"
-            aria-expanded={open}
-            onClick={() => setOpen((o) => !o)}
-          >
-            ⋯
-          </button>
-          {open && (
-            <div className="menu" role="menu">
-              {menuItems?.(close)}
-              <button
-                type="button"
-                role="menuitem"
-                className="btn ghost"
-                autoFocus
-                disabled={!!rerunBlocked}
-                aria-describedby={rerunBlocked ? reasonId : undefined}
-                onClick={() => {
-                  close();
-                  setError(null);
-                  setConfirming(true);
-                }}
-              >
-                Re-run analysis…
-              </button>
-              {rerunBlocked && (
-                <span id={reasonId} role="none" className="menu-note">
-                  {rerunBlocked}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+        <MenuButton label="Song map actions" trigger="⋯" items={items} onOpen={onMenuOpen} />
       </div>
       <div className="lane-head-note clamp">
         {state.badge && <span className="badge review">{state.badge}</span>}

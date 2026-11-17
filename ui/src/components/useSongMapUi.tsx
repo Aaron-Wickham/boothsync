@@ -4,7 +4,8 @@ import { PAUSED } from "../lib/songMapEdit";
 import type { ClipUi } from "../lib/useClipBank";
 import type { SongMapEditing } from "../lib/useSongMapEditing";
 import type { StripEditor } from "./SongMap";
-import { HeadMenuItems, ItemActions, itemMenu, PanelMenu, ResetEditsDialog, SaveNote, type EditCtx } from "./SongMapActions";
+import { ItemActions, itemMenu, PanelMenu, ResetEditsDialog, SaveNote, useHeadMenuItems, type EditCtx } from "./SongMapActions";
+import type { MenuItem } from "../ui/Menu";
 
 interface Screen {
   /** a drag started / ended (the screen suspends auto-follow) */
@@ -25,8 +26,8 @@ export interface SongMapUi {
   stripEditor: StripEditor;
   /** head line 3 after "{k} to check" */
   saveNote: ReactNode;
-  /** head ⋯ menu items */
-  headMenu: (close: () => void) => ReactNode;
+  /** head ⋯ menu items, and what to do when the menu opens */
+  headMenu: { items: MenuItem[]; onOpen: () => void };
   /** TimelineSide's renderActions / editsAction / headerMenu */
   renderActions: (item: Resolved) => ReactNode;
   editsAction: ReactNode;
@@ -67,20 +68,17 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
   );
   const q = map.edits;
   const saveNote = <SaveNote save={q.save} onRetry={q.retry} sep={!!data && !ms.dim && ms.toCheck > 0} />;
-  const headMenu = (close: () => void) => (
-    <HeadMenuItems
-      close={close}
-      undoLabel={history ? history.undoLabel : q.undoLabel}
-      redoLabel={history ? history.redoLabel : q.redoLabel}
-      onUndo={history ? history.undo : q.undo}
-      onRedo={history ? history.redo : q.redo}
-      canReset={!!data && editCount(data.overrides) > 0}
-      onReset={openReset}
-      onFreeStems={map.freeStems}
-      readOnly={ms.readOnly || !data}
-      stemsBlocked={ms.live ? COPY.rerunRunning : engineLost ? COPY.engineLost : null}
-    />
-  );
+  const headMenu = useHeadMenuItems({
+    undoLabel: history ? history.undoLabel : q.undoLabel,
+    redoLabel: history ? history.redoLabel : q.redoLabel,
+    onUndo: history ? history.undo : q.undo,
+    onRedo: history ? history.redo : q.redo,
+    canReset: !!data && editCount(data.overrides) > 0,
+    onReset: openReset,
+    onFreeStems: map.freeStems,
+    readOnly: ms.readOnly || !data,
+    stemsBlocked: ms.live ? COPY.rerunRunning : engineLost ? COPY.engineLost : null,
+  });
   const dialog = resetOpen && data ? <ResetEditsDialog data={data} onEdit={map.edit} onClose={() => setResetOpen(false)} /> : null;
   return { stripEditor, saveNote, headMenu, renderActions, editsAction, headerMenu, dialog };
 }

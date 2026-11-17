@@ -7,7 +7,7 @@ import MasterPanel from "../components/MasterPanel";
 import { describeError } from "../lib/errors";
 import { useJobStats } from "../lib/jobs";
 import { readiness } from "../lib/readiness";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping, menuOpen, modalOpen } from "../lib/shortcuts";
 import { useProjectContext } from "../lib/useProject";
 
 /** Open the jobs popover through its app-bar button; leave it alone when it is already open (a click would close it). */
@@ -64,7 +64,7 @@ export default function ImportScreen() {
   live.current = { addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen()) return;
+      if (modalOpen() || menuOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (live.current.ready) {
           e.preventDefault();

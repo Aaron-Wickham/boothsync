@@ -4,6 +4,7 @@ import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
 import { describeError } from "../lib/errors";
 import { jobTitle, type JobStats } from "../lib/jobs";
+import { Popover } from "../ui/Popover";
 
 interface Props {
   stats: JobStats;
@@ -11,6 +12,8 @@ interface Props {
   project: Project | null;
   open: boolean;
   onToggle: () => void;
+  /** Esc, a click outside or a route change closed the popover */
+  onClose: () => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
   onJobChanged: (job: Job) => void;
   readOnly: boolean;
@@ -24,13 +27,14 @@ function label(stats: JobStats): string {
   return stats.failed > 0 || stats.cancelled > 0 ? "" : "No jobs";
 }
 
-export default function JobsButton({ stats, jobs, project, open, onToggle, buttonRef, onJobChanged, readOnly }: Props) {
+export default function JobsButton({ stats, jobs, project, open, onToggle, onClose, buttonRef, onJobChanged, readOnly }: Props) {
   const popId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { groups } = stats;
+  const title = `Jobs${project ? ` · ${project.name}` : ""}`;
 
-  // Keyboard users opening with ⇧J land inside the popover; Esc returns focus to the button.
+  // Keyboard users opening with ⇧J land inside the popover; Esc (the Popover) returns focus to the button.
   useEffect(() => {
     if (open) heading.current?.focus();
   }, [open]);
@@ -110,29 +114,27 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, butto
         {stats.failed > 0 && <span className="badge failed">{stats.failed} failed</span>}
         {stats.cancelled > 0 && <span className="badge offline">{stats.cancelled} cancelled</span>}
       </button>
-      {open && (
-        <div id={popId} className="popover" role="dialog" aria-labelledby={`${popId}-t`}>
-          <h2 id={`${popId}-t`} ref={heading} tabIndex={-1}>
-            Jobs{project ? ` · ${project.name}` : ""}
-          </h2>
-          {jobs.length === 0 && <p className="muted">Nothing is running. Jobs show up here when you add footage.</p>}
-          {group("Running", groups.running)}
-          {group(`Queued (${groups.queued.length})`, groups.queued)}
-          {group("Failed", groups.failed)}
-          {group(`Cancelled (${groups.cancelled.length})`, groups.cancelled)}
-          {groups.doneCount > 0 && (
-            <details className="job-group">
-              <summary>Done ({groups.doneCount})</summary>
-              <ul className="plain">{groups.done.map(row)}</ul>
-            </details>
-          )}
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-      )}
+      <Popover id={popId} anchorRef={buttonRef} open={open} onClose={onClose} label={title}>
+        <h2 ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        {jobs.length === 0 && <p className="muted">Nothing is running. Jobs show up here when you add footage.</p>}
+        {group("Running", groups.running)}
+        {group(`Queued (${groups.queued.length})`, groups.queued)}
+        {group("Failed", groups.failed)}
+        {group(`Cancelled (${groups.cancelled.length})`, groups.cancelled)}
+        {groups.doneCount > 0 && (
+          <details className="job-group">
+            <summary>Done ({groups.doneCount})</summary>
+            <ul className="plain">{groups.done.map(row)}</ul>
+          </details>
+        )}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+      </Popover>
     </>
   );
 }

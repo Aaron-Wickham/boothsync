@@ -212,6 +212,44 @@ describe("jobs button and popover", () => {
   });
 });
 
+describe("jobs popover dismissal", () => {
+  it("jobs popover closes on an outside click", async () => {
+    renderAt();
+    const btn = await screen.findByRole("button", { name: /No jobs/ });
+    await userEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("heading", { level: 1 }));
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    // the button itself still toggles
+    await userEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    await userEvent.click(btn);
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+
+  it("jobs popover closes when the route changes", async () => {
+    renderAt();
+    const btn = await screen.findByRole("button", { name: /No jobs/ });
+    await userEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}2{/Alt}");
+    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+});
+
+describe("shortcut sheet", () => {
+  it("keeps Close visible", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    // the table scrolls in the body; Close sits outside it, so it stays on screen
+    expect(sheet.querySelector("table.shortcuts")?.closest(".dialog-body")).not.toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Close" }).closest(".dialog-body")).toBeNull();
+  });
+});
+
 describe("notices", () => {
   it("shows the offline notice with the common folder and refetches on Check again", async () => {
     getProject.mockResolvedValue(

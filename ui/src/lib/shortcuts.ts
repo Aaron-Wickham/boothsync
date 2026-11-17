@@ -100,3 +100,12 @@ export function isTyping(target: EventTarget | null): boolean {
 export function modalOpen(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
+
+/**
+ * True while a menu is open. A menu keeps arrows, Enter, Space and letters to itself; a screen also
+ * ignores the keys that get past it (⌘Z, Backspace, ⌥ arrows). Popovers are not menus: the jobs
+ * popover is non-modal, and the screen's keys still work beside it.
+ */
+export function menuOpen(): boolean {
+  return document.querySelector('[role="menu"]') !== null;
+}

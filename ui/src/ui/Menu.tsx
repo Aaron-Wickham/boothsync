@@ -11,6 +11,10 @@ export type MenuItem = {
   /** Replaces the list in place, with a Back item first. */
   submenu?: MenuItem[];
   checked?: boolean;
+  /** Shown before the label (e.g. a camera chip); not part of the type-ahead text. */
+  icon?: ReactNode;
+  /** The menu stays open after it runs (e.g. a result shown in its hint). */
+  keep?: boolean;
 };
 
 const ITEM = '[role="menuitem"]:not(:disabled)';
@@ -77,9 +81,11 @@ function useOutsideDown(open: boolean, inside: Array<RefObject<HTMLElement | nul
   }, [open]);
 }
 
-/** The items, with a submenu swapping the list in place. Focus goes to the first enabled item of each list. */
+/** The items, with a submenu swapping the list in place. Focus goes to the first enabled item (a top-level list: its checked item first). */
 function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () => void; rootRef: RefObject<HTMLElement | null> }) {
-  const [sub, setSub] = useState<MenuItem | null>(null);
+  // by index: callers may rebuild the items on every render
+  const [subAt, setSubAt] = useState<number | null>(null);
+  const sub = subAt !== null ? (items[subAt] ?? null) : null;
   const hintId = useId();
   // after Back: focus returns to the submenu item that opened it
   const [returnTo, setReturnTo] = useState<number | null>(null);
@@ -88,8 +94,10 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
   useEffect(() => {
     const root = rootRef.current;
     const back = returnTo !== null ? root?.querySelector<HTMLElement>(`[data-index="${returnTo}"]`) : null;
-    (back ?? root?.querySelector<HTMLElement>(ITEM))?.focus();
-  }, [sub, returnTo, rootRef]);
+    // a top-level list starts on its checked item (in a submenu, Back comes first)
+    const checked = subAt === null ? root?.querySelector<HTMLElement>(`${ITEM}[aria-current="true"]`) : null;
+    (back ?? checked ?? root?.querySelector<HTMLElement>(ITEM))?.focus();
+  }, [subAt, returnTo, rootRef]);
   const rows: ReactNode[] = list.map((m, i) => {
     const hid = m.hint ? `${hintId}-${i}` : undefined;
     return (
@@ -107,16 +115,20 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
           onClick={() => {
             if (m.submenu) {
               setReturnTo(null);
-              return setSub(m);
+              return setSubAt(i);
             }
-            onDone();
+            if (!m.keep) onDone();
             m.onSelect?.();
           }}
         >
           <span className="menu-check" aria-hidden="true">
             {m.checked ? "✓" : ""}
           </span>
-          <span className="menu-label">{m.label}</span>
+          <span className="menu-label">
+            {m.icon}
+            {m.icon && " "}
+            {m.label}
+          </span>
         </button>
         {m.hint && (
           <span role="none" id={hid} className="menu-note">
@@ -130,8 +142,8 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
     <>
       {sub && (
         <button type="button" role="menuitem" className="btn ghost menu-item menu-back" data-label="Back" onClick={() => {
-            setReturnTo(items.indexOf(sub));
-            setSub(null);
+            setReturnTo(subAt);
+            setSubAt(null);
           }}>
           <span className="menu-check" aria-hidden="true">
             ◂
@@ -144,8 +156,38 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
   );
 }
 
+/** A muted line after the items, e.g. why the edit items are disabled. */
+const Note = ({ text }: { text?: string }) =>
+  text ? (
+    <span role="none" className="menu-note">
+      {text}
+    </span>
+  ) : null;
+
+interface MenuButtonProps {
+  /** The menu's name, and the trigger's when it has no text of its own. */
+  label: string;
+  items: MenuItem[];
+  /** Icon or content for the trigger; without it the trigger reads `label`. */
+  trigger?: ReactNode;
+  align?: "start" | "end";
+  /** The trigger's accessible name when it differs from the menu's (e.g. "Camera, Cam 2"). */
+  triggerLabel?: string;
+  /** Replaces the trigger's classes. */
+  triggerClass?: string;
+  /** An extra class on the wrapper. */
+  className?: string;
+  disabled?: boolean;
+  /** aria-describedby for the trigger (e.g. why it is disabled). */
+  describedBy?: string;
+  /** A muted line after the items. */
+  note?: string;
+  /** Called each time the menu opens. */
+  onOpen?: () => void;
+}
+
 /** A trigger (text or icon) that opens a menu under it. Esc, an outside click or a choice closes it; focus returns to the trigger. */
-export function MenuButton({ label, items, trigger, align = "end" }: { label: string; items: MenuItem[]; trigger?: ReactNode; align?: "start" | "end" }) {
+export function MenuButton({ label, items, trigger, align = "end", triggerLabel, triggerClass, className, disabled, describedBy, note, onOpen }: MenuButtonProps) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -158,21 +200,27 @@ export function MenuButton({ label, items, trigger, align = "end" }: { label: st
   useMenuKeys(menu, open, () => close(false));
   useOutsideDown(open, [wrap], () => close(false));
   return (
-    <div className="menu-wrap" ref={wrap}>
+    <div className={`menu-wrap${className ? ` ${className}` : ""}`} ref={wrap}>
       <button
         ref={btn}
         type="button"
-        className={trigger ? "btn ghost icon-btn" : "btn"}
-        aria-label={trigger ? label : undefined}
+        className={triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn")}
+        aria-label={triggerLabel ?? (trigger ? label : undefined)}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        aria-describedby={describedBy}
+        disabled={disabled}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         {trigger ?? label}
       </button>
       {open && (
         <div ref={menu} className={`menu${align === "start" ? " menu-start" : ""}`} role="menu" aria-label={label}>
           <MenuList items={items} rootRef={menu} onDone={close} />
+          <Note text={note} />
         </div>
       )}
     </div>
@@ -180,7 +228,7 @@ export function MenuButton({ label, items, trigger, align = "end" }: { label: st
 }
 
 /** A menu at the pointer (right-click), kept inside the viewport. Esc or a click elsewhere calls `onClose`. */
-export function ContextMenu({ x, y, items, label, onClose }: { x: number; y: number; items: MenuItem[]; label: string; onClose: () => void }) {
+export function ContextMenu({ x, y, items, label, onClose, note }: { x: number; y: number; items: MenuItem[]; label: string; onClose: () => void; note?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [before] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -199,6 +247,7 @@ export function ContextMenu({ x, y, items, label, onClose }: { x: number; y: num
   return (
     <div ref={ref} className="menu context-menu" role="menu" aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }}>
       <MenuList items={items} rootRef={ref} onDone={done} />
+      <Note text={note} />
     </div>
   );
 }

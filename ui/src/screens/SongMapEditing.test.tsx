@@ -785,6 +785,22 @@ describe("Song map editing: fix round 1", () => {
     expect(playheadAt()).toBe(0); // the arrows did not reach the timeline
   });
 
+  it("keys that get past an open menu (⌫, ⌥ arrows) do not edit behind it", async () => {
+    renderScreen();
+    await loaded();
+    await selectDrop(/^Drop 2, Song 1/);
+    fireEvent.click(within(side()).getByRole("button", { name: "Item actions" }));
+    expect(within(side()).getByRole("menu")).toBeInTheDocument();
+    key("Backspace", { code: "Backspace" });
+    key("ArrowRight", { altKey: true });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+    key("Escape");
+    expect(within(side()).queryByRole("menu")).toBeNull();
+    key("Backspace", { code: "Backspace" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "remove_drop", t: 810 }]));
+  });
+
   it("a song's panel ⋯ has Rename, Split at playhead and the merge verbs", async () => {
     renderScreen();
     await loaded();

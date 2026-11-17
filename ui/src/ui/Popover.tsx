@@ -6,7 +6,7 @@ import { useLayer } from "./layers";
  * Non-modal panel under its anchor. Esc (through the layer stack), a mousedown outside it and the
  * anchor, or a route change closes it. Needs a router above it.
  */
-export function Popover({ anchorRef, open, onClose, label, children }: { anchorRef: RefObject<HTMLElement | null>; open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+export function Popover({ anchorRef, open, onClose, label, children, id }: { anchorRef: RefObject<HTMLElement | null>; open: boolean; onClose: () => void; label: string; children: ReactNode; id?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const cb = useRef(onClose);
   cb.current = onClose;
@@ -48,7 +48,7 @@ export function Popover({ anchorRef, open, onClose, label, children }: { anchorR
 
   if (!open) return null;
   return (
-    <div ref={ref} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
+    <div ref={ref} id={id} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>
       {children}
     </div>
   );

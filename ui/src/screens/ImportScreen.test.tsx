@@ -434,6 +434,26 @@ describe("Import screen", () => {
       expect(a.importFiles).toHaveBeenLastCalledWith("p1", "c1", ["/a/GX010021.MP4"]);
     });
 
+    it("camera ⋯ menu moves with arrow keys", async () => {
+      renderScreen();
+      const user = userEvent.setup();
+      await screen.findByRole("region", { name: "Cam 2" });
+      await user.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
+      const menu = screen.getByRole("menu");
+      const item = within(menu).getByRole("menuitem", { name: "Remove camera" });
+      expect(item).toHaveFocus();
+      const spy = vi.fn();
+      window.addEventListener("keydown", spy);
+      await user.keyboard("{ArrowDown}");
+      await user.keyboard("{End}");
+      window.removeEventListener("keydown", spy);
+      expect(item).toHaveFocus();
+      expect(spy).not.toHaveBeenCalled(); // the menu's keys never reach the screen
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.getByRole("button", { name: "Actions for Cam 2" })).toHaveFocus();
+    });
+
     it("removing a camera asks first and says nothing on disk is touched", async () => {
       a.deleteCamera.mockResolvedValue({ ok: true });
       renderScreen();

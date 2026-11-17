@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, EffectivePart } from "../api/types";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
@@ -8,6 +8,7 @@ import type { ClipUi } from "../lib/useClipBank";
 import { dropSpec, rangeSpec } from "../lib/clipBank";
 import { ClipAction, clipMenuItem } from "./ClipAction";
 import ConfirmDialog from "./ConfirmDialog";
+import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
 export const NAME_MAX = 80;
 const SPLIT_BLOCKED = "Move the playhead into this song to split it.";
@@ -42,8 +43,8 @@ export interface MenuItem {
   id?: string;
   /** shown before the label (a camera chip) */
   icon?: ReactNode;
-  /** the menu stays open (a submenu step) */
-  keep?: boolean;
+  /** replaces the list in place (with a Back item first), e.g. "Camera ▸" */
+  submenu?: MenuItem[];
   /** why the item is disabled, as text under it */
   hint?: string;
 }
@@ -150,131 +151,35 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
   }
 }
 
-function MenuButtons({ items, readOnly, reason, onDone }: { items: MenuItem[]; readOnly: boolean; reason: string; onDone: () => void }) {
-  const hintId = useId();
-  return (
-    <>
-      {items.map((m, i) => (
-        <Fragment key={m.id ?? m.label}>
-          <button
-            type="button"
-            role="menuitem"
-            className={`btn ghost${m.danger ? " danger-text" : ""}`}
-            autoFocus={i === 0}
-            disabled={m.disabled || (m.edit && readOnly)}
-            aria-describedby={m.hint && m.disabled ? `${hintId}-${i}` : undefined}
-            onClick={() => {
-              if (!m.keep) onDone();
-              m.run();
-            }}
-          >
-            {m.icon}
-            {m.icon && " "}
-            {m.label}
-          </button>
-          {m.hint && m.disabled && (
-            <span role="none" id={`${hintId}-${i}`} className="menu-note">
-              {m.hint}
-            </span>
-          )}
-        </Fragment>
-      ))}
-      {readOnly && items.some((m) => m.edit) && (
-        <span role="none" className="menu-note">
-          {reason}
-        </span>
-      )}
-    </>
-  );
+/** The primitive's items: an edit is disabled while the map is read-only; a hint shows only on a disabled item. */
+function toUi(items: MenuItem[], readOnly: boolean): UiMenuItem[] {
+  return items.map((m) => ({
+    label: m.label,
+    onSelect: m.run,
+    disabled: m.disabled || (m.edit && readOnly),
+    hint: m.hint && m.disabled ? m.hint : undefined,
+    danger: m.danger,
+    icon: m.icon,
+    submenu: m.submenu && toUi(m.submenu, readOnly),
+  }));
 }
+
+/** The read-only reason, under the items, when any of them is an edit. */
+const readOnlyNote = (items: MenuItem[], readOnly: boolean, reason: string) => (readOnly && items.some((m) => m.edit) ? reason : undefined);
 
 /** Right-click menu on the strip, at the pointer. `Esc` or a click elsewhere closes it. */
 export function ContextMenu({ x, y, items, readOnly, reason, onClose, label = "Song map item" }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; reason: string; onClose: () => void; label?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ x, y });
-  // kept inside the viewport near the right and bottom edges
-  useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    setPos({ x: Math.max(0, Math.min(x, window.innerWidth - r.width)), y: Math.max(0, Math.min(y, window.innerHeight - r.height)) });
-  }, [x, y]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        onClose();
-        return;
-      }
-      // ↑ ↓ Home End move through the enabled items (and never reach the timeline)
-      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const list = [...(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
-      if (!list.length) return;
-      const i = list.indexOf(document.activeElement as HTMLButtonElement);
-      const n = list.length;
-      const next = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : e.key === "ArrowDown" ? (i + 1) % n : (i - 1 + n) % n;
-      list[next].focus();
-    };
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [onClose]);
-  return (
-    <div ref={ref} className="menu context-menu" role="menu" aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }}>
-      <MenuButtons items={items} readOnly={readOnly} reason={reason} onDone={onClose} />
-    </div>
-  );
+  return <UiContextMenu x={x} y={y} label={label} items={toUi(items, readOnly)} note={readOnlyNote(items, readOnly, reason)} onClose={onClose} />;
 }
 
 /** The ⋯ menu in the panel header: the selected item's verbs. */
 export function PanelMenu({ items, readOnly, reason, label = "Item actions" }: { items: MenuItem[]; readOnly: boolean; reason: string; label?: string }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const wrap = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        setOpen(false);
-        btn.current?.focus();
-      }
-    };
-    const onDown = (e: MouseEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open]);
   if (!items.length) return null;
-  return (
-    <div className="menu-wrap" ref={wrap}>
-      <button ref={btn} type="button" className="btn ghost icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        ⋯
-      </button>
-      {open && (
-        <div className="menu" role="menu">
-          <MenuButtons items={items} readOnly={readOnly} reason={reason} onDone={() => setOpen(false)} />
-        </div>
-      )}
-    </div>
-  );
+  return <MenuButton label={label} trigger="⋯" items={toUi(items, readOnly)} note={readOnlyNote(items, readOnly, reason)} />;
 }
 
-/** Head ⋯ menu items: Undo / Redo (each naming its step), Reset edits…, Free stem cache. */
-export function HeadMenuItems(p: {
-  close: () => void;
+/** Head ⋯ menu items: Undo / Redo (each naming its step), Reset edits…, Free stem cache (its result shows under it, the menu stays open). */
+export function useHeadMenuItems(p: {
   undoLabel: string | null;
   redoLabel: string | null;
   onUndo: () => void;
@@ -285,7 +190,7 @@ export function HeadMenuItems(p: {
   readOnly: boolean;
   /** why Free stem cache is unavailable (an analysis is running), or null */
   stemsBlocked: string | null;
-}) {
+}): { items: UiMenuItem[]; onOpen: () => void } {
   const [stemsNote, setStemsNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const free = async () => {
@@ -298,27 +203,14 @@ export function HeadMenuItems(p: {
       setBusy(false);
     }
   };
-  return (
-    <>
-      <button type="button" role="menuitem" className="btn ghost" disabled={!p.undoLabel || p.readOnly} onClick={() => { p.close(); p.onUndo(); }}>
-        {p.undoLabel ? `Undo ${p.undoLabel}` : "Undo"}
-      </button>
-      <button type="button" role="menuitem" className="btn ghost" disabled={!p.redoLabel || p.readOnly} onClick={() => { p.close(); p.onRedo(); }}>
-        {p.redoLabel ? `Redo ${p.redoLabel}` : "Redo"}
-      </button>
-      <button type="button" role="menuitem" className="btn ghost danger-text" disabled={!p.canReset || p.readOnly} onClick={() => { p.close(); p.onReset(); }}>
-        Reset edits…
-      </button>
-      <button type="button" role="menuitem" className="btn ghost" disabled={busy || !!p.stemsBlocked} onClick={() => void free()}>
-        Free stem cache
-      </button>
-      {(stemsNote ?? p.stemsBlocked) && (
-        <span role="none" className="menu-note">
-          {stemsNote ?? p.stemsBlocked}
-        </span>
-      )}
-    </>
-  );
+  const items: UiMenuItem[] = [
+    { label: p.undoLabel ? `Undo ${p.undoLabel}` : "Undo", disabled: !p.undoLabel || p.readOnly, onSelect: p.onUndo },
+    { label: p.redoLabel ? `Redo ${p.redoLabel}` : "Redo", disabled: !p.redoLabel || p.readOnly, onSelect: p.onRedo },
+    { label: "Reset edits…", danger: true, disabled: !p.canReset || p.readOnly, onSelect: p.onReset },
+    { label: "Free stem cache", keep: true, disabled: busy || !!p.stemsBlocked, hint: stemsNote ?? p.stemsBlocked ?? undefined, onSelect: () => void free() },
+  ];
+  // a fresh menu: the last result is not shown again
+  return { items, onOpen: () => setStemsNote(null) };
 }
 
 /** "Reset song map edits?" (danger, focus on Cancel); confirming restores the empty overrides (undoable). */

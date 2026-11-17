@@ -457,6 +457,28 @@ describe("Song map: refresh, re-run and announcements", () => {
     await waitFor(() => expect(a.getAnalysis.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
 
+  it("song map ⋯ menu moves with arrow keys", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
+    const menu = screen.getByRole("menu");
+    const enabled = within(menu)
+      .getAllByRole("menuitem")
+      .filter((b) => !(b as HTMLButtonElement).disabled);
+    expect(enabled.length).toBeGreaterThan(1);
+    expect(enabled[0]).toHaveFocus();
+    const spy = vi.fn();
+    window.addEventListener("keydown", spy);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(enabled[1]).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(enabled[enabled.length - 1]).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(enabled[0]).toHaveFocus();
+    window.removeEventListener("keydown", spy);
+    expect(spy).not.toHaveBeenCalled(); // the arrows never reach the timeline
+  });
+
   it("Re-run analysis… in the ⋯ menu confirms, then POSTs", async () => {
     a.reanalyze.mockResolvedValue(job("a2", { kind: "analyze", status: "queued" }));
     renderScreen();
