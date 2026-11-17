@@ -232,6 +232,20 @@ class EffectSettings(BaseModel):
     parts: list[PartEffects] = Field(default_factory=list)
 
 
+class Clip(BaseModel):
+    """A saved piece of the set (the clip bank), keyed by master time. Its song and drop are
+    resolved at read time (setcut.clips), so it survives a re-analysis and is never deleted
+    automatically. `name` None = automatic (drop clips only); `drop_t` is the drop's anchor time."""
+
+    id: str  # 12 hex chars
+    start: float
+    end: float
+    name: str | None = None
+    source: Literal["drop", "span"]
+    drop_t: float | None = None
+    created_at: datetime
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -248,3 +262,4 @@ class Project(BaseModel):
     analysis_overrides_by_master: dict[str, AnalysisOverrides] = Field(default_factory=dict)
     edit_settings: EditSettings = Field(default_factory=EditSettings)
     effect_settings: EffectSettings = Field(default_factory=EffectSettings)
+    clips: list[Clip] = Field(default_factory=list)

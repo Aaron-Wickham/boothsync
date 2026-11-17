@@ -1,0 +1,225 @@
+"""Clip bank (pure): drop spans, snapping, names and views."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from setcut.analysis.effective import effective_analysis
+from setcut.analysis.features import BarFeatures
+from setcut.analysis.grid import Grid, GridBeat
+from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
+from setcut.analysis.structure import Drop, Song, parts
+from setcut.clips import InvalidOp, OpsBody, TooShort, apply_ops, clip_views, drop_clip_span, snap_span
+from setcut.project.models import AnalysisOverrides, Clip, DropRef, NameOverride
+
+BPM = 140.0
+P = 60 / BPM
+BAR = 4 * P
+BARS = 120
+NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def bt(bar: int) -> float:
+    return round((bar - 1) * BAR, 4)
+
+
+def mm(t: float) -> str:
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def stored140(drop_bars=(33, 90), bounds=(61,), unsure=None, tail=5.0, ids=("d", "s")) -> StoredAnalysis:
+    """A 140 BPM set of BARS bars from t=0. `unsure` = (first, last+1) beat indexes at confidence 0.3."""
+    beats = [GridBeat(t=round(i * P, 4), bar=i // 4 + 1, beat_in_bar=i % 4 + 1,
+                      confidence=0.3 if unsure and unsure[0] <= i < unsure[1] else 0.9) for i in range(BARS * 4)]
+    grid = Grid(beats=beats, tempo=[(b.t, BPM) for b in beats if b.beat_in_bar == 1])
+    feats = [BarFeatures(bar=b, start=bt(b), end=bt(b + 1), kick=.85, bass=.85, low=.85, riser=0.0, vocal=0.0,
+                         loudness=.85, other=.85) for b in range(1, BARS + 1)]
+    drops = [Drop(id=f"{ids[0]}{n}", t=bt(b), bar=b, confidence="high", kind="full", absence_bars=0)
+             for n, b in enumerate(drop_bars, 1)]
+    end = round(BARS * BAR, 4)
+    edges = [0.0] + [bt(b) for b in bounds] + [end]
+    songs = [Song(id=f"{ids[1]}{i + 1}", start=x, end=z, bpm=BPM) for i, (x, z) in enumerate(zip(edges[:-1], edges[1:]))]
+    span = (0.0, end)
+    return StoredAnalysis(stamp=AnalysisStamp(master_path="/m.wav", master_mtime_ns=1), created_at=NOW,
+                          duration_s=end + tail, music_span=span, grid=grid, grid_stats=grid_stats(grid, span),
+                          features=feats, energy=[(f.bar, f.low) for f in feats], mix=[], drops=drops, songs=songs,
+                          parts=parts(feats, grid, drops, song_list=songs, mix=[]))
+
+
+@pytest.fixture
+def a():
+    return effective_analysis(stored140(), AnalysisOverrides())
+
+
+def ops(*items):
+    return OpsBody.model_validate({"ops": list(items)}).ops
+
+
+def clip(start, end, **kw):
+    kw.setdefault("source", "span")
+    kw.setdefault("name", "x")
+    return Clip(id=kw.pop("id", "aaaaaaaaaaaa"), start=start, end=end, created_at=NOW, **kw)
+
+
+def test_drop_span_is_8_bars_before_and_16_after(a):
+    d = a.drops[0]
+    s, e = drop_clip_span(a, d)
+    assert s == pytest.approx(d.t - 8 * BAR, abs=1e-3)
+    assert e == pytest.approx(d.t + 16 * BAR, abs=1e-3)
+
+
+def test_drop_span_clamps_to_zero_and_to_duration():
+    a = effective_analysis(stored140(drop_bars=(2, 119), bounds=()), AnalysisOverrides())
+    early, late = a.drops
+    assert drop_clip_span(a, early)[0] == 0.0
+    s, e = drop_clip_span(a, late)
+    assert e <= a.duration_s and e == pytest.approx(a.grid.beats[-1].t)
+
+
+def test_snap_goes_to_downbeats(a):
+    assert snap_span(a, bt(10) + 0.3 * P, bt(20) - 0.2 * P) == (bt(10), bt(20))
+
+
+def test_snap_skips_unsure_downbeats():
+    # bar 10's downbeat (beat 36) is unsure: a start just after it snaps to bar 11's, 3.x beats away
+    a = effective_analysis(stored140(unsure=(36, 37)), AnalysisOverrides())
+    s, _ = snap_span(a, bt(10) + 0.1 * P, bt(30))
+    assert s == bt(11)
+
+
+def test_snap_leaves_an_end_with_no_downbeat_in_reach():
+    b = effective_analysis(stored140(unsure=(0, BARS * 4)), AnalysisOverrides())  # no confident downbeat at all
+    assert snap_span(b, 10.123, 30.456) == (10.123, 30.456)
+
+
+def test_too_short_below_four_beats(a):
+    with pytest.raises(TooShort):
+        snap_span(a, bt(10), bt(10) + 2 * P)
+    with pytest.raises(TooShort):
+        snap_span(a, 10.0, 9.0)
+
+
+def test_add_drop_then_duplicate_returns_existing(a):
+    clips, added, existing = apply_ops([], a, ops({"op": "add_drop", "t": a.drops[0].t}), a.duration_s, now=NOW)
+    assert added and existing is None and clips[0].name is None and clips[0].source == "drop"
+    assert clips[0].drop_t == a.drops[0].t and len(clips[0].id) == 12
+    again, added2, existing2 = apply_ops(clips, a, ops({"op": "add_drop", "t": a.drops[0].t + 0.04}), a.duration_s)
+    assert added2 is None and existing2 == added and again == clips
+
+
+def test_add_drop_needs_a_visible_drop(a):
+    with pytest.raises(InvalidOp) as e:
+        apply_ops([], a, ops({"op": "add_drop", "t": a.drops[0].t + 1.0}), a.duration_s)
+    assert e.value.index == 0
+
+
+def test_add_span_snaps_and_names(a):
+    clips, added, _ = apply_ops([], a, ops({"op": "add_span", "start": bt(10) + .1, "end": bt(20) - .1}), a.duration_s)
+    c = clips[0]
+    assert (c.start, c.end, c.source, c.drop_t) == (bt(10), bt(20), "span", None)
+    assert c.name == f"Song 1 · {mm(bt(10))}–{mm(bt(20))}"
+    named, _, _ = apply_ops([], a, ops({"op": "add_span", "start": bt(10), "end": bt(20), "name": " Intro · Build "}),
+                            a.duration_s)
+    assert named[0].name == "Intro · Build"
+
+
+def test_add_span_too_short_or_outside_is_invalid(a):
+    for body in ({"start": bt(10), "end": bt(10) + P}, {"start": -1.0, "end": 20.0},
+                 {"start": 20.0, "end": a.duration_s + 9}):
+        with pytest.raises(InvalidOp):
+            apply_ops([], a, ops({"op": "add_span", **body}), a.duration_s)
+
+
+def test_rename_trims_and_blank_returns_to_automatic(a):
+    (c,), _, _ = apply_ops([], a, ops({"op": "add_drop", "t": a.drops[0].t}), a.duration_s)
+    (r,), _, _ = apply_ops([c], a, ops({"op": "rename", "id": c.id, "name": "  Big one "}), a.duration_s)
+    assert r.name == "Big one"
+    for blank in ("   ", None, ""):
+        (b,), _, _ = apply_ops([r], a, ops({"op": "rename", "id": c.id, "name": blank}), a.duration_s)
+        assert b.name is None
+
+
+def test_rename_blank_on_a_span_falls_back_to_its_time_range(a):
+    (c,), _, _ = apply_ops([], a, ops({"op": "add_span", "start": bt(10), "end": bt(20), "name": "Mine"}), a.duration_s)
+    (b,), _, _ = apply_ops([c], a, ops({"op": "rename", "id": c.id, "name": " "}), a.duration_s)
+    assert b.name == f"Song 1 · {mm(bt(10))}–{mm(bt(20))}"
+
+
+def test_name_over_80_is_invalid(a):
+    (c,), _, _ = apply_ops([], a, ops({"op": "add_drop", "t": a.drops[0].t}), a.duration_s)
+    apply_ops([c], a, ops({"op": "rename", "id": c.id, "name": "x" * 80}), a.duration_s)
+    with pytest.raises(InvalidOp):
+        apply_ops([c], a, ops({"op": "rename", "id": c.id, "name": "x" * 81}), a.duration_s)
+
+
+def test_batch_is_atomic_and_never_mutates(a):
+    base = [clip(bt(1), bt(9), id="bbbbbbbbbbbb")]
+    before = [c.model_copy() for c in base]
+    with pytest.raises(InvalidOp) as e:
+        apply_ops(base, a, ops({"op": "remove", "id": "bbbbbbbbbbbb"}, {"op": "remove", "id": "nope"}), a.duration_s)
+    assert e.value.index == 1 and base == before
+
+
+def test_remove_and_restore(a):
+    base = [clip(bt(1), bt(9), id="bbbbbbbbbbbb")]
+    assert apply_ops(base, a, ops({"op": "remove", "id": "bbbbbbbbbbbb"}), a.duration_s)[0] == []
+    snap = [c.model_dump(mode="json") for c in base]
+    assert apply_ops([], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0] == base
+
+
+def test_restore_rejects_duplicates_and_bad_ranges(a):
+    one = clip(bt(1), bt(9), id="bbbbbbbbbbbb").model_dump(mode="json")
+    for bad in ([one, one], [{**one, "start": 5.0, "end": 5.0}], [{**one, "start": 9.0, "end": 3.0}],
+                [{**one, "start": -1.0}], [{**one, "end": a.duration_s + 1}], [{**one, "id": "short"}],
+                [{**one, "source": "drop", "drop_t": None, "name": None}], [{**one, "name": None}]):
+        with pytest.raises(InvalidOp):
+            apply_ops([], a, ops({"op": "restore", "clips": bad}), a.duration_s)
+
+
+# ------------------------------------------------------------------ views
+
+def test_views_resolve_song_drop_and_bars(a):
+    d1, d2 = a.drops
+    c = clip(*drop_clip_span(a, d1), source="drop", name=None, drop_t=d1.t, id="aaaaaaaaaaaa")
+    c2 = clip(*drop_clip_span(a, d2), source="drop", name=None, drop_t=d2.t, id="bbbbbbbbbbbb")
+    v1, v2 = clip_views([c2, c], a)  # sorted by start
+    assert (v1.id, v1.name, v1.auto_name, v1.song_id, v1.song_label, v1.drop_n) == (
+        "aaaaaaaaaaaa", "Song 1 · Drop 1", True, "s1", "Song 1", 1)
+    assert v2.name == "Song 2 · Drop 1" and v2.song_id == "s2" and v2.drop_n == 1
+    assert v1.bars == 24.0 and not v1.drop_missing
+
+
+def test_renaming_a_song_renames_its_auto_clips():
+    a = effective_analysis(stored140(), AnalysisOverrides(names=[NameOverride(target="song", t=bt(33), name="Opener")]))
+    c = clip(0.0, 10.0, source="drop", name=None, drop_t=a.drops[0].t)
+    assert clip_views([c], a)[0].name == "Opener · Drop 1"
+
+
+def test_two_drops_in_a_song_count_in_time_order():
+    a = effective_analysis(stored140(drop_bars=(33, 50), bounds=()), AnalysisOverrides())
+    cs = [clip(0.0, 10.0, source="drop", name=None, drop_t=d.t, id=f"{i:012x}") for i, d in enumerate(a.drops)]
+    assert [v.drop_n for v in clip_views(cs, a)] == [1, 2]
+
+
+def test_missing_drop_keeps_times_and_a_fallback_name():
+    d = effective_analysis(stored140(), AnalysisOverrides()).drops[0]
+    gone = effective_analysis(stored140(), AnalysisOverrides(drops_removed=[DropRef(t=d.t)]))
+    c = clip(10.0, 90.0, source="drop", name=None, drop_t=d.t)
+    (v,) = clip_views([c], gone)
+    assert v.drop_missing and (v.start, v.end) == (10.0, 90.0)
+    assert v.name == f"Drop at {mm(d.t)}" and v.drop_n is None
+
+
+def test_no_analysis_falls_back_to_time_names():
+    c = clip(10.0, 90.0, source="drop", name=None, drop_t=65.0)
+    (v,) = clip_views([c], None)
+    assert v.name == "Drop at 1:05" and v.song_id is None and v.bars is None and v.drop_missing
+
+
+def test_span_view_and_bars_outside_grid_is_none(a):
+    c = clip(bt(10), bt(18), id="bbbbbbbbbbbb", name="Mine")
+    (v,) = clip_views([c], a)
+    assert v.name == "Mine" and not v.auto_name and v.bars == 8.0 and v.drop_n is None and not v.drop_missing
+    out = clip(a.grid.beats[-1].t + 5, a.grid.beats[-1].t + 20)
+    assert clip_views([out], a)[0].bars is None

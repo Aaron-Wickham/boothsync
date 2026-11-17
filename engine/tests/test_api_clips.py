@@ -1,0 +1,207 @@
+"""Clip bank routes: GET / PATCH, atomicity, names, re-analysis, the Origin guard."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from setcut.analysis.store import save_analysis
+from setcut.analysis.structure import Drop, Song
+from setcut.edit.store import edit_path
+
+from test_analysis_effective import bar_t, make_stored
+from test_api import client, media, new_project, project  # noqa: F401
+from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
+
+
+def url(pid):
+    return f"/api/projects/{pid}/clips"
+
+
+@pytest.fixture
+def pid(client, media, fake):
+    pid = with_master(client, media[0])
+    wait_status(client, pid, "ready")
+    return pid
+
+
+def patch(client, pid, *ops, headers=None):
+    return client.patch(url(pid), json={"ops": list(ops)}, headers=headers)
+
+
+def drop_t(client, pid):
+    return next(d["t"] for d in client.get(f"/api/projects/{pid}/analysis").json()["drops"] if d["visible"])
+
+
+def clips(client, pid):
+    r = client.get(url(pid))
+    assert r.status_code == 200, r.text
+    return r.json()["clips"]
+
+
+def mm(t):
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def test_old_project_without_clips_loads_and_lists_none(client, pid):
+    assert clips(client, pid) == []
+    assert project(client, pid).get("clips", []) == []
+
+
+def test_add_drop_is_one_click_and_saved(client, pid):
+    t = drop_t(client, pid)
+    r = patch(client, pid, {"op": "add_drop", "t": t})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    (c,) = body["clips"]
+    assert body["added"] == c["id"] and body["existing"] is None
+    assert (c["name"], c["auto_name"], c["source"], c["song_label"], c["drop_n"]) == (
+        "Song 1 · Drop 1", True, "drop", "Song 1", 1)
+    assert c["bars"] == 24.0 and c["start"] == pytest.approx(t - 8 * 4 * 60 / 128, abs=1e-3)
+    assert clips(client, pid) == body["clips"]
+    assert [x["id"] for x in project(client, pid)["clips"]] == [c["id"]]
+
+
+def test_duplicate_add_drop_adds_nothing_and_names_the_existing_clip(client, pid):
+    t = drop_t(client, pid)
+    first = patch(client, pid, {"op": "add_drop", "t": t}).json()
+    again = patch(client, pid, {"op": "add_drop", "t": t + 0.03}).json()
+    assert again["added"] is None and again["existing"] == first["added"] and len(again["clips"]) == 1
+
+
+def test_add_drop_where_there_is_none_is_invalid_op(client, pid):
+    r = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid) + 5})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op" and r.json()["index"] == 0
+
+
+def test_add_span_snaps_and_defaults_the_name(client, pid):
+    a, b = bar_t(10) + 0.05, bar_t(18) - 0.05
+    r = patch(client, pid, {"op": "add_span", "start": a, "end": b})
+    assert r.status_code == 200, r.text
+    (c,) = r.json()["clips"]
+    assert (c["start"], c["end"], c["bars"]) == (bar_t(10), bar_t(18), 8.0)
+    assert c["name"] == f"Song 1 · {mm(bar_t(10))}–{mm(bar_t(18))}" and c["drop_n"] is None
+    named = patch(client, pid, {"op": "add_span", "start": bar_t(10), "end": bar_t(18), "name": "Song 1 · Build ↗"})
+    assert [x["name"] for x in named.json()["clips"]].count("Song 1 · Build ↗") == 1
+
+
+def test_two_beat_span_is_400(client, pid):
+    t = bar_t(10)
+    r = patch(client, pid, {"op": "add_span", "start": t, "end": t + 2 * 60 / 128})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op" and r.json()["index"] == 0
+    assert clips(client, pid) == []
+
+
+def test_rename_lifecycle(client, pid):
+    t = drop_t(client, pid)
+    cid = patch(client, pid, {"op": "add_drop", "t": t}).json()["added"]
+    (c,) = patch(client, pid, {"op": "rename", "id": cid, "name": "  Opener "}).json()["clips"]
+    assert c["name"] == "Opener" and not c["auto_name"]
+    (c,) = patch(client, pid, {"op": "rename", "id": cid, "name": "  "}).json()["clips"]
+    assert c["name"] == "Song 1 · Drop 1" and c["auto_name"]
+    r = patch(client, pid, {"op": "rename", "id": cid, "name": "x" * 81})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+    assert patch(client, pid, {"op": "rename", "id": cid, "name": "x" * 80}).status_code == 200
+
+
+def test_blank_rename_on_a_range_clip_falls_back_to_its_time_range(client, pid):
+    cid = patch(client, pid, {"op": "add_span", "start": bar_t(10), "end": bar_t(18), "name": "Mine"}).json()["added"]
+    (c,) = patch(client, pid, {"op": "rename", "id": cid, "name": ""}).json()["clips"]
+    assert c["name"] == f"Song 1 · {mm(bar_t(10))}–{mm(bar_t(18))}"
+
+
+def test_batch_is_all_or_nothing(client, pid):
+    t = drop_t(client, pid)
+    r = patch(client, pid, {"op": "add_drop", "t": t}, {"op": "remove", "id": "nope"})
+    assert r.status_code == 400 and r.json()["index"] == 1
+    assert clips(client, pid) == [] and project(client, pid).get("clips", []) == []
+
+
+def test_unknown_op_and_empty_batch_are_invalid_op(client, pid):
+    for body in ({"ops": [{"op": "nuke"}]}, {"ops": []}, {"ops": [{"op": "add_drop"}]}, None):
+        r = client.patch(url(pid), json=body)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+
+
+def test_remove_then_restore_undoes_it(client, pid):
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    before = project(client, pid)["clips"]
+    assert patch(client, pid, {"op": "remove", "id": cid}).json()["clips"] == []
+    back = patch(client, pid, {"op": "restore", "clips": before}).json()
+    assert [c["id"] for c in back["clips"]] == [cid]
+
+
+def test_restore_rejects_duplicate_ids_and_bad_ranges(client, pid):
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    one = project(client, pid)["clips"][0]
+    for bad in ([one, one], [{**one, "start": 50.0, "end": 50.0}], [{**one, "start": -3.0}], [{**one, "end": 1e9}]):
+        r = patch(client, pid, {"op": "restore", "clips": bad})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op", bad
+    assert [c["id"] for c in clips(client, pid)] == [cid]
+
+
+def test_renaming_a_song_renames_its_auto_clips_only(client, pid):
+    t = drop_t(client, pid)
+    patch(client, pid, {"op": "add_drop", "t": t})
+    patch(client, pid, {"op": "add_span", "start": bar_t(10), "end": bar_t(18)})
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides",
+                     json={"ops": [{"op": "rename_song", "t": t, "name": "Opener"}]})
+    assert r.status_code == 200
+    names = {c["source"]: c["name"] for c in clips(client, pid)}
+    assert names["drop"] == "Opener · Drop 1"
+    assert names["span"] == f"Song 1 · {mm(bar_t(10))}–{mm(bar_t(18))}"  # stored once: a name, not a label
+
+
+def test_removing_a_drop_keeps_the_clip_and_its_times(client, pid):
+    t = drop_t(client, pid)
+    (c,) = patch(client, pid, {"op": "add_drop", "t": t}).json()["clips"]
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": t}]})
+    assert r.status_code == 200
+    (after,) = clips(client, pid)
+    assert after["drop_missing"] and (after["start"], after["end"]) == (c["start"], c["end"])
+    assert after["name"] == f"Drop at {mm(t)}" and after["drop_n"] is None
+
+
+def test_clips_survive_a_reanalysis_with_new_ids(client, pid):
+    t = drop_t(client, pid)
+    patch(client, pid, {"op": "add_drop", "t": t})
+    patch(client, pid, {"op": "add_span", "start": bar_t(10), "end": bar_t(18)})
+    svc = client.app.state.services
+    old = svc.stored_analysis(pid)
+    new = make_stored(drops=[Drop(id="zz9", t=old.drops[0].t, bar=33, confidence="high", kind="full", absence_bars=8)])
+    new = new.model_copy(update={
+        "stamp": old.stamp, "created_at": datetime.now(timezone.utc),
+        "songs": [Song(id=f"new{i}", start=s.start, end=s.end, bpm=s.bpm) for i, s in enumerate(old.songs)]})
+    save_analysis(svc.store.project_dir(pid), new)
+    by = {c["source"]: c for c in clips(client, pid)}
+    drop, span = by["drop"], by["span"]
+    assert drop["song_id"] == "s1" and drop["name"] == "Song 1 · Drop 1" and not drop["drop_missing"]
+    assert span["song_id"] == "s1" and span["start"] == bar_t(10)
+
+
+def test_add_without_a_current_analysis_is_409_but_get_lists(client, media, fake):
+    pid = new_project(client, "No master")
+    r = patch(client, pid, {"op": "add_span", "start": 1.0, "end": 9.0})
+    assert r.status_code == 409 and r.json()["error"] == "no_analysis"
+    assert clips(client, pid) == []
+
+
+def test_unknown_project_is_404(client):
+    assert client.get(url("nope")).status_code == 404
+    assert patch(client, "nope", {"op": "remove", "id": "x"}).status_code == 404
+
+
+def test_clip_routes_never_touch_the_edit(client, pid):
+    ep = edit_path(client.app.state.services.store.project_dir(pid))
+    patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)})
+    clips(client, pid)
+    assert not ep.exists()
+
+
+def test_a_foreign_origin_is_refused(client, pid):
+    r = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}, headers=EVIL)
+    assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}
+    assert clips(client, pid) == []
+    ok = {"Origin": "http://127.0.0.1:8765"}
+    assert patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}, headers=ok).status_code == 200
+    assert client.get(url(pid), headers={"Host": "evil.example"}).status_code == 400

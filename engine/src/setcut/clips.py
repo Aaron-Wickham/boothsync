@@ -1,0 +1,301 @@
+"""The clip bank: saved drops, parts and ranges, as pure functions over the effective analysis.
+
+A clip is stored by master time (setcut.project.models.Clip). Everything about its song and drop is
+resolved here at read time, so renaming a song renames its automatic clip names and a re-analysis
+keeps every clip. A clip is never deleted automatically.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+import re
+import secrets
+from datetime import datetime, timezone
+from typing import Annotated, Literal, Union
+
+from pydantic import BaseModel, Field
+
+from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
+from setcut.project.models import Clip
+
+NAME_MAX = 80
+MAX_OPS = 100
+MAX_CLIPS = 1000
+DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
+BEFORE_BEATS = 32  # a drop clip runs 8 bars before the drop ...
+AFTER_BEATS = 64  # ... to 16 bars after it
+SNAP_BEATS = 4  # a span end snaps to a downbeat at most this many beats away
+SNAP_CONFIDENCE = 0.5
+MIN_BEATS = 4  # a clip is at least one bar
+_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+class TooShort(ValueError):
+    """The range is shorter than one bar."""
+
+
+class InvalidOp(ValueError):
+    def __init__(self, index: int, detail: str):
+        super().__init__(detail)
+        self.index = index
+        self.detail = detail
+
+
+class ClipView(BaseModel):
+    id: str
+    start: float
+    end: float
+    name: str
+    auto_name: bool
+    source: Literal["drop", "span"]
+    song_id: str | None
+    song_label: str
+    drop_n: int | None
+    bars: float | None
+    drop_missing: bool
+
+
+# ------------------------------------------------------------------ helpers
+
+def mmss(t: float) -> str:
+    t = max(0.0, t)
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def _anchor(d: EffectiveDrop) -> float:
+    return d.anchor_t if d.anchor_t is not None else d.t
+
+
+def _period(a: EffectiveAnalysis) -> float:
+    b = a.grid.beats
+    return (b[-1].t - b[0].t) / (len(b) - 1) if len(b) > 1 else 0.5
+
+
+def _nearest_beat(a: EffectiveAnalysis, t: float) -> int:
+    ts = [b.t for b in a.grid.beats]
+    i = bisect.bisect_left(ts, t)
+    if i == 0:
+        return 0
+    if i == len(ts):
+        return len(ts) - 1
+    return i if ts[i] - t < t - ts[i - 1] else i - 1
+
+
+def _beat_pos(a: EffectiveAnalysis, t: float) -> float | None:
+    """Fractional grid-beat index of `t`; None outside the grid."""
+    beats = a.grid.beats
+    if len(beats) < 2 or t < beats[0].t - 1e-6 or t > beats[-1].t + 1e-6:
+        return None
+    ts = [b.t for b in beats]
+    i = min(max(bisect.bisect_right(ts, t) - 1, 0), len(ts) - 2)
+    return i + (t - ts[i]) / (ts[i + 1] - ts[i])
+
+
+def _song_of(a: EffectiveAnalysis | None, t: float) -> tuple[EffectiveSong | None, str]:
+    """The song containing `t` and its label, or (None, "")."""
+    if a is None:
+        return None, ""
+    for i, s in enumerate(a.songs):
+        if s.start <= t < s.end or (i == len(a.songs) - 1 and t == s.end):
+            return s, s.name or f"Song {i + 1}"  # the UI's label rule (ui/src/lib/songMap.ts)
+    return None, ""
+
+
+def range_name(a: EffectiveAnalysis | None, start: float, end: float) -> str:
+    _, label = _song_of(a, start)
+    span = f"{mmss(start)}–{mmss(end)}"
+    return f"{label} · {span}" if label else span
+
+
+# ------------------------------------------------------------------ spans
+
+def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, float]:
+    """8 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
+    beats = a.grid.beats
+    if not beats:
+        return max(0.0, drop.t), min(a.duration_s, drop.t)
+    k = _nearest_beat(a, drop.t)
+    lo = beats[max(k - BEFORE_BEATS, 0)].t
+    hi = beats[min(k + AFTER_BEATS, len(beats) - 1)].t
+    return max(0.0, lo), min(a.duration_s, hi)
+
+
+def _snap_end(a: EffectiveAnalysis, t: float) -> float:
+    reach = SNAP_BEATS * _period(a) + 1e-6
+    best = None
+    for b in a.grid.beats:
+        if b.beat_in_bar == 1 and b.bar >= 1 and b.confidence >= SNAP_CONFIDENCE and abs(b.t - t) <= reach:
+            if best is None or abs(b.t - t) < abs(best - t):
+                best = b.t
+    return t if best is None else best
+
+
+def snap_span(a: EffectiveAnalysis, start: float, end: float) -> tuple[float, float]:
+    """Each end goes to the nearest confident downbeat within 4 beats, else stays. TooShort below 4 beats."""
+    s, e = _snap_end(a, start), _snap_end(a, end)
+    if e <= s or (e - s) < MIN_BEATS * _period(a) - 1e-6:
+        raise TooShort("Pick a longer range: a clip is at least one bar.")
+    return s, e
+
+
+# ------------------------------------------------------------------ views
+
+def clip_views(clips: list[Clip], a: EffectiveAnalysis | None) -> list[ClipView]:
+    out: list[ClipView] = []
+    for c in sorted(clips, key=lambda c: (c.start, c.id)):
+        is_drop = c.source == "drop" and c.drop_t is not None
+        song, label = _song_of(a, c.drop_t if is_drop else c.start)
+        drop_n: int | None = None
+        missing = False
+        if c.source == "drop":
+            match = None
+            if a is not None and is_drop:
+                match = next((d for d in a.drops if d.visible and abs(_anchor(d) - c.drop_t) <= DROP_MATCH_S), None)
+            missing = match is None
+            if match is not None and song is not None:
+                inside = sorted((d for d in a.drops if d.visible and song.start <= d.t < song.end), key=lambda d: d.t)
+                drop_n = next((i + 1 for i, d in enumerate(inside) if d is match), None)
+        if c.name is not None:
+            name, auto = c.name, False
+        elif c.source == "drop":
+            name = (f"{label} · Drop {drop_n}" if label and drop_n is not None
+                    else f"Drop at {mmss(c.drop_t if c.drop_t is not None else c.start)}")
+            auto = True
+        else:
+            name, auto = range_name(a, c.start, c.end), False
+        pa, pb = (_beat_pos(a, c.start), _beat_pos(a, c.end)) if a is not None else (None, None)
+        bars = round((pb - pa) / 4, 2) if pa is not None and pb is not None else None
+        out.append(ClipView(id=c.id, start=c.start, end=c.end, name=name, auto_name=auto, source=c.source,
+                            song_id=song.id if song else None, song_label=label, drop_n=drop_n,
+                            bars=bars, drop_missing=missing))
+    return out
+
+
+# ------------------------------------------------------------------ PATCH ops
+
+class _Op(BaseModel):
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
+
+
+class AddDrop(_Op):
+    op: Literal["add_drop"]
+    t: float
+
+
+class AddSpan(_Op):
+    op: Literal["add_span"]
+    start: float
+    end: float
+    name: str | None = None
+
+
+class Rename(_Op):
+    op: Literal["rename"]
+    id: str
+    name: str | None
+
+
+class Remove(_Op):
+    op: Literal["remove"]
+    id: str
+
+
+class Restore(_Op):
+    op: Literal["restore"]
+    clips: list[Clip]
+
+
+Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore], Field(discriminator="op")]
+
+
+class OpsBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    ops: list[Op] = Field(min_length=1, max_length=MAX_OPS)
+
+
+def needs_analysis(ops: list) -> bool:
+    return any(isinstance(o, (AddDrop, AddSpan)) for o in ops)
+
+
+def _clean_name(i: int, name: str | None) -> str | None:
+    if name is None:
+        return None
+    name = name.strip()
+    if len(name) > NAME_MAX:
+        raise InvalidOp(i, f"Use a name of {NAME_MAX} characters or fewer.")
+    return name or None
+
+
+def _check_restore(i: int, clips: list[Clip], duration: float | None) -> None:
+    if len(clips) > MAX_CLIPS:
+        raise InvalidOp(i, f"Restore at most {MAX_CLIPS} clips.")
+    seen: set[str] = set()
+    for c in clips:
+        if not _ID.match(c.id) or c.id in seen:
+            raise InvalidOp(i, f"clip {c.id!r}: ids must be unique 12-character hex strings")
+        seen.add(c.id)
+        if not (math.isfinite(c.start) and math.isfinite(c.end)) or not 0 <= c.start < c.end:
+            raise InvalidOp(i, f"clip {c.id}: a clip must start before it ends, inside the set")
+        if duration is not None and c.end > duration + 1e-6:
+            raise InvalidOp(i, f"clip {c.id}: a clip must end inside the set")
+        if c.source == "drop" and (c.drop_t is None or not math.isfinite(c.drop_t)):
+            raise InvalidOp(i, f"clip {c.id}: a drop clip needs its drop time")
+        if c.source == "span" and c.name is None:
+            raise InvalidOp(i, f"clip {c.id}: a range clip needs a name")
+        if c.name is not None and (not c.name.strip() or len(c.name) > NAME_MAX):
+            raise InvalidOp(i, f"clip {c.id}: use a name of 1 to {NAME_MAX} characters")
+
+
+def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duration: float | None,
+              *, now: datetime | None = None) -> tuple[list[Clip], str | None, str | None]:
+    """(new clips, added id, existing id). All or nothing: InvalidOp on the first op that cannot apply;
+    `clips` is never mutated. `a` may be None only when `ops` has no add_drop / add_span."""
+    cur = list(clips)
+    added = existing = None
+    now = now or datetime.now(timezone.utc)
+    for i, op in enumerate(ops):
+        if isinstance(op, AddDrop):
+            assert a is not None
+            drop = next((d for d in a.drops if d.visible and (abs(d.t - op.t) <= DROP_MATCH_S
+                                                               or abs(_anchor(d) - op.t) <= DROP_MATCH_S)), None)
+            if drop is None:
+                raise InvalidOp(i, f"There is no drop at {mmss(op.t)}.")
+            at = _anchor(drop)
+            dup = next((c for c in cur if c.source == "drop" and c.drop_t is not None
+                        and abs(c.drop_t - at) <= DROP_MATCH_S), None)
+            if dup is not None:
+                existing, added = dup.id, None
+                continue
+            s, e = drop_clip_span(a, drop)
+            c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
+            cur.append(c)
+            added, existing = c.id, None
+        elif isinstance(op, AddSpan):
+            assert a is not None
+            if not 0 <= op.start < op.end <= (duration if duration is not None else a.duration_s) + 1e-6:
+                raise InvalidOp(i, "Pick a range inside the set.")
+            try:
+                s, e = snap_span(a, op.start, op.end)
+            except TooShort as exc:
+                raise InvalidOp(i, str(exc)) from None
+            s, e = max(0.0, s), min(a.duration_s, e)
+            name = _clean_name(i, op.name) or range_name(a, s, e)[:NAME_MAX]
+            c = Clip(id=secrets.token_hex(6), start=s, end=e, name=name, source="span", created_at=now)
+            cur.append(c)
+            added, existing = c.id, None
+        elif isinstance(op, Rename):
+            idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
+            if idx is None:
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            name = _clean_name(i, op.name)
+            if name is None and cur[idx].source == "span":
+                name = range_name(a, cur[idx].start, cur[idx].end)[:NAME_MAX]
+            cur[idx] = cur[idx].model_copy(update={"name": name})
+        elif isinstance(op, Remove):
+            if not any(c.id == op.id for c in cur):
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            cur = [c for c in cur if c.id != op.id]
+        else:
+            _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
+            cur = [c.model_copy() for c in op.clips]
+    return cur, added, existing
