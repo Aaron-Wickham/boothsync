@@ -8,6 +8,9 @@ import { projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { Dialog } from "../ui/Dialog";
+import { EmptyState } from "../ui/EmptyState";
+import { Field } from "../ui/Field";
+import { NextStepStrip } from "../ui/NextStepStrip";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
 
@@ -32,13 +35,28 @@ function SyncBadge({ p }: { p: ProjectSummary }) {
   return s.ok > 0 ? <span className="badge ok">Synced</span> : null;
 }
 
+const needsListen = (p: ProjectSummary) => (p.sync_summary ? p.sync_summary.review + p.sync_summary.manual_required : 0);
+
+/** The one next move on Projects home: open the newest project, or start one when it can't be opened. */
+function nextStep(projects: ProjectSummary[]) {
+  const newest = projects[0];
+  const online = projects.find((p) => !p.offline);
+  if (!newest.offline) {
+    const n = needsListen(newest);
+    const listen = n > 0 ? ` ${n === 1 ? "1 recording needs" : `${n} recordings need`} a listen.` : "";
+    return { body: `${newest.name} is your newest project.${listen}`, open: newest, primaryIsOpen: true };
+  }
+  if (online) {
+    return { body: `${newest.name} is offline. Connect its drive, or open ${online.name}.`, open: online, primaryIsOpen: false };
+  }
+  return { body: "Your projects are offline. Connect their drive to open them.", open: null, primaryIsOpen: false };
+}
+
 export default function ProjectsHome() {
-  const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [creating, setCreating] = useState(false);
-  const [selected, setSelected] = useState<number | null>(null);
-  const selectedRef = useRef<number | null>(null);
   const newBtn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const idBase = useId();
   const lost = useEngineLost();
 
@@ -72,41 +90,73 @@ export default function ProjectsHome() {
   }, [creating]);
 
   useEffect(() => {
-    // Keep the index in a ref too: two keys can arrive before React re-renders.
-    const move = (f: (s: number | null) => number) => {
-      selectedRef.current = f(selectedRef.current);
-      setSelected(selectedRef.current);
-    };
     const onKey = (e: KeyboardEvent) => {
-      if (creating || topLayerOpen() || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (creating || lost || topLayerOpen() || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setCreating(true);
-      } else if (e.key === "ArrowDown" && projects.length) {
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        // roving focus over the open rows; Enter then follows the focused link natively
+        const links = [...(list.current?.querySelectorAll<HTMLElement>("a.row-link") ?? [])];
+        if (!links.length) return;
         e.preventDefault();
-        move((s) => (s == null ? 0 : Math.min(projects.length - 1, s + 1)));
-      } else if (e.key === "ArrowUp" && projects.length) {
-        e.preventDefault();
-        move((s) => (s == null ? 0 : Math.max(0, s - 1)));
-      } else if (e.key === "Enter" && selectedRef.current != null && !(e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName))) {
-        const p = projects[selectedRef.current!];
-        if (p && !p.offline) navigate(`/p/${p.id}/import`);
+        const at = links.indexOf(document.activeElement as HTMLElement);
+        const to = at < 0 ? 0 : Math.min(links.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)));
+        links[to].focus();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [creating, projects, navigate]);
+  }, [creating, lost, projects]);
 
   const empty = load.state === "ready" && projects.length === 0;
+  const step = load.state === "ready" && projects.length > 0 ? nextStep(projects) : null;
+  const reasonId = `${idBase}-lost`;
+  const newProject = (primary: boolean) => (
+    <>
+      <button
+        ref={newBtn}
+        className={`btn${primary ? " primary" : ""}`}
+        disabled={lost}
+        aria-describedby={lost ? reasonId : undefined}
+        onClick={() => setCreating(true)}
+      >
+        New project
+      </button>
+      {lost && (
+        <span id={reasonId} className="muted">
+          Can't reach the engine.
+        </span>
+      )}
+    </>
+  );
 
   return (
     <main className="screen">
       <div className="screen-head">
         <h1>Projects</h1>
-        <button ref={newBtn} className={`btn${empty ? "" : " primary"}`} onClick={() => setCreating(true)}>
-          New project
-        </button>
+        {(load.state === "loading" || load.state === "error") && newProject(false)}
       </div>
+
+      {step && (
+        <NextStepStrip
+          title="Pick up where you left off."
+          action={step.primaryIsOpen ? (
+            <Link className="btn primary" to={`/p/${step.open!.id}/import`}>
+              Open {step.open!.name}
+            </Link>
+          ) : (
+            newProject(true)
+          )}
+          secondary={step.primaryIsOpen ? newProject(false) : step.open && (
+            <Link className="btn" to={`/p/${step.open.id}/import`}>
+              Open {step.open.name}
+            </Link>
+          )}
+        >
+          {step.body}
+        </NextStepStrip>
+      )}
 
       {load.state === "loading" && (
         <div className="panel" aria-busy="true">
@@ -135,29 +185,32 @@ export default function ProjectsHome() {
       )}
 
       {empty && (
-        <div className="panel panel-pad empty">
-          <p>No projects yet. Create one to start syncing footage.</p>
-          <button className="btn primary" onClick={() => setCreating(true)}>
-            New project
-          </button>
+        <div className="panel panel-pad">
+          <EmptyState
+            title="Start your first project"
+            action={newProject(true)}
+          >
+            Make one project per set, on the drive with your footage. You'll add the master audio and each camera next.
+          </EmptyState>
         </div>
       )}
 
       {load.state === "ready" && projects.length > 0 && (
         <div className="panel">
-          <ul className="rows projects">
-            {projects.map((p, i) => {
+          <ul ref={list} className="rows projects">
+            {projects.map((p) => {
               const descId = `${idBase}-${p.id}`;
-              const open = () => !p.offline && navigate(`/p/${p.id}/import`);
               return (
-                <li
-                  key={p.id}
-                  className={`${p.offline ? "offline" : ""}${selected === i ? " selected" : ""}`.trim()}
-                  aria-current={selected === i ? "true" : undefined}
-                  aria-describedby={descId}
-                  onClick={open}
-                >
-                  <span className="name grow">{p.name}</span>
+                <li key={p.id} className={p.offline ? "offline" : undefined} aria-describedby={p.offline ? descId : undefined}>
+                  {p.offline ? (
+                    <span className="name grow">{p.name}</span>
+                  ) : (
+                    <span className="name grow">
+                      <Link className="row-link" to={`/p/${p.id}/import`} aria-describedby={descId}>
+                        {p.name}
+                      </Link>
+                    </span>
+                  )}
                   {p.offline && (
                     <span className="badge offline">
                       <span aria-hidden="true">⊘ </span>Offline
@@ -172,13 +225,7 @@ export default function ProjectsHome() {
                   <span id={descId} className="sr-only">
                     {p.offline ? `Offline. Connect the drive with ${p.folder} to open.` : `Folder ${p.folder}`}
                   </span>
-                  {p.offline ? (
-                    <span className="meta">Connect drive</span>
-                  ) : (
-                    <Link className="btn" to={`/p/${p.id}/import`} aria-label={`Open ${p.name}`} onClick={(e) => e.stopPropagation()}>
-                      Open
-                    </Link>
-                  )}
+                  {p.offline && <span className="meta">Connect drive</span>}
                 </li>
               );
             })}
@@ -194,6 +241,7 @@ export default function ProjectsHome() {
 function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const formId = useId();
+  const reasonId = `${formId}-reason`;
   const [name, setName] = useState("");
   const [folder, setFolder] = useState<string | undefined>();
   const [defaultDir, setDefaultDir] = useState<string | null>(null);
@@ -239,6 +287,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const noName = !name.trim();
   const shown = folder ?? defaultDir;
   const target = shown ? projectFolder(shown, name) : null;
   return (
@@ -249,27 +298,26 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
       dismissible={!busy && name === ""}
       actions={
         <>
-          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>
+          {noName && (
+            <span id={reasonId} className="muted grow">
+              Give the project a name to create it.
+            </span>
+          )}
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" form={formId} className="btn primary" disabled={!name.trim() || busy}>
+          <button type="submit" form={formId} className="btn primary" disabled={noName || busy} aria-describedby={noName ? reasonId : undefined}>
             {busy ? "Creating…" : "Create project"}
           </button>
         </>
       }
     >
       <form id={formId} onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="np-name">Name</label>
-          <input
-            id="np-name"
-            className="input"
-            autoFocus
-            placeholder="#013 Panorama Bar"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
+        <Field label="Name" hint="For example: #013 Panorama Bar">
+          {({ id, describedBy }) => (
+            <input id={id} className="input" autoFocus aria-describedby={describedBy} value={name} onChange={(e) => setName(e.target.value)} />
+          )}
+        </Field>
         <div className="field">
           <span className="field-label">Folder</span>
           <div className="row">
@@ -279,6 +327,11 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
             <button type="button" className="btn" disabled={picking} onClick={chooseFolder}>
               {picking ? "Choose folder…" : "Choose folder"}
             </button>
+            {folder && !picking && (
+              <button type="button" className="btn" onClick={() => setFolder(undefined)}>
+                Use default folder
+              </button>
+            )}
           </div>
           {picking ? (
             <p className="hint">Finder picker is open. It may be behind this window.</p>

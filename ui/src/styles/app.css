@@ -157,10 +157,14 @@ a.btn:hover { text-decoration: none; }
 kbd { font: 500 var(--fs-sm) var(--font-mono); padding: 0 var(--sp-1); background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
 
 /* ---- Projects home ---- */
-.rows.projects > li { position: relative; cursor: pointer; }
-.rows.projects > li.offline { cursor: default; }
+.rows.projects > li { position: relative; }
+/* stretched link: the name link covers the whole row, so the row is one target */
+.rows.projects .row-link { color: var(--text); font-weight: 500; }
+.rows.projects .row-link::after { content: ""; position: absolute; inset: 0; }
+.rows.projects .row-link:focus-visible { outline: none; }
+.rows.projects > li:has(.row-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rows.projects > li:has(.row-link:hover), .rows.projects > li:has(.row-link:focus-visible) { background: var(--selected-bg); }
 .rows.projects > li.offline .name, .rows.projects > li.offline .path { color: var(--text-muted); }
-.rows.projects > li.selected { background: var(--selected-bg); box-shadow: inset 2px 0 0 var(--accent); }
 .rows.projects .path { width: 280px; flex: none; color: var(--text-muted); }
 .skeleton-row { height: var(--row-h); width: 100%; }
 .rows.sk > li { padding: 0; min-height: 0; }
