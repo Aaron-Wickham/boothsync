@@ -10,7 +10,9 @@ candidate is held (no cut) when the camera on screen is the one furthest behind 
 long as the shot stays within HOLD_MAX x its nominal rate; deficits are projected over the span
 being decided. A span through beat-unsure time with no cut point, longer than one nominal shot,
 stays with the camera on screen when it is still furthest behind once the span is counted
-(HOLD_MAX does not apply: a cut would only hand the span over). Where no camera has footage the span
+(HOLD_MAX does not apply: a cut would only hand the span over). With only one other camera to
+cut to, the camera at each cut is forced, so a seeded VARY chance holds one more candidate (while
+the shot stays within 2x its rate) to let a re-roll move the cuts. Where no camera has footage the span
 becomes one shot flagged `no_footage`, never a camera shown without footage.
 """
 from __future__ import annotations
@@ -43,6 +45,7 @@ ALIVE_FLOOR = 0.25
 JITTER = (0.9, 1.1)
 REPEAT_PENALTY = 0.8  # the camera on screen two shots ago, when >= 3 cameras can cover
 TIE = 0.02
+VARY = 0.08  # seeded chance to hold one more candidate when only one other camera can be cut to
 PARTIAL_NEAR = 0.10  # a partial-picture pick prefers a camera off screen within 10 % of the best
 ROLE_ORDER = {"dj_face": 0, "crowd": 1, "decks": 2, "wide": 3, "other": 4}
 _EPS = 1e-6
@@ -395,6 +398,9 @@ class _Gen:
             elif not forced and can_hold and others and self._ratio_hold(p, q, pool, targ, open_):
                 cut = False
                 open_.flags.add("held_ratio")
+            elif (not forced and can_hold and len(others) == 1 and self.rng.random() < VARY
+                  and self.beats.pos(q) - self.beats.pos(open_.start) <= 2 * open_.rate + _EPS):
+                cut = False  # one camera to cut to: the seed varies where the cuts fall instead
             elif others:
                 cam = self.pick(others, p, q, targ, len(cov))
             elif can_hold:

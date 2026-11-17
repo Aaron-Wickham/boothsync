@@ -282,6 +282,35 @@ def test_same_seed_identical_new_seed_differs():
     assert generate(a, tracks, recs, EditSettings(), 5, a.duration_s, inputs_hash="h").inputs_hash == "h"
 
 
+@pytest.mark.parametrize("ratios", [{"a": 60, "b": 40}, {"a": 40, "b": 60}], ids=["60-40", "40-60"])
+def test_two_cameras_reroll_varies_the_cut(ratios, monkeypatch):
+    """With two cameras the camera at every cut is forced, so the seed varies where cuts fall:
+    Re-roll all and a range re-roll both give a different cut, at the same shares and pace."""
+    import setcut.edit.generate as G
+
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    s = EditSettings(ratios=ratios)
+    key = lambda e: [(round(x.start, 6), x.camera_id) for x in e.shots]  # noqa: E731
+    base = gen(a, tracks, recs, s, seed=1)
+    keep = reroll_range(base, a.duration_s * 0.3, a.duration_s * 0.7)
+    edits = {}
+    for seed in range(2, 7):
+        e = edits[seed] = gen(a, tracks, recs, s, seed=seed)
+        assert key(e) != key(base), seed
+        assert no_repeats(e.shots)
+        for c, r in ratios.items():
+            assert shares(e)[c] == pytest.approx(r / 100, abs=0.05), (seed, shares(e))
+        r = gen(a, tracks, recs, s, seed=seed, fixed=keep)
+        check_valid(r, a.duration_s)
+        assert key(r) != key(base), seed
+        assert no_repeats(r.shots)
+    monkeypatch.setattr(G, "VARY", 0.0)
+    for seed, e in edits.items():
+        plain = gen(a, tracks, recs, s, seed=seed).stats.median_shot_beats
+        assert abs(e.stats.median_shot_beats - plain) <= 1.0, (seed, e.stats.median_shot_beats, plain)
+
+
 def _video(rid, motion):
     n = len(motion)
     return VideoAnalysis(rec_id=rid, proxy_mtime_ns=0, usable=[True] * n, motion=list(motion), shake=[0.0] * n)
