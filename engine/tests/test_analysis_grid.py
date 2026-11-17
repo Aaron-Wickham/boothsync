@@ -132,14 +132,14 @@ def check_backstop(g):
 
 def check_aligned(r, a):
     """align_grid keeps bars, never raises a confidence, only grows unsure spans, and moves beats
-    only as whole recorded stretches, by less than ALIGN_MAX_BEATS of a beat."""
+    only as whole recorded stretches, by at most ALIGN_SHIFT_MAX of a beat."""
     assert [(b.bar, b.beat_in_bar) for b in a.beats] == [(b.bar, b.beat_in_bar) for b in r.beats]
     assert a.contested == r.contested
     t0, t1 = np.array([b.t for b in r.beats]), np.array([b.t for b in a.beats])
     assert np.all(np.array([b.confidence for b in a.beats]) <= np.array([b.confidence for b in r.beats]))
     assert all(any(s <= s0 and e0 <= e for s, e in a.unsure) for s0, e0 in r.unsure)
     moved = np.abs(t1 - t0) > 1e-6
-    assert np.all(np.abs(t1 - t0) <= G.ALIGN_MAX_BEATS * G._periods(t0) + 1e-3)
+    assert np.all(np.abs(t1 - t0) <= G.ALIGN_SHIFT_MAX * G._periods(t0) + 1e-3)
     assert np.all([any(s - 1e-3 <= x <= e + 1e-3 for s, e, _ in a.shifted) for x in t1[moved]])
     check_backstop(a)
 
@@ -895,3 +895,24 @@ def test_discontinuity_fill_drift_bound():
     expect = np.where(fwd, k_fwd, k_bwd) * abs(pa - pb)
     assert np.allclose(drift[fill], expect, atol=1e-3)
     assert drift[np.flatnonzero(t >= tb0 - 1e-6)[0]] == 0.0  # the seam beat is tracked
+
+
+@pytest.mark.parametrize("synth_sr", [11025, 16000, 22050, 32000])
+def test_tempo_jump_at_production_envelope_rate_never_confident_and_wrong(synth_sr):
+    """Reviewer c4.py / c4b.py: the 140 -> 162 fixture synthesised at these rates and decoded at
+    8 kHz as in production left the old run's bent last beats (171.38 s, 46 ms off) confident:
+    the first new-tempo beat carried a half-transitioned smoothed period (< 15% off) and was taken
+    as the last old-tempo beat. Checked through build -> refine -> align."""
+    audio, sr, beats, downs, parts = make_drum_loop(step_curve(140, 162), 200, sr=synth_sr, return_stems=True)
+    beats = np.array(beats)
+    raw = RawBeats(beats=q(beats), downbeats=q(downs))
+    x, d = resample(audio, sr, G.ENV_SR), resample(parts["drums"], sr, G.ENV_SR)
+    g = G.build_grid(raw, G.low_onset_from_signal(x, G.ENV_SR, RATE), RATE, (0.0, len(audio) / sr))
+    r = G.refine_grid(g, raw, G.kick_onset_from_signal(d, G.ENV_SR, RATE), RATE)
+    bands = G.band_onsets_from_signal(resample(audio, sr, G.ALIGN_SR), G.ALIGN_SR, G.ALIGN_RATE)
+    a = G.align_grid(r, G.kick_onset_from_signal(d, G.ENV_SR, G.ALIGN_RATE), G.ALIGN_RATE, bands)
+    for name, grid in (("build", g), ("refine", r), ("align", a)):
+        gt, conf = times(grid), np.array([b.confidence for b in grid.beats])
+        near = np.array([np.min(np.abs(beats - t)) for t in gt])
+        assert np.all(near[conf >= 0.5] < 0.02), (name, [(round(t, 2), round(e * 1e3), c) for t, e, c in
+                                                          zip(gt, near, conf) if c >= 0.5 and e >= 0.02])

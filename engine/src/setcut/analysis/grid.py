@@ -3,7 +3,12 @@
 Every cut snaps to this grid, so the rule is "never confident-and-wrong": anything that cannot be
 made trustworthy is reported as an `unsure` span instead.
 
-Pipeline (all pure numpy; the only I/O is `low_onset_envelope` / `kick_onset_envelope`):
+Pipeline (all pure numpy; the only I/O is `low_onset_envelope` / `kick_onset_envelope` /
+`band_onset_envelopes`). Memory: those three decode the whole file at once (ffmpeg, mono float32:
+a 35-min set is ~67 MB at ENV_SR, ~185 MB at ALIGN_SR) and work on it whole -- the low band in
+float64 (~4 full-length arrays, ~0.5 GB at 8 kHz), the kick envelope in float32 with float64
+running sums, the band envelopes in 60 s blocks. Measured on the real masters: ~2.3-2.6 GB peak
+for a process that separated, enveloped and gridded two sets in turn (separation itself streams).
 1. Period prior: robust local mode of raw inter-beat intervals (never the plain median, which the
    50 fps frame quantisation of beat_this biases). The local prior (+-60 s) is confined to +-15% of
    the set-wide mode, so a long lock-up or a stretch of half-beat extras cannot drag it to x1.25 /
@@ -57,7 +62,7 @@ Pipeline (all pure numpy; the only I/O is `low_onset_envelope` / `kick_onset_env
    offsets from that envelope. Only beat confidences change, only upwards; unsure spans are
    recomputed with the same backstop, so they can only shrink.
 5c. `align_grid` (optional, after Demucs; ruling R11): a stretch-level kick alignment guard. Where
-   the drums stem's kick sits consistently 25 ms..0.3 beat off the grid for >= 2 bars (beat_this
+   the drums stem's kick sits consistently 25 ms..0.2 beat off the grid for >= 2 bars (beat_this
    itself was seen 50-65 ms off for minutes on real masters), the master's hats and mids onset
    folds are asked to corroborate the same shift: if they do, the whole stretch moves by one
    offset (never per-beat snapping, ruling R6) and is recorded in `Grid.shifted`; if not, the
@@ -152,12 +157,15 @@ ALIGN_WIN = 8  # beats per window ...
 ALIGN_MIN_PEAKS = 6  # ... of which at least this many have a significant kick peak
 ALIGN_IQR = 0.012  # s: their offsets' IQR must be below this
 ALIGN_MIN = 0.025  # s: |median offset| at least this ...
-ALIGN_MAX_BEATS = 0.3  # ... and at most this fraction of a beat (also the kick-peak search window)
+ALIGN_SHIFT_MAX = 0.2  # ... and at most this fraction of a beat (real masters: <= ~0.16). A
+#   consistent 1/4-beat offset is a 16th-note kick, not a late grid, and on the 8th-note folds it
+#   would alias onto 16th hats / mids
+ALIGN_MAX_BEATS = 0.3  # kick-peak search window (fraction of a beat either side)
 ALIGN_PEAK_SEP = 0.010  # s: a kick-envelope peak is the maximum over at least this either side
 ALIGN_PEAK_FRAC = 0.3  # a kick peak is significant at this fraction of the typical per-beat peak
 ALIGN_CORROB = 0.015  # s: a master band's folded onset peak must sit this close to the kick shift
 ALIGN_REF_BEATS = 64  # clean beats this close to a stretch give its bands' reference folds
-ALIGN_REF_MAX = 0.030  # s: a band's timing bias on clean beats is at most this (else not trusted)
+ALIGN_REF_MAX = 0.015  # s: a band reference may carry the corroboration at most this far (else 0)
 FOLD_CONTRAST = 1.5  # a band fold whose peak is under this x its median says nothing
 FOLD_REF_CONTRAST = 1.2  # ... for a reference fold (many beats, several tracks: broader)
 
@@ -224,17 +232,17 @@ def kick_onset_from_signal(x: np.ndarray, sr: int, rate: int = ENV_RATE) -> np.n
     attack, the exact offset depending on the kick (about -3..+8 ms: -3 ms on the synthetic test
     kick, +5 ms on a Demucs-separated synthetic techno kick, ~0 on clean real stretches), so its
     users learn the offset from the data (`_onset_window`, `align_grid`'s set-wide bias)."""
-    x = np.asarray(x, dtype=np.float64)
+    x = np.asarray(x, dtype=np.float32)  # float32 signal (a whole set's drums stem), float64 sums
     n = int(len(x) * rate / sr)
     if len(x) < sr // 10:
         return np.zeros(max(1, n), dtype=np.float32)
-    y = sosfilt(butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos"), x)
+    y = sosfilt(butter(4, KICK_LP, btype="lowpass", fs=sr, output="sos").astype(np.float32), x)
     w = max(1, int(round(KICK_WIN * sr)))
-    c = np.concatenate([[0.0], np.cumsum(y * y)])
+    c = np.concatenate([[0.0], np.cumsum(np.square(y), dtype=np.float64)])
     centres = np.round(np.arange(n) * sr / rate).astype(np.int64)
     pre = (c[np.clip(centres, 0, len(y))] - c[np.clip(centres - w, 0, len(y))]) / w
     post = (c[np.clip(centres + w, 0, len(y))] - c[np.clip(centres, 0, len(y))]) / w
-    floor = 0.01 * float(np.mean(y * y)) + 1e-12
+    floor = 0.01 * float(c[-1] / len(y)) + 1e-12
     return np.maximum(np.log10(post + floor) - np.log10(pre + floor), 0.0).astype(np.float32)
 
 
@@ -817,23 +825,35 @@ def _tempo_jump_guard(pers: list[np.ndarray], conf: np.ndarray) -> np.ndarray:
     judged in BPM, symmetrically (max / min), not as a period ratio (140 -> 162 BPM is +15.7%, but
     the period only shrinks 13.6%). It is a jump if it is one in ANY of `pers` (per-beat period
     estimates: the local beat interval, which sees an instant step at once, and the reported +-16
-    beat tempo fit, which smears it but is what downstream reads as the tempo)."""
+    beat tempo fit, which smears it but is what downstream reads as the tempo). "The last confident
+    beat at the old tempo" walks back over confident beats already more than ANCHOR_DEV off the old
+    tempo in either estimate: the bent tail of the old run, and a first new-tempo beat whose
+    smoothed period is only part-way there (under the jump on its own), which would otherwise
+    become the anchor and leave the bent tail confident (seen 46 ms off at 0.82)."""
     conf = conf.copy()
     good = np.flatnonzero(conf >= CONF_THRESHOLD)
-    refs, last_k = [[] for _ in pers], None
+    refs, seen = [[] for _ in pers], []  # confident beats since the last reset
+
+    def off_tempo(j, meds) -> bool:  # already more than ANCHOR_DEV from the old tempo
+        return any(max(per[j], r) / min(per[j], r) - 1 > ANCHOR_DEV for per, r in zip(pers, meds))
+
     for k in good:
-        if len(refs[0]) >= 4 and any(
-            max(per[k], r) / min(per[k], r) - 1 > TEMPO_JUMP
-            for per, r in ((per, float(np.median(ref[-16:]))) for per, ref in zip(pers, refs))
-        ):
-            lo = max(0, last_k - BEATS_PER_BAR) if last_k is not None else k
+        meds = [float(np.median(ref[-16:])) for ref in refs] if refs[0] else []
+        if len(refs[0]) >= 4 and any(max(per[k], r) / min(per[k], r) - 1 > TEMPO_JUMP for per, r in zip(pers, meds)):
+            # the last confident beat still at the old tempo: walk back over beats already
+            # bending towards the new one (a run's smoothed tail, a half-transitioned first beat
+            # of the new run whose period alone is under the jump), which are capped too
+            back = len(seen) - 1
+            while back >= 0 and off_tempo(seen[back], meds):
+                back -= 1
+            lo = max(0, seen[back] - BEATS_PER_BAR) if back >= 0 else (seen[0] if seen else k)
             hi = min(len(conf), k + BEATS_PER_BAR + 1)
             conf[lo:hi] = np.minimum(conf[lo:hi], DISC_CONF)
-            refs, last_k = [[] for _ in pers], None
+            refs, seen = [[] for _ in pers], []
             continue
         for per, ref in zip(pers, refs):
             ref.append(per[k])
-        last_k = k
+        seen.append(k)
     return conf
 
 
@@ -1039,7 +1059,7 @@ def _finish(st: _State, contested) -> Grid:
         unsure.insert(0, (s0, float(t[0] - p[0] / 2)))
     if s1 - t[-1] > bar_s:
         unsure.append((float(t[-1] + p[-1] / 2), s1))
-    unsure = [(round(s, 3), round(e, 3)) for s, e in _merge(unsure, 2 * bar_s)]
+    unsure = [(round(float(s), 3), round(float(e), 3)) for s, e in _merge(unsure, 2 * bar_s)]
     # contract backstop: no beat inside a final (merged) unsure span is reported as confident
     for s, e in unsure:
         inside = (t >= s) & (t <= e)
@@ -1054,7 +1074,7 @@ def _finish(st: _State, contested) -> Grid:
                               confidence=round(float(conf[i]), 3)))
 
     g = Grid(beats=beats, tempo=tempo, unsure=unsure,
-             contested=[(round(s, 3), round(e, 3)) for s, e in contested])
+             contested=[(round(float(s), 3), round(float(e), 3)) for s, e in contested])
     g._state = st
     return g
 
@@ -1131,13 +1151,14 @@ def _kick_offsets(t: np.ndarray, p: np.ndarray, env: np.ndarray, rate: int) -> n
     return off
 
 
-def _kick_stretches(o: np.ndarray, p: np.ndarray) -> list[tuple[int, int, float]]:
-    """Stretches [i, j) of >= ALIGN_WIN beats (2 bars) whose kick sits consistently off the grid:
-    every ALIGN_WIN-beat window in them has >= ALIGN_MIN_PEAKS significant kick peaks with offset
-    IQR < ALIGN_IQR and |median| in [ALIGN_MIN, ALIGN_MAX_BEATS beat]; overlapping windows with
-    medians within ALIGN_IQR of each other chain into one stretch, which is then trimmed to beats
-    whose own offset agrees with its median (a window can reach a beat or two past the shift).
-    -> (i, j, median offset)."""
+def _kick_stretches(o: np.ndarray, p: np.ndarray) -> list[tuple[int, int, int, int, float]]:
+    """Stretches of >= ALIGN_WIN beats (2 bars) whose kick sits consistently off the grid: every
+    ALIGN_WIN-beat window in them has >= ALIGN_MIN_PEAKS significant kick peaks with offset IQR <
+    ALIGN_IQR and |median| in [ALIGN_MIN, ALIGN_SHIFT_MAX beat]. Overlapping windows with medians
+    within ALIGN_IQR of each other chain into one group [i0, j0) (never overlapping the previous
+    one, so no beat is moved twice); its core [i, j) is trimmed to the beats whose own offset agrees
+    with the group's median (a window reaches a beat or two past a shift; the offset may glide).
+    -> (i0, j0, i, j, median offset of the core); a core under ALIGN_WIN beats has i == j."""
     groups: list[list] = []
     for s in range(len(o) - ALIGN_WIN + 1):
         v = o[s : s + ALIGN_WIN]
@@ -1145,23 +1166,23 @@ def _kick_stretches(o: np.ndarray, p: np.ndarray) -> list[tuple[int, int, float]
         if len(v) < ALIGN_MIN_PEAKS:
             continue
         q1, med, q3 = np.percentile(v, [25, 50, 75])
-        top = ALIGN_MAX_BEATS * float(np.median(p[s : s + ALIGN_WIN]))
+        top = ALIGN_SHIFT_MAX * float(np.median(p[s : s + ALIGN_WIN]))
         if not (q3 - q1 < ALIGN_IQR and ALIGN_MIN <= abs(med) <= top):
             continue
         if groups and s <= groups[-1][1] and abs(med - groups[-1][2]) < ALIGN_IQR:
             groups[-1][1], groups[-1][2] = s + ALIGN_WIN, med
-        else:  # never overlapping the previous stretch: no beat is moved twice
+        else:
             groups.append([max(s, groups[-1][1]) if groups else s, s + ALIGN_WIN, med])
     out = []
     for i0, j0, _ in groups:
         v = o[i0:j0]
         m = float(np.nanmedian(v))
         idx = np.flatnonzero(~np.isnan(v) & (np.abs(v - m) <= ALIGN_IQR))
-        if not len(idx):
-            continue
-        i, j = i0 + int(idx[0]), i0 + int(idx[-1]) + 1
-        if j - i >= ALIGN_WIN:
-            out.append((i, j, float(np.nanmedian(o[i:j]))))
+        i, j = (i0 + int(idx[0]), i0 + int(idx[-1]) + 1) if len(idx) else (i0, i0)
+        if j - i < ALIGN_WIN:
+            out.append((i0, j0, i0, i0, m))
+        else:
+            out.append((i0, j0, i, j, float(np.nanmedian(o[i:j]))))
     return out
 
 
@@ -1204,8 +1225,13 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
     for the stretch, never per-beat snapping, ruling R6); confidences, bars and tempo stay, the
     tempo entries keep following their downbeats, and the stretch is recorded in `Grid.shifted`.
     Not corroborated (the kick alone disagrees: a different kick pattern, a second deck): the
-    stretch is capped below CONF_THRESHOLD. Either way, up to a bar of beats just outside a stretch
-    whose own kick is still > 20 ms off on the same side (a ramp into the shift) is capped too.
+    stretch is capped below CONF_THRESHOLD. What one shift cannot fix is capped too: the beats a
+    corroborated group was trimmed off (unless their own kick is within 20 ms of the grid), shifted
+    beats whose own kick is > 20 ms from the shift (the offset glides), and the run of beats just
+    outside a group whose own kick is still > 20 ms off on the same side (a ramp into it, or a
+    glide past ALIGN_SHIFT_MAX). The applied shift makes one beat interval at each end of a
+    shifted stretch longer / shorter by the shift (up to ALIGN_SHIFT_MAX beat): read the tempo from
+    `tempo`, not from single beat intervals.
     Unsure spans are extended accordingly (same half-beat padding, 2-bar merging and backstop as
     `build_grid`); nothing becomes more confident. A pure function of the stored Grid fields (works
     on a grid reloaded from JSON); the result carries no `build_grid` working state."""
@@ -1220,50 +1246,72 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
     clean = (conf >= CONF_THRESHOLD) & (np.abs(np.nan_to_num(off, nan=1.0)) <= 0.020)
     bias = float(np.clip(np.median(off[clean]), -0.015, 0.015)) if clean.sum() >= 16 else 0.0
     o = off - bias
-    stretches = _kick_stretches(o, p)
-    if not stretches:
+    groups = _kick_stretches(o, p)
+    if not groups:
         return out
 
     inside = np.zeros(len(t), dtype=bool)
-    for i, j, _ in stretches:
-        inside[i:j] = True
+    for i0, j0, _, _, _ in groups:
+        inside[i0:j0] = True
     clean &= ~inside
     envs = {name: np.asarray(band_envs[name], dtype=np.float64) for name in ("hats", "mids") if name in band_envs}
+    iv = np.diff(t)
+    # a break between beats k and k + 1: the interval jumps (tempo step, phase seam, gap)
+    brk = np.zeros(max(0, len(t) - 1), dtype=bool)
+    if len(iv) > 1:
+        r = np.abs(iv[1:] / iv[:-1] - 1) > JUNCTION_DEV
+        brk[1:] |= r
+        brk[:-1] |= r
 
-    def ref_peak(env: np.ndarray, i: int, j: int) -> float:
-        """The band's own timing bias: where its fold peaks on clean beats (kick on the grid) near
-        [i, j) -- within +-ALIGN_REF_BEATS, else +-4 x that, else the whole set; the first that is
-        clear (many beats, often from several tracks: a broader fold, so a lower contrast bar than
-        a stretch's own fold) and plausible (|bias| <= ALIGN_REF_MAX). None of them: 0 (the band
-        envelopes are zero-phase)."""
-        for w in (ALIGN_REF_BEATS, 4 * ALIGN_REF_BEATS, len(t)):
-            sel = np.flatnonzero(clean[max(0, i - w) : j + w]) + max(0, i - w)
-            if len(sel) >= 16:
-                sel = sel[:: max(1, len(sel) // 2000)]
-                pk = _fold_peak(_fold(env, rate, t[sel], p[sel]), float(np.median(p[sel])), FOLD_REF_CONTRAST)
-                if pk is not None and abs(pk) <= ALIGN_REF_MAX:
-                    return pk
-        return 0.0
+    def ref_peak(env: np.ndarray, i0: int, j0: int) -> float:
+        """The band's own timing bias: where its fold peaks on the clean beats (confident, kick on
+        the grid) of the same continuous stretch as [i0, j0) -- walking out from it, up to
+        ALIGN_REF_BEATS each side, stopping at an unsure beat, another group or an interval
+        break. Fewer than 16 such beats, no clear peak, or a bias over ALIGN_REF_MAX (the
+        reference must never carry a corroboration further than that: it may come from the
+        previous track of a seamless mix): 0 (the band envelopes are zero-phase)."""
+        sel = []
+        for ks, step in ((range(i0 - 1, -1, -1), 1), (range(j0, len(t)), -1)):
+            for n, k in enumerate(ks):
+                nb = k + step  # the neighbour towards the group
+                if n >= ALIGN_REF_BEATS or conf[k] < CONF_THRESHOLD or inside[k] or brk[min(k, nb)]:
+                    break
+                if clean[k]:
+                    sel.append(k)
+        if len(sel) < 16:
+            return 0.0
+        sel = np.array(sorted(sel))
+        pk = _fold_peak(_fold(env, rate, t[sel], p[sel]), float(np.median(p[sel])), FOLD_REF_CONTRAST)
+        return pk if pk is not None and abs(pk) <= ALIGN_REF_MAX else 0.0
 
     new_t, new_c = t.copy(), conf.copy()
     shifted = list(grid.shifted)
-    for i, j, m in stretches:
-        per = float(np.median(p[i:j]))
-        agree = []
-        for name in ("hats", "mids"):
-            if name not in envs:
-                agree.append(False)
-                continue
-            pk = _fold_peak(_fold(envs[name], rate, t[i:j], p[i:j]), per)
-            ref = ref_peak(envs[name], i, j)
-            agree.append(pk is not None and abs(_wrap8(pk - ref - m, per)) <= ALIGN_CORROB)
-        if all(agree):
+    for i0, j0, i, j, m in groups:
+        ok = j > i
+        if ok:
+            per = float(np.median(p[i:j]))
+            for name in ("hats", "mids"):
+                if name not in envs:
+                    ok = False
+                    break
+                pk = _fold_peak(_fold(envs[name], rate, t[i:j], p[i:j]), per)
+                ref = ref_peak(envs[name], i0, j0)
+                ok = ok and pk is not None and abs(_wrap8(pk - ref - m, per)) <= ALIGN_CORROB
+        if ok:
             new_t[i:j] = t[i:j] + m
             shifted.append((round(float(new_t[i]), 4), round(float(new_t[j - 1]), 4), round(m * 1e3, 1)))
+            # what one shift cannot fix stays below the threshold: the group's trimmed ends (unless
+            # their own kick is on the grid) and shifted beats whose own kick is > 20 ms from the
+            # shift (the offset glides inside the stretch)
+            for k in [*range(i0, i), *range(j, j0)]:
+                if np.isnan(o[k]) or abs(o[k]) > 0.020:
+                    new_c[k] = min(new_c[k], DISC_CONF)
+            far = np.flatnonzero(~np.isnan(o[i:j]) & (np.abs(o[i:j] - m) > 0.020)) + i
+            new_c[far] = np.minimum(new_c[far], DISC_CONF)
         else:
-            new_c[i:j] = np.minimum(new_c[i:j], DISC_CONF)
-        for ks in (range(i - 1, max(-1, i - 1 - BEATS_PER_BAR), -1), range(j, min(len(t), j + BEATS_PER_BAR))):
-            for k in ks:  # a ramp into the shift: beats still > 20 ms off on the same side
+            new_c[i0:j0] = np.minimum(new_c[i0:j0], DISC_CONF)
+        for ks in (range(i0 - 1, -1, -1), range(j0, len(t))):
+            for k in ks:  # a ramp into / glide out of the group: beats still > 20 ms off, same side
                 if inside[k] or np.isnan(o[k]) or abs(o[k]) <= 0.020 or np.sign(o[k]) != np.sign(m):
                     break
                 new_c[k] = min(new_c[k], DISC_CONF)
@@ -1275,7 +1323,8 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
         lo = min([float(new_t[0])] + [s for s, _ in unsure])
         hi = max([float(new_t[-1])] + [e for _, e in unsure])
         bar_s = BEATS_PER_BAR * float(np.median(pn))
-        unsure = [(round(s, 3), round(e, 3)) for s, e in _merge(unsure + _spans(new_t, pn, capped, lo, hi), 2 * bar_s)]
+        unsure = [(round(float(s), 3), round(float(e), 3))
+                  for s, e in _merge(unsure + _spans(new_t, pn, capped, lo, hi), 2 * bar_s)]
     for s, e in unsure:  # contract backstop, as in `_finish`
         sel = (new_t >= s) & (new_t <= e)
         new_c[sel] = np.minimum(new_c[sel], DISC_CONF)
