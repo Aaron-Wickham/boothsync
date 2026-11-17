@@ -2,12 +2,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError } from "../lib/errors";
-import { MOTIONS, PRESET_ROLES } from "../lib/cameraOptions";
+import { MOTIONS, roleOptions } from "../lib/cameraOptions";
 import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
 import { formatDuration } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
 import { MenuButton } from "../ui/Menu";
+import { InfoTip } from "../ui/InfoTip";
 import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
 import RecordingRow from "./RecordingRow";
@@ -30,6 +31,7 @@ interface Props {
 }
 
 const firstLine = (s: string) => s.split("\n")[0].trim().replace(/\.$/, "");
+const NEW_ROLE = "__new__";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default function CameraCard({ project, camera, jobs, jobEta, env, readOnly, autoEdit, onEditStarted, checkingLut, onCheckLut, onChanged, upsertJob }: Props) {
@@ -42,7 +44,12 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const [draft, setDraft] = useState("");
   const finished = useRef(false);
   const refocus = useRef(false);
-  const labelRef = useRef<HTMLHeadingElement>(null);
+  const renameRef = useRef<HTMLButtonElement>(null);
+
+  const [newRole, setNewRole] = useState<string | null>(null);
+  const [pathOpen, setPathOpen] = useState(false);
+  const pasteRef = useRef<HTMLButtonElement>(null);
+  const refocusPaste = useRef(false);
 
   const [picking, setPicking] = useState<PickKind | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -62,7 +69,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   useEffect(() => {
     if (!editing && refocus.current) {
       refocus.current = false;
-      labelRef.current?.focus();
+      renameRef.current?.focus();
     }
   }, [editing]);
 
@@ -97,6 +104,19 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     setEditing(false);
     const v = draft.trim();
     if (v && v !== view.label) void save({ label: v }, "name");
+  }
+
+  useEffect(() => {
+    if (!pathOpen && refocusPaste.current) {
+      refocusPaste.current = false;
+      pasteRef.current?.focus();
+    }
+  }, [pathOpen]);
+
+  function commitRole(keep: boolean) {
+    const v = (newRole ?? "").trim();
+    setNewRole(null);
+    if (keep && v && v !== view.role) void save({ role: v }, "role");
   }
 
   async function startImport(paths: string[]) {
@@ -142,6 +162,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const total = recs.reduce((s, r) => s + r.duration_s, 0);
   const importJob = latestJob(jobs, "import", camera.id);
   const importing = importJob?.status === "queued" || importJob?.status === "running";
+  const liveIds = new Set([camera.id, ...recs.map((r) => r.id)]);
+  const liveJobs = jobs.filter((j) => (j.status === "queued" || j.status === "running") && j.target !== null && liveIds.has(j.target)).length;
   const importFailed = importJob?.status === "failed" ? importJob : null;
   const pickBtn = (kind: PickKind, idle: string) => (
     <button type="button" className="btn" disabled={readOnly || picking !== null} onClick={() => void pickAndImport(kind)}>
@@ -175,18 +197,10 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           />
         ) : (
           <>
-            <h2
-              ref={labelRef}
-              id={labelId}
-              aria-description="Press Enter to rename"
-              className="cam-label"
-              tabIndex={readOnly ? undefined : 0}
-              onClick={startEdit}
-              onKeyDown={(e) => e.key === "Enter" && startEdit()}
-            >
+            <h2 id={labelId} className="cam-label">
               {view.label}
             </h2>
-            <button type="button" className="btn ghost" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
+            <button ref={renameRef} type="button" className="btn ghost" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
               ✎
             </button>
           </>
@@ -196,16 +210,44 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             {view.label}
           </span>
         )}
-        <label className="inline-field">
-          Role
-          <select className="input" value={view.role} disabled={readOnly} onChange={(e) => void save({ role: e.target.value as Role }, "role")}>
-            {PRESET_ROLES.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
+        {newRole === null ? (
+          <label className="inline-field">
+            Role
+            <select
+              className="input"
+              value={view.role}
+              disabled={readOnly}
+              onChange={(e) => (e.target.value === NEW_ROLE ? setNewRole("") : void save({ role: e.target.value as Role }, "role"))}
+            >
+              {roleOptions(project).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+              {!roleOptions(project).some(([v]) => v === view.role) && <option value={view.role}>{view.role}</option>}
+              <option value={NEW_ROLE}>New role…</option>
+            </select>
+          </label>
+        ) : (
+          <input
+            className="input cam-role-input"
+            aria-label="Role name"
+            maxLength={40}
+            autoFocus
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitRole(true);
+              } else if (e.key === "Escape") {
+                e.stopPropagation();
+                commitRole(false);
+              }
+            }}
+            onBlur={() => commitRole(true)}
+          />
+        )}
         <label className="inline-field">
           Motion
           <select className="input" value={view.motion} disabled={readOnly} onChange={(e) => void save({ motion: e.target.value as Motion }, "motion")}>
@@ -216,6 +258,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             ))}
           </select>
         </label>
+        <InfoTip label="Motion">How steady this camera is. SetCut uses it to judge shaky footage; it isn't the Motion effect.</InfoTip>
         <span className="grow muted">
           {recs.length ? (
             <>
@@ -248,7 +291,27 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           </p>
         )}
         {!importing && recs.length === 0 && !importFailed && <p className="muted">Add files or a folder from this camera.</p>}
-        <PathInput label="Path to a file or folder" placeholder="/Volumes/… paste a path to a file or folder" disabled={readOnly} onSubmit={(p) => startImport([p])} />
+        {recs.length > 0 && !pathOpen ? (
+          <div>
+            <button ref={pasteRef} type="button" className="btn ghost" disabled={readOnly} onClick={() => setPathOpen(true)}>
+              Paste a path…
+            </button>
+          </div>
+        ) : (
+          <PathInput
+            label={`Path for ${view.label}`}
+            placeholder="/Volumes/… paste a path to a file or folder"
+            disabled={readOnly}
+            autoFocus={pathOpen}
+            onSubmit={async (p) => {
+              await startImport([p]);
+              if (recs.length > 0) {
+                refocusPaste.current = true;
+                setPathOpen(false);
+              }
+            }}
+          />
+        )}
         {importing && importJob && (
           <JobProgress job={{ ...importJob, message: importJob.message || "Reading files…" }} label={`Import for ${view.label}`} />
         )}
@@ -283,7 +346,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           onConfirm={() => void remove()}
           onCancel={() => setRemoving(false)}
         >
-          {`Removes ${view.label}${recs.length ? ` and its ${plural(recs.length, "recording", "recordings")}` : ""} from this project. Your footage files and proxies on disk are not touched.`}
+          {`Removes ${view.label}${recs.length ? ` and its ${plural(recs.length, "recording", "recordings")}` : ""} from this project. Your footage files and proxies on disk are not touched.${liveJobs ? ` Its ${liveJobs === 1 ? "1 running job stops." : `${liveJobs} running jobs stop.`}` : ""}`}
         </ConfirmDialog>
       )}
     </section>

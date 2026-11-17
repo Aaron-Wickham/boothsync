@@ -191,8 +191,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stack > * + * { margin-top: var(--sp-3); }
 .stack-lg > * + * { margin-top: var(--sp-4); }
 .inline-field { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
-.cam-label { font-size: var(--fs-lg); font-weight: 600; cursor: text; border-radius: var(--r-sm); }
+.cam-label { font-size: var(--fs-lg); font-weight: 600; }
 .cam-label-input { width: 160px; }
+.cam-role-input { width: 140px; }
 .menu-wrap { position: relative; }
 .menu {
   position: absolute; right: 0; top: calc(100% + var(--sp-1)); min-width: 160px; padding: var(--sp-1);
