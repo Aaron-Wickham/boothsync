@@ -13,6 +13,7 @@ import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
 import Logo from "../ui/Logo";
+import { layerCount } from "../ui/layers";
 
 const NO_JOBS: Job[] = [];
 const STEP_SLUGS = ["import", "sync", "timeline"];
@@ -62,6 +63,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
       }
       if (modalOpen()) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        // ⌥1–3 go through beside the jobs popover (the route change closes it), never behind a menu or dialog
+        if (layerCount() > (open.current.jobs ? 1 : 0)) return;
         const n = /^Digit([123])$/.exec(e.code)?.[1];
         if (n && projectId) {
           e.preventDefault();

@@ -4,6 +4,7 @@ import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/ty
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError } from "../lib/errors";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
@@ -422,7 +423,8 @@ export default function SyncInspector(props: Props) {
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen() || isTyping(e.target)) return;
+      // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
+      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       const noMods = !e.metaKey && !e.ctrlKey;
       if (noMods && (e.code === "BracketLeft" || e.code === "BracketRight")) {

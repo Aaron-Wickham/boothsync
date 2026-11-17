@@ -34,7 +34,8 @@ import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
-import { isTyping, menuOpen, modalOpen } from "../lib/shortcuts";
+import { isTyping, modalOpen } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
   activeBlock,
@@ -696,8 +697,9 @@ export default function TimelineScreen() {
         }
         return;
       }
-      // an open menu takes its own keys; the rest (⌘Z, Backspace, ⌥ arrows) must not act behind it
-      if (modalOpen() || menuOpen() || isTyping(e.target)) return;
+      // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
+      // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
+      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {

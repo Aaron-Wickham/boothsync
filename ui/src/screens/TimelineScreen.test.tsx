@@ -389,6 +389,20 @@ describe("Timeline: transport and seeking", () => {
     expect(v1.currentTime).toBeCloseTo(540);
   });
 
+  it("Space does not toggle playback while the jobs popover is open", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(play).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(play).toHaveBeenCalled();
+  });
+
   it("Space plays, K pauses", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });

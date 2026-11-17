@@ -8,6 +8,7 @@ import { allSynced, failedSyncTargets } from "../lib/attention";
 import { describeError } from "../lib/errors";
 import { latestJob, useJobStats } from "../lib/jobs";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { continueGateText, rerunConfirmText, rerunPlan, reviewOrder, summaryCounts, type SummaryCounts } from "../lib/syncReview";
@@ -184,7 +185,8 @@ export default function SyncReview() {
   live.current = { rows, selected, select, tryContinue, attentionRows };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen()) return;
+      // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
+      if (modalOpen() || topLayerOpen()) return;
       const k = live.current;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();

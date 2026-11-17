@@ -36,6 +36,11 @@ export function useLayer(open: boolean, onClose: () => void): void {
   }, [open]);
 }
 
+/** How many overlay layers are open (the app bar lets ⌥1–3 through when the only one is the jobs popover). */
+export function layerCount(): number {
+  return stack.length;
+}
+
 /** True while any overlay layer (menu, popover, dialog) is open. */
 export function topLayerOpen(): boolean {
   return stack.length > 0;

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -232,9 +232,28 @@ describe("jobs popover dismissal", () => {
     const btn = await screen.findByRole("button", { name: /No jobs/ });
     await userEvent.click(btn);
     expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    // a click with no mousedown: only the route change can close it
+    fireEvent.click(screen.getByRole("link", { name: /Sync review/ }));
+    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+
+  it("with only the jobs popover open, ⌥2 navigates and closes it", async () => {
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
     await userEvent.keyboard("{Alt>}2{/Alt}");
     expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+
+  it("with a menu open, ⌥2 does not navigate", async () => {
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Cam 1" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}2{/Alt}");
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 });
 

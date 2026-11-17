@@ -11,6 +11,8 @@ export type MenuItem = {
   /** Replaces the list in place, with a Back item first. */
   submenu?: MenuItem[];
   checked?: boolean;
+  /** Muted text after the label, part of its name (e.g. "· no footage for part of it"). */
+  detail?: string;
   /** Shown before the label (e.g. a camera chip); not part of the type-ahead text. */
   icon?: ReactNode;
   /** The menu stays open after it runs (e.g. a result shown in its hint). */
@@ -128,6 +130,12 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             {m.icon}
             {m.icon && " "}
             {m.label}
+            {m.detail && (
+              <>
+                {" "}
+                <span className="muted">{m.detail}</span>
+              </>
+            )}
           </span>
         </button>
         {m.hint && (

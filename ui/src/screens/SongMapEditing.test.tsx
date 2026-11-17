@@ -785,6 +785,24 @@ describe("Song map editing: fix round 1", () => {
     expect(playheadAt()).toBe(0); // the arrows did not reach the timeline
   });
 
+  it("⌘Z does not undo while the jobs popover is open", async () => {
+    renderScreen();
+    await loaded();
+    await selectDrop(/^Drop 2, Song 1/);
+    key("Backspace", { code: "Backspace" });
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    key("z", { code: "KeyZ", metaKey: true });
+    await act(async () => {});
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+    key("Escape");
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    key("z", { code: "KeyZ", metaKey: true });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+  });
+
   it("keys that get past an open menu (⌫, ⌥ arrows) do not edit behind it", async () => {
     renderScreen();
     await loaded();
@@ -793,7 +811,7 @@ describe("Song map editing: fix round 1", () => {
     expect(within(side()).getByRole("menu")).toBeInTheDocument();
     key("Backspace", { code: "Backspace" });
     key("ArrowRight", { altKey: true });
-    await new Promise((r) => setTimeout(r, 5));
+    await act(async () => {}); // flush anything the keys might have started
     expect(a.patchOverrides).not.toHaveBeenCalled();
     key("Escape");
     expect(within(side()).queryByRole("menu")).toBeNull();

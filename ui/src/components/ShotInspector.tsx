@@ -71,7 +71,8 @@ function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label
 function CameraMenu({ shot, project, blocks, actions, describedBy }: { shot: Shot; project: Project; blocks: Props["blocks"]; actions: EditActions; describedBy?: string }) {
   const cur = shotLabel(shot, project);
   const items: UiMenuItem[] = project.cameras.map((c, i) => ({
-    label: `${c.label}${covers(blocks[c.id], shot) ? "" : " · no footage for part of it"}`,
+    label: c.label,
+    detail: covers(blocks[c.id], shot) ? undefined : "· no footage for part of it",
     icon: <CamChip n={i + 1} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
     checked: c.id === shot.camera_id,
     onSelect: () => actions.setCamera(shot, c.id),
