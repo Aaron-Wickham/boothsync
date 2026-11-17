@@ -40,9 +40,15 @@ Pipeline (all pure numpy; the only I/O is `low_onset_envelope`):
    within +-0.3 beat (ghost
    kicks, bass stabs, bodied claps make it ambiguous), both intervals within +-3% of the anchor
    tempo -- and no significant peak at all means unsure. Discontinuity-seam beats get the same
-   test. A tempo change of more than TEMPO_JUMP (15%) between confident stretches is never
-   bridged confidently: from the last confident old-tempo beat to a bar past the first confident
-   new-tempo beat is unsure. < 0.5 -> unsure.
+   test. A bridged beat is also capped unless its worst-case interpolation drift
+   (`_drift_bound`: beat k of an N-beat bridge may be off by k (N - k) / N * |pa - pb| if the
+   tempo stepped anywhere in the gap) is <= DRIFT_MAX (10 ms): across a step the bridge can put a
+   beat half a beat off, onto an off-beat hit whose peak would otherwise vouch for it. A tempo
+   change of more than TEMPO_JUMP (15%) between confident stretches is never bridged
+   confidently (judged in BPM, on both the local beat interval and the reported tempo): from a
+   bar before the last confident old-tempo beat to a bar past the first confident new-tempo beat
+   is unsure. < 0.5 -> unsure. Finally, every beat inside a merged unsure span is
+   capped too (the output-contract backstop below).
 6. (No onset-envelope re-tracking: an earlier DP re-track could follow ghost hits and was removed;
    `Grid.repaired` is therefore always empty and kept only for schema stability.)
 7. Bar phase: Viterbi over the 4 phases with a high switching cost; emissions are raw downbeats
@@ -60,6 +66,9 @@ Output contract (`Grid`):
   each extended half a beat either side, clipped to `music_span`, sorted and non-overlapping;
   spans less than 2 bars apart are merged into one. Music not covered by any beat for more than a
   bar at either end of `music_span` is unsure too. Downstream code never places a cut inside one.
+  Backstop: every beat inside a final (merged) span is reported below CONF_THRESHOLD (capped at
+  DISC_CONF), so per-beat confidence and the spans never disagree -- confidence >= CONF_THRESHOLD
+  always means "outside every unsure span".
 - `repaired`: always empty (no re-tracking; kept so the stored schema stays stable).
 - `contested`: spans where the *bar phase* is uncertain while beat timing is trusted (per-beat
   confidence still applies): (a) >= 4 consecutive raw downbeats agree on a beat other than the
@@ -108,6 +117,7 @@ TEMPO_JUMP = 0.15  # confident tempi either side of a transition may differ by a
 JUNCTION_DEV = 0.02  # runs whose edge tempi differ more than this meet at a tempo kink
 RUN_MISS_MADE_UP = 3  # unmatched run indices count as made up from a streak this long
 SYNTH_RAW_TOL = 0.015  # s: raw-beat support tolerance for made-up beats
+DRIFT_MAX = 0.010  # s: a bridged beat whose worst-case interpolation drift exceeds this is capped
 
 
 class GridBeat(BaseModel):
@@ -532,6 +542,13 @@ def _edge_period(ks, ts, fallback):
     return _linfit(ks.astype(float), ts)[0] if len(ks) >= MIN_RUN else fallback
 
 
+def _drift_bound(k: int, n: int, pa: float, pb: float) -> float:
+    """Worst-case timing error of beat k (0..n) of an n-beat bridge whose period is interpolated
+    linearly from pa to pb: if the true tempo stepped instantly anywhere in the gap, the bridged beat
+    can be off by up to k (n - k) / n * |pa - pb| (both ends are pinned, the middle is not)."""
+    return k * (n - k) / n * abs(pa - pb) if n > 0 else 0.0
+
+
 def _bridge(ta, pa, tb, pb):
     """Beats across a gap: (n beats, |n - round(n)|)."""
     n = (tb - ta) / ((pa + pb) / 2)
@@ -566,14 +583,15 @@ def _chain(sm) -> list[int]:
 
 def _assemble(runs):
     """Smoothed runs joined by bridged gaps -> (t, made-up marker, switch-cost scale,
-    discontinuity flag) per beat. The marker is NaN for beats with their own raw match and 0 for
-    beats the grid made up (bridges, discontinuity fills, run indices the tracker missed)."""
+    discontinuity flag, drift bound) per beat. The marker is NaN for beats with their own raw match
+    and 0 for beats the grid made up (bridges, discontinuity fills, run indices the tracker missed).
+    The drift bound (`_drift_bound`) is non-zero only for bridged beats."""
     sm = []
     for ks, rt in runs:
         t, p, matched = _smooth_run(ks, rt)
         sm.append({"t": t, "p": p, "m": matched, "n": len(ks), "p_start": _edge_period(ks[:32], rt[:32], p[0]),
                    "p_end": _edge_period(ks[-32:], rt[-32:], p[-1])})
-    ts, sup, sw, disc = [], [], [], []
+    ts, sup, sw, disc, drift = [], [], [], [], []
     prev = None
     for r in (sm[i] for i in _chain(sm)):
         t = r["t"]
@@ -593,6 +611,7 @@ def _assemble(runs):
                 per = pa + (pb - pa) * (np.arange(nn) + 0.5) / nn
                 per *= d / per.sum()
                 fill = ta + np.cumsum(per)[:-1]
+                drift.extend(_drift_bound(k, nn, pa, pb) for k in range(1, len(fill) + 1))
                 ts.extend(fill), sup.extend([0.0] * len(fill))
                 sw.extend([1.0] * len(fill)), disc.extend([False] * len(fill))
             else:  # beat count across the gap is ambiguous: a phase discontinuity
@@ -602,6 +621,7 @@ def _assemble(runs):
                 bwd = bwd[bwd > ta + d / 2 + 0.25 * pb][::-1]
                 fill = np.concatenate([fwd, bwd])
                 ts.extend(fill), sup.extend([0.0] * len(fill)), sw.extend([0.1] * len(fill))
+                drift.extend([0.0] * (len(fill) + 1))
                 disc[-1] = True  # the seam's neighbours are not safe cut points either
                 disc.extend([True] * len(fill))
                 if len(fill) == 0:
@@ -609,9 +629,9 @@ def _assemble(runs):
                 ts.extend(t[:1]), sup.extend(mk[:1]), sw.extend([1.0]), disc.append(True)
                 t, mk = t[1:], mk[1:]
         ts.extend(t), sup.extend(mk), sw.extend([1.0] * len(t))
-        disc.extend([False] * len(t))
+        disc.extend([False] * len(t)), drift.extend([0.0] * len(t))
         prev = r
-    return np.array(ts), np.array(sup), np.array(sw), np.array(disc, dtype=bool)
+    return np.array(ts), np.array(sup), np.array(sw), np.array(disc, dtype=bool), np.array(drift)
 
 
 def _tempo_periods(t: np.ndarray, disc: np.ndarray) -> np.ndarray:
@@ -630,23 +650,30 @@ def _tempo_periods(t: np.ndarray, disc: np.ndarray) -> np.ndarray:
     return out
 
 
-def _tempo_jump_guard(per: np.ndarray, conf: np.ndarray) -> np.ndarray:
+def _tempo_jump_guard(pers: list[np.ndarray], conf: np.ndarray) -> np.ndarray:
     """A tempo change larger than TEMPO_JUMP between confident stretches is not followed (see the
-    module doc): every beat from the last confident beat at the old tempo to one bar past the first
-    confident beat at the new tempo is capped below the threshold."""
+    module doc): every beat from one bar before the last confident beat at the old tempo (a run
+    tends to carry matches past a step, which bends the smoothed fit of its last beats) to one bar
+    past the first confident beat at the new tempo is capped below the threshold. The change is
+    judged in BPM, symmetrically (max / min), not as a period ratio (140 -> 162 BPM is +15.7%, but
+    the period only shrinks 13.6%). It is a jump if it is one in ANY of `pers` (per-beat period
+    estimates: the local beat interval, which sees an instant step at once, and the reported +-16
+    beat tempo fit, which smears it but is what downstream reads as the tempo)."""
     conf = conf.copy()
     good = np.flatnonzero(conf >= CONF_THRESHOLD)
-    ref, last_k = [], None
+    refs, last_k = [[] for _ in pers], None
     for k in good:
-        if len(ref) >= 4:
-            r = float(np.median(ref[-16:]))
-            if abs(per[k] / r - 1) > TEMPO_JUMP:
-                lo = last_k if last_k is not None else k
-                hi = min(len(conf), k + BEATS_PER_BAR + 1)
-                conf[lo:hi] = np.minimum(conf[lo:hi], DISC_CONF)
-                ref, last_k = [], None
-                continue
-        ref.append(per[k])
+        if len(refs[0]) >= 4 and any(
+            max(per[k], r) / min(per[k], r) - 1 > TEMPO_JUMP
+            for per, r in ((per, float(np.median(ref[-16:]))) for per, ref in zip(pers, refs))
+        ):
+            lo = max(0, last_k - BEATS_PER_BAR) if last_k is not None else k
+            hi = min(len(conf), k + BEATS_PER_BAR + 1)
+            conf[lo:hi] = np.minimum(conf[lo:hi], DISC_CONF)
+            refs, last_k = [[] for _ in pers], None
+            continue
+        for per, ref in zip(pers, refs):
+            ref.append(per[k])
         last_k = k
     return conf
 
@@ -798,7 +825,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     runs = _select_runs(_track_runs(b, prior), prior)
     if not runs:
         return Grid(unsure=whole)
-    t, sup, sw, disc = _assemble(runs)
+    t, sup, sw, disc, drift = _assemble(runs)
     p = _periods(t)
     bias = _env_bias(env, env_rate, t, _window_mean(_raw_support(t, p, b), 4) >= 0.75)
     conf, r_loc, a, bb, floor = _confidence(t, p, ~np.isnan(sup), b, env, env_rate, bias)
@@ -812,16 +839,31 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
     window = _onset_window(t, ~(synth | disc) & (r_loc >= 0.75), env, env_rate, h_min)
     ok = _made_up_ok(t, synth | disc, env, env_rate, window, h_min)
     conf = np.where((synth | disc) & ~ok, np.minimum(conf, DISC_CONF), conf)
+    # a bridged beat's onset peak cannot vouch for it if the bridge itself may have drifted onto
+    # an off-beat hit: across a tempo step the interpolated period can put it half a beat off
+    conf = np.where(drift > DRIFT_MAX, np.minimum(conf, DISC_CONF), conf)
 
     keep = (t >= s0 - 0.02) & (t <= s1)
     t, p, conf, a, sw, disc = t[keep], p[keep], conf[keep], a[keep], sw[keep], disc[keep]
     if len(t) == 0:
         return Grid(unsure=whole)
     per = _tempo_periods(t, disc)
-    conf = _tempo_jump_guard(per, conf)
+    conf = _tempo_jump_guard([p, per], conf)
     ph, voted = _phase(t, conf, a, sw, d)
     bib = (np.arange(len(t)) - ph) % BEATS_PER_BAR + 1
     contested = _contested(t, p, bib, ph, voted)
+
+    unsure = _spans(t, p, conf < CONF_THRESHOLD, s0, s1)
+    bar_s = BEATS_PER_BAR * float(np.median(p))
+    if t[0] - s0 > bar_s:
+        unsure.insert(0, (s0, float(t[0] - p[0] / 2)))
+    if s1 - t[-1] > bar_s:
+        unsure.append((float(t[-1] + p[-1] / 2), s1))
+    unsure = [(round(s, 3), round(e, 3)) for s, e in _merge(unsure, 2 * bar_s)]
+    # contract backstop: no beat inside a final (merged) unsure span is reported as confident
+    for s, e in unsure:
+        inside = (t >= s) & (t <= e)
+        conf[inside] = np.minimum(conf[inside], DISC_CONF)
 
     beats, tempo, bar = [], [], 0
     for i in range(len(t)):
@@ -831,14 +873,7 @@ def build_grid(raw: RawBeats, onset_env: np.ndarray, env_rate: int, music_span: 
         beats.append(GridBeat(t=round(float(t[i]), 4), bar=bar, beat_in_bar=int(bib[i]),
                               confidence=round(float(conf[i]), 3)))
 
-    unsure = _spans(t, p, conf < CONF_THRESHOLD, s0, s1)
-    bar_s = BEATS_PER_BAR * float(np.median(p))
-    if t[0] - s0 > bar_s:
-        unsure.insert(0, (s0, float(t[0] - p[0] / 2)))
-    if s1 - t[-1] > bar_s:
-        unsure.append((float(t[-1] + p[-1] / 2), s1))
-    unsure = _merge(unsure, 2 * bar_s)
-    return Grid(beats=beats, tempo=tempo, unsure=[(round(s, 3), round(e, 3)) for s, e in unsure],
+    return Grid(beats=beats, tempo=tempo, unsure=unsure,
                 contested=[(round(s, 3), round(e, 3)) for s, e in contested])
 
 
