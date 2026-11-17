@@ -370,3 +370,107 @@ export type AnalysisView = AnalysisJobState & {
   /** with data only: true when it is an analysis of the current master (editable even if a re-run failed) */
   current?: boolean;
 } & Partial<AnalysisData>;
+
+// ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
+// the view of engine/src/setcut/api/edit_service.py) ----
+
+export type CutKind = "start" | "beat" | "kick" | "drop" | "lock";
+export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
+
+export interface Shot {
+  start: number;
+  end: number;
+  /** a no_footage shot may carry a camera without (all of its) picture */
+  camera_id: string | null;
+  recording_id: string | null;
+  locked: boolean;
+  part_id: string | null;
+  cut: CutKind;
+  /** time-weighted alive of the camera over the shot, 0..1 (0 for no_footage) */
+  alive: number;
+  flags: ShotFlag[];
+}
+
+export interface CameraShare {
+  camera_id: string;
+  /** fraction 0..1 */
+  target: number;
+  /** fraction 0..1 of the set's duration */
+  actual: number;
+  no_footage_s: number;
+}
+
+export interface EditStats {
+  /** 0..100 */
+  alive: number;
+  shots: number;
+  median_shot_beats: number;
+  shares: CameraShare[];
+}
+
+export interface EditNote {
+  code: string;
+  text: string;
+  camera_id: string | null;
+}
+
+export type PartRate = 2 | 4 | 8 | 16 | 32;
+
+export interface PartOverride {
+  /** a time inside the part */
+  t: number;
+  rate?: PartRate | null;
+  ratios?: Record<string, number> | null;
+}
+
+export interface EditSettings {
+  energy: 0.5 | 1 | 2;
+  /** camera id -> shot-size target, percent */
+  ratios: Record<string, number>;
+  part_overrides: PartOverride[];
+}
+
+export type EditSettingsPatch = Partial<EditSettings>;
+
+export interface Edit {
+  schema_version: 1;
+  created_at: string;
+  seed: number;
+  inputs_hash: string;
+  settings: EditSettings;
+  shots: Shot[];
+  stats: EditStats;
+  notes: EditNote[];
+}
+
+export type EditStatus = "none" | "ready" | "stale" | "blocked";
+export type FootageStatus = "pending" | "running" | "done" | "failed" | "no_proxy";
+
+export interface EditView {
+  status: EditStatus;
+  edit: Edit | null;
+  settings: EditSettings;
+  /** footage-check state by recording id */
+  footage: Record<string, FootageStatus>;
+  blocked_reason: "no_analysis" | "no_synced_camera" | null;
+  /** edit_unreadable: the saved edit.json could not be read (status none) */
+  warning: { code: string; text: string } | null;
+}
+
+export interface EditRange {
+  start: number;
+  end: number;
+}
+
+export interface GenerateBody {
+  reroll?: EditRange | "all";
+  /** Update edit: keep the seed */
+  keep_seed?: boolean;
+}
+
+export type ShotOp =
+  | { op: "lock"; start: number; end: number }
+  | { op: "unlock"; start: number; end: number }
+  | { op: "set_camera"; t: number; camera_id: string }
+  /** undo / redo: put this edit's shots, settings and seed back */
+  | { op: "restore"; edit: Edit };

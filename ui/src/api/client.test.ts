@@ -119,3 +119,36 @@ describe("job and sync endpoints", () => {
     ]);
   });
 });
+
+describe("edit", () => {
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  it("GETs the edit, POSTs generate, PATCHes settings and shot ops", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(ok({ status: "none" })));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.getEdit("p 1");
+    await api.generateEdit("p1", { reroll: { start: 1, end: 2 }, keep_seed: true });
+    await api.generateEdit("p1");
+    await api.patchEditSettings("p1", { energy: 2 });
+    await api.patchShots("p1", [{ op: "lock", start: 0, end: 5 }]);
+    const calls = fetchMock.mock.calls.map(([u, i]) => [i.method, u, i.body]);
+    expect(calls).toEqual([
+      ["GET", "/api/projects/p%201/edit", undefined],
+      ["POST", "/api/projects/p1/edit/generate", JSON.stringify({ reroll: { start: 1, end: 2 }, keep_seed: true })],
+      ["POST", "/api/projects/p1/edit/generate", "{}"],
+      ["PATCH", "/api/projects/p1/edit/settings", JSON.stringify({ energy: 2 })],
+      ["PATCH", "/api/projects/p1/edit/shots", JSON.stringify({ ops: [{ op: "lock", start: 0, end: 5 }] })],
+    ]);
+  });
+
+  it("maps invalid_op (with its index) and the 409s", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "invalid_op", index: 1, detail: "set_camera: unknown camera" }), { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "no_edit" }), { status: 409 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "edit_unreadable", detail: "The saved edit couldn't be read." }), { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.patchShots("p1", [])).rejects.toMatchObject({ status: 400, code: "invalid_op", detail: "set_camera: unknown camera" });
+    await expect(api.generateEdit("p1", { reroll: "all" })).rejects.toMatchObject({ status: 409, code: "no_edit" });
+    await expect(api.patchShots("p1", [])).rejects.toMatchObject({ status: 409, code: "edit_unreadable" });
+  });
+});

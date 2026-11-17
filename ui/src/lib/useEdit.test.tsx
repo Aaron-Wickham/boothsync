@@ -1,0 +1,246 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Edit, EditSettings, EditView, EngineEvent, Shot } from "../api/types";
+
+const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }));
+vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
+vi.mock("../api/client", async (orig) => {
+  const real = await orig<typeof import("../api/client")>();
+  return {
+    ...real,
+    api: { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn() },
+  };
+});
+import { api, ApiError } from "../api/client";
+import { useEdit } from "./useEdit";
+
+const mocked = api as unknown as Record<"getEdit" | "generateEdit" | "patchEditSettings" | "patchShots", ReturnType<typeof vi.fn>>;
+
+const settings = (energy: 0.5 | 1 | 2 = 1): EditSettings => ({ energy, ratios: {}, part_overrides: [] });
+const shot = (start: number, end: number, camera_id = "a", locked = false): Shot => ({
+  start, end, camera_id, recording_id: `${camera_id}-r`, locked, part_id: null, cut: "beat", alive: 0.5, flags: [],
+});
+const mkEdit = (seed: number, shots: Shot[], s = settings()): Edit => ({
+  schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed, inputs_hash: "h", settings: s, shots,
+  stats: { alive: 50, shots: shots.length, median_shot_beats: 8, shares: [] }, notes: [],
+});
+const view = (edit: Edit | null, status: EditView["status"] = "ready"): EditView => ({
+  status, edit, settings: edit?.settings ?? settings(), footage: {}, blocked_reason: null, warning: null,
+});
+const base = () => mkEdit(1, [shot(0, 10), shot(10, 20, "b")]);
+
+async function mount(initial: EditView) {
+  mocked.getEdit.mockResolvedValue(initial);
+  const hook = renderHook(() => useEdit("p1"));
+  await waitFor(() => expect(hook.result.current.view).not.toBeNull());
+  return hook;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.handler = null;
+});
+
+describe("useEdit fetching", () => {
+  it("fetches on mount and refetches on project_changed, reconnect and video job events", async () => {
+    await mount(view(base()));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(1);
+    const send = (e: EngineEvent) => act(async () => void h.handler!(e));
+    await send({ type: "project_changed", project_id: "other" });
+    expect(mocked.getEdit).toHaveBeenCalledTimes(1);
+    await send({ type: "project_changed", project_id: "p1" });
+    expect(mocked.getEdit).toHaveBeenCalledTimes(2);
+    await send({ type: "reconnected" });
+    expect(mocked.getEdit).toHaveBeenCalledTimes(3);
+    const job = (kind: string, status: string, project_id = "p1") => ({ type: "job", job: { id: "j1", kind, status, project_id } }) as unknown as EngineEvent;
+    await send(job("sync", "done"));
+    await send(job("video", "done", "other"));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(3);
+    await send(job("video", "running"));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(4);
+    await send(job("video", "running")); // a progress tick: same state
+    expect(mocked.getEdit).toHaveBeenCalledTimes(4);
+    await send(job("video", "done"));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(5);
+  });
+
+  it("keeps the last view and sets error when a GET fails", async () => {
+    const hook = await mount(view(base()));
+    mocked.getEdit.mockRejectedValue(new ApiError(0, "network"));
+    await act(async () => void (await hook.result.current.refetch()));
+    expect(hook.result.current.view?.edit?.seed).toBe(1);
+    expect(hook.result.current.error?.code).toBe("network");
+  });
+});
+
+describe("useEdit actions", () => {
+  it("applyOps is optimistic, then takes the engine's view, and is one undo step", async () => {
+    const hook = await mount(view(base()));
+    let resolve!: (v: EditView) => void;
+    mocked.patchShots.mockReturnValue(new Promise((r) => (resolve = r)));
+    let done!: Promise<boolean>;
+    act(() => void (done = hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    await waitFor(() => expect(hook.result.current.view?.edit?.shots[0].locked).toBe(true));
+    expect(hook.result.current.view?.edit?.shots[1].locked).toBe(false);
+    expect(hook.result.current.saving).toBe(true);
+    expect(mocked.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 0, end: 10 }]);
+    const after = mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
+    await act(async () => {
+      resolve(view(after));
+      await done;
+    });
+    expect(hook.result.current.saving).toBe(false);
+    expect(hook.result.current.view?.edit).toEqual(after);
+    expect(hook.result.current.canUndo).toBe(true);
+    expect(hook.result.current.undoLabel).toBe("Lock 1 shot");
+    expect(hook.result.current.canRedo).toBe(false);
+    expect(typeof hook.result.current.lastChangeAt).toBe("number");
+  });
+
+  it("rolls back on a 400 and keeps the undo stack as it was", async () => {
+    const hook = await mount(view(base()));
+    mocked.patchShots.mockRejectedValue(new ApiError(400, "invalid_op", "set_camera: unknown camera"));
+    let ok = true;
+    await act(async () => void (ok = await hook.result.current.applyOps([{ op: "set_camera", t: 5, camera_id: "zz" }])));
+    expect(ok).toBe(false);
+    expect(hook.result.current.view?.edit?.shots[0]).toMatchObject({ camera_id: "a", locked: false });
+    expect(hook.result.current.error).toMatchObject({ status: 400, code: "invalid_op" });
+    expect(hook.result.current.saving).toBe(false);
+    expect(hook.result.current.canUndo).toBe(false);
+  });
+
+  it("rolls back on a network error", async () => {
+    const hook = await mount(view(base()));
+    mocked.patchEditSettings.mockRejectedValue(new ApiError(0, "network", "failed"));
+    await act(async () => void (await hook.result.current.setSettings({ energy: 2 })));
+    expect(hook.result.current.view?.settings.energy).toBe(1);
+    expect(hook.result.current.view?.edit?.settings.energy).toBe(1);
+    expect(hook.result.current.error?.code).toBe("network");
+    expect(hook.result.current.canUndo).toBe(false);
+  });
+
+  it("a 409 no_edit rolls back and refetches", async () => {
+    const hook = await mount(view(base()));
+    mocked.patchShots.mockRejectedValue(new ApiError(409, "no_edit"));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "unlock", start: 0, end: 5 }])));
+    expect(hook.result.current.error?.code).toBe("no_edit");
+    await waitFor(() => expect(mocked.getEdit).toHaveBeenCalledTimes(2));
+  });
+
+  it("undo sends a restore of the earlier snapshot, redo of the later one; a new change clears redo", async () => {
+    const e0 = base();
+    const e1 = mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
+    const hook = await mount(view(e0));
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+
+    mocked.patchShots.mockResolvedValueOnce(view(e0));
+    await act(async () => void (await hook.result.current.undo()));
+    const undoOps = mocked.patchShots.mock.calls[1][1];
+    expect(undoOps).toHaveLength(1);
+    expect(undoOps[0].op).toBe("restore");
+    expect(undoOps[0].edit.shots).toEqual(e0.shots);
+    expect(undoOps[0].edit.seed).toBe(1);
+    expect(undoOps[0].edit.settings).toEqual(e0.settings);
+    expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 shot", undoLabel: null });
+
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.redo()));
+    expect(mocked.patchShots.mock.calls[2][1][0].edit.shots).toEqual(e1.shots);
+    expect(hook.result.current).toMatchObject({ canUndo: true, canRedo: false });
+
+    mocked.patchShots.mockResolvedValueOnce(view(e0));
+    await act(async () => void (await hook.result.current.undo()));
+    mocked.patchShots.mockResolvedValueOnce(view(mkEdit(1, [shot(0, 10, "c"), shot(10, 20, "b")])));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "set_camera", t: 1, camera_id: "c" }])));
+    expect(hook.result.current).toMatchObject({ canRedo: false, redoLabel: null, undoLabel: "Set camera" });
+  });
+
+  it("a failed undo leaves both stacks alone", async () => {
+    const e0 = base();
+    const hook = await mount(view(e0));
+    mocked.patchShots.mockResolvedValueOnce(view(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")])));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    mocked.patchShots.mockRejectedValueOnce(new ApiError(400, "invalid_op", "restore: bad"));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(hook.result.current).toMatchObject({ canUndo: true, canRedo: false });
+    expect(hook.result.current.view?.edit?.shots[0].locked).toBe(true);
+  });
+
+  it("generate labels itself, sends the body, and undoes via restore", async () => {
+    const e0 = base();
+    const hook = await mount(view(e0));
+    const e1 = mkEdit(99, [shot(0, 20, "b")]);
+    mocked.generateEdit.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.generate({ reroll: "all" })));
+    expect(mocked.generateEdit).toHaveBeenCalledWith("p1", { reroll: "all" });
+    expect(hook.result.current.undoLabel).toBe("Re-roll all");
+    mocked.generateEdit.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.generate({ reroll: { start: 0, end: 15 } })));
+    expect(hook.result.current.undoLabel).toBe("Re-roll 1 shot");
+    mocked.generateEdit.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.generate({ keepSeed: true })));
+    expect(mocked.generateEdit).toHaveBeenLastCalledWith("p1", { keep_seed: true });
+    expect(hook.result.current.undoLabel).toBe("Update edit");
+
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.undo()));
+    expect(mocked.patchShots.mock.calls[0][1][0].edit.seed).toBe(99);
+  });
+
+  it("the first generate (no edit before) is not undoable, and a failure keeps the old edit", async () => {
+    const hook = await mount(view(null, "none"));
+    mocked.generateEdit.mockResolvedValueOnce(view(base()));
+    await act(async () => void (await hook.result.current.generate()));
+    expect(hook.result.current.canUndo).toBe(false);
+    expect(hook.result.current.view?.edit?.seed).toBe(1);
+    mocked.getEdit.mockResolvedValue(view(base())); // the refetch after a 409
+    mocked.generateEdit.mockRejectedValueOnce(new ApiError(409, "no_synced_camera"));
+    await act(async () => void (await hook.result.current.generate({ reroll: "all" })));
+    expect(hook.result.current.view?.edit?.seed).toBe(1);
+    expect(hook.result.current.error?.code).toBe("no_synced_camera");
+  });
+
+  it("setSettings merges optimistically, sends immediately, and is labelled by what changed", async () => {
+    const hook = await mount(view(base()));
+    let resolve!: (v: EditView) => void;
+    mocked.patchEditSettings.mockReturnValue(new Promise((r) => (resolve = r)));
+    let done!: Promise<boolean>;
+    act(() => void (done = hook.result.current.setSettings({ energy: 2 })));
+    await waitFor(() => expect(mocked.patchEditSettings).toHaveBeenCalledWith("p1", { energy: 2 }));
+    await waitFor(() => expect(hook.result.current.view?.settings.energy).toBe(2));
+    await act(async () => {
+      resolve(view(mkEdit(1, base().shots, settings(2))));
+      await done;
+    });
+    expect(hook.result.current.undoLabel).toBe("Change Energy");
+  });
+
+  it("actions run one at a time", async () => {
+    const hook = await mount(view(base()));
+    const order: string[] = [];
+    let release!: () => void;
+    mocked.patchShots.mockImplementationOnce(async () => {
+      order.push("a-start");
+      await new Promise<void>((r) => (release = r));
+      order.push("a-end");
+      return view(base());
+    });
+    mocked.patchShots.mockImplementationOnce(async () => {
+      order.push("b-start");
+      return view(base());
+    });
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    act(() => {
+      a = hook.result.current.applyOps([{ op: "lock", start: 0, end: 1 }]);
+      b = hook.result.current.applyOps([{ op: "lock", start: 10, end: 11 }]);
+    });
+    await waitFor(() => expect(order).toEqual(["a-start"]));
+    await act(async () => {
+      release();
+      await Promise.all([a, b]);
+    });
+    expect(order).toEqual(["a-start", "a-end", "b-start"]);
+  });
+});

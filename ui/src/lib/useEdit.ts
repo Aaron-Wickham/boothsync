@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError } from "../api/client";
+import type { Edit, EditRange, EditSettings, EditSettingsPatch, EditView, GenerateBody, Shot, ShotOp } from "../api/types";
+import {
+  applyOpsOptimistic,
+  applySettingsOptimistic,
+  GENERATE_LABEL,
+  opsLabel,
+  overlapping,
+  REROLL_ALL_LABEL,
+  rerollLabel,
+  settingsLabel,
+  UPDATE_LABEL,
+} from "./edit";
+import { useEngineEvents } from "./engine";
+import { UNDO_MAX } from "./songMapEdit";
+
+/** What undo puts back: the edit's shots, settings and seed (sent as a `restore` op). */
+export interface Snapshot {
+  shots: Shot[];
+  settings: EditSettings;
+  seed: number;
+}
+
+/** One undo or redo step: `snap` is the state to restore, `at` is when the change was made (ms, for merging with the song map's history by time). */
+export interface HistoryEntry {
+  label: string;
+  at: number;
+  snap: Snapshot;
+}
+
+export interface GenerateOptions {
+  /** "all", or a range (widened to whole shots by the engine); omitted: generate / regenerate */
+  reroll?: EditRange | "all";
+  /** Update edit: same seed */
+  keepSeed?: boolean;
+}
+
+export interface EditHook {
+  /** The last GET / answer; null before the first one. */
+  view: EditView | null;
+  /** The last request failed (the view is the one before it); cleared by the next success. */
+  error: ApiError | null;
+  /** A request is in flight (or queued). */
+  saving: boolean;
+  /** Generate, re-roll or Update edit. Resolves true when the engine took it. */
+  generate: (opts?: GenerateOptions) => Promise<boolean>;
+  /** Send a settings patch at once (the caller debounces drags, Ruling 12); regenerates an existing edit. */
+  setSettings: (patch: EditSettingsPatch, label?: string) => Promise<boolean>;
+  /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
+  applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
+  undo: () => Promise<boolean>;
+  redo: () => Promise<boolean>;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Labels of the next undo / redo step, or null. */
+  undoLabel: string | null;
+  redoLabel: string | null;
+  /** ms timestamps of the next undo / redo step's change; null when there is none. For merging with the song map's history. */
+  undoAt: number | null;
+  redoAt: number | null;
+  /** Time of the latest change that can be undone (= undoAt). */
+  lastChangeAt: number | null;
+  refetch: () => Promise<EditView | null>;
+}
+
+const snapshotOf = (e: Edit): Snapshot => ({ shots: e.shots, settings: e.settings, seed: e.seed });
+const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
+
+/**
+ * The project's generated edit: fetched on mount, on `project_changed`, on reconnect and on every
+ * footage-check (video) job state change. Requests run one at a time. Changes are drawn optimistically
+ * and rolled back (with `error`) when the engine refuses or cannot be reached; a 409 also refetches.
+ *
+ * Undo / redo keep their own stacks of snapshots (the song map has its own; the screen merges the two
+ * by `undoAt` / `redoAt`). A step is sent as a `restore` op. The first generate (no edit before) has
+ * nothing to restore, so it is not an undo step; settings changed with no edit are not either.
+ */
+export function useEdit(projectId: string): EditHook {
+  const [view, setViewState] = useState<EditView | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [pending, setPending] = useState(0);
+  const [stacks, setStacks] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
+
+  const viewRef = useRef<EditView | null>(null);
+  const stackRef = useRef(stacks);
+  const idRef = useRef(projectId);
+  idRef.current = projectId;
+  const seq = useRef(0);
+  const inFlight = useRef(0);
+  const staleGet = useRef(false);
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const jobStates = useRef(new Map<string, string>());
+
+  const setView = useCallback((v: EditView | null) => {
+    viewRef.current = v;
+    setViewState(v);
+  }, []);
+  const setStack = useCallback((s: { undo: HistoryEntry[]; redo: HistoryEntry[] }) => {
+    stackRef.current = s;
+    setStacks(s);
+  }, []);
+
+  const load = useCallback((keepError: boolean): Promise<EditView | null> => {
+    const mine = ++seq.current;
+    const id = idRef.current;
+    return Promise.resolve()
+      .then(() => api.getEdit(id))
+      .then(
+        (v) => {
+          if (mine !== seq.current || id !== idRef.current) return null;
+          if (inFlight.current > 0) {
+            // a change is on its way: its answer is newer than this GET
+            staleGet.current = true;
+            return null;
+          }
+          setView(v);
+          if (!keepError) setError(null);
+          return v;
+        },
+        (e) => {
+          if (mine !== seq.current || id !== idRef.current) return null;
+          if (!keepError) setError(asApiError(e));
+          return null;
+        },
+      );
+  }, [setView]);
+  const refetch = useCallback(() => load(false), [load]);
+
+  useEffect(() => {
+    setView(null);
+    setError(null);
+    setStack({ undo: [], redo: [] });
+    jobStates.current.clear();
+    void refetch();
+    return () => {
+      seq.current++;
+    };
+  }, [projectId, refetch, setView, setStack]);
+
+  useEngineEvents((e) => {
+    if (e.type === "reconnected") void refetch();
+    else if (e.type === "project_changed") {
+      if (e.project_id === idRef.current) void refetch();
+    } else if (e.type === "job" && e.job.kind === "video" && e.job.project_id === idRef.current) {
+      // footage checks change `footage` (and the edit's picture flags): refetch on each state change, not each tick
+      if (jobStates.current.get(e.job.id) === e.job.status) return;
+      jobStates.current.set(e.job.id, e.job.status);
+      void refetch();
+    }
+  });
+
+  /** Run `task` after every earlier request has finished. */
+  const enqueue = useCallback(
+    <T,>(task: () => Promise<T>): Promise<T> => {
+      inFlight.current++;
+      setPending((n) => n + 1);
+      const run = chain.current.then(task, task);
+      chain.current = run.catch(() => undefined);
+      return run.finally(() => {
+        inFlight.current--;
+        setPending((n) => n - 1);
+        if (inFlight.current === 0 && staleGet.current) {
+          staleGet.current = false;
+          void refetch();
+        }
+      });
+    },
+    [refetch],
+  );
+
+  /**
+   * One request: `optimistic` is drawn first; the engine's answer replaces it, a failure puts the
+   * previous view back. Returns the view before the request on success (null on failure).
+   */
+  const mutate = useCallback(
+    (call: () => Promise<EditView>, optimistic: ((v: EditView) => EditView) | null) =>
+      enqueue(async (): Promise<{ prev: EditView | null } | null> => {
+        const id = idRef.current;
+        const prev = viewRef.current;
+        if (optimistic && prev) setView(optimistic(prev));
+        try {
+          const next = await call();
+          if (id !== idRef.current) return null;
+          seq.current++;
+          setView(next);
+          setError(null);
+          return { prev };
+        } catch (e) {
+          if (id !== idRef.current) return null;
+          setView(prev);
+          const err = asApiError(e);
+          setError(err);
+          if (err.status === 409) void load(true); // the view may be stale; keep the reason on screen
+          return null;
+        }
+      }),
+    [enqueue, load, setView],
+  );
+
+  const record = useCallback(
+    (label: string, prev: EditView | null) => {
+      if (!prev?.edit) return;
+      const entry: HistoryEntry = { label, at: Date.now(), snap: snapshotOf(prev.edit) };
+      setStack({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
+    },
+    [setStack],
+  );
+
+  const applyOps = useCallback(
+    async (ops: ShotOp[], label?: string) => {
+      const name = label ?? opsLabel(ops, viewRef.current?.edit?.shots ?? []);
+      const done = await mutate(() => api.patchShots(idRef.current, ops), (v) => applyOpsOptimistic(v, ops));
+      if (done) record(name, done.prev);
+      return done !== null;
+    },
+    [mutate, record],
+  );
+
+  const setSettings = useCallback(
+    async (patch: EditSettingsPatch, label?: string) => {
+      const done = await mutate(() => api.patchEditSettings(idRef.current, patch), (v) => applySettingsOptimistic(v, patch));
+      if (done) record(label ?? settingsLabel(patch), done.prev);
+      return done !== null;
+    },
+    [mutate, record],
+  );
+
+  const generate = useCallback(
+    async (opts: GenerateOptions = {}) => {
+      const body: GenerateBody = {};
+      if (opts.reroll) body.reroll = opts.reroll;
+      if (opts.keepSeed) body.keep_seed = true;
+      const shots = viewRef.current?.edit?.shots ?? [];
+      const label = opts.keepSeed
+        ? UPDATE_LABEL
+        : opts.reroll === "all"
+          ? REROLL_ALL_LABEL
+          : opts.reroll
+            ? rerollLabel(overlapping(shots, opts.reroll.start, opts.reroll.end))
+            : GENERATE_LABEL;
+      const done = await mutate(() => api.generateEdit(idRef.current, body), null);
+      if (done) record(label, done.prev);
+      return done !== null;
+    },
+    [mutate, record],
+  );
+
+  const step = useCallback(
+    async (dir: "undo" | "redo") => {
+      const from = dir === "undo" ? "undo" : "redo";
+      const to = dir === "undo" ? "redo" : "undo";
+      const entry = stackRef.current[from][stackRef.current[from].length - 1];
+      if (!entry) return false;
+      const cur = viewRef.current?.edit;
+      if (!cur) return false;
+      const op: ShotOp = { op: "restore", edit: { ...cur, ...entry.snap } };
+      const done = await mutate(() => api.patchShots(idRef.current, [op]), (v) => applyOpsOptimistic(v, [op]));
+      if (!done) return false;
+      const s = stackRef.current;
+      const moved: HistoryEntry = { ...entry, snap: done.prev?.edit ? snapshotOf(done.prev.edit) : entry.snap };
+      setStack({ ...s, [from]: s[from].slice(0, -1), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
+      return true;
+    },
+    [mutate, setStack],
+  );
+  const undo = useCallback(() => step("undo"), [step]);
+  const redo = useCallback(() => step("redo"), [step]);
+
+  const topUndo = stacks.undo[stacks.undo.length - 1];
+  const topRedo = stacks.redo[stacks.redo.length - 1];
+  return useMemo(
+    () => ({
+      view,
+      error,
+      saving: pending > 0,
+      generate,
+      setSettings,
+      applyOps,
+      undo,
+      redo,
+      canUndo: !!topUndo,
+      canRedo: !!topRedo,
+      undoLabel: topUndo?.label ?? null,
+      redoLabel: topRedo?.label ?? null,
+      undoAt: topUndo?.at ?? null,
+      redoAt: topRedo?.at ?? null,
+      lastChangeAt: topUndo?.at ?? null,
+      refetch,
+    }),
+    [view, error, pending, generate, setSettings, applyOps, undo, redo, topUndo, topRedo, refetch],
+  );
+}
