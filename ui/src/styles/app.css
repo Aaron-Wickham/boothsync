@@ -319,7 +319,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   transition: border-color var(--t-fast);
 }
 .tile:hover .tile-box { border-color: var(--border-strong); }
-.tile.on-air .tile-box { border-color: var(--accent); }
 .tile.selected .tile-box { border-color: var(--accent); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
 .tile-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity var(--t-fast); }
 .tile-box video[hidden] { display: none; }
@@ -602,15 +601,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .shot.tiny::before, .shot.no-camera::before { display: none; }
 .shot[aria-current="true"], .shot[aria-selected="true"] { background-color: var(--selected-bg); }
 .shot[aria-current="true"] { box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
-.shot.no-footage { background-image: var(--hatch-offline); }
-.shot.held-unsure { background-image: var(--hatch-unsure); }
 .shot.locked::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--lock-bar); background: var(--text-muted); z-index: var(--z-2); }
 .shot-lock { flex: none; margin-left: auto; color: var(--text); }
 .shot-label { display: flex; min-width: 0; overflow: hidden; }
 .shot-gap, .shot-held { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: var(--z-1); } /* over the top edge: none above no footage */
 .shot-gap { display: grid; place-items: center; background: var(--hatch-offline); font-size: var(--fs-xs); color: var(--text-muted); }
 .shot-held { background: var(--hatch-unsure); }
-.shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; z-index: var(--z-2); } /* above the no-footage / held hatch */
+.shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; z-index: var(--z-2); } /* above the gap / held hatch overlays */
 .shot-range { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; z-index: var(--z-2); }
 
 /* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */

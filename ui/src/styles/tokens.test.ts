@@ -106,7 +106,8 @@ describe("Booth tokens", () => {
   test("app.css uses no literal colours, z-indexes or 0.45", () => {
     const body = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
     // colour keywords inside var() / color-mix() arguments are token plumbing; the one allowed raw white is --fx-flash, reached through var(--fx-flash)
-    let bare = body;
+    // --fx-flash is the one allowed raw colour; its uses are stripped before the literal-colour checks
+    let bare = body.replace(/var\(--fx-flash\)/g, "");
     for (let i = 0; i < 4; i++) bare = bare.replace(/(?:var|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "");
     expect(bare.match(/#[0-9a-fA-F]{3,8}\b/g), "hex").toBeNull();
     expect(bare.match(/\brgba?\(/g), "rgb()").toBeNull();
@@ -115,21 +116,16 @@ describe("Booth tokens", () => {
     expect(body.match(/opacity:\s*0?\.45\b/g), "0.45").toBeNull();
     expect(body.match(/color-mix\(in oklab, var\(--accent\) 14%, var\(--surface\)\)/g), "selected mix").toBeNull();
     expect(body.match(/border-radius:\s*50%/g), "circle radius").toBeNull();
-    for (const m of body.matchAll(/var\(--fx-flash\)/g)) expect(m[0]).toBe("var(--fx-flash)");
   });
 
   test("each app.css rule that primitives own or that was duplicated lives once", () => {
-    const rules = appCss.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.includes("{")).flatMap((l) => l.slice(0, l.indexOf("{")).split(",").map((x) => x.trim()));
+    // join selector lines that wrap before their "{", then read each rule's selector list
+    const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "").replace(/,\s*\n\s*/g, ", ");
+    const rules = flat.split("\n").filter((l) => l.includes("{")).flatMap((l) => l.slice(0, l.indexOf("{")).split(",").map((x) => x.trim()));
     const count = (sel: string) => rules.filter((r) => r === sel).length;
     for (const sel of [".inspector", ".tile-box .slate", ".shot.locked::after", ".btn:disabled", ".switch:disabled", ".segmented", ".icon-btn", ".overlay"]) expect(count(sel), sel).toBeLessThanOrEqual(1);
     expect(count(".btn:disabled"), ".btn:disabled").toBe(0);
     expect(count(".switch:disabled"), ".switch:disabled").toBe(0);
-  });
-
-  test("the audit's missing rules exist", () => {
-    expect(appCss).toMatch(/\.shot\.no-footage\s*\{[^}]*--hatch-offline/);
-    expect(appCss).toMatch(/\.shot\.held-unsure\s*\{[^}]*--hatch-unsure/);
-    expect(appCss).toMatch(/\.tile\.on-air[^{]*\{[^}]*--accent/);
   });
 
   test("no network URLs", () => {
