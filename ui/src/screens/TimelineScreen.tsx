@@ -746,7 +746,8 @@ export default function TimelineScreen() {
     () =>
       hasEdit && editSettings
         ? (part: EffectivePart) => (
-            <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />
+            // keyed by the part: a pending mix change flushes into its own part, never the next one
+            <PartControls key={part.start} part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />
           )
         : undefined,
     [hasEdit, editSettings, projectMixNow, shots, actions, project.id],

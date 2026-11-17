@@ -700,6 +700,22 @@ describe("Keys and pending changes", () => {
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 30 } }] }));
   });
 
+  it("a pending mix change commits to its own part when another part with a custom mix is chosen", async () => {
+    const st = { ...settings, part_overrides: [{ t: 305, ratios: { c1: 70, c2: 30 } }, { t: 605, ratios: { c1: 20, c2: 80 } }] };
+    a.getEdit.mockResolvedValue(mkView({ settings: st, edit: mkEdit(SHOTS, { settings: st }) }));
+    a.patchEditSettings.mockResolvedValue(mkView({ settings: st }));
+    renderScreen();
+    await shotButtons();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: "Build, Song 1, bars 146 to 200." }));
+    const side = within(await screen.findByRole("region", { name: "Song map details" }));
+    fireEvent.change(side.getByRole("slider", { name: "Cam 1 Wide target" }), { target: { value: "60" } });
+    expect(a.patchEditSettings).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Groove, Song 1/ })); // the next part's mix is custom too
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(1));
+    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 30 } }, { t: 605, ratios: { c1: 20, c2: 80 } }] });
+    expect(within(await screen.findByRole("region", { name: "Song map details" })).getByRole("slider", { name: "Cam 1 Wide target" })).toHaveValue("20");
+  });
+
   it("Unlock all confirms once", async () => {
     a.patchShots.mockResolvedValue(withShots((s) => ({ ...s, locked: false })));
     renderScreen();
