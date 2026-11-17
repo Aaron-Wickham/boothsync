@@ -5,6 +5,7 @@ import { statusClass, statusLabel } from "../lib/status";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
 import CamChip from "./CamChip";
 import { roleLabel, type CamChipInfo } from "./Lane";
+import type { ProgramFx } from "../lib/useProgramEffects";
 import { ProgramOverlay, type ProgramState } from "./ProgramMonitor";
 
 /** A stalled follower shows "Buffering" only after this, so ordinary seeks don't flash it. */
@@ -46,6 +47,8 @@ interface TileProps {
   onSelect: (camId: string) => void;
   onToggleMax: (camId: string) => void;
   events: VideoEvents;
+  /** the program's effects writer: this tile's picture, flash and stutter canvas register with it */
+  fx?: ProgramFx;
   /** Focus target after a restore. */
   selectRef: (camId: string, el: HTMLButtonElement | null) => void;
 }
@@ -59,6 +62,17 @@ function CameraTile(p: TileProps) {
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const els = useRef(new Map<string, HTMLVideoElement>());
+  // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
+  const fxBox = useRef<HTMLDivElement>(null);
+  const fxFlash = useRef<HTMLDivElement>(null);
+  const fxCanvas = useRef<HTMLCanvasElement>(null);
+  const { fx } = p;
+  const camId = camera.id;
+  useEffect(() => {
+    if (!fx || !fxBox.current || !fxFlash.current || !fxCanvas.current) return;
+    fx.register(camId, { box: fxBox.current, flash: fxFlash.current, canvas: fxCanvas.current });
+    return () => fx.register(camId, null);
+  }, [fx, camId]);
 
   // One stable ref callback per recording: React then calls it only on mount and unmount, never per render.
   const refs = useRef(new Map<string, (el: HTMLVideoElement | null) => void>());
@@ -121,6 +135,7 @@ function CameraTile(p: TileProps) {
       data-testid={`tile-${camera.id}`}
     >
       <div className="tile-box">
+        <div className="program-fx" ref={fxBox}>
         {blocks
           .filter((b) => b.hasProxy)
           .map((b) => (
@@ -156,6 +171,9 @@ function CameraTile(p: TileProps) {
               }}
             />
           ))}
+        <div className="fx-flash" ref={fxFlash} aria-hidden="true" />
+        <canvas className="fx-stutter" ref={fxCanvas} aria-hidden="true" />
+        </div>
         {guide && !slate && <span className="crop-guide" style={{ width: `${guide.w}%`, height: `${guide.h}%` }} aria-hidden="true" />}
         {!program && (
         <button
@@ -240,10 +258,14 @@ interface Props {
   program?: ProgramState | null;
   /** camera id -> chip, once an edit exists */
   chips?: Record<string, CamChipInfo>;
+  /** the program's effects writer (Program mode); Cameras mode never shows effects */
+  fx?: ProgramFx;
+  /** the Effects in preview switch is off while the edit has effects: the caption says so */
+  effectsOff?: boolean;
 }
 
 /** Every camera at once: 1–3 in a row, 4 as 2×2, 5 as 3 + 2. A tile can be maximised (button, double-click or ↵). */
-function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips }: Props) {
+function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false }: Props) {
   const isProgram = mode === "program";
   const max = !isProgram && maximised && lanes.some((l) => l.camera.id === maximised) ? maximised : null;
   const layout = gridLayout(max || isProgram ? 1 : lanes.length);
@@ -286,11 +308,12 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
             onSelect={onSelect}
             onToggleMax={onToggleMax}
             events={events}
+            fx={fx}
             selectRef={selectRef}
           />
         );
       })}
-      {isProgram && program && <ProgramOverlay state={program} />}
+      {isProgram && program && <ProgramOverlay state={program} effectsOff={effectsOff} />}
     </section>
   );
 }

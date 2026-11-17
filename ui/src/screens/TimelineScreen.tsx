@@ -25,6 +25,7 @@ import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
 import { beatPeriod } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
+import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping, modalOpen } from "../lib/shortcuts";
 import { summaryCounts } from "../lib/syncReview";
@@ -246,10 +247,16 @@ export default function TimelineScreen() {
     live.current.view = v ?? live.current.extent;
     setExplicitView(v);
   }, []);
-  const applyT = useCallback((x: number) => {
-    live.current.t = x;
-    setT(x);
-  }, []);
+  // effects are written to the program tiles' elements from the same tick, never through state
+  const fx = useProgramFx();
+  const applyT = useCallback(
+    (x: number) => {
+      live.current.t = x;
+      setT(x);
+      fx.tick(x, live.current.playing);
+    },
+    [fx],
+  );
   const setFollow = useCallback((on: boolean) => {
     live.current.following = on;
     setFollowing(on);
@@ -470,6 +477,9 @@ export default function TimelineScreen() {
   const programRef = useRef<ProgramState | null>(null);
   if (!sameProgram(programRef.current, programNow)) programRef.current = programNow;
   const program = programRef.current;
+  const fxPreview = useFxPreview();
+  useProgramEffects(fx, videoView === "program" && fxPreview.on, program, t);
+  const effectsOff = hasEdit && videoView === "program" && !fxPreview.on && shots.some((s) => s.effects.length > 0);
   pausedText.current = () => (program?.caption ? `Paused on ${program.caption.label}, ${program.caption.role}.` : null);
 
   const chips = useMemo<Record<string, CamChipInfo> | undefined>(() => {
@@ -555,8 +565,14 @@ export default function TimelineScreen() {
   const tEnd = editSel ? editSel.end : sel?.kind === "part" ? sel.part.end : sel?.kind === "range" ? sel.end : null;
   const target = useMemo<EditRange | null>(() => (tStart !== null && tEnd !== null ? { start: tStart, end: tEnd } : null), [tStart, tEnd]);
   const toggleView = useCallback(() => setVideoView(videoView === "program" ? "cameras" : "program"), [setVideoView, videoView]);
+  // ⇧E: Effects in preview (app-wide, not undoable)
+  const toggleFx = () => {
+    const next = !fxPreview.on;
+    fxPreview.set(next);
+    speak(next ? "Effects in preview on." : "Effects in preview off.");
+  };
   const editKeys = {
-    hasEdit, shots, editSel, selectShots, toggleView,
+    hasEdit, shots, editSel, selectShots, toggleView, toggleFx,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
   };
   const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys });
@@ -593,6 +609,7 @@ export default function TimelineScreen() {
       };
       if (k.hasEdit) {
         if (e.code === "KeyP" && !e.shiftKey) return act(k.toggleView);
+        if (e.code === "KeyE" && e.shiftKey) return act(() => !e.repeat && k.toggleFx());
         if (e.code === "KeyL" && e.shiftKey) {
           const r = k.target ?? shotAt(k.shots, now);
           return act(() => {
@@ -842,6 +859,8 @@ export default function TimelineScreen() {
             mode={videoView}
             program={program}
             chips={chips}
+            fx={fx}
+            effectsOff={effectsOff}
           />
           {master !== "unset" && editPanel}
         </div>

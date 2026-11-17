@@ -49,7 +49,7 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
 }
 
 /** Caption and program slates over the stacked tiles. The tiles themselves are in VideoGrid (they never unmount). */
-export function ProgramOverlay({ state }: { state: ProgramState }) {
+export function ProgramOverlay({ state, effectsOff = false }: { state: ProgramState; effectsOff?: boolean }) {
   const c = state.caption;
   return (
     <div className="program-overlay">
@@ -65,6 +65,7 @@ export function ProgramOverlay({ state }: { state: ProgramState }) {
             <span className="clamp">{`${c.label} · ${c.role}`}</span>
             <RecSuffix suffix={c.suffix} />
             {c.locked && <span className="muted cap-locked">Locked</span>}
+            {effectsOff && <span className="fx-off">Effects off</span>}
           </div>
         </div>
       )}
