@@ -539,7 +539,7 @@ describe("Sync review: review fixes", () => {
     await userEvent.clear(master);
     await userEvent.type(master, "0:18:42.300{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Mark master" }));
-    expect(screen.getByText(/^Marked 0:18:42\.300/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Marked 0:18:42\.300/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Re-mark master" })).toBeInTheDocument();
     const camera = screen.getByLabelText("Camera time");
     await userEvent.clear(camera);

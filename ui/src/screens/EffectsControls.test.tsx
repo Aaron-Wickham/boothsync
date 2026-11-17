@@ -152,7 +152,7 @@ describe("Effects section", () => {
     fireEvent.pointerUp(window);
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { punch_in: { on: true, intensity: 70 } });
-    expect(screen.getByTestId("tl-live")).toHaveTextContent("Punch-in strength 70.");
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Punch-in strength 70."));
   });
 
   it("an arrow-key change commits 400 ms after the last key", async () => {
@@ -239,6 +239,27 @@ describe("Use these settings for new projects", () => {
     await waitFor(() => expect(e.getByText("Saved for new projects.")).toBeInTheDocument());
     expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1");
     expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects.");
+  });
+
+  it("the Edit actions menu item turns off when the engine goes away", async () => {
+    renderScreen();
+    await effects();
+    const panel = screen.getByTestId("effects").closest(".edit-panel") as HTMLElement;
+    const item = () => {
+      fireEvent.click(within(panel).getByRole("button", { name: "Edit actions" }));
+      const it = within(panel).getByRole("menuitem", { name: /Use these settings for new projects/ });
+      return it;
+    };
+    expect(item()).toBeEnabled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => {
+      emit({ type: "disconnected" } as EngineEvent);
+      vi.advanceTimersByTime(3100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0));
+    expect(item()).toBeDisabled();
   });
 
   it("a failure says Not saved with Retry, which tries again", async () => {

@@ -483,12 +483,12 @@ describe("Program monitor", () => {
     expect(within(group).getByRole("radio", { name: "Program" })).toBeChecked();
     const videos = Array.from(document.querySelectorAll("video"));
     fireEvent.click(within(group).getByRole("radio", { name: "Cameras" }));
-    expect(screen.getByRole("region", { name: "Cameras" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Cameras" })).toBeInTheDocument();
     expect(onAir()).toEqual([]);
     expect(Array.from(document.querySelectorAll("video"))).toEqual(videos);
     for (const id of ["c1", "c2", "c3"]) expect(tile(id).style.visibility).not.toBe("hidden");
     fireEvent.keyDown(window, { code: "KeyP", key: "p" });
-    expect(screen.getByRole("region", { name: "Program" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Program" })).toBeInTheDocument();
     expect(Array.from(document.querySelectorAll("video"))).toEqual(videos);
   });
 
