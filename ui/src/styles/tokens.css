@@ -123,4 +123,7 @@
   /* the .switch track */
   --switch-w: 28px;
   --switch-h: 16px;
+  --switch-knob: 10px;
+  --switch-inset: 2px;
+  --switch-travel: 16px;
 }

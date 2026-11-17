@@ -98,7 +98,11 @@ export const sameSpan = (c: Clip, start: number, end: number, frame: number) =>
 
 /** Why an add failed, in words that say what to do. */
 export function addFailure(e: ApiError | null): string {
-  if (e?.status === 400) return /longer|short|beats?/i.test(e.detail) ? TOO_SHORT : "Couldn't add the clip. Pick a range inside the set.";
+  if (e?.status === 400) {
+    if (/no drop at/i.test(e.detail)) return "Couldn't add the clip. The drop moved. Select it again.";
+    if (/beat grid/i.test(e.detail)) return "Couldn't add the clip. The song map isn't ready yet.";
+    return /longer|short|beats?/i.test(e.detail) ? TOO_SHORT : "Couldn't add the clip. Pick a range inside the set.";
+  }
   if (e?.status === 409) return "Couldn't add the clip. The song map isn't ready yet.";
   return "Couldn't add the clip.";
 }

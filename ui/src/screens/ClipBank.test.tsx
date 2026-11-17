@@ -230,6 +230,21 @@ describe("Add as clip", () => {
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]));
   });
 
+  it("C twice on a shot range saves one clip: the second press finds the current clip", async () => {
+    a.patchClips.mockResolvedValue(result([clip("c3", { start: 100, end: 700, name: "Song 1 · 1:40–11:40", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 300 })], "c3"));
+    renderScreen();
+    await press(75);
+    await press(250, { shift: true });
+    await screen.findByRole("region", { name: "Shot details" });
+    key("KeyC");
+    key("KeyC");
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));
+    await screen.findByText("In clips as Song 1 · 1:40–11:40.");
+    key("KeyC");
+    expect(live()).toHaveTextContent("Already in clips: Song 1 · 1:40–11:40.");
+    expect(a.patchClips).toHaveBeenCalledTimes(1);
+  });
+
   it("with the engine lost, Add as clip is disabled with its reason", async () => {
     renderScreen();
     const s = await selectDrop1();
@@ -319,6 +334,23 @@ describe("Clips tab", () => {
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "rename", id: "c1", name: "Warehouse opener" }]));
     await waitFor(() => expect(live()).toHaveTextContent("Renamed clip to Warehouse opener."));
     expect(await tab.findByRole("button", { name: /^Warehouse opener, / })).toBeInTheDocument();
+  });
+
+  it("a renamed drop clip whose drop is gone hints the name the engine would give", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1", { name: "Warehouse opener", auto_name: false, drop_missing: true, song_label: undefined, drop_n: null, drop_t: 410 })] });
+    renderScreen();
+    const tab = await openClips();
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Warehouse opener" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    expect(tab.getByText("Drop at 6:50 if left empty.")).toBeInTheDocument();
+  });
+
+  it("a refused drop add says the drop moved", async () => {
+    a.patchClips.mockRejectedValueOnce(new ApiError(400, "invalid_op", "There is no drop at 6:50."));
+    renderScreen();
+    const s = await selectDrop1();
+    fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
+    expect(await s.findByText("Couldn't add the clip. The drop moved. Select it again.")).toBeInTheDocument();
   });
 
   it("renaming to blank sends null and the automatic name comes back", async () => {

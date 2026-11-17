@@ -229,7 +229,7 @@ function EffectsSectionImpl({ view, shots, actions: a, defaults, drops, blockedI
       <PreviewSwitch actions={a} />
       {!hasEdit && <Why id={noEdit}>Generate an edit to use effects.</Why>}
       {hasEdit && drops === 0 && <Info>No drops in the song map yet, so there's nowhere to put effects. Mark a drop with D.</Info>}
-      {stale && <Info>Effects already follow the new drops. Update the edit to move the cuts too.</Info>}
+      {stale && <Info>Effects already follow the song map. Cuts update when you click Update edit.</Info>}
       <ul className="fx-rows">
         {FX_ORDER.map((k) => (
           <FxRow

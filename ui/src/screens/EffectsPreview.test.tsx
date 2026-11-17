@@ -52,6 +52,15 @@ describe("program effects", () => {
     expect(tiles.c1.flash.style.opacity).toBe("0");
   });
 
+  it("a tile that registers after the clock stopped shows the effect at once", () => {
+    const fx = new ProgramFx();
+    fx.setContext({ enabled: true, shot: shot("c1", 10, 20, [punch]), cameraId: "c1" });
+    fx.tick(10, false);
+    const t = tile();
+    fx.register("c1", t);
+    expect(t.box.style.transform).toBe("scale(1.125)");
+  });
+
   it("a shot switch mid-punch resets the old tile", () => {
     const { fx, tiles, on } = rig({ c1: shot("c1", 10, 11, [{ ...punch, end: 11 }]), c2: shot("c2", 11, 20, []) });
     on("c1");

@@ -124,6 +124,20 @@ def test_add_span_snaps_and_names(a):
     assert named[0].name == "Intro · Build"
 
 
+def test_add_span_with_the_same_snapped_ends_returns_existing(a):
+    first, added, _ = apply_ops([], a, ops({"op": "add_span", "start": bt(10) + .1, "end": bt(20) - .1}), a.duration_s)
+    again, added2, existing2 = apply_ops(first, a, ops({"op": "add_span", "start": bt(10) - .2, "end": bt(20) + .2}),
+                                         a.duration_s)
+    assert added2 is None and existing2 == added and again == first
+
+
+def test_add_drop_without_a_beat_grid_is_invalid(a):
+    no_grid = a.model_copy(update={"grid": a.grid.model_copy(update={"beats": []})})
+    with pytest.raises(InvalidOp) as e:
+        apply_ops([], no_grid, ops({"op": "add_drop", "t": a.drops[0].t}), a.duration_s)
+    assert e.value.index == 0 and e.value.detail == "No beat grid here"
+
+
 def test_add_span_too_short_or_outside_is_invalid(a):
     for body in ({"start": bt(10), "end": bt(10) + P}, {"start": -1.0, "end": 20.0},
                  {"start": 20.0, "end": a.duration_s + 9}):

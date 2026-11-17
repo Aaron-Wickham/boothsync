@@ -81,7 +81,7 @@ def test_add_span_snaps_and_defaults_the_name(client, pid):
     (c,) = r.json()["clips"]
     assert (c["start"], c["end"], c["bars"]) == (bar_t(10), bar_t(18), 8.0)
     assert c["name"] == f"Song 1 · {mm(bar_t(10))}–{mm(bar_t(18))}" and c["drop_n"] is None
-    named = patch(client, pid, {"op": "add_span", "start": bar_t(10), "end": bar_t(18), "name": "Song 1 · Build ↗"})
+    named = patch(client, pid, {"op": "add_span", "start": bar_t(20), "end": bar_t(28), "name": "Song 1 · Build ↗"})
     assert [x["name"] for x in named.json()["clips"]].count("Song 1 · Build ↗") == 1
 
 

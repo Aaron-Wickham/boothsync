@@ -69,7 +69,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "S", action: "Split the song at the playhead (nearest bar line)" },
   { keys: "R", action: "Rename the selected song or part" },
   { keys: "B ⇧B", action: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
-  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map or edit (one history)" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map, edit or clips (one history)" },
   { keys: "P", action: "Program or Cameras (once there is an edit)" },
   { keys: "⇧E", action: "Effects in preview on or off" },
   { keys: "C", action: "Add a clip from the selected drop, part, map range or shot range" },

@@ -15,9 +15,9 @@ interface Screen {
   now: () => number;
   /** engine lost */
   engineLost: boolean;
-  /** the one undo history (song map and edit): replaces the song map's own Undo / Redo in the ⋯ menu */
   /** the clip bank (Add as clip in the drop menu and the panel) */
   clip?: ClipUi;
+  /** the one undo history (song map, edit and clips): replaces the song map's own Undo / Redo in the ⋯ menu */
   history?: { undoLabel: string | null; redoLabel: string | null; undo: () => void; redo: () => void };
 }
 

@@ -258,6 +258,8 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
     for i, op in enumerate(ops):
         if isinstance(op, AddDrop):
             assert a is not None
+            if not a.grid.beats:
+                raise InvalidOp(i, "No beat grid here")
             drop = next((d for d in a.drops if d.visible and (abs(d.t - op.t) <= DROP_MATCH_S
                                                                or abs(_anchor(d) - op.t) <= DROP_MATCH_S)), None)
             if drop is None:
@@ -281,6 +283,10 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             except TooShort as exc:
                 raise InvalidOp(i, str(exc)) from None
             s, e = max(0.0, s), min(a.duration_s, e)
+            dup = next((c for c in cur if c.source == "span" and abs(c.start - s) <= 1e-6 and abs(c.end - e) <= 1e-6), None)
+            if dup is not None:  # the same snapped ends are already in the bank
+                existing, added = dup.id, None
+                continue
             name = _clean_name(i, op.name) or range_name(a, s, e)[:NAME_MAX]
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=name, source="span", created_at=now)
             cur.append(c)

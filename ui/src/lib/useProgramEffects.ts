@@ -61,8 +61,10 @@ export class ProgramFx {
   private stCam: string | null = null;
 
   register(camId: string, parts: FxParts | null): void {
-    if (parts) this.tiles.set(camId, parts);
-    else {
+    if (parts) {
+      this.tiles.set(camId, parts);
+      this.apply(); // a tile mounted paused inside an effect shows it now, not at the next tick
+    } else {
       if (this.stCam === camId) this.endStutter();
       this.tiles.delete(camId);
       this.written.delete(camId);

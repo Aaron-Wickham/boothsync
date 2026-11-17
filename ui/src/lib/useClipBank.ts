@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { AnalysisData, Clip } from "../api/types";
-import { addFailure, clipOp, existingClip, ENGINE_DOWN, specKey, TOO_SHORT, tooShort, type ClipSpec } from "./clipBank";
+import { addFailure, clipOp, existingClip, ENGINE_DOWN, NO_CLIP_SELECTION, specKey, TOO_SHORT, tooShort, type ClipSpec } from "./clipBank";
 import type { ClipsHook } from "./useClips";
 
 /** What the "Add as clip" controls and the Clips tab need from the screen. */
@@ -40,6 +40,7 @@ interface Options {
 export function useClipBank(o: Options): { ui: ClipUi; addFromKey: (spec: ClipSpec | null) => void } {
   const live = useRef(o);
   live.current = o;
+  const busy = useRef(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const blocked = o.engineLost ? ENGINE_DOWN : null;
@@ -47,9 +48,11 @@ export function useClipBank(o: Options): { ui: ClipUi; addFromKey: (spec: ClipSp
   const add = useCallback(async (spec: ClipSpec) => {
     const k = specKey(spec);
     const { clips, speak, onRow } = live.current;
+    busy.current = true;
     setAdding(k);
     setFailed(null);
     const ok = await clips.add(clipOp(spec));
+    busy.current = false;
     setAdding(null);
     const out = clips.lastOutcome();
     if (!ok) {
@@ -68,9 +71,13 @@ export function useClipBank(o: Options): { ui: ClipUi; addFromKey: (spec: ClipSp
   const addFromKey = useCallback(
     (spec: ClipSpec | null) => {
       const k = live.current;
-      if (!spec) return k.speak("Select a drop, part or range to add a clip.");
+      if (!spec) return k.speak(NO_CLIP_SELECTION);
       if (k.engineLost) return k.speak(ENGINE_DOWN);
-      const have = existingClip(k.clips.clips, spec, k.data, k.frame);
+      if (busy.current) return;
+      // the engine snaps a range to downbeats, so the raw ends can miss: the current clip counts too (as in ClipAction)
+      const have =
+        existingClip(k.clips.clips, spec, k.data, k.frame) ??
+        (spec.kind === "span" && k.currentId ? (k.clips.clips.find((c) => c.id === k.currentId) ?? null) : null);
       if (have) {
         k.onRow(have.id);
         return k.speak(`Already in clips: ${have.name}.`);

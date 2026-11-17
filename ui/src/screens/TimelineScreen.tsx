@@ -850,7 +850,7 @@ export default function TimelineScreen() {
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
       { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios, run: () => actions.setRatios({}) },
-      { label: "Use these settings for new projects", run: defaults.save },
+      { label: "Use these settings for new projects", disabled: readOnly, run: defaults.save },
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps

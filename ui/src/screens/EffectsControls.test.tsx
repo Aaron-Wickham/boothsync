@@ -209,7 +209,7 @@ describe("Effects section", () => {
     renderScreen();
     const e = await effects();
     expect(e.getByText("No drops in the song map yet, so there's nowhere to put effects. Mark a drop with D.")).toBeInTheDocument();
-    expect(e.getByText("Effects already follow the new drops. Update the edit to move the cuts too.")).toBeInTheDocument();
+    expect(e.getByText("Effects already follow the song map. Cuts update when you click Update edit.")).toBeInTheDocument();
     expect(e.getByRole("switch", { name: "Punch-in" })).toBeEnabled();
   });
 

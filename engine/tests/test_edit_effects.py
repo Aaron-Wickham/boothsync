@@ -114,7 +114,7 @@ def test_push_in_only_from_builds_ending_at_an_effect_drop():
 @pytest.mark.parametrize("kw", [dict(timed=False), dict(off_downbeat=True), dict(visible=False)])
 def test_untimed_off_downbeat_and_possible_drops_get_nothing(kw):
     a = make(200, parts=[("build", 16, 64), ("drop", 64, 200)], drops=[dict(beat=64, **kw)])
-    out = place_effects(shots_for(200), a, bars_for(200), fx(punch_in=ON, flash=ON, stutter=ON, push_in=ON))
+    out = place_effects(shots_for(200), a, bars_for(200), fx(punch_in=ON, flash=ON, pulse=ON, stutter=ON, push_in=ON))
     assert not [e for s in out for e in s.effects]
 
 

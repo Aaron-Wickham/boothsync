@@ -8,8 +8,8 @@ evaluates their shapes (ui/src/lib/effects.ts).
 - punch_in / flash: start exactly at a drop that would force a cut (visible, timed, on the
   downbeat). The punch-in lasts 4 beats, the flash max(0.5 beat, 0.12 s); both are clipped to the
   shot holding the drop (and so to the next drop's cut).
-- pulse: grid beats with confidence >= 0.5 (outside `grid.unsure`) in drop parts whose bar has a
-  kick, plus the kick cuts inside drop parts. A placed punch-in already hits its drop's first beat.
+- pulse: grid beats with confidence >= 0.5 (outside `grid.unsure`) in drop parts that hold an effect drop
+  and whose bar has a kick, plus the kick cuts inside those parts. A placed punch-in already hits its drop's first beat.
 - stutter: one event per confident beat in the last 1 / 2 / 4 beats before a drop (by intensity),
   never before 0 nor before the previous effect drop + 4 beats.
 - push_in: a build part that ends at an effect drop; every shot it spans carries the full ramp.
@@ -118,7 +118,8 @@ class _Placer:
 
     def pulse(self) -> None:
         a, bt = self.a, self.bt
-        drop_parts = [p for p in a.parts if p.kind == "drop"]
+        drop_parts = [p for p in a.parts if p.kind == "drop"
+                      and any(p.start - _EPS <= d.t < p.end - _EPS for d in self.drops)]  # an effect drop inside
         bar_start = np.array([x.start for x in self.bars])
         bar_end = np.array([x.end for x in self.bars])
         kick = np.array([x.kick for x in self.bars])

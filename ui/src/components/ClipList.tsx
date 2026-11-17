@@ -45,7 +45,7 @@ function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoNa
     if (clean.name === null ? clip.auto_name : clean.name === clip.name) return onDone(false);
     const ok = await hook.rename(clip.id, clean.name);
     const out = hook.lastOutcome();
-    if (!ok) return setErr(renameFailure(out.error) === NAME_TOO_LONG ? NAME_TOO_LONG : "Not saved. Retry");
+    if (!ok) return setErr(renameFailure(out.error) === NAME_TOO_LONG ? NAME_TOO_LONG : "Not saved. Press ↵ to try again.");
     say(`Renamed clip to ${out.clips.find((c) => c.id === clip.id)?.name ?? value.trim()}.`);
     onDone(true);
   };
@@ -117,7 +117,13 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
     else empty.current?.focus();
   }, [focusId]);
 
-  const autoName = (c: Clip) => (c.auto_name ? c.name : c.source === "drop" && c.song_label && c.drop_n !== null ? `${c.song_label} · Drop ${c.drop_n}` : c.name);
+  // what the engine names a drop clip left empty: "{Song} · Drop {n}", or "Drop at m:ss" once its drop is gone
+  const autoName = (c: Clip) => {
+    if (c.auto_name) return c.name;
+    if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
+    if (c.source === "drop" && c.drop_t !== null) return `Drop at ${Math.floor(c.drop_t / 60)}:${String(Math.floor(c.drop_t % 60)).padStart(2, "0")}`;
+    return c.name;
+  };
 
   const del = async (c: Clip) => {
     if (blocked) return say(blocked);
