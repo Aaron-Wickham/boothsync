@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 from fractions import Fraction
@@ -193,6 +194,20 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+@functools.lru_cache(maxsize=8)
+def _bass_note(n: int, sr: int) -> np.ndarray:
+    tt = np.arange(n) / sr
+    out = np.sin(2 * np.pi * 55 * tt) * np.exp(-tt * 3)
+    out.flags.writeable = False
+    return out
+
+
+def bass_note(n: int, sr: int) -> np.ndarray:
+    """A 55 Hz bass note of n samples, decaying (exp(-3 t)); slices of one cached long note, so the
+    synthetic loops are cheap to make (identical to computing each note)."""
+    return _bass_note(max(n, 4 * sr), sr)[:n]
+
+
 def make_drum_loop(
     bpm_curve,
     bars: int,
@@ -248,9 +263,7 @@ def make_drum_loop(
         add(bt, hat)
         add(bt + (nxt - bt) / 2, hat * 0.7)
         if has_low:
-            n = int((nxt - bt) * sr)
-            tt = np.arange(n) / sr
-            add(bt, np.sin(2 * np.pi * 55 * tt) * (0.35 if beat == 0 else 0.2) * np.exp(-tt * 3), bass)
+            add(bt, bass_note(int((nxt - bt) * sr), sr) * (0.35 if beat == 0 else 0.2), bass)
     out = np.clip(drums + bass, -1.0, 1.0).astype(np.float32)
     true_beats = list(times)
     true_downbeats = [times[i] for i in range(0, total, beats_per_bar)]
