@@ -89,6 +89,8 @@ export function useEdit(projectId: string): EditHook {
   const seq = useRef(0);
   const inFlight = useRef(0);
   const staleGet = useRef(false);
+  /** GETs not yet answered */
+  const gets = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const jobStates = useRef(new Map<string, string>());
 
@@ -104,8 +106,10 @@ export function useEdit(projectId: string): EditHook {
   const load = useCallback((keepError: boolean): Promise<EditView | null> => {
     const mine = ++seq.current;
     const id = idRef.current;
+    gets.current++;
     return Promise.resolve()
       .then(() => api.getEdit(id))
+      .finally(() => void gets.current--)
       .then(
         (v) => {
           if (mine !== seq.current || id !== idRef.current) return null;
@@ -162,39 +166,54 @@ export function useEdit(projectId: string): EditHook {
         setPending((n) => n - 1);
         if (inFlight.current === 0 && staleGet.current) {
           staleGet.current = false;
-          void refetch();
+          void load(true); // a GET was dropped for a newer answer: ask again, keep any reason on screen
         }
       });
     },
-    [refetch],
+    [load],
   );
 
+  interface Plan {
+    call: () => Promise<EditView>;
+    optimistic: ((v: EditView) => EditView) | null;
+    /** runs inside the request's turn, right after the engine took it: the stacks are updated before the next request starts */
+    onDone: (prev: EditView | null) => void;
+  }
+
   /**
-   * One request: `optimistic` is drawn first; the engine's answer replaces it, a failure puts the
-   * previous view back. Returns the view before the request on success (null on failure).
+   * One request. `plan` runs when it is this request's turn (so it sees the stacks and view as the
+   * earlier requests left them) and may return null to skip. `optimistic` is drawn first; the
+   * engine's answer replaces it, a failure puts the previous view back. A request made for another
+   * project than the current one is dropped. Resolves true when the engine took it.
    */
   const mutate = useCallback(
-    (call: () => Promise<EditView>, optimistic: ((v: EditView) => EditView) | null) =>
-      enqueue(async (): Promise<{ prev: EditView | null } | null> => {
-        const id = idRef.current;
+    (plan: () => Plan | null): Promise<boolean> => {
+      const id = idRef.current; // the project at call time
+      return enqueue(async (): Promise<boolean> => {
+        if (id !== idRef.current) return false;
+        const p = plan();
+        if (!p) return false;
         const prev = viewRef.current;
-        if (optimistic && prev) setView(optimistic(prev));
+        if (p.optimistic && prev) setView(p.optimistic(prev));
         try {
-          const next = await call();
-          if (id !== idRef.current) return null;
+          const next = await p.call();
+          if (id !== idRef.current) return false;
           seq.current++;
+          if (gets.current > 0) staleGet.current = true; // a GET still out is older than this answer
           setView(next);
           setError(null);
-          return { prev };
+          p.onDone(prev);
+          return true;
         } catch (e) {
-          if (id !== idRef.current) return null;
+          if (id !== idRef.current) return false;
           setView(prev);
           const err = asApiError(e);
           setError(err);
           if (err.status === 409) void load(true); // the view may be stale; keep the reason on screen
-          return null;
+          return false;
         }
-      }),
+      });
+    },
     [enqueue, load, setView],
   );
 
@@ -209,19 +228,22 @@ export function useEdit(projectId: string): EditHook {
 
   const applyOps = useCallback(
     async (ops: ShotOp[], label?: string) => {
-      const name = label ?? opsLabel(ops, viewRef.current?.edit?.shots ?? []);
-      const done = await mutate(() => api.patchShots(idRef.current, ops), (v) => applyOpsOptimistic(v, ops));
-      if (done) record(name, done.prev);
-      return done !== null;
+      return mutate(() => ({
+        call: () => api.patchShots(idRef.current, ops),
+        optimistic: (v) => applyOpsOptimistic(v, ops),
+        onDone: (prev) => record(label ?? opsLabel(ops, prev?.edit?.shots ?? []), prev),
+      }));
     },
     [mutate, record],
   );
 
   const setSettings = useCallback(
     async (patch: EditSettingsPatch, label?: string) => {
-      const done = await mutate(() => api.patchEditSettings(idRef.current, patch), (v) => applySettingsOptimistic(v, patch));
-      if (done) record(label ?? settingsLabel(patch), done.prev);
-      return done !== null;
+      return mutate(() => ({
+        call: () => api.patchEditSettings(idRef.current, patch),
+        optimistic: (v) => applySettingsOptimistic(v, patch),
+        onDone: (prev) => record(label ?? settingsLabel(patch), prev),
+      }));
     },
     [mutate, record],
   );
@@ -231,36 +253,45 @@ export function useEdit(projectId: string): EditHook {
       const body: GenerateBody = {};
       if (opts.reroll) body.reroll = opts.reroll;
       if (opts.keepSeed) body.keep_seed = true;
-      const shots = viewRef.current?.edit?.shots ?? [];
-      const label = opts.keepSeed
-        ? UPDATE_LABEL
-        : opts.reroll === "all"
-          ? REROLL_ALL_LABEL
-          : opts.reroll
-            ? rerollLabel(overlapping(shots, opts.reroll.start, opts.reroll.end))
-            : GENERATE_LABEL;
-      const done = await mutate(() => api.generateEdit(idRef.current, body), null);
-      if (done) record(label, done.prev);
-      return done !== null;
+      return mutate(() => ({
+        call: () => api.generateEdit(idRef.current, body),
+        optimistic: null,
+        onDone: (prev) => {
+          const shots = prev?.edit?.shots ?? [];
+          const label = opts.keepSeed
+            ? UPDATE_LABEL
+            : opts.reroll === "all"
+              ? REROLL_ALL_LABEL
+              : opts.reroll
+                ? rerollLabel(overlapping(shots, opts.reroll.start, opts.reroll.end))
+                : GENERATE_LABEL;
+          record(label, prev);
+        },
+      }));
     },
     [mutate, record],
   );
 
   const step = useCallback(
     async (dir: "undo" | "redo") => {
-      const from = dir === "undo" ? "undo" : "redo";
+      const from = dir;
       const to = dir === "undo" ? "redo" : "undo";
-      const entry = stackRef.current[from][stackRef.current[from].length - 1];
-      if (!entry) return false;
-      const cur = viewRef.current?.edit;
-      if (!cur) return false;
-      const op: ShotOp = { op: "restore", edit: { ...cur, ...entry.snap } };
-      const done = await mutate(() => api.patchShots(idRef.current, [op]), (v) => applyOpsOptimistic(v, [op]));
-      if (!done) return false;
-      const s = stackRef.current;
-      const moved: HistoryEntry = { ...entry, snap: done.prev?.edit ? snapshotOf(done.prev.edit) : entry.snap };
-      setStack({ ...s, [from]: s[from].slice(0, -1), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
-      return true;
+      return mutate(() => {
+        // resolved in this request's turn: the top of the stack as earlier requests left it
+        const entry = stackRef.current[from][stackRef.current[from].length - 1];
+        const cur = viewRef.current?.edit;
+        if (!entry || !cur) return null;
+        const op: ShotOp = { op: "restore", edit: { ...cur, ...entry.snap } };
+        return {
+          call: () => api.patchShots(idRef.current, [op]),
+          optimistic: (v) => applyOpsOptimistic(v, [op]),
+          onDone: (prev) => {
+            const s = stackRef.current;
+            const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev.edit) : entry.snap };
+            setStack({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
+          },
+        };
+      });
     },
     [mutate, setStack],
   );

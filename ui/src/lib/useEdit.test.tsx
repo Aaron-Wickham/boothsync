@@ -243,4 +243,86 @@ describe("useEdit actions", () => {
     });
     expect(order).toEqual(["a-start", "a-end", "b-start"]);
   });
+
+  it("two un-awaited undos restore two different snapshots and move both steps", async () => {
+    const e0 = base();
+    const e1 = mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
+    const e2 = mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "c", true)]);
+    const hook = await mount(view(e0));
+    mocked.patchShots.mockResolvedValueOnce(view(e1)).mockResolvedValueOnce(view(e2));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "set_camera", t: 15, camera_id: "c" }])));
+    mocked.patchShots.mockResolvedValueOnce(view(e1)).mockResolvedValueOnce(view(e0));
+    await act(async () => {
+      const a = hook.result.current.undo();
+      const b = hook.result.current.undo();
+      expect(await Promise.all([a, b])).toEqual([true, true]);
+    });
+    expect(mocked.patchShots.mock.calls[2][1][0].edit.shots).toEqual(e1.shots);
+    expect(mocked.patchShots.mock.calls[3][1][0].edit.shots).toEqual(e0.shots);
+    expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 shot" });
+    // a third undo has nothing to restore and sends nothing
+    await act(async () => void (await hook.result.current.undo()));
+    expect(mocked.patchShots).toHaveBeenCalledTimes(4);
+  });
+
+  it("an undo queued behind an applyOps undoes that change, not an older one", async () => {
+    const e0 = base();
+    const e1 = mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
+    const e2 = mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "c", true)]);
+    const hook = await mount(view(e0));
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    let resolve!: (v: EditView) => void;
+    mocked.patchShots.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    mocked.patchShots.mockResolvedValueOnce(view(e1));
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    act(() => {
+      a = hook.result.current.applyOps([{ op: "set_camera", t: 15, camera_id: "c" }]);
+      b = hook.result.current.undo();
+    });
+    await act(async () => {
+      resolve(view(e2));
+      await Promise.all([a, b]);
+    });
+    expect(mocked.patchShots.mock.calls[2][1][0].edit.shots).toEqual(e1.shots);
+    expect(hook.result.current).toMatchObject({ canUndo: true, undoLabel: "Lock 1 shot", canRedo: true, redoLabel: "Set camera" });
+  });
+});
+
+describe("useEdit races", () => {
+  it("a GET dropped for a newer answer is asked again once the queue drains", async () => {
+    const hook = await mount(view(base()));
+    let late!: (v: EditView) => void;
+    mocked.getEdit.mockImplementationOnce(() => new Promise((r) => (late = r)));
+    mocked.getEdit.mockResolvedValue(view(mkEdit(7, base().shots)));
+    await act(async () => void h.handler!({ type: "project_changed", project_id: "p1" }));
+    mocked.patchShots.mockResolvedValueOnce(view(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")])));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    await act(async () => void late(view(mkEdit(5, base().shots))));
+    await waitFor(() => expect(hook.result.current.view?.edit?.seed).toBe(7));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(3);
+  });
+
+  it("a request still out when the project changes lands nowhere", async () => {
+    mocked.getEdit.mockResolvedValue(view(base()));
+    const hook = renderHook(({ id }) => useEdit(id), { initialProps: { id: "p1" } });
+    await waitFor(() => expect(hook.result.current.view).not.toBeNull());
+    let resolve!: (v: EditView) => void;
+    mocked.patchShots.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    let done!: Promise<boolean>;
+    act(() => void (done = hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    await waitFor(() => expect(mocked.patchShots).toHaveBeenCalled());
+    mocked.getEdit.mockResolvedValue(view(mkEdit(42, [shot(0, 5, "z")])));
+    hook.rerender({ id: "p2" });
+    await act(async () => {
+      resolve(view(mkEdit(1, [shot(0, 10, "a", true)])));
+      expect(await done).toBe(false);
+    });
+    await waitFor(() => expect(hook.result.current.view?.edit?.seed).toBe(42));
+    expect(hook.result.current.canUndo).toBe(false);
+    // a change queued for p1 behind it never runs for p2
+    expect(mocked.patchShots).toHaveBeenCalledTimes(1);
+  });
 });
