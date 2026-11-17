@@ -11,8 +11,8 @@
 | Square / splash | `lockup-stacked-amber-on-black.svg`, `lockup-stacked-black.svg` |
 | Mark only | `symbol-amber.svg`, `symbol-black.svg`, `symbol-white.svg` |
 | 16–32 px (favicon, tiny UI) | `symbol-small-amber.svg`: wider cut and bigger step, so both survive at small sizes |
-| Mac app icon | `setcut-app-icon.svg`, `setcut-app-icon-1024.png` |
-| Browser | `favicon.svg`, `favicon.ico`, `favicon-16/32/48.png`, `apple-touch-icon.png`, `icon-192/512.png`, `maskable-512.png`, `site.webmanifest`, `head-snippet.html` |
+| Mac app icon | `setcut-app-icon.svg` |
+| Browser icons, manifest | Live in `ui/public/brand/` (`favicon.svg`, `favicon.ico`, `favicon-16/32/48.png`, `apple-touch-icon.png`, `icon-192/512.png`, `maskable-512.png`, `site.webmanifest`); linked from `ui/index.html` |
 | Word only | `wordmark-black.svg` |
 
 ## Colour

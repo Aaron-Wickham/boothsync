@@ -1,5 +1,6 @@
 """SetCut logo kit: final Offset Cut symbol, small-size cut, outlined Inter Bold wordmark, lockups, colourways.
-Run: uv run --with fonttools python kit.py  -> kit/*.svg
+Reference copy of how the masters in this folder were built. Not runnable as-is: it needed the Inter Bold font file
+(set FONT below) plus fonttools. The outlined SVGs here are the source of truth.
 Wordmark: Inter Bold 3.18 (SIL OFL 1.1), outlined to paths here; no font is needed to display the logo.
 """
 import os

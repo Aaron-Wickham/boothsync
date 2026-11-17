@@ -19,8 +19,8 @@ const WORD = [
 
 export default function Logo({ variant = "lockup", height = 22 }: Props) {
   const lockup = variant === "lockup";
-  const viewBox = lockup ? "0 0 658 256" : "32 26 176 200";
-  const width = lockup ? (height * 658) / 256 : (height * 176) / 200;
+  const viewBox = lockup ? "32 26 590.5 200" : "32 26 176 200";
+  const width = lockup ? (height * 590.5) / 200 : (height * 176) / 200;
   return (
     <svg
       role="img"
