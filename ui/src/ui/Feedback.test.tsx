@@ -60,7 +60,7 @@ describe("layout", () => {
     );
     const b = screen.getByRole("button", { name: /More/ });
     expect(b).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Inside")).toBeNull();
+    expect(screen.getByText("Inside", { selector: "p" }).parentElement).toHaveAttribute("hidden");
     await userEvent.click(b);
     expect(b).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Inside")).toBeInTheDocument();
@@ -78,6 +78,34 @@ describe("layout", () => {
     expect(screen.getByRole("tab", { name: "Clips, 2" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Clips, 2" })).toHaveFocus();
     expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("clips");
+  });
+});
+
+describe("Tabs details", () => {
+  function T3({ k }: { k?: string }) {
+    const [v, setV] = useState("a");
+    return <Tabs label="T" idPrefix="x" value={v} onChange={setV} storageKey={k} tabs={[{ id: "a", label: "A" }, { id: "b", label: "B", count: 3 }, { id: "c", label: "C" }]} />;
+  }
+  it("id and aria-controls formats match EditControls", () => {
+    render(<T3 />);
+    const a = screen.getByRole("tab", { name: "A" });
+    expect(a.id).toBe("x-tab-a");
+    expect(a).toHaveAttribute("aria-controls", "x-panel-a");
+    expect(screen.getByRole("tab", { name: /B/ })).toHaveTextContent("3");
+  });
+  it("ArrowLeft wraps, ArrowRight wraps, Home/End jump, click persists", async () => {
+    render(<T3 k="k1" />);
+    screen.getByRole("tab", { name: "A" }).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "C" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "C" })).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(screen.getByRole("tab", { name: "A" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("tab", { name: /B/ }));
+    expect(localStorage.getItem("k1")).toBe("b");
   });
 });
 

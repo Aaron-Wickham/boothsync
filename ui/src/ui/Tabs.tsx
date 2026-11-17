@@ -16,9 +16,11 @@ function persist(key: string | undefined, v: string) {
   }
 }
 
-/** `.panel-tabs`: roving tabindex, arrows move (and wrap), Home/End jump. Arrows don't step frames. */
-export function Tabs({ label, tabs, value, onChange, storageKey }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void; storageKey?: string }) {
-  const uid = useId();
+/** `.panel-tabs`. Tab ids are `${idPrefix}-tab-${id}`, controls `${idPrefix}-panel-${id}` (panels use aria-labelledby back).
+ *  roving tabindex, arrows move (and wrap), Home/End jump. Arrows don't step frames. */
+export function Tabs({ label, tabs, value, onChange, storageKey, idPrefix }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void; storageKey?: string; idPrefix?: string }) {
+  const auto = useId();
+  const uid = idPrefix ?? auto;
   const go = (id: string) => {
     onChange(id);
     persist(storageKey, id);
@@ -34,6 +36,7 @@ export function Tabs({ label, tabs, value, onChange, storageKey }: { label: stri
           id={`${uid}-tab-${t.id}`}
           className="panel-tab"
           aria-selected={value === t.id}
+          aria-controls={`${uid}-panel-${t.id}`}
           tabIndex={value === t.id ? 0 : -1}
           aria-label={t.ariaLabel}
           onClick={() => {

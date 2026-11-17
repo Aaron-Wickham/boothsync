@@ -24,15 +24,22 @@ function markSeen(id: string) {
 }
 
 /** Opens once, while unseen. `start` replays it. */
-export function useTour(id: string): { open: boolean; start: () => void; close: () => void } {
+export function useTour(id: string): { open: boolean; start: () => void; close: () => void; focusOnOpen: boolean } {
   const [open, setOpen] = useState(() => !seen(id));
-  const start = useCallback(() => setOpen(true), []);
-  const close = useCallback(() => setOpen(false), []);
-  return { open, start, close };
+  const [focusOnOpen, setFocus] = useState(false);
+  const start = useCallback(() => {
+    setFocus(true);
+    setOpen(true);
+  }, []);
+  const close = useCallback(() => {
+    setFocus(false);
+    setOpen(false);
+  }, []);
+  return { open, start, close, focusOnOpen };
 }
 
 /** A card next to each step's target. No scrim: the page stays clickable. */
-export function Tour({ id, steps, open = true, onClose }: { id: string; steps: TourStep[]; open?: boolean; onClose: () => void }) {
+export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: { id: string; steps: TourStep[]; open?: boolean; onClose: () => void; focusOnOpen?: boolean }) {
   const [i, setI] = useState(0);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -61,12 +68,16 @@ export function Tour({ id, steps, open = true, onClose }: { id: string; steps: T
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open, step, i]);
 
   useEffect(() => {
-    if (open) card.current?.querySelector<HTMLElement>("button.primary, .btn.primary")?.focus();
-  }, [open, i]);
+    if (open && focusOnOpen) card.current?.querySelector<HTMLElement>("button.primary, .btn.primary")?.focus();
+  }, [open, i, focusOnOpen]);
 
   if (!open || !step) return null;
   const last = i === steps.length - 1;

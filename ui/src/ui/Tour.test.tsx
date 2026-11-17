@@ -14,7 +14,10 @@ function Host() {
       <button id="a" type="button">
         A
       </button>
-      <Tour id="t1" steps={steps} open={t.open} onClose={t.close} />
+      <Tour id="t1" steps={steps} open={t.open} onClose={t.close} focusOnOpen={t.focusOnOpen} />
+      <button type="button" onClick={t.start}>
+        Replay
+      </button>
     </>
   );
 }
@@ -35,6 +38,15 @@ describe("Tour", () => {
     unmount();
     render(<Host />);
     expect(screen.queryByText("1 of 2")).toBeNull();
+  });
+  it("auto-open leaves focus alone; Esc closes and marks seen; start() focuses the card", async () => {
+    render(<Host />);
+    expect(screen.getByRole("button", { name: "Next" })).not.toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("1 of 2")).toBeNull();
+    expect(localStorage.getItem("setcut:tour:t1")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Replay" }));
+    expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
   });
   it("does not block clicks elsewhere", async () => {
     const fn = vi.fn();

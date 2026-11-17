@@ -27,7 +27,9 @@ export function Disclosure({ title, summary, defaultOpen = false, children }: { 
           {open ? "⌄" : "›"}
         </span>
       </button>
-      {open && <div id={id}>{children}</div>}
+      <div id={id} hidden={!open}>
+        {children}
+      </div>
     </div>
   );
 }
