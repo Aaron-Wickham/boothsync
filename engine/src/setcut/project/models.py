@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Fps(BaseModel):
@@ -235,6 +235,25 @@ class EffectSettings(BaseModel):
     motion: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     parts: list[PartEffects] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _untouched_2c_takes_the_new_defaults(cls, v):
+        """A 2c dict nobody edited (punch_in and push_in on, pulse / flash / stutter off, all at 50, no
+        parts, no motion) was never a choice about Flash, so it becomes {} and the new defaults apply."""
+        if isinstance(v, dict) and "motion" not in v and not v.get("parts"):
+            def is_(kind: str, on: bool) -> bool:
+                return v.get(kind) == {"on": on, "intensity": 50}
+            if (is_("punch_in", True) and is_("push_in", True) and is_("pulse", False)
+                    and is_("flash", False) and is_("stutter", False)):
+                return {}
+        return v
+
+    @field_validator("parts")
+    @classmethod
+    def _no_empty_part_overrides(cls, v: list[PartEffects]) -> list[PartEffects]:
+        """A part whose kinds were all removed (or never set) overrides nothing."""
+        return [p for p in v if p.effects]
 
 
 class Clip(BaseModel):

@@ -30,6 +30,14 @@ def test_a_2c_defaults_file_loads_to_motion_default_and_flash_as_saved():
     assert d.effects.flash == EffectSetting(on=True, intensity=65)
 
 
+def test_an_untouched_2c_defaults_file_gets_the_new_defaults():
+    app_dir().mkdir(parents=True, exist_ok=True)
+    off, on = {"on": False, "intensity": 50}, {"on": True, "intensity": 50}
+    (app_dir() / "defaults.json").write_text(json.dumps({"energy": 1, "effects": {
+        "punch_in": on, "push_in": on, "pulse": off, "stutter": off, "flash": off, "parts": []}}))
+    assert defaults.load_defaults().effects == EffectSettings()
+
+
 def test_save_round_trips_and_empties_parts_inside_setcut_home(tmp_path):
     fx = EffectSettings(flash=EffectSetting(on=True, intensity=80),
                         parts=[PartEffects(t=3.0, effects={"flash": EffectSetting(on=False)})])

@@ -123,6 +123,7 @@ describe("Effects section", () => {
     expect(e.getAllByRole("listitem").filter((li) => li.classList.contains("fx-row"))).toHaveLength(2);
     expect(e.getByText("Every shot")).toBeInTheDocument();
     expect(e.getByText("On drops")).toBeInTheDocument();
+    expect(e.getByText("Bigger on drops, gentler in calm parts.")).toBeInTheDocument();
     expect(await sw("Motion")).toHaveAttribute("aria-checked", "true");
     expect(await sw("Flash")).toHaveAttribute("aria-checked", "true");
     expect(e.getByRole("slider", { name: "Flash strength" })).toBeEnabled();
@@ -236,7 +237,7 @@ describe("Effects section", () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "stale" }));
     renderScreen();
     const e = await effects();
-    expect(e.getByText("No drops in the song map yet, so there's nowhere to put effects. Mark a drop with D.")).toBeInTheDocument();
+    expect(e.getByText("No drops in the song map yet, so Flash has nowhere to go. Mark a drop with D.")).toBeInTheDocument();
     expect(e.getByText("Effects already follow the song map. Cuts update when you click Update edit.")).toBeInTheDocument();
     expect(e.getByRole("switch", { name: "Motion" })).toBeEnabled();
   });
@@ -380,6 +381,22 @@ describe("Part inspector: Effects here", () => {
     expect(side.getByText("No Flash here: the drop's time isn't sure. Confirm it with Drop time is right to add it.")).toBeInTheDocument();
     expect(side.getByText("Motion 50")).toBeInTheDocument();
     expect(side.getByRole("radiogroup", { name: "Effects here" })).toBeInTheDocument();
+  });
+
+  it("changing Motion on a drop that is now untimed keeps the override's saved Flash", async () => {
+    a.getAnalysis.mockResolvedValue(
+      ready({ ...analysisData(), parts: [part("p1", "calm", 10, 800), part("p2", "drop", 810, 900)], drops: [drop(810, { timed: false, id: "d1" })] }),
+    );
+    const saved = { motion: { on: true, intensity: 50 }, flash: { on: false, intensity: 70 } };
+    a.getEdit.mockResolvedValue(mkView(BASE, { ...FX, parts: [{ t: 810, effects: saved }] }));
+    a.patchEffects.mockResolvedValue(mkView());
+    renderScreen();
+    await selectPart(/^Drop, Song 1/);
+    const rows = within(await screen.findByTestId("part-fx"));
+    expect(rows.queryByRole("switch", { name: "Flash" })).toBeNull();
+    fireEvent.click(rows.getByRole("switch", { name: "Motion" }));
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
+    expect(a.patchEffects.mock.calls[0][1]).toEqual({ parts: [{ t: 810, effects: { motion: { on: false, intensity: 50 }, flash: saved.flash } }] });
   });
 
   it("a confirmed untimed drop loses the second sentence", async () => {

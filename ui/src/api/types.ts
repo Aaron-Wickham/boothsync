@@ -384,7 +384,7 @@ export interface ShotEffect {
   kind: EffectKind;
   start: number;
   end: number;
-  /** intensity / 100 */
+  /** Flash: intensity / 100. Motion: z, the zoom amount (the scale difference). */
   amount: number;
   /** motion only: the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
   scale_from: number | null;

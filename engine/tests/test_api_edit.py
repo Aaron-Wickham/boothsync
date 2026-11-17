@@ -8,7 +8,9 @@ import pytest
 
 from setcut.edit.models import Edit, ShotEffect
 from setcut.edit.store import edit_path
-from setcut.project.models import Recording, SyncResult
+from setcut.edit.store import read_edit as store_read
+from setcut.edit.store import save_edit as store_save
+from setcut.project.models import EffectSetting, Recording, SyncResult
 
 from test_api import new_camera, new_project, wait_for
 from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
@@ -611,6 +613,21 @@ def test_locks_and_set_camera_keep_their_effects(client, rig):
     assert v2["edit"]["effects_hash"] == base["edit"]["effects_hash"]
 
 
+def test_set_camera_on_a_shot_with_no_camera_gives_it_exactly_one_motion_event(client, rig):
+    pid, cams = rig
+    gen(client, pid)
+    pdir = client.app.state.store.project_dir(pid)
+    cur, _ = store_read(pdir)
+    last = cur.shots[-1].model_copy(update={"camera_id": None, "recording_id": None, "flags": ["no_footage"]})
+    store_save(pdir, cur.model_copy(update={"shots": [*cur.shots[:-1], last]}))
+    v = client.get(url(pid)).json()  # re-placed: the trailing shot has no camera, so no Motion
+    t = shots(v)[-1]["start"] + 0.01
+    assert shots(v)[-1]["camera_id"] is None and not shots(v)[-1]["effects"]
+    v = ops(client, pid, {"op": "set_camera", "t": t, "camera_id": cams[0]}).json()
+    assert [e["kind"] for e in shots(v)[-1]["effects"]] == ["motion"]
+    assert shots(client.get(url(pid)).json())[-1]["effects"] == shots(v)[-1]["effects"]
+
+
 def test_restore_replaces_effects_whose_hash_does_not_match(client, rig):
     pid, _ = rig
     gen(client, pid)
@@ -686,3 +703,25 @@ def test_a_2c_edit_json_with_old_effect_kinds_loads_and_gets_motion_on_the_next_
     with_cam = [s for s in shots(w) if s["camera_id"]]
     assert with_cam and all(len([e for e in s["effects"] if e["kind"] == "motion"]) == 1 for s in with_cam)
     assert fx_events(w) == fx_events(v)  # re-placed to exactly what a fresh edit carries
+
+
+def test_a_2c_part_override_of_only_removed_kinds_loads_to_no_parts(client, rig):
+    pid, _ = rig
+    path = client.app.state.store.project_dir(pid) / "project.json"
+    raw = json.loads(path.read_text())
+    on = {"on": True, "intensity": 50}
+    raw["effect_settings"] = {**old_effects_json(), "parts": [{"t": T33 + 1, "effects": {"push_in": on, "stutter": on}}]}
+    path.write_text(json.dumps(raw))
+    assert client.app.state.store.load(pid).effect_settings.parts == []
+    assert client.get(url(pid)).json()["effects"]["parts"] == []
+
+
+def test_an_untouched_2c_project_gets_the_new_defaults(client, rig):
+    pid, _ = rig
+    path = client.app.state.store.project_dir(pid) / "project.json"
+    raw = json.loads(path.read_text())
+    off, on = {"on": False, "intensity": 50}, {"on": True, "intensity": 50}
+    raw["effect_settings"] = {"punch_in": on, "push_in": on, "pulse": off, "flash": off, "stutter": off, "parts": []}
+    path.write_text(json.dumps(raw))
+    fx = client.app.state.store.load(pid).effect_settings
+    assert fx.motion == fx.flash == EffectSetting(on=True, intensity=50)

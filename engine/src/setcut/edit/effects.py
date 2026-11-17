@@ -5,9 +5,11 @@ with `effects` filled in; camera, edges, lock and flags are never touched, so ef
 re-placed on every read and follow the song map at once. The engine stores events, the UI
 evaluates their shapes (ui/src/lib/effects.ts).
 
-- motion: every shot with a camera gets one event spanning the shot. Shots alternate by their index
-  in the edit: even = zoom in (1 -> 1 + z), odd = zoom out (1 + z -> 1), so both sides of a cut sit at
-  about the same scale. z = intensity / 100 * 0.12 * the factor of the part holding the shot's midpoint.
+- motion: every shot with a camera gets one event spanning the shot. Shots alternate in / out
+  (in = 1 -> 1 + z, out = 1 + z -> 1), so both sides of a cut sit at about the same scale. The
+  direction is anchored to the effect drops (`directions`): the shot starting at a drop is out (it
+  pulls back under the Flash) and the shot before it is in. z = intensity / 100 * 0.12 * the factor of
+  the part holding the shot's midpoint.
 - flash: starts exactly at a drop that would force a cut (visible, timed, on the downbeat) and lasts
   max(0.5 beat, 0.12 s), clipped to the shot holding the drop.
 
@@ -77,8 +79,44 @@ class _Placer:
             self.out[i].effects.append(ShotEffect(kind=kind, start=float(start), end=float(end),
                                                   amount=s.intensity / 100 if amount is None else amount, **kw))
 
+    def directions(self) -> list[bool]:
+        """True = zoom out, per shot index (camera-less shots take a slot too).
+
+        Anchors A1..Ak are the shots starting at an effect drop; each is out and the one before it in.
+        Before A1 and after Ak the parity counts from the nearest anchor. Between Ak and Ak+1 it
+        counts forward from Ak up to a seam and back from Ak+1 after it; the seam is the first shot
+        starting at or after the start of the part that ends at Ak+1's drop (the build), or after the
+        midpoint of the two anchors when that part starts at or before Ak. No effect drops: even = in."""
+        n = len(self.starts)
+        anchors: list[tuple[int, float]] = []  # (shot index, drop t)
+        for d in self.drops:
+            i = self.shot_at(d.t)
+            if i is not None and abs(self.starts[i] - d.t) <= 1e-3 and (not anchors or anchors[-1][0] != i):
+                anchors.append((i, d.t))
+        if not anchors:
+            return [i % 2 == 1 for i in range(n)]
+        out = [False] * n
+        first, last = anchors[0][0], anchors[-1][0]
+        for i in range(first):
+            out[i] = (first - i) % 2 == 0
+        for i in range(last, n):
+            out[i] = (i - last) % 2 == 0
+        for (a, _), (b, tb) in zip(anchors[:-1], anchors[1:]):
+            part = next((p for p in self.a.parts if p.start - _EPS <= tb - 1e-3 < p.end - _EPS), None)
+            if part is not None and part.start > self.starts[a] + _EPS:
+                seam_t = part.start
+            else:
+                seam_t = (self.starts[a] + self.starts[b]) / 2
+            seam = min(max(int(np.searchsorted(self.starts, seam_t - _EPS, "left")), a + 1), b)
+            for i in range(a, seam):
+                out[i] = (i - a) % 2 == 0
+            for i in range(seam, b + 1):
+                out[i] = (b - i) % 2 == 0
+        return out
+
     def motion(self) -> None:
-        for i, shot in enumerate(self.out):  # parity by the index in the full list, camera-less shots included
+        dirs = self.directions()
+        for i, shot in enumerate(self.out):
             if shot.camera_id is None:
                 continue
             mid = (shot.start + shot.end) / 2
@@ -88,7 +126,7 @@ class _Placer:
             part = next((p for p in self.a.parts if p.start - _EPS <= mid < p.end - _EPS), None)
             f = PART_FACTOR.get(part.kind, OUTSIDE_FACTOR) if part is not None else OUTSIDE_FACTOR
             z = ms.intensity / 100 * MOTION_MAX * f
-            zoom_in = i % 2 == 0
+            zoom_in = not dirs[i]
             self.add(i, "motion", shot.start, shot.end, ms, amount=z, scale_from=1.0 if zoom_in else 1 + z,
                      scale_to=1 + z if zoom_in else 1.0)
 
@@ -114,9 +152,9 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
 
 
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot]) -> str:
-    """sha256 over everything placement reads: drops, parts and grid, kick features, settings and shot edges."""
+    """sha256 over everything placement reads: drops, parts and grid, kick features, settings and, per shot, its edges and whether it has a camera."""
     h = hashlib.sha256()
-    h.update(b"effects-v3|")  # v3: Motion replaces four effects, so edits placed before it re-place on next view
+    h.update(b"effects-v4|")  # v4: drop-anchored direction, camera-less shots hashed (v3: Motion replaces four effects), so edits placed before it re-place on next view
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())
@@ -130,5 +168,5 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     feed(a.kick_cuts if a.kick_cuts is not None else [])
     feed([x for b in bars for x in (b.start, b.end, b.kick)])
     h.update(fx.model_dump_json().encode())
-    feed([x for s in shots for x in (s.start, s.end)])
+    feed([x for s in shots for x in (s.start, s.end, s.camera_id is None)])
     return h.hexdigest()

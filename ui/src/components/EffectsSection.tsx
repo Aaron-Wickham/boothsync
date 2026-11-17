@@ -13,6 +13,7 @@ import { useFxPreview } from "../lib/useProgramEffects";
 import { Segmented, Why } from "./EditControls";
 
 const COMMIT_MS = 400;
+const MOTION_HELP = "Bigger on drops, gentler in calm parts.";
 
 /** `.switch`: a role="switch" button with its visible label inside (the whole row is the hit area). */
 export function Switch({ label, checked, onChange, disabled, describedBy }: { label: string; checked: boolean; onChange: () => void; disabled?: boolean; describedBy?: string }) {
@@ -142,6 +143,7 @@ function FxRow({ kind, setting, onChange, actions, disabled, describedBy, where,
           getScope={actions.projectId}
         />
       </div>
+      {where && kind === "motion" && <p className="muted help">{MOTION_HELP}</p>}
     </li>
   );
 }
@@ -226,7 +228,7 @@ function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engi
       </div>
       <PreviewSwitch actions={a} />
       {!hasEdit && <Why id={noEdit}>Generate an edit to use effects.</Why>}
-      {hasEdit && drops === 0 && <Info>No drops in the song map yet, so there's nowhere to put effects. Mark a drop with D.</Info>}
+      {hasEdit && drops === 0 && <Info>No drops in the song map yet, so Flash has nowhere to go. Mark a drop with D.</Info>}
       {stale && <Info>Effects already follow the song map. Cuts update when you click Update edit.</Info>}
       <ul className="fx-rows">
         {FX_ORDER.map((k) => (
@@ -288,7 +290,11 @@ function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
   const fx: EffectSettings = view.effects;
   const override = partFxAt(fx.parts, part);
   const blocked = a.blocked;
-  const merged = (): Partial<Record<EffectKind, EffectSetting>> => Object.fromEntries(kinds.map((k) => [k, { ...settingFor(fx, k, override) }]));
+  // the shown kinds at their current setting, on top of whatever the override already holds (a saved flash on a drop that is now untimed stays)
+  const merged = (): Partial<Record<EffectKind, EffectSetting>> => ({
+    ...override?.effects,
+    ...Object.fromEntries(kinds.map((k) => [k, { ...settingFor(fx, k, override) }])),
+  });
   return (
     <div className="stack-tight part-fx" data-testid="part-fx">
       {head}

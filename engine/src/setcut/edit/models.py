@@ -18,7 +18,7 @@ class ShotEffect(BaseModel):
     kind: EffectKind
     start: float
     end: float
-    amount: float  # intensity / 100
+    amount: float  # flash: intensity / 100; motion: z, the zoom amount (the scale difference)
     scale_from: float | None = None  # motion only: scale at the shot's start (1.0 or 1 + amount)
     scale_to: float | None = None  # motion only: scale at the shot's end
     decay_s: float | None = None  # flash: the UNCLIPPED decay length in seconds (end may be clipped)
