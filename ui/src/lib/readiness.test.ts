@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
-import { readiness } from "./readiness";
+import { nextStep, readiness } from "./readiness";
 
 const done = { r1: sync("ok") };
 
@@ -31,7 +31,7 @@ describe("readiness", () => {
   it("rule 4: failed jobs are named when nothing else is pending", () => {
     const p = project({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null })])] });
     const r = readiness(p, [job("j1", { kind: "proxy", target: "r1", status: "failed", error: "ffmpeg" })]);
-    expect(r).toMatchObject({ ready: false, failed: 1, reason: { text: "1 failed", action: "jobs", note: "" } });
+    expect(r).toMatchObject({ ready: false, failed: 1, failedSkipped: 1, reason: { text: "Every recording failed", action: "jobs", note: "" } });
   });
 
   it("skips offline recordings without a proxy and says so", () => {
@@ -50,7 +50,7 @@ describe("readiness", () => {
   it("keeps the skipped note apart from a failed reason", () => {
     const p = project({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null }), rec("r9", { offline: true, proxy_path: null })], "c1")] });
     const r = readiness(p, [job("j1", { kind: "proxy", target: "r1", status: "failed" })]);
-    expect(r.reason).toEqual({ text: "1 failed", action: "jobs", note: "1 offline recording skipped" });
+    expect(r.reason).toEqual({ text: "Every recording failed", action: "jobs", note: "1 offline recording skipped" });
   });
 
   it("is not ready when every recording is offline", () => {
@@ -66,5 +66,116 @@ describe("readiness", () => {
       sync: { r1: sync("ok"), r2: sync("needs_review"), r3: sync("manual_required"), r4: sync("manual") },
     });
     expect(readiness(p, [])).toMatchObject({ ready: true, syncDone: 2, syncTotal: 4, needsReview: 1, needsOffset: 1 });
+  });
+});
+
+describe("readiness: failed recordings", () => {
+  const two = () => project({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null }), rec("r2")], "c1")], sync: { r1: sync("pending"), r2: sync("ok") } });
+  const failedR1 = job("j1", { kind: "proxy", target: "r1", status: "failed", error: "ffmpeg" });
+
+  it("a failed recording no longer blocks ready; it is skipped and noted", () => {
+    const r = readiness(two(), [failedR1]);
+    expect(r).toMatchObject({ ready: true, failedSkipped: 1, reason: { text: "", note: "1 failed recording skipped" } });
+  });
+
+  it("a newer live job clears the failure", () => {
+    const r = readiness(two(), [failedR1, job("j2", { kind: "proxy", target: "r1", status: "queued" })]);
+    expect(r).toMatchObject({ ready: false, failedSkipped: 0, reason: { text: "Waiting on 1 proxy and 1 sync" } });
+  });
+
+  it("a failed sync job counts too, and reviewable adds up what can be listened to", () => {
+    const p = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2"), rec("r3")], "c1")], sync: { r1: sync("pending"), r2: sync("ok"), r3: sync("needs_review") } });
+    const r = readiness(p, [job("j", { kind: "sync", target: "r1", status: "failed" })]);
+    expect(r).toMatchObject({ ready: true, failedSkipped: 1, reviewable: 2, stuckIds: [] });
+  });
+});
+
+describe("nextStep", () => {
+  const rs = (...recs: ReturnType<typeof rec>[]) => [cam("Cam 1", recs, "c1")];
+
+  it("no master", () => {
+    expect(nextStep(project({ master_audio: null, cameras: rs(rec("r1")) }), [], null)).toEqual({
+      title: "Add your master audio.",
+      body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
+      action: "master", secondary: null, enabled: true, reason: "Set the master audio to start syncing",
+    });
+  });
+
+  it("no cameras: camera, not master, once master is set", () => {
+    for (const p of [project(), project({ cameras: [cam("Cam 1", [])] })]) {
+      expect(nextStep(p, [], null)).toMatchObject({
+        title: "Add a camera's footage.",
+        body: "One camera per GoPro you filmed with. Then add its files or its folder.",
+        action: "camera", enabled: true,
+      });
+    }
+  });
+
+  it("all offline", () => {
+    expect(nextStep(project({ cameras: rs(rec("r1", { offline: true })) }), [], null)).toMatchObject({
+      title: "Connect your footage drive.", body: "All recordings are offline.", action: "continue", enabled: false,
+      reason: "All recordings are offline. Connect the drive.",
+    });
+  });
+
+  it("every online recording failed", () => {
+    const p = project({ cameras: rs(rec("r1", { proxy_path: null })) });
+    expect(nextStep(p, [job("j", { kind: "proxy", target: "r1", status: "failed" })], null)).toMatchObject({
+      title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.", action: "continue",
+      secondary: { kind: "jobs" }, enabled: false, reason: "Every recording failed",
+    });
+  });
+
+  it("stuck, with plurals", () => {
+    const one = project({ cameras: rs(rec("r1", { proxy_path: null })) });
+    expect(nextStep(one, [], null)).toMatchObject({
+      title: "1 recording isn't being processed.", body: "Nothing is running for them, so they won't move on their own.",
+      action: "restart", secondary: { kind: "jobs" },
+    });
+    const two = project({ cameras: rs(rec("r1", { proxy_path: null }), rec("r2", { proxy_path: null })) });
+    expect(nextStep(two, [], null).title).toBe("2 recordings aren't being processed.");
+  });
+
+  it("a stuck recording that later gets a live job is no longer stuck", () => {
+    const p = project({ cameras: rs(rec("r1", { proxy_path: null })) });
+    const s = nextStep(p, [job("j", { kind: "proxy", target: "r1", status: "running" })], null);
+    expect(s.action).toBe("continue");
+    expect(s.title).toBe("Building proxies and syncing.");
+  });
+
+  it("waiting, with eta and plurals", () => {
+    const p = project({ cameras: rs(rec("r1", { proxy_path: null }), rec("r2", { proxy_path: null }), rec("r3", { proxy_path: null })) });
+    const jobs = ["r1", "r2", "r3"].map((t) => job(`j${t}`, { kind: "proxy", target: t }));
+    expect(nextStep(p, jobs, 4)).toEqual({
+      title: "Building proxies and syncing. About 4 minutes left.", body: "3 recordings to go.",
+      action: "continue", secondary: null, enabled: false, reason: "Waiting on 3 proxies and 3 syncs",
+    });
+    expect(nextStep(p, jobs, 1).title).toBe("Building proxies and syncing. About 1 minute left.");
+    expect(nextStep(p, jobs, null).title).toBe("Building proxies and syncing.");
+    const one = project({ cameras: rs(rec("r1", { proxy_path: null })) });
+    expect(nextStep(one, [jobs[0]], null).body).toBe("1 recording to go.");
+  });
+
+  it("waiting with some already done offers to review them", () => {
+    const p = project({ cameras: rs(rec("r1"), rec("r2", { proxy_path: null })), sync: { r1: sync("ok"), r2: sync("pending") } });
+    expect(nextStep(p, [job("j", { kind: "proxy", target: "r2" })], null)).toMatchObject({
+      body: "1 recording to go. You can start listening to the 1 that are done.",
+      secondary: { kind: "review", count: 1 }, enabled: false,
+    });
+  });
+
+  it("ready, with and without skipped failures", () => {
+    const p = project({ cameras: rs(rec("r1"), rec("r2")), sync: { r1: sync("ok"), r2: sync("ok") } });
+    expect(nextStep(p, [], null)).toEqual({
+      title: "Ready: continue to Sync.", body: "Every recording has a proxy and a sync. Next, listen to anything that needs it.",
+      action: "continue", secondary: null, enabled: true, reason: "",
+    });
+    const f = (id: string) => job(`f${id}`, { kind: "sync", target: id, status: "failed" });
+    expect(nextStep(p, [f("r2")], null)).toMatchObject({
+      body: "1 failed recording will be skipped. Try it again or remove it, below.", secondary: { kind: "jobs" }, enabled: true,
+    });
+    expect(nextStep(p, [f("r1"), f("r2")], null).title).toBe("Every recording failed.");
+    const p3 = project({ cameras: rs(rec("r1"), rec("r2"), rec("r3")), sync: { r1: sync("ok"), r2: sync("ok"), r3: sync("ok") } });
+    expect(nextStep(p3, [f("r2"), f("r3")], null).body).toBe("2 failed recordings will be skipped. Try them again or remove them, below.");
   });
 });

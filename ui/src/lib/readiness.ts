@@ -1,5 +1,5 @@
 import type { Job, Project } from "../api/types";
-import { groupJobs } from "./jobs";
+import { groupJobs, latestJob } from "./jobs";
 
 export interface ReadinessReason {
   /** Why Continue is disabled; empty when nothing needs saying. */
@@ -22,6 +22,12 @@ export interface Readiness {
   /** offline recordings without a proxy: left out of the counts */
   skipped: number;
   failed: number;
+  /** online recordings whose latest proxy or sync job failed: skipped, like offline ones */
+  failedSkipped: number;
+  /** waiting on something with no queued or running job: it will not move by itself */
+  stuckIds: string[];
+  /** recordings with something to listen to: syncDone + needsReview + needsOffset */
+  reviewable: number;
   ready: boolean;
   reason: ReadinessReason;
 }
@@ -34,15 +40,15 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
   const skipped = recs.filter((r) => r.offline && !r.proxy_path).length;
   const active = recs.filter((r) => !r.offline);
   const failedJobs = groupJobs(jobs).failed;
-  const failedFor = (kind: string, id: string) => failedJobs.some((j) => j.kind === kind && j.target === id);
+  const isFailed = (id: string) => latestJob(jobs, "proxy", id)?.status === "failed" || latestJob(jobs, "sync", id)?.status === "failed";
+  const failedRecs = active.filter((r) => isFailed(r.id));
+  const usable = active.filter((r) => !isFailed(r.id));
   const status = (id: string) => project.sync[id]?.status ?? "pending";
 
   const needProxy = active.filter((r) => !r.proxy_path);
-  const needSync = active.filter((r) => status(r.id) === "pending");
-  const ready = project.master_audio !== null && active.length > 0 && needProxy.length === 0 && needSync.length === 0;
-
-  const waitingProxy = needProxy.filter((r) => !failedFor("proxy", r.id));
-  const waitingSync = needSync.filter((r) => !failedFor("sync", r.id) && !failedFor("proxy", r.id));
+  const waitingProxy = usable.filter((r) => !r.proxy_path);
+  const waitingSync = usable.filter((r) => status(r.id) === "pending");
+  const ready = project.master_audio !== null && usable.length > 0 && waitingProxy.length === 0 && waitingSync.length === 0;
   const live = new Set(jobs.filter((j) => j.status === "queued" || j.status === "running").map((j) => j.target));
   /** waiting on something that has no queued or running job: it will not move by itself */
   const stuck = new Set([...waitingProxy, ...waitingSync].filter((r) => !live.has(r.id)).map((r) => r.id));
@@ -52,6 +58,7 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
   if (!project.master_audio) reason = { ...none, text: "Set the master audio to start syncing" };
   else if (recs.length === 0) reason = { ...none, text: "Add a camera and its footage" };
   else if (active.length === 0) reason = { ...none, text: "All recordings are offline. Connect the drive." };
+  else if (usable.length === 0) reason = { ...none, text: "Every recording failed", action: "jobs" };
   else if (!ready) {
     const bits = [];
     if (waitingProxy.length) bits.push(n(waitingProxy.length, "proxy", "proxies"));
@@ -60,17 +67,96 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
     else if (failedJobs.length > 0) reason = { ...none, text: `${failedJobs.length} failed`, action: "jobs" };
     else reason = { ...none, text: `Nothing is running for ${n(stuck.size, "recording", "recordings")}. Re-add the files or check the jobs list` };
   }
-  const note = skipped > 0 ? `${n(skipped, "offline recording", "offline recordings")} skipped` : "";
+  const notes = [];
+  if (skipped > 0) notes.push(`${n(skipped, "offline recording", "offline recordings")} skipped`);
+  // when every recording failed the reason already says so
+  if (failedRecs.length > 0 && usable.length > 0) notes.push(`${n(failedRecs.length, "failed recording", "failed recordings")} skipped`);
+  const note = notes.join(", ");
+  const syncDone = active.filter((r) => ["ok", "manual"].includes(status(r.id))).length;
+  const needsReview = active.filter((r) => status(r.id) === "needs_review").length;
+  const needsOffset = active.filter((r) => status(r.id) === "manual_required").length;
   return {
     proxyDone: active.length - needProxy.length,
     proxyTotal: active.length,
-    syncDone: active.filter((r) => ["ok", "manual"].includes(status(r.id))).length,
+    syncDone,
     syncTotal: active.length,
-    needsReview: active.filter((r) => status(r.id) === "needs_review").length,
-    needsOffset: active.filter((r) => status(r.id) === "manual_required").length,
+    needsReview,
+    needsOffset,
     skipped,
     failed: failedJobs.length,
+    failedSkipped: failedRecs.length,
+    stuckIds: [...stuck],
+    reviewable: syncDone + needsReview + needsOffset,
     ready,
     reason: { ...reason, note },
   };
+}
+
+export type NextAction = "master" | "camera" | "restart" | "continue";
+export type Secondary = { kind: "review"; count: number } | { kind: "jobs" } | null;
+export interface NextStep {
+  title: string;
+  body: string;
+  action: NextAction;
+  secondary: Secondary;
+  enabled: boolean;
+  reason: string;
+}
+
+/** The one thing Import should offer next. Precedence: master, recordings, offline, all failed, stuck, waiting, ready. */
+export function nextStep(project: Project, jobs: Job[], etaMin: number | null): NextStep {
+  const r = readiness(project, jobs);
+  const recs = project.cameras.flatMap((c) => c.recordings);
+  const online = recs.filter((x) => !x.offline);
+  const isFailed = (id: string) => latestJob(jobs, "proxy", id)?.status === "failed" || latestJob(jobs, "sync", id)?.status === "failed";
+  const base = { secondary: null, enabled: true, reason: "" } as const;
+
+  if (!project.master_audio) {
+    return {
+      ...base, action: "master", reason: r.reason.text, title: "Add your master audio.",
+      body: "The full-set recording from the mixer or XDJ: WAV, AIFF, FLAC or MP3. Every camera syncs to it.",
+    };
+  }
+  if (recs.length === 0) {
+    return { ...base, action: "camera", title: "Add a camera's footage.", body: "One camera per GoPro you filmed with. Then add its files or its folder." };
+  }
+  if (online.length === 0) {
+    return { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };
+  }
+  if (online.every((x) => isFailed(x.id))) {
+    return {
+      ...base, action: "continue", enabled: false, secondary: { kind: "jobs" }, reason: "Every recording failed",
+      title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.",
+    };
+  }
+  if (r.stuckIds.length > 0) {
+    const k = r.stuckIds.length;
+    return {
+      ...base, action: "restart", secondary: { kind: "jobs" },
+      title: `${k} ${k === 1 ? "recording isn't" : "recordings aren't"} being processed.`,
+      body: "Nothing is running for them, so they won't move on their own.",
+    };
+  }
+  if (!r.ready) {
+    const status = (id: string) => project.sync[id]?.status ?? "pending";
+    const togo = online.filter((x) => !isFailed(x.id) && (!x.proxy_path || status(x.id) === "pending")).length;
+    const mins = etaMin === null ? null : Math.max(1, Math.round(etaMin));
+    const eta = mins === null ? "" : ` About ${mins} ${mins === 1 ? "minute" : "minutes"} left.`;
+    return {
+      ...base, action: "continue", enabled: false, reason: r.reason.text,
+      secondary: r.reviewable > 0 ? { kind: "review", count: r.reviewable } : null,
+      title: `Building proxies and syncing.${eta}`,
+      body: `${n(togo, "recording", "recordings")} to go.` + (r.reviewable > 0 ? ` You can start listening to the ${r.reviewable} that are done.` : ""),
+    };
+  }
+  if (r.failedSkipped > 0) {
+    const k = r.failedSkipped;
+    return {
+      ...base, action: "continue", secondary: { kind: "jobs" }, title: "Ready: continue to Sync.",
+      body: k === 1
+        ? "1 failed recording will be skipped. Try it again or remove it, below."
+        : `${k} failed recordings will be skipped. Try them again or remove them, below.`,
+    };
+  }
+  return { ...base, action: "continue", title: "Ready: continue to Sync.", body: "Every recording has a proxy and a sync. Next, listen to anything that needs it." };
 }
