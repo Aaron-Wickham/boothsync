@@ -33,7 +33,10 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   >= ANTI_PHASE of its strength, the beat can't be told from the off-beat and it stays untimed;
   and the onset must be the first hit of the return: a hit >= h within HEAD_GAP beats before it
   (a syncopated groove's "1" before an off-beat chain -- kicks on 1, 2&, 3&, 4& -- or a pre-drop
-  fill, which the envelope can't tell apart) leaves it untimed too. CHAIN_REGION is a whole beat
+  fill, which the envelope can't tell apart) leaves it untimed too; and the groove must stay in
+  phase with the onset: if the kick chain over beats 4-15 after it, shifted a 16th or an 8th
+  either way, reaches ANTI_PHASE of the unshifted one (a bar of off-beat kicks after silence,
+  then four-on-the-floor), it stays untimed. CHAIN_REGION is a whole beat
   (ruling R18): the sets are four-on-the-floor house/EDM, so a return with extra off-beat kicks
   loses its chain and is held (an accepted recall cost), never timed off-beat. A drop whose
   phase or timing can't be resolved keeps the grid time, is never "high" and carries
@@ -94,6 +97,10 @@ CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close 
 CHAIN_REGION = 0.5
 ANTI_PHASE = 0.7  # a chain half a beat off this strong (vs the best) makes the timing ambiguous
 HEAD_GAP = 0.5  # beats: a retimed onset must be the first hit of the return -- none this far before
+# the groove after the head must stay in phase with it: the onset's chain over these beats (from
+# the 2nd bar of the return) vs the same chain shifted by a 16th/8th either way (>= ANTI_PHASE: held)
+GROOVE_BEATS = range(4, 16)
+GROOVE_SHIFTS = (-0.5, -0.25, 0.25, 0.5)
 STAGED_BARS = 8  # a single-stem return is joined by the other stem's return this many bars later
 # energy / parts
 SMOOTH_BARS = 4
@@ -304,7 +311,21 @@ def _onset_time(env: np.ndarray, rate: int, c: float, p: float, h: float) -> flo
         # means it may be an off-beat -> hold
         if _hit_before(env, rate, best, p, h):
             return None
+        # the groove must stay in phase with the head: a bar of off-beat (or 16th-off) kicks after
+        # silence, then four-on-the-floor, has a head chain of its own but the groove from beat 4
+        # on sits a 16th/8th off it -> hold
+        if not _groove_in_phase(env, rate, best, p):
+            return None
     return best
+
+
+def _groove_in_phase(env: np.ndarray, rate: int, x: float, p: float) -> bool:
+    """Whether the kick chain on x's beats over GROOVE_BEATS beats after x is stronger than the same
+    chain shifted by each of GROOVE_SHIFTS beats by more than 1/ANTI_PHASE (peaks within CHAIN_TOL)."""
+    def chain(shift: float) -> float:
+        return sum(_peak_near(env, rate, x + (k + shift) * p, CHAIN_TOL * p)[1] for k in GROOVE_BEATS)
+    on = chain(0.0)
+    return all(chain(s) < ANTI_PHASE * on for s in GROOVE_SHIFTS)
 
 
 def _phase_from_onset(grid: Grid, env: np.ndarray, rate: int, t: float, p: float, h: float):

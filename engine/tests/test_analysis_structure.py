@@ -271,6 +271,41 @@ def test_unsure_drop_with_syncopated_kicks_is_never_timed_off_beat(pattern, late
     assert not d.visible or d.timed
 
 
+ANDS = [(q + 0.5, 1.0) for q in range(4)]
+OTF = [(q, 1.0) for q in range(4)]
+OFF_PHASE_HEAD = {
+    # (first bar(s), then, n first bars, extra hits every bar)
+    "ands x1 -> 4otf": (ANDS, OTF, 1, []),
+    "ands x2 -> 4otf": (ANDS, OTF, 2, []),
+    "ands x1 (0.8) -> 4otf": ([(q + 0.5, 0.8) for q in range(4)], OTF, 1, []),
+    "ands x1 -> 4otf + snare 2,4": (ANDS, OTF, 1, [(1, 0.5), (3, 0.5)]),
+    "ands x1 -> 4otf + hats &": (ANDS, OTF, 1, [(q + 0.5, 0.4) for q in range(4)]),
+    "2& 3& 4& -> 4otf": (ANDS[1:], OTF, 1, []),
+    "1& 2& 3& -> 4otf": (ANDS[:3], OTF, 1, []),
+    "16th-late x1 -> 4otf": ([(q + 0.25, 1.0) for q in range(4)], OTF, 1, []),
+    "16th-early x1 -> 4otf": ([(q + 0.75, 1.0) for q in range(4)], OTF, 1, []),
+}
+
+
+@pytest.mark.parametrize("pattern", list(OFF_PHASE_HEAD))
+@pytest.mark.parametrize("late", [x / 20 for x in range(-9, 10)])
+def test_unsure_drop_after_silence_is_never_timed_on_an_off_phase_head(pattern, late):
+    # breakdown silence, then a bar (or two) of full-height kicks off the beat (on the "ands" or a
+    # 16th late/early), then four-on-the-floor; the unsure grid is off by `late` beats. The head's
+    # own chain is a beat apart, nothing comes before it, and the half-beat check only sees the
+    # head -- the groove from beat 4 on is out of phase with it, so it must not be timed there
+    first, rest, n_first, extra = OFF_PHASE_HEAD[pattern]
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    true = t_down - late * P
+    hits = [(true + 4 * b * P + q * P, h) for b in range(8) for q, h in (first if b < n_first else rest) + extra]
+    d = fd(feats, grid, hits)[0]
+    assert not d.timed or d.t == pytest.approx(true, abs=0.011)
+    assert not d.visible or d.timed
+
+
 @pytest.mark.parametrize("late", [0.13, 0.15, 0.2])
 def test_unsure_drop_is_not_timed_at_sixteenth_ghosts_when_the_grid_is_late(late):
     # the (unsure) grid downbeat is late by `late` beats; 16th-note ghost hits (0.35) follow
