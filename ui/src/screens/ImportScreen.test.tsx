@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
+import { ENGINE_LOST_COPY } from "../lib/errors";
 import type { EngineEvent, Health, MediaInfo, Project } from "../api/types";
 import { cam, job, media, project, rec, sync } from "../test/fixtures";
 import { readFileSync } from "node:fs";
@@ -762,6 +763,57 @@ describe("Import screen", () => {
       expect(a.processRecording).toHaveBeenCalledWith("p1", "r2");
       expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't start GX010001.MP4. Try again.");
       expect(screen.queryByText(/Traceback/)).not.toBeInTheDocument();
+    });
+
+    it("restart: an engine error keeps the recording's name and adds the plain reason", async () => {
+      a.getProject.mockResolvedValue(stuck());
+      a.processRecording.mockImplementation(async (_p, id) => {
+        if (id === "r1") throw new ApiError(409, "x", "some detail");
+        return [];
+      });
+      renderScreen();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await userEvent.click(strip().getByRole("button", { name: "Start them" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't start GX010001.MP4. some detail");
+    });
+
+    it("restart: a lost engine is said once, not per recording", async () => {
+      a.getProject.mockResolvedValue(stuck());
+      a.processRecording.mockRejectedValue(new ApiError(0, "network", ""));
+      renderScreen();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await userEvent.click(strip().getByRole("button", { name: "Start them" }));
+      expect(a.processRecording).toHaveBeenCalledTimes(2);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ENGINE_LOST_COPY);
+      expect(alert.textContent!.split(ENGINE_LOST_COPY)).toHaveLength(2);
+      expect(alert).not.toHaveTextContent("Couldn't start");
+    });
+
+    it("restart: the error clears once nothing is stuck", async () => {
+      a.getProject.mockResolvedValue(stuck());
+      a.processRecording.mockImplementation(async (_p, id) => {
+        if (id === "r1") throw new Error("boom");
+        return [];
+      });
+      renderScreen();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await userEvent.click(strip().getByRole("button", { name: "Start them" }));
+      expect(await screen.findByText("Couldn't start GX010001.MP4. Try again.")).toBeInTheDocument();
+      const live = [job("q1", { kind: "proxy", target: "r1", status: "queued" }), job("q2", { kind: "proxy", target: "r2", status: "queued" })];
+      a.projectJobs.mockResolvedValue(live);
+      act(() => live.forEach((j) => emit({ type: "job", job: j })));
+      await waitFor(() => expect(screen.queryByText(/Couldn't start/)).not.toBeInTheDocument());
+    });
+
+    it("restart: a failed refetch afterwards still ends the busy state", async () => {
+      a.getProject.mockResolvedValue(stuck());
+      a.processRecording.mockResolvedValue([]);
+      renderScreen();
+      await screen.findByRole("region", { name: "Cam 1" });
+      a.getProject.mockRejectedValue(new ApiError(0, "network", ""));
+      await userEvent.click(strip().getByRole("button", { name: "Start them" }));
+      await waitFor(() => expect(strip().getByRole("button", { name: "Start them" })).toBeEnabled());
     });
 
     it("restart: the jobs secondary opens the jobs list", async () => {

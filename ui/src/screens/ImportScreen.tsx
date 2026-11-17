@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
-import { describeError } from "../lib/errors";
+import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
 import { useHelpTour } from "../lib/help";
 import { useJobStats } from "../lib/jobs";
 import { baseName } from "../lib/mediaWarnings";
@@ -80,22 +80,30 @@ export default function ImportScreen() {
     const recs = project.cameras.flatMap((c) => c.recordings);
     const ids = r.stuckIds;
     const results = await Promise.allSettled(ids.map((id) => api.processRecording(project.id, id)));
-    const errors: string[] = [];
+    // per recording: its name, then the plain reason; a lost engine is said once, not per recording
+    const errors = new Set<string>();
     results.forEach((res, i) => {
       if (res.status === "fulfilled") res.value.forEach(upsertJob);
+      else if (res.reason instanceof ApiError && res.reason.status === 0) errors.add(ENGINE_LOST_COPY);
       else {
         const rec = recs.find((x) => x.id === ids[i]);
         const name = rec?.files[0] ? baseName(rec.files[0]) : "a recording";
-        errors.push(describeError(res.reason, `Couldn't start ${name}. Try again.`));
+        errors.add(`Couldn't start ${name}. ${describeError(res.reason, "Try again.")}`);
       }
     });
-    setStartErrors(errors);
+    setStartErrors([...errors]);
     try {
       await refetch();
+    } catch {
+      /* the jobs stream and the next refetch catch up; the start results are already shown */
     } finally {
       setStarting(false);
     }
   }
+  // the errors belong to the stuck step: once it is gone, so are they
+  useEffect(() => {
+    if (step.action !== "restart") setStartErrors([]);
+  }, [step.action]);
 
   const live = useRef({ addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) });
   live.current = { addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) };
@@ -198,7 +206,7 @@ export default function ImportScreen() {
         )}
         {r.reason.note && <span>{r.reason.note}</span>}
       </div>
-      {step.action === "restart" && startErrors.length > 0 && (
+      {startErrors.length > 0 && (
         <p className="field-error" role="alert">
           {startErrors.join(" ")}
         </p>
