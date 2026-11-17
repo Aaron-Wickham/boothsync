@@ -229,7 +229,10 @@ class Services:
                 raise RuntimeError("no proxy to check")
             proxy = Path(rec.proxy_path)
             for _attempt in range(3):
-                before = proxy.stat().st_mtime_ns  # a proxy missing from the start is a real failure
+                try:
+                    before = proxy.stat().st_mtime_ns
+                except FileNotFoundError:
+                    return  # gone (mid-replacement by a proxy job, which chains a fresh check)
                 try:
                     result = video_mod.analyze_video(proxy, rec_id, progress)
                 except JobCancelled:
