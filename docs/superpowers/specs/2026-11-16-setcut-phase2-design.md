@@ -57,12 +57,12 @@ Machine learning for beats (beat_this), stem separation for structure (Demucs), 
 4. **Per-bar features** — low-band (kick+bass) energy, kick presence (drums stem onset strength in 40–150 Hz), bass presence, high-frequency riser energy (other stem), vocal energy.
 5. **Drops** — a drop is a downbeat where kick AND bass return to high after ≥ 4 bars of low/absent kick or bass, with the return sustained ≥ 4 bars. Confidence: high (both stems, long absence, big jump), medium, low. Only high confidence becomes a visible drop by default; medium/low are stored as "possible drops" the user can promote with one click.
 6. **Energy curve** — per-bar 0–1 from low-band + overall loudness, smoothed.
-7. **Derived parts** — `build` = the 8–16 bars before each drop (length from where the low-band dropped out, capped at 16 bars); `calm` = stretches of low energy ≥ 8 bars not followed by a drop; `mix` = regions where tempo glides or two tracks overlap (tempo-change spans + crossfade novelty), plus user-marked.
+7. **Derived parts** (kinds: calm · build · drop · groove · mix; ruling R14) — base labels from energy: `calm` = stretches of low energy ≥ 8 bars, everything else `groove` (sustained music without a drop; shorter dips are absorbed into it); `mix` = regions where tempo glides or two tracks overlap (tempo-change spans + crossfade novelty), plus user-marked. Only visible or user-promoted drops make parts (possible drops make none): `drop` = from the drop bar while energy stays high, at most 32 bars, stopping at a mix, the next build or sustained low energy (the rest is groove); `build` = the 8–16 bars before such a drop (length from where the low-band dropped out, capped at 16 bars), never starting before the previous drop's first 4 bars end.
 8. **Songs** — suggested only at confident boundaries: a tempo change > 1.5 BPM sustained, or a strong timbre/key novelty peak coinciding with a mix region; everything else is one song until the user splits. Songs are numbered; names editable.
 9. Store `analysis.json` (versioned) in the project's `analysis/`. User edits (drops added/removed/moved, songs split/merged/renamed, parts renamed) are stored separately in `project.json` as overrides and survive re-analysis.
 
 ### 5.2 Song map (UI, Timeline)
-A strip above the camera lanes: songs (with BPM), and within them parts: Calm · Build ▲ · DROP · Calm · Mix ⇄. Beat ticks at deep zoom; `grid_unsure` spans hatched with "Beat unsure". Possible drops shown as faint markers with "+" to promote. Click a part to select it (inspector panel). Drag drop markers (snap to downbeats); split/merge songs; rename parts. (Exact layout via the UX Engine design pass.)
+A strip above the camera lanes: songs (with BPM), and within them parts: Calm · Groove · Build ▲ · DROP · Groove · Mix ⇄. Beat ticks at deep zoom; `grid_unsure` spans hatched with "Beat unsure". Possible drops shown as faint markers with "+" to promote. Click a part to select it (inspector panel). Drag drop markers (snap to downbeats); split/merge songs; rename parts. (Exact layout via the UX Engine design pass.)
 
 ### 5.3 Video analysis (engine, background job per recording, on proxies, ~real-time/20)
 Per 0.5 s: usable (not black / not blocked / not blown-out / not extreme shake), motion energy (frame-difference in a centre-weighted region), shake (global motion). Stored per recording in `analysis/video/<rec>.json`. Combined into an "alive" score 0–1 per camera per beat. No face/hand detection in Phase 2 (later).
@@ -70,6 +70,7 @@ Per 0.5 s: usable (not black / not blocked / not blown-out / not extreme shake),
 ### 5.4 Cut generator (engine, pure + deterministic: analysis + params + locks + seed → edit)
 - **Cut rate** per bar from the part type and energy, in beats per shot:
   - drop: 8 (user's habit), post-drop high energy: 8
+  - groove (sustained music without a drop): 8
   - build: accelerating 16 → 8 → 4 → 2 over its length, ending with a cut on the drop's first downbeat
   - calm: 16 (one shot per 4 bars), very low energy: 32
   - mix: 16; no cut within a long blend unless allowed

@@ -6,6 +6,8 @@ features are per-bar levels in dB (RMS over the bar), robustly normalised over t
 feature is not blown up into noise). Features:
 - kick: drums stem below 150 Hz; bass: bass stem below 150 Hz; low: drums + bass below 150 Hz
 - vocal: vocals stem; loudness: all stems summed (~ the master)
+- other: the "other" stem, broadband (synths, pads, leads, fx): the arrangement layer a DJ
+  low-cut leaves alone, so a breakdown shows here and a lows kill does not
 - riser: how steeply the "other" stem's 2-5 kHz band rose over the 4 bars ending at this bar
   (dB per bar, only rises count; 0 = no rise, 1 = the set's p95 or more, at least
   RISER_MIN_RANGE): noise sweeps and builds before a drop
@@ -44,6 +46,7 @@ class BarFeatures(BaseModel):
     riser: float
     vocal: float
     loudness: float
+    other: float = 0.0
     unsure: bool = False
     contested: bool = False
 
@@ -122,10 +125,11 @@ def bar_features(stems: Stems, grid: Grid) -> list[BarFeatures]:
     del bass_lp
     levels["low"] = _bar_db(kick_lp, edges, FEAT_SR)
     del kick_lp
+    levels["other"] = _bar_db(sig["other"], edges, FEAT_SR)
     hi = sosfiltfilt(butter(4, RISER_BAND, "bandpass", fs=FEAT_SR, output="sos"), sig.pop("other")).astype(np.float32)
     hi_db = _bar_db(hi, edges, FEAT_SR)
     del hi
-    norm = {k: _normalise(levels[k]) for k in ("kick", "bass", "low", "vocal", "loudness")}
+    norm = {k: _normalise(levels[k]) for k in ("kick", "bass", "low", "vocal", "loudness", "other")}
     rise = _riser(hi_db)  # >= 0; 0 = no rise
     norm["riser"] = np.clip(rise / max(float(np.percentile(rise, 95)), RISER_MIN_RANGE), 0.0, 1.0)
     return [

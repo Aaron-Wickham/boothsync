@@ -5,34 +5,44 @@ All pure (numpy in, models out); the only audio this module reads is what `music
 - `music_span(audio, sr)`: where the music is -- from the first to the last beat of a sustained,
   regular low-band (kick) pulse. Silence, talking and a beatless intro/outro are outside it, so no
   beats or drops are invented there.
-- `find_drops(features, grid, kick_env=None, env_rate=100)`: a drop is a downbeat where kick
-  and/or bass come back after >= 4 bars of low/absent kick or bass, as a step (not a fade-in),
-  sustained >= 4 bars; returns within MERGE_BARS of each other are one (staged) drop, timed at
-  the biggest step. `kind`: "full" (both return), "bass_only", "kick_only". `confidence`:
-  "high" needs a full return with a big jump in both stems after a long absence (>= HIGH_RUN
-  bars), the rest of the mix falling with it or a riser before it (a real breakdown, not a DJ
-  killing the lows for a few bars), outside every tempo glide (a blend), and trustworthy timing
-  (below). Visible drop = full + high (`Drop.visible`); the rest are possible drops.
-  Timing (ruling R5): a drop whose downbeat is in a grid `unsure` span is timed at its own kick
-  return onset (the strongest drums-stem kick-onset peak within half a beat of the grid downbeat:
-  a real hit, on-beat by construction) and flagged `beat_unsure`; with no such peak (or no
-  `kick_env`) it keeps the grid time and is never "high". A drop in a `contested` span (bar phase
-  uncertain, beat timing trusted) takes its bar phase from the onset: of the grid beats within
-  +-2 beats of the downbeat, the first with a strong kick after a beat without one is the drop,
-  flagged `phase_contested`; unresolved, it is never "high".
+- `find_drops(features, grid, *, kick_env, env_rate)`: a drop candidate is a downbeat after 4
+  bars of low/absent kick or bass where kick and/or bass come back as a step (not a fade-in),
+  sustained >= 4 bars. Candidates within MERGE_BARS of the first one are one event. A drop is
+  the FULL return: when both stems come back, the drop is at the later of the kick and bass
+  return bars; an earlier single-stem stage (kick first, bass a few bars later) is a separate
+  possible drop (kick_only / bass_only). `confidence` "high" needs all of: a full return with a
+  big low-band jump (from before the first stage) and big kick and bass jumps (each at its own
+  return bar); an absence of >= HIGH_RUN bars; an arrangement change a DJ low-cut doesn't make
+  (the "other" stem fell by >= OTHER_FALL in the absence, a riser >= RISER_BUILD led into the
+  drop, or the whole mix went near-silent, loudness <= QUIET, in some bar of the absence --
+  a low-cut leaves the mids and highs playing) -- a loudness fall or the lows alone never count; no tempo glide
+  (a blend) overlapping the 4 bars either side; and trustworthy timing (below). Single-stem
+  returns are at most "medium". Visible drop = full + high (`Drop.visible`); the rest are
+  possible drops, which the user can promote (`Drop.promoted`).
+  Timing (ruling R5), from the drums-stem kick-onset envelope `kick_env` (required, at
+  `env_rate` frames/s, covering the set): in a `contested` span (bar phase uncertain, beat timing
+  trusted) the bar phase is resolved first: of the grid beats within +-2 beats of the downbeat,
+  the first with a kick hit after a beat without one and hits on the next 3 beats is the drop
+  (`phase_contested`). Then, if that beat is in an `unsure` span, the drop is timed at a kick
+  onset within a quarter beat of it that starts a chain of hits one, two and three beats later
+  (the nearest such onset: a pre-drop fill or impact a 16th/8th early has no chain), flagged
+  `beat_unsure`. A drop whose phase or timing can't be resolved keeps the grid time and is never
+  "high".
 - `energy_curve(features)`: per bar, 0.6 low band + 0.4 loudness, smoothed over SMOOTH_BARS.
 - `mix_spans(grid, features)`: tempo glides / steps (a blend between two tracks): bars where the
   median tempo of the first vs last GLIDE_END bars of a +-GLIDE_HALF-bar window differs by >=
   GLIDE_BPM, using only bars outside unsure spans where the kick plays (a kickless breakdown's
   tempo is barely measured).
-- `parts(features, grid, drops, songs=None)`: contiguous parts covering every feature bar.
-  `build` = the 8..16 bars before each drop given (the drop's absence run, clamped); `drop` =
-  from a drop until energy falls, and any other sustained high-energy stretch (sets with no
-  drops get energy parts only); `calm` = low-energy stretches >= CALM_MIN_BARS not ending in a
-  drop; `mix` = `mix_spans`. Priority: build and the first DROP_HOLD bars of a drop > mix > the
-  rest. Pass the drops to show (visible + promoted). With `songs`, parts are split at song
-  boundaries and carry `song_id`.
-- `songs(grid, features, mix_spans, novelty=None)`: songs only at confident boundaries, erring
+- `parts(features, grid, drops, *, song_list=None, mix=None)`: contiguous parts covering every
+  feature bar. Base labels from energy: `calm` = energy < CALM_E for >= CALM_MIN_BARS, else
+  `groove` (shorter dips are absorbed into the groove); `mix` = `mix_spans` over that. Only
+  visible or user-promoted drops make parts (possible drops make none): `drop` = from the drop bar
+  for DROP_HOLD bars, then on while the base label stays `groove`, at most DROP_MAX_BARS, stopping
+  at a mix, the next build or sustained low energy; `build` = the 8..16 bars before such a drop
+  (its absence run, clamped), never starting before the previous drop's hold ends. Build and
+  drop hold override mix. With `song_list`, parts are split at song boundaries and carry
+  `song_id`.
+- `songs(grid, features, mix, novelty=None)`: songs only at confident boundaries, erring
   toward fewer (the user can split): a sustained tempo change > SONG_BPM (median tempo of the
   SONG_WIN bars after vs before, unsure bars ignored), or -- when a per-bar `novelty` curve (0..1,
   e.g. timbre/key novelty computed elsewhere) is given -- a peak >= NOVELTY_STRONG inside a mix
@@ -57,21 +67,25 @@ PRESENT = 0.55  # mean of the 4 bars from the drop must reach this ...
 SUSTAIN = 0.4  # ... and none of them fall below this
 JUMP = 0.3  # returning stem: drop bar vs mean of the 4 bars before
 STEP = 0.25  # ... and vs the bar right before (a step, not a fade-in)
-MIN_ABSENT_BARS = 3  # of the 4 bars before
-MERGE_BARS = 4  # candidates this close are one drop (the biggest step wins)
+MIN_ABSENT_BARS = 4  # of the 4 bars before
+MERGE_BARS = 4  # candidates this close to the first one are one (staged) event
 HIGH_RUN = 6  # bars of absence for "high"
 HIGH_JUMP = 0.45  # low band, 4 bars after vs 4 before, for "high" ...
 HIGH_STEM_JUMP = 0.35  # ... and each of kick and bass
-BREAKDOWN_FALL = 0.25  # loudness of the 4 bars after vs the absence: the whole mix fell
+OTHER_FALL = 0.2  # the "other" stem, 4 bars after vs the absence: the arrangement dropped out
+QUIET = 0.15  # or the whole mix (loudness) this quiet in some bar of the absence: not a low-cut
 RISER_BUILD = 0.5  # or a riser this strong in the 8 bars before
 MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
 ONSET_FRAC = 0.3  # a kick-onset peak this strong (vs the typical post-drop peak) is a hit
+ONSET_WIN = 0.25  # beats: an unsure drop is retimed at most this far from its grid beat
+CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close
 # energy / parts
 SMOOTH_BARS = 4
 CALM_E = 0.45
 CALM_MIN_BARS = 8
 BUILD_MIN, BUILD_MAX = 8, 16
-DROP_HOLD = 4
+DROP_HOLD = 4  # bars from a drop that are always its part
+DROP_MAX_BARS = 32
 GLIDE_BPM = 1.0  # tempo moving this much across a +-GLIDE_HALF-bar window is a blend
 GLIDE_HALF = 12
 GLIDE_END = 6
@@ -102,6 +116,7 @@ class Drop(BaseModel):
     beat_unsure: bool = False  # downbeat in an unsure span: timed at its own kick onset if found
     phase_contested: bool = False  # in a contested span: bar phase from the onset if found
     absence_bars: int = 0  # bars of low/absent kick or bass before it (the build length)
+    promoted: bool = False  # a possible drop the user promoted (shown, makes parts)
 
     @property
     def visible(self) -> bool:
@@ -110,7 +125,7 @@ class Drop(BaseModel):
 
 class Part(BaseModel):
     id: str
-    kind: Literal["calm", "build", "drop", "mix"]
+    kind: Literal["calm", "build", "drop", "groove", "mix"]
     start: float
     end: float
     song_id: str | None = None
@@ -202,106 +217,126 @@ def _typical_hit(env: np.ndarray, rate: int, t: float, p: float) -> float:
     return float(np.median(m[m >= np.median(m)])) if len(m) else 0.0
 
 
-def _onset_time(env: np.ndarray, rate: int, t: float, p: float, h: float) -> float | None:
-    """Strongest kick-onset peak within half a beat of t (sub-frame), or None."""
-    a, b = max(1, int(round((t - 0.5 * p) * rate))), min(len(env) - 1, int(round((t + 0.5 * p) * rate)) + 1)
+def _chain(env: np.ndarray, rate: int, x: float, p: float, h: float) -> bool:
+    """Kick hits >= h one, two and three beats after x."""
+    return all(_env_max(env, rate, x + k * p, CHAIN_TOL * p) >= h for k in (1, 2, 3))
+
+
+def _onset_time(env: np.ndarray, rate: int, c: float, p: float, h: float) -> float | None:
+    """The kick-onset peak (sub-frame) within ONSET_WIN beats of c, >= h, that starts a chain of
+    hits a beat apart; the nearest to c if several. None if there is none."""
+    a, b = max(1, int(np.ceil((c - ONSET_WIN * p) * rate))), min(len(env) - 1, int(np.floor((c + ONSET_WIN * p) * rate)) + 1)
     if b <= a:
         return None
     seg = env[a:b]
     pk = a + np.flatnonzero((seg >= env[a - 1 : b - 1]) & (seg >= env[a + 1 : b + 1]) & (seg >= h) & (seg > 0))
-    if not len(pk):
-        return None
-    f = int(pk[np.argmax(env[pk])])
-    y0, y1, y2 = float(env[f - 1]), float(env[f]), float(env[f + 1])
-    den = y0 - 2 * y1 + y2
-    return (f + (float(np.clip(0.5 * (y0 - y2) / den, -0.5, 0.5)) if den < 0 else 0.0)) / rate
+    best = None
+    for f in pk:
+        y0, y1, y2 = float(env[f - 1]), float(env[f]), float(env[f + 1])
+        den = y0 - 2 * y1 + y2
+        x = (f + (float(np.clip(0.5 * (y0 - y2) / den, -0.5, 0.5)) if den < 0 else 0.0)) / rate
+        if abs(x - c) <= ONSET_WIN * p and _chain(env, rate, x, p, h) and (best is None or abs(x - c) < abs(best - c)):
+            best = x
+    return best
 
 
 def _phase_from_onset(grid: Grid, env: np.ndarray, rate: int, t: float, p: float, h: float):
     """In a contested span: the first grid beat within +-2 beats of t with a kick hit after a beat
-    without one -> (t, bar) of that beat, or None."""
-    beats = [b for b in grid.beats if abs(b.t - t) <= 2.2 * p]
-    for b in beats:
-        if (_env_max(env, rate, b.t, 0.08 * p) >= h and _env_max(env, rate, b.t - p, 0.08 * p) < h
-                and all(_env_max(env, rate, b.t + k * p, 0.08 * p) >= h for k in (1, 2, 3))):
+    without one, and hits on the next 3 beats -> (t, bar) of that beat, or None."""
+    for b in (b for b in grid.beats if abs(b.t - t) <= 2.2 * p):
+        if (_env_max(env, rate, b.t, CHAIN_TOL * p) >= h and _env_max(env, rate, b.t - p, CHAIN_TOL * p) < h
+                and _chain(env, rate, b.t, p, h)):
             return b.t, b.bar
     return None
 
 
+def _jump(x: np.ndarray, i: int) -> float:
+    return float(x[i : i + 4].mean() - x[i - 4 : i].mean())
+
+
 # ------------------------------------------------------------------ drops
 
-def find_drops(features: list[BarFeatures], grid: Grid, kick_env: np.ndarray | None = None,
-               env_rate: int = ENV_RATE) -> list[Drop]:
+def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray, env_rate: int) -> list[Drop]:
     n = len(features)
+    if n and len(kick_env) / env_rate < features[-1].start - 1e-6:
+        raise ValueError(f"kick envelope ends at {len(kick_env) / env_rate:.1f} s, before the last bar "
+                         f"({features[-1].start:.1f} s)")
     if n < 8:
         return []
     k, b, low = _col(features, "kick"), _col(features, "bass"), _col(features, "low")
-    loud, riser = _col(features, "loudness"), _col(features, "riser")
+    other, riser, loud = _col(features, "other"), _col(features, "riser"), _col(features, "loudness")
     mix = mix_spans(grid, features)
     gone = (k < ABSENT) | (b < ABSENT)
-    cands = []  # (bar index, kick back, bass back, step, kick jump, bass jump)
+    cands = []  # (bar index, kick steps, bass steps, kick back, bass back)
     for i in range(4, n - 3):
         if int(np.sum(gone[i - 4 : i])) < MIN_ABSENT_BARS:
             continue
         ks, bs = _steps(k, i), _steps(b, i)
-        if not (ks or bs):
-            continue
-        ku, bu = _back(k, i), _back(b, i)
-        step = max(k[i] - k[i - 1] if ks else 0.0, b[i] - b[i - 1] if bs else 0.0)
-        cands.append((i, ku, bu, step, k[i : i + 4].mean() - k[i - 4 : i].mean(),
-                      b[i : i + 4].mean() - b[i - 4 : i].mean(), i))
-    # candidates within MERGE_BARS are one drop (a staged return: kick first, bass a few bars
-    # later): timed at the biggest step; each stem counts as back with its own jump
-    merged: list[list] = []
-    for c in cands:
-        if merged and c[0] - merged[-1][0] <= MERGE_BARS:
-            m = merged[-1]
-            ku, bu = m[1] or c[1], m[2] or c[2]
-            kj = max(m[4] if m[1] else -1.0, c[4] if c[1] else -1.0)
-            bj = max(m[5] if m[2] else -1.0, c[5] if c[2] else -1.0)
-            best = c if c[3] > m[3] else m
-            merged[-1] = [best[0], ku, bu, best[3], kj, bj, m[6]]
+        if ks or bs:
+            cands.append((i, ks, bs, _back(k, i), _back(b, i)))
+    groups: list[list[tuple]] = []
+    for c in cands:  # anchored on the group's first candidate
+        if groups and c[0] - groups[-1][0][0] <= MERGE_BARS:
+            groups[-1].append(c)
         else:
-            merged.append(list(c))
-    drops = []
-    for i, ku, bu, _, kj, bj, first in merged:
+            groups.append([c])
+
+    def ret_bar(g, step, back):
+        return next((c[0] for c in g if c[step]), next((c[0] for c in g if c[back]), None))
+
+    def drop(i: int, kind: str, first: int, ki, bi) -> Drop:
         f = features[i]
-        kind = "full" if ku and bu else ("kick_only" if ku else "bass_only")
         run = _absence_run(k, b, i)
-        post = slice(i, i + 4)
-        lj = low[post].mean() - low[first - 4 : first].mean()  # from before a staged return
         absent = slice(max(0, i - max(run, 1)), i)
-        breakdown = (loud[post].mean() - loud[absent].mean() >= BREAKDOWN_FALL
-                     or riser[max(0, i - 8) : i].max(initial=0.0) >= RISER_BUILD)
-        in_mix = _in(f.start, mix) or _in(features[min(n - 1, i - 1)].start, mix)
-        t, bar = f.start, f.bar
-        beat_unsure = _in(t, grid.unsure)
-        contested = f.contested or _in(t, grid.contested)
-        timed = not (beat_unsure or contested)
-        if kick_env is not None and (beat_unsure or contested):
-            p = _beat_period(grid, t)
-            h = ONSET_FRAC * _typical_hit(kick_env, env_rate, t, p)
-            if h > 0 and beat_unsure:
-                x = _onset_time(kick_env, env_rate, t, p, h)
-                if x is not None:
-                    t, timed = round(x, 4), True
-            elif h > 0:
-                r = _phase_from_onset(grid, kick_env, env_rate, t, p, h)
-                if r is not None:
-                    (t, bar), timed = r, True
+        arrangement = (other[i : i + 4].mean() - other[absent].mean() >= OTHER_FALL
+                       or riser[max(0, i - 8) : i].max(initial=0.0) >= RISER_BUILD
+                       or loud[absent].min(initial=1.0) <= QUIET)
+        lo_t, hi_t = features[max(0, i - 4)].start, features[min(n - 1, i + 3)].end
+        in_mix = any(a < hi_t and z > lo_t for a, z in mix)
+        t0, bar = f.start, f.bar
+        p = _beat_period(grid, t0)
+        h = ONSET_FRAC * _typical_hit(kick_env, env_rate, t0, p)
+        contested = f.contested or _in(t0, grid.contested)
+        centre, phase_ok = t0, not contested
+        if contested and h > 0:
+            r = _phase_from_onset(grid, kick_env, env_rate, t0, p, h)
+            if r is not None:
+                (centre, bar), phase_ok = r, True
+        beat_unsure = _in(t0, grid.unsure) or _in(centre, grid.unsure)
+        t, time_ok = (centre if phase_ok else t0), not beat_unsure
+        if beat_unsure and phase_ok and h > 0:
+            x = _onset_time(kick_env, env_rate, centre, p, h)
+            if x is not None:
+                t, time_ok = round(x, 4), True
+        timed = phase_ok and time_ok
         if kind == "full":
-            strong = lj >= HIGH_JUMP and kj >= HIGH_STEM_JUMP and bj >= HIGH_STEM_JUMP
-            if strong and run >= HIGH_RUN and breakdown and not in_mix and timed:
+            lj = low[i : i + 4].mean() - low[first - 4 : first].mean()  # from before any stage
+            strong = lj >= HIGH_JUMP and _jump(k, ki) >= HIGH_STEM_JUMP and _jump(b, bi) >= HIGH_STEM_JUMP
+            if strong and run >= HIGH_RUN and arrangement and not in_mix and timed:
                 conf = "high"
             elif strong or run >= HIGH_RUN:
                 conf = "medium"
             else:
                 conf = "low"
         else:
-            j = kj if kind == "kick_only" else bj
+            j = _jump(k, i) if kind == "kick_only" else _jump(b, i)
             conf = "medium" if run >= MEDIUM_RUN and j >= HIGH_STEM_JUMP and not in_mix else "low"
-        drops.append(Drop(id="", t=float(t), bar=int(bar), confidence=conf, kind=kind,
-                          beat_unsure=beat_unsure, phase_contested=contested, absence_bars=run))
+        return Drop(id="", t=float(t), bar=int(bar), confidence=conf, kind=kind, beat_unsure=beat_unsure,
+                    phase_contested=contested, absence_bars=run)
+
+    drops = []
+    for g in groups:
+        first = g[0][0]
+        ki, bi = ret_bar(g, 1, 3), ret_bar(g, 2, 4)
+        if ki is not None and bi is not None:
+            drops.append(drop(max(ki, bi), "full", first, ki, bi))
+            if ki != bi:  # the earlier stage on its own: a possible drop
+                e = min(ki, bi)
+                drops.append(drop(e, "kick_only" if e == ki else "bass_only", first, ki, bi))
+        elif ki is not None:
+            drops.append(drop(ki, "kick_only", first, ki, None))
+        elif bi is not None:
+            drops.append(drop(bi, "bass_only", first, None, bi))
     drops.sort(key=lambda d: d.t)
     for j, d in enumerate(drops):
         d.id = f"d{j + 1}"
@@ -351,7 +386,7 @@ def mix_spans(grid: Grid, features: list[BarFeatures]) -> list[tuple[float, floa
 
 # ------------------------------------------------------------------ songs
 
-def songs(grid: Grid, features: list[BarFeatures], mix_spans: list[tuple[float, float]],
+def songs(grid: Grid, features: list[BarFeatures], mix: list[tuple[float, float]],
           novelty: np.ndarray | None = None) -> list[Song]:
     n = len(features)
     if not n:
@@ -374,7 +409,7 @@ def songs(grid: Grid, features: list[BarFeatures], mix_spans: list[tuple[float, 
             if nov[i] >= NOVELTY_STRONG and nov[i] >= nov[i - 1] and nov[i] >= nov[i + 1]:
                 lo = features[max(0, i - NOVELTY_MIX_BARS)].start
                 hi = features[min(n - 1, i + NOVELTY_MIX_BARS)].end
-                if any(a <= hi and b >= lo for a, b in mix_spans):
+                if any(a <= hi and b >= lo for a, b in mix):
                     cands.append((i, float(nov[i])))
     cands = [c for c in cands if MIN_SONG_BARS <= c[0] <= n - MIN_SONG_BARS]
     keep: list[tuple[int, float]] = []
@@ -394,40 +429,50 @@ def songs(grid: Grid, features: list[BarFeatures], mix_spans: list[tuple[float, 
 
 # ------------------------------------------------------------------ parts
 
-def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], songs: list[Song] | None = None,
+def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_list: list[Song] | None = None,
           mix: list[tuple[float, float]] | None = None) -> list[Part]:
     n = len(features)
     if not n:
         return []
     e = _energy(features)
     starts = np.array([f.start for f in features])
-    label = np.where(e < CALM_E, "calm", "drop").astype(object)
-    # calm only when long enough; short dips belong to the surrounding music
-    for a, z in _segments(label == "calm"):
+    label = np.where(e < CALM_E, "calm", "groove").astype(object)
+    for a, z in _segments(label == "calm"):  # calm only when long enough; dips belong to the groove
         if z - a < CALM_MIN_BARS:
-            label[a:z] = "drop"
+            label[a:z] = "groove"
     if mix is None:
         mix = mix_spans(grid, features)
     for a, b in mix:
         label[(starts >= a - 1e-6) & (starts < b - 1e-6)] = "mix"
-    for d in sorted(drops, key=lambda d: d.t):
+    idx = []
+    for d in sorted((d for d in drops if d.visible or d.promoted), key=lambda d: d.t):
         i = int(np.clip(np.searchsorted(starts, d.t + 1e-6) - 1, 0, n - 1))
         if d.t > features[i].start + 1e-6 and i + 1 < n and features[i + 1].start - d.t < d.t - features[i].start:
             i += 1  # a drop timed between downbeats belongs to the nearer bar line
-        label[i : i + DROP_HOLD] = "drop"
-        # the drop runs on while energy stays up (until calm, mix or the next build)
-        j = i + DROP_HOLD
-        while j < n and label[j] not in ("mix", "build") and e[j] >= CALM_E:
-            label[j] = "drop"
+        if not idx or i >= idx[-1][0] + 1:
+            idx.append((i, int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))))
+    builds, prev_hold = [], 0
+    for i, blen in idx:
+        builds.append((min(i, max(0, i - blen, prev_hold)), i))
+        prev_hold = min(n, i + DROP_HOLD)
+    out_label = label.copy()
+    for k, (i, _) in enumerate(idx):
+        stop = min(n, i + DROP_MAX_BARS, builds[k + 1][0] if k + 1 < len(idx) else n)
+        hold = min(i + DROP_HOLD, stop if k + 1 < len(idx) else n)
+        out_label[i:hold] = "drop"
+        j = hold
+        while j < stop and label[j] == "groove":
+            out_label[j] = "drop"
             j += 1
-        blen = int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))
-        label[max(0, i - blen) : i] = "build"
+    for a, z in builds:
+        out_label[a:z] = "build"
+    label = out_label
     # boundaries: kind changes and song starts
     cuts = [0] + [i for i in range(1, n) if label[i] != label[i - 1]]
     song_of = [None] * n
-    if songs:
+    if song_list:
         for i, f in enumerate(features):
-            s = next((s for s in songs if s.start - 1e-6 <= f.start < s.end - 1e-6), songs[-1])
+            s = next((s for s in song_list if s.start - 1e-6 <= f.start < s.end - 1e-6), song_list[-1])
             song_of[i] = s.id
         cuts += [i for i in range(1, n) if song_of[i] != song_of[i - 1]]
     cuts = sorted(set(cuts)) + [n]

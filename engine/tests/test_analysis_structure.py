@@ -4,11 +4,13 @@ import pytest
 from setcut.analysis.features import BarFeatures
 from setcut.analysis.grid import Grid, GridBeat
 from setcut.analysis.structure import (
-    Drop, Part, Song, energy_curve, find_drops, mix_spans, music_span, parts, songs,
+    DROP_MAX_BARS, Drop, Part, Song, energy_curve, find_drops, mix_spans, music_span, parts, songs,
 )
 
-FULL = dict(kick=0.9, bass=0.9, low=0.9, loudness=0.9, riser=0.0)
-BREAK = dict(kick=0.05, bass=0.05, low=0.05, loudness=0.35, riser=0.0)
+FULL = dict(kick=0.9, bass=0.9, low=0.9, loudness=0.9, riser=0.0, other=0.8)
+BREAK = dict(kick=0.05, bass=0.05, low=0.05, loudness=0.35, riser=0.0, other=0.2)
+P = 60 / 140
+RATE = 100
 
 
 def make(bars, bpm=140.0, unsure=(), contested=()):
@@ -31,6 +33,19 @@ def make(bars, bpm=140.0, unsure=(), contested=()):
                          contested=any(a < f["end"] and b > f["start"] for a, b in contested))
              for f in feats]
     return grid, feats
+
+
+def env_for(feats, hits=()):
+    """Kick-onset envelope covering the set: (time, height) hits, zero elsewhere."""
+    env = np.zeros(int((feats[-1].end + 1) * RATE), dtype=np.float32)
+    for t, a in hits:
+        i = int(round(t * RATE))
+        env[i] = max(env[i], a)
+    return env
+
+
+def fd(feats, grid, hits=()):
+    return find_drops(feats, grid, kick_env=env_for(feats, hits), env_rate=RATE)
 
 
 def build_drop(pre_full=32, breakdown=16, post=32, riser=True):
@@ -57,18 +72,31 @@ def assert_contiguous(ps, feats):
         assert a.kind != b.kind or a.song_id != b.song_id  # adjacent same-kind parts are merged
 
 
+def promoted(drops):
+    return [d.model_copy(update={"promoted": True}) for d in drops]
+
+
 # ---------------------------------------------------------------- drops
 
 def test_classic_build_then_drop_is_a_visible_full_drop():
     grid, feats = make(build_drop())
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert len(drops) == 1
     d = drops[0]
     assert isinstance(d, Drop)
     assert (d.kind, d.confidence, d.bar) == ("full", "high", 49)
     assert d.t == pytest.approx(feats[48].start)
-    assert d.visible and not d.beat_unsure and not d.phase_contested
+    assert d.visible and not d.beat_unsure and not d.phase_contested and not d.promoted
     assert d.id
+
+
+def test_kick_envelope_is_required_and_must_cover_the_set():
+    grid, feats = make(build_drop())
+    with pytest.raises(TypeError):
+        find_drops(feats, grid)  # noqa: the envelope is a required keyword argument
+    short = np.zeros(int(feats[-1].end * RATE * 0.5), dtype=np.float32)
+    with pytest.raises(ValueError):
+        find_drops(feats, grid, kick_env=short, env_rate=RATE)
 
 
 def test_bass_only_return_is_a_possible_drop():
@@ -76,7 +104,7 @@ def test_bass_only_return_is_a_possible_drop():
     bars += [dict(FULL, bass=0.05, low=0.45, loudness=0.7) for _ in range(8)]
     bars += [dict(FULL) for _ in range(24)]
     grid, feats = make(bars)
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert [(d.kind, d.bar) for d in drops] == [("bass_only", 33)]
     assert not drops[0].visible
 
@@ -86,9 +114,17 @@ def test_kick_only_return_is_a_possible_drop():
     bars += [dict(FULL, kick=0.05, low=0.5, loudness=0.7) for _ in range(8)]
     bars += [dict(FULL) for _ in range(24)]
     grid, feats = make(bars)
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert [(d.kind, d.bar) for d in drops] == [("kick_only", 33)]
     assert not drops[0].visible
+
+
+def test_candidates_need_four_absent_bars_before():
+    bars = [dict(FULL) for _ in range(24)]
+    bars += [dict(BREAK) for _ in range(8)] + [dict(FULL)] + [dict(BREAK) for _ in range(3)]
+    bars += [dict(FULL) for _ in range(24)]
+    grid, feats = make(bars)
+    assert all(d.bar != 37 for d in fd(feats, grid))  # only 3 absent bars before bar 37
 
 
 def test_dj_eq_cut_and_restore_during_a_blend_is_not_a_visible_drop():
@@ -100,7 +136,7 @@ def test_dj_eq_cut_and_restore_during_a_blend_is_not_a_visible_drop():
     for i in range(44, 48):
         bars[i] = dict(FULL, kick=0.05, bass=0.05, low=0.05, loudness=0.7)
     grid, feats = make(bars, bpm=bpm)
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert not any(d.kind == "full" and d.confidence == "high" for d in drops)
     assert not any(d.visible for d in drops)
     spans = mix_spans(grid, feats)
@@ -113,8 +149,36 @@ def test_eq_cut_without_a_tempo_glide_is_still_not_high():
     for i in range(20, 24):
         bars[i] = dict(FULL, kick=0.05, bass=0.05, low=0.05, loudness=0.72)
     grid, feats = make(bars)
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert drops and all(d.confidence != "high" for d in drops)
+
+
+def test_long_lows_kill_at_steady_tempo_is_not_visible():
+    # 8 bars of kick + bass killed by the DJ: loudness falls with the lows, but the arrangement
+    # (the "other" stem) plays on and there is no riser -> at most a possible drop
+    bars = [dict(FULL) for _ in range(40)]
+    for i in range(20, 28):
+        bars[i] = dict(FULL, kick=0.05, bass=0.05, low=0.05, loudness=0.6)
+    grid, feats = make(bars)
+    drops = fd(feats, grid)
+    assert drops and not any(d.visible for d in drops)
+    assert all(d.confidence != "high" for d in drops)
+
+
+def test_breakdown_without_riser_is_visible_when_the_arrangement_drops():
+    grid, feats = make(build_drop(riser=False))
+    assert [d.visible for d in fd(feats, grid)] == [True]
+
+
+def test_breakdown_with_pads_playing_on_is_visible_when_the_mix_goes_quiet():
+    # real breakdowns often keep the pads ("other") up, with no riser; but the whole mix goes near
+    # silent at some point (here the bar before the drop), which a DJ low-cut can't do
+    bars = build_drop(riser=False)
+    for i in range(32, 48):
+        bars[i] = dict(BREAK, other=0.9, loudness=0.45)
+    bars[47] = dict(BREAK, other=0.4, loudness=0.05)
+    grid, feats = make(bars)
+    assert [d.visible for d in fd(feats, grid)] == [True]
 
 
 def test_no_drop_where_energy_returns_gradually():
@@ -124,62 +188,103 @@ def test_no_drop_where_energy_returns_gradually():
     bars += [dict(kick=k, bass=k, low=k, loudness=k, riser=0.0) for k in ramp]
     bars += [dict(FULL) for _ in range(24)]
     grid, feats = make(bars)
-    assert find_drops(feats, grid) == []
+    assert fd(feats, grid) == []
+
+
+def test_staged_return_is_timed_at_the_full_return_plus_a_possible_drop():
+    # kick comes back 3 bars before the bass, with the bigger (normalised) step
+    bars = build_drop(breakdown=16)
+    for i in range(45, 48):
+        bars[i] = dict(BREAK, kick=0.95, low=0.5, loudness=0.6)
+    for i in range(48, 80):
+        bars[i] = dict(FULL, bass=0.7)
+    grid, feats = make(bars)
+    drops = fd(feats, grid)
+    assert [(d.bar, d.kind) for d in drops] == [(46, "kick_only"), (49, "full")]
+    assert drops[1].t == pytest.approx(feats[48].start)
+    assert not drops[0].visible
+    assert drops[1].visible
 
 
 def test_drop_at_unsure_downbeat_is_timed_at_its_own_kick_onset():
     bars = build_drop()
-    grid0, feats0 = make(bars)
+    _, feats0 = make(bars)
     t_down = feats0[48].start
-    unsure = [(t_down - 3.0, t_down + 2.0)]
-    grid, feats = make(bars, unsure=unsure)
-    rate = 100
-    env = np.zeros(int((feats[-1].end + 1) * rate), dtype=np.float32)
-    p = 60 / 140
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
     t_on = t_down + 0.03  # the real downbeat is 30 ms after the (unsure) grid downbeat
-    for k in range(32):  # kicks from the drop on, nothing during the breakdown
-        env[int(round((t_on + k * p) * rate))] = 1.0
-    d = find_drops(feats, grid, kick_env=env, env_rate=rate)[0]
+    d = fd(feats, grid, [(t_on + k * P, 1.0) for k in range(32)])[0]
     assert d.beat_unsure and d.bar == 49
     assert d.t == pytest.approx(t_on, abs=0.011)
     assert (d.kind, d.confidence) == ("full", "high")
-    # without the kick envelope the drop can't be timed: kept, but never visible
-    d2 = find_drops(feats, grid)[0]
+    # no kick onsets to time it by: kept at the grid time, but never visible
+    d2 = fd(feats, grid)[0]
     assert d2.beat_unsure and d2.confidence != "high" and d2.t == pytest.approx(t_down)
+
+
+@pytest.mark.parametrize("early", [0.25, 0.45, 0.5])
+def test_unsure_drop_is_not_timed_at_a_fill_before_the_downbeat(early):
+    # a pre-drop fill / impact louder than the downbeat kick, early by a 16th / 8th
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    hits = [(t_down - early * P, 1.0)] + [(t_down + k * P, 0.6) for k in range(32)]
+    d = fd(feats, grid, hits)[0]
+    assert d.t == pytest.approx(t_down, abs=0.011)
+    assert d.visible
+
+
+def test_unsure_drop_with_only_an_off_beat_hit_is_not_high():
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    grid, feats = make(bars, unsure=[(t_down - 3.0, t_down + 2.0)])
+    d = fd(feats, grid, [(t_down - 0.2 * P, 1.0)])[0]  # one hit, no beat chain after it
+    assert d.confidence != "high" and d.t == pytest.approx(t_down)
 
 
 def test_drop_in_contested_span_takes_its_bar_phase_from_the_onset():
     bars = build_drop()
     _, feats0 = make(bars)
-    p = 60 / 140
     t_down = feats0[48].start
-    contested = [(t_down - 8 * p, t_down + 8 * p)]
-    grid, feats = make(bars, contested=contested)
-    rate = 100
-    env = np.zeros(int((feats[-1].end + 1) * rate), dtype=np.float32)
-    t_real = t_down - 2 * p  # kick + bass really come back on the grid's beat 3 of bar 48
-    for k in range(40):
-        env[int(round((t_real + k * p) * rate))] = 1.0
-    d = find_drops(feats, grid, kick_env=env, env_rate=rate)[0]
+    grid, feats = make(bars, contested=[(t_down - 8 * P, t_down + 8 * P)])
+    t_real = t_down - 2 * P  # kick + bass really come back on the grid's beat 3 of bar 48
+    d = fd(feats, grid, [(t_real + k * P, 1.0) for k in range(40)])[0]
     assert d.phase_contested and not d.beat_unsure
     assert d.t == pytest.approx(t_real, abs=1e-3)  # beat timing is trusted: the grid beat itself
-    assert d.kind == "full"
-    # without the envelope the phase stays uncertain: not visible
-    d2 = find_drops(feats, grid)[0]
+    assert d.kind == "full" and d.visible
+    # no onsets to resolve the phase: not visible
+    d2 = fd(feats, grid)[0]
     assert d2.phase_contested and d2.confidence != "high"
+
+
+def test_drop_both_unsure_and_contested_resolves_phase_then_timing():
+    bars = build_drop()
+    _, feats0 = make(bars)
+    t_down = feats0[48].start
+    unsure, contested = [(t_down - 3.0, t_down + 2.0)], [(t_down - 8 * P, t_down + 8 * P)]
+    grid, feats = make(bars, unsure=unsure, contested=contested)
+    t_real = t_down - 2 * P + 0.02  # two beats early, and 20 ms late on its (unsure) grid beat
+    d = fd(feats, grid, [(t_real + k * P, 1.0) for k in range(40)])[0]
+    assert d.beat_unsure and d.phase_contested
+    assert d.t == pytest.approx(t_real, abs=0.011)
+    assert d.visible
+    # kicks that never stop (no beat without a hit before the return) leave the phase unresolved
+    d2 = fd(feats, grid, [(t_down + (k - 12) * P, 1.0) for k in range(60)])[0]
+    assert d2.confidence != "high"
 
 
 def test_drops_need_four_sustained_bars():
     bars = [dict(FULL) for _ in range(16)] + [dict(BREAK) for _ in range(12)]
     bars += [dict(FULL) for _ in range(2)] + [dict(BREAK) for _ in range(12)]
     grid, feats = make(bars)
-    assert find_drops(feats, grid) == []
+    assert fd(feats, grid) == []
 
 
 def test_two_drops_get_distinct_ids_in_time_order():
     bars = build_drop(post=32) + build_drop(pre_full=0, post=16)
     grid, feats = make(bars)
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert [d.bar for d in drops] == [49, 97]
     assert len({d.id for d in drops}) == 2
 
@@ -200,22 +305,64 @@ def test_energy_curve_is_per_bar_smoothed_and_bounded():
 
 def test_parts_build_and_drop_around_a_drop():
     grid, feats = make(build_drop(pre_full=32, breakdown=24, post=32))
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     ps = parts(feats, grid, drops)
     assert all(isinstance(p, Part) for p in ps)
     assert_contiguous(ps, feats)
     k = kinds(ps)
     # 24-bar breakdown: the last 16 bars are the build, the 8 before it are calm
-    assert [x[0] for x in k] == ["drop", "calm", "build", "drop"]
+    assert [x[0] for x in k] == ["groove", "calm", "build", "drop"]
     assert k[2][1] == pytest.approx(feats[40].start) and k[2][2] == pytest.approx(feats[56].start)
     assert k[3][1] == pytest.approx(drops[0].t)
     assert len({p.id for p in ps}) == len(ps)
 
 
+def test_drop_part_is_at_most_drop_max_bars_then_groove():
+    grid, feats = make(build_drop(post=48))
+    ps = parts(feats, grid, fd(feats, grid))
+    assert [p.kind for p in ps] == ["groove", "build", "drop", "groove"]
+    assert ps[2].start == pytest.approx(feats[48].start)
+    assert ps[2].end == pytest.approx(feats[48 + DROP_MAX_BARS].start)
+
+
+def test_drop_part_ends_early_when_energy_falls():
+    bars = build_drop(post=12) + [dict(BREAK, loudness=0.3) for _ in range(16)]
+    grid, feats = make(bars)
+    ps = parts(feats, grid, fd(feats, grid))
+    d = next(p for p in ps if p.kind == "drop")
+    assert feats[56].start <= d.end <= feats[62].start  # around the fall, far before 32 bars
+    assert [p.kind for p in ps][-2:] == ["drop", "calm"]
+
+
+def test_possible_drops_make_no_drop_or_build_parts():
+    bars = [dict(FULL) for _ in range(24)]
+    bars += [dict(FULL, bass=0.05, low=0.45, loudness=0.7) for _ in range(8)]
+    bars += [dict(FULL) for _ in range(24)]
+    grid, feats = make(bars)
+    drops = fd(feats, grid)
+    assert drops and not any(d.visible for d in drops)
+    assert {p.kind for p in parts(feats, grid, drops)} <= {"groove", "calm"}
+    # promoted by the user, it gets its parts
+    assert "drop" in {p.kind for p in parts(feats, grid, promoted(drops))}
+
+
+def test_a_build_never_starts_before_the_previous_drops_hold_ends():
+    bars = [dict(FULL) for _ in range(24)] + [dict(BREAK) for _ in range(8)] + [dict(FULL) for _ in range(4)]
+    bars += [dict(BREAK) for _ in range(4)] + [dict(FULL) for _ in range(24)]
+    grid, feats = make(bars)
+    drops = promoted(fd(feats, grid))
+    assert [d.bar for d in drops] == [33, 41]
+    ps = parts(feats, grid, drops)
+    first = next(p for p in ps if p.kind == "drop")
+    assert first.start == pytest.approx(feats[32].start) and first.end == pytest.approx(feats[36].start)
+    b2 = [p for p in ps if p.kind == "build" and p.start >= feats[32].start]
+    assert b2 and b2[0].start == pytest.approx(feats[36].start)
+
+
 def test_short_breakdown_still_gets_an_eight_bar_build():
     grid, feats = make(build_drop(pre_full=32, breakdown=6, post=32))
-    drops = find_drops(feats, grid)
-    ps = parts(feats, grid, drops)
+    drops = fd(feats, grid)
+    ps = parts(feats, grid, promoted(drops))
     b = [p for p in ps if p.kind == "build"]
     assert len(b) == 1 and b[0].start == pytest.approx(feats[30].start) and b[0].end == pytest.approx(feats[38].start)
 
@@ -232,11 +379,11 @@ def test_techno_without_drops_gets_energy_parts_only():
         lvl = float(np.clip(lvl, 0, 1))
         bars.append(dict(kick=max(lvl, 0.5), bass=lvl, low=lvl, loudness=lvl, riser=0.0))
     grid, feats = make(bars)
-    drops = find_drops(feats, grid)
+    drops = fd(feats, grid)
     assert drops == []
     ps = parts(feats, grid, drops)
     assert_contiguous(ps, feats)
-    assert {p.kind for p in ps} <= {"calm", "drop"}
+    assert {p.kind for p in ps} <= {"calm", "groove"}
     calm = [p for p in ps if p.kind == "calm"]
     assert len(calm) == 1
     assert calm[0].start <= feats[41].start and calm[0].end >= feats[54].end
@@ -246,8 +393,8 @@ def test_short_dips_are_not_calm_parts():
     bars = [dict(FULL) for _ in range(20)] + [dict(FULL, low=0.2, loudness=0.3, bass=0.4) for _ in range(4)]
     bars += [dict(FULL) for _ in range(20)]
     grid, feats = make(bars)
-    ps = parts(feats, grid, find_drops(feats, grid))
-    assert [p.kind for p in ps] == ["drop"]
+    ps = parts(feats, grid, fd(feats, grid))
+    assert [p.kind for p in ps] == ["groove"]
 
 
 def test_tempo_glide_is_a_mix_part():
@@ -265,7 +412,7 @@ def test_parts_carry_song_ids_and_split_at_song_boundaries():
     grid, feats = make([dict(FULL) for _ in range(144)], bpm=bpm)
     mix = mix_spans(grid, feats)
     ss = songs(grid, feats, mix)
-    ps = parts(feats, grid, [], songs=ss)
+    ps = parts(feats, grid, [], song_list=ss)
     assert {p.song_id for p in ps} == {s.id for s in ss}
     for p in ps:
         s = next(s for s in ss if s.id == p.song_id)

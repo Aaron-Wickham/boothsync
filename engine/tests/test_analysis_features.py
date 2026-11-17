@@ -75,7 +75,7 @@ def test_bars_follow_downbeats_and_skip_lead_in(tmp_path):
     assert feats[-1].end == pytest.approx(t[-1] + P, abs=1e-3)
     assert all(isinstance(f, BarFeatures) for f in feats)
     for f in feats:
-        for k in ("kick", "bass", "low", "riser", "vocal", "loudness"):
+        for k in ("kick", "bass", "low", "riser", "vocal", "loudness", "other"):
             assert 0.0 <= getattr(f, k) <= 1.0
 
 
@@ -127,3 +127,12 @@ def test_unsure_and_contested_flags(tmp_path):
 
 def test_empty_grid_gives_no_bars(tmp_path):
     assert bar_features(synth_stems(tmp_path), Grid(unsure=[(0.0, 10.0)])) == []
+
+
+def test_other_level_follows_the_other_stem(tmp_path):
+    # "other" (synths, pads, fx) is the arrangement layer a DJ low-cut leaves alone: its level is
+    # its own, broadband. Here it is loud only in the riser bars 7-10.
+    f = by_bar(bar_features(synth_stems(tmp_path), synth_grid()))
+    assert min(f[b].other for b in (9, 10)) > 0.6
+    assert all(f[b].other < 0.2 for b in (2, 3, 4, 5, 14, 15, 16))
+    assert all(0.0 <= f[b].other <= 1.0 for b in f)
