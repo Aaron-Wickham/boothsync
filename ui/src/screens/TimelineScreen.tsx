@@ -34,7 +34,7 @@ import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
@@ -687,7 +687,7 @@ export default function TimelineScreen() {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (modalOpen()) return;
+        if (topLayerOpen()) return;
         if (keys.current.maximised) setMaximised(null);
         // an open menu or popover took this Esc on the layer stack and it never gets here; the
         // .popover check is for the drag readout (Esc cancels the drag); a field reverts first
@@ -699,7 +699,7 @@ export default function TimelineScreen() {
       }
       // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
       // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
-      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
+      if (topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {

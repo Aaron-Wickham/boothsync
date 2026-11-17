@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError } from "../lib/errors";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { Segmented, type RadioOption } from "../ui/Segmented";
 import { checkedByUser, reasonText } from "../lib/reasons";
@@ -430,7 +430,7 @@ export default function SyncInspector(props: Props) {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
-      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
+      if (topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       const noMods = !e.metaKey && !e.ctrlKey;
       if (noMods && (e.code === "BracketLeft" || e.code === "BracketRight")) {

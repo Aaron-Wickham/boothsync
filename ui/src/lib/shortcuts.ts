@@ -95,8 +95,3 @@ export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
 }
-
-/** True while a modal dialog is on screen: global keys (except Esc) must not act behind it. */
-export function modalOpen(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null;
-}

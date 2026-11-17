@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
 import { fpsLabel } from "../lib/mediaWarnings";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { formatOffset } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
@@ -168,7 +168,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   idleRef.current = idle;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "M" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || modalOpen() || topLayerOpen() || !idleRef.current) return;
+      if (e.key !== "M" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || topLayerOpen() || !idleRef.current) return;
       e.preventDefault();
       void chooseRef.current();
     };

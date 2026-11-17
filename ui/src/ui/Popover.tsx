@@ -46,6 +46,24 @@ export function Popover({ anchorRef, open, onClose, label, children, id }: { anc
     setPos({ top: a.bottom + 4, left });
   }, [open, anchorRef]);
 
+  // follow the anchor while open (same pattern as Tour)
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const a = anchorRef.current?.getBoundingClientRect();
+      const p = ref.current?.getBoundingClientRect();
+      if (!a || !p) return;
+      const left = Math.max(8, Math.min(a.right - p.width, window.innerWidth - p.width - 8));
+      setPos({ top: a.bottom + 4, left });
+    };
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, anchorRef]);
+
   if (!open) return null;
   return (
     <div ref={ref} id={id} className="popover ui-popover" role="dialog" aria-label={label} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}>

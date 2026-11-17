@@ -5,7 +5,8 @@ import type { ProjectSummary } from "../api/types";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { projectFolder, truncateMiddle } from "../lib/path";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
 import { Dialog } from "../ui/Dialog";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
@@ -77,7 +78,7 @@ export default function ProjectsHome() {
       setSelected(selectedRef.current);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (creating || modalOpen() || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (creating || topLayerOpen() || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setCreating(true);

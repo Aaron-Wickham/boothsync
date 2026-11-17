@@ -5,7 +5,7 @@ import { useEngineCheck, useEngineLost } from "../lib/engine";
 import { attentionCount } from "../lib/attention";
 import { useAnnouncements } from "../lib/announce";
 import { useJobStats } from "../lib/jobs";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { useDocumentTitle } from "../lib/title";
 import type { ProjectState } from "../lib/useProject";
 import JobsButton from "./JobsButton";
@@ -61,10 +61,9 @@ export default function AppFrame({ projectId, state, children }: Props) {
         setHelpOpen(false);
         return;
       }
-      if (modalOpen()) return;
+      // ⇧J, ? and ⌥digits act only when nothing but the jobs popover is open (a route change closes it)
+      if (layerCount() !== (open.current.jobs ? 1 : 0)) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        // ⌥1–3 go through beside the jobs popover (the route change closes it), never behind a menu or dialog
-        if (layerCount() > (open.current.jobs ? 1 : 0)) return;
         const n = /^Digit([123])$/.exec(e.code)?.[1];
         if (n && projectId) {
           e.preventDefault();

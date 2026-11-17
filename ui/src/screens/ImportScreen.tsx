@@ -7,7 +7,7 @@ import MasterPanel from "../components/MasterPanel";
 import { describeError } from "../lib/errors";
 import { useJobStats } from "../lib/jobs";
 import { readiness } from "../lib/readiness";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { useProjectContext } from "../lib/useProject";
 
@@ -66,7 +66,7 @@ export default function ImportScreen() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
-      if (modalOpen() || topLayerOpen()) return;
+      if (topLayerOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (live.current.ready) {
           e.preventDefault();

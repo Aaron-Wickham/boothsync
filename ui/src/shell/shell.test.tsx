@@ -22,6 +22,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, subscribe } from "../api/client";
 import App from "../App";
+import { Tour } from "../ui/Tour";
 
 const getProject = vi.mocked(api.getProject);
 const projectJobs = vi.mocked(api.projectJobs);
@@ -254,6 +255,31 @@ describe("jobs popover dismissal", () => {
     await userEvent.keyboard("{Alt>}2{/Alt}");
     expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+});
+
+describe("tour as the top layer", () => {
+  it("tour open: ⇧J, ? and ⌥2 do nothing; Esc closes only the tour", async () => {
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/p/p1/import"]}>
+        <App />
+        <span id="tour-target">target</span>
+        <Tour id="t" steps={[{ target: "#tour-target", title: "Hello tour", body: "Body" }]} open onClose={onClose} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("button", { name: /No jobs/ });
+    expect(screen.getByText("Hello tour")).toBeInTheDocument();
+    await userEvent.keyboard("J");
+    await userEvent.keyboard("?");
+    await userEvent.keyboard("{Alt>}2{/Alt}");
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
   });
 });
 

@@ -85,4 +85,23 @@ describe("Popover", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(jobs).toHaveFocus();
   });
+
+  it("repositions on scroll and resize", async () => {
+    let bottom = 100;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const b = this.tagName === "BUTTON" ? bottom : 0;
+      return { top: b - 20, bottom: b, left: 0, right: 200, width: 200, height: 20, x: 0, y: b - 20, toJSON() {} } as DOMRect;
+    });
+    renderDemo();
+    await userEvent.click(screen.getByRole("button", { name: "Jobs" }));
+    const pop = screen.getByRole("dialog", { name: "Jobs" });
+    expect(pop.style.top).toBe("104px");
+    bottom = 150;
+    fireEvent.scroll(window);
+    expect(pop.style.top).toBe("154px");
+    bottom = 200;
+    fireEvent(window, new Event("resize"));
+    expect(pop.style.top).toBe("204px");
+    spy.mockRestore();
+  });
 });
