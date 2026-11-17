@@ -26,7 +26,18 @@ def test_device_mps_or_cpu(monkeypatch):
     assert models.device() == "cpu"
 
 
-def test_configure_cache_points_libs_at_models_dir(home, monkeypatch):
+@pytest.fixture
+def restore_cache_state(monkeypatch):
+    import huggingface_hub.constants as c
+    import torch.hub
+
+    old_hub, old_hf = torch.hub.get_dir(), c.HF_HUB_CACHE
+    yield
+    torch.hub.set_dir(old_hub)
+    c.HF_HUB_CACHE = old_hf
+
+
+def test_configure_cache_points_libs_at_models_dir(home, monkeypatch, restore_cache_state):
     monkeypatch.undo()  # drop the autouse stub; keep SETCUT_HOME
     monkeypatch.setenv("SETCUT_HOME", str(home))
     monkeypatch.setenv("TORCH_HOME", "/elsewhere")
@@ -39,6 +50,7 @@ def test_configure_cache_points_libs_at_models_dir(home, monkeypatch):
 
 
 def test_ensure_downloads_once(monkeypatch):
+    monkeypatch.setattr(models, "_marker_valid", lambda n: models._marker(n).is_file())
     calls = []
     monkeypatch.setattr(models, "_download_beat_model", lambda: calls.append("beat"))
     monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append("demucs"))
@@ -87,3 +99,46 @@ def test_main_download_reports_failure(monkeypatch, capsys):
     monkeypatch.setattr(models, "ensure_beat_model", boom)
     assert models.main(["--download"]) == 1
     assert "no network" in capsys.readouterr().err
+
+
+def _fake_cache(name):
+    sub = models.models_dir() / ("torch" if name == "beat_this" else "hf")
+    sub.mkdir(parents=True, exist_ok=True)
+    (sub / "w.bin").write_text("x")
+    models._marker(name).write_text("ok")
+
+
+def test_existing_marker_still_configures_cache(monkeypatch):
+    _fake_cache("beat_this")
+    called = []
+    monkeypatch.setattr(models, "configure_cache", lambda: called.append(1))
+    monkeypatch.setattr(models, "_download_beat_model", lambda: called.append("dl"))
+    models.ensure_beat_model()
+    assert called == [1]
+
+
+def test_marker_ignored_when_cache_empty(monkeypatch):
+    models.models_dir().mkdir(parents=True)
+    models._marker("demucs").write_text("ok")
+    calls = []
+    monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append(1))
+    models.ensure_demucs_model()
+    assert calls == [1]
+
+
+def test_concurrent_ensure_downloads_once(monkeypatch):
+    import threading
+    import time
+
+    calls = []
+
+    def slow():
+        calls.append(1)
+        time.sleep(0.2)
+
+    monkeypatch.setattr(models, "_download_beat_model", slow)
+    monkeypatch.setattr(models, "_marker_valid", lambda n: bool(calls))
+    ts = [threading.Thread(target=models.ensure_beat_model) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert calls == [1]

@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import threading
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,6 +17,9 @@ from setcut import paths
 BEAT_CHECKPOINT = "final0"
 DEMUCS_MODEL = "htdemucs"
 _REQUIRED_LIBS = ("torch", "beat_this", "demucs", "librosa")
+
+
+_lock = threading.RLock()
 
 
 class ModelUnavailable(RuntimeError):
@@ -35,6 +39,11 @@ def _marker(name: str) -> Path:
 
 
 def configure_cache() -> Path:
+    with _lock:
+        return _configure_cache()
+
+
+def _configure_cache() -> Path:
     """Point torch hub and the HuggingFace hub (used by beat_this / demucs) at models_dir()."""
     root = models_dir()
     torch_home = root / "torch"
@@ -78,14 +87,23 @@ def _download_demucs_model() -> None:
     get_model(DEMUCS_MODEL)
 
 
+def _marker_valid(name: str) -> bool:
+    root = models_dir()
+    if not _marker(name).is_file():
+        return False
+    sub = root / ("torch" if name == "beat_this" else "hf")
+    return sub.is_dir() and any(p.is_file() for p in sub.rglob("*"))
+
+
 def _ensure(name: str, download) -> None:
-    if _marker(name).is_file():
-        return
     try:
-        configure_cache()
-        download()
-        models_dir().mkdir(parents=True, exist_ok=True)
-        _marker(name).write_text("ok")
+        with _lock:
+            configure_cache()  # always: loaders in this process must hit models_dir
+            if _marker_valid(name):
+                return
+            download()
+            models_dir().mkdir(parents=True, exist_ok=True)
+            _marker(name).write_text("ok")
     except ModelUnavailable:
         raise
     except Exception as exc:
