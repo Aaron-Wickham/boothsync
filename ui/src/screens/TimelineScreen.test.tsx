@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvent, Project, SyncResult } from "../api/types";
+import { FX } from "../lib/fxFixture";
 import { formatTimecode } from "../lib/timecode";
 import { MINUS } from "../lib/timeline";
 import { cam, job, media, project, rec, sync } from "../test/fixtures";
@@ -757,5 +758,46 @@ describe("Timeline: deep zoom and follow", () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(screen.getByRole("slider", { name: "Zoom" })).toHaveAttribute("aria-valuetext", "2000.0 s visible");
+  });
+});
+
+describe("Timeline: step from the step bar", () => {
+  beforeEach(() => {
+    // the tabs sit in the edit panel: give it an (empty) edit and an empty clip list
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+  });
+  const renderAt = (path: string) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Where />
+      </MemoryRouter>,
+    );
+
+  it("opening ?step=clips shows the Clips tab selected", async () => {
+    localStorage.removeItem("setcut:edit-tab:p1");
+    renderAt("/p/p1/timeline?step=clips");
+    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("?step=drops shows the Edit tab; no ?step= leaves the remembered tab", async () => {
+    localStorage.setItem("setcut:edit-tab:p1", "clips");
+    const { unmount } = renderAt("/p/p1/timeline?step=drops");
+    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    unmount();
+    localStorage.setItem("setcut:edit-tab:p1", "clips");
+    renderAt("/p/p1/timeline");
+    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+    localStorage.removeItem("setcut:edit-tab:p1");
+  });
+
+  it("clicking Clips in the step bar while on the Timeline switches to the Clips tab", async () => {
+    localStorage.removeItem("setcut:edit-tab:p1");
+    renderAt("/p/p1/timeline");
+    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("link", { name: "Clips" }));
+    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+    localStorage.removeItem("setcut:edit-tab:p1");
   });
 });

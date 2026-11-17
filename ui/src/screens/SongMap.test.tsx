@@ -518,7 +518,8 @@ describe("Song map: shortcut sheet", () => {
   it("lists the song map keys on the Timeline sheet", async () => {
     renderScreen();
     await loaded();
-    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
     const sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveTextContent("Previous or next drop");
     expect(sheet).toHaveTextContent("Previous or next possible drop");

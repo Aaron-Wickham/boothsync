@@ -45,9 +45,12 @@ export default function ProjectShell() {
         <div className="notice error" role="alert">
           <span className="grow">{describeError(state.error, "Couldn't load this project. Try again.")}</span>
           <button className="btn" onClick={() => void state.refetch()}>
-            Retry
+            Try again
           </button>
         </div>
+        <p>
+          <Link to="/">Back to projects</Link>
+        </p>
       </main>
     );
   } else {
@@ -56,7 +59,6 @@ export default function ProjectShell() {
         <span className="sr-only" role="status">
           Loading project
         </span>
-        <span className="skeleton title-skel" aria-hidden="true" />
         {onImport && <ImportSkeleton />}
         {onSync && <SyncSkeleton />}
         {onTimeline && <TimelineSkeleton />}

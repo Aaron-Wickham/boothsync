@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Job } from "../api/types";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useEngineCheck, useEngineLost } from "../lib/engine";
@@ -6,8 +6,11 @@ import { attentionCount } from "../lib/attention";
 import { useAnnouncements } from "../lib/announce";
 import { useJobStats } from "../lib/jobs";
 import { isTyping } from "../lib/shortcuts";
+import { HelpContext, type HelpContextValue, type HelpTour } from "../lib/help";
+import { STEP_PATHS } from "../lib/steps";
 import { useDocumentTitle } from "../lib/title";
 import type { ProjectState } from "../lib/useProject";
+import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
 import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
@@ -16,7 +19,6 @@ import Logo from "../ui/Logo";
 import { layerCount } from "../ui/layers";
 
 const NO_JOBS: Job[] = [];
-const STEP_SLUGS = ["import", "sync", "timeline"];
 
 interface Props {
   /** Set on /p/:id/* routes. */
@@ -39,6 +41,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
 
   const [jobsOpen, setJobsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tour, setTour] = useState<HelpTour | null>(null);
+  const help = useMemo<HelpContextValue>(() => ({ setTour }), []);
   const jobsBtn = useRef<HTMLButtonElement>(null);
   const open = useRef({ jobs: false, help: false });
   open.current = { jobs: jobsOpen, help: helpOpen };
@@ -64,10 +68,10 @@ export default function AppFrame({ projectId, state, children }: Props) {
       // ⇧J, ? and ⌥digits act only when nothing but the jobs popover is open (a route change closes it)
       if (layerCount() !== (open.current.jobs ? 1 : 0)) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const n = /^Digit([123])$/.exec(e.code)?.[1];
+        const n = /^Digit([1-6])$/.exec(e.code)?.[1];
         if (n && projectId) {
           e.preventDefault();
-          navigate(`/p/${projectId}/${STEP_SLUGS[Number(n) - 1]}`);
+          navigate(`/p/${projectId}/${STEP_PATHS[Number(n) - 1]}`);
         }
         return;
       }
@@ -114,14 +118,12 @@ export default function AppFrame({ projectId, state, children }: Props) {
               readOnly={lost}
             />
           )}
-          <button className="btn ghost" aria-label="Keyboard shortcuts" aria-haspopup="dialog" onClick={openHelp}>
-            ?
-          </button>
+          <HelpMenu tour={tour} onShortcuts={openHelp} />
         </div>
       </header>
       {lost && <EngineLostNotice onRetry={check} />}
-      {project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
-      {children}
+      {!lost && project && state && <OfflineNotice project={project} onCheck={state.refetch} />}
+      <HelpContext.Provider value={help}>{children}</HelpContext.Provider>
       <LiveAnnouncer message={announcement} />
       {helpOpen && <ShortcutSheet pathname={pathname} onClose={() => setHelpOpen(false)} />}
     </>

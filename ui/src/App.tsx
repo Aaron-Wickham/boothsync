@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { EngineProvider } from "./lib/engine";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
@@ -12,12 +12,15 @@ import { ToastProvider } from "./ui/Toast";
 // Dev-only: `import.meta.env.DEV` is false in production, so the page and this import are dropped from the bundle.
 const DesignShowcase = import.meta.env.DEV ? lazy(() => import("./screens/DesignShowcase")) : null;
 
-function Placeholder({ title }: { title: string }) {
+/** Any address SetCut has no screen for. */
+function NotFound() {
   return (
-    <>
-      <h1>{title}</h1>
-      <p className="muted">This screen is not built yet.</p>
-    </>
+    <main className="screen">
+      <h1>There's nothing at this address.</h1>
+      <p>
+        <Link to="/">Back to projects</Link>
+      </p>
+    </main>
   );
 }
 
@@ -31,7 +34,7 @@ export default function App() {
           )}
           <Route element={<HomeShell />}>
             <Route path="/" element={<ProjectsHome />} />
-            <Route path="*" element={<main className="screen"><Placeholder title="Not found" /></main>} />
+            <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="/p/:id" element={<ProjectShell />}>
             <Route index element={<Navigate to="import" replace />} />

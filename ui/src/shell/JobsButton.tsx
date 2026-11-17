@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
@@ -33,6 +34,7 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, onClo
   const [error, setError] = useState<string | null>(null);
   const { groups } = stats;
   const title = `Jobs${project ? ` · ${project.name}` : ""}`;
+  const onImport = useLocation().pathname.endsWith("/import");
 
   // Keyboard users opening with ⇧J land inside the popover; Esc (the Popover) returns focus to the button.
   useEffect(() => {
@@ -49,8 +51,8 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, onClo
   }
 
   const retryButton = (j: Job, title: string) => (
-    <button className="btn ghost" disabled={readOnly} aria-label={`Retry ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
-      Retry
+    <button className="btn ghost" disabled={readOnly} aria-label={`Try again ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
+      Try again
     </button>
   );
 
@@ -118,7 +120,19 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, onClo
         <h2 ref={heading} tabIndex={-1}>
           {title}
         </h2>
-        {jobs.length === 0 && <p className="muted">Nothing is running. Jobs show up here when you add footage.</p>}
+        {jobs.length === 0 && (
+          <p className="muted">
+            Nothing is running. Jobs show up here when you add footage
+            {project && !onImport ? (
+              <>
+                {" on Import. "}
+                <Link to={`/p/${project.id}/import`}>Go to Import</Link>
+              </>
+            ) : (
+              "."
+            )}
+          </p>
+        )}
         {group("Running", groups.running)}
         {group(`Queued (${groups.queued.length})`, groups.queued)}
         {group("Failed", groups.failed)}

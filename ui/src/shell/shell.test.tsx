@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { EngineEvent, Job, Project, ProjectSummary } from "../api/types";
@@ -23,6 +23,8 @@ vi.mock("../api/client", async (orig) => {
 import { api, subscribe } from "../api/client";
 import App from "../App";
 import { Tour } from "../ui/Tour";
+import AppFrame from "./AppFrame";
+import { useHelpTour } from "../lib/help";
 
 const getProject = vi.mocked(api.getProject);
 const projectJobs = vi.mocked(api.projectJobs);
@@ -35,10 +37,17 @@ const twoCams = (over: Partial<Project> = {}) =>
     ...over,
   });
 
+function Where() {
+  const l = useLocation();
+  return <span data-testid="where">{l.pathname + l.search}</span>;
+}
+const where = () => screen.getByTestId("where").textContent;
+
 function renderAt(path = "/p/p1/import") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <App />
+      <Where />
     </MemoryRouter>,
   );
 }
@@ -65,30 +74,68 @@ const send = (e: EngineEvent) => act(() => emit(e));
 describe("step nav", () => {
   it("shows the project name and the attention count in the link name", async () => {
     renderAt();
-    const link = await screen.findByRole("link", { name: "Sync review, 2 need attention" });
+    const link = await screen.findByRole("link", { name: "Sync, 2 need attention" });
     expect(within(link).getByText("2")).toHaveClass("badge", "review");
     expect(screen.getByText("#012 Warehouse")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
   });
 
+  it("has six steps in order, linking to Import, Sync and the Timeline steps", async () => {
+    renderAt();
+    const nav = await screen.findByRole("navigation", { name: "Project steps" });
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((l) => l.textContent?.replace(/[✓\d]/g, ""))).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Clips"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+      "/p/p1/import",
+      "/p/p1/sync",
+      "/p/p1/timeline?step=drops",
+      "/p/p1/timeline?step=cuts",
+      "/p/p1/timeline?step=motion",
+      "/p/p1/timeline?step=clips",
+    ]);
+  });
+
+  it("clicking Clips opens the timeline at ?step=clips and marks Clips current", async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole("link", { name: "Clips" }));
+    expect(where()).toBe("/p/p1/timeline?step=clips");
+    expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("⌥4 goes to Cuts and ⌥3 to Drops", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    await userEvent.keyboard("{Alt>}4{/Alt}");
+    expect(where()).toBe("/p/p1/timeline?step=cuts");
+    expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page");
+    await userEvent.keyboard("{Alt>}3{/Alt}");
+    expect(where()).toBe("/p/p1/timeline?step=drops");
+    await userEvent.keyboard("{Alt>}6{/Alt}");
+    expect(where()).toBe("/p/p1/timeline?step=clips");
+    await userEvent.keyboard("{Alt>}1{/Alt}");
+    expect(where()).toBe("/p/p1/import");
+  });
+
   it("counts a failed sync job and a live job event", async () => {
     projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r3", status: "failed", error: "x" })]);
     renderAt();
-    expect(await screen.findByRole("link", { name: "Sync review, 3 need attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sync, 3 need attention" })).toBeInTheDocument();
   });
 
-  it("shows a Synced badge when everything is synced, and nothing when only pending", async () => {
+  it("marks Sync done with a check when everything is synced, and nothing when only pending", async () => {
     getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("ok") } }));
     const { unmount } = renderAt();
-    const synced = await screen.findByRole("link", { name: /Sync review, synced/ });
-    expect(within(synced).getByText("Synced")).toHaveClass("badge", "ok");
+    const synced = await screen.findByRole("link", { name: "Sync, done" });
+    expect(within(synced).getByText("✓")).toBeInTheDocument();
+    expect(synced.querySelector(".badge")).toBeNull();
     unmount();
 
     getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: {} }));
     renderAt();
-    const link = await screen.findByRole("link", { name: "Sync review" });
+    const link = await screen.findByRole("link", { name: "Sync" });
     expect(link.querySelector(".badge")).toBeNull();
+    expect(within(link).queryByText("✓")).toBeNull();
   });
 
   it("hides the step nav and shows a skeleton while loading", () => {
@@ -96,6 +143,29 @@ describe("step nav", () => {
     renderAt();
     expect(screen.queryByRole("navigation", { name: "Project steps" })).toBeNull();
     expect(document.querySelector(".app-bar .skeleton")).not.toBeNull();
+  });
+
+  it("a project load error offers Try again and Back to projects", async () => {
+    getProject.mockRejectedValueOnce(new ApiError(500, "boom", "x"));
+    renderAt();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+    await userEvent.click(again);
+    expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
+  });
+
+  it("an unknown route says there's nothing there, with a way back", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([]);
+    renderAt("/nowhere");
+    expect(screen.getByRole("heading", { name: "There's nothing at this address." })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+    expect(screen.queryByText("This screen is not built yet.")).toBeNull();
+  });
+
+  it("loading shows no stray title skeleton in the workspace", () => {
+    getProject.mockReturnValue(new Promise(() => {}));
+    renderAt();
+    expect(document.querySelector("main .title-skel")).toBeNull();
   });
 
   it("shows a not-found state for an unknown project", async () => {
@@ -156,6 +226,19 @@ describe("jobs button and popover", () => {
     expect(await screen.findByRole("button", { name: /No jobs/ })).toBeInTheDocument();
   });
 
+  it("with no jobs the popover says Nothing is running, and off Import links to Import", async () => {
+    renderAt("/p/p1/sync");
+    await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    let pop = screen.getByRole("dialog", { name: /Jobs/ });
+    expect(within(pop).getByText(/^Nothing is running\./)).toBeInTheDocument();
+    fireEvent.click(within(pop).getByRole("link", { name: "Go to Import" }));
+    expect(where()).toBe("/p/p1/import");
+    await userEvent.click(screen.getByRole("button", { name: /No jobs/ }));
+    pop = screen.getByRole("dialog", { name: /Jobs/ });
+    expect(within(pop).getByText(/^Nothing is running\./)).toBeInTheDocument();
+    expect(within(pop).queryByRole("link", { name: "Go to Import" })).toBeNull();
+  });
+
   it("shows count and overall percent, no ETA before 20 s, ETA after", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
@@ -196,7 +279,8 @@ describe("jobs button and popover", () => {
 
     await userEvent.click(within(pop).getAllByRole("button", { name: /^Cancel/ })[0]);
     expect(api.cancelJob).toHaveBeenCalledWith("run");
-    await userEvent.click(within(pop).getByRole("button", { name: "Retry Proxy · Cam 1 · r2" }));
+    expect(within(pop).getByRole("button", { name: "Try again Proxy · Cam 1 · r2" })).toHaveTextContent("Try again");
+    await userEvent.click(within(pop).getByRole("button", { name: "Try again Proxy · Cam 1 · r2" }));
     expect(api.retryJob).toHaveBeenCalledWith("f");
   });
 
@@ -234,8 +318,8 @@ describe("jobs popover dismissal", () => {
     await userEvent.click(btn);
     expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
     // a click with no mousedown: only the route change can close it
-    fireEvent.click(screen.getByRole("link", { name: /Sync review/ }));
-    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("link", { name: /^Sync/ }));
+    expect(screen.getByRole("link", { name: /^Sync/ })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
   });
 
@@ -244,7 +328,7 @@ describe("jobs popover dismissal", () => {
     await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
     expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
     await userEvent.keyboard("{Alt>}2{/Alt}");
-    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^Sync/ })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
   });
 
@@ -283,6 +367,69 @@ describe("tour as the top layer", () => {
   });
 });
 
+describe("help menu", () => {
+  it("Help opens a menu whose Keyboard shortcuts item opens the grouped sheet", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    const menu = screen.getByRole("menu", { name: "Help" });
+    expect(within(menu).queryByRole("menuitem", { name: /tour/ })).toBeNull();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["This screen", "Everywhere"]);
+    expect(within(sheet).getByText("Go to Clips")).toBeInTheDocument();
+    expect(within(sheet).getByText("⇧J")).toBeInTheDocument();
+  });
+
+  it("lists a tour a screen registered, and starts it", async () => {
+    const start = vi.fn();
+    function Screen() {
+      useHelpTour("Show the Import tour", start);
+      return <h1>Screen</h1>;
+    }
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppFrame>
+          <Screen />
+        </AppFrame>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Show the Import tour" }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+    // the screen goes away: so does its tour
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppFrame>
+          <h1>Other</h1>
+        </AppFrame>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    expect(screen.queryByRole("menuitem", { name: "Show the Import tour" })).toBeNull();
+  });
+
+  it("on Home the sheet lists no project keys", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([]);
+    renderAt("/");
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(sheet.textContent).not.toMatch(/⌥|⇧J/);
+    expect(within(sheet).getByText("Show this sheet")).toBeInTheDocument();
+    expect(within(sheet).getByText("New project")).toBeInTheDocument();
+  });
+
+  it("a screen with no keys of its own shows only Everywhere", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([]);
+    renderAt("/nowhere");
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Everywhere"]);
+  });
+});
+
 describe("shortcut sheet", () => {
   it("keeps Close visible", async () => {
     renderAt();
@@ -310,6 +457,20 @@ describe("notices", () => {
     const before = getProject.mock.calls.length;
     await userEvent.click(within(region).getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(getProject.mock.calls.length).toBe(before + 1));
+  });
+
+  it("hides the offline notice while the engine is lost", async () => {
+    getProject.mockResolvedValue(project({ master_offline: true }));
+    renderAt();
+    await screen.findByText(/Master audio is offline/);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await send({ type: "disconnected" });
+    act(() => vi.advanceTimersByTime(3000));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText(/Master audio is offline/)).toBeNull();
+    await send({ type: "reconnected" });
+    vi.useRealTimers();
+    expect(await screen.findByText(/Master audio is offline/)).toBeInTheDocument();
   });
 
   it("names offline master audio", async () => {
@@ -358,14 +519,14 @@ describe("notices", () => {
 });
 
 describe("keyboard, title and announcements", () => {
-  it("⌥2 goes to Sync review; ? opens the sheet, Esc closes it; keys are ignored in inputs", async () => {
+  it("⌥2 goes to Sync; ? opens the sheet, Esc closes it; keys are ignored in inputs", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     await userEvent.keyboard("{Alt>}2{/Alt}");
-    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^Sync/ })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("?");
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
-    expect(within(sheet).getByText("Go to Sync review")).toBeInTheDocument();
+    expect(within(sheet).getByText("Go to Sync")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -399,7 +560,7 @@ describe("keyboard, title and announcements", () => {
     projectJobs.mockResolvedValue([job("old", { kind: "sync", target: "r1", status: "failed", error: "x" }), finished]);
     await send({ type: "job", job: finished });
     await waitFor(() => expect(document.title).toBe("Ready to review · #012 Warehouse · SetCut"));
-    expect(await screen.findByRole("link", { name: /Sync review, synced/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sync, done" })).toBeInTheDocument();
   });
 
   it("puts a failure first in the tab title (1)", async () => {
@@ -454,7 +615,7 @@ describe("review fixes", () => {
     expect(within(region).getByRole("button", { name: "Check again" })).toBeEnabled();
   });
 
-  it("engine-lost Retry checks the engine, shows Checking…, and clears the notice (3)", async () => {
+  it("engine-lost Try again checks the engine, shows Checking…, and clears the notice (3)", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -463,7 +624,7 @@ describe("review fixes", () => {
     let ok!: () => void;
     vi.mocked(api.health).mockReturnValue(new Promise((r) => (ok = () => r({} as never))));
     const before = getProject.mock.calls.length;
-    await act(async () => screen.getByRole("button", { name: "Retry" }).click());
+    await act(async () => screen.getByRole("button", { name: "Try again" }).click());
     expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
     await act(async () => ok());
     expect(screen.queryByRole("alert")).toBeNull();
@@ -480,7 +641,8 @@ describe("review fixes", () => {
   it("closes the popover when a dialog opens and keeps the overlay above it (5)", async () => {
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
     expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
   });
@@ -508,7 +670,7 @@ describe("review fixes", () => {
     expect(within(pop).getByText("Cancelled (1)")).toBeInTheDocument();
     expect(within(pop).queryByText("Failed")).toBeNull();
     expect(within(pop).getByText("Cancelled.")).toBeInTheDocument();
-    expect(within(pop).getByRole("button", { name: /^Retry/ })).toBeInTheDocument();
+    expect(within(pop).getByRole("button", { name: /^Try again/ })).toBeInTheDocument();
   });
 
   it("shows a per-row ETA after 20 s and names the progress bar with the job title (12)", async () => {
@@ -559,6 +721,6 @@ describe("review fixes", () => {
   it("says '1 needs attention' in the singular", async () => {
     getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("needs_review") } }));
     renderAt();
-    expect(await screen.findByRole("link", { name: "Sync review, 1 needs attention" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sync, 1 needs attention" })).toBeInTheDocument();
   });
 });

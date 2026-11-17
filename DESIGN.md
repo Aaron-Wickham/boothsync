@@ -263,11 +263,11 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Keyboard**: ← → move and wrap, Home/End jump; arrows never step frames here.
 - **ARIA**: `role="tablist"`, `role="tab"` with `aria-selected` and `aria-controls`; panels point back with `aria-labelledby`. The last choice can be remembered (`storageKey`).
 
-### StepTrail (and today's step nav)
-- **Purpose**: the project's steps with done ✓, current and next.
-- **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓.
-- **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done".
-- Today the app bar still uses the step nav (`.steps`, `.step`, amber underline on the current one). StepTrail replaces it in Phase 2.
+### StepTrail (the app bar's step bar)
+- **Purpose**: the project's steps with done ✓, current and next: Import, Sync, Drops, Cuts, Motion, Clips (`projectSteps` in `lib/steps.ts`; ⌥1–6 go to them).
+- **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓. An optional `badge` (the `Badge` primitive) follows the label: Sync carries its live attention count.
+- **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done"; `name` overrides the link's name ("Sync, 2 need attention").
+- The current step wins over done: the step you are on never shows ✓.
 
 ### Ladder
 - **Purpose**: the editing ladder's breadcrumb ("Editing: Whole set › All drops › Drop 2 › Cut 47").

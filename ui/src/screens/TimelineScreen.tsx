@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
@@ -35,6 +35,7 @@ import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping } from "../lib/shortcuts";
+import { timelineStep } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
@@ -565,6 +566,11 @@ export default function TimelineScreen() {
     },
     [project.id],
   );
+  // the step bar: ?step=clips opens the Clips tab, drops / cuts / motion the Edit tab; none leaves the remembered tab
+  const urlStep = timelineStep(useLocation().search);
+  useEffect(() => {
+    if (urlStep) setTab(urlStep === "clips" ? "clips" : "edit");
+  }, [urlStep, setTab]);
   const [clipFocus, setClipFocus] = useState<{ id: string | null; token: number }>({ id: null, token: 0 });
   /** the clip whose span the panel shows: valid while the selection is the one it was made with */
   const [curClip, setCurClip] = useState<{ id: string; e: EditSelection | null; m: Selection | null } | null>(null);
