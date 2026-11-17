@@ -24,7 +24,7 @@ COVER_MIN_USABLE = 0.9
 BEAT_USABLE_MIN = 0.5
 
 
-@dataclass
+@dataclass(eq=False)
 class CamTrack:
     camera_id: str
     role: Role
@@ -121,13 +121,14 @@ def footage_tracks(
             off = sync.offset_s + sync.nudge_s
             r0 = (beats[idx] - off) / k
             r1 = (np.minimum(ends[idx], end) - off) / k
-            s0 = np.clip(np.floor(r0 * v.rate).astype(int), 0, max(m - 1, 0))
-            s1 = np.clip(np.ceil(r1 * v.rate).astype(int), 0, m)
-            s1 = np.maximum(s1, np.minimum(s0 + 1, m))
-            cnt = np.maximum(s1 - s0, 1)
-            uc = cu[s1] - cu[s0]
+            # Samples past the end of a truncated analysis count as unusable: the denominator
+            # keeps them, the prefix sums stop at m.
+            s0 = np.maximum(np.floor(r0 * v.rate).astype(int), 0)
+            s1 = np.maximum(np.ceil(r1 * v.rate).astype(int), s0 + 1)
+            cnt = s1 - s0
+            uc = cu[np.minimum(s1, m)] - cu[np.minimum(s0, m)]
             ufrac[idx] = uc / cnt
-            alive[idx] = np.where(uc > 0, (ca[s1] - ca[s0]) / np.maximum(uc, 1.0), 0.0)
+            alive[idx] = np.where(uc > 0, (ca[np.minimum(s1, m)] - ca[np.minimum(s0, m)]) / np.maximum(uc, 1.0), 0.0)
         usable = covered & (ufrac >= BEAT_USABLE_MIN)
         alive = np.where(usable, alive, 0.0)
         codes = {rid: j for j, rid in enumerate(sorted({r for r in rec_at if r}))}
@@ -147,10 +148,15 @@ def covers(
 ) -> str | None:
     """The one recording covering [t0, t1] with >= 90 % usable samples, else None."""
     bt = track.beat_times
+    n = len(bt)
+    if n == 0:
+        return None
     a = int(np.searchsorted(bt, t0, side="left"))
     b = int(np.searchsorted(bt, t1, side="left"))
-    if b <= a:
-        return None
+    # [t0, bt[a]) belongs to the beat before a; the beat holding t1 is b-1 (bt[b-1] < t1).
+    if a > 0 and (a == n or bt[a] > t0 + 1e-9):
+        a -= 1
+    b = max(b, a + 1)
     rid = track.rec_at[a]
     if rid is None:
         return None

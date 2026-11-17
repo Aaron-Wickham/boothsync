@@ -147,3 +147,58 @@ def test_camtrack_fields_and_roles():
     assert (t.camera_id, t.role, t.motion) == ("c", "decks", "mobile")
     assert len(t.rec_at) == len(t.usable) == len(t.alive) == len(BEATS)
     assert t.usable.dtype == bool
+
+
+def test_truncated_analysis_tail_is_unusable():
+    cam = Camera(id="c", label="c", recordings=[_rec("r", 60.0)])
+    p = _project([cam], {"r": _sync(0.0)})
+    v = _video("r", 20.0)  # only 40 samples for a 60 s recording
+    t = footage_tracks(p, {"r": v}, BEATS)[0]
+    assert t.usable[int(10 / 0.5)] and t.alive[int(10 / 0.5)] > 0
+    assert not t.usable[int(50 / 0.5)] and t.alive[int(50 / 0.5)] == 0.0
+    assert covers(t, 45.0, 55.0, recording_spans(p)) is None
+    assert covers(t, 5.0, 15.0, recording_spans(p)) == "r"
+
+
+def test_covers_checks_off_beat_boundaries():
+    # sample k = rec second k/2; unusable only at 20.0-20.5 s (sample 40), beat 40 (master 20.0)
+    us = [True] * 120
+    us[40] = False
+    cam = Camera(id="c", label="c", recordings=[_rec("r", 60.0)])
+    p = _project([cam], {"r": _sync(0.0)})
+    t = footage_tracks(p, {"r": _video("r", 60.0, usable=us)}, BEATS)[0]
+    spans = recording_spans(p)
+    # kill the beat entirely: three more unusable samples around, so 20.0-20.5 is dead
+    assert covers(t, 10.0, 15.0, spans) == "r"
+    us2 = [True] * 120
+    us2[40] = us2[41] = False  # beats at 20.0 and 20.5 unusable (master 20.0-21.0)
+    t2 = footage_tracks(p, {"r": _video("r", 60.0, usable=us2)}, BEATS)[0]
+    assert covers(t2, 19.2, 20.2, spans) is None  # t1 off-beat inside the dead beat
+    # t0 off-beat inside the dead beat 20.5: beat 21.0, 21.5 are fine but 20.7-21.0 is not
+    assert covers(t2, 20.7, 22.0, spans) is None
+    assert covers(t2, 21.2, 22.0, spans) == "r"
+    assert covers(t2, 18.8, 19.7, spans) == "r"
+
+
+def test_covers_ninety_percent_threshold():
+    us = [True] * 120
+    us[25] = False  # rec 12.5 s -> master 22.5 s (offset 10)
+    cam = Camera(id="c", label="c", recordings=[_rec("r", 60.0)])
+    p = _project([cam], {"r": _sync(10.0)})
+    spans = recording_spans(p)
+    t = footage_tracks(p, {"r": _video("r", 60.0, usable=us)}, BEATS)[0]
+    assert covers(t, 20.0, 25.0, spans) == "r"  # 9 of 10 beats usable: exactly 90 %
+    us[26] = False
+    t = footage_tracks(p, {"r": _video("r", 60.0, usable=us)}, BEATS)[0]
+    assert covers(t, 20.0, 25.0, spans) is None  # 8 of 10
+
+
+def test_usable_samples_follow_drifted_position():
+    # drift +1e5 ppm: master = rec * 1.1. Rec time >= 30 s unusable -> master >= 33 s.
+    us = [True] * 60 + [False] * 60
+    cam = Camera(id="c", label="c", recordings=[_rec("r", 60.0)])
+    p = _project([cam], {"r": _sync(0.0, drift=1e5)})
+    t = footage_tracks(p, {"r": _video("r", 60.0, usable=us)}, BEATS)[0]
+    assert t.usable[int(31 / 0.5)]  # rec 28.2 s
+    assert t.usable[int(32.5 / 0.5)]  # rec 29.5 s
+    assert not t.usable[int(34 / 0.5)]  # rec 30.9 s
