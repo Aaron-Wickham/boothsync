@@ -210,8 +210,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .rec-cell.syncc { width: 260px; flex: none; }
 .rec-spec { font-size: var(--fs-sm); color: var(--text-muted); }
 .warnings { list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); font-size: var(--fs-sm); }
-.warnings li { display: flex; align-items: baseline; gap: var(--sp-1); flex-wrap: wrap; }
-.warnings .btn { height: auto; padding: 0 var(--sp-1); font-size: var(--fs-sm); }
+.warnings li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.warnings .btn { height: var(--hit-min); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* a line's hint or Details sits under its text, past the glyph */
+.warnings .warn-more { flex-basis: 100%; padding-left: calc(1.2em + var(--sp-2)); }
+.warnings pre { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); color: var(--text-muted); }
 .sk-block { height: var(--row-h); width: 100%; }
 .sk-head { height: var(--ctl-h); width: 240px; }
 .rows.recs > li { display: block; min-height: 0; }

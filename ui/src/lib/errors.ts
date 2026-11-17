@@ -16,3 +16,19 @@ export function describeError(e: unknown, fallback: string): string {
   if (KNOWN[e.code]) return KNOWN[e.code];
   return e.detail || fallback;
 }
+
+const JOB_ERRORS: Array<[string[], string]> = [
+  [["moov atom not found"], "the file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."],
+  [["no space left"], "the disk is full. Free some space, then Try again."],
+  [["no such file", "does not exist"], "the file isn't where it was. Connect its drive, then Try again."],
+  [["invalid data found", "could not find codec", "unsupported codec"], "SetCut can't read this file. Remove it, or convert it and add it again."],
+  [["no master audio"], "there's no master audio yet."],
+];
+
+/** One plain sentence for a failed proxy or sync job; the raw engine text belongs only in a Details disclosure. */
+export function plainJobError(kind: "proxy" | "sync", raw: string | null): string {
+  const low = (raw ?? "").toLowerCase();
+  const hit = JOB_ERRORS.find(([needles]) => needles.some((n) => low.includes(n)));
+  const mapped = hit?.[1] ?? "something went wrong. Try again; if it keeps failing, remove this recording.";
+  return `${kind === "proxy" ? "Couldn't make the proxy" : "Couldn't sync it"}: ${mapped}`;
+}

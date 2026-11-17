@@ -3,12 +3,14 @@ import { api } from "../api/client";
 import type { ColorProfile, Job, Project, Recording } from "../api/types";
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { describeError } from "../lib/errors";
+import { describeError, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
 import { statusClass, statusLabel } from "../lib/status";
 import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
+import ConfirmDialog from "./ConfirmDialog";
+import { MenuButton, type MenuItem } from "../ui/Menu";
 
 interface Props {
   rec: Recording;
@@ -25,21 +27,30 @@ interface Props {
 
 const PREFIX = { error: "Error: ", warn: "Warning: ", info: "Note: " } as const;
 const GLYPH = { error: "✕", warn: "▲", info: "ⓘ" } as const;
-const firstLine = (s: string) => s.split("\n")[0].trim();
+const COLOR_CHOICES: Array<{ label: string; profile: ColorProfile | null }> = [
+  { label: "GP-Log", profile: "gp_log" },
+  { label: "Normal colour", profile: "standard" },
+  { label: "Let SetCut decide", profile: null },
+];
 
 export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, upsertJob, onCheckLut }: Props) {
   const [colorBusy, setColorBusy] = useState(false);
   const [colorError, setColorError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   /** Set after a colour choice: the proxy is being rebuilt, whatever the job list says until a newer job shows up. */
   const [requeuedAfter, setRequeuedAfter] = useState<{ jobId: string | null } | null>(null);
   const name = baseName(rec.files[0] ?? rec.id);
   const camera = project.cameras.find((c) => c.recordings.some((r) => r.id === rec.id));
   const label = camera ? recordingLabel(rec, camera, project) : { name: name.replace(/\.[^.]+$/, ""), suffix: null };
   const stem = stemText(label);
+  /** The file name as the row shows it, without its extension: "GX010044". */
+  const shortName = name.replace(/\.[^.]+$/, "");
   const warnings = recordingWarnings(rec, project, env);
 
-  async function setColor(profile: ColorProfile) {
+  async function setColor(profile: ColorProfile | null) {
     setColorBusy(true);
     setColorError(null);
     try {
@@ -53,29 +64,41 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     }
   }
 
-  async function retry(job: Job) {
+  async function retry(...failedJobs: Job[]) {
     setRetryError(null);
     try {
-      upsertJob(await api.retryJob(job.id));
+      for (const job of failedJobs) upsertJob(await api.retryJob(job.id));
     } catch (e) {
-      setRetryError(describeError(e, "Couldn't retry. Try again."));
+      setRetryError(describeError(e, "Couldn't start it again. Try again."));
     }
   }
 
-  const failure = (job: Job, fallback: string, note?: string) => (
+  async function remove() {
+    setRemoveBusy(true);
+    setRemoveError(null);
+    try {
+      await api.deleteRecording(project.id, rec.id);
+      await onChanged();
+    } catch (e) {
+      setRemoveError(describeError(e, "Couldn't remove the recording. Try again."));
+      setRemoveBusy(false);
+    }
+  }
+
+  /** A failed job's cell: what failed and Try again. Why it failed is a full-width line under the row. */
+  const failure = (job: Job, badge: string, note?: string) => (
     <>
-      <span className="badge failed">Failed</span>
-      <span className="clamp field-error" title={job.error ?? fallback}>
-        {firstLine(job.error ?? fallback)}
-      </span>
+      <span className="badge failed">{badge}</span>
       <button type="button" className="btn ghost" disabled={readOnly} onClick={() => void retry(job)}>
-        Retry
+        Try again
       </button>
-      {note && <span className="muted">{note}</span>}
+      {note && <span className="muted clamp">{note}</span>}
     </>
   );
 
   const pj = latestJob(jobs, "proxy", rec.id);
+  const sj = latestJob(jobs, "sync", rec.id);
+  const failedJobs = [pj, sj].filter((j): j is Job => j?.status === "failed");
   const rebuilding = requeuedAfter !== null && (pj?.id ?? null) === requeuedAfter.jobId;
   let proxy;
   if (pj?.status === "running") {
@@ -96,7 +119,6 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
   else proxy = <span className="muted">No proxy yet</span>;
 
   const res = project.sync[rec.id];
-  const sj = latestJob(jobs, "sync", rec.id);
   let syncCell;
   if (!project.master_audio) syncCell = <span className="muted">Waits for master audio</span>;
   else {
@@ -108,7 +130,12 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
       <>
         {sj?.status === "running" && <span className="badge running">Running</span>}
         {failed && failure(sj, "Sync failed")}
-        {!(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>}
+        {/* a failed proxy: the recording is skipped, as the Ready strip counts it */}
+        {!failed && shown === "pending" && failedJobs.length > 0 ? (
+          <span className="muted">Skipped</span>
+        ) : (
+          !(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>
+        )}
         {placedByClock(res) && (
           <span className="muted" role="img" aria-label="Note: placed using camera clock">
             ⓘ
@@ -122,7 +149,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         {showConfidence && (
           <>
             <span className="mono" title="Sync confidence" aria-hidden="true">
-              {Math.round(res.confidence * 100)}%
+              {Math.round(res.confidence * 100)}% sure
             </span>
             <span className="sr-only">confidence {Math.round(res.confidence * 100)} percent</span>
           </>
@@ -130,6 +157,12 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
       </>
     );
   }
+
+  const failureLines = failedJobs.map((j) => ({ job: j, text: plainJobError(j.kind === "sync" ? "sync" : "proxy", j.error) }));
+  const rowItems: MenuItem[] = [
+    ...(failedJobs.length > 0 ? [{ label: "Try again", onSelect: () => void retry(...failedJobs) }] : []),
+    { label: "Remove recording…", danger: true, onSelect: () => setRemoving(true) },
+  ];
 
   return (
     <li className={rec.offline ? "offline" : undefined}>
@@ -148,10 +181,26 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         </div>
         <div className="rec-cell proxy">{proxy}</div>
         <div className="rec-cell syncc">{syncCell}</div>
+        <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} />
       </div>
       <div className="mono rec-spec">{specLine(rec)}</div>
-      {warnings.length > 0 && (
+      {warnings.length + failureLines.length > 0 && (
         <ul className="warnings" aria-label={`Warnings for ${stem}`}>
+          {failureLines.map(({ job, text }) => (
+            <li key={job.id}>
+              <span className="wi error" aria-hidden="true">
+                {GLYPH.error}
+              </span>
+              <span className="sr-only">{PREFIX.error}</span>
+              <span>{text}</span>
+              {job.error && (
+                <details className="reason-why warn-more">
+                  <summary>Details</summary>
+                  <pre className="mono">{job.error}</pre>
+                </details>
+              )}
+            </li>
+          ))}
           {warnings.map((w, i) => (
             <li key={i}>
               <span className={`wi ${w.level}`} aria-hidden="true">
@@ -167,12 +216,22 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
               {w.action === "confirm-color" && (
                 <>
                   <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor("gp_log")}>
-                    Yes, GP-Log
+                    Yes, it's GP-Log
                   </button>
                   <button type="button" className="btn" disabled={readOnly || colorBusy} onClick={() => void setColor("standard")}>
-                    No, Standard
+                    No, normal colour
                   </button>
+                  <span className="muted warn-more">Your answer rebuilds this proxy (a few minutes).</span>
                 </>
+              )}
+              {w.action === "change-color" && (
+                <MenuButton
+                  label="Change"
+                  align="start"
+                  disabled={readOnly || colorBusy}
+                  triggerClass="btn ghost"
+                  items={COLOR_CHOICES.map((c) => ({ label: c.label, checked: c.profile === rec.color_override, onSelect: () => void setColor(c.profile) }))}
+                />
               )}
             </li>
           ))}
@@ -187,6 +246,22 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         <p className="field-error" role="alert">
           {colorError}
         </p>
+      )}
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${shortName}${camera ? ` from ${camera.label}` : ""}?`}
+          confirmLabel="Remove recording"
+          busyLabel="Removing…"
+          busy={removeBusy}
+          error={removeError}
+          onConfirm={() => void remove()}
+          onCancel={() => {
+            setRemoving(false);
+            setRemoveError(null);
+          }}
+        >
+          SetCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later.
+        </ConfirmDialog>
       )}
     </li>
   );
