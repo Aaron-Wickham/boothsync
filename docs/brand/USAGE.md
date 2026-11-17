@@ -23,7 +23,7 @@
 
 ## Rules
 - **Clear space:** keep at least the height of the cut's step (1/8 of the symbol's height) clear on every side.
-- **Minimum size:** symbol 16 px (use the small cut below 32 px); horizontal lockup 96 px wide.
+- **Minimum size:** symbol alone 16 px (use the small cut below 32 px); horizontal lockup 22 px tall (about 65 px wide), the size the app bar uses. In the lockup the mark keeps its regular cut.
 - **Don't:**
   - rotate or mirror the mark (the drop always steps down to the right);
   - close the cut, or change the size of its step;

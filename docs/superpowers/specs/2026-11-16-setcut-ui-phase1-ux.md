@@ -1,3 +1,5 @@
+Superseded for the design system by DESIGN.md (2026-11-17 redesign); kept for history.
+
 # SetCut Phase 1 design: Projects, Import, Sync review, Timeline
 
 I read `DESIGN.md`, the scaffold (`App.tsx`, `ProjectsHome.tsx`, `JobProgress.tsx`, `api/client.ts`, `api/types.ts`, `lib/syncMap.ts`, `styles/*.css`), spec §1, §6.1–6.3 and §7, and plan Tasks 10–14. Everything below uses the existing tokens and classes. Six small additions to the design system are needed; they are listed as **DS+** and must go into `DESIGN.md` first, as its own rule requires.
