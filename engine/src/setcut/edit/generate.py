@@ -7,7 +7,10 @@ among the cameras that have footage for [this cut, next candidate) and differ fr
 screen, scoring each by how far it is behind its ratio target (globally and within the current
 drop-to-drop stretch), how alive its footage is there, and a seeded jitter. A non-forced
 candidate is held (no cut) when the camera on screen is the one furthest behind its target, as
-long as the shot stays within HOLD_MAX x its nominal rate. Where no camera has footage the span
+long as the shot stays within HOLD_MAX x its nominal rate; deficits are projected over the span
+being decided. A span through beat-unsure time with no cut point, longer than one nominal shot,
+stays with the camera on screen when it is still furthest behind once the span is counted
+(HOLD_MAX does not apply: a cut would only hand the span over). Where no camera has footage the span
 becomes one shot flagged `no_footage`, never a camera shown without footage.
 """
 from __future__ import annotations
@@ -233,13 +236,15 @@ class _Gen:
         st = self.stretch.setdefault(self.stretch_of(t0), {c: 0.0 for c in self.ids})
         st[cam] += d
 
-    def deficits(self, t: float, pool: list[str], targ: dict[str, float]) -> dict[str, float]:
+    def deficits(self, t: float, pool: list[str], targ: dict[str, float], span: float = 0.0) -> dict[str, float]:
+        """Each camera's deficit (target minus share, globally and in the current stretch) if it
+        were given the next `span` seconds (0 = as things stand)."""
         st = self.stretch.get(self.stretch_of(t), {})
         st_tot = sum(st.values())
         out = {}
         for c in pool:
-            g = self.glob[c] / self.glob_tot if self.glob_tot > 0 else 0.0
-            sc = st.get(c, 0.0) / st_tot if st_tot > 0 else 0.0
+            g = (self.glob[c] + span) / (self.glob_tot + span) if self.glob_tot + span > 0 else 0.0
+            sc = (st.get(c, 0.0) + span) / (st_tot + span) if st_tot + span > 0 else 0.0
             out[c] = 0.5 * (targ[c] - g) + 0.5 * (targ[c] - sc)
         return out
 
@@ -248,7 +253,7 @@ class _Gen:
         if len(choices) == 1:
             return choices[0]
         two_ago = self.seq[-2] if len(self.seq) >= 2 else None
-        d = self.deficits(t0, choices, targ)
+        d = self.deficits(t0, choices, targ, t1 - t0)
         scores = {}
         for c in choices:
             sc = math.exp(DEFICIT_GAIN * d[c]) * (ALIVE_FLOOR + (1 - ALIVE_FLOOR) * self.alive[c].over(t0, t1))
@@ -279,10 +284,22 @@ class _Gen:
     def _ratio_hold(self, p: float, q: float, pool: list[str], targ: dict[str, float], open_: _Open) -> bool:
         """The camera on screen is the one furthest behind its target and the shot, held to q,
         stays within HOLD_MAX x its nominal rate."""
-        d = self.deficits(p, pool, targ)
+        d = self.deficits(p, pool, targ, q - p)
         if d[open_.cam] < max(d.values()) - 1e-12:
             return False
         return self.beats.pos(q) - self.beats.pos(open_.start) <= HOLD_MAX * open_.rate + _EPS
+
+    def _gap_hold(self, p: float, q: float, pool: list[str], targ: dict[str, float], open_: _Open) -> bool:
+        """[p, q) runs through beat-unsure time with no cut point for longer than one nominal shot:
+        a cut here would not shorten it, only hand the whole span to another camera. It stays with
+        the camera on screen when that camera is still the one furthest behind once the span is
+        counted. Not a ratio hold (flagged held_unsure on close), so HOLD_MAX does not apply."""
+        if self.beats.pos(q) - self.beats.pos(p) <= open_.rate + _EPS:
+            return False
+        if not any(min(q, u1) - max(p, u0) > _EPS for u0, u1 in self.a.grid.unsure):
+            return False
+        d = self.deficits(p, pool, targ, q - p)
+        return d[open_.cam] >= max(d.values()) - 1e-12
 
     def close(self, open_: _Open, end: float) -> None:
         if open_.cam is None:
@@ -372,6 +389,9 @@ class _Gen:
                     (cam, rid), nf = part_cam, True
             elif first:
                 cam = self.pick(others or [x for x in pool if x != screen] or pool, p, q, targ, len(cov))
+            elif not forced and can_hold and others and self._gap_hold(p, q, pool, targ, open_):
+                cut = False  # flagged held_unsure on close
+                open_.flags.discard("held_ratio")  # its length is now down to the unsure span
             elif not forced and can_hold and others and self._ratio_hold(p, q, pool, targ, open_):
                 cut = False
                 open_.flags.add("held_ratio")

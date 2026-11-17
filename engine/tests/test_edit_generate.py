@@ -127,6 +127,47 @@ def test_two_cameras_70_30_within_5pp_and_ratio_holds_capped():
             assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * rate[k] + 1e-6
 
 
+def unsure_set(nbeats=4400, drop_every=256, unsure_len=104, unsure_gap=360):
+    """A long set with a 104-beat beat-unsure span every ~360 beats and no kick cuts: each span
+    is one decision interval with no cut point inside it."""
+    parts, drops = [], []
+    k = 0
+    while k + drop_every <= nbeats:
+        parts += [("build", k, k + 64), ("drop", k + 64, k + drop_every)]
+        drops.append(dict(beat=k + 64))
+        k += drop_every
+    if k < nbeats:
+        parts.append(("groove", k, nbeats))
+    uns, u = [], 150
+    while u + unsure_len < nbeats:
+        uns.append((u, u + unsure_len))
+        u += unsure_len + unsure_gap
+    return make(nbeats, parts=parts, drops=drops, unsure=uns, kicks=[])
+
+
+@pytest.mark.parametrize("ratios", [
+    {"a": 70, "b": 30},
+    {"a": 30, "b": 70},
+    {"a": 60, "b": 20, "c": 20},
+], ids=["2cam-70-30", "2cam-30-70", "3cam-60-20-20"])
+def test_shares_hold_with_long_held_unsure_spans(ratios):
+    a = unsure_set()
+    roles = {"a": "wide", "b": "decks", "c": "crowd"}
+    tracks, recs = rig(a, [(c, roles[c], FULL) for c in ratios])
+    rate = rate_per_beat(a, EditSettings())
+    for seed in (1, 2, 3):
+        e = gen(a, tracks, recs, EditSettings(ratios=ratios), seed)
+        check_valid(e, a.duration_s)
+        sh = shares(e)
+        for c, r in ratios.items():
+            assert sh[c] == pytest.approx(r / 100, abs=0.05), (seed, sh)
+        assert no_repeats(e.shots)
+        for s in e.shots:
+            if "held_ratio" in s.flags:
+                k = int(np.argmin([abs(b.t - s.start) for b in a.grid.beats]))
+                assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * rate[k] + 1e-6, s
+
+
 def test_missing_camera_in_ratio_map_gets_100_over_n_and_empty_is_equal():
     a = long_set(1200)
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
