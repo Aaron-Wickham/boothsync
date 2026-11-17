@@ -78,5 +78,22 @@ cd ui && npx vitest run
   Every point is under one frame (33 ms at 29.97 fps).
 **Set #013** (2026-11-16, Phase 1.1): 2 × GoPro HERO13 that overheated and were restarted mid-set, 4 recordings per camera with gaps, duplicate file names across the two camera folders (GX010024, GX010025). Fresh import with no manual input → all 8 recordings "Synced"; the two clips the global search had misplaced were placed by the camera clock (GX010023 at 22:17.664, a 2.4 s clip at 23:16.711), matching the hand-checked values. Import → proxies → sync → clock check ≈ 20 min.
 
+**Music analysis, Phase 2a** (2026-11-17, Apple M5, Demucs htdemucs on MPS, fresh project per set, no manual input):
+
+| | #012 (31:36) | #013 (33:36) |
+|---|---|---|
+| Analysis time | 3:16 (stems 2:50) | 3:41 |
+| Tempo | 138.1 → 143.6 BPM, median 140.4 | 138.1 → 142.0 BPM, median 140.0 |
+| Beats / bars | 4410 / 1102 | 4672 / 1169 |
+| Beat unsure | 9:18 (30 %) | 6:58 (21 %) |
+| Songs detected | 1 (split by hand) | 1 (split by hand) |
+| Drops (visible) | 03:25.6, 11:20.4, 17:43.6\*, 19:05.6, 23:38.9, 30:14.0\* | 00:28.1†, 02:04.6, 09:40.6\*, 11:44.0\*, 26:08.1, 28:38.9, 32:46.0 |
+| Possible drops | 26 | 26 |
+
+- Every visible drop whose beat is confident sits exactly on a grid beat 1 (0.0 ms). \* Beat unsure around the drop: timed from its own kick, 18–51 ms from the unsure grid, and the auto-cut holds rather than cut on that grid. † Bar start unsure (beat 4 by the grid): flagged ▲ in the map for a check.
+- #012 28:15–28:46 (the stretch where the beat tracker drifted): marked "Beat unsure" 28:17.7–28:45.9, so no cut lands on it.
+- Results match the spike and the engine runs exactly (same drops, same times).
+- Song map checked in the browser at 1440×900: drop lines land on the bass return in the master waveform; analysing, ready and To check states render; `[`/`]` step through drops.
+
 - Not yet verified: playback follower timing with the browser window visible and in focus (measure with the Timeline on screen), and audition left/right by ear.
 - Not yet verified: chaptered recordings (one recording split across several camera files). Set #012 was single files. After the chapter-timeline fix, check one real multi-chapter GoPro recording at its last chapter: the picture and an independent `/audio` check against the master.
