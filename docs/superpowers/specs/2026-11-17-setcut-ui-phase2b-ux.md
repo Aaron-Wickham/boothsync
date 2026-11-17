@@ -160,7 +160,7 @@ Range of shots                         Part (2a panel + 2b section)
   - "Locked" in `--text-muted` `--fs-xs` when the shot is locked.
   - No sync readout in Program mode.
 - **Slates** (`.slate`; existing proxy slates win, with their copy):
-  - `no_footage` part of a shot: "No camera has footage here." When the user chose that camera: "{Cam} has no footage here. You chose it for this shot."
+  - `no_footage` part of a shot: "No camera has footage here." When the shot is locked to that camera: "{Cam} has no footage here. The shot is locked to it."
   - playhead outside the edit (camera pre-roll or tail): "Outside the edit. The program starts at 0:00:00.000."
 - **Crop guide:** kept, because it shows the output frame.
 - **Toggle:** a `.segmented` in the transport after the timecode, `role="radiogroup"` `aria-label="Video view"`, items "Program" and "Cameras", key `P`.
@@ -318,7 +318,7 @@ Use `e.code` (`Comma`, `Period`, `KeyL`, `KeyR`, `KeyP`, `Digit1`…). `⇧L`, `
 | Cameras (part) | Cameras · Project mix · Custom |
 | Stale | Music, sync or footage check changed since this edit. · Locked shots stay. |
 | Disabled reasons | Waiting for the music analysis ({pct}%). · Music analysis is queued. · Fix the music analysis in the song map first. · Sync at least one camera to generate an edit. · Needs two cameras with footage. · Unlock it to re-roll. · Every shot is locked. Unlock some to re-roll. · Reconnecting to the engine… |
-| Slates | No camera has footage here. · {Cam} has no footage here. You chose it for this shot. · Outside the edit. The program starts at 0:00:00.000. |
+| Slates | No camera has footage here. · {Cam} has no footage here. The shot is locked to it. · Outside the edit. The program starts at 0:00:00.000. |
 | Failures | Couldn't generate the edit. Your last edit is unchanged. · The saved edit couldn't be read. Generate edit to make a new one. · Not saved. Retry |
 | Unlock all dialog | Title "Unlock all shots?" Body "{k} locked shots can then change on the next re-roll. You can undo this." Buttons "Cancel" / "Unlock all" (focus on Cancel; not danger, it's undoable) |
 | Undo labels | Generate edit · Re-roll all · Re-roll {n} shots · Lock {n} shots · Unlock {n} shots · Set camera · Change Energy · Change camera mix · Change part cut rate · Update edit |

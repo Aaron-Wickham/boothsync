@@ -42,7 +42,7 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
   const id = l.camera.id;
   if (active[id]) return { shot, cameraId: id, slate: null, caption };
   if (shot.flags.includes("no_footage") || shot.recording_id === null) {
-    const slate = shot.locked ? `${l.camera.label} has no footage here. You chose it for this shot.` : NO_FOOTAGE_SLATE;
+    const slate = shot.locked ? `${l.camera.label} has no footage here. The shot is locked to it.` : NO_FOOTAGE_SLATE;
     return { shot, cameraId: null, slate, caption };
   }
   return { shot, cameraId: id, slate: null, caption }; // the tile's own slate explains it

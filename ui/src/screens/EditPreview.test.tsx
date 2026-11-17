@@ -374,6 +374,15 @@ describe("EDIT lane states", () => {
     fireEvent.click(within(head).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
     await waitFor(() => expect(head).toHaveTextContent("Saved"));
+
+    // a failed re-roll followed by a failed save reads as the save, not the old generate
+    a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
+    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Retry"));
+    a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
+    fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
+    await waitFor(() => expect(head).toHaveTextContent("Not saved. Retry"));
+    expect(head).not.toHaveTextContent("Couldn't generate");
   });
 
   it("master unset: no edit lane and no toggle", async () => {
@@ -558,7 +567,7 @@ describe("programState", () => {
     expect(programState(partial, p, active({ c1: "r1" }), 150)).toMatchObject({ cameraId: "c1", slate: null });
     expect(programState(partial, p, active(), 150)).toMatchObject({
       cameraId: null,
-      slate: "Cam 1 has no footage here. You chose it for this shot.",
+      slate: "Cam 1 has no footage here. The shot is locked to it.",
     });
   });
   it("is empty outside the edit", () => {

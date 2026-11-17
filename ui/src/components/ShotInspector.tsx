@@ -222,7 +222,8 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const l = shotLabel(s, project);
   const camera = l.camera;
   const rec = camera?.recordings.find((r) => r.id === s.recording_id);
-  const gaps = s.flags.includes("no_footage") ? (camera && s.recording_id === null ? uncovered(s.start, s.end, spans(blocks[camera.id])) : [[s.start, s.end] as [number, number]]) : [];
+  // the stretches without picture: against the shot's own recording when it has one, else any of the camera's
+  const gaps = s.flags.includes("no_footage") ? (camera ? uncovered(s.start, s.end, spans((blocks[camera.id] ?? []).filter((b) => s.recording_id === null || b.recId === s.recording_id))) : [[s.start, s.end] as [number, number]]) : [];
   const gapFrom = gaps.length ? gaps[0][0] : s.start;
   const gapTo = gaps.length ? gaps[gaps.length - 1][1] : s.end;
   const seconds = s.end - s.start;
@@ -232,7 +233,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const noFootageWords = !camera
     ? null
     : s.locked
-      ? `${l.label} has no footage here. You chose it for this shot.`
+      ? `${l.label} has no footage here. The shot is locked to it.`
       : othersHave
         ? `No beat to cut on while ${l.label} hands over: ${clockWords(gapFrom)}–${clockWords(gapTo)} has no picture.`
         : null;

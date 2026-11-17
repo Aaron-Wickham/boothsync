@@ -1,3 +1,4 @@
+import { clockWords } from "../lib/editPanel";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -457,7 +458,7 @@ describe("Shot inspector: no-footage words", () => {
     const { unmount } = renderScreen();
     await press(550);
     let s = within(inspector());
-    expect(s.getByText("Cam 1 has no footage here. You chose it for this shot.")).toBeInTheDocument();
+    expect(s.getByText("Cam 1 has no footage here. The shot is locked to it.")).toBeInTheDocument();
     expect(s.queryByText(/No camera has footage/)).toBeNull();
     unmount();
 
@@ -467,6 +468,15 @@ describe("Shot inspector: no-footage words", () => {
     s = within(inspector());
     expect(s.getByText(/^No beat to cut on while Cam 2 hands over: .* has no picture\.$/)).toBeInTheDocument();
     expect(s.queryByText(/No camera has footage/)).toBeNull();
+  });
+
+  it("a partial-picture shot names only the stretch its own recording misses", async () => {
+    // Cam 2's r2 covers the master from 50 to 1550, so a 1200–1600 shot on it lacks only 1550–1600
+    a.getEdit.mockResolvedValue(withShots((s) => (s.start === 1200 ? { ...s, camera_id: "c2", recording_id: "r2", flags: ["no_footage"] } : s)));
+    renderScreen();
+    await press(1300);
+    const s = within(inspector());
+    expect(s.getByText(`No beat to cut on while Cam 2 hands over: ${clockWords(1550)}–${clockWords(1600)} has no picture.`)).toBeInTheDocument();
   });
 });
 

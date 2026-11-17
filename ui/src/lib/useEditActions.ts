@@ -98,6 +98,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       }
       setKind(what);
       setSaveFail(null);
+      if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
       void send().then((done) => {
         setGenerating(false);
