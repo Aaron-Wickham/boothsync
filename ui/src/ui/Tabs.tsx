@@ -1,0 +1,58 @@
+import { useId } from "react";
+
+export interface TabSpec {
+  id: string;
+  label: string;
+  ariaLabel?: string;
+  count?: number;
+}
+
+function persist(key: string | undefined, v: string) {
+  if (!key) return;
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    /* storage unavailable: the choice lasts for this visit */
+  }
+}
+
+/** `.panel-tabs`: roving tabindex, arrows move (and wrap), Home/End jump. Arrows don't step frames. */
+export function Tabs({ label, tabs, value, onChange, storageKey }: { label: string; tabs: TabSpec[]; value: string; onChange: (id: string) => void; storageKey?: string }) {
+  const uid = useId();
+  const go = (id: string) => {
+    onChange(id);
+    persist(storageKey, id);
+    document.getElementById(`${uid}-tab-${id}`)?.focus();
+  };
+  return (
+    <div className="panel-tabs grow" role="tablist" aria-label={label}>
+      {tabs.map((t, i) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          id={`${uid}-tab-${t.id}`}
+          className="panel-tab"
+          aria-selected={value === t.id}
+          tabIndex={value === t.id ? 0 : -1}
+          aria-label={t.ariaLabel}
+          onClick={() => {
+            onChange(t.id);
+            persist(storageKey, t.id);
+          }}
+          onKeyDown={(e) => {
+            const n = tabs.length;
+            const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+            if (to < 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            go(tabs[to].id);
+          }}
+        >
+          {t.label}
+          {t.count != null && t.count > 0 && <span className="tab-count mono">{t.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
