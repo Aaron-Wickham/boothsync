@@ -117,8 +117,17 @@ def test_existing_marker_still_configures_cache(monkeypatch):
     assert called == [1]
 
 
+def test_existing_demucs_marker_still_configures_cache(monkeypatch):
+    _fake_cache("demucs")
+    called = []
+    monkeypatch.setattr(models, "configure_cache", lambda: called.append(1))
+    monkeypatch.setattr(models, "_download_demucs_model", lambda: called.append("dl"))
+    models.ensure_demucs_model()
+    assert called == [1]
+
+
 def test_marker_ignored_when_cache_empty(monkeypatch):
-    models.models_dir().mkdir(parents=True)
+    models.models_dir().mkdir(parents=True, exist_ok=True)
     models._marker("demucs").write_text("ok")
     calls = []
     monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append(1))
@@ -128,17 +137,48 @@ def test_marker_ignored_when_cache_empty(monkeypatch):
 
 def test_concurrent_ensure_downloads_once(monkeypatch):
     import threading
-    import time
 
     calls = []
+    done = threading.Event()
+    second_started = threading.Event()
+    errors = []
 
-    def slow():
-        calls.append(1)
-        time.sleep(0.2)
+    def download():
+        calls.append(threading.current_thread().name)
+        # Hold the first download until the second caller is running, then give it
+        # time to reach (and, without a lock, pass) the marker check.
+        assert second_started.wait(5)
+        done.wait(0.3)
 
-    monkeypatch.setattr(models, "_download_beat_model", slow)
-    monkeypatch.setattr(models, "_marker_valid", lambda n: bool(calls))
-    ts = [threading.Thread(target=models.ensure_beat_model) for _ in range(4)]
-    [t.start() for t in ts]
-    [t.join() for t in ts]
-    assert calls == [1]
+    def marker_valid(name):
+        return len(calls) > 0 and not_downloading.is_set()
+
+    not_downloading = threading.Event()
+    real_download = download
+
+    def download_and_finish():
+        real_download()
+        not_downloading.set()
+
+    monkeypatch.setattr(models, "_download_beat_model", download_and_finish)
+    monkeypatch.setattr(models, "_marker_valid", marker_valid)
+
+    def worker(announce):
+        try:
+            if announce:
+                second_started.set()
+            models.ensure_beat_model()
+        except BaseException as exc:  # surfaced below, never swallowed
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker, args=(False,), name="t1")
+    t2 = threading.Thread(target=worker, args=(True,), name="t2")
+    t1.start()
+    while not calls:
+        pass
+    t2.start()
+    t1.join(10)
+    t2.join(10)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert errors == []
+    assert calls == ["t1"]
