@@ -1,0 +1,30 @@
+/* Design-system primitives (Button, Field, Segmented, Switch, Slider). Loaded after app.css. */
+
+/* Button: md 32px, sm 28px, lg 40px */
+.btn { border-radius: var(--r-sm); }
+.btn.sm { height: 28px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.btn.lg { height: var(--btn-h-lg); padding: 0 var(--sp-4); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled, .btn[aria-busy="true"] { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.btn.primary:active:not(:disabled) { background: color-mix(in oklab, var(--accent) 78%, var(--bg)); }
+.btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 14%, transparent); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+/* Field */
+.field-hint { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.field-error { margin: 0; }
+.input:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+
+/* Segmented: checked shows on surface-3 and stays there on hover */
+.segmented .btn.ghost[aria-checked="true"]:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+.segmented.sm .btn { height: 28px; font-size: var(--fs-sm); }
+
+/* Switch */
+.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+
+/* Slider */
+.slider { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.slider-range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.slider-range:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.slider-number { width: 64px; flex: none; }
