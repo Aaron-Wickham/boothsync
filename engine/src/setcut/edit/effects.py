@@ -1,18 +1,17 @@
-"""Effect placement: beat-locked events on an edit's shots (pure).
+"""Effect placement: events on an edit's shots (pure).
 
 `place_effects(shots, effective analysis, bar features, effect settings)` returns the same shots
 with `effects` filled in; camera, edges, lock and flags are never touched, so effects can be
 re-placed on every read and follow the song map at once. The engine stores events, the UI
 evaluates their shapes (ui/src/lib/effects.ts).
 
-- punch_in / flash: start exactly at a drop that would force a cut (visible, timed, on the
-  downbeat). The punch-in lasts 4 beats, the flash max(0.5 beat, 0.12 s); both are clipped to the
-  shot holding the drop (and so to the next drop's cut).
-- pulse: grid beats with confidence >= 0.5 (outside `grid.unsure`) in drop parts that hold an effect drop
-  and whose bar has a kick, plus the kick cuts inside those parts. A placed punch-in already hits its drop's first beat.
-- stutter: one event per confident beat in the last 1 / 2 / 4 beats before a drop (by intensity),
-  never before 0 nor before the previous effect drop + 4 beats.
-- push_in: a build part that ends at an effect drop; every shot it spans carries the full ramp.
+- motion: every shot with a camera gets one event spanning the shot. Shots alternate in / out
+  (in = 1 -> 1 + z, out = 1 + z -> 1), so both sides of a cut sit at about the same scale. The
+  direction is anchored to the effect drops (`directions`): the shot starting at a drop is out (it
+  pulls back under the Flash) and the shot before it is in. z = intensity / 100 * 0.12 * the factor of
+  the part holding the shot's midpoint.
+- flash: starts exactly at a drop that would force a cut (visible, timed, on the downbeat) and lasts
+  max(0.5 beat, 0.12 s), clipped to the shot holding the drop.
 
 A kind's setting comes from the part containing its anchor (`setting_at`).
 """
@@ -24,17 +23,14 @@ import numpy as np
 
 from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, _containing
 from setcut.analysis.features import BarFeatures
-from setcut.analysis.grid import CONF_THRESHOLD
-from setcut.edit.cadence import KICK_TOL, _spans
 from setcut.edit.models import Shot, ShotEffect
 from setcut.project.models import EffectKind, EffectSetting, EffectSettings
 
 _EPS = 1e-6
-PUNCH_BEATS = 4
 FLASH_BEATS, FLASH_MIN_S = 0.5, 0.12
-PULSE_BEATS = 0.5
-KICK_SHARE = 0.5  # a bar pulses when its kick is at least this share of the drop parts' median kick
-STUTTER_AFTER_DROP_BEATS = 4
+MOTION_MAX = 0.12  # zoom at intensity 100 on a drop part
+PART_FACTOR = {"drop": 1.0, "build": 0.85, "groove": 0.6, "mix": 0.5, "calm": 0.4}
+OUTSIDE_FACTOR = 0.5  # a shot whose midpoint is in no part
 
 
 def setting_at(fx: EffectSettings, a: EffectiveAnalysis, kind: EffectKind, t: float) -> EffectSetting:
@@ -57,16 +53,13 @@ def effect_drops(a: EffectiveAnalysis) -> list[EffectiveDrop]:
 
 
 class _Placer:
-    def __init__(self, shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings):
-        self.a, self.bars, self.fx = a, bars, fx
+    def __init__(self, shots: list[Shot], a: EffectiveAnalysis, fx: EffectSettings):
+        self.a, self.fx = a, fx
         self.out = [s.model_copy(update={"effects": []}, deep=True) for s in shots]
         self.starts = np.array([s.start for s in shots])
         self.ends = np.array([s.end for s in shots])
         self.bt = np.array([b.t for b in a.grid.beats])
-        conf = np.array([b.confidence for b in a.grid.beats])
-        self.sure = (conf >= CONF_THRESHOLD) & ~_spans(self.bt, a.grid.unsure)
         self.drops = effect_drops(a)
-        self.punched: list[float] = []  # drops whose first beat the punch-in already hits
 
     def period(self, t: float) -> float:
         bt = self.bt
@@ -79,109 +72,93 @@ class _Placer:
         i = int(np.searchsorted(self.starts, t + _EPS, "right")) - 1
         return i if i >= 0 and t < self.ends[i] - _EPS else None
 
-    def add(self, i: int, kind: EffectKind, start: float, end: float, s: EffectSetting, **kw) -> None:
+    def add(self, i: int, kind: EffectKind, start: float, end: float, s: EffectSetting, amount: float | None = None, **kw) -> None:
         """One event on shot `i`, clipped to it (and to >= 0)."""
         start, end = max(start, self.starts[i], 0.0), min(end, self.ends[i])
         if end > start:
             self.out[i].effects.append(ShotEffect(kind=kind, start=float(start), end=float(end),
-                                                  amount=s.intensity / 100, **kw))
+                                                  amount=s.intensity / 100 if amount is None else amount, **kw))
 
-    def drop_effects(self) -> None:
-        for j, d in enumerate(self.drops):
-            b, i = self.period(d.t), self.shot_at(d.t)
-            if i is not None:
-                ps = setting_at(self.fx, self.a, "punch_in", d.t)
-                if _active(ps):
-                    nxt = self.drops[j + 1].t if j + 1 < len(self.drops) else float("inf")
-                    self.add(i, "punch_in", d.t, min(d.t + PUNCH_BEATS * b, nxt), ps, decay_s=PUNCH_BEATS * b)
-                    self.punched.append(d.t)
-                fs = setting_at(self.fx, self.a, "flash", d.t)
-                if _active(fs):
-                    self.add(i, "flash", d.t, d.t + max(FLASH_BEATS * b, FLASH_MIN_S), fs,
-                             decay_s=max(FLASH_BEATS * b, FLASH_MIN_S))
-            self.stutter(d, self.drops[j - 1] if j else None, b)
+    def directions(self) -> list[bool]:
+        """True = zoom out, per shot index (camera-less shots take a slot too).
 
-    def stutter(self, d: EffectiveDrop, prev: EffectiveDrop | None, b: float) -> None:
-        st = setting_at(self.fx, self.a, "stutter", d.t - b)
-        if not _active(st):
-            return
-        bt = self.bt
-        n = 1 if st.intensity < 34 else 2 if st.intensity < 67 else 4
-        hi = int(np.searchsorted(bt, d.t - _EPS, "left"))  # beats [hi - n, hi) precede the drop
-        floor = 0.0 if prev is None else prev.t + STUTTER_AFTER_DROP_BEATS * self.period(prev.t)
-        for k in range(max(hi - n, 0), hi):
-            i = self.shot_at(bt[k])
-            if not self.sure[k] or bt[k] < floor - _EPS or i is None:
-                continue
-            end = min(bt[k + 1] if k + 1 < len(bt) else bt[k] + b, d.t)
-            self.add(i, "stutter", bt[k], end, st, slice_s=float((end - bt[k]) / (8 if k == hi - 1 else 4)))
+        Anchors A1..Ak are the shots starting at an effect drop; each is out and the one before it in.
+        Before A1 and after Ak the parity counts from the nearest anchor. Between Ak and Ak+1 it
+        counts forward from Ak up to a seam and back from Ak+1 after it; the seam is the first shot
+        starting at or after the start of the part before Ak+1's own drop part (the build), clamped to the shot before Ak+1, or after the
+        midpoint of the two anchors when that part starts at or before Ak. No effect drops: even = in."""
+        n = len(self.starts)
+        anchors: list[tuple[int, float]] = []  # (shot index, drop t)
+        for d in self.drops:
+            i = self.shot_at(d.t)
+            if i is not None and abs(self.starts[i] - d.t) <= 1e-3 and (not anchors or anchors[-1][0] != i):
+                anchors.append((i, d.t))
+        if not anchors:
+            return [i % 2 == 1 for i in range(n)]
+        out = [False] * n
+        first, last = anchors[0][0], anchors[-1][0]
+        for i in range(first):
+            out[i] = (first - i) % 2 == 0
+        for i in range(last, n):
+            out[i] = (i - last) % 2 == 0
+        for (a, _), (b, tb) in zip(anchors[:-1], anchors[1:]):
+            own = next((p for p in self.a.parts if p.start - _EPS <= tb < p.end - _EPS), None)
+            before = (min(tb, own.start) if own is not None else tb) - 1e-3  # a beat-unsure drop sits inside its own part
+            part = next((p for p in self.a.parts if p.start - _EPS <= before < p.end - _EPS), None)
+            if part is not None and part.start > self.starts[a] + _EPS:
+                seam_t = part.start
+            else:
+                seam_t = (self.starts[a] + self.starts[b]) / 2
+            seam = min(max(int(np.searchsorted(self.starts, seam_t - _EPS, "left")), a + 1), b)
+            if b - 1 >= a + 1:
+                seam = min(seam, b - 1)  # the shot just before a drop always counts back from it: in
+            for i in range(a, seam):
+                out[i] = (i - a) % 2 == 0
+            for i in range(seam, b + 1):
+                out[i] = (b - i) % 2 == 0
+        return out
 
-    def pulse(self) -> None:
-        a, bt = self.a, self.bt
-        drop_parts = [p for p in a.parts if p.kind == "drop"
-                      and any(p.start - _EPS <= d.t < p.end - _EPS for d in self.drops)]  # an effect drop inside
-        bar_start = np.array([x.start for x in self.bars])
-        bar_end = np.array([x.end for x in self.bars])
-        kick = np.array([x.kick for x in self.bars])
-        in_drop = _spans(bar_start, [(p.start, p.end - _EPS) for p in drop_parts]) if drop_parts else np.ones(len(kick), bool)
-        floor = KICK_SHARE * float(np.median(kick[in_drop])) if in_drop.any() else 0.0
-        kicks = np.sort(np.asarray(a.kick_cuts if a.kick_cuts is not None else [], float))
-        hits = np.array([t for t in self.punched])
-        for p in drop_parts:
-            st = setting_at(self.fx, a, "pulse", p.start)
-            if not _active(st):
+    def motion(self) -> None:
+        dirs = self.directions()
+        for i, shot in enumerate(self.out):
+            if shot.camera_id is None:
                 continue
-            lo, hi = np.searchsorted(bt, [p.start - _EPS, p.end - _EPS], "left")
-            ts = bt[lo:hi][self.sure[lo:hi]]
-            if len(kick):
-                bi = np.searchsorted(bar_start, ts, "right") - 1
-                ok = (bi < 0) | (ts >= bar_end[np.maximum(bi, 0)] - _EPS) | (kick[np.maximum(bi, 0)] >= floor)
-                ts = ts[ok]
-            ks = kicks[(kicks >= p.start - _EPS) & (kicks < p.end - _EPS)]
-            if len(ks) and len(ts):  # a kick cut on a pulse beat is the same hit
-                pos = np.searchsorted(ts, ks)
-                near = np.minimum(np.abs(ts[np.clip(pos - 1, 0, len(ts) - 1)] - ks),
-                                  np.abs(ts[np.clip(pos, 0, len(ts) - 1)] - ks))
-                ks = ks[near > KICK_TOL * self.period(p.start)]
-            for t in np.sort(np.concatenate([ts, ks])):
-                b = self.period(t)
-                if len(hits) and np.abs(hits - t).min() <= b / 4:
-                    continue
-                i = self.shot_at(t)
-                if i is not None:
-                    self.add(i, "pulse", t, t + PULSE_BEATS * b, st, decay_s=PULSE_BEATS * b)
+            mid = (shot.start + shot.end) / 2
+            ms = setting_at(self.fx, self.a, "motion", mid)
+            if not _active(ms):
+                continue
+            part = next((p for p in self.a.parts if p.start - _EPS <= mid < p.end - _EPS), None)
+            f = PART_FACTOR.get(part.kind, OUTSIDE_FACTOR) if part is not None else OUTSIDE_FACTOR
+            z = ms.intensity / 100 * MOTION_MAX * f
+            zoom_in = not dirs[i]
+            self.add(i, "motion", shot.start, shot.end, ms, amount=z, scale_from=1.0 if zoom_in else 1 + z,
+                     scale_to=1 + z if zoom_in else 1.0)
 
-    def push_in(self) -> None:
-        for p in self.a.parts:
-            if p.kind != "build":
-                continue
-            d = next((d for d in self.drops if abs(d.t - p.end) <= self.period(d.t) / 4), None)
-            st = setting_at(self.fx, self.a, "push_in", p.start)
-            if d is None or not _active(st):
-                continue
-            r0, r1 = max(p.start, 0.0), d.t
-            lo = max(int(np.searchsorted(self.ends, r0 + _EPS, "right")), 0)
-            for i in range(lo, len(self.out)):
-                if self.starts[i] >= r1 - _EPS:
-                    break
-                self.add(i, "push_in", r0, r1, st, ramp=(r0, r1))
+    def flash(self) -> None:
+        for d in self.drops:
+            i = self.shot_at(d.t)
+            fs = setting_at(self.fx, self.a, "flash", d.t)
+            if i is not None and _active(fs):
+                b = self.period(d.t)
+                self.add(i, "flash", d.t, d.t + max(FLASH_BEATS * b, FLASH_MIN_S), fs,
+                         decay_s=max(FLASH_BEATS * b, FLASH_MIN_S))
 
 
 def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings) -> list[Shot]:
-    p = _Placer(shots, a, bars, fx)
-    if p.out and len(p.bt):
-        p.drop_effects()
-        p.pulse()
-        p.push_in()
+    p = _Placer(shots, a, fx)
+    if p.out:
+        p.motion()
+        if len(p.bt):
+            p.flash()
         for s in p.out:
             s.effects.sort(key=lambda e: (e.start, e.kind))
     return p.out
 
 
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot]) -> str:
-    """sha256 over everything placement reads: drops, parts and grid, kick features, settings and shot edges."""
+    """sha256 over everything placement reads: drops, parts and grid, kick features, settings and, per shot, its edges and whether it has a camera."""
     h = hashlib.sha256()
-    h.update(b"effects-v2|")  # v2: events carry decay_s, so edits placed before it re-place on next view
+    h.update(b"effects-v4|")  # v4: drop-anchored direction, camera-less shots hashed (v3: Motion replaces four effects), so edits placed before it re-place on next view
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())
@@ -195,5 +172,5 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     feed(a.kick_cuts if a.kick_cuts is not None else [])
     feed([x for b in bars for x in (b.start, b.end, b.kick)])
     h.update(fx.model_dump_json().encode())
-    feed([x for s in shots for x in (s.start, s.end)])
+    feed([x for s in shots for x in (s.start, s.end, s.camera_id is None)])
     return h.hexdigest()

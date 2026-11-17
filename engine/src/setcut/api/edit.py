@@ -55,7 +55,7 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
 @router.patch("/effects")
 def patch_effects(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit_service),
                   svc: Services = Depends(get_services)) -> dict:
-    """Body: a partial EffectSettings {punch_in?, push_in?, pulse?, flash?, stutter?, parts?}; each kind is
+    """Body: a partial EffectSettings {motion?, flash?, parts?}; each kind is
     {on, intensity 0-100}, `parts` replaces the whole override list. Saved to the project; the current
     edit's effects are placed again (never its cut, status or hash). 400 invalid_body."""
     _known(project_id, svc)

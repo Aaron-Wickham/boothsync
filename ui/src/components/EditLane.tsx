@@ -2,8 +2,7 @@ import { memo, useEffect, useMemo, useRef, type CSSProperties, type PointerEvent
 import type { ApiError } from "../api/client";
 import type { EditView, Project, Shot } from "../api/types";
 import { shotGeometry } from "../lib/edit";
-import { effectsAt } from "../lib/effects";
-import { FX_NAME } from "../lib/effectsPanel";
+import { effectLabels } from "../lib/effects";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
 import { shotLabel, type ShotLabel } from "../lib/shotLabel";
 import { DRAG_THRESHOLD_PX, EDGE_PAN_PX } from "../lib/songMapEdit";
@@ -108,7 +107,7 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
       s.flags.includes("held_ratio") && "held longer to keep the camera mix on target",
       s.flags.includes("only_footage") && "the only camera with footage here",
       s.locked && "locked",
-      s.effects.length > 0 && `effects: ${effectsAt(s).map((k) => FX_NAME[k].toLowerCase()).join(", ")}`,
+      s.effects.length > 0 && `effects: ${effectLabels(s).join(", ").toLowerCase()}`,
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
     const name = `Shot ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
@@ -117,53 +116,17 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
   });
 }
 
-/** punch-in fall: 6px to 0 over the event, cubic (as the effect), cut off where its shot ends (`frac` of the full decay) */
-const punchClip = (frac: number): string => {
-  const pts = [0, 0.25, 0.5, 0.75, 1].map((q) => `${(q * 100).toFixed(1)}% ${((1 - (1 - q * frac) ** 3) * 100).toFixed(1)}%`);
-  return `polygon(${pts.join(", ")}, 100% 100%, 0 100%)`;
-};
-
 /**
- * Effect marks (UX spec, EDIT lane): shapes in a 6px band above the lock bar, drawn from the edit's effect
- * events (so they show whatever the preview switch says) and under the drop line. Decorative, never animated.
+ * Effect marks (UX spec, EDIT lane): Flash ticks in a 6px band above the lock bar, drawn from the edit's
+ * effect events (so they show whatever the preview switch says) and under the drop line. Motion has no
+ * mark: every shot has one, so marks would be noise. Decorative, never animated.
  */
 function FxBand({ shots, view, widthPx }: { shots: Shot[]; view: View; widthPx: number }) {
   const marks: ReactNode[] = [];
-  const ramps = new Set<number>();
-  let lastTick = -Infinity;
   for (const s of shots)
     s.effects.forEach((e, i) => {
-      const key = `${s.start}-${i}`;
-      const x0 = timeToX(e.start, view, widthPx);
-      const x1 = timeToX(e.end, view, widthPx);
-      switch (e.kind) {
-        case "push_in": {
-          const [r0, r1] = e.ramp ?? [e.start, e.end];
-          if (ramps.has(r0)) return; // every shot of a build carries the same ramp
-          ramps.add(r0);
-          const a = timeToX(r0, view, widthPx);
-          const w = timeToX(r1, view, widthPx) - a;
-          if (w >= 1) marks.push(<span key={key} className="fx-mark push" style={{ left: `${a}px`, width: `${w}px` }} />);
-          return;
-        }
-        case "punch_in": {
-          const w = x1 - x0;
-          if (w < 1) return;
-          const full = timeToX(e.start + (e.decay_s ?? e.end - e.start), view, widthPx) - x0;
-          marks.push(<span key={key} className="fx-mark punch" style={{ left: `${x0}px`, width: `${w}px`, clipPath: punchClip(full > 0 ? Math.min(1, w / full) : 1) }} />);
-          return;
-        }
-        case "flash":
-          marks.push(<span key={key} className="fx-mark flash" style={{ left: `${x0 + 1}px` }} />);
-          return;
-        case "stutter":
-          marks.push(<span key={key} className="fx-mark stutter" style={{ left: `${x0}px` }} />);
-          return;
-        case "pulse":
-          if (x0 - lastTick < 3) return; // ticks closer than 3px are not drawn
-          lastTick = x0;
-          marks.push(<span key={key} className="fx-mark pulse" style={{ left: `${x0}px` }} />);
-      }
+      if (e.kind !== "flash") return;
+      marks.push(<span key={`${s.start}-${i}`} className="fx-mark flash" style={{ left: `${timeToX(e.start, view, widthPx) + 1}px` }} />);
     });
   return (
     <div className="fx-band" aria-hidden="true" data-testid="fx-band">

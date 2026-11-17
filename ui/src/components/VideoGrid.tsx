@@ -47,7 +47,7 @@ interface TileProps {
   onSelect: (camId: string) => void;
   onToggleMax: (camId: string) => void;
   events: VideoEvents;
-  /** the program's effects writer: this tile's picture, flash and stutter canvas register with it */
+  /** the program's effects writer: this tile's picture, and flash register with it */
   fx?: ProgramFx;
   /** Focus target after a restore. */
   selectRef: (camId: string, el: HTMLButtonElement | null) => void;
@@ -65,12 +65,11 @@ function CameraTile(p: TileProps) {
   // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
   const fxBox = useRef<HTMLDivElement>(null);
   const fxFlash = useRef<HTMLDivElement>(null);
-  const fxCanvas = useRef<HTMLCanvasElement>(null);
   const { fx } = p;
   const camId = camera.id;
   useEffect(() => {
-    if (!fx || !fxBox.current || !fxFlash.current || !fxCanvas.current) return;
-    fx.register(camId, { box: fxBox.current, flash: fxFlash.current, canvas: fxCanvas.current });
+    if (!fx || !fxBox.current || !fxFlash.current) return;
+    fx.register(camId, { box: fxBox.current, flash: fxFlash.current });
     return () => fx.register(camId, null);
   }, [fx, camId]);
 
@@ -172,7 +171,6 @@ function CameraTile(p: TileProps) {
             />
           ))}
         <div className="fx-flash" ref={fxFlash} aria-hidden="true" />
-        <canvas className="fx-stutter" ref={fxCanvas} aria-hidden="true" />
         </div>
         {guide && !slate && <span className="crop-guide" style={{ width: `${guide.w}%`, height: `${guide.h}%` }} aria-hidden="true" />}
         {!program && (

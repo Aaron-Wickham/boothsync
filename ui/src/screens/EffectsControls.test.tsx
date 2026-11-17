@@ -41,7 +41,7 @@ const set012 = () =>
 
 const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
 const ev = (kind: ShotEffect["kind"], start: number, over: Partial<ShotEffect> = {}): ShotEffect => ({
-  kind, start, end: start + 2, amount: 0.5, ramp: null, slice_s: null, decay_s: 2, ...over,
+  kind, start, end: start + 2, amount: 0.5, scale_from: null, scale_to: null, decay_s: 2, ...over,
 });
 const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
@@ -54,10 +54,11 @@ const mkEdit = (shots: Shot[]): Edit => ({
   schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots,
   stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: [] }, notes: [],
 });
-const mkView = (shots: Shot[] = BASE, effects: EffectSettings = FX, over: Partial<EditView> = {}): EditView => ({
+const FLASH_OFF: EffectSettings = { ...FX, flash: { on: false, intensity: 50 } };
+const mkView = (shots: Shot[] = BASE, effects: EffectSettings = FLASH_OFF, over: Partial<EditView> = {}): EditView => ({
   status: "ready", edit: mkEdit(shots), settings, effects, footage: {}, blocked_reason: null, warning: null, ...over,
 });
-const FLASH_ON: EffectSettings = { ...FX, flash: { on: true, intensity: 50 } };
+const FLASH_ON: EffectSettings = FX;
 
 function renderScreen() {
   return render(
@@ -96,6 +97,10 @@ afterEach(() => {
 const effects = async () => within(await screen.findByTestId("effects"));
 const sw = async (name: string) => (await effects()).getByRole("switch", { name });
 const marks = (kind: string) => document.querySelectorAll(`.fx-band .fx-mark.${kind}`).length;
+const motionEv = (start: number, end: number, dir: "in" | "out" = "in"): ShotEffect =>
+  ev("motion", start, { end, decay_s: null, ...(dir === "in" ? { scale_from: 1, scale_to: 1.06 } : { scale_from: 1.06, scale_to: 1 }) });
+/** every shot carries a Motion event, alternating in and out, as the engine places them */
+const withMotion = (shots: Shot[]): Shot[] => shots.map((s, i) => (s.camera_id ? { ...s, effects: [motionEv(s.start, s.end, i % 2 === 0 ? "in" : "out"), ...s.effects] } : s));
 const shotBoxes = async () => {
   const lane = await screen.findByRole("group", { name: "Edit" });
   return within(lane)
@@ -110,22 +115,30 @@ const selectPart = async (kind: RegExp) => {
 };
 
 describe("Effects section", () => {
-  it("lists the five effects in the order of the music, each with where it lands and how many places it has", async () => {
-    a.getEdit.mockResolvedValue(mkView(withFx(withFx(BASE, "punch_in", [410, 1000]), "push_in", [100])));
+  it("lists two effects, Motion on every shot then Flash on drops, with no place counts", async () => {
+    a.getEdit.mockResolvedValue(mkView(withFx(withMotion(BASE), "flash", [410, 1000]), FX));
     renderScreen();
     const e = await effects();
-    expect(e.getAllByRole("switch").map((s) => s.textContent)).toEqual(["Show in preview", "Push-in", "Stutter", "Punch-in", "Flash", "Beat pulse"]);
-    expect(e.getByText("Through builds · 1")).toBeInTheDocument();
-    expect(e.getByText("On drops · 2")).toBeInTheDocument(); // Punch-in: on, 2 events
-    expect(e.getByText("Before drops")).toBeInTheDocument(); // off: no count
-    expect(e.getAllByText("On drops")).toHaveLength(1); // Flash (off)
-    expect(await sw("Push-in")).toHaveAttribute("aria-checked", "true");
+    expect(e.getAllByRole("switch").map((s) => s.textContent)).toEqual(["Show in preview", "Motion", "Flash"]);
+    expect(e.getAllByRole("listitem").filter((li) => li.classList.contains("fx-row"))).toHaveLength(2);
+    expect(e.getByText("Every shot")).toBeInTheDocument();
+    expect(e.getByText("On drops")).toBeInTheDocument();
+    expect(e.getByText("Bigger on drops, gentler in calm parts.")).toBeInTheDocument();
+    expect(await sw("Motion")).toHaveAttribute("aria-checked", "true");
+    expect(await sw("Flash")).toHaveAttribute("aria-checked", "true");
+    expect(e.getByRole("slider", { name: "Flash strength" })).toBeEnabled();
+  });
+
+  it("an off effect keeps its place line and disables its slider", async () => {
+    renderScreen();
+    const e = await effects();
     expect(await sw("Flash")).toHaveAttribute("aria-checked", "false");
+    expect(e.getByText("On drops")).toBeInTheDocument();
     expect(e.getByRole("slider", { name: "Flash strength" })).toBeDisabled();
   });
 
-  it("switching Flash on adds flash marks at every effect drop, and the lane's shots do not move", async () => {
-    const before = withFx(BASE, "punch_in", [410, 1000]);
+  it("switching Flash on adds flash marks at every drop, and the lane's shots do not move", async () => {
+    const before = withMotion(BASE);
     a.getEdit.mockResolvedValue(mkView(before));
     a.patchEffects.mockResolvedValue(mkView(withFx(before, "flash", [410, 1000]), FLASH_ON));
     renderScreen();
@@ -141,30 +154,46 @@ describe("Effects section", () => {
     expect(await sw("Flash")).toHaveAttribute("aria-checked", "true");
   });
 
+  it("switching Motion off leaves the Flash marks, and Flash off leaves Motion", async () => {
+    const both = withFx(withMotion(BASE), "flash", [410, 1000]);
+    a.getEdit.mockResolvedValue(mkView(both, FX));
+    a.patchEffects.mockResolvedValue(mkView(withFx(BASE, "flash", [410, 1000]), { ...FX, motion: { on: false, intensity: 50 } }));
+    renderScreen();
+    await shotBoxes();
+    expect(marks("flash")).toBe(2);
+    fireEvent.click(await sw("Motion"));
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: false, intensity: 50 } }));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion off."));
+    expect(marks("flash")).toBe(2);
+    expect(await sw("Flash")).toHaveAttribute("aria-checked", "true");
+    expect(await sw("Motion")).toHaveAttribute("aria-checked", "false");
+  });
+
   it("a slider commits on release, not while dragging, and rounds to 5", async () => {
     a.patchEffects.mockResolvedValue(mkView());
     renderScreen();
-    const s = (await effects()).getByRole("slider", { name: "Punch-in strength" });
+    const s = (await effects()).getByRole("slider", { name: "Motion strength" });
     fireEvent.pointerDown(s);
     fireEvent.change(s, { target: { value: "72" } });
     fireEvent.change(s, { target: { value: "70" } });
     expect(a.patchEffects).not.toHaveBeenCalled();
     fireEvent.pointerUp(window);
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { punch_in: { on: true, intensity: 70 } });
-    expect(screen.getByTestId("tl-live")).toHaveTextContent("Punch-in strength 70.");
+    expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 70 } });
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion strength 70."));
   });
 
   it("an arrow-key change commits 400 ms after the last key", async () => {
+    a.getEdit.mockResolvedValue(mkView(BASE, FLASH_ON));
     a.patchEffects.mockResolvedValue(mkView());
     renderScreen();
-    const s = (await effects()).getByRole("slider", { name: "Push-in strength" });
+    const s = (await effects()).getByRole("slider", { name: "Flash strength" });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fireEvent.change(s, { target: { value: "55" } });
     act(() => void vi.advanceTimersByTime(300));
     expect(a.patchEffects).not.toHaveBeenCalled();
     await act(async () => void vi.advanceTimersByTime(150));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { push_in: { on: true, intensity: 55 } });
+    expect(a.patchEffects).toHaveBeenCalledWith("p1", { flash: { on: true, intensity: 55 } });
   });
 
   it("undo puts the previous effects back", async () => {
@@ -194,12 +223,12 @@ describe("Effects section", () => {
     renderScreen();
     const e = await effects();
     const reason = e.getByText("Generate an edit to use effects.");
-    for (const n of ["Push-in", "Stutter", "Punch-in", "Flash", "Beat pulse"]) {
+    for (const n of ["Motion", "Flash"]) {
       const s = e.getByRole("switch", { name: n });
       expect(s).toBeDisabled();
       expect(s.getAttribute("aria-describedby")).toBe(reason.id);
     }
-    expect(e.getByRole("slider", { name: "Punch-in strength" })).toBeDisabled();
+    expect(e.getByRole("slider", { name: "Motion strength" })).toBeDisabled();
     expect(e.getByRole("switch", { name: "Show in preview" })).toBeEnabled();
   });
 
@@ -208,9 +237,9 @@ describe("Effects section", () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "stale" }));
     renderScreen();
     const e = await effects();
-    expect(e.getByText("No drops in the song map yet, so there's nowhere to put effects. Mark a drop with D.")).toBeInTheDocument();
+    expect(e.getByText("No drops in the song map yet, so Flash has nowhere to go. Mark a drop with D.")).toBeInTheDocument();
     expect(e.getByText("Effects already follow the song map. Cuts update when you click Update edit.")).toBeInTheDocument();
-    expect(e.getByRole("switch", { name: "Punch-in" })).toBeEnabled();
+    expect(e.getByRole("switch", { name: "Motion" })).toBeEnabled();
   });
 
   it("the engine being away disables the rows with its reason", async () => {
@@ -241,6 +270,27 @@ describe("Use these settings for new projects", () => {
     expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects.");
   });
 
+  it("the Edit actions menu item turns off when the engine goes away", async () => {
+    renderScreen();
+    await effects();
+    const panel = screen.getByTestId("effects").closest(".edit-panel") as HTMLElement;
+    const item = () => {
+      fireEvent.click(within(panel).getByRole("button", { name: "Edit actions" }));
+      const it = within(panel).getByRole("menuitem", { name: /Use these settings for new projects/ });
+      return it;
+    };
+    expect(item()).toBeEnabled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => {
+      emit({ type: "disconnected" } as EngineEvent);
+      vi.advanceTimersByTime(3100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0));
+    expect(item()).toBeDisabled();
+  });
+
   it("a failure says Not saved with Retry, which tries again", async () => {
     a.saveDefaultsFromProject.mockRejectedValueOnce(new ApiError(0, "network", "down")).mockResolvedValueOnce({ energy: 1, effects: FX } as never);
     renderScreen();
@@ -253,28 +303,30 @@ describe("Use these settings for new projects", () => {
 });
 
 describe("Part inspector: Effects here", () => {
-  it("a drop part is Project by default with one summary line, and Custom seeds its rows from the project", async () => {
+  const MF = { motion: FX.motion, flash: FX.flash };
+  it("a drop part is Project by default with one summary line, and Custom seeds Motion and Flash from the project", async () => {
     a.getEdit.mockResolvedValue(mkView(BASE, FLASH_ON));
-    a.patchEffects.mockResolvedValue(mkView(BASE, { ...FLASH_ON, parts: [{ t: 410, effects: { punch_in: FLASH_ON.punch_in, flash: FLASH_ON.flash, pulse: FLASH_ON.pulse } }] }));
+    a.patchEffects.mockResolvedValue(mkView(BASE, { ...FLASH_ON, parts: [{ t: 410, effects: MF }] }));
     renderScreen();
     const side = await selectPart(/^Drop, Song 1/);
     expect(side.getByText("Effects here")).toBeInTheDocument();
     expect(side.getByRole("radio", { name: "Project" })).toBeChecked();
-    expect(side.getByText("Punch-in 50 · Flash 50 · Beat pulse off")).toBeInTheDocument();
+    expect(side.getByText("Motion 50 · Flash 50")).toBeInTheDocument();
     fireEvent.click(within(side.getByRole("radiogroup", { name: "Effects here" })).getByRole("radio", { name: "Custom" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 410, effects: { punch_in: { on: true, intensity: 50 }, flash: { on: true, intensity: 50 }, pulse: { on: false, intensity: 50 } } }] });
+    expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 410, effects: { motion: { on: true, intensity: 50 }, flash: { on: true, intensity: 50 } } }] });
     const rows = await screen.findByTestId("part-fx");
     expect(within(rows).getByRole("switch", { name: "Flash" })).toHaveAttribute("aria-checked", "true");
-    expect(within(rows).queryByRole("switch", { name: "Push-in" })).toBeNull();
+    expect(within(rows).getByRole("switch", { name: "Motion" })).toHaveAttribute("aria-checked", "true");
+    expect(within(rows).getAllByRole("switch")).toHaveLength(2);
   });
 
   it("the part's Custom Flash off removes only that drop's flash: the project's Flash stays on", async () => {
-    const withBoth = withFx(withFx(BASE, "flash", [410, 1000]), "punch_in", [410, 1000]);
-    const custom: EffectSettings = { ...FLASH_ON, parts: [{ t: 410, effects: { punch_in: FLASH_ON.punch_in, flash: FLASH_ON.flash, pulse: FLASH_ON.pulse } }] };
+    const withBoth = withFx(withMotion(BASE), "flash", [410, 1000]);
+    const custom: EffectSettings = { ...FLASH_ON, parts: [{ t: 410, effects: MF }] };
     a.getEdit.mockResolvedValue(mkView(withBoth, custom));
-    const off = { ...custom, parts: [{ t: 410, effects: { punch_in: FLASH_ON.punch_in, flash: { on: false, intensity: 50 }, pulse: FLASH_ON.pulse } }] };
-    a.patchEffects.mockResolvedValue(mkView(withFx(withFx(BASE, "flash", [1000]), "punch_in", [410, 1000]), off));
+    const off = { ...custom, parts: [{ t: 410, effects: { motion: FX.motion, flash: { on: false, intensity: 50 } } }] };
+    a.patchEffects.mockResolvedValue(mkView(withFx(withMotion(BASE), "flash", [1000]), off));
     renderScreen();
     await selectPart(/^Drop, Song 1/);
     expect(marks("flash")).toBe(2);
@@ -285,11 +337,10 @@ describe("Part inspector: Effects here", () => {
     expect(Object.keys(sent)).toEqual(["parts"]); // the project's Flash is not touched
     expect(sent.parts).toEqual(off.parts);
     expect(await sw("Flash")).toHaveAttribute("aria-checked", "true");
-    expect(marks("punch")).toBe(2);
   });
 
   it("back to Project drops the override", async () => {
-    const custom: EffectSettings = { ...FX, parts: [{ t: 410, effects: { punch_in: FX.punch_in, flash: FX.flash, pulse: FX.pulse } }] };
+    const custom: EffectSettings = { ...FX, parts: [{ t: 410, effects: MF }] };
     a.getEdit.mockResolvedValue(mkView(BASE, custom));
     a.patchEffects.mockResolvedValue(mkView());
     renderScreen();
@@ -298,55 +349,76 @@ describe("Part inspector: Effects here", () => {
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [] }));
   });
 
-  it("a build is Push-in and Stutter", async () => {
+  it("a calm part shows Motion only", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ ...analysisData(), parts: [part("p1", "calm", 10, 400), part("p2", "drop", 410, 900)], drops: [drop(410, { id: "d1" })] }));
+    a.patchEffects.mockResolvedValue(mkView());
     renderScreen();
-    const side = await selectPart(/^Build, Song 1/);
-    expect(side.getByText("Push-in 50 · Stutter off")).toBeInTheDocument();
+    const side = await selectPart(/^Calm, Song 1/);
+    expect(side.getByText("Effects here")).toBeInTheDocument();
+    expect(side.getByText("Motion 50")).toBeInTheDocument();
+    fireEvent.click(within(side.getByRole("radiogroup", { name: "Effects here" })).getByRole("radio", { name: "Custom" }));
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 10, effects: { motion: { on: true, intensity: 50 } } }] }));
   });
 
-  it("a Groove part has no Effects section", async () => {
+  it("a build and a Groove part show Motion only, with no reason about drops", async () => {
     renderScreen();
-    const side = await selectPart(/^Groove, Song 1/);
-    expect(side.queryByText("Effects here")).toBeNull();
+    let side = await selectPart(/^Build, Song 1/);
+    expect(side.getByText("Motion 50")).toBeInTheDocument();
+    expect(side.queryByText(/Flash/)).toBeNull();
+    expect(side.queryByText(/lead into a drop/)).toBeNull();
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Groove, Song 1/ }));
+    side = within(await screen.findByRole("region", { name: "Song map details" }));
+    await waitFor(() => expect(side.getByText("Effects here")).toBeInTheDocument());
+    expect(side.getByText("Motion 50")).toBeInTheDocument();
   });
 
-  it("an untimed drop says why it has no effects, and how to get them", async () => {
+  it("an untimed drop keeps Motion and says why it has no Flash, and how to get it", async () => {
     a.getAnalysis.mockResolvedValue(
       ready({ ...analysisData(), parts: [part("p1", "calm", 10, 800), part("p2", "drop", 810, 900)], drops: [drop(810, { timed: false, id: "d1" })] }),
     );
     renderScreen();
     const side = await selectPart(/^Drop, Song 1/);
-    expect(side.getByText("No effects here: the drop's time isn't sure. Confirm it with Drop time is right to add them.")).toBeInTheDocument();
-    expect(side.queryByRole("radiogroup", { name: "Effects here" })).toBeNull();
+    expect(side.getByText("No Flash here: the drop's time isn't sure. Confirm it with Drop time is right to add it.")).toBeInTheDocument();
+    expect(side.getByText("Motion 50")).toBeInTheDocument();
+    expect(side.getByRole("radiogroup", { name: "Effects here" })).toBeInTheDocument();
   });
 
-  it("an untimed drop that was confirmed in time loses the second sentence only when it can't be confirmed", async () => {
+  it("changing Motion on a drop that is now untimed keeps the override's saved Flash", async () => {
+    a.getAnalysis.mockResolvedValue(
+      ready({ ...analysisData(), parts: [part("p1", "calm", 10, 800), part("p2", "drop", 810, 900)], drops: [drop(810, { timed: false, id: "d1" })] }),
+    );
+    const saved = { motion: { on: true, intensity: 50 }, flash: { on: false, intensity: 70 } };
+    a.getEdit.mockResolvedValue(mkView(BASE, { ...FX, parts: [{ t: 810, effects: saved }] }));
+    a.patchEffects.mockResolvedValue(mkView());
+    renderScreen();
+    await selectPart(/^Drop, Song 1/);
+    const rows = within(await screen.findByTestId("part-fx"));
+    expect(rows.queryByRole("switch", { name: "Flash" })).toBeNull();
+    fireEvent.click(rows.getByRole("switch", { name: "Motion" }));
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
+    expect(a.patchEffects.mock.calls[0][1]).toEqual({ parts: [{ t: 810, effects: { motion: { on: false, intensity: 50 }, flash: saved.flash } }] });
+  });
+
+  it("a confirmed untimed drop loses the second sentence", async () => {
     a.getAnalysis.mockResolvedValue(
       ready({ ...analysisData(), parts: [part("p1", "calm", 10, 800), part("p2", "drop", 810, 900)], drops: [drop(810, { timed: false, id: "d1", confirmed: true })] }),
     );
     renderScreen();
     const side = await selectPart(/^Drop, Song 1/);
-    expect(side.getByText("No effects here: the drop's time isn't sure.")).toBeInTheDocument();
+    expect(side.getByText("No Flash here: the drop's time isn't sure.")).toBeInTheDocument();
   });
 
-  it("a drop off the downbeat and a build with no drop each get their own line", async () => {
+  it("a drop off the downbeat gets its own line, and the build before it has none", async () => {
     a.getAnalysis.mockResolvedValue(
       ready({ ...analysisData(), parts: [part("p1", "build", 300, 410), part("p2", "drop", 410, 600)], drops: [drop(410, { off_downbeat: true, timed: false, id: "d1" })] }),
     );
     renderScreen();
     let side = await selectPart(/^Drop, Song 1/);
-    expect(side.getByText("No effects here: the drop isn't on a downbeat.")).toBeInTheDocument();
-    // the build leads into that same drop
+    expect(side.getByText("No Flash here: the drop isn't on a downbeat.")).toBeInTheDocument();
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Build, Song 1/ }));
     side = within(await screen.findByRole("region", { name: "Song map details" }));
-    await waitFor(() => expect(side.getByText("No effects here: the drop isn't on a downbeat.")).toBeInTheDocument());
-  });
-
-  it("a build that leads into no drop says so", async () => {
-    a.getAnalysis.mockResolvedValue(ready({ ...analysisData(), parts: [part("p1", "calm", 10, 300), part("p2", "build", 300, 410), part("p3", "groove", 410, 900)], drops: [] }));
-    renderScreen();
-    const side = await selectPart(/^Build, Song 1/);
-    expect(side.getByText("No effects here: this build doesn't lead into a drop.")).toBeInTheDocument();
+    await waitFor(() => expect(side.getByText("Motion 50")).toBeInTheDocument());
+    expect(side.queryByText(/No Flash here/)).toBeNull();
   });
 
   it("with no edit yet it says to generate one", async () => {
@@ -364,13 +436,13 @@ describe("Shot inspector: the effects line", () => {
     fireEvent.pointerUp(window, { clientX: 250, pointerId: 1 });
     return screen.findByRole("region", { name: "Shot details" });
   };
-  const withMany = () => BASE.map((s) => (s.start === 410 ? { ...s, effects: [ev("pulse", 410), ev("punch_in", 410)] } : s));
+  const withMany = (dir: "in" | "out" = "in") => BASE.map((s) => (s.start === 410 ? { ...s, effects: [ev("flash", 410), motionEv(410, 700, dir)] } : s));
 
-  it("names the effects in the fixed order, and None when there are none", async () => {
+  it("names Motion with its direction, then Flash", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
     renderScreen();
     const side = await selectShot();
-    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Punch-in, Beat pulse");
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in), Flash");
     expect(within(side).getByTestId("shot-effects")).not.toHaveTextContent("off in preview");
   });
 
@@ -379,7 +451,14 @@ describe("Shot inspector: the effects line", () => {
     renderScreen();
     await selectShot();
     key("KeyE", { key: "E", shiftKey: true });
-    await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Effects: Punch-in, Beat pulse · off in preview"));
+    await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in), Flash · off in preview"));
+  });
+
+  it("says zoom out for an out shot", async () => {
+    a.getEdit.mockResolvedValue(mkView(withMany("out")));
+    renderScreen();
+    const side = await selectShot();
+    expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom out), Flash");
   });
 
   it("None for a shot without effects", async () => {
@@ -390,35 +469,28 @@ describe("Shot inspector: the effects line", () => {
 });
 
 describe("EDIT lane marks", () => {
-  it("draws each effect as a shape in the band, from the edit's events, never as a camera colour", async () => {
-    const shots = BASE.map((s) =>
-      s.start === 100 ? { ...s, effects: [ev("push_in", 100, { end: 410, ramp: [100, 410], decay_s: null }), ev("stutter", 300, { slice_s: 0.1, end: 301 })] } : s.start === 410 ? { ...s, effects: [ev("flash", 410), ev("punch_in", 410, { decay_s: 4 })] } : s,
-    );
+  it("draws Flash ticks only: every shot has Motion, so Motion gets no mark", async () => {
+    const shots = withFx(withMotion(BASE), "flash", [410]);
     a.getEdit.mockResolvedValue(mkView(shots));
     renderScreen();
     await screen.findByRole("group", { name: "Edit" });
-    expect(marks("push")).toBe(1);
-    expect(marks("stutter")).toBe(1);
     expect(marks("flash")).toBe(1);
-    expect(marks("punch")).toBe(1);
+    expect(document.querySelectorAll(".fx-band .fx-mark")).toHaveLength(1);
     expect(document.querySelector(".fx-band")).toHaveAttribute("aria-hidden", "true");
-    expect(document.querySelector<HTMLElement>(".fx-mark.punch")!.style.clipPath).toContain("polygon");
   });
 
-  it("a push-in ramp carried by every shot of the build is drawn once", async () => {
-    const ramp = ev("push_in", 100, { ramp: [100, 410], decay_s: null });
-    const shots = [shot(100, 200, "c1", { effects: [{ ...ramp, end: 200 }] }), shot(200, 410, "c2", { effects: [{ ...ramp, start: 200, end: 410 }] }), shot(410, 700, "c1", { cut: "drop" })];
-    a.getEdit.mockResolvedValue(mkView(shots));
+  it("with Motion alone the band is empty", async () => {
+    a.getEdit.mockResolvedValue(mkView(withMotion(BASE)));
     renderScreen();
     await screen.findByRole("group", { name: "Edit" });
-    expect(marks("push")).toBe(1);
+    expect(document.querySelectorAll(".fx-band .fx-mark")).toHaveLength(0);
   });
 
   it("the shot names carry the effects in words, since the marks are decorative", async () => {
-    a.getEdit.mockResolvedValue(mkView(BASE.map((s) => (s.start === 410 ? { ...s, effects: [ev("punch_in", 410), ev("pulse", 410)] } : s))));
+    a.getEdit.mockResolvedValue(mkView(BASE.map((s) => (s.start === 410 ? { ...s, effects: [motionEv(410, 700, "out"), ev("flash", 410)] } : s))));
     renderScreen();
     await screen.findByRole("group", { name: "Edit" });
-    expect(screen.getByRole("button", { name: /^Shot 2,.*effects: punch-in, beat pulse/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Shot 2,.*effects: motion \(zoom out\), flash/ })).toBeInTheDocument();
   });
 });
 

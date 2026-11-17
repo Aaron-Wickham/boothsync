@@ -1,8 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
-import { FX_NAME } from "../lib/effectsPanel";
-import { effectsAt } from "../lib/effects";
+import { effectLabels } from "../lib/effects";
 import { clockWords, placedBlocks, plural, whyCut } from "../lib/editPanel";
 import { selectedShots, type EditSelection } from "../lib/editSelection";
 import { recordingLabel } from "../lib/recordingLabel";
@@ -237,7 +236,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const gapFrom = gaps.length ? gaps[0][0] : s.start;
   const gapTo = gaps.length ? gaps[gaps.length - 1][1] : s.end;
   const seconds = s.end - s.start;
-  const fx = effectsAt(s);
+  const fx = effectLabels(s);
   const only = s.flags.includes("only_footage");
   // who has no footage (the engine's notes: no_footage when nobody has picture, no_cut_point when another camera does)
   const othersHave = Object.entries(blocks).some(([id, b]) => id !== camera?.id && spans(b).some(([a, z]) => a < gapTo - 1e-6 && z > gapFrom + 1e-6));
@@ -261,7 +260,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           <p>{`${beatPeriod ? `${plural(Math.round(seconds / beatPeriod), "beat")} · ` : ""}${seconds.toFixed(2)} s`}</p>
           <p>{`Why it cut: ${whyCut(s.cut)}`}</p>
           <p data-testid="shot-effects">
-            {`Effects: ${fx.length ? fx.map((k) => FX_NAME[k]).join(", ") : "None"}`}
+            {`Effects: ${fx.length ? fx.join(", ") : "None"}`}
             {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
           </p>
           <p>{`Alive ${Math.round(s.alive * 100)}`}</p>

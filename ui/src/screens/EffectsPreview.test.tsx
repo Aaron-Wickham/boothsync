@@ -4,31 +4,21 @@ import type { Shot, ShotEffect } from "../api/types";
 import { FX_PREVIEW_KEY, ProgramFx, resetFxPreview, setFxPreview, useFxPreview, useProgramEffects, useProgramFx, type FxParts } from "../lib/useProgramEffects";
 import type { ProgramState } from "../components/ProgramMonitor";
 
-const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.5, ramp: null, slice_s: null, decay_s: null, ...over });
+const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.5, scale_from: null, scale_to: null, decay_s: null, ...over });
 const shot = (camera_id: string, start: number, end: number, effects: ShotEffect[]): Shot => ({
   start, end, camera_id, recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 1, flags: [], effects,
 });
 
-interface Tile extends FxParts {
-  video: HTMLVideoElement & { requestVideoFrameCallback: ReturnType<typeof vi.fn> };
-  ctx: { drawImage: ReturnType<typeof vi.fn>; clearRect: ReturnType<typeof vi.fn> };
+function tile(): FxParts {
+  return { box: document.createElement("div"), flash: document.createElement("div") };
 }
-function tile(): Tile {
-  const box = document.createElement("div");
-  const video = document.createElement("video") as Tile["video"];
-  video.requestVideoFrameCallback = vi.fn(() => 1);
-  (video as unknown as { cancelVideoFrameCallback: () => void }).cancelVideoFrameCallback = vi.fn();
-  box.appendChild(video);
-  const flash = document.createElement("div");
-  const canvas = document.createElement("canvas");
-  const ctx = { drawImage: vi.fn(), clearRect: vi.fn() };
-  canvas.getContext = (() => ctx) as unknown as HTMLCanvasElement["getContext"];
-  return { box, flash, canvas, video, ctx };
-}
+const scaleOf = (el: HTMLElement) => parseFloat(el.style.transform.slice(6));
 
-const punch = ev({ kind: "punch_in", start: 10, end: 12, decay_s: 2 });
+/** zoom in over the shot: 1 to 1.06 */
+const zoomIn = (start: number, end: number) => ev({ kind: "motion", start, end, scale_from: 1, scale_to: 1.06 });
+/** zoom out over the shot: 1.06 to 1 */
+const zoomOut = (start: number, end: number) => ev({ kind: "motion", start, end, scale_from: 1.06, scale_to: 1 });
 const flash = ev({ kind: "flash", start: 10, end: 10.5, amount: 1, decay_s: 0.5 });
-const stutter = ev({ kind: "stutter", start: 20, end: 20.5, slice_s: 0.125 });
 
 function rig(shots: Record<string, Shot>) {
   const fx = new ProgramFx();
@@ -40,153 +30,79 @@ function rig(shots: Record<string, Shot>) {
 }
 
 describe("program effects", () => {
-  it("a tick at the drop scales the on-air tile only", () => {
-    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [punch, flash]), c2: shot("c2", 20, 30, []) });
+  it("a tick scales the on-air tile only, and Motion and Flash both apply", () => {
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20), flash]), c2: shot("c2", 20, 30, [zoomOut(20, 30)]) });
     on("c1");
-    fx.tick(10, true);
-    expect(tiles.c1.box.style.transform).toBe("scale(1.125)");
-    expect(tiles.c1.flash.style.opacity).toBe("0.9");
-    expect(tiles.c2.box.style.transform).not.toMatch(/1\.1/);
-    fx.tick(12, true); // past the event: back to rest
+    fx.tick(10);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
+    expect(tiles.c1.flash.style.opacity).toBe("0.9");
+    fx.tick(15);
+    expect(scaleOf(tiles.c1.box)).toBeCloseTo(1.03, 5);
+    expect(tiles.c2.box.style.transform).not.toMatch(/1\.0/);
+    fx.tick(20);
+    expect(scaleOf(tiles.c1.box)).toBeCloseTo(1.06, 5);
     expect(tiles.c1.flash.style.opacity).toBe("0");
+  });
+
+  it("a tick 10 ms past a cut, with the context still on the old shot, holds that shot's end scale", () => {
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20)]), c2: shot("c2", 20, 30, [zoomOut(20, 30)]) });
+    on("c1");
+    fx.tick(19.99);
+    fx.tick(20.01);
+    expect(scaleOf(tiles.c1.box)).toBeCloseTo(1.06, 5); // never snaps back to 1
+    // the tile switch: the new shot starts where the old one ended
+    fx.setContext({ enabled: true, shot: shot("c2", 20, 30, [zoomOut(20, 30)]), cameraId: "c2" });
+    expect(tiles.c1.box.style.transform).toBe("scale(1)");
+    expect(scaleOf(tiles.c2.box)).toBeCloseTo(1.06, 3);
   });
 
   it("a tile that registers after the clock stopped shows the effect at once", () => {
     const fx = new ProgramFx();
-    fx.setContext({ enabled: true, shot: shot("c1", 10, 20, [punch]), cameraId: "c1" });
-    fx.tick(10, false);
+    fx.setContext({ enabled: true, shot: shot("c1", 10, 20, [zoomOut(10, 20)]), cameraId: "c1" });
+    fx.tick(10);
     const t = tile();
     fx.register("c1", t);
-    expect(t.box.style.transform).toBe("scale(1.125)");
+    expect(t.box.style.transform).toBe("scale(1.06)");
   });
 
-  it("a shot switch mid-punch resets the old tile", () => {
-    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 11, [{ ...punch, end: 11 }]), c2: shot("c2", 11, 20, []) });
+  it("a shot switch resets the old tile", () => {
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 11, [zoomIn(10, 11)]), c2: shot("c2", 11, 20, []) });
     on("c1");
-    fx.tick(10.5, true);
+    fx.tick(10.5);
     expect(tiles.c1.box.style.transform).not.toBe("scale(1)");
     fx.setContext({ enabled: true, shot: shot("c2", 11, 20, []), cameraId: "c2" });
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
     expect(tiles.c1.flash.style.opacity).toBe("0");
-    fx.tick(11, true);
+    fx.tick(11);
     expect(tiles.c2.box.style.transform).toBe("scale(1)");
   });
 
-  it("the picture is a function of time: seeking into the middle of a punch-in is right at once", () => {
-    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [punch]), c2: shot("c2", 20, 30, []) });
+  it("the picture is a function of time: seeking into the middle of a shot is right at once", () => {
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20)]), c2: shot("c2", 20, 30, []) });
     on("c1");
-    fx.tick(11, false);
-    const mid = 1 + 0.25 * 0.5 * (1 - 0.5) ** 3;
-    expect(parseFloat(tiles.c1.box.style.transform.slice(6))).toBeCloseTo(mid, 4);
-    fx.tick(15, false); // scrubbed out of it: no stuck zoom
+    fx.tick(12.5); // p = 0.25
+    expect(scaleOf(tiles.c1.box)).toBeCloseTo(1 + 0.06 * 0.15625, 5);
+    fx.tick(10);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
-  });
-
-  describe("stutter", () => {
-    const bitmaps: { close: ReturnType<typeof vi.fn> }[] = [];
-    beforeEach(() => {
-      bitmaps.length = 0;
-      vi.stubGlobal(
-        "createImageBitmap",
-        vi.fn(async () => {
-          const b = { close: vi.fn(), width: 640, height: 360 };
-          bitmaps.push(b);
-          return b;
-        }),
-      );
-    });
-    afterEach(() => vi.unstubAllGlobals());
-    const flush = () => act(() => Promise.resolve());
-
-    it("seeking into one draws nothing and passes the picture through", () => {
-      const { fx, tiles, on } = rig({ c1: shot("c1", 15, 25, [stutter]), c2: shot("c2", 25, 30, []) });
-      on("c1");
-      fx.tick(5, false);
-      fx.tick(20.3, false); // a seek, paused
-      fx.tick(20.4, true); // playing on from there: the event was not entered by playing
-      fx.tick(20.45, true);
-      expect(tiles.c1.video.requestVideoFrameCallback).not.toHaveBeenCalled();
-      expect(tiles.c1.ctx.drawImage).not.toHaveBeenCalled();
-      expect(tiles.c1.canvas.style.visibility).not.toBe("visible");
-    });
-
-    it("a large jump while playing is a seek too", () => {
-      const { fx, tiles, on } = rig({ c1: shot("c1", 15, 25, [stutter]), c2: shot("c2", 25, 30, []) });
-      on("c1");
-      fx.tick(5, true);
-      fx.tick(20.01, true);
-      expect(tiles.c1.video.requestVideoFrameCallback).not.toHaveBeenCalled();
-    });
-
-    it("playing into one captures the slice, loops it, and leaving clears the canvas", async () => {
-      const { fx, tiles, on } = rig({ c1: shot("c1", 15, 25, [stutter]), c2: shot("c2", 25, 30, []) });
-      on("c1");
-      fx.tick(19.99, true);
-      fx.tick(20.0, true);
-      expect(tiles.c1.video.requestVideoFrameCallback).toHaveBeenCalledTimes(1);
-      const cb = tiles.c1.video.requestVideoFrameCallback.mock.calls[0][0] as () => void;
-      cb(); // frame at off 0
-      fx.tick(20.04, true);
-      cb(); // frame at off 0.04
-      fx.tick(20.08, true);
-      cb(); // frame at off 0.08
-      await flush();
-      expect(bitmaps).toHaveLength(3);
-      expect(tiles.c1.canvas.style.visibility).not.toBe("visible"); // still inside the first slice: live picture
-      fx.tick(20.13, true); // 0.13 -> phase 0.005 -> frame 0
-      expect(tiles.c1.ctx.drawImage).toHaveBeenLastCalledWith(bitmaps[0], 0, 0, 640, 360);
-      expect(tiles.c1.canvas.style.visibility).toBe("visible");
-      fx.tick(20.2, true); // 0.2 -> phase 0.075 -> frame 0.04
-      expect(tiles.c1.ctx.drawImage).toHaveBeenLastCalledWith(bitmaps[1], 0, 0, 640, 360);
-      fx.tick(20.5, true); // the event ended
-      expect(tiles.c1.canvas.style.visibility).not.toBe("visible");
-      expect(tiles.c1.ctx.clearRect).toHaveBeenCalled();
-      bitmaps.forEach((b) => expect(b.close).toHaveBeenCalled());
-    });
-
-    it("pausing clears the canvas and closes the bitmaps", async () => {
-      const { fx, tiles, on } = rig({ c1: shot("c1", 15, 25, [stutter]), c2: shot("c2", 25, 30, []) });
-      on("c1");
-      fx.tick(19.99, true);
-      fx.tick(20.0, true);
-      (tiles.c1.video.requestVideoFrameCallback.mock.calls[0][0] as () => void)();
-      await flush();
-      fx.tick(20.2, true);
-      expect(tiles.c1.canvas.style.visibility).toBe("visible");
-      fx.tick(20.2, false); // paused
-      expect(tiles.c1.canvas.style.visibility).not.toBe("visible");
-      expect(bitmaps[0].close).toHaveBeenCalled();
-    });
-
-    it("without requestVideoFrameCallback the picture passes through", () => {
-      const { fx, tiles, on } = rig({ c1: shot("c1", 15, 25, [stutter]), c2: shot("c2", 25, 30, []) });
-      delete (tiles.c1.video as unknown as Record<string, unknown>).requestVideoFrameCallback;
-      on("c1");
-      fx.tick(19.99, true);
-      fx.tick(20.2, true);
-      expect(tiles.c1.ctx.drawImage).not.toHaveBeenCalled();
-      expect(tiles.c1.canvas.style.visibility).not.toBe("visible");
-    });
   });
 
   it("with the switch off the transform is identity and the overlays are hidden (Cameras mode is the same)", () => {
-    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [punch, flash]), c2: shot("c2", 20, 30, []) });
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20), flash]), c2: shot("c2", 20, 30, []) });
     on("c1");
-    fx.tick(10, true);
+    fx.tick(10);
     on("c1", false);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
     expect(tiles.c1.flash.style.opacity).toBe("0");
-    fx.tick(10, true);
+    fx.tick(15);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
     fx.setContext({ enabled: true, shot: null, cameraId: null }); // a slate: no effects
-    fx.tick(10, true);
+    fx.tick(15);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
   });
 
   it("a tick never re-renders the screen that owns the monitor", () => {
     let renders = 0;
-    const program: ProgramState = { shot: shot("c1", 10, 20, [punch]), cameraId: "c1", slate: null, caption: null };
+    const program: ProgramState = { shot: shot("c1", 10, 20, [zoomIn(10, 20)]), cameraId: "c1", slate: null, caption: null };
     let fxRef: ProgramFx | null = null;
     function Host() {
       renders++;
@@ -198,7 +114,7 @@ describe("program effects", () => {
     render(<Host />);
     const base = renders;
     act(() => {
-      for (let i = 0; i < 100; i++) fxRef!.tick(10 + i * 0.01, true);
+      for (let i = 0; i < 100; i++) fxRef!.tick(10 + i * 0.01);
     });
     expect(renders).toBe(base);
   });

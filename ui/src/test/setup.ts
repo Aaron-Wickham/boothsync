@@ -1,8 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 afterEach(() => cleanup());
+
+// findBy / waitFor wait up to 5 s (default 1 s): a busy machine (the engine suite running alongside)
+// can take longer than 1 s to render the Timeline, which made screen tests fail now and then.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no 2D canvas and logs "Not implemented" when asked; components draw nothing without one.
 HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement["getContext"];

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class Fps(BaseModel):
@@ -207,7 +207,8 @@ class EditSettings(BaseModel):
     part_overrides: list[PartOverride] = Field(default_factory=list)
 
 
-EffectKind = Literal["punch_in", "pulse", "flash", "stutter", "push_in"]
+EffectKind = Literal["motion", "flash"]
+EFFECT_KINDS = ("motion", "flash")  # a 2c file may carry punch_in / pulse / stutter / push_in: dropped on load
 
 
 class EffectSetting(BaseModel):
@@ -222,14 +223,37 @@ class PartEffects(BaseModel):
     t: float
     effects: dict[EffectKind, EffectSetting] = Field(default_factory=dict)
 
+    @field_validator("effects", mode="before")
+    @classmethod
+    def _drop_removed_kinds(cls, v):
+        return {k: x for k, x in v.items() if k in EFFECT_KINDS} if isinstance(v, dict) else v
+
 
 class EffectSettings(BaseModel):
-    punch_in: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
-    push_in: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
-    pulse: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
-    flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
-    stutter: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
+    """Unknown top-level keys (a 2c file's punch_in, pulse, ...) are ignored; a missing kind takes its default."""
+
+    motion: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
+    flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     parts: list[PartEffects] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _untouched_2c_takes_the_new_defaults(cls, v):
+        """A 2c dict nobody edited (punch_in and push_in on, pulse / flash / stutter off, all at 50, no
+        parts, no motion) was never a choice about Flash, so it becomes {} and the new defaults apply."""
+        if isinstance(v, dict) and "motion" not in v and not v.get("parts"):
+            def is_(kind: str, on: bool) -> bool:
+                return v.get(kind) == {"on": on, "intensity": 50}
+            if (is_("punch_in", True) and is_("push_in", True) and is_("pulse", False)
+                    and is_("flash", False) and is_("stutter", False)):
+                return {}
+        return v
+
+    @field_validator("parts")
+    @classmethod
+    def _no_empty_part_overrides(cls, v: list[PartEffects]) -> list[PartEffects]:
+        """A part whose kinds were all removed (or never set) overrides nothing."""
+        return [p for p in v if p.effects]
 
 
 class Clip(BaseModel):

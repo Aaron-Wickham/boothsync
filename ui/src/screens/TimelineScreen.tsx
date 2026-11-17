@@ -279,7 +279,7 @@ export default function TimelineScreen() {
     (x: number) => {
       live.current.t = x;
       setT(x);
-      fx.tick(x, live.current.playing);
+      fx.tick(x);
     },
     [fx],
   );
@@ -485,9 +485,10 @@ export default function TimelineScreen() {
   const videoView: VideoView = hasEdit ? (stored ?? "program") : "cameras";
   useEffect(() => {
     // the first edit switches to Program, once; after that the choice is the user's
-    if (hasEdit && stored === null) {
+    // (a late effect never overwrites a choice made meanwhile: re-check storage and the latest state)
+    if (hasEdit && stored === null && readViewPref(project.id) === null) {
       writeViewPref(project.id, "program");
-      setPref({ id: project.id, v: "program" });
+      setPref((p) => (p.id === project.id && p.v === null ? { id: project.id, v: "program" } : p));
     }
   }, [hasEdit, stored, project.id]);
   const setVideoView = useCallback(
@@ -854,7 +855,7 @@ export default function TimelineScreen() {
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView, defaults.save],
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView, defaults.save, readOnly],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);

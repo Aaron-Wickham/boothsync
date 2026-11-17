@@ -55,7 +55,7 @@ export interface EditActions {
   fxSave: boolean;
   /** switch an effect on or off, or set its strength (rounded to 5, 0–100); saved as the project's setting */
   setEffect: (kind: EffectKind, change: Partial<EffectSetting>) => void;
-  /** a drop or build part's own effects (null: use the project's); `parts` is sent whole */
+  /** a part's own effects (null: use the project's); `parts` is sent whole */
   setPartFx: (part: EditRange, effects: PartEffects["effects"] | null) => void;
   say: (text: string) => void;
 }

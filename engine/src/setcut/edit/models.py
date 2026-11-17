@@ -4,9 +4,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from setcut.project.models import EditSettings, EffectKind
+from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind
 
 CutKind = Literal["start", "beat", "kick", "drop", "lock"]
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure"]
@@ -18,10 +18,10 @@ class ShotEffect(BaseModel):
     kind: EffectKind
     start: float
     end: float
-    amount: float  # intensity / 100
-    ramp: tuple[float, float] | None = None  # push_in only: (build start, drop t), the full ramp
-    slice_s: float | None = None  # stutter only: the looped slice of the beat
-    decay_s: float | None = None  # punch_in / pulse / flash: the UNCLIPPED decay length in seconds (end may be clipped)
+    amount: float  # flash: intensity / 100; motion: z, the zoom amount (the scale difference)
+    scale_from: float | None = None  # motion only: scale at the shot's start (1.0 or 1 + amount)
+    scale_to: float | None = None  # motion only: scale at the shot's end
+    decay_s: float | None = None  # flash: the UNCLIPPED decay length in seconds (end may be clipped)
 
 
 class Shot(BaseModel):
@@ -36,6 +36,14 @@ class Shot(BaseModel):
     alive: float = 0.0  # time-weighted alive of the camera over the shot (0 for no_footage)
     flags: list[ShotFlag] = Field(default_factory=list)
     effects: list[ShotEffect] = Field(default_factory=list)
+
+    @field_validator("effects", mode="before")
+    @classmethod
+    def _drop_removed_kinds(cls, v):
+        """An edit saved by 2c may carry punch_in / pulse / stutter / push_in events: dropped (re-placed on view)."""
+        if isinstance(v, list):
+            return [e for e in v if not isinstance(e, dict) or e.get("kind") in EFFECT_KINDS]
+        return v
 
 
 class CameraShare(BaseModel):

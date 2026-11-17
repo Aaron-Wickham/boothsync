@@ -134,5 +134,22 @@ cd ui && npx vitest run
 - Program monitor (paused, stepped one second at a time through #012's first build and drop at 100): push-in rises 1.073× → 1.150× on the camera on screen and resets at the drop; punch-in and pulse follow; the drop frame shows the white flash at full strength.
 - Not yet verified: playback smoothness, the stutter's frame capture, and how the effects look and feel at 50 vs 100, all with the app window on screen. These need eyes and ears in front of the program monitor.
 
+**Motion effect** (2026-11-17, replaces punch-in, beat pulse, stutter and push-in; Flash stays; branch engine on instant copies of both projects, which still held 2c effect settings and 2c effect events):
+
+| | #012 (331 shots) | #013 (266 shots) |
+|---|---|---|
+| 2c data loads (settings, part overrides, shot events) | yes, no warning, 0 old effect kinds left | yes, no warning, 0 old effect kinds left |
+| One Motion event per shot, spanning the shot exactly | 331 / 331 | 266 / 266 |
+| Zoom size matches the part (drop 1.0, build 0.85, groove 0.6, mix 0.5, calm 0.4) | 0 mismatches | 0 mismatches |
+| Drop shot zooms out, shot before zooms in | 6 of 6 drops | 5 of 5 drops that start a shot (2 drops have only one camera, so no cut there) |
+| Cuts where the zoom matches on both sides (within 1 %) | 310 of 330 (94 %) | 248 of 265 (94 %) |
+| Largest step at a cut | 5.1 % (a build start, by design) | 5.1 % (a build start, by design) |
+| Motion at 100: largest zoom; cut changed | 1.12×; no | 1.12×; no |
+| Changing Motion (server round trip) | 31 ms | 38–73 ms |
+
+- The check found and fixed one case: a beat-unsure drop timed 19 ms after its own drop part made the shot before it zoom out (#013 9:40.6 and 11:44.0). The seam is now found from the part before the drop's own part, and the shot before a drop is always "in".
+- Migration keeps a saved Flash setting as it was. #012's saved settings had Flash off, so turn it on there. A project whose 2c effects were never touched gets the new defaults: Motion on 50, Flash on 50.
+- Not yet verified: how Motion looks and feels in playback with the app window on screen.
+
 - Not yet verified: playback follower timing with the browser window visible and in focus (measure with the Timeline on screen), and audition left/right by ear.
 - Not yet verified: chaptered recordings (one recording split across several camera files). Set #012 was single files. After the chapter-timeline fix, check one real multi-chapter GoPro recording at its last chapter: the picture and an independent `/audio` check against the master.
