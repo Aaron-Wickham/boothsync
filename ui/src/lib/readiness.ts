@@ -32,6 +32,11 @@ export interface Readiness {
   reason: ReadinessReason;
 }
 
+/** A recording is failed when its latest proxy job or latest sync job failed; a newer queued, running or done job clears it. */
+export function isFailedRecording(rec: { id: string }, jobs: Job[]): boolean {
+  return latestJob(jobs, "proxy", rec.id)?.status === "failed" || latestJob(jobs, "sync", rec.id)?.status === "failed";
+}
+
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** Readiness is derived from data only; it never has a loading state. */
@@ -40,13 +45,11 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
   const skipped = recs.filter((r) => r.offline && !r.proxy_path).length;
   const active = recs.filter((r) => !r.offline);
   const failedJobs = groupJobs(jobs).failed;
-  const isFailed = (id: string) => latestJob(jobs, "proxy", id)?.status === "failed" || latestJob(jobs, "sync", id)?.status === "failed";
-  const failedRecs = active.filter((r) => isFailed(r.id));
-  const usable = active.filter((r) => !isFailed(r.id));
+  const failedRecs = active.filter((r) => isFailedRecording(r, jobs));
+  const usable = active.filter((r) => !isFailedRecording(r, jobs));
   const status = (id: string) => project.sync[id]?.status ?? "pending";
 
-  const needProxy = active.filter((r) => !r.proxy_path);
-  const waitingProxy = usable.filter((r) => !r.proxy_path);
+    const waitingProxy = usable.filter((r) => !r.proxy_path);
   const waitingSync = usable.filter((r) => status(r.id) === "pending");
   const ready = project.master_audio !== null && usable.length > 0 && waitingProxy.length === 0 && waitingSync.length === 0;
   const live = new Set(jobs.filter((j) => j.status === "queued" || j.status === "running").map((j) => j.target));
@@ -64,7 +67,7 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
     if (waitingProxy.length) bits.push(n(waitingProxy.length, "proxy", "proxies"));
     if (waitingSync.length) bits.push(n(waitingSync.length, "sync", "syncs"));
     if (bits.length && stuck.size === 0) reason = { ...none, text: `Waiting on ${bits.join(" and ")}` };
-    else if (failedJobs.length > 0) reason = { ...none, text: `${failedJobs.length} failed`, action: "jobs" };
+    else if (failedRecs.length > 0) reason = { ...none, text: `${failedRecs.length} failed`, action: "jobs" };
     else reason = { ...none, text: `Nothing is running for ${n(stuck.size, "recording", "recordings")}. Re-add the files or check the jobs list` };
   }
   const notes = [];
@@ -72,14 +75,14 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
   // when every recording failed the reason already says so
   if (failedRecs.length > 0 && usable.length > 0) notes.push(`${n(failedRecs.length, "failed recording", "failed recordings")} skipped`);
   const note = notes.join(", ");
-  const syncDone = active.filter((r) => ["ok", "manual"].includes(status(r.id))).length;
-  const needsReview = active.filter((r) => status(r.id) === "needs_review").length;
-  const needsOffset = active.filter((r) => status(r.id) === "manual_required").length;
+  const syncDone = usable.filter((r) => ["ok", "manual"].includes(status(r.id))).length;
+  const needsReview = usable.filter((r) => status(r.id) === "needs_review").length;
+  const needsOffset = usable.filter((r) => status(r.id) === "manual_required").length;
   return {
-    proxyDone: active.length - needProxy.length,
-    proxyTotal: active.length,
+    proxyDone: usable.length - waitingProxy.length,
+    proxyTotal: usable.length,
     syncDone,
-    syncTotal: active.length,
+    syncTotal: usable.length,
     needsReview,
     needsOffset,
     skipped,
@@ -108,7 +111,6 @@ export function nextStep(project: Project, jobs: Job[], etaMin: number | null): 
   const r = readiness(project, jobs);
   const recs = project.cameras.flatMap((c) => c.recordings);
   const online = recs.filter((x) => !x.offline);
-  const isFailed = (id: string) => latestJob(jobs, "proxy", id)?.status === "failed" || latestJob(jobs, "sync", id)?.status === "failed";
   const base = { secondary: null, enabled: true, reason: "" } as const;
 
   if (!project.master_audio) {
@@ -123,7 +125,7 @@ export function nextStep(project: Project, jobs: Job[], etaMin: number | null): 
   if (online.length === 0) {
     return { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };
   }
-  if (online.every((x) => isFailed(x.id))) {
+  if (online.every((x) => isFailedRecording(x, jobs))) {
     return {
       ...base, action: "continue", enabled: false, secondary: { kind: "jobs" }, reason: "Every recording failed",
       title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.",
@@ -139,7 +141,7 @@ export function nextStep(project: Project, jobs: Job[], etaMin: number | null): 
   }
   if (!r.ready) {
     const status = (id: string) => project.sync[id]?.status ?? "pending";
-    const togo = online.filter((x) => !isFailed(x.id) && (!x.proxy_path || status(x.id) === "pending")).length;
+    const togo = online.filter((x) => !isFailedRecording(x, jobs) && (!x.proxy_path || status(x.id) === "pending")).length;
     const mins = etaMin === null ? null : Math.max(1, Math.round(etaMin));
     const eta = mins === null ? "" : ` About ${mins} ${mins === 1 ? "minute" : "minutes"} left.`;
     return {

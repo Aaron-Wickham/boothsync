@@ -78,6 +78,18 @@ describe("readiness: failed recordings", () => {
     expect(r).toMatchObject({ ready: true, failedSkipped: 1, reason: { text: "", note: "1 failed recording skipped" } });
   });
 
+  it("totals and reviewable count only usable recordings", () => {
+    const p = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2"), rec("r3"), rec("r4")], "c1")], sync: { r1: sync("ok"), r2: sync("ok"), r3: sync("ok"), r4: sync("ok") } });
+    const r = readiness(p, [job("j", { kind: "sync", target: "r4", status: "failed" })]);
+    expect(r).toMatchObject({ ready: true, proxyDone: 3, proxyTotal: 3, syncDone: 3, syncTotal: 3, failedSkipped: 1, reviewable: 3 });
+  });
+
+  it("a failed recording with an ok sync is not counted in reviewable", () => {
+    const p = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")], "c1")], sync: { r1: sync("ok"), r2: sync("needs_review") } });
+    const r = readiness(p, [job("j", { kind: "proxy", target: "r1", status: "failed" })]);
+    expect(r).toMatchObject({ reviewable: 1, syncDone: 0, needsReview: 1 });
+  });
+
   it("a newer live job clears the failure", () => {
     const r = readiness(two(), [failedR1, job("j2", { kind: "proxy", target: "r1", status: "queued" })]);
     expect(r).toMatchObject({ ready: false, failedSkipped: 0, reason: { text: "Waiting on 1 proxy and 1 sync" } });
