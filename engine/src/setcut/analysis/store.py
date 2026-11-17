@@ -85,7 +85,8 @@ def _mtime_ns(path: str) -> int | None:
 
 def stamp_for(master: MediaInfo) -> AnalysisStamp:
     """The stamp an analysis of `master` (as it is on disk now) carries."""
-    return AnalysisStamp(master_path=master.path, master_mtime_ns=_mtime_ns(master.path))
+    return AnalysisStamp(master_path=master.path, master_mtime_ns=_mtime_ns(master.path),
+                         analysis_version=ANALYSIS_VERSION)
 
 
 def is_current(stored: StoredAnalysis, master: MediaInfo | None) -> bool:

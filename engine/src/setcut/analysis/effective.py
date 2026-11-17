@@ -40,6 +40,7 @@ from setcut.project.models import AnalysisOverrides, BarShift, DropMove, DropRef
 MATCH_BEATS = 2.0  # an override names a drop within this many beats of it
 SNAP_BARS = 1.0  # a user time snaps to a downbeat at most this many bars away
 NAME_MAX = 80
+MAX_OPS = 100  # per PATCH
 _EPS = 1e-6
 
 
@@ -58,6 +59,9 @@ class EffectiveDrop(BaseModel):
     source: Literal["auto", "user"] = "auto"
     moved: bool = False
     anchor_t: float | None = None  # an analysed drop's own time (what overrides refer to)
+    # an analysed drop a user bar shift left off the effective downbeat: untimed (the generator
+    # holds through it) until the user moves it onto a bar line
+    off_downbeat: bool = False
 
 
 class EffectiveSong(BaseModel):
@@ -152,18 +156,57 @@ def apply_bar_shifts(g: Grid, shifts: list[BarShift]) -> tuple[Grid, list[bool]]
     if not any(not o for o in orphaned):
         return out, orphaned
     old_tempo = sorted(out.tempo)
+    ts = np.array([x[0] for x in old_tempo])
     bar = 0
     tempo = []
     for b in out.beats:
         if b.beat_in_bar == 1:
             bar += 1
             if old_tempo:
-                ts = np.array([x[0] for x in old_tempo])
                 i = int(np.argmin(np.abs(ts - b.t)))
                 tempo.append((b.t, old_tempo[i][1]))
         b.bar = bar
     out.tempo = tempo
     return out, orphaned
+
+
+def _applied(ov: AnalysisOverrides, flags: dict) -> list[tuple[float, float]]:
+    """The bar-shift ranges that took effect."""
+    return [(s.start, s.end) for s, o in zip(ov.bar_shifts, flags["bar_shifts"]) if not o]
+
+
+def _snap_parts(parts: list, g: Grid, shifted) -> list:
+    """Part boundaries inside a shifted range move to the nearest effective downbeat (parts come
+    from bar features measured on the analysed bar lines); parts left empty are dropped."""
+    downs = np.array([b.t for b in _downbeats(g)])
+    if not shifted or not len(downs) or len(parts) < 2:
+        return parts
+    for a, b in zip(parts, parts[1:]):
+        if _inside(b.start, shifted):
+            t = float(downs[int(np.argmin(np.abs(downs - b.start)))])
+            a.end = b.start = t
+    kept = [p for p in parts if p.end > p.start + _EPS]
+    for i, p in enumerate(kept[1:], 1):  # keep the strip contiguous after a removal
+        p.start = kept[i - 1].end
+    for i, p in enumerate(kept):
+        p.id = f"p{i + 1}"
+    return kept
+
+
+def _energy(stored: StoredAnalysis, g: Grid, shifted) -> list[tuple[int, float]]:
+    """Per effective bar: the energy of the analysed bar starting nearest its downbeat (so bar
+    numbers always match the effective grid)."""
+    if not shifted or not stored.features or not stored.energy:
+        return stored.energy
+    e = dict(stored.energy)
+    starts = np.array([f.start for f in stored.features])
+    bars = [f.bar for f in stored.features]
+    out = []
+    for db in _downbeats(g):
+        bar = bars[int(np.argmin(np.abs(starts - db.t)))]
+        if bar in e:
+            out.append((db.bar, e[bar]))
+    return out
 
 
 # ------------------------------------------------------------------ effective view
@@ -190,9 +233,13 @@ def _place(d: EffectiveDrop, g: Grid, db: GridBeat) -> None:
 def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict) -> list[EffectiveDrop]:
     tol = MATCH_BEATS * _period(g)
     auto = [_as_effective(d) for d in stored.drops]
-    if any(not o for o in flags["bar_shifts"]) and g.beats:  # bar numbers follow the shifted grid
+    shifted = _applied(ov, flags)
+    if shifted and g.beats:  # bar numbers follow the shifted grid
         for d in auto:
-            d.bar = min(g.beats, key=lambda b: abs(b.t - d.t)).bar
+            near = min(g.beats, key=lambda b: abs(b.t - d.t))
+            d.bar = near.bar
+            if _inside(d.t, shifted) and near.beat_in_bar != 1:
+                d.off_downbeat, d.timed = True, False
     removed: list[EffectiveDrop] = []
     for i, e in enumerate(ov.drops_removed):
         m = _match(auto, e.t, tol, anchor=True)
@@ -206,7 +253,7 @@ def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
         flags["drops_moved"][i] = m is None or db is None
         if m is not None and db is not None:
             _place(m, g, db)
-            m.moved = True
+            m.moved, m.off_downbeat = True, False
     for i, e in enumerate(ov.drops_promoted):
         m = _match(auto, e.t, tol, anchor=True)
         flags["drops_promoted"][i] = m is None
@@ -274,8 +321,10 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
     for d, e in zip(as_drops, drops):
         d.promoted = e.visible  # every shown drop makes parts
     song_list = [Song(id=s.id, start=s.start, end=s.end, bpm=s.bpm) for s in songs]
-    parts = [EffectivePart(**p.model_dump())
-             for p in make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix)]
+    shifted = _applied(ov, flags)
+    parts = _snap_parts([EffectivePart(**p.model_dump()) for p in
+                         make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix)],
+                        g, shifted)
     for i, n in enumerate(ov.names):
         target = _containing(songs if n.target == "song" else parts, n.t)
         flags["names"][i] = target is None
@@ -286,7 +335,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
     return EffectiveAnalysis(
         stamp=stored.stamp, created_at=stored.created_at, duration_s=stored.duration_s,
         music_span=stored.music_span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
-        energy=stored.energy, mix=stored.mix, drops=drops, songs=songs, parts=parts,
+        energy=_energy(stored, g, shifted), mix=stored.mix, drops=drops, songs=songs, parts=parts,
         overrides=overrides, timings=stored.timings,
     )
 
@@ -294,7 +343,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
 # ------------------------------------------------------------------ PATCH ops
 
 class _Op(BaseModel):
-    model_config = {"extra": "forbid"}
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
 
 
 class AddDrop(_Op):
@@ -359,7 +408,7 @@ Op = Annotated[
 
 class OpsBody(BaseModel):
     model_config = {"extra": "forbid"}
-    ops: list[Op] = Field(min_length=1)
+    ops: list[Op] = Field(min_length=1, max_length=MAX_OPS)
 
 
 class InvalidOp(ValueError):
@@ -374,6 +423,10 @@ def _fmt(t: float) -> str:
 
 
 def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
+    for k in ("t", "to", "start", "end"):
+        x = getattr(op, k, None)
+        if x is not None and not 0.0 <= x <= stored.duration_s:
+            raise ValueError(f"{k}={x:g} s is outside the master (0..{stored.duration_s:g} s)")
     eff = effective_analysis(stored, ov)
     g = eff.grid
     tol = MATCH_BEATS * _period(g)
@@ -426,7 +479,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
     elif isinstance(op, MoveDrop):
         d = target_drop(op.t)
         db = downbeat(op.to)
-        other = next((x for x in eff.drops if x is not d and abs(x.t - db.t) <= tol and x.visible), None)
+        other = next((x for x in eff.drops if x is not d and abs(x.t - db.t) <= tol), None)
         if other is not None:
             raise ValueError(f"there is already a drop at {_fmt(other.t)}")
         if d.source == "user":

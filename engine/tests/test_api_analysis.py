@@ -120,8 +120,14 @@ def test_master_edited_in_place_is_reanalysed_on_next_read(client, media, fake):
     pid = with_master(client, master)
     wait_status(client, pid, "ready")
     st = os.stat(master)
+    fake.gate = threading.Event()
     os.utime(master, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
-    assert analysis(client, pid)["status"] in ("stale", "running", "pending")
+    a = analysis(client, pid)
+    # same path, edited: the previous analysis stays readable, marked stale, edits refused
+    assert a["status"] == "stale" and "grid" in a and "progress" in a
+    r = patch(client, pid, {"op": "reset"})
+    assert r.status_code == 409 and r.json()["error"] == "stale"
+    fake.gate.set()
     a = wait_status(client, pid, "ready")
     assert a["stamp"]["master_mtime_ns"] == st.st_mtime_ns + 10**9 and fake.calls == 2
 
@@ -237,7 +243,8 @@ def test_restart_without_a_job_queues_one_on_read(client, media, fake):
     wait_status(client, pid, "ready")
     (client.app.state.store.project_dir(pid) / "analysis" / "analysis.json").unlink()
     svc = client.app.state.services
-    svc.jobs._order = [i for i in svc.jobs._order if svc.jobs._jobs[i].kind != "analyze"]  # a fresh process
+    svc.jobs._order = [i for i in svc.jobs._order if svc.jobs._jobs[i].kind != "analyze"]  # a fresh process ...
+    svc._analysed.clear()  # ... remembers no analysed stamps
     assert analyze_jobs(client, pid) == []
     analysis(client, pid)
     assert len(analyze_jobs(client, pid)) == 1
@@ -276,3 +283,120 @@ def test_analysis_runs_beside_sync_without_blocking_it(client, media, fake):
     fake.gate.set()
     wait_status(client, pid, "ready")
     wait_status(client, pid2, "ready")
+
+
+# ------------------------------------------------------------------ fix round 1
+
+def test_read_racing_a_finishing_job_queues_nothing(client, media, fake, monkeypatch):
+    """GET read analysis.json just before the job saved it: it must not queue a second run."""
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    svc = client.app.state.services
+    real, calls = svc._read_analysis, []
+
+    def stale_first_read(project_id):  # the read that lost the race: the job had not saved yet
+        calls.append(1)
+        return (None, False) if len(calls) == 1 else real(project_id)
+
+    monkeypatch.setattr(svc, "_read_analysis", stale_first_read)
+    analysis(client, pid)
+    assert calls and len(analyze_jobs(client, pid)) == 1 and fake.calls == 1
+    assert analysis(client, pid)["status"] == "ready"
+
+
+def test_unreadable_analysis_reports_failed_without_requeueing(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    (client.app.state.store.project_dir(pid) / "analysis" / "analysis.json").write_text("{broken")
+    for _ in range(3):
+        a = analysis(client, pid)
+        assert a["status"] == "failed" and a["code"] == "unreadable_analysis"
+    assert len(analyze_jobs(client, pid)) == 1 and fake.calls == 1
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200  # an explicit re-run repairs it
+    wait_status(client, pid, "ready")
+
+
+def test_version_bump_shows_previous_analysis_as_stale(client, media, fake, monkeypatch):
+    from setcut.analysis import store
+
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    fake.gate = threading.Event()
+    monkeypatch.setattr(store, "ANALYSIS_VERSION", "next")
+    a = analysis(client, pid)
+    assert a["status"] == "stale" and "grid" in a
+    assert len(analyze_jobs(client, pid)) == 2  # the bump is a new stamp: re-run queued
+    fake.gate.set()
+    a = wait_status(client, pid, "ready")
+    assert a["stamp"]["analysis_version"] == "next"
+
+
+def test_master_path_change_clears_overrides_same_path_keeps_them(client, media, fake, tmp_path):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    assert patch(client, pid, {"op": "add_drop", "t": bar_t(97)}).status_code == 200
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    assert client.app.state.store.load(pid).analysis_overrides.drops_added  # same path: kept
+    new_master = shutil.copy(master, tmp_path / "other_set.wav")
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(new_master)}).status_code == 200
+    assert client.app.state.store.load(pid).analysis_overrides.drops_added == []  # another set: cleared
+
+
+def test_analysis_running_sees_any_live_analyze_job(client, media, fake, monkeypatch):
+    from setcut.jobs.queue import Job
+
+    pid = new_project(client)
+    svc = client.app.state.services
+    jobs = [Job(id="a", kind="analyze", project_id=pid, status="running"),
+            Job(id="b", kind="analyze", project_id=pid, status="done")]
+    monkeypatch.setattr(svc.jobs, "list", lambda project_id: list(jobs))
+    assert svc.analysis_running(pid)
+
+
+def test_retrying_an_old_analyze_job_while_one_runs_is_409(client, media, fake):
+    master, _ = media
+    fake.error = RuntimeError("boom")
+    pid = with_master(client, master)
+    wait_status(client, pid, "failed")
+    (old,) = analyze_jobs(client, pid)
+    fake.error = None
+    fake.gate = threading.Event()
+    fake.started.clear()
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    fake.started.wait(10)
+    r = client.post(f"/api/jobs/{old['id']}/retry")
+    assert r.status_code == 409 and r.json()["error"] == "analysis_running"
+    fake.gate.set()
+    wait_status(client, pid, "ready")
+
+
+def test_patch_caps_ops_and_rejects_nan(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    r = patch(client, pid, *[{"op": "reset"}] * 101)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", content='{"ops":[{"op":"add_drop","t":NaN}]}',
+                     headers={"content-type": "application/json"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+    r = patch(client, pid, {"op": "add_drop", "t": -5})
+    assert r.status_code == 400 and "outside the master" in r.json()["detail"]
+
+
+def test_stored_analysis_is_cached_until_the_file_changes(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    svc = client.app.state.services
+    a = svc.stored_analysis(pid)
+    assert svc.stored_analysis(pid) is a
+    path = client.app.state.store.project_dir(pid) / "analysis" / "analysis.json"
+    from setcut.analysis.store import save_analysis
+
+    save_analysis(path.parent.parent, a.model_copy(update={"duration_s": a.duration_s + 1}))
+    b = svc.stored_analysis(pid)
+    assert b is not a and b.duration_s == a.duration_s + 1

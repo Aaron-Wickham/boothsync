@@ -30,7 +30,9 @@ from fastapi import Request
 from setcut.analysis import pipeline as analysis_pipeline
 from setcut.analysis.effective import EffectiveAnalysis, apply_ops, effective_analysis
 from setcut.analysis.stems import delete_stems, stems_dir
-from setcut.analysis.store import StoredAnalysis, is_current, load_analysis, save_analysis, stamp_for
+from setcut.analysis.store import (
+    AnalysisStamp, StoredAnalysis, analysis_path, is_current, load_analysis, save_analysis, stamp_for,
+)
 from setcut.jobs.queue import Job, JobQueue, ProgressFn
 from setcut.media.gopro import collect_media_files, group_recordings
 from setcut.media.probe import probe_file
@@ -105,6 +107,10 @@ def project_view(project: Project) -> Project:
     return project.model_copy(update=update)
 
 
+def _stamp_key(stamp: AnalysisStamp) -> tuple:
+    return (stamp.master_path, stamp.master_mtime_ns, stamp.analysis_version)
+
+
 def _offline(project_id: str) -> ApiError:
     return ApiError(404, {"error": "project_offline", "project_id": project_id})
 
@@ -123,6 +129,9 @@ class Services:
         self._place_submit = threading.Lock()
         # Scan + submit of analyze jobs, and the stems delete that must not race one.
         self._analyze_submit = threading.RLock()
+        self._analysed: dict[str, tuple] = {}  # project -> stamp key its newest analyze job targets
+        self._analysis_cache: dict[str, tuple] = {}  # project -> (file key, StoredAnalysis | None)
+        self._cache_guard = threading.Lock()
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -315,7 +324,7 @@ class Services:
         if spec["kind"] == "place":
             return self.submit_place(spec["project_id"], spec["cam_id"])
         if spec["kind"] == "analyze":
-            return self.submit_analyze(spec["project_id"])
+            return self.reanalyze(spec["project_id"])  # 409 while another analysis runs
         return self.resync(spec["project_id"], spec["rec_id"])
 
     def sync_recordings(
@@ -449,26 +458,50 @@ class Services:
 
 
     # -- music analysis --------------------------------------------------------
+    # Analysis is not bit-reproducible run to run, so a job is never queued twice for the same
+    # master stamp in one engine process: `_analysed` remembers, per project, the stamp (master
+    # path, mtime, analysis version) the newest job set out to analyse. A read queues a job only
+    # when the master's stamp differs from it and no analyze job is live (checked under
+    # `_analyze_submit`), so a read racing a finishing job, or an analysis.json that will not
+    # load, never loops into re-runs.
     def analyze_job(self, project_id: str) -> Job | None:
         """The project's newest analyze job (this engine process), if any."""
         jobs = [j for j in self.jobs.list(project_id) if j.kind == "analyze"]
         return jobs[-1] if jobs else None
 
     def analysis_running(self, project_id: str) -> bool:
-        j = self.analyze_job(project_id)
-        return j is not None and j.status in ("queued", "running")
+        return any(j.kind == "analyze" and j.status in ("queued", "running") for j in self.jobs.list(project_id))
+
+    def _read_analysis(self, project_id: str) -> tuple[StoredAnalysis | None, bool]:
+        """(stored analysis or None, unreadable). Parsed once per file version: cached by the
+        file's (mtime_ns, size)."""
+        try:
+            path = analysis_path(self.store.project_dir(project_id))
+            st = path.stat()
+        except OSError:
+            return None, False
+        key = (str(path), st.st_mtime_ns, st.st_size)
+        with self._cache_guard:
+            hit = self._analysis_cache.get(project_id)
+        if hit is not None and hit[0] == key:
+            return hit[1], hit[1] is None
+        stored = load_analysis(path.parent.parent)
+        with self._cache_guard:
+            self._analysis_cache[project_id] = (key, stored)
+        return stored, stored is None
 
     def stored_analysis(self, project_id: str) -> StoredAnalysis | None:
-        try:
-            return load_analysis(self.store.project_dir(project_id))
-        except OSError:
-            return None
+        return self._read_analysis(project_id)[0]
 
     def submit_analyze(self, project_id: str) -> Job:
         """Queue the analysis of the project's master (one live analyze job per project: a newer
         one cancels the older). The result is stored only if the master is still the one it
         analysed; otherwise it is dropped (the newer job owns the project)."""
         project_dir = self.store.project_dir(project_id)
+        try:
+            master = self.store.load(project_id).master_audio
+        except (OSError, ValueError):
+            master = None
 
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
@@ -477,6 +510,8 @@ class Services:
             if project.master_offline:
                 raise RuntimeError(f"master audio is offline: {project.master_audio.path}")
             stamp = stamp_for(project.master_audio)
+            with self._analyze_submit:
+                self._analysed[project_id] = _stamp_key(stamp)
             result = analysis_pipeline.analyze_project(Path(stamp.master_path), project_dir, progress, stamp)
             with self._lock(project_id):
                 try:
@@ -492,6 +527,8 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "analyze" and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
+            if master is not None:
+                self._analysed[project_id] = _stamp_key(stamp_for(master))
             job = self.jobs.submit("analyze", project_id, "master", run, lane="analysis")
         return self._register(job, {"kind": "analyze", "project_id": project_id})
 
@@ -541,40 +578,47 @@ class Services:
 
     def analysis_view(self, project_id: str) -> dict:
         """GET /analysis: the effective analysis (stored + overrides) with a `status`, or just
-        {status: pending|running|failed|stale, progress?, message?, detail?}.
+        {status: pending|running|failed|stale, progress?, message?, detail?, code?}.
 
         - ready: a current analysis, no job running
         - running: a job is analysing (with the current analysis, if any, while it re-runs)
-        - failed: the newest job failed (code "model_unavailable" when models are missing)
-        - stale: the stored analysis is of another master (or version); a new one is due
+        - failed: the newest job failed (code "model_unavailable" when models are missing), or
+          analysis.json will not load (code "unreadable_analysis"; POST re-runs)
+        - stale: the stored analysis is not of the current master. Same master path (edited in
+          place, or a newer ANALYSIS_VERSION): the previous effective analysis is returned with
+          this status (read-only: PATCH is 409 until the re-run lands). Another path: status only.
         - pending: nothing yet (no master, or the job is queued)
-        A master without a current analysis gets a job queued here if this engine process has
-        none for it yet (e.g. after a restart) or its last one finished before the master
-        changed on disk; a failed or cancelled run is only retried by POST /analysis."""
+        A job is queued here only when the master's stamp differs from the one this process last
+        set out to analyse and none is live (see `_analysed`); failed or cancelled runs wait for
+        POST /analysis."""
         project = self.load(project_id)
         master = project.master_audio
         if master is None:
             return {"status": "pending", "detail": "no_master"}
-        stored = self.stored_analysis(project_id)
-        current = stored is not None and is_current(stored, master)
-        with self._analyze_submit:
+        with self._analyze_submit:  # decide on a fresh read, atomically with any submit
+            stored, unreadable = self._read_analysis(project_id)
+            current = stored is not None and is_current(stored, master)
+            due = (not current and not unreadable and not project.master_offline
+                   and not self.analysis_running(project_id)
+                   and self._analysed.get(project_id) != _stamp_key(stamp_for(master)))
+            if due:
+                self.submit_analyze(project_id)
             job = self.analyze_job(project_id)
-            if not current and not project.master_offline and (job is None or job.status == "done"):
-                # never analysed in this process (e.g. after a restart), or the master changed
-                # on disk since the last run: due; a failed / cancelled run waits for POST
-                job = self.submit_analyze(project_id)
         state = self._job_state(job) if job is not None else {}
         live = job is not None and job.status in ("queued", "running")
-        if current:
+        failed = job is not None and job.status == "failed"
+        if unreadable and not live:
+            return {"status": "failed", "code": "unreadable_analysis",
+                    "detail": "analysis.json could not be read; re-run the analysis"}
+        same_master = stored is not None and stored.stamp.master_path == master.path
+        if current or same_master:
             out = effective_analysis(stored, project.analysis_overrides).model_dump(mode="json")
-            if live:
-                status = "running"
-            elif job is not None and job.status == "failed":
-                status = "failed"
+            if not current:
+                status = "failed" if failed else "stale"
             else:
-                status = "ready"
+                status = "running" if live else ("failed" if failed else "ready")
             return {**out, "status": status, **state}
-        if job is not None and job.status == "failed":
+        if failed:
             status = "failed"
         elif stored is not None:
             status = "stale"
@@ -588,12 +632,15 @@ class Services:
 
     def patch_overrides(self, project_id: str, ops: list) -> EffectiveAnalysis:
         """Apply PATCH ops to the project's overrides against the current analysis (all or
-        nothing; InvalidOp -> 400 by the route). 409 when there is no current analysis."""
+        nothing; InvalidOp -> 400 by the route). 409 `stale` while the analysis is being redone
+        for an edited master / newer version, 409 `no_analysis` without one."""
 
         def apply(p: Project) -> EffectiveAnalysis:
             stored = self.stored_analysis(project_id)
-            if stored is None or not is_current(stored, p.master_audio):
+            if stored is None or p.master_audio is None or stored.stamp.master_path != p.master_audio.path:
                 raise ApiError(409, {"error": "no_analysis"})
+            if not is_current(stored, p.master_audio):
+                raise ApiError(409, {"error": "stale"})
             p.analysis_overrides = apply_ops(stored, p.analysis_overrides, ops)
             return effective_analysis(stored, p.analysis_overrides)
 

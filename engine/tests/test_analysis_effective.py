@@ -130,7 +130,12 @@ def test_add_drop_where_one_is_or_where_there_is_no_grid_is_invalid(stored):
         apply(stored, EMPTY, {"op": "add_drop", "t": bar_t(33) + 0.2})
     assert e.value.index == 0 and "already a drop" in e.value.detail
     with pytest.raises(InvalidOp, match="no downbeat"):
-        apply(stored, EMPTY, {"op": "add_drop", "t": -30.0})
+        apply(stored, EMPTY, {"op": "add_drop", "t": stored.duration_s - 1})  # after the last beat
+    for t in (-30.0, stored.duration_s + 1):
+        with pytest.raises(InvalidOp, match="outside the master"):
+            apply(stored, EMPTY, {"op": "add_drop", "t": t})
+    with pytest.raises(InvalidOp, match="outside the master"):
+        apply(stored, EMPTY, {"op": "shift_bars", "start": 10.0, "end": 1e9, "shift": 1})
 
 
 def test_adding_on_a_possible_drop_promotes_it(stored):
@@ -223,7 +228,7 @@ def test_rename_song_and_part(stored):
     ov = apply(stored, ov, {"op": "rename_song", "t": 1.0, "name": ""})
     assert [n.target for n in ov.names] == ["part"]  # an empty name clears it
     with pytest.raises(InvalidOp, match="no part"):
-        apply(stored, EMPTY, {"op": "rename_part", "t": 9999.0, "name": "x"})
+        apply(stored, EMPTY, {"op": "rename_part", "t": stored.duration_s - 1, "name": "x"})
     with pytest.raises(InvalidOp, match="longer than"):
         apply(stored, EMPTY, {"op": "rename_song", "t": 1.0, "name": "x" * 81})
 
@@ -309,3 +314,66 @@ def test_reanalysis_drop_where_the_user_added_one_is_not_doubled(stored):
     new = make_stored(drops=[Drop(id="d1", t=bar_t(97), bar=97, confidence="high", kind="full")])
     eff = effective_analysis(new, ov)
     assert [(d.t, d.source) for d in eff.drops] == [(bar_t(97), "user")]
+
+
+# ------------------------------------------------------------------ fix round 1
+
+def test_move_drop_onto_a_possible_drop_is_invalid(stored):
+    with pytest.raises(InvalidOp, match="already a drop"):
+        apply(stored, EMPTY, {"op": "move_drop", "t": bar_t(33), "to": bar_t(81)})
+
+
+def test_ops_reject_nan_inf_and_more_than_100_ops():
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError):
+            ops({"op": "add_drop", "t": bad})
+        with pytest.raises(ValueError):
+            ops({"op": "shift_bars", "start": 0.0, "end": bad, "shift": 1})
+    assert len(ops(*[{"op": "reset"}] * 100)) == 100
+    with pytest.raises(ValueError):
+        ops(*[{"op": "reset"}] * 101)
+
+
+def _shifted(stored, start_bar, end_bar, shift=1):
+    ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(start_bar), end=bar_t(end_bar), shift=shift)])
+    return effective_analysis(stored, ov)
+
+
+def test_shift_flags_analysed_drops_off_the_effective_downbeat(stored):
+    eff = _shifted(stored, 30, 40)  # the visible drop at bar 33 is now on beat 4
+    d = drop_at(eff, bar_t(33))
+    assert d.off_downbeat and not d.timed
+    other = drop_at(eff, bar_t(81))  # outside the range: unchanged
+    assert not other.off_downbeat
+    plain = drop_at(effective_analysis(stored, EMPTY), bar_t(33))
+    assert not plain.off_downbeat and plain.timed
+    # a user-moved drop lands on an effective downbeat, so it is never off one
+    ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(30), end=bar_t(40), shift=1)],
+                           drops_moved=[DropMove(from_t=bar_t(33), to_t=bar_t(35) + P)])
+    m = drop_at(effective_analysis(stored, ov), round(bar_t(35) + P, 4))
+    assert m is not None and not m.off_downbeat and m.timed
+
+
+def test_shift_snaps_part_boundaries_to_effective_downbeats(stored):
+    eff = _shifted(stored, 30, 40)
+    downs = {b.t for b in eff.grid.beats if b.beat_in_bar == 1}
+    inner = [p.start for p in eff.parts[1:]] + [p.end for p in eff.parts[:-1]]
+    assert all(t in downs for t in inner), sorted(set(inner) - downs)
+    assert all(a.end == b.start for a, b in zip(eff.parts, eff.parts[1:]))  # still contiguous
+    assert all(p.end > p.start for p in eff.parts)
+    assert eff.parts[0].start == stored.parts[0].start and eff.parts[-1].end == stored.parts[-1].end
+    d = next(p for p in eff.parts if p.kind == "drop")
+    assert d.start == round(bar_t(33) + P, 4)  # the build -> drop line moved with the bar line
+
+
+def test_shift_renumbers_energy_with_the_effective_bars(stored):
+    assert effective_analysis(stored, EMPTY).energy == stored.energy
+    # one beat (bar 30's beat 2) becomes a downbeat: one more bar from there on
+    ov = AnalysisOverrides(bar_shifts=[BarShift(start=round(bar_t(30) + P, 4), end=round(bar_t(30) + 2 * P, 4), shift=1)])
+    eff = effective_analysis(stored, ov)
+    downs = [b for b in eff.grid.beats if b.beat_in_bar == 1 and b.bar >= 1]
+    assert len(downs) == BARS + 1
+    assert [bar for bar, _ in eff.energy] == [b.bar for b in downs]
+    by_bar, old = dict(eff.energy), dict(stored.energy)
+    assert by_bar[34] == old[33] and by_bar[29] == old[29]  # values follow the music, not the old numbers
+    assert by_bar[33] == old[32] == 0.1
