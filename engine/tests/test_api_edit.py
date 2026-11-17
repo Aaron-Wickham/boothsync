@@ -338,7 +338,7 @@ def test_unreadable_edit_gives_a_view_with_a_warning_and_is_kept_on_regenerate(c
     assert v.status_code == 200 and v.json()["status"] == "none" and v.json()["edit"] is None
     assert v.json()["warning"]["code"] == "edit_unreadable"
     assert path.read_text() == "{broken"
-    assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).json()["error"] == "no_edit"
+    assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).json()["error"] == "edit_unreadable"
     v = gen(client, pid)
     assert v["status"] == "ready" and v["warning"] is None
     assert path.with_name("edit.unreadable.json").read_text() == "{broken"
@@ -392,3 +392,65 @@ def test_generate_is_fast_for_a_35_minute_set_with_four_cameras(client, media, f
     v = gen(client, pid, reroll="all")
     assert time.perf_counter() - t0 < 1.0
     assert v["status"] == "ready" and len(shots(v)) > 100
+
+
+def test_a_shot_op_never_rewrites_settings_saved_while_blocked(client, rig):
+    pid, cams = rig
+    gen(client, pid)
+    client.app.state.services.mutate(pid, lambda p: p.sync.update(
+        {f"{c}-r": p.sync[f"{c}-r"].model_copy(update={"status": "pending"}) for c in cams}))
+    assert client.get(url(pid)).json()["status"] == "blocked"
+    r = client.patch(url(pid, "/settings"), json={"energy": 2, "ratios": {cams[0]: 60, "ghost": 40}})
+    assert r.status_code == 200
+    client.app.state.services.mutate(pid, lambda p: p.sync.update(
+        {f"{c}-r": p.sync[f"{c}-r"].model_copy(update={"status": "ok"}) for c in cams}))
+    assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).status_code == 200
+    saved = client.get(f"/api/projects/{pid}").json()["edit_settings"]
+    assert saved == {"energy": 2, "ratios": {cams[0]: 60, "ghost": 40}, "part_overrides": []}
+
+
+def test_empty_ops_is_invalid_and_writes_nothing(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    path = edit_path(client.app.state.store.project_dir(pid))
+    mtime = path.stat().st_mtime_ns
+    r = ops(client, pid)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+    assert path.stat().st_mtime_ns == mtime
+
+
+def test_shot_op_on_an_unreadable_edit_says_to_generate(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    edit_path(client.app.state.store.project_dir(pid)).write_text("{broken")
+    r = ops(client, pid, {"op": "lock", "start": 0, "end": 5})
+    assert r.status_code == 409 and r.json()["detail"] == "The saved edit couldn't be read. Generate edit to make a new one."
+
+
+def test_restore_rejects_a_recording_of_another_camera_or_without_a_camera(client, rig):
+    pid, cams = rig
+    first = gen(client, pid)["edit"]
+
+    def bad(mutator):
+        import copy
+        e = copy.deepcopy(first)
+        mutator(e)
+        r = ops(client, pid, {"op": "restore", "edit": e})
+        assert r.status_code == 400 and r.json()["index"] == 0
+        return r.json()["detail"]
+
+    s0 = first["shots"][0]
+    other = next(c for c in cams if c != s0["camera_id"])
+    assert "does not belong" in bad(lambda e: e["shots"][0].__setitem__("recording_id", f"{other}-r"))
+    assert "does not belong" in bad(lambda e: e["shots"][0].__setitem__("camera_id", None))
+
+
+def test_renaming_a_part_or_song_does_not_make_the_edit_stale(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    a = client.get(f"/api/projects/{pid}/analysis").json()
+    t = a["parts"][0]["start"] + 0.5
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [
+        {"op": "rename_part", "t": t, "name": "Warmup"}, {"op": "rename_song", "t": t, "name": "Opener"}]})
+    assert r.status_code == 200, r.text
+    assert client.get(url(pid)).json()["status"] == "ready"

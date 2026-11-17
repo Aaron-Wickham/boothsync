@@ -67,6 +67,8 @@ def patch_shots(project_id: str, body: Any = Body(None), es: EditService = Depen
         loc = list(err.get("loc", ()))
         index = loc[1] if len(loc) > 1 and loc[0] == "ops" and isinstance(loc[1], int) else None
         raise ApiError(400, {"error": "invalid_op", "index": index, "detail": _detail(exc)}) from None
+    if not ops:
+        raise ApiError(400, {"error": "invalid_op", "index": None, "detail": "ops: send at least one operation"})
     try:
         return es.patch_shots(project_id, ops)
     except InvalidOp as exc:

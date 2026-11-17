@@ -18,7 +18,7 @@ from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
 from setcut.analysis.store import is_current
 from setcut.api.services import ApiError, Services
 from setcut.edit import store
-from setcut.edit.footage import CamTrack, covers, footage_tracks, recording_spans
+from setcut.edit.footage import CamTrack, covers, footage_tracks, most_overlap, recording_spans
 from setcut.edit.generate import alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.edit.video import VideoAnalysis, load_video
@@ -167,27 +167,13 @@ class EditService:
                     out[rec.id] = "pending"
         return out
 
-    def _queue_footage(self, pid: str) -> None:
-        """Queue a footage check for each recording that lacks one, like `Services.video_if_needed`,
-        except a recording whose newest check failed: polling this route must not retry it forever
-        (POST /jobs/{id}/retry does)."""
-        project = self.svc.load(pid)
-        newest: dict[str, str] = {}
-        for j in self.svc.jobs.list(pid):
-            if j.kind == "video":
-                newest[j.target] = j.status
-        for cam in project.cameras:
-            for rec in cam.recordings:
-                if newest.get(rec.id) != "failed":
-                    self.svc._video_if_needed_rec(pid, rec.id)
-
     # ------------------------------------------------------------ view
 
     def view(self, pid: str, *, check_footage: bool = False) -> dict:
         """{status, edit, settings, footage, blocked_reason, warning}. `edit` carries notes with
         camera labels, never ids."""
         if check_footage:
-            self._queue_footage(pid)
+            self.svc.video_if_needed(pid, skip_failed=True)
         c = self._ctx(pid)
         edit, unreadable = store.read_edit(c.project_dir)
         if c.blocked:
@@ -300,8 +286,11 @@ class EditService:
     def patch_shots(self, pid: str, ops: list) -> dict:
         with self._lock(pid):
             c = self._ctx(pid)
-            edit, _ = store.read_edit(c.project_dir)
+            edit, unreadable = store.read_edit(c.project_dir)
             if edit is None:
+                if unreadable:
+                    raise ApiError(409, {"error": "edit_unreadable",
+                                         "detail": "The saved edit couldn't be read. Generate edit to make a new one."})
                 raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first."})
             self._require_ready(c)
             tracks = self._tracks(c)
@@ -312,8 +301,8 @@ class EditService:
             stats, gap_notes = restat(c.a, tracks, c.recs, settings, c.a.duration_s, cur.shots)
             kept = [n for n in cur.notes if n.code in KEPT_NOTES]
             cur = cur.model_copy(update={"stats": stats, "notes": gap_notes + kept})
-            if cur.settings != c.project.edit_settings:
-                restored = cur.settings
+            if any(isinstance(op, RestoreOp) for op in ops) and cur.settings != c.project.edit_settings:
+                restored = cur.settings  # undo / redo carries its settings; other ops never touch them
                 self.svc.mutate(pid, lambda p: setattr(p, "edit_settings", restored))
             store.save_edit(c.project_dir, cur)
             self.svc.jobs.publish_project_changed(pid)
@@ -349,13 +338,8 @@ class EditService:
         flags = [f for f in s.flags if f not in GROUP_FLAGS]
         if rid is None:
             flags = ["no_footage", *flags]
-            mine = {r.id for cam in c.project.cameras if cam.id == op.camera_id for r in cam.recordings}
-            best, best_len = None, 0.0
-            for r in sorted(mine & c.recs.keys()):
-                lap = min(s.end, c.recs[r][1]) - max(s.start, c.recs[r][0])
-                if lap > best_len + EPS:
-                    best, best_len = r, lap
-            rid = best
+            mine = [r.id for cam in c.project.cameras if cam.id == op.camera_id for r in cam.recordings]
+            rid = most_overlap(mine, c.recs, s.start, s.end)
         alive = alive_over(track, s.start, s.end) if rid is not None else 0.0
         shots = list(cur.shots)
         shots[idx] = s.model_copy(update={"camera_id": op.camera_id, "recording_id": rid, "locked": True,
@@ -368,7 +352,8 @@ class EditService:
         if not shots:
             raise InvalidOp(i, "edit has no shots")
         cams = {cam.id for cam in c.project.cameras}
-        recs = {r.id for cam in c.project.cameras for r in cam.recordings}
+        owned = {cam.id: {r.id for r in cam.recordings} for cam in c.project.cameras}
+        recs = set().union(*owned.values()) if owned else set()
         if abs(shots[0].start) > EPS or abs(shots[-1].end - c.a.duration_s) > 1e-3:
             raise InvalidOp(i, f"shots must run from 0 to {c.a.duration_s:.3f}")
         for k, s in enumerate(shots):
@@ -380,4 +365,6 @@ class EditService:
                 raise InvalidOp(i, f"shot {k}: unknown camera")
             if s.recording_id is not None and s.recording_id not in recs:
                 raise InvalidOp(i, f"shot {k}: unknown recording")
+            if s.recording_id is not None and s.recording_id not in owned.get(s.camera_id, ()):
+                raise InvalidOp(i, f"shot {k}: recording does not belong to its camera")
         return e.model_copy(deep=True)

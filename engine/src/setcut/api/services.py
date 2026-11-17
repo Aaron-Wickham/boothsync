@@ -272,11 +272,18 @@ class Services:
                 return None
         return self.submit_video(project_id, rec_id)
 
-    def video_if_needed(self, project_id: str) -> list[Job]:
-        """Queue a footage check for every recording that has a proxy and no current analysis."""
+    def video_if_needed(self, project_id: str, skip_failed: bool = False) -> list[Job]:
+        """Queue a footage check for every recording that has a proxy and no current analysis.
+        `skip_failed` leaves out recordings whose newest check failed (so polling never retries)."""
         project = self.load(project_id)
+        newest: dict[str | None, str] = {}
+        if skip_failed:
+            for j in self.jobs.list(project_id):
+                if j.kind == "video":
+                    newest[j.target] = j.status
         jobs = [self._video_if_needed_rec(project_id, rec.id)
-                for cam in project.cameras for rec in cam.recordings]
+                for cam in project.cameras for rec in cam.recordings
+                if newest.get(rec.id) != "failed"]
         return [j for j in jobs if j is not None]
 
     def submit_sync(self, project_id: str, rec_id: str) -> Job:

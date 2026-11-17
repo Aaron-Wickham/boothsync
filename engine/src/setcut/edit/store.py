@@ -107,9 +107,10 @@ def inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoA
     doc = {
         "stamp": a.stamp.model_dump(mode="json"),
         "duration": a.duration_s,
-        "drops": [d.model_dump(mode="json") for d in a.drops],
-        "parts": [p.model_dump(mode="json") for p in a.parts],
-        "songs": [s.model_dump(mode="json") for s in a.songs],
+        # timing and kind only: renaming a song or part must not make the edit stale
+        "drops": [[d.id, d.t, d.timed, d.visible, d.beat_unsure, d.off_downbeat, d.confirmed] for d in a.drops],
+        "parts": [[p.id, p.kind, p.start, p.end, p.song_id] for p in a.parts],
+        "songs": [[s.id, s.start, s.end, s.bpm] for s in a.songs],
         "kicks": a.kick_cuts,
         "grid": hashlib.sha256(json.dumps(grid).encode()).hexdigest(),
         "unsure": a.grid.unsure,

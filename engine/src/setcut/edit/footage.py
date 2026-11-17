@@ -169,3 +169,17 @@ def covers(
     if (track._cum_usable[b] - track._cum_usable[a]) / (b - a) < COVER_MIN_USABLE:
         return None
     return rid
+
+
+def most_overlap(rec_ids, recs: dict[str, tuple[float, float]], t0: float, t1: float) -> str | None:
+    """Of `rec_ids`, the placed recording whose master span overlaps [t0, t1) the most (None when
+    none does); ties go to the first by id."""
+    best, best_len = None, 1e-6
+    for r in sorted(rec_ids):
+        span = recs.get(r)
+        if span is None:
+            continue
+        lap = min(t1, span[1]) - max(t0, span[0])
+        if lap > best_len:
+            best, best_len = r, lap
+    return best
