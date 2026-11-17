@@ -264,6 +264,18 @@ describe("Sync review: inspector", () => {
     expect(a.nudge.mock.calls[1][2]).toBeCloseTo(-3 * FRAME, 9);
   });
 
+  it("⌥→ still nudges after clicking a Time span option (the toggle doesn't swallow it)", async () => {
+    a.nudge.mockResolvedValue({ ...cam1Sync, nudge_s: FRAME });
+    renderScreen("/p/p1/sync?rec=r1");
+    const zoom = await screen.findByRole("radiogroup", { name: "Time span" });
+    const opt = within(zoom).getByRole("radio", { name: "1 s" });
+    await userEvent.click(opt);
+    expect(opt).toHaveAttribute("aria-checked", "true");
+    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    await waitFor(() => expect(a.nudge).toHaveBeenCalledWith("p1", "r1", FRAME));
+    expect(opt).toHaveAttribute("aria-checked", "true");
+  });
+
   it("⌥0 resets the nudge", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: { ...cam1Sync, nudge_s: 0.02 } } }));
     a.nudge.mockResolvedValue(cam1Sync);

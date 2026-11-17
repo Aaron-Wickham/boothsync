@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Segmented } from "./Segmented";
 
 function Demo() {
@@ -21,6 +21,18 @@ describe("Segmented", () => {
     await waitFor(() => expect(b).toHaveFocus());
     expect(screen.getByRole("radiogroup", { name: "Pick" })).toBeInTheDocument();
     expect(b).toHaveClass("btn", "ghost");
+  });
+
+  it("leaves modified arrows (⌥→) alone: no change, not stopped", async () => {
+    const seen = vi.fn();
+    window.addEventListener("keydown", seen);
+    render(<Demo />);
+    const a = screen.getByRole("radio", { name: "A" });
+    a.focus();
+    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    expect(a).toHaveAttribute("aria-checked", "true");
+    expect(seen.mock.calls.some((c) => c[0].key === "ArrowRight" && c[0].altKey)).toBe(true);
+    window.removeEventListener("keydown", seen);
   });
 
   it("passes a tooltip, a key hint and the Space-audition marker to each radio", () => {

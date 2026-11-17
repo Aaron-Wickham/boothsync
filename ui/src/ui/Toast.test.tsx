@@ -24,11 +24,12 @@ describe("Toast", () => {
     const region = document.querySelector(".toast-region")!;
     // always present (announced on change), and no role: screens keep their own role="status" unique
     expect(region).toHaveAttribute("aria-live", "polite");
-    expect(region).toHaveAttribute("aria-atomic", "true");
+    expect(region).not.toHaveAttribute("aria-atomic");
     expect(region).not.toHaveAttribute("role");
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
     expect(region).toHaveTextContent("Shot locked.");
+    expect(region.querySelector(".toast")).toHaveAttribute("aria-atomic", "true");
   });
 
   it("the action button calls back", () => {

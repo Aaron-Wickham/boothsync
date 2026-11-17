@@ -13,6 +13,7 @@ export interface RadioOption<T> {
 export function Segmented<T extends string | number | boolean | null>({ label, options, value, onChange, disabled, describedBy, size = "md", dataSpace }: { label: string; options: RadioOption<T>[]; value: T; onChange: (v: T) => void; disabled?: boolean; describedBy?: string; size?: "sm" | "md"; dataSpace?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const move = (e: React.KeyboardEvent, i: number) => {
+    if (e.altKey || e.metaKey || e.ctrlKey) return; // ⌥→ etc. belong to global shortcuts
     const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!d) return;
     e.preventDefault();

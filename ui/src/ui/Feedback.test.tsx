@@ -93,7 +93,7 @@ describe("Tabs details", () => {
     expect(a).toHaveAttribute("aria-controls", "x-panel-a");
     expect(screen.getByRole("tab", { name: /B/ })).toHaveTextContent("3");
   });
-  it("ArrowLeft wraps, ArrowRight wraps, Home/End jump, click persists", async () => {
+  it("ArrowLeft wraps, ArrowRight wraps, Home/End are left alone, click persists", async () => {
     render(<T3 k="k1" />);
     screen.getByRole("tab", { name: "A" }).focus();
     await userEvent.keyboard("{ArrowLeft}");
@@ -101,9 +101,8 @@ describe("Tabs details", () => {
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{End}");
-    expect(screen.getByRole("tab", { name: "C" })).toHaveFocus();
     await userEvent.keyboard("{Home}");
-    expect(screen.getByRole("tab", { name: "A" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("tab", { name: /B/ }));
     expect(localStorage.getItem("k1")).toBe("b");
   });

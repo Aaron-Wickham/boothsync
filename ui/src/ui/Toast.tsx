@@ -34,7 +34,7 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
     return () => clearTimeout(timer.current);
   }, [start]);
   return (
-    <div className="toast" onMouseEnter={pause} onMouseLeave={start}>
+    <div className="toast" aria-atomic="true" onMouseEnter={pause} onMouseLeave={start}>
       <span className="toast-msg">{t.msg}</span>
       {t.action && (
         <button
@@ -65,7 +65,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={toast}>
       {children}
       {/* always present so additions are announced; no role, so screens' own role="status" regions stay unique */}
-      <div className="toast-region" aria-live="polite" aria-atomic="true">
+      <div className="toast-region" aria-live="polite">
         {toasts.map((t) => (
           <ToastView key={t.id} t={t} onDone={() => remove(t.id)} />
         ))}

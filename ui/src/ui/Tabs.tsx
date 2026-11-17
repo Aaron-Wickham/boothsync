@@ -45,7 +45,7 @@ export function Tabs({ label, tabs, value, onChange, storageKey, idPrefix }: { l
           }}
           onKeyDown={(e) => {
             const n = tabs.length;
-            const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+            const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : -1; // Home/End stay free for the screen's own shortcuts
             if (to < 0) return;
             e.preventDefault();
             e.stopPropagation();
