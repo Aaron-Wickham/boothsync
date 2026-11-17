@@ -14,10 +14,12 @@ import {
   fitLabel,
   hitTest,
   mapState,
+  needsCheck,
   nextCheck,
   orphanLines,
   partLabel,
   partShortLabel,
+  possibleHeadHidden,
   preRoll,
   resolveSelection,
   songBpmText,
@@ -98,6 +100,15 @@ describe("labels", () => {
     expect(dropReasons(drop(1, { phase_contested: true })).map((r) => r.text)).toEqual(["Bar start is unsure here. Check that this is beat 1."]);
     expect(dropReasons(drop(1, { beat_unsure: true }))).toEqual([{ level: "info", short: "", text: "Timed from its own kick; the beat around it is unsure." }]);
   });
+
+  it("a confirmed drop keeps the engine's unsure flags but needs no check and shows no warnings", () => {
+    const c = drop(1, { confirmed: true, timed: true, beat_unsure: true, phase_contested: true });
+    expect(needsCheck(c)).toBe(false);
+    expect(dropReasons(c)).toEqual([]);
+    expect(needsCheck(drop(1, { phase_contested: true }))).toBe(true);
+    // a bar shift can still put a confirmed drop off beat 1: that needs a check again
+    expect(needsCheck(drop(1, { confirmed: true, timed: false, off_downbeat: true }))).toBe(true);
+  });
 });
 
 describe("hitTest", () => {
@@ -115,6 +126,19 @@ describe("hitTest", () => {
     // x 54: drop at 50 px (4 px), possible at 55 px (1 px)
     expect(hitTest(markers, 54, FIT, 1000)).toEqual({ kind: "drop", t: 100 });
     expect(hitTest(markers, 63, FIT, 1000)).toEqual({ kind: "possible", t: 110 });
+  });
+});
+
+describe("possible-drop heads", () => {
+  // 2 s per px: --hit-min (24 px) is 48 s
+  const drops = [drop(100), drop(200, { visible: false }), drop(230, { visible: false }), drop(400, { visible: false }), drop(140, { visible: false })];
+  it("a head is hidden when any other marker, drop or possible, is within --hit-min px", () => {
+    const hidden = (t: number) => possibleHeadHidden(drops.find((d) => d.t === t)!, drops, FIT, 1000);
+    expect(hidden(200)).toBe(true); // a possible 15 px away
+    expect(hidden(230)).toBe(true);
+    expect(hidden(140)).toBe(true); // a drop 20 px away
+    expect(hidden(400)).toBe(false); // alone
+    expect(possibleHeadHidden(drops[0], drops, FIT, 1000)).toBe(false); // visible drops have no head to hide
   });
 });
 
@@ -164,12 +188,17 @@ describe("To check and navigation", () => {
     expect(nextCheck(items, 1710)?.t).toBe(810);
     expect(nextCheck([], 0)).toBeNull();
   });
-  it("[ and ] step through every drop, possible ones included", () => {
-    expect(stepDrop(a.drops, 500, 1)?.t).toBe(600);
+  it("[ and ] step through visible drops only", () => {
+    expect(stepDrop(a.drops, 500, 1)?.t).toBe(810);
     expect(stepDrop(a.drops, 600, 1)?.t).toBe(810);
     expect(stepDrop(a.drops, 600, -1)?.t).toBe(410);
     expect(stepDrop(a.drops, 410, -1)).toBeNull();
     expect(stepDrop(a.drops, 1710, 1)).toBeNull();
+  });
+  it("⌥[ and ⌥] step through possible drops only", () => {
+    expect(stepDrop(a.drops, 0, 1, "possible")?.t).toBe(600);
+    expect(stepDrop(a.drops, 600, 1, "possible")).toBeNull();
+    expect(stepDrop(a.drops, 1000, -1, "possible")?.t).toBe(600);
   });
 });
 

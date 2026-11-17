@@ -203,3 +203,6 @@ class Project(BaseModel):
     sync: dict[str, SyncResult] = Field(default_factory=dict)
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
     analysis_overrides: AnalysisOverrides = Field(default_factory=AnalysisOverrides)
+    # Edits made on a previous master, keyed by its path: replacing the master stashes the
+    # outgoing edits here and setting that path again brings them back.
+    analysis_overrides_by_master: dict[str, AnalysisOverrides] = Field(default_factory=dict)

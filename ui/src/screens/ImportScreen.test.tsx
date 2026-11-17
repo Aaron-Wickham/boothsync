@@ -295,6 +295,32 @@ describe("Import screen", () => {
       ).toBeInTheDocument();
     });
 
+    it("replace: says song map edits are kept with the old master", async () => {
+      a.getProject.mockResolvedValue(
+        set012({
+          analysis_overrides: { drops_added: [{ t: 60 }], names: [{ target: "song", t: 5, name: "Opener" }], drops_removed: [] },
+        }),
+      );
+      a.pick.mockResolvedValue({ paths: ["/new/Master 2.wav"] });
+      renderScreen();
+      const user = userEvent.setup();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
+      expect(dlg).toHaveTextContent("Your 2 song map edits are kept with the old master and come back if you switch back.");
+    });
+
+    it("replace: no edits, no edits sentence", async () => {
+      a.getProject.mockResolvedValue(set012({ analysis_overrides: { drops_added: [] } }));
+      a.pick.mockResolvedValue({ paths: ["/new/Master 2.wav"] });
+      renderScreen();
+      const user = userEvent.setup();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
+      expect(dlg).not.toHaveTextContent("song map edit");
+    });
+
     it("saves the project format straight away", async () => {
       const one = (settings = { width: 3840, height: 2160, fps: { num: 30000, den: 1001 } }) =>
         set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok") }, settings });

@@ -59,6 +59,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "⇧ wheel", action: "Pan" },
   { keys: "↵", action: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
   { keys: "[ ]", action: "Previous or next drop" },
+  { keys: "⌥[ ⌥]", action: "Previous or next possible drop" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
   { keys: "A", action: "Play from 2 bars before the selected drop, boundary or stretch" },
   { keys: "D", action: "Drop at the playhead (nearest bar line); with a possible drop selected, make it a drop" },

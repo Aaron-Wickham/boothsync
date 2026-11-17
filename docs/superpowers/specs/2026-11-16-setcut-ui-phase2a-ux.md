@@ -349,7 +349,8 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
 ## Keyboard (added to `TIMELINE_SHORTCUTS`; ignored while typing or under a modal, like the rest)
 | Key | Action |
 |---|---|
-| `[` / `]` | Previous / next drop (selects it, moves the playhead) |
+| `[` / `]` | Previous / next drop (selects it, moves the playhead). Possible drops are skipped |
+| `⌥[` / `⌥]` | Previous / next possible drop (selects it, moves the playhead) |
 | `⇧N` | Next thing to check (a flagged drop or a bar start unsure stretch), the same key as Sync review |
 | `A` | Play from 2 bars before the selected drop, boundary or span |
 | `D` | Drop at the playhead (nearest bar line); with a possible drop selected, make it a drop |
@@ -359,7 +360,7 @@ Two track rows plus one head cell in `.tl-heads`. It shares `view`, `widthPx`, t
 | `S` | Split the song at the playhead (nearest bar line) |
 | `R` | Rename the selected song or part |
 | `B` / `⇧B` | Move beat 1 one beat later / earlier in the selected part, range or stretch |
-| `⌘Z` / `⇧⌘Z` | Undo / redo a song map edit |
+| `⌘Z` / `⇧⌘Z` | Undo / redo a song map edit (only taken when there is one to undo / redo) |
 | `Esc` | Cancel a drag; otherwise clear the selection (after closing a popover, or restoring a maximised tile, as today) |
 
 Notes for the implementer:

@@ -83,6 +83,7 @@
   --part-row-h: 32px;
   --drop-line: 2px;
   --side-w: 320px;
+  --side-min-h: 360px;
 
   --r-sm: 3px;
   --r-md: 6px;

@@ -136,6 +136,8 @@ export interface Project {
   /** keyed by recording id */
   sync: Record<string, SyncResult>;
   settings: ProjectSettings;
+  /** The song map edits on the current master (engine AnalysisOverrides; absent in older payloads). */
+  analysis_overrides?: OverridesSnapshot;
 }
 
 export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze";

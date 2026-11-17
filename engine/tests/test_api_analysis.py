@@ -285,6 +285,32 @@ def test_analysis_runs_beside_sync_without_blocking_it(client, media, fake):
     wait_status(client, pid2, "ready")
 
 
+def test_transient_read_error_is_a_retryable_load_error_never_cached(client, media, fake, monkeypatch):
+    from setcut.api import services as services_mod
+
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    real = services_mod.load_analysis
+    fail = {"on": True}
+
+    def flaky(project_dir):
+        if fail["on"]:
+            raise OSError(5, "Input/output error")
+        return real(project_dir)
+
+    monkeypatch.setattr(services_mod, "load_analysis", flaky)
+    client.app.state.services._analysis_cache.clear()
+    r = client.get(f"/api/projects/{pid}/analysis")
+    assert r.status_code == 503
+    assert r.json()["error"] == "analysis_load_failed"
+    assert "unreadable_analysis" not in r.text
+    assert patch(client, pid, {"op": "add_drop", "t": bar_t(97)}).status_code == 503
+    assert len(analyze_jobs(client, pid)) == 1 and fake.calls == 1  # never re-analysed over it
+    fail["on"] = False
+    assert analysis(client, pid)["status"] == "ready"  # the next read works: nothing was cached
+
+
 # ------------------------------------------------------------------ fix round 1
 
 def test_read_racing_a_finishing_job_queues_nothing(client, media, fake, monkeypatch):
@@ -344,6 +370,44 @@ def test_master_path_change_clears_overrides_same_path_keeps_them(client, media,
     new_master = shutil.copy(master, tmp_path / "other_set.wav")
     assert client.put(f"/api/projects/{pid}/master", json={"path": str(new_master)}).status_code == 200
     assert client.app.state.store.load(pid).analysis_overrides.drops_added == []  # another set: cleared
+
+
+def test_master_path_change_stashes_overrides_and_switching_back_restores_them(client, media, fake, tmp_path):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    assert patch(client, pid, {"op": "add_drop", "t": bar_t(97)}).status_code == 200
+    old_key = client.app.state.store.load(pid).master_audio.path
+    other = shutil.copy(master, tmp_path / "other_set.wav")
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(other)}).status_code == 200
+    p = client.app.state.store.load(pid)
+    other_key = p.master_audio.path
+    assert p.analysis_overrides.drops_added == []
+    assert p.analysis_overrides_by_master[old_key].drops_added  # kept with the old master
+    # Edits on the other set are kept with it in turn.
+    wait_status(client, pid, "ready")
+    assert patch(client, pid, {"op": "add_drop", "t": bar_t(101)}).status_code == 200
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    p = client.app.state.store.load(pid)
+    assert [d.t for d in p.analysis_overrides.drops_added] == pytest.approx([bar_t(97)], abs=0.5)
+    assert old_key not in p.analysis_overrides_by_master  # restored, not duplicated
+    assert p.analysis_overrides_by_master[other_key].drops_added
+    assert client.get(f"/api/projects/{pid}").json()["analysis_overrides"]["drops_added"]
+
+
+def test_empty_overrides_are_not_stashed(client, media, fake, tmp_path):
+    master, _ = media
+    pid = with_master(client, master)
+    other = shutil.copy(master, tmp_path / "other_set.wav")
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(other)}).status_code == 200
+    assert client.app.state.store.load(pid).analysis_overrides_by_master == {}
+
+
+def test_old_project_json_without_stash_loads(tmp_path):
+    from setcut.project.models import Project
+
+    p = Project.model_validate({"id": "x", "name": "n", "created_at": "2026-01-01T00:00:00Z"})
+    assert p.analysis_overrides_by_master == {}
 
 
 def test_analysis_running_sees_any_live_analyze_job(client, media, fake, monkeypatch):

@@ -21,6 +21,8 @@ import { timeToX, type View } from "./timeline";
 
 /** Hit-testing radius for markers: half of `--hit-min`. Markers sit ~13 px apart at fit zoom. */
 export const HIT_PX = 12;
+/** `--hit-min` */
+export const HIT_MIN_PX = 24;
 /** Beat lines are drawn when one beat is at least `--sp-2` wide. */
 export const BEAT_MIN_PX = 8;
 /** Bar numbers are drawn when one bar is at least `--sp-6` wide. */
@@ -194,13 +196,15 @@ export interface DropReason {
 export function dropReasons(d: EffectiveDrop): DropReason[] {
   const out: DropReason[] = [];
   if (d.off_downbeat) out.push({ level: "warn", short: "not on beat 1", text: "Not on beat 1 after your bar shift. Move it onto a bar line." });
-  else if (!d.timed) out.push({ level: "warn", short: "time not confirmed", text: "Time not confirmed. The auto-cut will hold through it instead of cutting here." });
+  // confirmed by ear: the engine keeps its unsure flags (for the auto-cut), the map shows none
+  if (d.confirmed) return out;
+  if (!d.off_downbeat && !d.timed) out.push({ level: "warn", short: "time not confirmed", text: "Time not confirmed. The auto-cut will hold through it instead of cutting here." });
   if (d.phase_contested) out.push({ level: "warn", short: "bar start unsure", text: "Bar start is unsure here. Check that this is beat 1." });
   if (d.beat_unsure && d.timed) out.push({ level: "info", short: "", text: "Timed from its own kick; the beat around it is unsure." });
   return out;
 }
 
-export const needsCheck = (d: EffectiveDrop) => !d.timed || d.off_downbeat || d.phase_contested;
+export const needsCheck = (d: EffectiveDrop) => d.off_downbeat || (!d.confirmed && (!d.timed || d.phase_contested));
 
 export const fmtTime = (t: number) => formatOffset(t);
 /** H:MM:SS, seconds floored: for lists. */
@@ -253,6 +257,16 @@ export function hitTest<M extends Marker>(markers: M[], x: number, view: View, w
 export const hiddenPossible = (d: EffectiveDrop, drops: EffectiveDrop[], view: View, widthPx: number) =>
   !d.visible && drops.some((v) => v.visible && Math.abs(timeToX(v.t, view, widthPx) - timeToX(d.t, view, widthPx)) <= HIT_PX + EPS);
 
+/**
+ * True when a possible drop's one-click promote head would crowd another marker: any other drop or
+ * possible drop within `--hit-min` px. It then keeps its dashed line, and a press on it selects.
+ */
+export function possibleHeadHidden(d: EffectiveDrop, drops: EffectiveDrop[], view: View, widthPx: number): boolean {
+  if (d.visible) return false;
+  const x = timeToX(d.t, view, widthPx);
+  return drops.some((o) => o !== d && Math.abs(timeToX(o.t, view, widthPx) - x) < HIT_MIN_PX - EPS);
+}
+
 // ---- beat grid ----------------------------------------------------------------------------------------
 
 function beatsInView(g: Grid, view: View): GridBeat[] {
@@ -297,8 +311,6 @@ export function barNumbers(g: Grid, view: View, widthPx: number, chips: SpanChip
 export const CHIP_FONT_PX = 11;
 /** `--sp-1`: the chip's inset from the span start and its own side padding. */
 const CHIP_INSET_PX = 4;
-/** `--hit-min` */
-const HIT_MIN_PX = 24;
 
 export interface SpanChip {
   kind: "unsure" | "contested";
@@ -451,9 +463,9 @@ export function nextCheck(items: CheckItem[], ref: number): CheckItem | null {
   return items.find((c) => c.t > ref + 1e-3) ?? items[0] ?? null;
 }
 
-/** `[` / `]`: the previous / next drop (possible ones included) from `ref`. */
-export function stepDrop(drops: EffectiveDrop[], ref: number, dir: 1 | -1): EffectiveDrop | null {
-  const sorted = [...drops].sort((x, y) => x.t - y.t);
+/** `[` / `]`: the previous / next visible drop from `ref`; `⌥[` / `⌥]` (`which` "possible"): possible drops. */
+export function stepDrop(drops: EffectiveDrop[], ref: number, dir: 1 | -1, which: "drop" | "possible" = "drop"): EffectiveDrop | null {
+  const sorted = drops.filter((d) => d.visible === (which === "drop")).sort((x, y) => x.t - y.t);
   if (dir > 0) return sorted.find((d) => d.t > ref + 1e-3) ?? null;
   for (let i = sorted.length - 1; i >= 0; i--) if (sorted[i].t < ref - 1e-3) return sorted[i];
   return null;

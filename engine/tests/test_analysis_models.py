@@ -5,6 +5,8 @@ from conftest import TEST_HOSTS
 from setcut.analysis import models
 from setcut.app import create_app
 
+_real_warm_device = models.warm_device  # conftest stubs it per test
+
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
@@ -182,3 +184,25 @@ def test_concurrent_ensure_downloads_once(monkeypatch):
     assert not t1.is_alive() and not t2.is_alive()
     assert errors == []
     assert calls == ["t1"]
+
+
+def test_warm_device_detects_in_a_background_thread_and_caches(monkeypatch):
+    import threading
+
+    seen = []
+    monkeypatch.setattr(models, "device", lambda: seen.append(threading.current_thread().name) or "cpu")
+    models._device_cached.cache_clear()
+    try:
+        t = _real_warm_device()
+        t.join(5)
+        assert seen and seen[0] != threading.main_thread().name
+        assert models.analysis_status()["device"] == "cpu" and len(seen) == 1  # health reads the cache
+    finally:
+        models._device_cached.cache_clear()
+
+
+def test_app_start_warms_the_device(monkeypatch):
+    calls = []
+    monkeypatch.setattr(models, "warm_device", lambda: calls.append(1))
+    with TestClient(create_app(allowed_hosts=TEST_HOSTS)):
+        assert calls == [1]

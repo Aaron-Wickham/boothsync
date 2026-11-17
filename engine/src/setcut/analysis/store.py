@@ -137,13 +137,14 @@ def save_analysis(project_dir: Path, analysis: StoredAnalysis) -> Path:
 
 def load_analysis(project_dir: Path) -> StoredAnalysis | None:
     """The stored analysis, or None when there is none or it is unreadable / another schema
-    (it is then simply recomputed)."""
+    (it is then simply recomputed). A read error (OSError other than a missing file) is
+    raised: the file may be fine, and the analysis is not reproducible."""
     path = analysis_path(project_dir)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as exc:
+    except ValueError as exc:
         log.warning("unreadable %s: %s", path, exc)
         return None
     if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:

@@ -241,15 +241,50 @@ describe("Song map editing: possible drops", () => {
     expect(side()).toHaveTextContent("Made a drop by you.");
   });
 
-  it("the head is a button named to promote; Make it a drop in the panel and D do the same", async () => {
+  it("keyboard activation selects a possible drop (never promotes); Make it a drop in the panel promotes", async () => {
     renderScreen();
     await loaded();
-    fireEvent.click(within(parts()).getByRole("button", { name: /^Possible drop.*Make it a drop\.$/ }));
-    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
+    const btn = within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." });
+    btn.focus();
+    fireEvent.click(btn); // keyboard activation: detail 0
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+    fireEvent.click(within(side()).getByRole("button", { name: "Make it a drop" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }]));
+  });
+
+  it("a possible drop with another marker within --hit-min keeps its dashed line but no head; a press there selects", async () => {
+    a.getAnalysis.mockResolvedValue(
+      ready({ drops: [drop(410, { id: "d1" }), drop(600, { id: "d2", visible: false, kind: "bass_only" }), drop(630, { id: "d3", visible: false, kind: "bass_only" })] }),
+    );
+    renderScreen();
+    await loaded();
+    const possibles = parts().querySelectorAll(".drop-flag.possible");
+    expect(possibles).toHaveLength(2); // both lines drawn (15 px apart)
+    expect(parts().querySelectorAll(".drop-flag.possible .drop-head")).toHaveLength(0);
+    fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 }); // at head height
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 4, pointerId: 1 });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 });
 
 describe("Song map editing: keys", () => {
+  it("⌘Z and ⇧⌘Z are left alone while there is nothing to undo or redo", async () => {
+    renderScreen();
+    await loaded();
+    expect(fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true })).toBe(true); // not prevented
+    expect(fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true, shiftKey: true })).toBe(true);
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+    await selectDrop(/^Drop 1, Song 1/);
+    key("ArrowRight", { altKey: true });
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    expect(fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true, shiftKey: true })).toBe(true); // nothing to redo yet
+    expect(fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true })).toBe(false); // now it undoes
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+  });
+
   it("D adds a drop at the playhead's nearest bar line; with a possible drop selected it promotes", async () => {
     renderScreen();
     await loaded();
@@ -707,15 +742,6 @@ describe("Song map editing: fix round 1", () => {
     await selectDrop(/^Drop 2, Song 1/);
     fireEvent.click(within(side()).getByRole("button", { name: "Drop time is right" }));
     await waitFor(() => expect(head()).toHaveTextContent("Not saved: move the drop onto a bar line first."));
-  });
-
-  it("a keyboard promote moves focus to the new drop flag", async () => {
-    renderScreen();
-    await loaded();
-    const head = within(parts()).getByRole("button", { name: /^Possible drop.*Make it a drop\.$/ });
-    head.focus();
-    fireEvent.click(head); // keyboard activation: detail 0
-    await waitFor(() => expect(dropAt(600)).toHaveFocus());
   });
 
   it("a press on the possible-drop head promotes on release inside it; dragging off cancels", async () => {

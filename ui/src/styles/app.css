@@ -433,9 +433,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .lane-head-note .muted { white-space: nowrap; }
 
 /* ---- Song map (Phase 2a; spec docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md) ---- */
-.tl-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); gap: var(--sp-2); align-items: stretch; }
-.tl-body.solo { grid-template-columns: minmax(0, 1fr); }
-/* sized by the timeline, scrolls inside itself */
+.tl-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-rows: minmax(var(--side-min-h), auto); gap: var(--sp-2); align-items: stretch; }
+.tl-body.solo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+/* sized by the timeline (never under --side-min-h), scrolls inside itself */
 .tl-side { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
 .tl-side .panel-head { flex: none; }
 .tl-side .side-title { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }

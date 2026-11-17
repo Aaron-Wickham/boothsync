@@ -228,7 +228,11 @@ export function useSongMapEditing(o: Options): SongMapEditing {
       };
       const mod = e.metaKey || e.ctrlKey;
       // ⌘Z / ⇧⌘Z: undo / redo a song map edit
-      if (mod && !e.altKey && e.code === "KeyZ") return handled(e.shiftKey ? k.queue.redo : k.queue.undo);
+      // (only when there is something to undo / redo: otherwise the key is left to the browser)
+      if (mod && !e.altKey && e.code === "KeyZ") {
+        if (!(e.shiftKey ? k.queue.redoLabel : k.queue.undoLabel)) return false;
+        return handled(e.shiftKey ? k.queue.redo : k.queue.undo);
+      }
       if (mod) return false;
       // ⌥← ⌥→ (⌥⇧: a phrase): move the selected drop or song start
       if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -245,14 +249,15 @@ export function useSongMapEditing(o: Options): SongMapEditing {
           }
         });
       }
-      if (e.altKey) return false;
-      if (e.shiftKey && e.code === "KeyN") return handled(k.checkNext);
       const dropRef = sel && (sel.kind === "drop" || sel.kind === "possible") ? sel.drop.t : now;
+      // [ ] step through the drops; ⌥[ ⌥] through the possible drops
       if (!e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight"))
         return handled(() => {
-          const d = stepDrop(a.drops, dropRef, e.code === "BracketRight" ? 1 : -1);
+          const d = stepDrop(a.drops, dropRef, e.code === "BracketRight" ? 1 : -1, e.altKey ? "possible" : "drop");
           if (d) k.select({ kind: d.visible ? "drop" : "possible", t: d.t }, d.t);
         });
+      if (e.altKey) return false;
+      if (e.shiftKey && e.code === "KeyN") return handled(k.checkNext);
       if (!e.shiftKey && e.code === "KeyA" && sel) return handled(() => k.playFrom(selectionTime(sel)));
       // B / ⇧B: move beat 1 one beat later / earlier in the selected part, range or stretch
       if (e.code === "KeyB") {

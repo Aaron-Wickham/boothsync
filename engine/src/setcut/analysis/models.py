@@ -127,6 +127,14 @@ def _device_cached() -> str:
     return device()
 
 
+def warm_device() -> threading.Thread:
+    """Detect the device in a background thread (it imports torch: seconds), so the first
+    /api/health does not wait for it. Called at app start."""
+    t = threading.Thread(target=lambda: _device_cached(), name="setcut-device-warm", daemon=True)
+    t.start()
+    return t
+
+
 def analysis_status() -> dict:
     """Health payload: libraries importable (no model download, no model load)."""
     missing = missing_libraries()

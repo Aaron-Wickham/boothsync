@@ -101,7 +101,7 @@ describe("Song map: layout and drawing", () => {
     const tri = d2.querySelector(".wi.warn");
     expect(tri).toHaveTextContent("▲");
     expect(tri).toHaveAttribute("aria-hidden", "true");
-    expect(within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back. Make it a drop." })).toHaveClass("drop-flag", "possible");
+    expect(within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." })).toHaveClass("drop-flag", "possible");
     // the drop lines run on through the master lane: visible drops only
     expect(screen.getByTestId("master-lane").querySelectorAll(".drop-line")).toHaveLength(3);
   });
@@ -262,17 +262,28 @@ describe("Song map: summary and keys", () => {
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
   });
 
-  it("[ and ] select the previous / next drop and move the playhead", async () => {
+  it("[ and ] select the previous / next drop (visible ones only) and move the playhead", async () => {
     renderScreen();
     await loaded();
     fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
     expect(playheadAt()).toBe(410);
     fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
-    expect(playheadAt()).toBe(600);
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1")); // skips the possible drop at 600
+    expect(playheadAt()).toBe(810);
     fireEvent.keyDown(window, { key: "[", code: "BracketLeft" });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
+  });
+
+  it("⌥[ and ⌥] step through possible drops", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.keyDown(window, { key: "‘", code: "BracketRight", altKey: true });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
+    expect(playheadAt()).toBe(600);
+    fireEvent.keyDown(window, { key: "“", code: "BracketLeft", altKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"); // none before it
   });
 
   it("A plays from 2 bars before the selected drop", async () => {
@@ -475,9 +486,8 @@ describe("Song map: other drops", () => {
     renderScreen();
     await loaded();
     expect(within(parts()).queryByRole("button", { name: /^Possible drop/ })).toBeNull();
-    fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
-    fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1")); // still reachable with ]
+    fireEvent.keyDown(window, { key: "‘", code: "BracketRight", altKey: true });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1")); // still reachable with ⌥]
   });
 });
 
@@ -488,6 +498,7 @@ describe("Song map: shortcut sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
     const sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveTextContent("Previous or next drop");
+    expect(sheet).toHaveTextContent("Previous or next possible drop");
     expect(sheet).toHaveTextContent("Next thing to check");
     expect(sheet).toHaveTextContent("Play from 2 bars before the selected drop, boundary or stretch");
     expect(sheet).toHaveTextContent("Cancel a drag; otherwise clear the song map selection");

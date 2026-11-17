@@ -21,6 +21,7 @@ the master, so it runs beside the import / proxy / sync pipeline, on the queue's
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 from typing import Callable, TypeVar
@@ -54,6 +55,9 @@ def _sync_stamp(res: SyncResult | None) -> tuple | None:
         return None
     # Never status/reasons: review-driven changes must not invalidate in-flight jobs.
     return (res.offset_s, res.nudge_s, res.decision_rev, res.master_path, res.master_mtime_ns)
+
+
+log = logging.getLogger(__name__)
 
 
 class ApiError(Exception):
@@ -474,7 +478,8 @@ class Services:
 
     def _read_analysis(self, project_id: str) -> tuple[StoredAnalysis | None, bool]:
         """(stored analysis or None, unreadable). Parsed once per file version: cached by the
-        file's (mtime_ns, size)."""
+        file's (mtime_ns, size). A read error raises ApiError 503 `analysis_load_failed` and is
+        never cached: the next read tries the file again."""
         try:
             path = analysis_path(self.store.project_dir(project_id))
             st = path.stat()
@@ -485,7 +490,11 @@ class Services:
             hit = self._analysis_cache.get(project_id)
         if hit is not None and hit[0] == key:
             return hit[1], hit[1] is None
-        stored = load_analysis(path.parent.parent)
+        try:
+            stored = load_analysis(path.parent.parent)
+        except OSError as exc:
+            log.warning("could not read %s: %s", path, exc)
+            raise ApiError(503, {"error": "analysis_load_failed", "detail": str(exc)}) from None
         with self._cache_guard:
             self._analysis_cache[project_id] = (key, stored)
         return stored, stored is None
@@ -538,7 +547,10 @@ class Services:
         project = self.load(project_id)
         if project.master_audio is None or project.master_offline:
             return None
-        stored = self.stored_analysis(project_id)
+        try:
+            stored = self.stored_analysis(project_id)
+        except ApiError:
+            return None  # analysis.json could not be read just now: never analyse over it
         if stored is not None and is_current(stored, project.master_audio):
             return None
         return self.submit_analyze(project_id)
@@ -583,7 +595,8 @@ class Services:
         - ready: a current analysis, no job running
         - running: a job is analysing (with the current analysis, if any, while it re-runs)
         - failed: the newest job failed (code "model_unavailable" when models are missing), or
-          analysis.json will not load (code "unreadable_analysis"; POST re-runs)
+          analysis.json will not parse (code "unreadable_analysis"; POST re-runs). A read error
+          on it raises 503 `analysis_load_failed` instead (retry the GET; nothing is re-run)
         - stale: the stored analysis is not of the current master. Same master path (edited in
           place, or a newer ANALYSIS_VERSION): the previous effective analysis is returned with
           this status (read-only: PATCH is 409 until the re-run lands). Another path: status only.

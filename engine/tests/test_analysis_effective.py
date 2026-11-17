@@ -468,13 +468,38 @@ def test_confirm_drop_makes_a_drop_needing_a_check_timed(stored):
     # a drop moved into the unsure span and confirmed
     ov = apply(stored, EMPTY, {"op": "move_drop", "t": bar_t(33), "to": bar_t(41)}, {"op": "confirm_drop", "t": bar_t(41)})
     d = drop_at(effective_analysis(stored, ov), bar_t(41))
-    assert d.timed and not d.beat_unsure
+    assert d.timed and d.confirmed
+    assert d.beat_unsure  # kept: Phase 2b still places the cut on the kick there (R12)
     # moving or removing a confirmed drop forgets the confirmation
     assert apply(stored, ov, {"op": "move_drop", "t": bar_t(41), "to": bar_t(36)}).drops_confirmed == []
     assert apply(stored, ov, {"op": "remove_drop", "t": bar_t(41)}).drops_confirmed == []
     with pytest.raises(InvalidOp, match="no drop"):
         apply(stored, EMPTY, {"op": "confirm_drop", "t": bar_t(100)})
 
+
+
+def test_song_boundary_inside_a_bar_shift_resnaps_to_an_effective_downbeat(stored):
+    # the analysed boundary at bar 65 sits inside the shifted range
+    ov = apply(stored, EMPTY, {"op": "shift_bars", "start": bar_t(58), "end": bar_t(66), "shift": 1})
+    eff = effective_analysis(stored, ov)
+    downs = {b.t for b in eff.grid.beats if b.beat_in_bar == 1}
+    assert eff.songs[1].start in downs
+    assert eff.songs[0].end == eff.songs[1].start
+    assert abs(eff.songs[1].start - bar_t(65)) < BAR / 2  # the nearest one
+    # a boundary outside any shift stays where it was
+    eff = effective_analysis(make_stored(song_bounds=(90,)), ov)
+    assert eff.songs[1].start == bar_t(90)
+
+
+def test_confirm_drop_keeps_the_contested_flag_and_sets_only_confirmed_and_timed():
+    s = make_stored(contested_bars=(80, 84), drops=[
+        Drop(id="d2", t=bar_t(81), bar=81, confidence="medium", kind="bass_only", timed=False, phase_contested=True)])
+    ov = apply(s, EMPTY, {"op": "promote_drop", "t": bar_t(81)})
+    before = drop_at(effective_analysis(s, ov), bar_t(81))
+    assert before.phase_contested and not before.confirmed
+    d = drop_at(effective_analysis(s, apply(s, ov, {"op": "confirm_drop", "t": bar_t(81)})), bar_t(81))
+    assert d.confirmed and d.timed and d.phase_contested
+    assert d.beat_unsure == before.beat_unsure
 
 
 def test_confirm_drop_survives_reanalysis_and_orphans(stored):

@@ -213,6 +213,20 @@ def test_unreadable_or_foreign_analysis_reads_as_none(tmp_path):
         assert load_analysis(tmp_path) is None
 
 
+def test_read_error_is_raised_not_read_as_unreadable(tmp_path, monkeypatch):
+    p = analysis_path(tmp_path)
+    p.parent.mkdir(parents=True)
+    p.write_text("{}")
+    from pathlib import Path
+
+    def boom(self, *a, **k):
+        raise PermissionError("drive hiccup")
+
+    monkeypatch.setattr(Path, "read_text", boom)
+    with pytest.raises(OSError):
+        load_analysis(tmp_path)
+
+
 def _media(path) -> MediaInfo:
     return MediaInfo(path=str(path), duration_s=1.0, width=0, height=0, fps=None, video_codec=None, bit_depth=None,
                      aspect_label="", color_profile="unknown", color_confidence=0.0, has_audio=True,

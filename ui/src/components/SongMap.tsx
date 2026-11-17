@@ -10,6 +10,7 @@ import {
   fitLabel,
   fmtTime,
   hiddenPossible,
+  possibleHeadHidden,
   hitTest,
   kindWord,
   needsCheck,
@@ -93,8 +94,6 @@ interface RowEdit {
   openMenu: (e: ReactMouseEvent, items: MenuItem[]) => void;
   editor?: StripEditor;
   ctx: EditCtx | null;
-  /** after a keyboard promote: the time of the drop flag that takes focus */
-  focusDropAt: { current: number | null };
 }
 
 interface DragSpec {
@@ -215,8 +214,9 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       e.preventDefault();
       e.stopPropagation(); // pointer down on a drop never starts a scrub
       const d = m.drop;
-      // the possible drop's head promotes it in one click; the dashed line below it selects
-      if (m.kind === "possible" && edit.editable && edit.editor && e.clientY - box.top < HEAD_PX && !hiddenPossible(d, data.drops, view, widthPx)) {
+      // the possible drop's head promotes it in one click; the dashed line below it (or a possible
+      // drop whose head is hidden because another marker is close) selects
+      if (m.kind === "possible" && edit.editable && edit.editor && e.clientY - box.top < HEAD_PX && !possibleHeadHidden(d, data.drops, view, widthPx)) {
         // promote on release inside the head: a press that drags off cancels
         const ed = edit.editor;
         const inHead = (ev: PointerEvent) => {
@@ -331,7 +331,8 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
   for (const d of data.drops) {
     if (!inView(d.t, d.t, view) || (!d.visible && hiddenPossible(d, data.drops, view, widthPx))) continue;
     const current = selectedDrop(selection, d);
-    const name = `${dropAccessibleName(data, d)}${!d.visible && edit.editable ? " Make it a drop." : ""}`;
+    const name = dropAccessibleName(data, d);
+    const head = !d.visible && edit.editable && !possibleHeadHidden(d, data.drops, view, widthPx);
     items.push({
       t: d.t,
       layer: d.visible ? 3 : 2,
@@ -358,25 +359,21 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
         <button
           key={`q${d.t}`}
           type="button"
-          className={`drop-flag possible${current ? " selected" : ""}`}
+          className={`drop-flag possible${head ? "" : " no-head"}${current ? " selected" : ""}`}
           style={{ left: `${timeToX(d.t, view, widthPx)}px` }}
           title={name}
           data-t={d.t}
           aria-label={name}
           aria-current={current || undefined}
-          onClick={(e) => {
-            if (e.detail !== 0) return;
-            // the head is a promote button; without edits it selects
-            if (edit.editable && edit.editor) {
-              edit.focusDropAt.current = d.t; // focus follows to the new drop flag
-              edit.editor.onEdit(edits.promote(data, d));
-            }
-            else onSelect({ kind: "possible", t: d.t }, d.t);
-          }}
+          // keyboard activation selects (promote with the panel's Make it a drop, or D); the
+          // mouse promotes from the head in onPointerDown
+          onClick={(e) => e.detail === 0 && onSelect({ kind: "possible", t: d.t }, d.t)}
         >
-          <span className="drop-head" aria-hidden="true">
-            <span className="flag" />+
-          </span>
+          {head && (
+            <span className="drop-head" aria-hidden="true">
+              <span className="flag" />+
+            </span>
+          )}
         </button>
       ),
     });
@@ -420,16 +417,6 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const noBeats = !!data && data.grid.beats.length === 0;
-  const focusDropAt = useRef<number | null>(null);
-  useEffect(() => {
-    const t = focusDropAt.current;
-    if (t === null) return;
-    const el = document.querySelector<HTMLElement>(`.song-map .drop-flag:not(.possible)[data-t="${t}"]`);
-    if (el) {
-      focusDropAt.current = null;
-      el.focus();
-    }
-  });
   const ctx = useMemo<EditCtx | null>(
     () =>
       editor && data
@@ -438,7 +425,6 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
     [editor, data, state.readOnly, noBeats],
   );
   const rowEdit: RowEdit = {
-    focusDropAt,
     editable,
     startDrag,
     drag,

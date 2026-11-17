@@ -320,8 +320,9 @@ def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
         m = _match(out, e.t, tol, anchor=False)
         flags["drops_confirmed"][i] = m is None
         if m is not None:
+            # heard right by ear: timed, but beat_unsure / phase_contested stay (Phase 2b still
+            # places the cut on a kick onset inside an unsure span, R12)
             m.confirmed = True
-            m.beat_unsure = m.phase_contested = False
             m.timed = not m.off_downbeat
     for j, d in enumerate(out):
         d.id = f"d{j + 1}"
@@ -340,6 +341,11 @@ def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
         return []
     start, end = stored.songs[0].start, stored.songs[-1].end
     bounds = [s.start for s in stored.songs[1:]]
+    shifted = _applied(ov, flags)
+    downs = np.array([b.t for b in _downbeats(g)])
+    if shifted and len(downs):  # like _snap_parts: analysed bounds sat on the analysed bar lines
+        snapped = [float(downs[int(np.argmin(np.abs(downs - b)))]) if _inside(b, shifted) else b for b in bounds]
+        bounds = sorted({b for b in snapped if start + _EPS < b < end - _EPS})
     bar_s = BEATS_PER_BAR * _period(g)
     for i, e in enumerate(ov.song_merges):
         near = [b for b in bounds if abs(b - e.t) <= bar_s + _EPS]

@@ -88,9 +88,12 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
 
     def set_it(p: Project) -> None:
         if p.master_audio is not None and p.master_audio.path != info.path:
-            # Another file is another set: the analysis edits were about the old one. A
-            # same-path re-export keeps them (re-snapped to the new analysis).
-            p.analysis_overrides = AnalysisOverrides()
+            # Another file is another set: the analysis edits were about the old one, so
+            # they are kept with the old path and come back if that path is set again. A
+            # same-path re-export keeps them in place (re-snapped to the new analysis).
+            if p.analysis_overrides != AnalysisOverrides():
+                p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
+            p.analysis_overrides = p.analysis_overrides_by_master.pop(info.path, AnalysisOverrides())
         p.master_audio = info
         # Every result belongs to the old master: start over (offline recordings, which
         # cannot be re-synced now, stay pending rather than keep a stale offset).
