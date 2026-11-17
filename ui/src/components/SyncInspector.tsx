@@ -31,7 +31,7 @@ import {
   type Zoom,
 } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
-import { ROLES } from "./CameraCard";
+import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import CheckPointStrip, { TimeBar } from "./CheckPointStrip";
 import ConfirmDialog from "./ConfirmDialog";
 import ManualOffset, { timeAndTc } from "./ManualOffset";
@@ -115,7 +115,7 @@ export default function SyncInspector(props: Props) {
   const hasResult = stored === "ok" || stored === "needs_review" || stored === "manual";
   const fitted = stored === "ok" || stored === "needs_review";
   const needsOffset = stored === "manual_required";
-  const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
+  const role = presetRoleLabel(camera.role);
   const label = recordingLabel(rec, camera, project);
   const fileShort = stemText(label);
   const checked = checkedByUser(sync);

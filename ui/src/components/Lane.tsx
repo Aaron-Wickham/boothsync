@@ -5,10 +5,10 @@ import { statusClass, statusLabel } from "../lib/status";
 import { formatOffset } from "../lib/timecode";
 import RecSuffix from "./RecSuffix";
 import { blockGeometry, MINUS, NAME_MIN_PX, SUFFIX_MIN_PX, type LaneInfo, type View } from "../lib/timeline";
-import { ROLES } from "./CameraCard";
+import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import CamChip from "./CamChip";
 
-export const roleLabel = (role: string) => ROLES.find(([v]) => v === role)?.[1] ?? role;
+export const roleLabel = presetRoleLabel;
 
 /** `H:MM:SS.mmm` with a true minus: block spans read aloud (DESIGN.md voice). */
 export const spanTime = (seconds: number) => formatOffset(seconds).replace("-", MINUS);

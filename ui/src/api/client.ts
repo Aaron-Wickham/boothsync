@@ -95,6 +95,8 @@ export const api = {
 
   setColor: (id: string, recId: string, profile: ColorProfile | null) =>
     request<Recording>("PUT", `${base(id)}/recordings/${seg(recId)}/color`, { profile }),
+  deleteRecording: (id: string, recId: string) => request<{ ok: true }>("DELETE", `${base(id)}/recordings/${seg(recId)}`),
+  processRecording: (id: string, recId: string) => request<Job[]>("POST", `${base(id)}/recordings/${seg(recId)}/process`),
   cancelJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/cancel`),
   retryJob: (jobId: string) => request<Job>("POST", `/api/jobs/${seg(jobId)}/retry`),
   acceptSync: (id: string, recId: string) => request<SyncResult>("POST", `${base(id)}/sync/${seg(recId)}/accept`),

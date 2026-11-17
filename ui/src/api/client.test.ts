@@ -183,3 +183,16 @@ describe("effects, defaults and clips", () => {
     await expect(api.patchClips("p1", [])).rejects.toMatchObject({ status: 409, code: "no_analysis" });
   });
 });
+
+describe("recording remove and process", () => {
+  it("deletes a recording and processes one", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response("[]", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.deleteRecording("p1", "r/1");
+    await api.processRecording("p1", "r1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects/p1/recordings/r%2F1");
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/projects/p1/recordings/r1/process");
+    expect(fetchMock.mock.calls[1][1].method).toBe("POST");
+  });
+});

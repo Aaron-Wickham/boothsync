@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError } from "../lib/errors";
+import { MOTIONS, PRESET_ROLES } from "../lib/cameraOptions";
 import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
 import { formatDuration } from "../lib/timecode";
@@ -11,17 +12,6 @@ import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
 import RecordingRow from "./RecordingRow";
 
-export const ROLES: [Role, string][] = [
-  ["wide", "Wide"],
-  ["decks", "Decks"],
-  ["dj_face", "DJ face"],
-  ["crowd", "Crowd"],
-  ["other", "Other"],
-];
-const MOTIONS: [Motion, string][] = [
-  ["fixed", "Fixed"],
-  ["mobile", "Mobile"],
-];
 
 interface Props {
   project: Project;
@@ -209,7 +199,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         <label className="inline-field">
           Role
           <select className="input" value={view.role} disabled={readOnly} onChange={(e) => void save({ role: e.target.value as Role }, "role")}>
-            {ROLES.map(([v, l]) => (
+            {PRESET_ROLES.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>

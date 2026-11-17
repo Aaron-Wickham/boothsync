@@ -6,7 +6,7 @@ import { recordingLabel } from "../lib/recordingLabel";
 import { driftText, nudgedText, rowStatus } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
 import RecSuffix from "./RecSuffix";
-import { ROLES } from "./CameraCard";
+import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import { ProgressBar } from "./JobProgress";
 
 export interface SyncRow {
@@ -63,7 +63,7 @@ export default function SyncTable({ rows, project, fps, selected, onSelect, onOp
           const status = rowStatus(sync, syncJob);
           const stored = sync?.status;
           const fitted = stored === "ok" || stored === "needs_review";
-          const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
+          const role = presetRoleLabel(camera.role);
           const label = recordingLabel(rec, camera, project);
           const warn = openWarn(sync);
           const isSel = rec.id === selected;
