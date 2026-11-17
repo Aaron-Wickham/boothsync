@@ -58,6 +58,10 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },
   { keys: "⇧ wheel", action: "Pan" },
   { keys: "↵", action: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
+  { keys: "[ ]", action: "Previous or next drop" },
+  { keys: "⇧N", action: "Next thing to check in the song map" },
+  { keys: "A", action: "Play from 2 bars before the selected drop, boundary or stretch" },
+  { keys: "Esc", action: "Clear the song map selection" },
 ];
 
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */

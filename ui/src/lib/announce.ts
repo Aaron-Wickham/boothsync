@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Job, Project } from "../api/types";
+import type { Job, JobKind, Project } from "../api/types";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
 
@@ -18,8 +18,27 @@ function cameraLabel(project: Project | null, job: Job): string | null {
  */
 const SPEAK_GAP_MS = 1000;
 
+/**
+ * Job kinds whose done / failed announcements a mounted screen speaks itself, with the result
+ * (the Timeline's song map says "Music analysis done: 9 drops, 1 song."). Counted, so two claims
+ * from the same screen across a remount never release each other.
+ */
+const claimed = new Map<JobKind, number>();
+
+/** While mounted, the generic "{Kind} done." / "{Kind} failed" lines for `kind` are left to the caller. */
+export function useClaimAnnouncements(kind: JobKind) {
+  useEffect(() => {
+    claimed.set(kind, (claimed.get(kind) ?? 0) + 1);
+    return () => {
+      const n = (claimed.get(kind) ?? 1) - 1;
+      if (n > 0) claimed.set(kind, n);
+      else claimed.delete(kind);
+    };
+  }, [kind]);
+}
+
 /** Messages are spoken one per second so none is overwritten; a zero-width toggle makes a repeat re-read. */
-function useSpeechQueue(): [string, (text: string) => void] {
+export function useSpeechQueue(): [string, (text: string) => void] {
   const [message, setMessage] = useState("");
   const queue = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,7 +80,7 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
     const prev = seen.current;
     for (const j of jobs) {
       const before = prev.get(j.id);
-      if (before === undefined || before === j.status) continue;
+      if (before === undefined || before === j.status || claimed.has(j.kind)) continue;
       const cam = cameraLabel(projectRef.current, j);
       const what = cam ? ` for ${cam}` : "";
       if (j.status === "failed") {

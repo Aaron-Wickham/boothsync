@@ -32,6 +32,27 @@ describe("getEnvelope", () => {
   });
 });
 
+describe("music analysis", () => {
+  it("GETs the analysis view and POSTs a re-run", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "pending", detail: "no_master" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "a1", kind: "analyze", status: "queued" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await api.getAnalysis("p 1")).toEqual({ status: "pending", detail: "no_master" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects/p%201/analysis");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET" });
+    expect(await api.reanalyze("p1")).toMatchObject({ id: "a1", kind: "analyze" });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/projects/p1/analysis");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("a re-run while one runs is a 409 analysis_running", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "analysis_running" }), { status: 409 })));
+    await expect(api.reanalyze("p1")).rejects.toMatchObject({ status: 409, code: "analysis_running" });
+  });
+});
+
 describe("subscribe", () => {
   it("emits reconnected on every open and reconnects after 1 s", () => {
     vi.useFakeTimers();

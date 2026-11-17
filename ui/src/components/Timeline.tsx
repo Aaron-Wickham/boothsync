@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
-import type { Fps } from "../api/types";
+import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import type { Fps, Grid } from "../api/types";
 import { peakScale, prepare, token } from "../lib/canvas";
+import { beatLines } from "../lib/songMap";
 import {
   frameTicks,
   signedTimecode,
@@ -18,6 +19,20 @@ import { useCanvasSize } from "./CheckPointStrip";
 import Lane, { LaneHead } from "./Lane";
 
 export type MasterState = "ok" | "offline" | "unset";
+
+/** The song map's pieces (Phase 2a), placed by the timeline so they share its view, width and playhead. */
+export interface SongMapSlots {
+  /** head cell beside the strip */
+  head: ReactNode;
+  /** songs row + parts row, between the ruler and the master lane */
+  strip: ReactNode;
+  /** drop lines through the master lane */
+  masterOverlay: ReactNode;
+  /** the effective beat grid, drawn in the master waveform canvas */
+  grid: Grid | null;
+  /** draw the grid at the disabled 45% (an out-of-date analysis) */
+  gridDim: boolean;
+}
 
 interface Props {
   projectId: string;
@@ -43,13 +58,24 @@ interface Props {
   onZoomAt: (factor: number, anchorT: number) => void;
   /** Pan, seconds. */
   onPan: (dt: number) => void;
+  songMap?: SongMapSlots;
 }
 
 /** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
 const PINCH_ZOOM = 0.01;
 const WHEEL_ZOOM = 0.002;
 
-function MasterWave({ span, view, widthPx, dim }: { span: MasterPeaks | null; view: View; widthPx: number; dim: boolean }) {
+interface WaveProps {
+  span: MasterPeaks | null;
+  view: View;
+  widthPx: number;
+  dim: boolean;
+  grid: Grid | null;
+  gridDim: boolean;
+}
+
+/** The master waveform; the beat grid is drawn under the peaks once a beat is at least 8 px wide. */
+function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(box);
@@ -58,8 +84,20 @@ function MasterWave({ span, view, widthPx, dim }: { span: MasterPeaks | null; vi
     const c = canvas.current;
     if (!el || !c || widthPx <= 0) return;
     const p = prepare(c, widthPx, el.clientHeight);
-    if (!p || !span || span.peaks.length < 2) return;
+    if (!p) return;
     const { ctx, h } = p;
+    const lines = grid ? beatLines(grid, view, widthPx) : [];
+    if (lines.length) {
+      const down = token(el, "--border-strong");
+      const beat = token(el, "--border");
+      ctx.globalAlpha = gridDim ? 0.45 : 1;
+      for (const l of lines) {
+        ctx.fillStyle = l.down ? down : beat;
+        ctx.fillRect(Math.round(l.x), 0, 1, h);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (!span || span.peaks.length < 2) return;
     const mid = h / 2;
     const n = span.peaks.length / 2;
     const k = peakScale(span.peaks);
@@ -74,7 +112,7 @@ function MasterWave({ span, view, widthPx, dim }: { span: MasterPeaks | null; vi
       const bot = mid - (span.peaks[2 * i] / k) * (mid - 2);
       ctx.fillRect(x, top, Math.max(1, bw), Math.max(1, bot - top));
     }
-  }, [span, view.start, view.end, widthPx, size]);
+  }, [span, view.start, view.end, widthPx, size, grid, gridDim]);
   return (
     <div ref={box} className={`tl-wave${dim ? " dim" : ""}`}>
       <canvas ref={canvas} aria-hidden="true" />
@@ -97,7 +135,7 @@ function OutsideMaster({ view, widthPx, masterDuration }: { view: View; widthPx:
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const size = useCanvasSize(tracks);
   const live = useRef(props);
@@ -164,6 +202,7 @@ export default function Timeline(props: Props) {
     <section className="timeline panel" aria-label="Timeline">
       <div className="tl-heads">
         <div className="tl-head ruler-head" />
+        {songMap?.head}
         <div className="tl-head master-head strong">Master</div>
         {lanes.map((l) => (
           <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} />
@@ -196,8 +235,12 @@ export default function Timeline(props: Props) {
             </span>
           ))}
         </div>
+        {songMap?.strip}
         <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane">
-          {master === "ok" && <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} />}
+          {master === "ok" && (
+            <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} grid={songMap?.grid ?? null} gridDim={songMap?.gridDim ?? false} />
+          )}
+          {songMap?.masterOverlay}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
           {master === "offline" && <span className="lane-note">Master audio is offline. Connect the drive.</span>}
           {master === "unset" && <span className="lane-note">No master audio yet.</span>}

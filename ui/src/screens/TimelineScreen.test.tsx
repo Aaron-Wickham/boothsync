@@ -10,7 +10,7 @@ vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
     ...actual,
-    api: { ...actual.api, getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn() },
+    api: { ...actual.api, getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn() },
     subscribe: vi.fn(),
   };
 });
@@ -78,6 +78,7 @@ beforeEach(() => {
   a.getProject.mockResolvedValue(set012());
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
+  a.getAnalysis.mockResolvedValue({ status: "pending", job_id: "a1", progress: 0, message: "" });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(TRACK_W);
   play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
   pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});

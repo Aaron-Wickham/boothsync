@@ -1,4 +1,5 @@
 import type {
+  AnalysisView,
   Camera,
   ColorProfile,
   CameraPatch,
@@ -121,6 +122,11 @@ export const api = {
         points: String(points),
       })}`,
     ),
+
+  /** The effective music analysis with its status (GET also queues a due analysis on the engine). */
+  getAnalysis: (id: string) => request<AnalysisView>("GET", `${base(id)}/analysis`),
+  /** Re-run the music analysis: 409 analysis_running, 400 master_offline / no_master. */
+  reanalyze: (id: string) => request<Job>("POST", `${base(id)}/analysis`),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),

@@ -1,0 +1,368 @@
+import { memo, type ReactNode } from "react";
+import type { AnalysisData, EffectiveDrop, Job } from "../api/types";
+import {
+  analysedFooter,
+  barsIn,
+  bpmText,
+  CHECK_ROWS,
+  confidenceText,
+  COPY,
+  dropDescription,
+  dropName,
+  dropReasons,
+  editCount,
+  energyLevel,
+  fmtRange,
+  fmtTime,
+  nearestBeat,
+  orphanLines,
+  partLabel,
+  partSong,
+  provenance,
+  songBpmText,
+  songName,
+  toCheck,
+  unsureSummary,
+  type CheckItem,
+  type MapState,
+  type Resolved,
+} from "../lib/songMap";
+import JobProgress from "./JobProgress";
+import type { SelectFn } from "./SongMap";
+
+interface Props {
+  state: MapState;
+  selection: Resolved | null;
+  onSelect: SelectFn;
+  /** ⇧N: select and seek to the next thing to check */
+  onCheckNext: () => void;
+  /** POST /analysis (Retry / Re-run analysis) */
+  onRerun: () => void;
+  rerunDisabled: boolean;
+  /** why the last re-run failed to start */
+  rerunError: string | null;
+  /** the running analysis job, for the progress bar */
+  job: Job | null;
+  /** whole minutes left for that job, once known */
+  etaMin: number | null;
+  /** Task 9: the edit buttons of a variant (drop nudges, Remove drop, Make it a drop, names, Move beat 1, ...) */
+  renderActions?: (item: Resolved) => ReactNode;
+  /** Task 9: "Reset edits…" beside "Your edits: {n}" */
+  editsAction?: ReactNode;
+  /** Task 9: the ⋯ menu in the panel header (same items as the context menu) */
+  headerMenu?: ReactNode;
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const EPS = 1e-6;
+
+function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="facts">
+      {rows.map(([term, value]) => (
+        <div key={term} className="fact">
+          <dt>{term}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const mono = (text: string) => <span className="mono">{text}</span>;
+
+function Progress({ job, etaMin }: { job: Job; etaMin: number | null }) {
+  return (
+    <div className="row">
+      <div className="grow">
+        <JobProgress job={job} label="Music analysis" />
+      </div>
+      {etaMin != null && <span className="job-eta">{`~${etaMin} min`}</span>}
+    </div>
+  );
+}
+
+const dropsIn = (a: AnalysisData, start: number, end: number) => a.drops.filter((d) => d.t >= start - EPS && d.t < end - EPS);
+const dropCounts = (drops: EffectiveDrop[]) => {
+  const n = drops.filter((d) => d.visible).length;
+  return `${plural(n, "drop")} · ${drops.length - n} possible`;
+};
+const barsText = (b: [number, number] | null) => (b ? `${b[0]}–${b[1]} · ${plural(b[1] - b[0] + 1, "bar")}` : "");
+
+function title(a: AnalysisData | null, sel: Resolved | null): string {
+  if (!a || !sel) return "Song map";
+  switch (sel.kind) {
+    case "drop":
+    case "possible":
+      return dropName(a, sel.drop);
+    case "song":
+      return songName(sel.song, sel.index);
+    case "boundary":
+      return "Song boundary";
+    case "part": {
+      const s = partSong(a, sel.part);
+      return `${partLabel(sel.part)}${s ? ` · ${songName(s.song, s.index)}` : ""}`;
+    }
+    case "range":
+      return `${sel.parts.length} parts selected`;
+    case "unsure":
+      return "Beat unsure";
+    case "contested":
+      return "Bar start unsure";
+  }
+}
+
+function DropBody({ a, d }: { a: AnalysisData; d: EffectiveDrop }) {
+  const beat = nearestBeat(a.grid, d.t);
+  const reasons = dropReasons(d);
+  return (
+    <>
+      <Facts rows={[["Time", mono(fmtTime(d.t))], ["Bar", String(d.bar)], ...(d.visible && beat ? [["Beat", String(beat.beat_in_bar)] as [string, ReactNode]] : [])]} />
+      <p>
+        {dropDescription(d)} {confidenceText(d)}
+        {d.visible && (
+          <>
+            <br />
+            {provenance(d)}
+          </>
+        )}
+      </p>
+      {!d.visible && <p className="muted">{COPY.possibleConsequence}</p>}
+      {reasons.length > 0 && (
+        <ul className="reasons">
+          {reasons.map((r) => (
+            <li key={r.text} className={`reason${r.level === "info" ? " info" : ""}`}>
+              <span className={`wi ${r.level === "info" ? "info" : "warn"}`} aria-hidden="true">
+                {r.level === "info" ? "ⓘ" : "▲"}
+              </span>
+              {r.level === "info" && <span className="sr-only">Note: </span>}
+              <span>{r.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
+  switch (sel.kind) {
+    case "drop":
+    case "possible":
+      return <DropBody a={a} d={sel.drop} />;
+    case "song": {
+      const s = sel.song;
+      return (
+        <Facts
+          rows={[
+            ["Range", mono(fmtRange(s.start, s.end))],
+            ["Bars", (barsIn(a.grid, s.start, s.end) ?? []).join("–")],
+            ["Tempo", songBpmText(a.grid, s)],
+            ["Drops", dropCounts(dropsIn(a, s.start, s.end))],
+          ]}
+        />
+      );
+    }
+    case "boundary": {
+      const bar = barsIn(a.grid, sel.t, a.songs[sel.index].end)?.[0];
+      return (
+        <Facts
+          rows={[
+            ["Time", mono(fmtTime(sel.t))],
+            ...(bar ? [["Bar", String(bar)] as [string, ReactNode]] : []),
+            ["Between", `${songName(a.songs[sel.index - 1], sel.index - 1)} and ${songName(a.songs[sel.index], sel.index)}`],
+          ]}
+        />
+      );
+    }
+    case "part": {
+      const p = sel.part;
+      const bars = barsIn(a.grid, p.start, p.end);
+      const energy = energyLevel(a.energy, bars);
+      return (
+        <Facts
+          rows={[
+            ...(p.name ? [["Kind", partLabel({ kind: p.kind, name: null })] as [string, ReactNode]] : []),
+            ["Range", mono(fmtRange(p.start, p.end))],
+            ...(bars ? [["Bars", barsText(bars)] as [string, ReactNode]] : []),
+            ...(energy ? [["Energy", energy] as [string, ReactNode]] : []),
+          ]}
+        />
+      );
+    }
+    case "range":
+      return <Facts rows={[["Range", mono(fmtRange(sel.start, sel.end))], ["Bars", barsText(barsIn(a.grid, sel.start, sel.end))]]} />;
+    case "unsure":
+    case "contested": {
+      const [s, e] = sel.span;
+      return (
+        <>
+          <Facts
+            rows={[
+              ["Range", mono(fmtRange(s, e))],
+              ...(sel.kind === "contested" ? [["Bars", plural(((b) => (b ? b[1] - b[0] + 1 : 0))(barsIn(a.grid, s, e)), "bar")] as [string, ReactNode]] : []),
+            ]}
+          />
+          <p>{sel.kind === "unsure" ? COPY.beatUnsure : COPY.barStartUnsure}</p>
+        </>
+      );
+    }
+  }
+}
+
+function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; onSelect: SelectFn; onCheckNext: () => void; editsAction?: ReactNode }) {
+  const items = toCheck(a);
+  const visible = a.drops.filter((d) => d.visible).length;
+  const unsure = unsureSummary(a.grid);
+  const edits = editCount(a.overrides);
+  const orphans = orphanLines(a.overrides);
+  const bpm = bpmText(a.grid.tempo.map(([, b]) => b));
+  const go = (c: CheckItem) => onSelect({ kind: c.kind, t: c.t }, c.t);
+  return (
+    <>
+      <div>
+        <p>{`${plural(a.songs.length, "song")}${bpm ? ` · ${bpm}` : ""}`}</p>
+        <p>{`${plural(visible, "drop")} · ${a.drops.length - visible} possible`}</p>
+      </div>
+      {visible === 0 && <p className="muted">{COPY.noDrops}</p>}
+      {a.songs.length === 1 && <p className="muted">{COPY.oneSong}</p>}
+      {items.length > 0 && (
+        <div>
+          <h3 className="side-sub">To check</h3>
+          <ul className="rows check-rows" aria-label="To check">
+            {items.slice(0, CHECK_ROWS).map((c) => (
+              <li key={`${c.kind}${c.t}`}>
+                <button type="button" className="check-row" onClick={() => go(c)}>
+                  <span className={`wi ${c.kind === "drop" ? "warn" : "warn dotted"}`} aria-hidden="true">
+                    {c.kind === "drop" ? "▲" : "┈"}
+                  </span>
+                  <span className="clamp">{c.label}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            {items.length > CHECK_ROWS && (
+              <button type="button" className="btn ghost" onClick={onCheckNext}>
+                {`+${items.length - CHECK_ROWS} more`}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={onCheckNext}>
+              Check next
+            </button>
+          </div>
+        </div>
+      )}
+      {unsure && (
+        <p className="reason info">
+          <span className="hatch-swatch" aria-hidden="true" />
+          {unsure}
+        </p>
+      )}
+      {edits > 0 && (
+        <div className="row">
+          <span className="grow">{`Your edits: ${edits}`}</span>
+          {editsAction}
+        </div>
+      )}
+      {orphans.length > 0 && (
+        <details className="reason-why orphans">
+          <summary>
+            <span className="wi info" aria-hidden="true">
+              ⓘ
+            </span>
+            {`${orphans.length} of your edits no longer match the new analysis and have no effect.`}
+          </summary>
+          <ul className="reasons">
+            {orphans.map((o) => (
+              <li key={o} className="reason info">
+                {o}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <p className="muted side-footer">{analysedFooter(a.created_at, a.timings)}</p>
+    </>
+  );
+}
+
+/** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
+function TimelineSide(props: Props) {
+  const { state, selection, onSelect, onCheckNext, onRerun, rerunDisabled, rerunError, job, etaMin, renderActions, editsAction, headerMenu } = props;
+  const a = state.data;
+  const sel = a ? selection : null;
+  const rerunBtn = (label: string, primary = false) => (
+    <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={rerunDisabled} onClick={onRerun}>
+      {label}
+    </button>
+  );
+
+  let status: ReactNode = null;
+  if (state.phase === "failed" && state.failure) {
+    status = (
+      <div className="notice error stack-tight">
+        <div className="grow">
+          <p>{state.failure.text}</p>
+          {state.failure.detail && (
+            <details className="reason-why">
+              <summary>Why</summary>
+              <p>{state.failure.detail}</p>
+            </details>
+          )}
+        </div>
+        {rerunBtn(state.failure.action === "retry" ? "Retry" : "Re-run analysis")}
+      </div>
+    );
+  } else if (state.phase === "stale") {
+    status = (
+      <div className="stack">
+        <div className="notice">
+          <p className="grow">{COPY.staleNotice}</p>
+        </div>
+        {state.live && job ? <Progress job={job} etaMin={etaMin} /> : rerunBtn("Re-run analysis", true)}
+      </div>
+    );
+  } else if ((state.phase === "queued" || state.phase === "running" || (state.phase === "ready" && state.live)) && job) {
+    status = <Progress job={job} etaMin={etaMin} />;
+  }
+
+  let body: ReactNode = null;
+  if (state.phase === "offline") body = <p className="muted">{COPY.offline}</p>;
+  else if (state.phase === "queued" && !job) body = <p className="muted">{COPY.queued}</p>;
+  else if (a && state.noBeats)
+    body = (
+      <>
+        <p>{COPY.noBeats}</p>
+        <p className="muted side-footer">{analysedFooter(a.created_at, a.timings)}</p>
+      </>
+    );
+  else if (a && sel)
+    body = (
+      <>
+        <ItemBody a={a} sel={sel} />
+        {renderActions?.(sel)}
+      </>
+    );
+  else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={onCheckNext} editsAction={editsAction} />;
+
+  return (
+    <section className="tl-side panel" aria-label="Song map details">
+      <div className="panel-head">
+        <h2 className="grow side-title">{title(a, sel)}</h2>
+        {headerMenu}
+      </div>
+      <div className="panel-body stack">
+        {status}
+        {rerunError && (
+          <p className="field-error" role="alert">
+            {rerunError}
+          </p>
+        )}
+        {body}
+      </div>
+    </section>
+  );
+}
+
+export default memo(TimelineSide);

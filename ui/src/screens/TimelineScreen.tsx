@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import { DropLines, SongMapHead, SongMapStrip, type SelectFn } from "../components/SongMap";
 import Timeline, { type MasterState } from "../components/Timeline";
+import TimelineSide from "../components/TimelineSide";
 import Transport from "../components/Transport";
+import type { Job } from "../api/types";
+import { useClaimAnnouncements, useSpeechQueue } from "../lib/announce";
+import { describeError } from "../lib/errors";
+import { useJobStats } from "../lib/jobs";
+import {
+  mapState,
+  nextCheck,
+  preRoll,
+  resolveSelection,
+  selectionTime,
+  stepDrop,
+  toCheck,
+  type Selection,
+} from "../lib/songMap";
+import { useAnalysis } from "../lib/useAnalysis";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
@@ -105,7 +122,7 @@ function release(el: HTMLMediaElement) {
 }
 
 export default function TimelineScreen() {
-  const { project, jobs } = useProjectContext();
+  const { project, jobs, readOnly } = useProjectContext();
   const fps = project.settings.fps ?? DEFAULT_FPS;
   const frame = fps.den / fps.num;
   const lanes = useMemo(() => laneData(project, jobs), [project, jobs]);
@@ -382,19 +399,98 @@ export default function TimelineScreen() {
     return out;
   }, [activeKey]);
 
+  // ---- song map: the analysis, its state, the selection (kept by kind and time, never by id) ----
+  const [mapSpoken, sayMap] = useSpeechQueue();
+  useClaimAnnouncements("analyze"); // "Music analysis done: 9 drops, 1 song." is said here, with the result
+  const analysis = useAnalysis(project.id, {
+    masterKey: `${project.master_audio?.path ?? ""}|${project.master_offline}`,
+    onAnnounce: sayMap,
+  });
+  const ms = useMemo(
+    () => mapState(analysis.view, { masterSet: master !== "unset", masterOffline: project.master_offline, engineLost: readOnly }),
+    [analysis.view, master, project.master_offline, readOnly],
+  );
+  const mapData = ms.data;
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const resolved = useMemo(() => (mapData ? resolveSelection(mapData, selection) : null), [mapData, selection]);
+  useEffect(() => {
+    // the item is gone (merged, removed, re-analysed away): back to the summary
+    if (selection && mapData && !resolved) setSelection(null);
+  }, [selection, mapData, resolved]);
+  const select = useCallback<SelectFn>(
+    (sel, seekT) => {
+      setSelection(sel);
+      if (seekT !== null) seekTo(seekT);
+    },
+    [seekTo],
+  );
+  const checkNext = useCallback(() => {
+    if (!mapData) return;
+    const ref = resolved && (resolved.kind === "drop" || resolved.kind === "contested") ? selectionTime(resolved) : live.current.t;
+    const c = nextCheck(toCheck(mapData), ref);
+    if (c) select({ kind: c.kind, t: c.t }, c.t);
+  }, [mapData, resolved, select]);
+  const [rerunError, setRerunError] = useState<string | null>(null);
+  const rerunBlocked = readOnly ? "Can't reach the engine." : ms.rerunBlocked;
+  const rerun = useCallback(async () => {
+    setRerunError(null);
+    try {
+      await analysis.reanalyze();
+    } catch (e) {
+      const msg = describeError(e, "Couldn't start the music analysis. Try again.");
+      setRerunError(msg);
+      throw new Error(msg);
+    }
+  }, [analysis]);
+  const rerunNow = useCallback(() => void rerun().catch(() => {}), [rerun]);
+  const jobStats = useJobStats(jobs);
+  const analysisJob = useMemo<Job | null>(() => {
+    const v = analysis.view;
+    if (!v || typeof v.progress !== "number") return null;
+    return {
+      id: v.job_id ?? "analysis", kind: "analyze", project_id: project.id, target: null,
+      status: ms.phase === "queued" ? "queued" : "running", progress: v.progress, message: v.message ?? "", error: null,
+    };
+  }, [analysis.view, ms.phase, project.id]);
+
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
-  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised });
-  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised };
+  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapData, resolved, select, checkNext });
+  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapData, resolved, select, checkNext };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (keys.current.maximised && !modalOpen()) setMaximised(null);
+        if (modalOpen()) return;
+        if (keys.current.maximised) setMaximised(null);
+        // a popover or menu closes first (its own handler); a field reverts first
+        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) setSelection(null);
         return;
       }
       if (modalOpen() || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = keys.current;
+      // song map keys: ⇧N, [ ], A (by e.code: the bracket keys move with the keyboard layout)
+      if (k.mapData) {
+        const sel = k.resolved;
+        const dropRef = sel && (sel.kind === "drop" || sel.kind === "possible") ? sel.drop.t : live.current.t;
+        if (e.shiftKey && e.code === "KeyN") {
+          e.preventDefault();
+          k.checkNext();
+          return;
+        }
+        if (!e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+          e.preventDefault();
+          const d = stepDrop(k.mapData.drops, dropRef, e.code === "BracketRight" ? 1 : -1);
+          if (d) k.select({ kind: d.visible ? "drop" : "possible", t: d.t }, d.t);
+          return;
+        }
+        if (!e.shiftKey && e.code === "KeyA" && sel) {
+          e.preventDefault();
+          k.seekTo(preRoll(k.mapData.grid, selectionTime(sel)));
+          k.play();
+          return;
+        }
+      }
       const now = live.current.t;
       const fr = live.current.frame;
       const act = (fn: () => void) => {
@@ -465,6 +561,9 @@ export default function TimelineScreen() {
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
         {spoken}
       </span>
+      <span className="sr-only" aria-live="polite" data-testid="song-map-live">
+        {mapSpoken}
+      </span>
       {master === "ok" && <audio ref={audioRef} src={api.masterUrl(project.id)} preload="auto" />}
 
       {master === "unset" && (
@@ -525,6 +624,7 @@ export default function TimelineScreen() {
         onFollow={following ? null : followNow}
       />
 
+      <div className={master === "unset" ? "tl-body solo" : "tl-body"}>
       <Timeline
         projectId={project.id}
         lanes={lanes}
@@ -543,7 +643,39 @@ export default function TimelineScreen() {
         onSeek={seekTo}
         onZoomAt={zoomAround}
         onPan={pan}
+        songMap={{
+          head: <SongMapHead state={ms} onRerun={rerun} rerunBlocked={rerunBlocked} />,
+          strip: (
+            <SongMapStrip
+              state={ms}
+              view={view}
+              widthPx={widthPx}
+              selection={resolved}
+              rawSelection={selection}
+              onSelect={select}
+              onRerun={rerunNow}
+              rerunDisabled={!!rerunBlocked}
+            />
+          ),
+          masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
+          grid: mapData?.grid ?? null,
+          gridDim: ms.dim,
+        }}
       />
+      {master !== "unset" && (
+        <TimelineSide
+          state={ms}
+          selection={resolved}
+          onSelect={select}
+          onCheckNext={checkNext}
+          onRerun={rerunNow}
+          rerunDisabled={!!rerunBlocked}
+          rerunError={rerunError}
+          job={analysisJob}
+          etaMin={analysisJob ? (jobStats.jobEta[analysisJob.id] ?? null) : null}
+        />
+      )}
+      </div>
     </div>
   );
 }
