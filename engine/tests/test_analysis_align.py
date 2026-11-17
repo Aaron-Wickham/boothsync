@@ -280,3 +280,18 @@ def test_span_values_are_plain_floats():
     g = G.build_grid(RawBeats(beats=[0.5 + P * k for k in range(40)], downbeats=[0.5]), G.low_onset_from_signal(
         master, SR, G.ENV_RATE), G.ENV_RATE, (0.0, len(master) / SR))
     assert g.unsure and all(type(x) is float for span in g.unsure for x in span)
+
+
+@pytest.mark.parametrize("bias, kick", [(-0.018, -0.027), (0.018, 0.027), (-0.022, -0.027), (0.022, 0.027),
+                                        (-0.026, -0.027), (0.026, 0.027), (-0.030, -0.030), (0.030, 0.030)])
+def test_band_reference_fails_closed(bias, kick):
+    """Reviewer r5/refbias.py: one track whose hats and mids sit `bias` off its kick all through, and
+    in ZONE the kick alone moves by about the same. The same-stretch reference is beyond
+    ALIGN_REF_MAX, so it cannot be trusted -- treating it as 0 let the bands' constant bias
+    'corroborate' the kick move (32 confident beats 26-30 ms off). No usable reference: unsure."""
+    master, drums, beats = synth(bars=24, zone=ZONE, shift=kick, parts=("kick",),
+                                 offsets=lambda part, i: bias if part != "kick" else 0.0)
+    kick_env, bands = envs(master, drums)
+    a = G.align_grid(grid_of(beats), kick_env, RATE, bands)
+    assert a.shifted == [] and contract(a, beats) == []
+    assert np.all(arr(a, "confidence")[ZONE[0] + 2 : ZONE[1] - 2] < G.CONF_THRESHOLD)

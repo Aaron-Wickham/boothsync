@@ -165,7 +165,7 @@ ALIGN_PEAK_SEP = 0.010  # s: a kick-envelope peak is the maximum over at least t
 ALIGN_PEAK_FRAC = 0.3  # a kick peak is significant at this fraction of the typical per-beat peak
 ALIGN_CORROB = 0.015  # s: a master band's folded onset peak must sit this close to the kick shift
 ALIGN_REF_BEATS = 64  # clean beats this close to a stretch give its bands' reference folds
-ALIGN_REF_MAX = 0.015  # s: a band reference may carry the corroboration at most this far (else 0)
+ALIGN_REF_MAX = 0.015  # s: a band reference beyond this is not trusted: no corroboration (fail closed)
 FOLD_CONTRAST = 1.5  # a band fold whose peak is under this x its median says nothing
 FOLD_REF_CONTRAST = 1.2  # ... for a reference fold (many beats, several tracks: broader)
 
@@ -1219,9 +1219,9 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
     with a consistent offset (`_kick_stretches`) are checked against the master: the 8th-note
     folds (`_fold`) of the "hats" and "mids" onset functions (`band_envs`, `band_onset_envelopes`,
     all envelopes at `env_rate`) over the stretch must both peak within ALIGN_CORROB of the same
-    shift, modulo an 8th note, measured from where that band's fold peaks on nearby clean beats
-    (each band's own timing bias, which varies from track to track: about -30..+5 ms on the real
-    masters). Corroborated: every beat of the stretch moves by the stretch's median offset (one value
+    shift, modulo an 8th note, measured from where that band's fold peaks on the clean beats of the
+    same continuous stretch (each band's own timing bias, which varies from track to track: about
+    -30..+5 ms on the real masters). No such reference within ALIGN_REF_MAX: not corroborated. Corroborated: every beat of the stretch moves by the stretch's median offset (one value
     for the stretch, never per-beat snapping, ruling R6); confidences, bars and tempo stay, the
     tempo entries keep following their downbeats, and the stretch is recorded in `Grid.shifted`.
     Not corroborated (the kick alone disagrees: a different kick pattern, a second deck): the
@@ -1263,13 +1263,14 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
         brk[1:] |= r
         brk[:-1] |= r
 
-    def ref_peak(env: np.ndarray, i0: int, j0: int) -> float:
+    def ref_peak(env: np.ndarray, i0: int, j0: int) -> float | None:
         """The band's own timing bias: where its fold peaks on the clean beats (confident, kick on
         the grid) of the same continuous stretch as [i0, j0) -- walking out from it, up to
         ALIGN_REF_BEATS each side, stopping at an unsure beat, another group or an interval
-        break. Fewer than 16 such beats, no clear peak, or a bias over ALIGN_REF_MAX (the
-        reference must never carry a corroboration further than that: it may come from the
-        previous track of a seamless mix): 0 (the band envelopes are zero-phase)."""
+        break. Fails closed: fewer than 16 such beats, no clear peak, or a bias over
+        ALIGN_REF_MAX (it may come from the previous track of a seamless mix, or the bands of this
+        track sit that far off its kick, so a kick-only move of about that much would look
+        corroborated) -> None, and the stretch is not corroborated."""
         sel = []
         for ks, step in ((range(i0 - 1, -1, -1), 1), (range(j0, len(t)), -1)):
             for n, k in enumerate(ks):
@@ -1279,10 +1280,10 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
                 if clean[k]:
                     sel.append(k)
         if len(sel) < 16:
-            return 0.0
+            return None
         sel = np.array(sorted(sel))
         pk = _fold_peak(_fold(env, rate, t[sel], p[sel]), float(np.median(p[sel])), FOLD_REF_CONTRAST)
-        return pk if pk is not None and abs(pk) <= ALIGN_REF_MAX else 0.0
+        return pk if pk is not None and abs(pk) <= ALIGN_REF_MAX else None
 
     new_t, new_c = t.copy(), conf.copy()
     shifted = list(grid.shifted)
@@ -1296,7 +1297,7 @@ def align_grid(grid: Grid, kick_env: np.ndarray, env_rate: int, band_envs: dict[
                     break
                 pk = _fold_peak(_fold(envs[name], rate, t[i:j], p[i:j]), per)
                 ref = ref_peak(envs[name], i0, j0)
-                ok = ok and pk is not None and abs(_wrap8(pk - ref - m, per)) <= ALIGN_CORROB
+                ok = ok and pk is not None and ref is not None and abs(_wrap8(pk - ref - m, per)) <= ALIGN_CORROB
         if ok:
             new_t[i:j] = t[i:j] + m
             shifted.append((round(float(new_t[i]), 4), round(float(new_t[j - 1]), 4), round(m * 1e3, 1)))
