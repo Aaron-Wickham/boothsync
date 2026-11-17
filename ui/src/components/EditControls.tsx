@@ -333,7 +333,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const oneCamera = !!edit && shares.length === 1;
   const { cams, equal, values } = projectMix(project, view);
   const shareMap = Object.fromEntries(shares.map((s) => [s.camera_id, s]));
-  const block = !edit ? generateBlock(view, analysis) : null;
+  // the engine says the edit is blocked (edit or not); a.blocked then carries the same text
+  const block = generateBlock(view, analysis);
+  const engineDown = !!blocked && blocked !== block?.text;
   const unreadable = !edit && view.warning?.code === "edit_unreadable";
   const footage = Object.values(view.footage);
   const checking = footage.some((s) => s === "running" || s === "pending");
@@ -383,7 +385,17 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Edit actions" />}
       </div>
       <div className="panel-body stack">
-        {blocked && <Why id={reasonIds.blocked}>{blocked}</Why>}
+        {blocked && (edit || engineDown) && (
+          <Why id={reasonIds.blocked}>
+            {blocked}
+            {!engineDown && block?.link && (
+              <>
+                {" "}
+                <Link to={`/p/${project.id}/sync`}>Go to sync review</Link>
+              </>
+            )}
+          </Why>
+        )}
         {unreadable && (
           <p className="reason">
             <span className="wi warn" aria-hidden="true">
@@ -413,12 +425,12 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                 type="button"
                 className="btn primary"
                 disabled={!!block || !!blocked || a.generating}
-                aria-describedby={block && !blocked ? reasonIds.gen : bid}
+                aria-describedby={block && !engineDown ? reasonIds.gen : bid}
                 onClick={a.generate}
               >
                 {a.generating ? "Generating…" : "Generate edit"}
               </button>
-              {block && !blocked && (
+              {block && !engineDown && (
                 <Why id={reasonIds.gen}>
                   {block.text}
                   {block.link && (

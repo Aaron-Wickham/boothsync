@@ -613,6 +613,32 @@ describe("Disabled controls name their reason for every control", () => {
     expect(describedBy(s.getByRole("radiogroup", { name: "Cameras" }))).toBe("Needs two cameras with footage.");
   });
 
+  it("blocked with an edit: Re-roll, lock, Energy and the mix are disabled, linked to the reason", async () => {
+    a.getEdit.mockResolvedValue(mkView({ status: "blocked", blocked_reason: "no_synced_camera" }));
+    renderScreen();
+    const p = within(await panel());
+    const reason = "Sync at least one camera to generate an edit.";
+    for (const n of ["Re-roll all", "Cam 1 Wide target"]) {
+      const el = p.queryByRole("button", { name: n }) ?? p.getByRole("slider", { name: n });
+      expect(el).toBeDisabled();
+      expect(describedBy(el)).toContain(reason);
+    }
+    for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
+    expect(describedBy(p.getByRole("radiogroup", { name: "Energy" }))).toContain(reason);
+    expect(p.getByRole("link", { name: "Go to sync review" })).toHaveAttribute("href", "/p/p1/sync");
+    expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
+    await press(75);
+    const s = within(inspector());
+    for (const n of ["Lock shot", "Re-roll shot"]) {
+      expect(s.getByRole("button", { name: n })).toBeDisabled();
+      expect(describedBy(s.getByRole("button", { name: n }))).toContain(reason);
+    }
+    lockKey();
+    rerollKey();
+    expect(a.patchShots).not.toHaveBeenCalled();
+    expect(a.generateEdit).not.toHaveBeenCalled();
+  });
+
   it("the shot's Lock and camera menu point at the engine wait text", async () => {
     renderScreen();
     await press(75);

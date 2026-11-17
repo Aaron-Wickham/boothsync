@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import type { EditRange, EditSettingsPatch, EditView, PartRate, Project, Shot } from "../api/types";
-import { clockWords, clampTyped, plural, withPartOverride, type Energy } from "./editPanel";
+import { clockWords, clampTyped, generateBlock, plural, withPartOverride, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
 
 export const ENGINE_WAIT = "Reconnecting to the engine…";
@@ -13,7 +13,7 @@ export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s)
 
 /** What the panel, the inspectors, the menus and the keys all call. Every verb says what happened in the live region. */
 export interface EditActions {
-  /** edit verbs are refused: the engine is not reachable */
+  /** edit verbs are refused, and why: the engine is not reachable, or the engine says the edit is blocked (no analysis, nothing synced) */
   blocked: string | null;
   /** a request is in flight, and what it is called */
   busy: "Saving…" | "Updating…" | null;
@@ -58,13 +58,15 @@ interface Args {
   project: Pick<Project, "cameras" | "id">;
   shots: Shot[];
   engineLost: boolean;
+  /** the music analysis, for the reason when the engine says the edit is blocked */
+  analysis: AnalysisBrief;
   speak: (text: string) => void;
 }
 
 const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : e.detail || "Try again.");
 
 /** The edit verbs: each runs one request on useEdit, then (once the new view has been drawn) announces the result. */
-export function useEditActions({ edit, project, shots, engineLost, speak }: Args): EditActions {
+export function useEditActions({ edit, project, shots, engineLost, analysis, speak }: Args): EditActions {
   const live = useRef({ edit, shots, project, speak });
   live.current = { edit, shots, project, speak };
   const [genFail, setGenFail] = useState<{ detail: string } | null>(null);
@@ -82,14 +84,16 @@ export function useEditActions({ edit, project, shots, engineLost, speak }: Args
     if (tick) tick.fn(live.current.edit.view, live.current.edit.error);
   }, [tick]);
 
-  const blocked = engineLost ? ENGINE_WAIT : null;
+  // blocked by the engine (edit or not): the same reason Generate edit gives
+  const view = edit.view;
+  const blocked = engineLost ? ENGINE_WAIT : view?.status === "blocked" ? (generateBlock(view, analysis)?.text ?? null) : null;
   const say = useCallback((t: string) => live.current.speak(t), []);
 
   /** run one edit request; `ok` says what happened once the answer is drawn */
   const run = useCallback(
     (what: "Saving…" | "Updating…", send: () => Promise<boolean>, ok: (v: EditView | null) => string, onFail?: (err: ApiError | null) => void, gen = false) => {
-      if (engineLost) {
-        live.current.speak(ENGINE_WAIT);
+      if (blocked) {
+        live.current.speak(blocked);
         return;
       }
       setKind(what);
@@ -113,7 +117,7 @@ export function useEditActions({ edit, project, shots, engineLost, speak }: Args
         }
       });
     },
-    [engineLost, after],
+    [blocked, after],
   );
 
   const doGenerate = useCallback(

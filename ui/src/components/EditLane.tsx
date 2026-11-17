@@ -281,14 +281,16 @@ interface HeadProps {
   menu?: ReactNode;
   /** what a request in flight is called: "Saving…" (default) or "Updating…" */
   busy?: string | null;
+  /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
+  blocked?: string | null;
 }
 
 /** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, saving, onRetry, menu, busy }: HeadProps) {
+export function EditLaneHead({ view, error, saving, onRetry, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
-  const second = checking ? "Checking footage…" : edit ? `${edit.shots.length} shot${edit.shots.length === 1 ? "" : "s"} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? "Couldn't load the edit." : "No edit yet.";
+  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${edit.shots.length} shot${edit.shots.length === 1 ? "" : "s"} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? "Couldn't load the edit." : "No edit yet.";
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head">
       <div className="lane-head-top">

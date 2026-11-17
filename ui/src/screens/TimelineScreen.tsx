@@ -21,7 +21,7 @@ import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
 import type { EditRange, EffectivePart, Shot } from "../api/types";
-import { ENGINE_WAIT, NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
+import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
 import { beatPeriod } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
@@ -516,11 +516,12 @@ export default function TimelineScreen() {
   const now = useCallback(() => live.current.t, []);
 
   // ---- one undo history over the song map and the edit, in time order (UX spec Ruling 7) ----
-  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, speak });
+  const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
+  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak });
   const uSide = undoSide({ mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt });
   const rSide = redoSide({ mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt });
   const stepEdit = (dir: "undo" | "redo") => {
-    if (readOnly) return speak(ENGINE_WAIT);
+    if (actions.blocked) return speak(actions.blocked);
     const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
     void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
@@ -699,7 +700,6 @@ export default function TimelineScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView],
   );
-  const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editPanel = showPanel ? (
@@ -760,7 +760,7 @@ export default function TimelineScreen() {
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead view={editView} error={edit.error} saving={edit.saving} busy={actions.busy} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={readOnly} reason={ENGINE_WAIT} label="Edit lane actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={edit.error} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -939,7 +939,7 @@ export default function TimelineScreen() {
       {mapUi.dialog}
       <UnlockDialog actions={actions} />
       {shotMenu && (
-        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Shot actions" items={shotMenuItems(shotMenu)} readOnly={readOnly} reason={ENGINE_WAIT} onClose={() => setShotMenu(null)} />
+        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Shot actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
       )}
       </div>
     </div>
