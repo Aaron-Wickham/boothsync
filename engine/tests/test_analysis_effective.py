@@ -377,3 +377,117 @@ def test_shift_renumbers_energy_with_the_effective_bars(stored):
     by_bar, old = dict(eff.energy), dict(stored.energy)
     assert by_bar[34] == old[33] and by_bar[29] == old[29]  # values follow the music, not the old numbers
     assert by_bar[33] == old[32] == 0.1
+
+
+# ------------------------------------------------------------------ Task 9: restore, confirm_bars, confirm_drop
+
+def test_restore_replaces_all_overrides_with_the_snapshot(stored):
+    ov = apply(stored, EMPTY, {"op": "add_drop", "t": bar_t(97)}, {"op": "split_song", "t": bar_t(97)})
+    snap = {"names": [{"target": "song", "t": 5.0, "name": "Opener"}],
+            "drops_moved": [{"from_t": bar_t(33), "to_t": bar_t(35), "orphaned": False}]}  # GET shape is fine
+    out = apply(stored, ov, {"op": "restore", "overrides": snap})
+    assert out == AnalysisOverrides(names=[NameOverride(target="song", t=5.0, name="Opener")],
+                                    drops_moved=[DropMove(from_t=bar_t(33), to_t=bar_t(35))])
+    assert apply(stored, ov, {"op": "restore", "overrides": {}}) == AnalysisOverrides()  # reset
+    # a restore can be followed by more ops in the same PATCH, all or nothing
+    out = apply(stored, ov, {"op": "restore", "overrides": {}}, {"op": "add_drop", "t": bar_t(101)})
+    assert out.drops_added == [DropRef(t=bar_t(101))]
+    with pytest.raises(InvalidOp) as e:
+        apply(stored, ov, {"op": "restore", "overrides": {}}, {"op": "remove_drop", "t": bar_t(120)})
+    assert e.value.index == 1
+
+
+def test_restore_is_validated_like_overrides(stored):
+    for bad, needle in [
+        ({"drops_added": [{"t": -1.0}]}, "outside the master"),
+        ({"drops_moved": [{"from_t": 1.0, "to_t": 1e9}]}, "outside the master"),
+        ({"names": [{"target": "song", "t": 1.0, "name": "x" * 81}]}, "longer than"),
+        ({"names": [{"target": "song", "t": 1.0, "name": "  "}]}, "empty name"),
+        ({"bar_shifts": [{"start": 5.0, "end": 5.0, "shift": 1}]}, "end > start"),
+        ({"bars_confirmed": [{"start": 9.0, "end": 2.0}]}, "end > start"),
+        ({"drops_added": [{"t": 1.0}] * 1001}, "too many"),
+    ]:
+        with pytest.raises(InvalidOp, match=needle):
+            apply(stored, EMPTY, {"op": "restore", "overrides": bad})
+    for bad in ({"drops_added": [{"t": float("nan")}]}, {"explode": []}, {"bar_shifts": [{"start": 1, "end": 2, "shift": 2}]},
+                {"names": [{"target": "drop", "t": 1.0, "name": "x"}]}):
+        with pytest.raises(ValueError):
+            ops({"op": "restore", "overrides": bad})
+
+
+def test_confirm_bars_clears_contested_without_shifting(stored):
+    before = effective_analysis(stored, EMPTY)
+    ov = apply(stored, EMPTY, {"op": "confirm_bars", "start": bar_t(60) + 0.05, "end": bar_t(64)})
+    assert [(r.start, r.end) for r in ov.bars_confirmed] == [(bar_t(60), bar_t(64))]
+    eff = effective_analysis(stored, ov)
+    assert eff.grid.contested == []
+    assert [(b.t, b.bar, b.beat_in_bar) for b in eff.grid.beats] == [(b.t, b.bar, b.beat_in_bar) for b in before.grid.beats]
+    assert eff.overrides["bars_confirmed"][0]["orphaned"] is False
+    # confirming again is no stretch to confirm; outside any stretch is invalid too
+    with pytest.raises(InvalidOp, match="no bar start unsure"):
+        apply(stored, ov, {"op": "confirm_bars", "start": bar_t(60), "end": bar_t(64)})
+    with pytest.raises(InvalidOp, match="no bar start unsure"):
+        apply(stored, EMPTY, {"op": "confirm_bars", "start": bar_t(10), "end": bar_t(12)})
+    with pytest.raises(InvalidOp, match="end > start"):
+        apply(stored, EMPTY, {"op": "confirm_bars", "start": bar_t(62), "end": bar_t(61)})
+    # part of a stretch: only that part stops being contested
+    eff = effective_analysis(stored, apply(stored, EMPTY, {"op": "confirm_bars", "start": bar_t(60), "end": bar_t(62)}))
+    assert eff.grid.contested == [(bar_t(62), bar_t(64))]
+    # reset clears it like every other override
+    assert apply(stored, ov, {"op": "reset"}) == AnalysisOverrides()
+
+
+def test_confirm_bars_clears_the_contested_flag_of_drops_inside(stored):
+    contested = Drop(id="d1", t=bar_t(61), bar=61, confidence="medium", kind="full", phase_contested=True, timed=False)
+    s = make_stored(drops=[contested])
+    ov = apply(s, EMPTY, {"op": "promote_drop", "t": bar_t(61)})
+    d = drop_at(effective_analysis(s, ov), bar_t(61))
+    assert d.phase_contested and not d.timed
+    ov = apply(s, ov, {"op": "confirm_bars", "start": bar_t(60), "end": bar_t(64)})
+    d = drop_at(effective_analysis(s, ov), bar_t(61))
+    assert not d.phase_contested and d.timed  # on a confident, now confirmed bar line
+
+
+def test_confirm_bars_survives_reanalysis_and_orphans_without_a_stretch(stored):
+    ov = apply(stored, EMPTY, {"op": "confirm_bars", "start": bar_t(60), "end": bar_t(64)})
+    eff = effective_analysis(make_stored(offset=0.023), ov)  # a slightly later grid, same stretch
+    assert eff.grid.contested == [] and eff.overrides["bars_confirmed"][0]["orphaned"] is False
+    eff = effective_analysis(make_stored(contested_bars=(100, 104)), ov)  # the stretch moved elsewhere
+    assert eff.grid.contested == [(bar_t(100), bar_t(104))]
+    assert eff.overrides["bars_confirmed"][0]["orphaned"] is True
+
+
+def test_confirm_drop_makes_a_drop_needing_a_check_timed(stored):
+    ov = apply(stored, EMPTY, {"op": "promote_drop", "t": bar_t(81)})
+    assert not drop_at(effective_analysis(stored, ov), bar_t(81)).timed
+    ov = apply(stored, ov, {"op": "confirm_drop", "t": bar_t(81) + 0.1})
+    assert ov.drops_confirmed == [DropRef(t=bar_t(81))]
+    d = drop_at(effective_analysis(stored, ov), bar_t(81))
+    assert (d.timed, d.beat_unsure, d.phase_contested, d.confirmed) == (True, False, False, True)
+    assert apply(stored, ov, {"op": "confirm_drop", "t": bar_t(81)}) == ov  # already confirmed: no second entry
+    # a drop moved into the unsure span and confirmed
+    ov = apply(stored, EMPTY, {"op": "move_drop", "t": bar_t(33), "to": bar_t(41)}, {"op": "confirm_drop", "t": bar_t(41)})
+    d = drop_at(effective_analysis(stored, ov), bar_t(41))
+    assert d.timed and not d.beat_unsure
+    # moving or removing a confirmed drop forgets the confirmation
+    assert apply(stored, ov, {"op": "move_drop", "t": bar_t(41), "to": bar_t(36)}).drops_confirmed == []
+    assert apply(stored, ov, {"op": "remove_drop", "t": bar_t(41)}).drops_confirmed == []
+    with pytest.raises(InvalidOp, match="no drop"):
+        apply(stored, EMPTY, {"op": "confirm_drop", "t": bar_t(100)})
+
+
+def test_confirm_drop_does_not_time_a_drop_off_the_bar_line(stored):
+    ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(30), end=bar_t(40), shift=1)])
+    ov = apply(stored, ov, {"op": "confirm_drop", "t": bar_t(33)})
+    d = drop_at(effective_analysis(stored, ov), bar_t(33))
+    assert d.off_downbeat and not d.timed  # it still has to be moved onto a bar line
+
+
+def test_confirm_drop_survives_reanalysis_and_orphans(stored):
+    ov = apply(stored, EMPTY, {"op": "promote_drop", "t": bar_t(81)}, {"op": "confirm_drop", "t": bar_t(81)})
+    new = make_stored(offset=0.023, drops=[
+        Drop(id="d2", t=bar_t(81, 0.03), bar=81, confidence="medium", kind="bass_only", timed=False)])
+    d = drop_at(effective_analysis(new, ov), bar_t(81, 0.03), tol=1e-6)
+    assert d.visible and d.timed and d.confirmed
+    eff = effective_analysis(make_stored(drops=[]), ov)
+    assert eff.overrides["drops_confirmed"][0]["orphaned"] is True

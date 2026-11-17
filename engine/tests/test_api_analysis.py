@@ -400,3 +400,58 @@ def test_stored_analysis_is_cached_until_the_file_changes(client, media, fake):
     save_analysis(path.parent.parent, a.model_copy(update={"duration_s": a.duration_s + 1}))
     b = svc.stored_analysis(pid)
     assert b is not a and b.duration_s == a.duration_s + 1
+
+
+# ------------------------------------------------------------------ Task 9
+
+def test_views_with_data_say_whether_they_are_current(client, media, fake):
+    master, _ = media
+    fake.error = RuntimeError("boom")
+    pid = with_master(client, master)
+    a = wait_status(client, pid, "failed")
+    assert "current" not in a  # no data, no flag
+    fake.error = None
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    a = wait_status(client, pid, "ready")
+    assert a["current"] is True
+    # a re-run of the same master that fails: the map is still the current one
+    fake.error = RuntimeError("boom again")
+    assert client.post(f"/api/projects/{pid}/analysis").status_code == 200
+    a = wait_status(client, pid, "failed")
+    assert a["current"] is True and "grid" in a
+    assert patch(client, pid, {"op": "add_drop", "t": bar_t(97)}).status_code == 200  # still editable
+    # the master edited in place: the previous map is shown, not current
+    fake.gate = threading.Event()
+    st = os.stat(master)
+    os.utime(master, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    a = analysis(client, pid)
+    assert a["status"] == "stale" and a["current"] is False
+    fake.error = None
+    fake.gate.set()
+
+
+def test_patch_restore_and_confirm_ops(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    a = wait_status(client, pid, "ready")
+    before = a["overrides"]
+    r = patch(client, pid, {"op": "add_drop", "t": bar_t(97)}, {"op": "confirm_bars", "start": bar_t(60), "end": bar_t(64)},
+              {"op": "promote_drop", "t": bar_t(81)}, {"op": "confirm_drop", "t": bar_t(81)})
+    assert r.status_code == 200, r.text
+    a = r.json()
+    assert a["grid"]["contested"] == [] and a["current"] is True
+    d81 = next(d for d in a["drops"] if d["t"] == bar_t(81))
+    assert d81["timed"] and d81["confirmed"]
+    snap = a["overrides"]  # GET shape, with `orphaned` flags
+    assert [e["orphaned"] for e in snap["bars_confirmed"]] == [False]
+    # undo: restore the earlier snapshot; redo: restore the later one
+    r = patch(client, pid, {"op": "restore", "overrides": before})
+    assert r.status_code == 200 and all(v == [] for v in r.json()["overrides"].values())
+    r = patch(client, pid, {"op": "restore", "overrides": snap})
+    assert r.status_code == 200 and r.json()["grid"]["contested"] == []
+    assert client.app.state.store.load(pid).analysis_overrides.drops_confirmed
+    r = patch(client, pid, {"op": "restore", "overrides": {"drops_added": [{"t": -4}]}})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op" and "outside the master" in r.json()["detail"]
+    r = patch(client, pid, {"op": "restore", "overrides": {"nonsense": []}})
+    assert r.status_code == 400 and r.json()["index"] == 0
+    assert client.app.state.store.load(pid).analysis_overrides.drops_confirmed  # all or nothing

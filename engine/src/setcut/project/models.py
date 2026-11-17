@@ -167,6 +167,13 @@ class BarShift(BaseModel):
     shift: Literal[-1, 1]
 
 
+class BarRange(BaseModel):
+    """The user confirmed the bar lines in [start, end): the stretch is no longer contested."""
+
+    start: float
+    end: float
+
+
 class AnalysisOverrides(BaseModel):
     """User edits on top of the stored analysis (analysis.json). Keyed by time, never by the
     analysis' own ids, so they survive a re-analysis: at read time each is re-snapped to the
@@ -181,6 +188,8 @@ class AnalysisOverrides(BaseModel):
     song_merges: list[SongCut] = Field(default_factory=list)
     names: list[NameOverride] = Field(default_factory=list)
     bar_shifts: list[BarShift] = Field(default_factory=list)
+    bars_confirmed: list[BarRange] = Field(default_factory=list)
+    drops_confirmed: list[DropRef] = Field(default_factory=list)  # a drop's time the user confirmed
 
 
 class Project(BaseModel):

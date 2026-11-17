@@ -17,6 +17,12 @@ read, so overrides survive a re-analysis -- each is re-resolved against the grid
 - Parts are recomputed (`structure.parts`) from the stored bar features with the effective
   drops (visible, promoted or user-added drops make parts) and songs.
 - Names (song / part) apply to whatever song / part contains their time.
+- bars_confirmed: the user says the bar lines in [start, end) are right. The range is re-snapped
+  to the nearest grid beats and subtracted from `contested` (no shift); a drop inside that was
+  only untimed because its bar phase was contested becomes timed.
+- drops_confirmed: the user says a drop's time is right (matched by its current time within
+  MATCH_BEATS beats): it counts as timed and its beat-unsure / contested flags clear -- unless a
+  bar shift left it off the bar line (`off_downbeat`), which only moving it fixes.
 An override whose target is gone (no drop there any more, no downbeat near, no beats in a shift
 range, ...) is kept and reported with `orphaned: true` in `overrides`; it simply has no effect.
 
@@ -26,21 +32,25 @@ edit removes the override instead of stacking a second one.
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Annotated, Literal, Union
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from setcut.analysis.grid import BEATS_PER_BAR, CONF_THRESHOLD, Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, GridStats, StoredAnalysis
 from setcut.analysis.structure import Drop, Song, parts as make_parts
-from setcut.project.models import AnalysisOverrides, BarShift, DropMove, DropRef, NameOverride, SongCut
+from setcut.project.models import (
+    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, NameOverride, SongCut,
+)
 
 MATCH_BEATS = 2.0  # an override names a drop within this many beats of it
 SNAP_BARS = 1.0  # a user time snaps to a downbeat at most this many bars away
 NAME_MAX = 80
 MAX_OPS = 100  # per PATCH
+MAX_RESTORE = 1000  # override entries in one restore snapshot
 _EPS = 1e-6
 
 
@@ -62,6 +72,7 @@ class EffectiveDrop(BaseModel):
     # an analysed drop a user bar shift left off the effective downbeat: untimed (the generator
     # holds through it) until the user moves it onto a bar line
     off_downbeat: bool = False
+    confirmed: bool = False  # the user confirmed its time (drops_confirmed)
 
 
 class EffectiveSong(BaseModel):
@@ -170,6 +181,28 @@ def apply_bar_shifts(g: Grid, shifts: list[BarShift]) -> tuple[Grid, list[bool]]
     return out, orphaned
 
 
+def apply_bar_confirms(g: Grid, confirms: list[BarRange]) -> list[bool]:
+    """Subtract each confirmed range (re-snapped to the nearest grid beats) from `g.contested`, in
+    place. Orphaned flag per range: no beats there, or no contested stretch left to confirm."""
+    orphaned = []
+    for c in confirms:
+        if not g.beats:
+            orphaned.append(True)
+            continue
+        a, b = _snap_beat(g, c.start), _snap_beat(g, c.end)
+        hit = b > a and any(x < b - _EPS and y > a + _EPS for x, y in g.contested)
+        orphaned.append(not hit)
+        if hit:
+            g.contested = _subtract(g.contested, (a, b))
+    return orphaned
+
+
+def _confirmed(g: Grid, ov: AnalysisOverrides, flags: dict) -> list[tuple[float, float]]:
+    """The confirmed bar ranges that took effect, re-snapped to the grid."""
+    return [(_snap_beat(g, c.start), _snap_beat(g, c.end))
+            for c, o in zip(ov.bars_confirmed, flags["bars_confirmed"]) if not o]
+
+
 def _applied(ov: AnalysisOverrides, flags: dict) -> list[tuple[float, float]]:
     """The bar-shift ranges that took effect."""
     return [(s.start, s.end) for s, o in zip(ov.bar_shifts, flags["bar_shifts"]) if not o]
@@ -273,6 +306,23 @@ def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
         _place(d, g, db)
         user.append(d)
     out = sorted(auto + user, key=lambda d: d.t)
+    confirmed = _confirmed(g, ov, flags)
+    period = _period(g)
+    for d in out:  # the bar phase around it is confirmed now
+        if not d.phase_contested or not any(a - _EPS <= d.t < b - _EPS for a, b in confirmed):
+            continue
+        d.phase_contested = False
+        near = min(g.beats, key=lambda b: abs(b.t - d.t))
+        on_bar = near.beat_in_bar == 1 and abs(near.t - d.t) <= 0.25 * period
+        if not d.timed and not d.beat_unsure and not d.off_downbeat and on_bar:
+            d.timed = True
+    for i, e in enumerate(ov.drops_confirmed):
+        m = _match(out, e.t, tol, anchor=False)
+        flags["drops_confirmed"][i] = m is None
+        if m is not None:
+            m.confirmed = True
+            m.beat_unsure = m.phase_contested = False
+            m.timed = not m.off_downbeat
     for j, d in enumerate(out):
         d.id = f"d{j + 1}"
     return out
@@ -315,6 +365,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
     flags = {k: [False] * len(getattr(ov, k)) for k in AnalysisOverrides.model_fields}
     g, shift_orphans = apply_bar_shifts(stored.grid, ov.bar_shifts)
     flags["bar_shifts"] = shift_orphans
+    flags["bars_confirmed"] = apply_bar_confirms(g, ov.bars_confirmed)
     drops = _effective_drops(stored, ov, g, flags)
     songs = _effective_songs(stored, ov, g, flags)
     as_drops = [Drop(**{k: v for k, v in d.model_dump().items() if k in Drop.model_fields}) for d in drops]
@@ -400,8 +451,49 @@ class Reset(_Op):
     op: Literal["reset"]
 
 
+class ConfirmBars(_Op):
+    op: Literal["confirm_bars"]
+    start: float
+    end: float
+
+
+class ConfirmDrop(_Op):
+    op: Literal["confirm_drop"]
+    t: float
+
+
+def _finite(x) -> None:
+    if isinstance(x, float) and not math.isfinite(x):
+        raise ValueError("times must be finite numbers")
+    if isinstance(x, dict):
+        for v in x.values():
+            _finite(v)
+    elif isinstance(x, list):
+        for v in x:
+            _finite(v)
+
+
+class Restore(_Op):
+    """Replace every override with `overrides` (a snapshot, e.g. the `overrides` of an earlier GET;
+    the per-entry `orphaned` flag is ignored). Used for undo, redo and reset."""
+
+    op: Literal["restore"]
+    overrides: AnalysisOverrides
+
+    @field_validator("overrides", mode="before")
+    @classmethod
+    def _known_and_finite(cls, v):
+        if isinstance(v, dict):
+            unknown = set(v) - set(AnalysisOverrides.model_fields)
+            if unknown:
+                raise ValueError(f"unknown override list {sorted(unknown)[0]!r}")
+            _finite(v)
+        return v
+
+
 Op = Annotated[
-    Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset],
+    Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset,
+          ConfirmBars, ConfirmDrop, Restore],
     Field(discriminator="op"),
 ]
 
@@ -422,11 +514,37 @@ def _fmt(t: float) -> str:
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
+def _check_time(stored: StoredAnalysis, k: str, x: float | None) -> None:
+    if x is not None and not 0.0 <= x <= stored.duration_s:
+        raise ValueError(f"{k}={x:g} s is outside the master (0..{stored.duration_s:g} s)")
+
+
+def _restore(stored: StoredAnalysis, ov: AnalysisOverrides, snap: AnalysisOverrides) -> None:
+    """Validate a snapshot like the ops that make overrides, then replace every list with it."""
+    entries = [e for k in AnalysisOverrides.model_fields for e in getattr(snap, k)]
+    if len(entries) > MAX_RESTORE:
+        raise ValueError(f"too many overrides to restore ({len(entries)} > {MAX_RESTORE})")
+    for e in entries:
+        for k in ("t", "from_t", "to_t", "start", "end"):
+            _check_time(stored, k, getattr(e, k, None))
+        if isinstance(e, (BarShift, BarRange)) and e.end <= e.start:
+            raise ValueError("a bar range must have end > start")
+        if isinstance(e, NameOverride):
+            e.name = e.name.strip()
+            if not e.name:
+                raise ValueError("empty name in the snapshot")
+            if len(e.name) > NAME_MAX:
+                raise ValueError(f"name longer than {NAME_MAX} characters")
+    for k in AnalysisOverrides.model_fields:
+        setattr(ov, k, [x.model_copy() for x in getattr(snap, k)])
+
+
 def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
     for k in ("t", "to", "start", "end"):
-        x = getattr(op, k, None)
-        if x is not None and not 0.0 <= x <= stored.duration_s:
-            raise ValueError(f"{k}={x:g} s is outside the master (0..{stored.duration_s:g} s)")
+        _check_time(stored, k, getattr(op, k, None))
+    if isinstance(op, Restore):
+        _restore(stored, ov, op.overrides)
+        return
     eff = effective_analysis(stored, ov)
     g = eff.grid
     tol = MATCH_BEATS * _period(g)
@@ -454,6 +572,9 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
         ov.drops_moved = [e for e in ov.drops_moved if abs(e.from_t - anchor) > _EPS]
         ov.drops_promoted = [e for e in ov.drops_promoted if abs(e.t - anchor) > _EPS]
 
+    def unconfirm(d: EffectiveDrop) -> None:  # a moved or removed drop loses its confirmation
+        ov.drops_confirmed = [e for e in ov.drops_confirmed if abs(e.t - d.t) > tol + _EPS]
+
     if isinstance(op, Reset):
         for k in AnalysisOverrides.model_fields:
             setattr(ov, k, [])
@@ -471,6 +592,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             ov.drops_added.append(DropRef(t=db.t))
     elif isinstance(op, RemoveDrop):
         d = target_drop(op.t)
+        unconfirm(d)
         if d.source == "user":
             del ov.drops_added[added_index(d)]
         else:
@@ -482,6 +604,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
         other = next((x for x in eff.drops if x is not d and abs(x.t - db.t) <= tol), None)
         if other is not None:
             raise ValueError(f"there is already a drop at {_fmt(other.t)}")
+        unconfirm(d)
         if d.source == "user":
             ov.drops_added[added_index(d)] = DropRef(t=db.t)
         else:
@@ -544,6 +667,19 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             ov.bar_shifts.remove(undo)
         else:
             ov.bar_shifts.append(BarShift(start=start, end=end, shift=op.shift))
+    elif isinstance(op, ConfirmBars):
+        if not g.beats:
+            raise ValueError("no beat grid to confirm")
+        if op.end <= op.start:
+            raise ValueError("confirm range must have end > start")
+        start, end = _snap_beat(g, op.start), _snap_beat(g, op.end)
+        if not (end > start and any(a < end - _EPS and b > start + _EPS for a, b in g.contested)):
+            raise ValueError(f"no bar start unsure stretch between {_fmt(op.start)} and {_fmt(op.end)}")
+        ov.bars_confirmed.append(BarRange(start=start, end=end))
+    elif isinstance(op, ConfirmDrop):
+        d = target_drop(op.t)
+        if not d.confirmed and (not d.timed or d.beat_unsure or d.phase_contested):
+            ov.drops_confirmed.append(DropRef(t=d.t))
 
 
 def apply_ops(stored: StoredAnalysis, ov: AnalysisOverrides, ops: list) -> AnalysisOverrides:

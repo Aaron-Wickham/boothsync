@@ -588,6 +588,8 @@ class Services:
           place, or a newer ANALYSIS_VERSION): the previous effective analysis is returned with
           this status (read-only: PATCH is 409 until the re-run lands). Another path: status only.
         - pending: nothing yet (no master, or the job is queued)
+        A response with data carries `current`: true when it is an analysis of the current master
+        (PATCH works), false for the previous analysis of an edited master (read-only).
         A job is queued here only when the master's stamp differs from the one this process last
         set out to analyse and none is live (see `_analysed`); failed or cancelled runs wait for
         POST /analysis."""
@@ -617,7 +619,8 @@ class Services:
                 status = "failed" if failed else "stale"
             else:
                 status = "running" if live else ("failed" if failed else "ready")
-            return {**out, "status": status, **state}
+            # `current`: the data is of the current master (editable, even when a re-run failed)
+            return {**out, "status": status, "current": current, **state}
         if failed:
             status = "failed"
         elif stored is not None:

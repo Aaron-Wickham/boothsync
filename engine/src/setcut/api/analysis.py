@@ -30,7 +30,10 @@ def rerun_analysis(project_id: str, svc: Services = Depends(get_services)) -> Jo
 def patch_overrides(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
     """Body: {"ops": [{"op": ...}, ...]}, applied in order, all or nothing. Ops: add_drop {t},
     remove_drop {t}, move_drop {t, to}, promote_drop {t}, split_song {t}, merge_songs {t},
-    rename_song {t, name}, rename_part {t, name}, shift_bars {start, end, shift: -1|1}, reset.
+    rename_song {t, name}, rename_part {t, name}, shift_bars {start, end, shift: -1|1},
+    confirm_bars {start, end} (the bar lines there are right: no longer contested),
+    confirm_drop {t} (the drop's time is right: it counts as timed), reset, and
+    restore {overrides} (replace every override with a snapshot: undo / redo / reset).
     Times are seconds on the master; a drop is named by its current time. 400 invalid_op with
     the failing op's index and a detail; 409 no_analysis without a current analysis."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
