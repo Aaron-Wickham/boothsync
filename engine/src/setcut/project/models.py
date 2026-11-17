@@ -207,6 +207,31 @@ class EditSettings(BaseModel):
     part_overrides: list[PartOverride] = Field(default_factory=list)
 
 
+EffectKind = Literal["punch_in", "pulse", "flash", "stutter", "push_in"]
+
+
+class EffectSetting(BaseModel):
+    on: bool
+    intensity: int = Field(default=50, ge=0, le=100)
+
+
+class PartEffects(BaseModel):
+    """Per-part effect settings. `t` is a time inside the part, resolved to the containing part at
+    read time (as PartOverride's is); a kind listed here replaces the project setting in the part."""
+
+    t: float
+    effects: dict[EffectKind, EffectSetting] = Field(default_factory=dict)
+
+
+class EffectSettings(BaseModel):
+    punch_in: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
+    push_in: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
+    pulse: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
+    flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
+    stutter: EffectSetting = Field(default_factory=lambda: EffectSetting(on=False))
+    parts: list[PartEffects] = Field(default_factory=list)
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -222,3 +247,4 @@ class Project(BaseModel):
     # outgoing edits here and setting that path again brings them back.
     analysis_overrides_by_master: dict[str, AnalysisOverrides] = Field(default_factory=dict)
     edit_settings: EditSettings = Field(default_factory=EditSettings)
+    effect_settings: EffectSettings = Field(default_factory=EffectSettings)
