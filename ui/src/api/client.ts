@@ -4,7 +4,10 @@ import type {
   Camera,
   ColorProfile,
   CameraPatch,
+  EditSettingsPatch,
+  EditView,
   EngineEvent,
+  GenerateBody,
   Fps,
   Health,
   Job,
@@ -13,6 +16,7 @@ import type {
   Project,
   ProjectSettingsPatch,
   ProjectSummary,
+  ShotOp,
   Recording,
   SyncResult,
   EnvelopeResult,
@@ -131,6 +135,15 @@ export const api = {
   /** Apply override ops, all or nothing; answers with the new analysis view. 400 invalid_op, 409 stale / no_analysis. */
   patchOverrides: (id: string, ops: OverrideOp[]) => request<AnalysisView>("PATCH", `${base(id)}/analysis/overrides`, { ops }),
   deleteStems: (id: string) => request<{ deleted: boolean; freed_bytes: number }>("DELETE", `${base(id)}/analysis/stems`),
+
+  /** The generated edit with its status (GET also queues the footage checks). 409s: none. */
+  getEdit: (id: string) => request<EditView>("GET", `${base(id)}/edit`),
+  /** Generate, re-roll (all or a range) or Update edit (keep_seed). 409 no_analysis / no_synced_camera / no_edit. */
+  generateEdit: (id: string, body: GenerateBody = {}) => request<EditView>("POST", `${base(id)}/edit/generate`, body),
+  /** Save settings; an existing edit is regenerated with the same seed. 400 invalid_settings. */
+  patchEditSettings: (id: string, patch: EditSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/settings`, patch),
+  /** Shot ops, all or nothing. 400 invalid_op (with index), 409 no_edit / edit_unreadable. */
+  patchShots: (id: string, ops: ShotOp[]) => request<EditView>("PATCH", `${base(id)}/edit/shots`, { ops }),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),

@@ -61,7 +61,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "[ ]", action: "Previous or next drop" },
   { keys: "⌥[ ⌥]", action: "Previous or next possible drop" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
-  { keys: "A", action: "Play from 2 bars before the selected drop, boundary or stretch" },
+  { keys: "A", action: "Play from 2 bars before the selected drop, boundary or stretch; also the selected shot" },
   { keys: "D", action: "Drop at the playhead (nearest bar line); with a possible drop selected, make it a drop" },
   { keys: "⌫ Delete", action: "Remove the selected drop; merge songs at the selected boundary" },
   { keys: "⌥← ⌥→", action: "Move the selected drop or song boundary one bar" },
@@ -69,8 +69,14 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "S", action: "Split the song at the playhead (nearest bar line)" },
   { keys: "R", action: "Rename the selected song or part" },
   { keys: "B ⇧B", action: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
-  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo a song map edit" },
-  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map or edit (one history)" },
+  { keys: "P", action: "Program or Cameras (once there is an edit)" },
+  { keys: ", .", action: "Previous or next cut: go there and select that shot" },
+  { keys: "⇧, ⇧.", action: "Extend the shot selection one shot back or forward" },
+  { keys: "⇧L", action: "Lock or unlock the selected shots (with none selected, the shot at the playhead)" },
+  { keys: "⇧R", action: "Re-roll the selected shot, range or part" },
+  { keys: "1–6", action: "Put that camera on the shot at the playhead (locks it)" },
+  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the shot selection)" },
 ];
 
 /** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */

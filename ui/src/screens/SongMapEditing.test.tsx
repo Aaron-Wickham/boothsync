@@ -10,7 +10,7 @@ vi.mock("../api/client", async (orig) => {
   return {
     ...actual,
     api: {
-      ...actual.api, getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), reanalyze: vi.fn(),
+      ...actual.api, getEdit: vi.fn(), getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), reanalyze: vi.fn(),
       patchOverrides: vi.fn(), deleteStems: vi.fn(),
     },
     subscribe: vi.fn(),
@@ -65,6 +65,7 @@ beforeEach(() => {
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
   a.getAnalysis.mockResolvedValue(ready());
+  a.getEdit.mockReturnValue(new Promise(() => {})); // the edit is not under test here: it never answers
   a.patchOverrides.mockResolvedValue(ready());
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(TRACK_W);
 });

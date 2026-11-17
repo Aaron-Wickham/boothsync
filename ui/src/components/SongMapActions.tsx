@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, EffectivePart } from "../api/types";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
@@ -33,6 +33,14 @@ export interface MenuItem {
   edit?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** a stable key (labels can repeat) */
+  id?: string;
+  /** shown before the label (a camera chip) */
+  icon?: ReactNode;
+  /** the menu stays open (a submenu step) */
+  keep?: boolean;
+  /** why the item is disabled, as text under it */
+  hint?: string;
 }
 
 // ---- head line 3 --------------------------------------------------------------------------------------
@@ -137,23 +145,33 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
 }
 
 function MenuButtons({ items, readOnly, reason, onDone }: { items: MenuItem[]; readOnly: boolean; reason: string; onDone: () => void }) {
+  const hintId = useId();
   return (
     <>
       {items.map((m, i) => (
-        <button
-          key={m.label}
-          type="button"
-          role="menuitem"
-          className={`btn ghost${m.danger ? " danger-text" : ""}`}
-          autoFocus={i === 0}
-          disabled={m.disabled || (m.edit && readOnly)}
-          onClick={() => {
-            onDone();
-            m.run();
-          }}
-        >
-          {m.label}
-        </button>
+        <Fragment key={m.id ?? m.label}>
+          <button
+            type="button"
+            role="menuitem"
+            className={`btn ghost${m.danger ? " danger-text" : ""}`}
+            autoFocus={i === 0}
+            disabled={m.disabled || (m.edit && readOnly)}
+            aria-describedby={m.hint && m.disabled ? `${hintId}-${i}` : undefined}
+            onClick={() => {
+              if (!m.keep) onDone();
+              m.run();
+            }}
+          >
+            {m.icon}
+            {m.icon && " "}
+            {m.label}
+          </button>
+          {m.hint && m.disabled && (
+            <span role="none" id={`${hintId}-${i}`} className="menu-note">
+              {m.hint}
+            </span>
+          )}
+        </Fragment>
       ))}
       {readOnly && items.some((m) => m.edit) && (
         <span role="none" className="menu-note">
@@ -165,7 +183,7 @@ function MenuButtons({ items, readOnly, reason, onDone }: { items: MenuItem[]; r
 }
 
 /** Right-click menu on the strip, at the pointer. `Esc` or a click elsewhere closes it. */
-export function ContextMenu({ x, y, items, readOnly, reason, onClose }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; reason: string; onClose: () => void }) {
+export function ContextMenu({ x, y, items, readOnly, reason, onClose, label = "Song map item" }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; reason: string; onClose: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   // kept inside the viewport near the right and bottom edges
@@ -203,14 +221,14 @@ export function ContextMenu({ x, y, items, readOnly, reason, onClose }: { x: num
     };
   }, [onClose]);
   return (
-    <div ref={ref} className="menu context-menu" role="menu" aria-label="Song map item" style={{ left: `${pos.x}px`, top: `${pos.y}px` }}>
+    <div ref={ref} className="menu context-menu" role="menu" aria-label={label} style={{ left: `${pos.x}px`, top: `${pos.y}px` }}>
       <MenuButtons items={items} readOnly={readOnly} reason={reason} onDone={onClose} />
     </div>
   );
 }
 
 /** The ⋯ menu in the panel header: the selected item's verbs. */
-export function PanelMenu({ items, readOnly, reason }: { items: MenuItem[]; readOnly: boolean; reason: string }) {
+export function PanelMenu({ items, readOnly, reason, label = "Item actions" }: { items: MenuItem[]; readOnly: boolean; reason: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -236,7 +254,7 @@ export function PanelMenu({ items, readOnly, reason }: { items: MenuItem[]; read
   if (!items.length) return null;
   return (
     <div className="menu-wrap" ref={wrap}>
-      <button ref={btn} type="button" className="btn ghost icon-btn" aria-label="Item actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={btn} type="button" className="btn ghost icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         ⋯
       </button>
       {open && (

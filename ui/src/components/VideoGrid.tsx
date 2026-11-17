@@ -3,7 +3,9 @@ import { api } from "../api/client";
 import type { Fps, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
 import { cropGuide, gridLayout, parseAspect, syncReadout, type CoverageBlock, type LaneInfo } from "../lib/timeline";
-import { roleLabel } from "./Lane";
+import CamChip from "./CamChip";
+import { roleLabel, type CamChipInfo } from "./Lane";
+import { ProgramOverlay, type ProgramState } from "./ProgramMonitor";
 
 /** A stalled follower shows "Buffering" only after this, so ordinary seeks don't flash it. */
 export const BUFFERING_DELAY_MS = 300;
@@ -36,6 +38,10 @@ interface TileProps {
   /** Cameras hidden while this one is maximised. */
   hiddenCount: number;
   hidden: boolean;
+  /** Program mode: the tile stays mounted and playing; `onAir` decides whether it is seen */
+  program: boolean;
+  onAir: boolean;
+  chip: CamChipInfo | null;
   style?: CSSProperties;
   onSelect: (camId: string) => void;
   onToggleMax: (camId: string) => void;
@@ -45,7 +51,7 @@ interface TileProps {
 }
 
 function CameraTile(p: TileProps) {
-  const { lane, projectId, sync, fps, activeRec, outputAspect, selected, maximised, hiddenCount, hidden, style, onSelect, onToggleMax, events } = p;
+  const { lane, projectId, sync, fps, activeRec, outputAspect, selected, maximised, hiddenCount, hidden, program, onAir, chip, style, onSelect, onToggleMax, events } = p;
   const { camera, blocks, badge } = lane;
   const name = `${camera.label}, ${roleLabel(camera.role)}`;
   const [stalled, setStalled] = useState(false);
@@ -108,8 +114,9 @@ function CameraTile(p: TileProps) {
 
   return (
     <div
-      className={`tile${selected ? " selected" : ""}${maximised ? " max" : ""}${seeking ? " seeking" : ""}`}
-      style={style}
+      className={`tile${selected ? " selected" : ""}${maximised ? " max" : ""}${seeking ? " seeking" : ""}${program && onAir ? " on-air" : ""}`}
+      // visibility, never hidden / display: the follower keeps playing, so a switch needs no seek
+      style={program ? (onAir ? undefined : { visibility: "hidden" }) : style}
       hidden={hidden}
       data-testid={`tile-${camera.id}`}
     >
@@ -150,6 +157,7 @@ function CameraTile(p: TileProps) {
             />
           ))}
         {guide && !slate && <span className="crop-guide" style={{ width: `${guide.w}%`, height: `${guide.h}%` }} aria-hidden="true" />}
+        {!program && (
         <button
           type="button"
           ref={(el) => p.selectRef(camera.id, el)}
@@ -167,6 +175,7 @@ function CameraTile(p: TileProps) {
             }
           }}
         />
+        )}
         {slate && (
           <div className="slate">
             <span>
@@ -182,14 +191,18 @@ function CameraTile(p: TileProps) {
             </span>
           </div>
         )}
+        {!program && (
         <div className="tile-cap">
           <div className="row">
+            {chip && <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} />}
             <span className="clamp">{`${camera.label} · ${roleLabel(camera.role)}`}</span>
             {badge && <span className={`badge ${statusClass(badge)}`}>{statusLabel(badge)}</span>}
           </div>
           {readoutSync && blocks.length > 0 && <div className="tile-readout mono">{syncReadout(readoutSync, fps)}</div>}
           {active?.reason && <div className="tile-reason">{active.reason}</div>}
         </div>
+        )}
+        {!program && (
         <div className="tile-tools">
           {maximised && hiddenCount > 0 && <span className="badge offline">{`${hiddenCount} ${hiddenCount === 1 ? "camera" : "cameras"} hidden`}</span>}
           {maximised ? (
@@ -202,6 +215,7 @@ function CameraTile(p: TileProps) {
             </button>
           )}
         </div>
+        )}
       </div>
     </div>
   );
@@ -220,12 +234,19 @@ interface Props {
   onSelect: (camId: string) => void;
   onToggleMax: (camId: string) => void;
   events: VideoEvents;
+  /** "cameras" (default): as before. "program": every tile stacked in one cell, the shot at the playhead decides which is visible. */
+  mode?: "program" | "cameras";
+  /** the program at the playhead (Program mode) */
+  program?: ProgramState | null;
+  /** camera id -> chip, once an edit exists */
+  chips?: Record<string, CamChipInfo>;
 }
 
 /** Every camera at once: 1–3 in a row, 4 as 2×2, 5 as 3 + 2. A tile can be maximised (button, double-click or ↵). */
-function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events }: Props) {
-  const max = maximised && lanes.some((l) => l.camera.id === maximised) ? maximised : null;
-  const layout = gridLayout(max ? 1 : lanes.length);
+function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips }: Props) {
+  const isProgram = mode === "program";
+  const max = !isProgram && maximised && lanes.some((l) => l.camera.id === maximised) ? maximised : null;
+  const layout = gridLayout(max || isProgram ? 1 : lanes.length);
   const style = { "--cols": layout.cols, "--rows": layout.rows } as CSSProperties;
   const selectButtons = useRef(new Map<string, HTMLButtonElement>());
   const selectRef = useCallback((camId: string, el: HTMLButtonElement | null) => {
@@ -241,10 +262,10 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
 
   let shown = 0;
   return (
-    <section className="video-grid" style={style} aria-label="Cameras">
+    <section className={`video-grid${isProgram ? " program" : ""}`} style={style} aria-label={isProgram ? "Program" : "Cameras"}>
       {lanes.map((l) => {
         const hidden = max !== null && l.camera.id !== max;
-        const cell = hidden ? undefined : layout.cells[shown++];
+        const cell = hidden || isProgram ? undefined : layout.cells[shown++];
         return (
           <CameraTile
             key={l.camera.id}
@@ -258,6 +279,9 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
             maximised={l.camera.id === max}
             hiddenCount={lanes.length - 1}
             hidden={hidden}
+            program={isProgram}
+            onAir={program?.cameraId === l.camera.id}
+            chip={chips?.[l.camera.id] ?? null}
             style={cell ? { gridColumn: `${cell.col} / span 2` } : undefined}
             onSelect={onSelect}
             onToggleMax={onToggleMax}
@@ -266,6 +290,7 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
           />
         );
       })}
+      {isProgram && program && <ProgramOverlay state={program} />}
     </section>
   );
 }

@@ -192,6 +192,21 @@ class AnalysisOverrides(BaseModel):
     drops_confirmed: list[DropRef] = Field(default_factory=list)  # a drop's time the user confirmed
 
 
+class PartOverride(BaseModel):
+    """Per-part edit settings. `t` is a time inside the part, resolved to the containing part at
+    read time (as part names are), so it survives a re-analysis."""
+
+    t: float
+    rate: Literal[2, 4, 8, 16, 32] | None = None  # beats per shot; replaces the computed rate
+    ratios: dict[str, int] | None = None  # replaces the global shot-size targets inside the part
+
+
+class EditSettings(BaseModel):
+    energy: Literal[0.5, 1, 2] = 1  # Calmer / Normal / Faster: divides the beats per shot
+    ratios: dict[str, int] = Field(default_factory=dict)  # global shot-size targets
+    part_overrides: list[PartOverride] = Field(default_factory=list)
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -206,3 +221,4 @@ class Project(BaseModel):
     # Edits made on a previous master, keyed by its path: replacing the master stashes the
     # outgoing edits here and setting that path again brings them back.
     analysis_overrides_by_master: dict[str, AnalysisOverrides] = Field(default_factory=dict)
+    edit_settings: EditSettings = Field(default_factory=EditSettings)

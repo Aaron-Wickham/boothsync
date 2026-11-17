@@ -8,7 +8,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from setcut import paths
 from setcut.analysis import models
-from setcut.api import analysis, jobs as jobs_api, media, projects, sync, system, ws
+from setcut.api import analysis, edit, jobs as jobs_api, media, projects, sync, system, ws
+from setcut.api.edit_service import EditService
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
 from setcut.local_guard import LOCAL_HOSTS, OriginGuard, allowed_origins, engine_port
@@ -63,6 +64,7 @@ def create_app(
     app.state.jobs = jobs
     app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")
     app.state.services = Services(app.state.store, jobs)
+    app.state.edit = EditService(app.state.services)
 
     @app.exception_handler(KeyError)
     async def _not_found(_: Request, exc: KeyError) -> JSONResponse:
@@ -77,6 +79,7 @@ def create_app(
     app.include_router(media.router)
     app.include_router(sync.router)
     app.include_router(analysis.router)
+    app.include_router(edit.router)
     app.include_router(jobs_api.router)
     app.include_router(ws.router)
     dist = _resolve_ui_dist(ui_dist)

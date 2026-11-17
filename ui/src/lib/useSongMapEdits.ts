@@ -19,6 +19,8 @@ interface Pending {
   edit?: Edit;
   /** the selection before the gesture, put back if the edit does not land */
   prevSelection: Selection | null;
+  /** when the gesture was made (ms) */
+  at: number;
 }
 
 export interface SongMapEdits {
@@ -32,6 +34,11 @@ export interface SongMapEdits {
   /** the labels of the next undo / redo steps, or null */
   undoLabel: string | null;
   redoLabel: string | null;
+  /** ms timestamps of those steps' changes (for the merged undo history), or null */
+  undoAt: number | null;
+  redoAt: number | null;
+  /** drop the redo steps (an edit was changed: one history, one redo line) */
+  clearRedo: () => void;
   /** re-send the edit that failed on the network */
   retry: () => void;
   /** the selections queued edits will make (a new drop or boundary exists only once the engine answers) */
@@ -108,7 +115,7 @@ export function useSongMapEdits(o: Options): SongMapEdits {
         const after = hasData(v) ? snapshot(v.overrides) : {};
         if (head.kind === "edit" && head.edit) {
           const label = head.edit.label;
-          setStack((s) => pushStep(s, { label, before, after }));
+          setStack((s) => pushStep(s, { label, at: head.at, before, after }));
           cc.announce(head.edit.done);
         } else if (step) {
           const st = step;
@@ -169,16 +176,17 @@ export function useSongMapEdits(o: Options): SongMapEdits {
     if (refused(c)) return;
     const prevSelection = c.selection;
     if (edit.select) c.setSelection(edit.select);
-    setQueue((q) => [...q, { kind: "edit", edit, prevSelection }]);
+    setQueue((q) => [...q, { kind: "edit", edit, prevSelection, at: Date.now() }]);
   }, []);
 
   const history = useCallback((kind: "undo" | "redo") => {
     const c = ctx.current;
     if (refused(c)) return;
-    setQueue((q) => [...q, { kind, prevSelection: c.selection }]);
+    setQueue((q) => [...q, { kind, prevSelection: c.selection, at: Date.now() }]);
   }, []);
   const undo = useCallback(() => history("undo"), [history]);
   const redo = useCallback(() => history("redo"), [history]);
+  const clearRedo = useCallback(() => setStack((s) => (s.redo.length ? { ...s, redo: [] } : s)), []);
   const retry = useCallback(() => setSave((s) => (s.kind === "failed" ? { kind: "saving" } : s)), []);
 
   const display = useMemo(() => {
@@ -189,19 +197,21 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   }, [o.data, queue, held]);
 
   // the labels after everything queued (the in-flight edit included) has landed: what clicking would undo
-  const undoLabels = stack.undo.map((x) => x.label);
-  const redoLabels = stack.redo.map((x) => x.label);
+  const undoSteps = stack.undo.map((x) => ({ label: x.label, at: x.at }));
+  const redoSteps = stack.redo.map((x) => ({ label: x.label, at: x.at }));
   for (const p of queue) {
     if (p.kind === "edit" && p.edit) {
-      undoLabels.push(p.edit.label);
-      redoLabels.length = 0;
-    } else if (p.kind === "undo" && undoLabels.length) redoLabels.push(undoLabels.pop()!);
-    else if (p.kind === "redo" && redoLabels.length) undoLabels.push(redoLabels.pop()!);
+      undoSteps.push({ label: p.edit.label, at: p.at });
+      redoSteps.length = 0;
+    } else if (p.kind === "undo" && undoSteps.length) redoSteps.push(undoSteps.pop()!);
+    else if (p.kind === "redo" && redoSteps.length) undoSteps.push(redoSteps.pop()!);
   }
-  const undoLabel = undoLabels[undoLabels.length - 1] ?? null;
-  const redoLabel = redoLabels[redoLabels.length - 1] ?? null;
+  const topUndo = undoSteps[undoSteps.length - 1];
+  const topRedo = redoSteps[redoSteps.length - 1];
+  const undoLabel = topUndo?.label ?? null;
+  const redoLabel = topRedo?.label ?? null;
   const pending = useMemo(() => queue.flatMap((p) => (p.kind === "edit" && p.edit?.select ? [p.edit.select] : [])), [queue]);
   const shownSave: SaveState = queue.length && !held ? { kind: "saving" } : save;
 
-  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, retry, pending };
+  return { display, save: shownSave, submit, undo, redo, undoLabel, redoLabel, undoAt: topUndo?.at ?? null, redoAt: topRedo?.at ?? null, clearRedo, retry, pending };
 }

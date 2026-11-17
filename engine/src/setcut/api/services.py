@@ -34,7 +34,8 @@ from setcut.analysis.stems import delete_stems, stems_dir
 from setcut.analysis.store import (
     AnalysisStamp, StoredAnalysis, analysis_path, is_current, load_analysis, save_analysis, stamp_for,
 )
-from setcut.jobs.queue import Job, JobQueue, ProgressFn
+from setcut.edit import video as video_mod
+from setcut.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn
 from setcut.media.gopro import collect_media_files, group_recordings
 from setcut.media.probe import probe_file
 from setcut.media.proxy import make_proxy
@@ -58,6 +59,17 @@ def _sync_stamp(res: SyncResult | None) -> tuple | None:
 
 
 log = logging.getLogger(__name__)
+
+
+def _proxy_unchanged(proxy: Path, before: int) -> bool:
+    """False only when the proxy is gone or its mtime differs from `before`; any other
+    stat error leaves it True, so the caller's real error is not mistaken for staleness."""
+    try:
+        return proxy.stat().st_mtime_ns == before
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 class ApiError(Exception):
@@ -131,6 +143,7 @@ class Services:
         # Its own lock: cancelling a queued proxy under _proxy_submit runs that job's
         # done-callbacks inline, and that chain can reach submit_place on the same thread.
         self._place_submit = threading.Lock()
+        self._video_submit = threading.Lock()  # scan + submit of video jobs (one live per recording)
         # Scan + submit of analyze jobs, and the stems delete that must not race one.
         self._analyze_submit = threading.RLock()
         self._analysed: dict[str, tuple] = {}  # project -> stamp key its newest analyze job targets
@@ -196,7 +209,82 @@ class Services:
                 if old.kind == "proxy" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
             job = self.jobs.submit("proxy", project_id, rec_id, run)
+        self.jobs.on_done(job.id, self._video_after_proxy(project_id, rec_id))
         return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id})
+
+    # -- footage check (video analysis of a proxy) ------------------------------------------
+    def _video_after_proxy(self, project_id: str, rec_id: str) -> Callable[[Job], None]:
+        def cb(job: Job) -> None:
+            if job.status == "done":
+                self._video_if_needed_rec(project_id, rec_id)
+
+        return cb
+
+    def submit_video(self, project_id: str, rec_id: str) -> Job:
+        project_dir = self.store.project_dir(project_id)
+
+        def run(progress: ProgressFn) -> None:
+            rec = find_recording(self.store.load(project_id), rec_id)
+            if not rec.proxy_path:
+                raise RuntimeError("no proxy to check")
+            proxy = Path(rec.proxy_path)
+            for _attempt in range(3):
+                try:
+                    before = proxy.stat().st_mtime_ns
+                except FileNotFoundError:
+                    return  # gone (mid-replacement by a proxy job, which chains a fresh check)
+                try:
+                    result = video_mod.analyze_video(proxy, rec_id, progress)
+                except JobCancelled:
+                    raise
+                except Exception:
+                    if _proxy_unchanged(proxy, before):
+                        raise
+                    continue  # replaced or removed under the decode: look again
+                if _proxy_unchanged(proxy, before) and result.proxy_mtime_ns == before:
+                    video_mod.save_video(project_dir, result)  # atomic; a failure leaves no file
+                    break
+                # replaced while decoding (ffmpeg kept the old inode): the result is stale
+            else:
+                raise RuntimeError("proxy kept changing during the footage check")
+            self.jobs.publish_project_changed(project_id)
+
+        with self._video_submit:
+            for old in self.jobs.list(project_id):
+                if old.kind == "video" and old.target == rec_id and old.status in ("queued", "running"):
+                    self.jobs.cancel(old.id)
+            job = self.jobs.submit("video", project_id, rec_id, run)
+        return self._register(job, {"kind": "video", "project_id": project_id, "rec_id": rec_id})
+
+    def _video_if_needed_rec(self, project_id: str, rec_id: str) -> Job | None:
+        try:
+            project = self.store.load(project_id)
+            rec = find_recording(project, rec_id)
+        except (KeyError, OSError, ValueError):
+            return None
+        if not rec.proxy_path or not Path(rec.proxy_path).is_file():
+            return None
+        if video_mod.load_video(self.store.project_dir(project_id), rec_id, Path(rec.proxy_path)) is not None:
+            return None
+        with self._video_submit:
+            if any(j.kind == "video" and j.target == rec_id and j.status in ("queued", "running")
+                   for j in self.jobs.list(project_id)):
+                return None
+        return self.submit_video(project_id, rec_id)
+
+    def video_if_needed(self, project_id: str, skip_failed: bool = False) -> list[Job]:
+        """Queue a footage check for every recording that has a proxy and no current analysis.
+        `skip_failed` leaves out recordings whose newest check failed (so polling never retries)."""
+        project = self.load(project_id)
+        newest: dict[str | None, str] = {}
+        if skip_failed:
+            for j in self.jobs.list(project_id):
+                if j.kind == "video":
+                    newest[j.target] = j.status
+        jobs = [self._video_if_needed_rec(project_id, rec.id)
+                for cam in project.cameras for rec in cam.recordings
+                if newest.get(rec.id) != "failed"]
+        return [j for j in jobs if j is not None]
 
     def submit_sync(self, project_id: str, rec_id: str) -> Job:
         # Snapshot of what this job is about to replace; if the user changed it (manual offset,
@@ -325,6 +413,8 @@ class Services:
             raise ApiError(409, {"error": "not_retryable"})
         if spec["kind"] == "proxy":
             return self.submit_proxy(spec["project_id"], spec["rec_id"])
+        if spec["kind"] == "video":
+            return self.submit_video(spec["project_id"], spec["rec_id"])
         if spec["kind"] == "place":
             return self.submit_place(spec["project_id"], spec["cam_id"])
         if spec["kind"] == "analyze":

@@ -3,6 +3,8 @@ import type { Fps } from "../api/types";
 import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
 
+export type VideoView = "program" | "cameras";
+
 interface Props {
   playing: boolean;
   t: number;
@@ -22,6 +24,8 @@ interface Props {
   onZoomStep: (dir: 1 | -1) => void;
   onFit: () => void;
   canZoom: boolean;
+  /** Program / Cameras: null (nothing rendered) until an edit exists. */
+  viewMode?: { value: VideoView; onChange: (v: VideoView) => void } | null;
   /** Auto-follow was turned off by a manual pan: offer to turn it back on. */
   onFollow: (() => void) | null;
 }
@@ -45,6 +49,7 @@ export default function Transport(p: Props) {
       </span>
       <span className="mono muted">{`/ ${formatTimecode(p.duration, p.fps)}`}</span>
       <span className="muted fps">{fpsLabel(p.fps)}</span>
+      {p.viewMode && <ViewToggle {...p.viewMode} />}
       {p.blocked && (
         <span className="transport-note" role={p.onRetryLoad ? "alert" : undefined}>
           {p.blocked}
@@ -90,6 +95,37 @@ export default function Transport(p: Props) {
           Fit
         </button>
       </div>
+    </div>
+  );
+}
+
+const VIEWS: [VideoView, string][] = [
+  ["program", "Program"],
+  ["cameras", "Cameras"],
+];
+
+/** Program | Cameras (key P). A radiogroup: arrows move between the two. */
+function ViewToggle({ value, onChange }: { value: VideoView; onChange: (v: VideoView) => void }) {
+  return (
+    <div
+      className="segmented"
+      role="radiogroup"
+      aria-label="Video view"
+      onKeyDown={(e) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation(); // not a frame step
+        const group = e.currentTarget; // React clears currentTarget once the handler returns
+        const next = value === "program" ? "cameras" : "program";
+        onChange(next);
+        requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus());
+      }}
+    >
+      {VIEWS.map(([v, label]) => (
+        <button key={v} type="button" role="radio" data-view={v} className="btn" aria-checked={value === v} tabIndex={value === v ? 0 : -1} aria-keyshortcuts="P" onClick={() => onChange(v)}>
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

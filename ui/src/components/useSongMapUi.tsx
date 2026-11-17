@@ -14,6 +14,8 @@ interface Screen {
   now: () => number;
   /** engine lost */
   engineLost: boolean;
+  /** the one undo history (song map and edit): replaces the song map's own Undo / Redo in the ⋯ menu */
+  history?: { undoLabel: string | null; redoLabel: string | null; undo: () => void; redo: () => void };
 }
 
 export interface SongMapUi {
@@ -34,7 +36,7 @@ export interface SongMapUi {
 export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
   const { ms } = map;
   const data = ms.data;
-  const { onDragActive, onPan, now, engineLost } = screen;
+  const { onDragActive, onPan, now, engineLost, history } = screen;
   const [resetOpen, setResetOpen] = useState(false);
   const openReset = useCallback(() => setResetOpen(true), []);
 
@@ -65,10 +67,10 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
   const headMenu = (close: () => void) => (
     <HeadMenuItems
       close={close}
-      undoLabel={q.undoLabel}
-      redoLabel={q.redoLabel}
-      onUndo={q.undo}
-      onRedo={q.redo}
+      undoLabel={history ? history.undoLabel : q.undoLabel}
+      redoLabel={history ? history.redoLabel : q.redoLabel}
+      onUndo={history ? history.undo : q.undo}
+      onRedo={history ? history.redo : q.redo}
       canReset={!!data && editCount(data.overrides) > 0}
       onReset={openReset}
       onFreeStems={map.freeStems}

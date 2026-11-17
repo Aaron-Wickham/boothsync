@@ -1,0 +1,627 @@
+"""Auto-cut generator: camera assignment, locks and re-roll (pure)."""
+from __future__ import annotations
+
+import time
+from datetime import datetime
+
+import numpy as np
+import pytest
+from test_edit_cadence import P, make
+
+from setcut.edit.cadence import MIN_BEATS, candidates, rate_per_beat
+from setcut.edit.footage import covers, footage_tracks, recording_spans
+from setcut.edit.generate import generate, reroll_range
+from setcut.edit.models import Edit, Shot
+from setcut.edit.video import VideoAnalysis
+from setcut.project.models import (
+    Camera,
+    EditSettings,
+    PartOverride,
+    Project,
+    Recording,
+    SyncResult,
+)
+
+FULL = None  # recording spec shorthand: covers the whole set
+
+
+def rig(a, cams, videos=None):
+    """cams: [(camera_id, role, [(rec_id, master_offset, duration_s)] or FULL)] -> (tracks, recs)."""
+    cameras, sync = [], {}
+    for cid, role, recs in cams:
+        if recs is FULL:
+            recs = [(f"{cid}-r", -1.0, a.duration_s + 2.0)]
+        cameras.append(Camera(id=cid, label=cid, role=role,
+                              recordings=[Recording(id=r, files=[], media=[], duration_s=d) for r, _, d in recs]))
+        for r, off, _ in recs:
+            sync[r] = SyncResult(offset_s=off, drift_ppm=0.0, confidence=0.9, status="ok")
+    p = Project(id="p", name="p", created_at=datetime(2026, 1, 1), cameras=cameras, sync=sync)
+    bt = np.array([b.t for b in a.grid.beats])
+    return footage_tracks(p, videos or {}, bt), recording_spans(p)
+
+
+def long_set(nbeats=2400, drop_every=256):
+    """A long synthetic set: alternating build/drop parts with a timed drop at each drop part."""
+    parts, drops = [], []
+    k = 0
+    while k + drop_every <= nbeats:
+        parts += [("build", k, k + 64), ("drop", k + 64, k + drop_every)]
+        drops.append(dict(beat=k + 64))
+        k += drop_every
+    if k < nbeats:
+        parts.append(("groove", k, nbeats))
+    return make(nbeats, parts=parts, drops=drops)
+
+
+def gen(a, tracks, recs, s=None, seed=1, fixed=()):
+    return generate(a, tracks, recs, s or EditSettings(), seed, a.duration_s, fixed)
+
+
+def beat_pos(a, t):
+    bt = np.array([b.t for b in a.grid.beats])
+    return float(np.interp(t, bt, np.arange(len(bt)), right=len(bt) - 1 + (t - bt[-1]) / P))
+
+
+def check_valid(e: Edit, duration: float):
+    shots = e.shots
+    assert shots and shots[0].start == 0.0
+    assert shots[-1].end == pytest.approx(duration)
+    for x, y in zip(shots, shots[1:]):
+        assert x.end == pytest.approx(y.start, abs=1e-9)
+    for s in shots:
+        assert s.end > s.start
+
+
+def real(shots):
+    return [s for s in shots if "no_footage" not in s.flags]
+
+
+def no_repeats(shots):
+    # black shots (no recording) name the camera that comes back; partial-picture shots count
+    shots = [s for s in shots if s.recording_id is not None]
+    return all(x.camera_id != y.camera_id or x.end != y.start for x, y in zip(shots, shots[1:]))
+
+
+def shares(e):
+    return {c.camera_id: c.actual for c in e.stats.shares}
+
+
+def footage_ok(e, tracks, recs):
+    by = {t.camera_id: t for t in tracks}
+    for s in real(e.shots):
+        assert s.camera_id is not None and s.recording_id is not None
+        assert covers(by[s.camera_id], s.start, s.end, recs) == s.recording_id, s
+
+
+# ------------------------------------------------------------------ ratios
+
+
+def test_three_cameras_60_20_20_within_5pp():
+    a = long_set()
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    for seed in (1, 2, 3):
+        e = gen(a, tracks, recs, EditSettings(ratios={"a": 60, "b": 20, "c": 20}), seed)
+        check_valid(e, a.duration_s)
+        sh = shares(e)
+        assert sh["a"] == pytest.approx(0.6, abs=0.05), sh
+        assert sh["b"] == pytest.approx(0.2, abs=0.05), sh
+        assert sh["c"] == pytest.approx(0.2, abs=0.05), sh
+        assert no_repeats(e.shots)
+        assert {c.camera_id: c.target for c in e.stats.shares} == pytest.approx({"a": 0.6, "b": 0.2, "c": 0.2})
+
+
+def test_two_cameras_70_30_within_5pp_and_ratio_holds_capped():
+    a = long_set()
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    rate = rate_per_beat(a, EditSettings())
+    for seed in (1, 2, 3):
+        e = gen(a, tracks, recs, EditSettings(ratios={"a": 70, "b": 30}), seed)
+        sh = shares(e)
+        assert sh["a"] == pytest.approx(0.7, abs=0.05), sh
+        assert sh["b"] == pytest.approx(0.3, abs=0.05), sh
+        assert no_repeats(e.shots)
+        held = [s for s in e.shots if "held_ratio" in s.flags]
+        assert held
+        for s in held:
+            k = int(np.argmin([abs(b.t - s.start) for b in a.grid.beats]))
+            assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * rate[k] + 1e-6
+
+
+def unsure_set(nbeats=4400, drop_every=256, unsure_len=104, unsure_gap=360):
+    """A long set with a 104-beat beat-unsure span every ~360 beats and no kick cuts: each span
+    is one decision interval with no cut point inside it."""
+    parts, drops = [], []
+    k = 0
+    while k + drop_every <= nbeats:
+        parts += [("build", k, k + 64), ("drop", k + 64, k + drop_every)]
+        drops.append(dict(beat=k + 64))
+        k += drop_every
+    if k < nbeats:
+        parts.append(("groove", k, nbeats))
+    uns, u = [], 150
+    while u + unsure_len < nbeats:
+        uns.append((u, u + unsure_len))
+        u += unsure_len + unsure_gap
+    return make(nbeats, parts=parts, drops=drops, unsure=uns, kicks=[])
+
+
+@pytest.mark.parametrize("ratios", [
+    {"a": 70, "b": 30},
+    {"a": 30, "b": 70},
+    {"a": 60, "b": 20, "c": 20},
+], ids=["2cam-70-30", "2cam-30-70", "3cam-60-20-20"])
+def test_shares_hold_with_long_held_unsure_spans(ratios):
+    a = unsure_set()
+    roles = {"a": "wide", "b": "decks", "c": "crowd"}
+    tracks, recs = rig(a, [(c, roles[c], FULL) for c in ratios])
+    rate = rate_per_beat(a, EditSettings())
+    for seed in (1, 2, 3):
+        e = gen(a, tracks, recs, EditSettings(ratios=ratios), seed)
+        check_valid(e, a.duration_s)
+        sh = shares(e)
+        for c, r in ratios.items():
+            assert sh[c] == pytest.approx(r / 100, abs=0.05), (seed, sh)
+        assert no_repeats(e.shots)
+        for s in e.shots:
+            if "held_ratio" in s.flags:
+                k = int(np.argmin([abs(b.t - s.start) for b in a.grid.beats]))
+                assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * rate[k] + 1e-6, s
+
+
+def test_two_camera_target_out_of_reach_gets_a_note():
+    a = long_set()
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 90, "b": 10}))
+    assert shares(e)["a"] < 0.85  # the 3x hold cap stays: 90 % is out of reach
+    notes = [n for n in e.notes if n.code == "ratio_unreachable"]
+    assert [(n.camera_id, n.text) for n in notes] == [
+        ("a", "With two cameras, shots would get too long to go higher.")]
+    for ratios in ({"a": 70, "b": 30}, {"a": 30, "b": 70}, {}):
+        e = gen(a, tracks, recs, EditSettings(ratios=ratios))
+        assert not [n for n in e.notes if n.code == "ratio_unreachable"], ratios
+    # three cameras never get it
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 90, "b": 5, "c": 5}))
+    assert not [n for n in e.notes if n.code == "ratio_unreachable"]
+
+
+def test_missing_camera_in_ratio_map_gets_100_over_n_and_empty_is_equal():
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 100 / 3 * 2 // 1}))  # a 66, b/c 33.3 each
+    t = {c.camera_id: c.target for c in e.stats.shares}
+    assert t["b"] == pytest.approx(t["c"]) and t["a"] == pytest.approx(66 / (66 + 200 / 3))
+    e = gen(a, tracks, recs)
+    assert [c.target for c in e.stats.shares] == pytest.approx([1 / 3] * 3)
+
+
+def test_zero_percent_camera_only_when_it_is_the_only_footage():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL),
+                           ("b", "decks", [("b1", -1.0, d / 2 + 1.0)]),
+                           ("c", "crowd", [("c1", -1.0, d / 2 + 1.0)])])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 0, "b": 50, "c": 50}))
+    check_valid(e, d)
+    footage_ok(e, tracks, recs)
+    first = [s for s in e.shots if s.end <= d / 2 - 1]
+    assert first and all(s.camera_id != "a" for s in first)
+    late = [s for s in e.shots if s.end > d / 2 + 1]
+    assert late and all(s.camera_id == "a" and "only_footage" in s.flags for s in late)
+    assert any(n.code == "zero_only" and n.camera_id == "a" for n in e.notes)
+
+
+def test_per_part_ratios_replace_global_targets():
+    a = make(1600, parts=[("drop", 0, 800), ("drop", 800, 1600)], drops=[dict(beat=0), dict(beat=800)])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    s = EditSettings(ratios={"a": 70, "b": 30}, part_overrides=[PartOverride(t=900 * P, ratios={"a": 30, "b": 70})])
+    e = gen(a, tracks, recs, s)
+    mid = 800 * P
+
+    def share(lo, hi, cam):
+        return sum(min(x.end, hi) - max(x.start, lo) for x in e.shots
+                   if x.camera_id == cam and x.end > lo and x.start < hi) / (hi - lo)
+
+    assert share(0, mid, "a") > 0.6
+    assert share(mid, a.duration_s, "a") < 0.4
+    assert {c.camera_id: c.target for c in e.stats.shares} == pytest.approx({"a": 0.7, "b": 0.3})
+
+
+# ------------------------------------------------------------------ grid contract
+
+
+def test_every_forced_drop_is_a_shot_start():
+    a = long_set()
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 80, "b": 10, "c": 10}))
+    starts = {round(s.start, 9) for s in e.shots}
+    forced = [c for c in candidates(a, EditSettings()) if c.forced]
+    assert forced and all(round(c.t, 9) in starts for c in forced)
+    assert all(s.cut == "drop" for s in e.shots if round(s.start, 9) in {round(c.t, 9) for c in forced})
+
+
+def test_grid_contract_randomised():
+    rng = np.random.default_rng(7)
+    for trial in range(25):
+        n = int(rng.integers(200, 900))
+        cuts = sorted(set(rng.integers(8, n - 8, size=int(rng.integers(2, 8))).tolist()))
+        bounds = [0, *cuts, n]
+        kinds = rng.choice(["calm", "build", "drop", "groove", "mix"], size=len(bounds) - 1)
+        parts = [(str(k), a, b) for k, a, b in zip(kinds, bounds, bounds[1:])]
+        drops = [dict(beat=b, timed=bool(rng.random() < 0.8), off_downbeat=bool(rng.random() < 0.1))
+                 for k, b in zip(kinds, bounds) if k == "drop"]
+        u0 = int(rng.integers(0, n - 30))
+        unsure = [(u0, u0 + int(rng.integers(4, 30)))]
+        low = [(int(x), int(x) + 3) for x in rng.integers(0, n - 3, size=3)]
+        kicks = sorted((rng.integers(0, n, size=20) * P + rng.normal(0, 0.02, 20)).tolist())
+        a = make(n, parts=parts, drops=drops, unsure=unsure, low=low, kicks=kicks)
+        d = a.duration_s
+        ncam = int(rng.integers(1, 5))
+        cams = []
+        for i in range(ncam):
+            if rng.random() < 0.5:
+                cams.append((f"c{i}", "wide", FULL))
+            else:
+                s0, s1 = sorted(rng.uniform(-5, d + 5, 2))
+                cams.append((f"c{i}", "decks", [(f"c{i}-a", s0, max(s1 - s0, 1.0))]))
+        tracks, recs = rig(a, cams)
+        ratios = {f"c{i}": int(rng.integers(0, 100)) for i in range(ncam) if rng.random() < 0.7}
+        s = EditSettings(ratios=ratios, energy=[0.5, 1, 2][trial % 3])
+        cands = candidates(a, s)
+        allowed = {round(c.t, 9) for c in cands} | {0.0}
+        forced = {round(c.t, 9) for c in cands if c.forced}
+        e = generate(a, tracks, recs, s, trial, d)
+        check_valid(e, d)
+        assert no_repeats(e.shots)
+        footage_ok(e, tracks, recs)
+        for x, y in zip(e.shots, e.shots[1:]):
+            assert round(y.start, 9) in allowed
+            # no shot under MIN_BEATS unless the cut that ends it is forced
+            if beat_pos(a, x.end) - beat_pos(a, x.start) < MIN_BEATS - 1e-6:
+                assert round(y.start, 9) in forced
+        assert e.shots[0].cut == "start"
+        for sh in e.shots:
+            for u0_, u1_ in a.grid.unsure:
+                if min(sh.end, u1_) - max(sh.start, u0_) > 1e-6:
+                    assert "held_unsure" in sh.flags
+
+
+# ------------------------------------------------------------------ determinism, alive
+
+
+def test_same_seed_identical_new_seed_differs():
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e1, e2, e3 = gen(a, tracks, recs, seed=5), gen(a, tracks, recs, seed=5), gen(a, tracks, recs, seed=6)
+    assert e1.shots == e2.shots and e1.stats == e2.stats
+    assert [s.camera_id for s in e1.shots] != [s.camera_id for s in e3.shots]
+    assert e1.seed == 5 and e1.created_at.tzinfo is not None and e1.inputs_hash == ""
+    assert generate(a, tracks, recs, EditSettings(), 5, a.duration_s, inputs_hash="h").inputs_hash == "h"
+
+
+@pytest.mark.parametrize("ratios", [{"a": 60, "b": 40}, {"a": 40, "b": 60}], ids=["60-40", "40-60"])
+def test_two_cameras_reroll_varies_the_cut(ratios, monkeypatch):
+    """With two cameras the camera at every cut is forced, so the seed varies where cuts fall:
+    Re-roll all and a range re-roll both give a different cut, at the same shares and pace."""
+    import setcut.edit.generate as G
+
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    s = EditSettings(ratios=ratios)
+    key = lambda e: [(round(x.start, 6), x.camera_id) for x in e.shots]  # noqa: E731
+    base = gen(a, tracks, recs, s, seed=1)
+    keep = reroll_range(base, a.duration_s * 0.3, a.duration_s * 0.7)
+    edits = {}
+    for seed in range(2, 7):
+        e = edits[seed] = gen(a, tracks, recs, s, seed=seed)
+        assert key(e) != key(base), seed
+        assert no_repeats(e.shots)
+        for c, r in ratios.items():
+            assert shares(e)[c] == pytest.approx(r / 100, abs=0.05), (seed, shares(e))
+        r = gen(a, tracks, recs, s, seed=seed, fixed=keep)
+        check_valid(r, a.duration_s)
+        assert key(r) != key(base), seed
+        assert no_repeats(r.shots)
+    monkeypatch.setattr(G, "VARY", 0.0)
+    for seed, e in edits.items():
+        plain = gen(a, tracks, recs, s, seed=seed).stats.median_shot_beats
+        assert abs(e.stats.median_shot_beats - plain) <= 1.0, (seed, e.stats.median_shot_beats, plain)
+
+
+def _video(rid, motion):
+    n = len(motion)
+    return VideoAnalysis(rec_id=rid, proxy_mtime_ns=0, usable=[True] * n, motion=list(motion), shake=[0.0] * n)
+
+
+def test_livelier_camera_wins_more_often():
+    a = long_set(2400)
+    d = a.duration_s
+    n = int((d + 2.0) * 2)
+    half = np.arange(n) < n // 2
+    vids = {"a-r": _video("a-r", np.where(half, 0.0, 1.0)),  # dull, then lively
+            "b-r": _video("b-r", np.where(half, 1.0, 0.0)),  # lively, then dull
+            "c-r": _video("c-r", np.full(n, 0.5))}
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "wide", FULL), ("c", "wide", FULL)], vids)
+    wins = {"a": [0, 0], "b": [0, 0]}
+    for seed in range(4):
+        e = gen(a, tracks, recs, seed=seed)
+        for s in e.shots:
+            if s.camera_id in wins:
+                wins[s.camera_id][s.start >= d / 2] += s.end - s.start
+        assert 0 <= e.stats.alive <= 100
+    assert wins["a"][1] > 1.3 * wins["a"][0]
+    assert wins["b"][0] > 1.3 * wins["b"][1]
+
+
+# ------------------------------------------------------------------ locks and re-roll
+
+
+def test_locked_shot_kept_exactly_and_neighbours_differ():
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, seed=1)
+    i = len(e.shots) // 2
+    lock = e.shots[i].model_copy(update={"locked": True})
+    for seed in range(2, 8):
+        e2 = gen(a, tracks, recs, seed=seed, fixed=[lock])
+        check_valid(e2, a.duration_s)
+        j = next(k for k, s in enumerate(e2.shots) if s.locked)
+        assert e2.shots[j] == lock
+        assert e2.shots[j - 1].camera_id != lock.camera_id
+        assert e2.shots[j + 1].camera_id != lock.camera_id
+        assert no_repeats(e2.shots)
+
+
+def test_lock_on_odd_times_cuts_at_lock_edges():
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    lock = Shot(start=100.123, end=130.456, camera_id="a", recording_id="a-r", locked=True, cut="lock", alive=0.5)
+    e = gen(a, tracks, recs, fixed=[lock])
+    check_valid(e, a.duration_s)
+    j = e.shots.index(lock)
+    assert e.shots[j + 1].start == 130.456 and e.shots[j + 1].cut in ("lock", "beat", "drop", "kick")
+    assert e.shots[j + 1].camera_id == "b" and e.shots[j - 1].camera_id == "b"
+
+
+def test_reroll_range_changes_nothing_outside_widened_range():
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    prev = gen(a, tracks, recs, seed=1)
+    s0 = prev.shots[10].start + 0.3  # mid-shot: widened back to shot 10's start
+    s1 = prev.shots[20].end - 0.3  # mid-shot: widened to shot 20's end
+    keep = reroll_range(prev, s0, s1)
+    assert keep == prev.shots[:10] + prev.shots[21:]
+    changed = False
+    for seed in range(2, 6):
+        e = gen(a, tracks, recs, seed=seed, fixed=keep)
+        check_valid(e, a.duration_s)
+        assert e.shots[:10] == prev.shots[:10]
+        assert e.shots[-len(prev.shots[21:]):] == prev.shots[21:]
+        assert no_repeats(e.shots)
+        changed |= e.shots[10:-len(prev.shots[21:])] != prev.shots[10:21]
+    assert changed
+    # locked shots inside the range stay
+    locked = prev.shots[15].model_copy(update={"locked": True})
+    prev2 = prev.model_copy(update={"shots": prev.shots[:15] + [locked] + prev.shots[16:]})
+    assert locked in reroll_range(prev2, s0, s1)
+
+
+def test_reroll_touching_set_edges_and_full_locks():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    prev = gen(a, tracks, recs, seed=1)
+    assert reroll_range(prev, 0.0, d) == []
+    e = gen(a, tracks, recs, seed=2, fixed=reroll_range(prev, 0.0, d))
+    check_valid(e, d)
+    keep = reroll_range(prev, 0.0, prev.shots[3].end)
+    e = gen(a, tracks, recs, seed=3, fixed=keep)
+    check_valid(e, d)
+    assert e.shots[0].cut == "start" and e.shots[-len(keep):] == keep
+    keep = reroll_range(prev, prev.shots[-4].start, d)
+    e = gen(a, tracks, recs, seed=3, fixed=keep)
+    check_valid(e, d)
+    assert e.shots[:len(keep)] == keep
+    # everything locked: the edit is the locks, untouched
+    locks = [s.model_copy(update={"locked": True}) for s in prev.shots]
+    e = gen(a, tracks, recs, seed=9, fixed=reroll_range(prev.model_copy(update={"shots": locks}), 0.0, d))
+    assert e.shots == locks
+
+
+# ------------------------------------------------------------------ footage gaps (review focus 2)
+
+
+def test_camera_footage_ends_mid_set_never_shown_without_footage():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", [("b1", -1.0, d / 3)]),
+                           ("c", "crowd", [("c1", -1.0, 100.0), ("c2", 160.0, d)])])  # c overheats 99-160 s
+    for seed in range(5):
+        e = gen(a, tracks, recs, seed=seed)
+        check_valid(e, d)
+        footage_ok(e, tracks, recs)
+        assert no_repeats(e.shots)
+        assert not [s for s in e.shots if "no_footage" in s.flags]
+
+
+def test_no_camera_has_footage_is_one_flagged_shot_with_a_note():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 201.0), ("a2", 300.0, d)]),
+                           ("b", "decks", [("b1", -1.0, 201.0), ("b2", 300.0, d)])])
+    e = gen(a, tracks, recs)
+    check_valid(e, d)
+    footage_ok(e, tracks, recs)
+    flagged = [s for s in e.shots if "no_footage" in s.flags]
+    black = [s for s in flagged if s.recording_id is None]
+    assert len(black) == 1  # the span nobody has footage for is one shot
+    g = black[0]
+    assert g.start <= 200.0 + 8 * P and g.end >= 300.0 - 8 * P and g.alive == 0
+    assert g.camera_id == e.shots[e.shots.index(g) + 1].camera_id  # the camera that comes back
+    # the stretches around it, where a recording ends / starts between two cut points, keep the
+    # camera with the most picture, flagged
+    assert all(s.camera_id is not None and s.recording_id is not None for s in flagged if s is not g)
+    notes = [n for n in e.notes if n.code == "no_footage"]
+    assert len(notes) == 1 and notes[0].text == "No camera has footage from 3:20 to 5:00."
+    assert not [n for n in e.notes if n.code == "no_cut_point"]
+    # stats: only the portion without picture is no_footage_s, the picture portion counts as actual
+    sh = e.stats.shares
+    assert sum(c.no_footage_s for c in sh) == pytest.approx(100.0, abs=P)
+    assert sum(c.actual for c in sh) * d + sum(c.no_footage_s for c in sh) == pytest.approx(d)
+
+
+def test_locked_partial_picture_shot_is_on_screen_for_its_neighbours():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    lock = Shot(start=100.0, end=120.0, camera_id="a", recording_id="a-r", locked=True, cut="lock",
+                alive=0.5, flags=["no_footage"])
+    for seed in range(1, 21):
+        e = gen(a, tracks, recs, seed=seed, fixed=[lock])
+        check_valid(e, d)
+        assert no_repeats(e.shots)
+        j = e.shots.index(lock)
+        assert e.shots[j - 1].camera_id != "a" and e.shots[j + 1].camera_id != "a"
+    # its picture counts as screen time (all of it here: a covers the whole set)
+    sa = {c.camera_id: c for c in e.stats.shares}["a"]
+    assert sa.no_footage_s == 0.0
+    assert sa.actual * d == pytest.approx(sum(s.end - s.start for s in e.shots if s.camera_id == "a"))
+
+
+def test_partial_pick_prefers_a_camera_off_screen_when_close():
+    # between two locks (c, then a) a stretch with no cut point (unsure 200-260 beats, no kicks) where
+    # no camera covers: a has 16.7 s of picture, b 15.4 s (within 10 %), so b gets it, not the
+    # next lock's camera
+    a = long_set(1200)
+    a.grid.unsure = [(200 * P, 260 * P)]
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 100.0), ("a2", 115.0, d)]),
+                           ("b", "decks", [("b1", 97.5, d)]), ("c", "crowd", [("c1", -1.0, 192 * P + 1.0)])])
+    locks = [Shot(start=0.0, end=192 * P, camera_id="c", recording_id="c1", locked=True, cut="lock", alive=0.5),
+             Shot(start=264 * P, end=300 * P, camera_id="a", recording_id="a2", locked=True, cut="lock",
+                  alive=0.5, flags=["no_footage"])]
+    for seed in range(5):
+        e = gen(a, tracks, recs, seed=seed, fixed=locks)
+        check_valid(e, d)
+        mid = e.shots[1]
+        assert (mid.start, mid.end) == (192 * P, 264 * P)
+        assert (mid.camera_id, mid.recording_id) == ("b", "b1") and "no_footage" in mid.flags
+
+
+def test_handover_without_a_cut_point_keeps_the_camera_with_most_picture():
+    # no candidates 200-260 beats (85.7-111.4 s: unsure, no kicks); a ends at 104 s, b starts at 98 s
+    a = long_set(1200)
+    a.grid.unsure = [(200 * P, 260 * P)]
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 105.0)]), ("b", "decks", [("b1", 98.0, d)])])
+    for seed in range(3):
+        e = gen(a, tracks, recs, seed=seed)
+        check_valid(e, d)
+        footage_ok(e, tracks, recs)
+        hand = next(s for s in e.shots if s.start <= 105.0 < s.end)
+        assert hand.camera_id == "a" and hand.recording_id == "a1" and "no_footage" in hand.flags
+        assert hand.start <= 98.0 and hand.end >= 104.0  # no new cut time in between
+        codes = [n.code for n in e.notes]
+        assert "no_footage" not in codes
+        n = next(n for n in e.notes if n.code == "no_cut_point")
+        assert n.camera_id == "a" and n.text.startswith("No beat to cut on while a hands over: 1:44–")
+        assert n.text.endswith("has no picture.")
+        assert [s for s in e.shots if "no_footage" in s.flags] == [hand]
+
+
+def test_no_candidates_with_partial_coverage_is_mostly_picture():
+    a = make(800, parts=[("drop", 0, 800)], low=[(0, 800)], kicks=[])
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 0.6 * d + 1)]), ("b", "decks", [("b1", 0.5 * d, d)])])
+    e = gen(a, tracks, recs)
+    check_valid(e, d)
+    assert len(e.shots) == 1
+    s = e.shots[0]
+    assert (s.camera_id, s.recording_id) == ("a", "a1") and s.flags == ["no_footage"] and s.alive > 0
+    assert {n.code for n in e.notes} == {"no_cuts", "no_cut_point"}
+
+
+def test_two_cameras_never_cut_onto_a_locks_camera():
+    a = long_set(1200)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    base = gen(a, tracks, recs, EditSettings(ratios={"a": 70, "b": 30}), seed=1)
+    lock_sets = [
+        [base.shots[k] for k in range(3, len(base.shots), 7)],
+        [Shot(start=t, end=t + 9.7, camera_id=c, recording_id=f"{c}-r", locked=True, cut="lock", alive=0.5)
+         for t, c in ((33.3, "b"), (120.1, "a"), (250.0, "b"), (401.7, "b"))],
+        [Shot(start=0.0, end=20.0, camera_id="b", recording_id="b-r", locked=True, cut="lock", alive=0.5),
+         Shot(start=d - 20.0, end=d, camera_id="a", recording_id="a-r", locked=True, cut="lock", alive=0.5)],
+    ]
+    for locks in lock_sets:
+        locks = [x.model_copy(update={"locked": True}) for x in locks]
+        for seed in range(1, 6):
+            e = gen(a, tracks, recs, EditSettings(ratios={"a": 70, "b": 30}), seed=seed, fixed=locks)
+            check_valid(e, d)
+            for k, sh in enumerate(e.shots):
+                if not sh.locked:
+                    continue
+                for j in (k - 1, k + 1):
+                    if 0 <= j < len(e.shots) and not e.shots[j].locked:
+                        assert e.shots[j].camera_id != sh.camera_id, (seed, j, e.shots[j], sh)
+
+
+def test_no_cameras_at_all():
+    a = long_set(600)
+    e = gen(a, [], {})
+    check_valid(e, a.duration_s)
+    assert len(e.shots) == 1 and e.shots[0].flags == ["no_footage"] and e.shots[0].camera_id is None
+    assert e.notes[0].code == "no_footage" or any(n.code == "no_footage" for n in e.notes)
+    assert e.stats.shares == [] and e.stats.alive == 0
+
+
+# ------------------------------------------------------------------ degenerate sets (review focus 4)
+
+
+def test_no_confident_beats_no_kicks_is_one_long_hold():
+    a = make(800, parts=[("drop", 0, 800)], low=[(0, 800)], kicks=[])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    e = gen(a, tracks, recs)
+    check_valid(e, a.duration_s)
+    assert len(e.shots) == 1 and e.shots[0].camera_id in ("a", "b")
+    assert [n.code for n in e.notes] == ["no_cuts"]
+    assert e.notes[0].text == "No safe place to cut: no confident beats or kick hits."
+    assert e.stats.shots == 1
+
+
+def test_one_usable_camera_long_holds_and_a_note():
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", [])])
+    e = gen(a, tracks, recs)
+    check_valid(e, a.duration_s)
+    assert len(e.shots) == 1 and e.shots[0].camera_id == "a"
+    n = [n for n in e.notes if n.code == "one_camera"]
+    assert n and n[0].text == "One camera: nothing to cut between. Sync another camera to get cuts."
+    # one camera with locks: still valid, locks untouched
+    lock = Shot(start=50.0, end=60.0, camera_id="a", recording_id="a-r", locked=True, cut="lock", alive=0.5)
+    e = gen(a, tracks, recs, fixed=[lock])
+    check_valid(e, a.duration_s)
+    assert lock in e.shots and len(e.shots) == 3
+
+
+def test_empty_grid():
+    a = make(0)
+    a.duration_s = 120.0
+    e = generate(a, [], {}, EditSettings(), 1, 120.0)
+    check_valid(e, 120.0)
+
+
+# ------------------------------------------------------------------ speed
+
+
+def test_35_minute_set_with_4_cameras_under_a_second():
+    nbeats = int(35 * 60 / P)
+    a = long_set(nbeats)
+    d = a.duration_s
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL),
+                           ("c", "crowd", [("c1", -1.0, d / 2), ("c2", d / 2 + 30, d)]), ("d", "dj_face", FULL)])
+    t0 = time.perf_counter()
+    e = gen(a, tracks, recs, EditSettings(ratios={"a": 40, "b": 20, "c": 20, "d": 20}))
+    dt = time.perf_counter() - t0
+    check_valid(e, d)
+    assert dt <= 1.0, dt

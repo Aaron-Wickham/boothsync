@@ -147,6 +147,24 @@ def test_pipeline_order_and_data_flow(synth_set, monkeypatch):
     assert a.grid == seen["aligned"]
 
 
+def test_pipeline_stores_kick_cuts_computed_on_the_final_grid(synth_set, monkeypatch):
+    d, raw, _ = synth_set
+    from setcut.analysis import kicks as K
+
+    seen = {}
+    real = K.kick_cuts
+
+    def spy(grid, env, rate):
+        seen.update(grid=grid, rate=rate)
+        return real(grid, env, rate)
+
+    monkeypatch.setattr(K, "kick_cuts", spy)
+    a = run(d, raw)
+    assert seen["grid"] is a.grid and seen["rate"] == G.ENV_RATE
+    assert isinstance(a.kick_cuts, list)  # [] when the grid has no unsure span
+    assert StoredAnalysis.model_validate_json(a.model_dump_json()).kick_cuts == a.kick_cuts
+
+
 def test_progress_is_monotonic_and_names_every_stage(synth_set):
     d, raw, _ = synth_set
     seen = []

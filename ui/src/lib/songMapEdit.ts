@@ -251,6 +251,8 @@ export function snapshot(ov: Record<string, Record<string, unknown>[] | undefine
 
 export interface Step {
   label: string;
+  /** ms timestamp of the change: the screen merges this stack with the edit's by time */
+  at: number;
   before: OverridesSnapshot;
   after: OverridesSnapshot;
 }

@@ -95,5 +95,27 @@ cd ui && npx vitest run
 - Results match the spike and the engine runs exactly (same drops, same times).
 - Song map checked in the browser at 1440×900: drop lines land on the bass return in the master waveform; analysing, ready and To check states render; `[`/`]` step through drops.
 
+**Auto-cut, Phase 2b** (2026-11-17, Apple M5, analysis version 2b.1, both sets re-imported or re-analysed with no manual input; 2 cameras each, so the ratio run is 70 / 30):
+
+| | #012 (31:36) | #013 (33:36) |
+|---|---|---|
+| Music analysis (stems included, machine busy) | 3:34 (stems 2:56) | 3:40 (stems 3:03) |
+| Footage check | 2 recordings, 18.5 s and 19.7 s for 33 min each (about 100× real time; budget 20×) | 8 recordings, 0.1–14.2 s each (about 97–103×) |
+| Samples judged unusable (0.5 s each) | 0 of 7946 | 0 of 7929 |
+| Kick cuts in the analysis | 336 | 346 |
+| Equal mix: shots / median shot / Alive | 361 / 8 beats (3.4 s) / 59 | 393 / 8 beats (3.4 s) / 59 |
+| Equal mix: share vs target | 49.8 / 50.2 vs 50 / 50 | 49.9 / 50.1 vs 50 / 50 |
+| 70 / 30: shots / median shot / Alive | 244 / 16 beats (6.9 s) / 59 | 266 / 16 beats (6.9 s) / 59 |
+| 70 / 30: share vs target | 62.6 / 37.4 vs 70 / 30 | 65.3 / 34.7 vs 70 / 30 |
+| Cuts on kicks (equal / 70-30) | 32 / 26 | 34 / 30 |
+| Unsure time and longest held shot | 9:20, 44 s | 6:58, 48–55 s |
+| No-footage shots | 0 | 1 (22:56–23:41, 0.9 s without picture) |
+| Generate time | under 0.1 s | under 0.1 s |
+
+- Grid contract (script, all four edits): every shot start is a confident beat outside Beat unsure, a timed drop or a kick cut (within 1 ms); no two neighbouring shots share a camera. Every timed drop is a shot start except #013 26:08.1 and 28:38.9 (as shown in the map), where only one camera has footage, so a cut there would repeat the camera on screen.
+- Kick cuts measured against the drums stem: median 1–4 ms from the kick attack, 95th percentile 8–16 ms; 0–6 of about 340 are over 20 ms depending on where the attack is read, worst 36 ms.
+- Footage check: both sets are fixed cameras with steady picture (darkest sample mean luma 0.22, largest shake 2.1 px against a 6 px limit), so nothing is judged unusable and the frames at the extremes look fine. A synthetic black stretch is caught in full. The 70 / 30 mix lands 5–7 points short of the target (a majority-camera shot stops growing at 3× its nominal length).
+- Details: `.superpowers/sdd/2026-11-17-setcut-phase2b-generator-preview/task-10-report.md`.
+
 - Not yet verified: playback follower timing with the browser window visible and in focus (measure with the Timeline on screen), and audition left/right by ear.
 - Not yet verified: chaptered recordings (one recording split across several camera files). Set #012 was single files. After the chapter-timeline fix, check one real multi-chapter GoPro recording at its last chapter: the picture and an independent `/audio` check against the master.

@@ -132,8 +132,8 @@ describe("rejections, snapshots, undo", () => {
   });
 
   it("keeps at most 50 steps and clears redo on a new step", () => {
-    let s: UndoStack = { undo: [], redo: [{ label: "x", before: {}, after: {} }] };
-    for (let i = 0; i < UNDO_MAX + 5; i++) s = pushStep(s, { label: `s${i}`, before: {}, after: {} });
+    let s: UndoStack = { undo: [], redo: [{ label: "x", at: 0, before: {}, after: {} }] };
+    for (let i = 0; i < UNDO_MAX + 5; i++) s = pushStep(s, { label: `s${i}`, at: i, before: {}, after: {} });
     expect(s.undo).toHaveLength(UNDO_MAX);
     expect(s.undo[0].label).toBe("s5");
     expect(s.redo).toEqual([]);
