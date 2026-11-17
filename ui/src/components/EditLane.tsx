@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
 import type { EditView, Project, Shot } from "../api/types";
 import { shotGeometry } from "../lib/edit";
@@ -138,6 +138,16 @@ const EditLane = memo(function EditLane(props: Props) {
   const prepared = useMemo(() => prepare(shots, project, blocks, unsure, beatPeriod), [shots, project, blocks, unsure, beatPeriod]);
   const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const inRange = selection?.kind === "range";
+  const laneRef = useRef<HTMLDivElement>(null);
+  // one tab stop (roving tabindex): ← → are the playhead's frame keys, so , . move between shots; while a
+  // shot has focus, focus follows the selection they make
+  useEffect(() => {
+    const el = laneRef.current;
+    const active = document.activeElement;
+    if (!el || !(active instanceof HTMLElement) || !el.contains(active) || !active.classList.contains("shot")) return;
+    const stop = el.querySelector<HTMLButtonElement>('button.shot[tabindex="0"]');
+    if (stop && stop !== active) stop.focus();
+  }, [selection]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !live.current.shots.length || (e.target as Element).closest(".lane-note a, .lane-note button")) return;
@@ -192,9 +202,11 @@ const EditLane = memo(function EditLane(props: Props) {
   const rangeShots = inRange ? shots.filter((s) => picked.has(s)) : [];
   const first = rangeShots[0];
   const last = rangeShots[rangeShots.length - 1];
+  const want = inRange ? first : [...picked][0];
+  const stop = visible.find((v) => v.shot === want)?.shot ?? visible[0]?.shot;
 
   return (
-    <div className="edit-lane" role="group" aria-label="Edit" data-testid="edit-lane" onPointerDown={onPointerDown}>
+    <div ref={laneRef} className="edit-lane" role="group" aria-label="Edit" data-testid="edit-lane" onPointerDown={onPointerDown}>
       {visible.map(({ shot: s, l, gaps, held, name, cls }) => {
         const g = shotGeometry(s, view, widthPx);
         const left = Math.max(0, g.left);
@@ -208,9 +220,10 @@ const EditLane = memo(function EditLane(props: Props) {
             type="button"
             className={`${cls}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${w < TINY_PX ? " tiny" : ""}`}
             style={{ left: `${left}px`, width: `${w}px`, "--shot-color": l.color } as CSSProperties}
-            aria-label={name}
+            tabIndex={s === stop ? 0 : -1}
+            aria-label={isPicked ? `${name.slice(0, -1)}, selected.` : name}
             aria-current={isPicked && !inRange ? "true" : undefined}
-            aria-selected={isPicked && inRange ? true : undefined}
+            aria-pressed={isPicked && inRange ? true : undefined}
             onContextMenu={(e) => {
               e.preventDefault();
               live.current.onShotMenu?.(s, e.clientX, e.clientY);

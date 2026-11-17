@@ -206,9 +206,9 @@ describe("EDIT lane", () => {
     renderScreen();
     const shots = await shotButtons();
     await press(100, { to: 230 }); // 200 s (shot 1) to 460 s (shot 2)
-    expect(shots[0]).toHaveAttribute("aria-selected", "true");
-    expect(shots[1]).toHaveAttribute("aria-selected", "true");
-    expect(shots[2]).not.toHaveAttribute("aria-selected");
+    expect(shots[0]).toHaveAttribute("aria-pressed", "true");
+    expect(shots[1]).toHaveAttribute("aria-pressed", "true");
+    expect(shots[2]).not.toHaveAttribute("aria-pressed");
     const range = within(await editLane()).getByTestId("shot-range");
     expect(range).toHaveStyle({ left: "50px", width: "200px" });
     expect(masterAudio().currentTime).toBe(0);
@@ -219,8 +219,8 @@ describe("EDIT lane", () => {
     const shots = await shotButtons();
     await press(125);
     await press(300, { shift: true }); // 600 s: shot 3
-    for (const i of [0, 1, 2]) expect(shots[i]).toHaveAttribute("aria-selected", "true");
-    expect(shots[3]).not.toHaveAttribute("aria-selected");
+    for (const i of [0, 1, 2]) expect(shots[i]).toHaveAttribute("aria-pressed", "true");
+    expect(shots[3]).not.toHaveAttribute("aria-pressed");
   });
 
   it("selecting a shot with the keys: . and , go to the next and previous cut, ⇧. extends, Esc clears", async () => {
@@ -235,11 +235,42 @@ describe("EDIT lane", () => {
     fireEvent.keyDown(window, { code: "Comma", key: "," });
     expect(masterAudio().currentTime).toBeCloseTo(100);
     fireEvent.keyDown(window, { code: "Period", key: ">", shiftKey: true });
-    expect(shots[0]).toHaveAttribute("aria-selected", "true");
-    expect(shots[1]).toHaveAttribute("aria-selected", "true");
+    expect(shots[0]).toHaveAttribute("aria-pressed", "true");
+    expect(shots[1]).toHaveAttribute("aria-pressed", "true");
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(shots[0]).not.toHaveAttribute("aria-selected");
+    expect(shots[0]).not.toHaveAttribute("aria-pressed");
     expect(shots[0]).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("EDIT lane keyboard", () => {
+  it("is one tab stop: the selected shot (else the first) is tabbable, and , . move focus with the selection", async () => {
+    renderScreen();
+    const shots = await shotButtons();
+    expect(shots.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    await press(225); // shot 2
+    expect(shots.map((b) => b.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
+    expect(shots[1]).toHaveAccessibleName(/, selected\.$/);
+    act(() => shots[1].focus());
+    fireEvent.keyDown(shots[1], { code: "Period", key: "." });
+    expect(shots[2]).toHaveAttribute("aria-current", "true");
+    expect(document.activeElement).toBe(shots[2]);
+    fireEvent.keyDown(shots[2], { code: "Comma", key: "," });
+    expect(document.activeElement).toBe(shots[1]);
+    // a range: its members are pressed and named selected; the first is the tab stop
+    await press(100, { to: 330 });
+    expect(shots[0]).toHaveAttribute("aria-pressed", "true");
+    expect(shots[0]).toHaveAccessibleName(/, selected\.$/);
+    expect(shots[0]).not.toHaveAttribute("aria-selected");
+    expect(shots.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+  });
+
+  it("focus does not jump into the lane when , . are pressed elsewhere", async () => {
+    renderScreen();
+    const shots = await shotButtons();
+    fireEvent.keyDown(window, { code: "Period", key: "." });
+    expect(shots[0]).toHaveAttribute("aria-current", "true");
+    expect(shots).not.toContain(document.activeElement);
   });
 });
 
