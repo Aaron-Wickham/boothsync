@@ -140,7 +140,7 @@ export interface Project {
   analysis_overrides?: OverridesSnapshot;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {

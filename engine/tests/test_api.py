@@ -149,7 +149,7 @@ def test_import_files_creates_recordings_and_proxies(client, media, tmp_path):
     assert rec["proxy_path"] == str(client.app.state.store.project_dir(pid) / "proxies" / f"{rec['id']}.mp4")
     assert (client.app.state.store.project_dir(pid) / "proxies" / f"{rec['id']}.mp4").is_file()
     jobs = client.get(f"/api/projects/{pid}/jobs").json()
-    assert {j["kind"] for j in jobs} == {"import", "proxy"}
+    assert {j["kind"] for j in jobs} == {"import", "proxy", "video"}
     assert all(j["status"] == "done" for j in jobs if j["kind"] == "import")
     assert p["sync"] == {}  # no master: no sync
     # importing the same file again does not duplicate the recording
@@ -185,7 +185,7 @@ def test_import_then_sync_runs_when_master_set(client, media):
     kinds = lambda: {j["kind"] for j in client.get(f"/api/projects/{pid}/jobs").json()}  # noqa: E731
     wait_for(lambda: "place" in kinds(), "place job")  # each camera's sync batch ends with a place pass
     # setting the master also queued the music analysis, beside the sync pipeline
-    assert kinds() == {"import", "proxy", "sync", "place", "analyze"}
+    assert kinds() == {"import", "proxy", "sync", "place", "analyze", "video"}
 
 
 def test_setting_master_after_import_triggers_sync(client, media):
