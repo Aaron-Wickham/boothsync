@@ -11,6 +11,9 @@ import { fmtRange } from "../lib/songMap";
 import type { CoverageBlock } from "../lib/timeline";
 import { ALL_LOCKED, type EditActions } from "../lib/useEditActions";
 import CamChip from "./CamChip";
+import { ClipAction } from "./ClipAction";
+import { rangeSpec } from "../lib/clipBank";
+import type { ClipUi } from "../lib/useClipBank";
 import { uncovered } from "./EditLane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
@@ -26,6 +29,8 @@ interface Props {
   onPlayFrom: (t: number) => void;
   /** Effects in preview is off: the effects line says so */
   fxOff?: boolean;
+  /** the clip bank: Add as clip for a range of shots */
+  clip?: ClipUi;
 }
 
 export const Chip = ({ project, id }: { project: Pick<Project, "cameras">; id: string | null }) => (
@@ -140,7 +145,7 @@ function rangeShares(shots: Shot[], cameras: Camera[]) {
 }
 
 /** `.tl-side` for a selected shot or a range of shots (UX spec, ShotInspector). */
-function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, fxOff }: Props) {
+function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, fxOff, clip }: Props) {
   const uid = useId();
   const bid = actions.blocked ? `${uid}-blocked` : undefined;
   const picked = useMemo(() => selectedShots(shots, selection), [shots, selection]);
@@ -216,6 +221,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
             <ReasonButton label="Re-roll selection" reason={blocked ? null : allLocked ? ALL_LOCKED : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
             {locked > 0 && !allLocked && <span className="muted">{`(${locked} ${locked === 1 ? "stays" : "stay"})`}</span>}
           </div>
+          {clip && <ClipAction spec={rangeSpec(selection.start, selection.end)} ui={clip} />}
           {note}
         </div>
       </section>

@@ -61,6 +61,8 @@ interface Props {
   songMap?: SongMapSlots;
   /** The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes. */
   edit?: { head: ReactNode; lane: ReactNode; chips?: Record<string, CamChipInfo> } | null;
+  /** clip bookmarks along the top of the ruler (decorative; the Clips list is how you act on them) */
+  clipMarks?: { id: string; start: number; end: number; current: boolean }[];
 }
 
 /** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
@@ -137,7 +139,7 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const size = useCanvasSize(tracks);
   const live = useRef(props);
@@ -223,6 +225,11 @@ export default function Timeline(props: Props) {
           aria-valuenow={Math.round(ariaT * 1000) / 1000}
           aria-valuetext={signedTimecode(ariaT, fps)}
         >
+          {clipMarks?.map((c) => {
+            const x0 = Math.max(0, timeToX(c.start, view, widthPx));
+            const x1 = Math.min(widthPx, timeToX(c.end, view, widthPx));
+            return x1 - x0 >= 1 ? <span key={c.id} className={c.current ? "clip-mark current" : "clip-mark"} style={{ left: `${x0}px`, width: `${x1 - x0}px` }} aria-hidden="true" /> : null;
+          })}
           <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
           {frames?.lines.map((s) => (
             <span key={`f${s}`} className="frame-line" style={{ left: `${timeToX(s, view, widthPx)}px` }} aria-hidden="true" />

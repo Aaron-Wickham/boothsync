@@ -39,6 +39,7 @@ import {
   type Optimistic,
 } from "../lib/songMapEdit";
 import ConfirmDialog from "./ConfirmDialog";
+import type { ClipUi } from "../lib/useClipBank";
 import { ContextMenu, itemMenu, type EditCtx, type MenuItem } from "./SongMapActions";
 
 /** Edit hooks for the strip (absent: display only). */
@@ -54,6 +55,8 @@ export interface StripEditor {
   onRename: (sel: Selection) => void;
   playheadSong: number;
   now: () => number;
+  /** the clip bank: Add as clip in the drop menu */
+  clip?: ClipUi;
 }
 
 interface DragState {
@@ -420,7 +423,7 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
   const ctx = useMemo<EditCtx | null>(
     () =>
       editor && data
-        ? { data, readOnly: state.readOnly || noBeats, blockedText: noBeats ? COPY.noBeats : PAUSED, onEdit: editor.onEdit, onPlayFrom: editor.onPlayFrom, onRename: editor.onRename, playheadSong: editor.playheadSong, now: editor.now }
+        ? { data, readOnly: state.readOnly || noBeats, blockedText: noBeats ? COPY.noBeats : PAUSED, onEdit: editor.onEdit, onPlayFrom: editor.onPlayFrom, onRename: editor.onRename, playheadSong: editor.playheadSong, now: editor.now, clip: editor.clip }
         : null,
     [editor, data, state.readOnly, noBeats],
   );

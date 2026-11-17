@@ -777,9 +777,11 @@ describe("Song map editing: fix round 1", () => {
     key("ArrowDown");
     expect(items[1]).toHaveFocus();
     key("ArrowDown");
+    expect(items[2]).toHaveFocus(); // Remove drop, Play from 2 bars before, Add as clip
+    key("ArrowDown");
     expect(items[0]).toHaveFocus(); // wraps
     key("ArrowUp");
-    expect(items[1]).toHaveFocus();
+    expect(items[2]).toHaveFocus();
     expect(playheadAt()).toBe(0); // the arrows did not reach the timeline
   });
 

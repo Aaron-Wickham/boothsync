@@ -683,3 +683,26 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .fx-mark.flash { width: 3px; height: 100%; }
 .fx-mark.stutter { width: 2px; height: 2px; }
 .fx-mark.pulse { width: 1px; height: 3px; }
+/* edit panel tabs and the clip bank */
+.edit-panel [hidden] { display: none; }
+.panel-tabs { display: flex; align-items: stretch; gap: var(--sp-3); align-self: stretch; margin: calc(-1 * var(--sp-2)) 0; }
+.panel-tab { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-min); padding: 0; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--text-muted); font: inherit; font-size: var(--fs-lg); font-weight: 500; cursor: pointer; }
+.panel-tab:hover { color: var(--text); }
+.panel-tab[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
+.tab-count { color: var(--text-muted); font-size: var(--fs-xs); font-weight: 400; }
+.clip-list { display: flex; flex-direction: column; }
+.clip-row { padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); }
+.clip-row:last-child { border-bottom: 0; }
+.clip-row:hover { background: var(--surface-2); }
+.clip-row.current { background: var(--selected-bg); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
+.clip-line { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.clip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 0 var(--sp-2); background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; }
+.clip-name { font-size: var(--fs-sm); font-weight: 500; line-height: var(--row-h); max-width: 100%; }
+.clip-facts { font-size: var(--fs-xs); line-height: var(--row-h); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-rename { flex: 1; min-width: 0; }
+.clip-row .reason { padding: 0 var(--sp-2); font-size: var(--fs-xs); }
+.clip-row .save-state { padding: 0 var(--sp-2); }
+.clip-empty { font-size: var(--fs-sm); margin: 0; }
+.clip-skeleton { height: calc(2 * var(--row-h)); }
+.clip-mark { position: absolute; top: 0; height: var(--clip-mark-h); background: var(--clip-mark); border-radius: var(--r-sm); border-left: 1px solid var(--bg); border-right: 1px solid var(--bg); box-sizing: border-box; pointer-events: none; }
+.clip-mark.current { background: var(--clip-mark-current); }

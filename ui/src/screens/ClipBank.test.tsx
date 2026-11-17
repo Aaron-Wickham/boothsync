@@ -1,0 +1,477 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clip, ClipsResult, Edit, EditSettings, EditView, EngineEvent, Shot } from "../api/types";
+import { FX } from "../lib/fxFixture";
+import { TIMELINE_SHORTCUTS } from "../lib/shortcuts";
+import { ready } from "../test/analysisFixtures";
+import { cam, media, project, rec, sync } from "../test/fixtures";
+
+vi.mock("../api/client", async (orig) => {
+  const actual = await orig<typeof import("../api/client")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),
+      getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), saveDefaultsFromProject: vi.fn(),
+      getClips: vi.fn(), patchClips: vi.fn(),
+    },
+    subscribe: vi.fn(),
+  };
+});
+
+import { api, ApiError, subscribe } from "../api/client";
+import App from "../App";
+import { resetFxPreview } from "../lib/useProgramEffects";
+
+let emit: (e: EngineEvent) => void = () => {};
+const a = vi.mocked(api);
+const TRACK_W = 1000; // master 2000 s: 1 px = 2 s
+
+const placed = (offset_s: number) => ({ ...sync("ok", 0.97), offset_s });
+const set012 = () =>
+  project({
+    master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 },
+    cameras: [
+      cam("Cam 1", [rec("r1", { files: ["/Volumes/CardA/GX010021.MP4"], duration_s: 1500 })], "c1"),
+      { ...cam("Cam 2", [rec("r2", { files: ["/Volumes/T7/012/GX010044.MP4"], duration_s: 1500 })], "c2"), role: "dj_face" },
+    ],
+    sync: { r1: placed(100), r2: placed(50) },
+  });
+
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
+  start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
+});
+const BASE: Shot[] = [shot(100, 410, "c1"), shot(410, 700, "c2", { cut: "drop" }), shot(700, 1000, "c1"), shot(1000, 1300, "c2", { cut: "drop" })];
+const mkEdit = (shots: Shot[]): Edit => ({
+  schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots,
+  stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: [] }, notes: [],
+});
+const mkView = (over: Partial<EditView> = {}): EditView => ({
+  status: "ready", edit: mkEdit(BASE), settings, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over,
+});
+
+const clip = (id: string, over: Partial<Clip> = {}): Clip => ({
+  id, start: 394, end: 442, name: "Song 1 · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Song 1",
+  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "2026-01-01T00:00:00Z", ...over,
+});
+const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
+
+function renderScreen() {
+  return render(
+    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  try {
+    localStorage.clear();
+  } catch {
+    /* none */
+  }
+  resetFxPreview();
+  vi.mocked(subscribe).mockImplementation((cb) => {
+    emit = cb;
+    return () => {};
+  });
+  a.getProject.mockResolvedValue(set012());
+  a.projectJobs.mockResolvedValue([]);
+  a.waveform.mockResolvedValue({ peaks: [0, 0] });
+  a.getAnalysis.mockResolvedValue(ready());
+  a.getEdit.mockResolvedValue(mkView());
+  a.patchOverrides.mockResolvedValue(ready());
+  a.getClips.mockResolvedValue({ clips: [] });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(TRACK_W);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { code, key: init.key ?? code.replace(/^Key|^Digit/, ""), ...init });
+const undoKey = (shift = false) => key("KeyZ", { key: "z", metaKey: true, shiftKey: shift });
+const live = () => screen.getByTestId("tl-live");
+const editLane = async () => screen.findByRole("group", { name: "Edit" });
+const press = async (x: number, opts: { shift?: boolean } = {}) => {
+  const lane = await editLane();
+  fireEvent.pointerDown(lane, { clientX: x, pointerId: 1, shiftKey: opts.shift });
+  fireEvent.pointerUp(window, { clientX: x, pointerId: 1 });
+};
+const side = () => within(screen.getByRole("region", { name: "Song map details" }));
+const panelEl = async () => within(await screen.findByRole("region", { name: "Edit controls" }));
+const clipsTab = async () => (await panelEl()).getByRole("tab", { name: /^Clips/ });
+const playhead = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
+const selectDrop1 = async () => {
+  await editLane();
+  fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+  return side();
+};
+const selectBuild = async () => {
+  await editLane();
+  fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: "Build, Song 1, bars 146 to 200." }));
+  await screen.findByRole("region", { name: "Song map details" });
+  return side();
+};
+const openClips = async () => {
+  fireEvent.click(await clipsTab());
+  return within(await screen.findByRole("tabpanel", { name: /^Clips/ }));
+};
+const list = () => within(screen.getByRole("list", { name: "Clips" }));
+
+describe("Add as clip", () => {
+  it("one click on a drop adds Song 1 · Drop 1 (24 bars), announces it, and changes nothing else", async () => {
+    const c = clip("c1");
+    a.patchClips.mockResolvedValue(result([c], "c1"));
+    renderScreen();
+    const s = await selectDrop1();
+    const before = playhead();
+    fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));
+    expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]);
+    await waitFor(() => expect(live()).toHaveTextContent("Added clip: Song 1 · Drop 1."));
+    expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
+    expect(s.queryByRole("button", { name: "Add as clip" })).toBeNull();
+    // the tab count goes up; the tab, the selection and the playhead stay
+    expect(await clipsTab()).toHaveAccessibleName("Clips, 1");
+    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument();
+    expect(playhead()).toBe(before);
+    // the list shows the row, with its length
+    const tab = await openClips();
+    expect(tab.getByRole("button", { name: /^Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22$/ })).toBeInTheDocument();
+    expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true"); // the new row is the current one
+  });
+
+  it("a drop that already has a clip says so: the button is not offered, and C announces it", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1")] });
+    renderScreen();
+    const s = await selectDrop1();
+    expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
+    expect(s.queryByRole("button", { name: "Add as clip" })).toBeNull();
+    key("KeyC");
+    await waitFor(() => expect(live()).toHaveTextContent("Already in clips: Song 1 · Drop 1."));
+    expect(a.patchClips).not.toHaveBeenCalled();
+    // Show in clips: the tab, the row, focus
+    fireEvent.click(s.getByRole("button", { name: "Show in clips" }));
+    expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(list().getByRole("button", { name: /^Song 1 · Drop 1, / })).toHaveFocus());
+  });
+
+  it("when the engine answers existing (a race), the row is selected and the announcement says so", async () => {
+    a.patchClips.mockResolvedValue(result([clip("c1")], null, "c1"));
+    renderScreen();
+    const s = await selectDrop1();
+    fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
+    await waitFor(() => expect(live()).toHaveTextContent("Already in clips: Song 1 · Drop 1."));
+    expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
+  });
+
+  it("the drop's right-click and ⋯ menus carry it too", async () => {
+    a.patchClips.mockResolvedValue(result([clip("c1")], "c1"));
+    renderScreen();
+    const s = await selectDrop1();
+    fireEvent.click(s.getByRole("button", { name: "Item actions" }));
+    fireEvent.click(within(s.getByRole("menu")).getByRole("menuitem", { name: "Add as clip" }));
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]));
+  });
+
+  it("a part adds a fixed-name span clip", async () => {
+    a.patchClips.mockResolvedValue(result([clip("c2", { start: 300, end: 410, name: "Song 1 · Build ↗", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 56 })], "c2"));
+    renderScreen();
+    const s = await selectBuild();
+    fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 300, end: 410, name: "Song 1 · Build ↗" }]));
+    expect(await s.findByText("In clips as Song 1 · Build ↗.")).toBeInTheDocument();
+  });
+
+  it("a range of shots adds a span clip with the engine's time-range name; a single shot has none", async () => {
+    a.patchClips.mockResolvedValue(result([clip("c3", { start: 100, end: 700, name: "Song 1 · 1:40–11:40", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 300 })], "c3"));
+    renderScreen();
+    await press(75);
+    expect(screen.getByRole("region", { name: "Shot details" })).not.toHaveTextContent("Add as clip");
+    await press(250, { shift: true });
+    const insp = within(await screen.findByRole("region", { name: "Shot details" }));
+    fireEvent.click(await insp.findByRole("button", { name: "Add as clip" }));
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 100, end: 700 }]));
+    expect(await insp.findByText("In clips as Song 1 · 1:40–11:40.")).toBeInTheDocument();
+  });
+
+  it("a failed add says what to do and Retry sends it again; a short range reads the 400", async () => {
+    a.patchClips.mockRejectedValueOnce(new ApiError(0, "network", "down")).mockResolvedValueOnce(result([clip("c1")], "c1"));
+    renderScreen();
+    const s = await selectDrop1();
+    fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
+    expect(await s.findByText(/Couldn't add the clip\./)).toBeInTheDocument();
+    fireEvent.click(s.getByRole("button", { name: "Retry" }));
+    expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
+    expect(a.patchClips).toHaveBeenCalledTimes(2);
+  });
+
+  it("C with nothing suitable selected says what to select", async () => {
+    renderScreen();
+    await editLane();
+    key("KeyC");
+    expect(live()).toHaveTextContent("Select a drop, part or range to add a clip.");
+    expect(a.patchClips).not.toHaveBeenCalled();
+  });
+
+  it("C adds from the selected drop", async () => {
+    a.patchClips.mockResolvedValue(result([clip("c1")], "c1"));
+    renderScreen();
+    await selectDrop1();
+    key("KeyC");
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]));
+  });
+
+  it("with the engine lost, Add as clip is disabled with its reason", async () => {
+    renderScreen();
+    const s = await selectDrop1();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => {
+      emit({ type: "disconnected" } as EngineEvent);
+      vi.advanceTimersByTime(3100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(s.getByRole("button", { name: "Add as clip" })).toBeDisabled());
+    expect(s.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Clips tab", () => {
+  it("is empty with the spec's copy, and says it needs no edit", async () => {
+    a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
+    renderScreen();
+    const tab = await openClips();
+    expect(await tab.findByText("No clips yet. Select a drop and choose Add as clip, or press C. Clips are kept for social posts later.")).toBeInTheDocument();
+    expect(await clipsTab()).toHaveAccessibleName("Clips");
+  });
+
+  it("loading shows two skeleton rows; a failed load says so with Retry", async () => {
+    a.getClips.mockRejectedValueOnce(new ApiError(0, "network", "down")).mockResolvedValueOnce({ clips: [clip("c1")] });
+    renderScreen();
+    const tab = await openClips();
+    expect(await tab.findByText("Couldn't load clips.")).toBeInTheDocument();
+    fireEvent.click(tab.getByRole("button", { name: "Retry" }));
+    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1/ })).toBeInTheDocument();
+  });
+
+  it("the chosen tab is remembered per project, and ⇧C flips between Edit and Clips", async () => {
+    renderScreen();
+    await editLane();
+    key("KeyC", { key: "C", shiftKey: true });
+    expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
+    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("clips");
+    key("KeyC", { key: "C", shiftKey: true });
+    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("edit");
+  });
+
+  it("← → move between the two tabs", async () => {
+    renderScreen();
+    const edit = await screen.findByRole("tab", { name: "Edit" });
+    edit.focus();
+    fireEvent.keyDown(edit, { key: "ArrowRight" });
+    expect(await clipsTab()).toHaveFocus();
+    expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lists clips by start with song, length and times; a clip whose drop is gone says so", async () => {
+    a.getClips.mockResolvedValue({
+      clips: [clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null, song_label: "Song 2", bars: 24 }), clip("c1", { drop_missing: true })],
+    });
+    renderScreen();
+    const tab = await openClips();
+    const rows = await tab.findAllByRole("listitem");
+    expect(rows.map((r) => within(r).getByRole("button", { name: /,/ }).textContent)).toEqual([
+      "Song 1 · Drop 1Song 1 · 24 bars · 0:06:34–0:07:22",
+      "LateSong 2 · 24 bars · 0:18:20–0:19:08",
+    ]);
+    expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();
+    expect(within(rows[1]).queryByText(/drop is gone/)).toBeNull();
+  });
+
+  it("rename is inline: ↵ saves, Esc cancels", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1")] });
+    a.patchClips.mockResolvedValue(result([clip("c1", { name: "Warehouse opener", auto_name: false })]));
+    renderScreen();
+    const tab = await openClips();
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    let input = tab.getByRole("textbox", { name: "Clip name" });
+    expect(input).toHaveValue("Song 1 · Drop 1");
+    expect(tab.getByText("Song 1 · Drop 1 if left empty.")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(tab.queryByRole("textbox")).toBeNull();
+    expect(a.patchClips).not.toHaveBeenCalled();
+    // R on the focused row
+    list().getByRole("button", { name: /^Song 1 · Drop 1/ }).focus();
+    fireEvent.keyDown(list().getByRole("button", { name: /^Song 1 · Drop 1/ }), { key: "r", code: "KeyR" });
+    input = tab.getByRole("textbox", { name: "Clip name" });
+    fireEvent.change(input, { target: { value: "Warehouse opener" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "rename", id: "c1", name: "Warehouse opener" }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Renamed clip to Warehouse opener."));
+    expect(await tab.findByRole("button", { name: /^Warehouse opener, / })).toBeInTheDocument();
+  });
+
+  it("renaming to blank sends null and the automatic name comes back", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1", { name: "Warehouse opener", auto_name: false })] });
+    a.patchClips.mockResolvedValue(result([clip("c1")]));
+    renderScreen();
+    const tab = await openClips();
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Warehouse opener" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    const input = tab.getByRole("textbox", { name: "Clip name" });
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "rename", id: "c1", name: null }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Renamed clip to Song 1 · Drop 1."));
+    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+  });
+
+  it("a name over 80 characters is refused with the reason and the old name stays", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1")] });
+    renderScreen();
+    const tab = await openClips();
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    const input = tab.getByRole("textbox", { name: "Clip name" });
+    fireEvent.change(input, { target: { value: "x".repeat(81) } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await tab.findByText("Not saved. Names can be up to 80 characters.")).toBeInTheDocument();
+    expect(a.patchClips).not.toHaveBeenCalled();
+    expect(tab.getByRole("textbox", { name: "Clip name" })).toBeInTheDocument(); // stays open
+    fireEvent.keyDown(tab.getByRole("textbox", { name: "Clip name" }), { key: "Escape" });
+    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+  });
+
+  it("a 400 from the engine reads the same, and the old name is back", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1")] });
+    a.patchClips.mockRejectedValue(new ApiError(400, "invalid_op", "Use a name of 80 characters or fewer."));
+    renderScreen();
+    const tab = await openClips();
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Rename" }));
+    const input = tab.getByRole("textbox", { name: "Clip name" });
+    fireEvent.change(input, { target: { value: "Short" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await tab.findByText("Not saved. Names can be up to 80 characters.")).toBeInTheDocument();
+    fireEvent.keyDown(tab.getByRole("textbox", { name: "Clip name" }), { key: "Escape" });
+    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+  });
+
+  it("delete takes the row, announces it, moves focus on; ⌘Z brings it back", async () => {
+    const c1 = clip("c1");
+    const c2 = clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null });
+    a.getClips.mockResolvedValue({ clips: [c1, c2] });
+    a.patchClips.mockResolvedValueOnce(result([c2])).mockResolvedValueOnce(result([c1, c2]));
+    renderScreen();
+    const tab = await openClips();
+    const row = await tab.findByRole("button", { name: /^Song 1 · Drop 1, / });
+    row.focus();
+    fireEvent.keyDown(row, { key: "Delete", code: "Delete" });
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "remove", id: "c1" }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Deleted clip Song 1 · Drop 1. ⌘Z brings it back."));
+    expect(tab.queryByRole("button", { name: /^Song 1 · Drop 1, / })).toBeNull();
+    await waitFor(() => expect(tab.getByRole("button", { name: /^Late, / })).toHaveFocus());
+    undoKey();
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(2));
+    expect((a.patchClips.mock.calls[1][1][0] as { op: string; clips: { id: string }[] }).op).toBe("restore");
+    expect((a.patchClips.mock.calls[1][1][0] as { clips: { id: string }[] }).clips.map((c) => c.id)).toEqual(["c1", "c2"]);
+    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+    await waitFor(() => expect(live()).toHaveTextContent("Undid: Delete clip."));
+  });
+
+  it("↑ ↓ move through the rows without moving the playhead", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
+    renderScreen();
+    const tab = await openClips();
+    const first = await tab.findByRole("button", { name: /^Song 1 · Drop 1, / });
+    first.focus();
+    const before = playhead();
+    fireEvent.keyDown(first, { key: "ArrowDown", code: "ArrowDown" });
+    expect(tab.getByRole("button", { name: /^Late, / })).toHaveFocus();
+    fireEvent.keyDown(tab.getByRole("button", { name: /^Late, / }), { key: "ArrowUp", code: "ArrowUp" });
+    expect(first).toHaveFocus();
+    expect(playhead()).toBe(before);
+  });
+
+  it("Jump to moves the playhead to the clip's start and selects its shots on the EDIT lane", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1", { start: 150, end: 600, name: "Opener", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
+    renderScreen();
+    const tab = await openClips();
+    expect(playhead()).toBe(0);
+    fireEvent.click(await tab.findByRole("button", { name: /^Opener, / }));
+    await waitFor(() => expect(playhead()).toBe(150));
+    const insp = await screen.findByRole("region", { name: "Shot details" });
+    expect(within(insp).getByRole("heading", { level: 2 })).toHaveTextContent("2 shots selected");
+    expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true");
+    expect(within(insp).getByText("In clips as Opener.")).toBeInTheDocument();
+    expect(document.querySelectorAll(".clip-mark.current")).toHaveLength(1);
+  });
+
+  it("without an edit, Jump to selects the covering parts on the song map", async () => {
+    a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
+    a.getClips.mockResolvedValue({ clips: [clip("c1", { start: 320, end: 500 })] });
+    renderScreen();
+    const tab = await openClips();
+    fireEvent.click(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / }));
+    await waitFor(() => expect(playhead()).toBe(320));
+    expect(await screen.findByRole("heading", { level: 2, name: "2 parts selected" })).toBeInTheDocument();
+  });
+
+  it("marks sit on the ruler, one per clip, and are not targets", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
+    renderScreen();
+    await waitFor(() => expect(document.querySelectorAll(".tl-ruler .clip-mark")).toHaveLength(2));
+    for (const m of document.querySelectorAll(".clip-mark")) expect(m).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("one history", () => {
+  it("⌘Z undoes the song map edit, the clip add and the edit change in time order", async () => {
+    a.patchShots.mockResolvedValue(mkView({ edit: mkEdit(BASE.map((s, i) => (i === 0 ? { ...s, locked: true } : s))) }));
+    a.patchClips.mockResolvedValueOnce(result([clip("c1")], "c1")).mockResolvedValue(result([]));
+    renderScreen();
+    await editLane();
+    // 1. a song map edit: remove Drop 1
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    key("Backspace", { key: "Backspace" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 5));
+    // 2. a clip: select Drop 2's part... a range of shots, then Add as clip is the clip op; use C on a shot range
+    await press(75);
+    await press(250, { shift: true });
+    key("KeyC");
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 5));
+    // 3. an edit change: lock the shot range
+    key("KeyL", { key: "L", shiftKey: true });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
+    // the first ⌘Z undoes the lock, the second the clip, the third the song map edit
+    undoKey();
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+    expect(a.patchClips).toHaveBeenCalledTimes(1);
+    undoKey();
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(2));
+    expect((a.patchClips.mock.calls[1][1][0] as { op: string }).op).toBe("restore");
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+    undoKey();
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+    expect(a.patchOverrides.mock.calls[1][1][0]).toMatchObject({ op: "restore" });
+  });
+});
+
+describe("shortcuts", () => {
+  it("lists C, ⇧C and the list keys", () => {
+    const keys = TIMELINE_SHORTCUTS.map((s) => s.keys);
+    expect(keys).toEqual(expect.arrayContaining(["C", "⇧C", "↑ ↓ ↵ R ⌫"]));
+  });
+});

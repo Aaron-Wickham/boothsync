@@ -4,6 +4,9 @@ import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
 import { edits, stepDownbeat, boundaryDragTarget, type Edit } from "../lib/songMapEdit";
 import type { SaveState } from "../lib/useSongMapEdits";
+import type { ClipUi } from "../lib/useClipBank";
+import { dropSpec, rangeSpec } from "../lib/clipBank";
+import { ClipAction, clipMenuItem } from "./ClipAction";
 import ConfirmDialog from "./ConfirmDialog";
 
 export const NAME_MAX = 80;
@@ -22,6 +25,8 @@ export interface EditCtx {
   onRename: (sel: Selection) => void;
   /** the song under the playhead (Split at playhead), or -1 */
   playheadSong: number;
+  /** the clip bank, once the screen has one: Add as clip in the drop, range and menu */
+  clip?: ClipUi;
   /** the playhead now */
   now: () => number;
 }
@@ -103,6 +108,7 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
       return [
         { label: "Remove drop", edit: true, run: () => c.onEdit(edits.removeDrop(a, item.drop)) },
         { label: "Play from 2 bars before", run: () => c.onPlayFrom(item.drop.t) },
+        ...(c.clip ? [clipMenuItem(dropSpec(item.drop), c.clip)] : []),
       ];
     case "possible":
       return [{ label: "Make it a drop", edit: true, run: () => c.onEdit(edits.promote(a, item.drop)) }];
@@ -446,6 +452,7 @@ function DropActions({ d, item, c }: { d: EffectiveDrop; item: Resolved; c: Edit
   return (
     <>
       <Nudges item={item} c={c} />
+      {c.clip && <ClipAction spec={dropSpec(d)} ui={c.clip} />}
       <div className="row actions">
         {canConfirmDrop(d) && (
           <button type="button" className="btn" onClick={() => c.onEdit(edits.confirmDrop(c.data, d))}>
@@ -483,7 +490,15 @@ function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: Nam
 
 /** The edit controls of the selected item (TimelineSide's renderActions). */
 export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; focus: NameFocus }): ReactNode {
-  if (c.readOnly) return <p className="muted">{c.blockedText}</p>;
+  if (c.readOnly)
+    return (
+      <>
+        <p className="muted">{c.blockedText}</p>
+        {/* saving a clip does not edit the map: it stays (disabled while the engine is away) */}
+        {c.clip && item.kind === "drop" && <ClipAction spec={dropSpec(item.drop)} ui={c.clip} />}
+        {c.clip && item.kind === "range" && <ClipAction spec={rangeSpec(item.start, item.end)} ui={c.clip} />}
+      </>
+    );
   const a = c.data;
   switch (item.kind) {
     case "drop":
@@ -548,6 +563,7 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
               Bar lines are right
             </button>
           )}
+          {c.clip && <ClipAction spec={rangeSpec(item.start, item.end)} ui={c.clip} />}
         </>
       );
     case "contested":

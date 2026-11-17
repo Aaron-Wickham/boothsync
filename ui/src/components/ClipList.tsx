@@ -1,0 +1,237 @@
+/**
+ * The clip bank (Phase 2c UX spec): "Add as clip" wherever a drop, part or range is shown, and the Clips tab
+ * of the edit panel. Rendering clips is Phase 4; nothing here touches the edit.
+ */
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { AnalysisData, Clip } from "../api/types";
+import { clipFacts, clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
+import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
+import type { ClipUi } from "../lib/useClipBank";
+import type { ClipsHook } from "../lib/useClips";
+import { PanelMenu, type MenuItem } from "./SongMapActions";
+
+// ---- the Clips tab ---------------------------------------------------------------------------------------
+
+interface ListProps {
+  hook: ClipsHook;
+  ui: ClipUi;
+  data: AnalysisData | null;
+  isCurrent: (c: Clip) => boolean;
+  onJump: (c: Clip) => void;
+  onPlay: (c: Clip) => void;
+  say: (text: string) => void;
+  /** the row to focus when `token` changes (Show in clips, ⇧C) */
+  focusReq: { id: string | null; token: number };
+}
+
+const byStart = (a: Clip, b: Clip) => a.start - b.start || a.end - b.end;
+
+/** The automatic name a blank field returns to: a drop clip's "{song} · Drop n", a range clip's time range. */
+const blankHelp = (c: Clip, autoName: string) => (c.source === "drop" ? `${autoName} if left empty.` : `${hms(c.start)}–${hms(c.end)} if left empty.`);
+
+function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoName: string; hook: ClipsHook; say: (t: string) => void; onDone: (saved: boolean) => void }) {
+  const [value, setValue] = useState(clip.name);
+  const [err, setErr] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const skip = useRef(false);
+  const id = useId();
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  const commit = async () => {
+    const clean = cleanClipName(value);
+    if (!clean) return setErr(NAME_TOO_LONG);
+    if (clean.name === null ? clip.auto_name : clean.name === clip.name) return onDone(false);
+    const ok = await hook.rename(clip.id, clean.name);
+    const out = hook.lastOutcome();
+    if (!ok) return setErr(renameFailure(out.error) === NAME_TOO_LONG ? NAME_TOO_LONG : "Not saved. Retry");
+    say(`Renamed clip to ${out.clips.find((c) => c.id === clip.id)?.name ?? value.trim()}.`);
+    onDone(true);
+  };
+  return (
+    <div className="stack-tight clip-rename">
+      <input
+        ref={input}
+        className="input"
+        aria-label="Clip name"
+        aria-describedby={err ? `${id}-e` : `${id}-h`}
+        aria-invalid={err ? true : undefined}
+        value={value}
+        maxLength={CLIP_NAME_MAX}
+        placeholder={clip.source === "drop" ? autoName : `${hms(clip.start)}–${hms(clip.end)}`}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setErr(null);
+        }}
+        onBlur={() => {
+          if (skip.current) skip.current = false;
+          else void commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            skip.current = true;
+            void commit().then(() => (skip.current = false));
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            skip.current = true;
+            onDone(false);
+          }
+        }}
+      />
+      {err ? (
+        <p id={`${id}-e`} className="save-state danger-text" role="alert">
+          {err}
+        </p>
+      ) : (
+        <p id={`${id}-h`} className="muted hint">
+          {blankHelp(clip, autoName)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The rows, newest-looking last: sorted by start. Keys on the list: ↑ ↓ move, ↵ jumps (the button), R renames, ⌫ deletes. */
+export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focusReq }: ListProps) {
+  const rows = [...hook.clips].sort(byStart);
+  const root = useRef<HTMLDivElement>(null);
+  const empty = useRef<HTMLParagraphElement>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [delFail, setDelFail] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
+  const blocked = ui.blocked;
+
+  const focusRow = (id: string) => root.current?.querySelector<HTMLElement>(`[data-clip-id="${id}"] .clip-main`)?.focus();
+  useEffect(() => {
+    if (focusReq.token === 0) return;
+    const id = focusReq.id ?? rows[0]?.id;
+    if (id) focusRow(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusReq.token]);
+  useEffect(() => {
+    if (focusId.n === 0) return;
+    if (focusId.id) focusRow(focusId.id);
+    else empty.current?.focus();
+  }, [focusId]);
+
+  const autoName = (c: Clip) => (c.auto_name ? c.name : c.source === "drop" && c.song_label && c.drop_n !== null ? `${c.song_label} · Drop ${c.drop_n}` : c.name);
+
+  const del = async (c: Clip) => {
+    if (blocked) return say(blocked);
+    const i = rows.findIndex((r) => r.id === c.id);
+    const next = rows[i + 1] ?? rows[i - 1] ?? null;
+    setDelFail(null);
+    const ok = await hook.remove(c.id);
+    if (!ok) return setDelFail(c.id);
+    say(`Deleted clip ${c.name}. ⌘Z brings it back.`);
+    setFocusId((f) => ({ id: next?.id ?? null, n: f.n + 1 }));
+  };
+  const startRename = (c: Clip) => {
+    if (blocked) return say(blocked);
+    setRenaming(c.id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (!(e.target as HTMLElement).classList.contains("clip-main") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-clip-id]");
+    const id = row?.dataset.clipId;
+    const c = rows.find((r) => r.id === id);
+    if (!c) return;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      e.stopPropagation();
+      const n = rows[rows.indexOf(c) + (e.key === "ArrowDown" ? 1 : -1)];
+      if (n) focusRow(n.id);
+    } else if (e.key === "Enter") {
+      e.stopPropagation(); // the button's own click jumps
+    } else if (e.code === "KeyR" && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      startRename(c);
+    } else if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) void del(c);
+    }
+  };
+
+  if (hook.status === "loading")
+    return (
+      <div className="stack-tight" aria-busy="true" data-testid="clips-loading">
+        <span className="skeleton clip-skeleton" />
+        <span className="skeleton clip-skeleton" />
+      </div>
+    );
+  if (hook.status === "failed")
+    return (
+      <div className="notice error">
+        <p className="grow">Couldn't load clips.</p>
+        <button type="button" className="btn" onClick={() => void hook.refetch()}>
+          Retry
+        </button>
+      </div>
+    );
+  if (!rows.length)
+    return (
+      <p ref={empty} tabIndex={-1} className="muted clip-empty">
+        No clips yet. Select a drop and choose Add as clip, or press C. Clips are kept for social posts later.
+      </p>
+    );
+  return (
+    <div ref={root} role="list" className="clip-list" aria-label="Clips" onKeyDown={onKeyDown}>
+      {rows.map((c) => {
+        const cur = isCurrent(c);
+        const menu: MenuItem[] = [
+          { label: "Jump to", run: () => onJump(c) },
+          { label: "Play from start", run: () => onPlay(c) },
+          { label: "Rename", edit: true, run: () => startRename(c) },
+          { label: "Delete", edit: true, danger: true, run: () => void del(c) },
+        ];
+        return (
+          <div key={c.id} role="listitem" className={`clip-row${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
+            <div className="clip-line">
+              {renaming === c.id ? (
+                <RenameField
+                  clip={c}
+                  autoName={autoName(c)}
+                  hook={hook}
+                  say={say}
+                  onDone={() => {
+                    setRenaming(null);
+                    setTimeout(() => focusRow(c.id));
+                  }}
+                />
+              ) : (
+                <button type="button" className="clip-main" aria-label={clipLabel(c, data)} onClick={() => onJump(c)} onDoubleClick={() => startRename(c)}>
+                  <span className="clip-name clamp">{c.name}</span>
+                  <span className="clip-facts muted mono-times">{clipFacts(c, data)}</span>
+                </button>
+              )}
+              <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label={`Actions for ${c.name}`} />
+            </div>
+            {c.drop_missing && (
+              <p className="reason info">
+                <span className="wi info" aria-hidden="true">
+                  ⓘ
+                </span>
+                <span className="sr-only">Note: </span>
+                <span>Its drop is gone from the song map.</span>
+              </p>
+            )}
+            {delFail === c.id && (
+              <p className="save-state danger-text" role="alert">
+                Not deleted.{" "}
+                <button type="button" className="btn ghost inline-btn danger-text" onClick={() => void del(c)}>
+                  Retry
+                </button>
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

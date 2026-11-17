@@ -116,6 +116,10 @@
   /* effect marks in the EDIT lane: decorative shapes under the drop line (DESIGN.md) */
   --fx-mark: color-mix(in oklab, var(--text-muted) 55%, transparent);
   --fx-band-h: 6px;
+  /* clip bookmarks along the top of the ruler: neutral on purpose (DESIGN.md) */
+  --clip-mark: color-mix(in oklab, var(--text-muted) 70%, transparent);
+  --clip-mark-current: var(--text);
+  --clip-mark-h: 3px;
   /* the .switch track */
   --switch-w: 28px;
   --switch-h: 16px;

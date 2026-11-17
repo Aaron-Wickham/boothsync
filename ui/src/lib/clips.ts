@@ -1,8 +1,8 @@
 import type { Clip, ClipOp, ClipRecord } from "../api/types";
 
-export const ADD_CLIP_LABEL = "Save clip";
+export const ADD_CLIP_LABEL = "Add clip";
 export const RENAME_CLIP_LABEL = "Rename clip";
-export const REMOVE_CLIP_LABEL = "Remove clip";
+export const REMOVE_CLIP_LABEL = "Delete clip";
 /** engine NAME_MAX: a longer name gets 400 invalid_op */
 export const CLIP_NAME_MAX = 80;
 

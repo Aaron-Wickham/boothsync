@@ -36,6 +36,10 @@ export interface ClipsHook {
   undoAt: number | null;
   redoAt: number | null;
   refetch: () => Promise<void>;
+  /** "loading" until the first GET answers; "failed" when it failed before any clips were read */
+  status: "loading" | "ready" | "failed";
+  /** how the last request ended, read right after its promise resolves (state is still the old render's) */
+  lastOutcome: () => { added: string | null; existing: string | null; error: ApiError | null; clips: Clip[] };
   /** drop the redo steps (a change was made elsewhere: one history, one redo line) */
   clearRedo: () => void;
 }
@@ -51,6 +55,8 @@ const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, 
 export function useClips(projectId: string): ClipsHook {
   const [clips, setClipsState] = useState<Clip[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const outcome = useRef<{ added: string | null; existing: string | null; error: ApiError | null }>({ added: null, existing: null, error: null });
   const [pending, setPending] = useState(0);
   const [last, setLast] = useState<{ added: string | null; existing: string | null }>({ added: null, existing: null });
   const [stacks, setStacksState] = useState<{ undo: ClipHistoryEntry[]; redo: ClipHistoryEntry[] }>({ undo: [], redo: [] });
@@ -87,10 +93,12 @@ export function useClips(projectId: string): ClipsHook {
               return;
             }
             setClips(r.clips);
+            setStatus("ready");
             if (!keepError) setError(null);
           },
           (e) => {
             if (mine !== seq.current || id !== idRef.current) return;
+            setStatus((s) => (s === "ready" ? s : "failed"));
             if (!keepError) setError(asApiError(e));
           },
         );
@@ -102,6 +110,8 @@ export function useClips(projectId: string): ClipsHook {
   useEffect(() => {
     setClips([]);
     setError(null);
+    setStatus("loading");
+    outcome.current = { added: null, existing: null, error: null };
     setLast({ added: null, existing: null });
     setStacks({ undo: [], redo: [] });
     void refetch();
@@ -131,13 +141,16 @@ export function useClips(projectId: string): ClipsHook {
           if (id !== idRef.current) return false;
           seq.current++;
           setClips(r.clips);
+          setStatus("ready");
           setError(null);
+          outcome.current = { added: r.added, existing: r.existing, error: null };
           onDone(prev, r);
           return true;
         } catch (e) {
           if (id !== idRef.current) return false;
           setClips(prev);
           const err = asApiError(e);
+          outcome.current = { added: null, existing: null, error: err };
           setError(err);
           if (err.status === 409) void load(true);
           return false;
@@ -228,6 +241,7 @@ export function useClips(projectId: string): ClipsHook {
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
+  const lastOutcome = useCallback(() => ({ ...outcome.current, clips: clipsRef.current }), []);
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
@@ -253,8 +267,10 @@ export function useClips(projectId: string): ClipsHook {
       undoAt: topUndo?.at ?? null,
       redoAt: topRedo?.at ?? null,
       refetch,
+      status,
+      lastOutcome,
       clearRedo,
     }),
-    [clips, error, pending, add, rename, remove, last, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [clips, error, status, lastOutcome, pending, add, rename, remove, last, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

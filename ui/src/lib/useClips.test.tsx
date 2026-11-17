@@ -53,7 +53,7 @@ describe("useClips", () => {
     await act(async () => void (await result.current.add({ op: "add_drop", t: 110 })));
     expect(result.current.clips.map((c) => c.id)).toEqual(["a", "b"]);
     expect(result.current.lastAdded).toBe("b");
-    expect(result.current.undoLabel).toBe("Save clip");
+    expect(result.current.undoLabel).toBe("Add clip");
 
     mocked.patchClips.mockResolvedValueOnce(result_([a]));
     await act(async () => void (await result.current.undo()));
