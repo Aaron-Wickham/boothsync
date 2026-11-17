@@ -51,6 +51,16 @@ function kHz(hz: number | null): string | null {
 const recordings = (n: number) => `${n} ${n === 1 ? "recording" : "recordings"}`;
 
 /** The engine resets every sync result when the master changes; offline recordings can't be re-synced yet. */
+/** Every stored song map edit on the current master (the engine keeps them with that path on replace). */
+function songMapEditCount(project: Project): number {
+  return Object.values(project.analysis_overrides ?? {}).reduce((n, list) => n + (list?.length ?? 0), 0);
+}
+
+function editsCopy(n: number): string {
+  if (n === 0) return "";
+  return ` Your ${n} song map ${n === 1 ? "edit is" : "edits are"} kept with the old master and ${n === 1 ? "comes" : "come"} back if you switch back.`;
+}
+
 function replaceCopy(total: number, offline: number): string {
   const online = total - offline;
   const resync = offline === 0 ? `All ${recordings(total)} will be re-synced to the new file.` : `${recordings(online)} will be re-synced to the new file.`;
@@ -303,6 +313,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
           onCancel={cancelReplace}
         >
           {replaceCopy(recCount, offlineCount)}
+          {replacePath === master?.path ? "" : editsCopy(songMapEditCount(project))}
         </ConfirmDialog>
       )}
     </section>

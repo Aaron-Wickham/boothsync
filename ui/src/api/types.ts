@@ -136,9 +136,11 @@ export interface Project {
   /** keyed by recording id */
   sync: Record<string, SyncResult>;
   settings: ProjectSettings;
+  /** The song map edits on the current master (engine AnalysisOverrides; absent in older payloads). */
+  analysis_overrides?: OverridesSnapshot;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {
@@ -165,6 +167,7 @@ export interface Health {
   ffprobe: string;
   gplog_lut: boolean;
   default_project_dir: string;
+  analysis: { ready: boolean; device: "mps" | "cpu"; detail: string };
 }
 
 export interface WaveformResult {
@@ -201,3 +204,169 @@ export type EngineEvent =
   | { type: "reconnected" }
   /** Synthetic, emitted by subscribe() whenever the socket closes without being unsubscribed. */
   | { type: "disconnected" };
+
+// ---- Music analysis (mirrors engine/src/setcut/analysis/{store,grid,effective}.py and
+// Services.analysis_view in engine/src/setcut/api/services.py) ----
+
+export interface GridBeat {
+  t: number;
+  /** 1-based count of downbeats; 0 before the first downbeat */
+  bar: number;
+  /** 1..4 */
+  beat_in_bar: number;
+  confidence: number;
+}
+
+/** [start, end] seconds on the master */
+export type Span = [number, number];
+
+export interface Grid {
+  beats: GridBeat[];
+  /** (t, bpm) at each downbeat */
+  tempo: [number, number][];
+  /** beat could not be tracked: no cut is ever placed inside */
+  unsure: Span[];
+  /** always empty (schema stability) */
+  repaired: Span[];
+  /** bar phase uncertain, beat timing trusted */
+  contested: Span[];
+  /** (start, end, offset_ms): stretches the aligner moved */
+  shifted: [number, number, number][];
+}
+
+export interface GridStats {
+  beats: number;
+  bars: number;
+  music_start: number;
+  music_end: number;
+  unsure_s: number;
+  unsure_frac: number;
+  contested_s: number;
+  shifted: number;
+  bpm_min: number | null;
+  bpm_max: number | null;
+  bpm_median: number | null;
+}
+
+export interface AnalysisStamp {
+  master_path: string;
+  master_mtime_ns: number | null;
+  analysis_version: string;
+}
+
+export type DropConfidence = "high" | "medium" | "low";
+export type DropKind = "full" | "bass_only" | "kick_only";
+
+export interface EffectiveDrop {
+  /** d{n}: renumbered after every edit; never keep it */
+  id: string;
+  t: number;
+  bar: number;
+  confidence: DropConfidence;
+  kind: DropKind;
+  beat_unsure: boolean;
+  phase_contested: boolean;
+  absence_bars: number;
+  promoted: boolean;
+  timed: boolean;
+  /** shown as a drop (and makes parts): full + high, promoted, or user-added; else a possible drop */
+  visible: boolean;
+  source: "auto" | "user";
+  moved: boolean;
+  /** an analysed drop's own time (what overrides refer to) */
+  anchor_t: number | null;
+  /** a user bar shift left it off the effective downbeat: untimed until moved onto a bar line */
+  off_downbeat: boolean;
+  /** the user confirmed its time ("Drop time is right") */
+  confirmed: boolean;
+}
+
+export interface EffectiveSong {
+  id: string;
+  start: number;
+  end: number;
+  bpm: number;
+  name: string | null;
+}
+
+export type PartKind = "calm" | "build" | "drop" | "groove" | "mix";
+
+export interface EffectivePart {
+  id: string;
+  kind: PartKind;
+  start: number;
+  end: number;
+  song_id: string | null;
+  name: string | null;
+}
+
+/** One stored override with its `orphaned` flag (its target is gone; it has no effect). */
+export type OverrideEntry = Record<string, unknown> & { orphaned: boolean };
+
+export type OverrideKey =
+  | "drops_added"
+  | "drops_removed"
+  | "drops_moved"
+  | "drops_promoted"
+  | "song_splits"
+  | "song_merges"
+  | "names"
+  | "bar_shifts"
+  | "bars_confirmed"
+  | "drops_confirmed";
+
+/** Every override list (the `restore` op's snapshot; `orphaned` flags may stay, the engine ignores them). */
+export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unknown>[]>>;
+
+/** PATCH /analysis/overrides ops (engine analysis/effective.py). Times are seconds on the master. */
+export type OverrideOp =
+  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "split_song" | "merge_songs"; t: number }
+  | { op: "move_drop"; t: number; to: number }
+  | { op: "rename_song" | "rename_part"; t: number; name: string | null }
+  | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
+  | { op: "confirm_bars"; start: number; end: number }
+  | { op: "restore"; overrides: OverridesSnapshot };
+
+/** EffectiveAnalysis.model_dump(mode="json") */
+export interface AnalysisData {
+  schema_version: 1;
+  stamp: AnalysisStamp;
+  created_at: string;
+  duration_s: number;
+  music_span: Span;
+  device: string;
+  grid: Grid;
+  grid_stats: GridStats;
+  /** (bar, 0..1) per effective bar */
+  energy: [number, number][];
+  mix: Span[];
+  drops: EffectiveDrop[];
+  songs: EffectiveSong[];
+  parts: EffectivePart[];
+  overrides: Partial<Record<OverrideKey, OverrideEntry[]>>;
+  /** seconds per pipeline stage */
+  timings: Record<string, number>;
+}
+
+export type AnalysisStatus = "pending" | "running" | "failed" | "stale" | "ready";
+
+/** Job state merged into GET /analysis (Services._job_state) plus the status-only details. */
+export interface AnalysisJobState {
+  job_id?: string;
+  /** 0..1, while the job is queued or running */
+  progress?: number;
+  message?: string;
+  /** the job error, or "no_master" / "master_offline" on a status-only pending */
+  detail?: string;
+  code?: "model_unavailable" | "unreadable_analysis";
+}
+
+/**
+ * GET /api/projects/{id}/analysis: the effective analysis with a `status`, or the status alone
+ * (pending, running and failed without data; stale for another master path).
+ */
+export type AnalysisView = AnalysisJobState & {
+  status: AnalysisStatus;
+  /** with data only: true when it is an analysis of the current master (editable even if a re-run failed) */
+  current?: boolean;
+} & Partial<AnalysisData>;

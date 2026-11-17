@@ -11,6 +11,11 @@ dependencies = [
     "numpy",
     "scipy",
     "soundfile",
+    "torch>=2.15",
+    "torchaudio>=2.11",
+    "demucs>=4.1.0",
+    "librosa>=0.11.0",
+    "beat-this",
 ]
 
 [dependency-groups]
@@ -25,6 +30,14 @@ packages = ["src/setcut"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: real-model tests, run only with SETCUT_SLOW_TESTS=1"]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
+
+[tool.uv.sources]
+beat-this = { git = "https://github.com/CPJKU/beat_this" }
+
+# Apple-silicon macOS only (MPS); demucs 4.1.0 caps torch<2.3 on Intel macs.
+[tool.uv]
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]

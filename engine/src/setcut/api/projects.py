@@ -10,7 +10,7 @@ from setcut.api.services import (
 from setcut.jobs.queue import Job
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
-from setcut.project.models import Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role
+from setcut.project.models import AnalysisOverrides, Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role
 from setcut.project.store import ProjectExistsError
 from setcut.project.sync_state import pending_result
 
@@ -87,6 +87,13 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
         raise ApiError(400, {"error": "no_audio", "path": body.path})
 
     def set_it(p: Project) -> None:
+        if p.master_audio is not None and p.master_audio.path != info.path:
+            # Another file is another set: the analysis edits were about the old one, so
+            # they are kept with the old path and come back if that path is set again. A
+            # same-path re-export keeps them in place (re-snapped to the new analysis).
+            if p.analysis_overrides != AnalysisOverrides():
+                p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
+            p.analysis_overrides = p.analysis_overrides_by_master.pop(info.path, AnalysisOverrides())
         p.master_audio = info
         # Every result belongs to the old master: start over (offline recordings, which
         # cannot be re-synced now, stay pending rather than keep a stale offset).
@@ -95,6 +102,7 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
     svc.mutate(project_id, set_it)
     project = svc.load(project_id)
     svc.sync_recordings(project)
+    svc.analyze_if_needed(project_id)  # beside the sync pipeline, on its own lane
     return project_view(project)
 
 

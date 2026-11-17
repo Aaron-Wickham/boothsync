@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import { analysisData } from "../test/analysisFixtures";
+import {
+  applyOptimistic,
+  boundaryDragTarget,
+  downbeatTicks,
+  dragReadout,
+  dropDragTarget,
+  edits,
+  pushStep,
+  rejectionText,
+  snapDownbeat,
+  snapshot,
+  stepDownbeat,
+  UNDO_MAX,
+  type UndoStack,
+} from "./songMapEdit";
+
+const data = analysisData();
+const d = (t: number) => data.drops.find((x) => x.t === t)!;
+/** downbeat of bar n in the fixture grid (120 BPM from 10 s) */
+const bar = (n: number) => 10 + (n - 1) * 2;
+
+describe("snapping", () => {
+  it("snaps to the nearest effective downbeat", () => {
+    expect(snapDownbeat(data.grid, 411.2)?.t).toBe(412);
+    expect(snapDownbeat(data.grid, 410.9)?.t).toBe(410);
+    expect(snapDownbeat({ ...data.grid, beats: [] }, 5)).toBeNull();
+  });
+
+  it("a dragged drop skips downbeats within 2 beats of another drop", () => {
+    // Drop 1 (410) dragged near the possible drop at 600: 600 is taken, so the next bar line wins
+    expect(dropDragTarget(data, d(410), 600.2)?.t).toBe(602);
+    expect(dropDragTarget(data, d(410), 599.4)?.t).toBe(598);
+    expect(dropDragTarget(data, d(410), 430.3)?.t).toBe(430);
+    expect(dropDragTarget(data, d(410), 410.4)?.t).toBe(410); // its own place is fine
+  });
+
+  it("a song boundary stays strictly between its neighbours' edges", () => {
+    // boundary 1 (1000 s) between song 1 (10..1000) and song 2 (1000..1990)
+    expect(boundaryDragTarget(data, 1, 1203.1)?.t).toBe(1204);
+    expect(boundaryDragTarget(data, 1, 2)?.t).toBe(12); // never onto the music start
+    expect(boundaryDragTarget(data, 1, 1999)?.t).toBe(1988); // never onto the music end
+  });
+
+  it("steps a number of bars along the grid", () => {
+    expect(stepDownbeat(data.grid, 410, 1)?.t).toBe(412);
+    expect(stepDownbeat(data.grid, 410, -8)?.t).toBe(394);
+    expect(stepDownbeat(data.grid, bar(1), -1)).toBeNull();
+  });
+
+  it("draws downbeat ticks only when they are at least 3 px apart", () => {
+    expect(downbeatTicks(data.grid, { start: 400, end: 420 }, 1000)).toHaveLength(10);
+    expect(downbeatTicks(data.grid, { start: 0, end: 2000 }, 1000)).toEqual([]); // 1 px per bar
+    expect(downbeatTicks(data.grid, { start: 0, end: 600 }, 1000)).not.toEqual([]); // 3.3 px per bar
+  });
+
+  it("reads out the drag target", () => {
+    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 412)!)).toEqual({ line1: "Bar 202 · 0:06:52.000", line2: "1 bar later" });
+    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 394)!)).toEqual({ line1: "Bar 193 · 0:06:34.000", line2: "8 bars earlier" });
+    expect(dragReadout(data.grid, 410, snapDownbeat(data.grid, 410)!).line2).toBe("");
+  });
+});
+
+describe("edits: one gesture, one PATCH, one undo step", () => {
+  it("move a drop", () => {
+    const e = edits.moveDrop(data, d(810), snapDownbeat(data.grid, 812)!);
+    expect(e.ops).toEqual([{ op: "move_drop", t: 810, to: 812 }]);
+    expect(e.label).toBe("Move Drop 2");
+    expect(e.done).toBe("Drop 2 moved to bar 402, 0:13:32.000.");
+    expect(e.select).toEqual({ kind: "drop", t: 812 });
+    expect(e.optimistic).toEqual({ kind: "move", from: 810, to: 812 });
+  });
+
+  it("add, remove, promote and confirm drops", () => {
+    const add = edits.addDrop(data, 1300.7)!;
+    expect(add.ops).toEqual([{ op: "add_drop", t: 1300 }]);
+    expect([add.label, add.done, add.select]).toEqual(["Add drop", "Drop added at bar 646.", { kind: "drop", t: 1300 }]);
+    const rm = edits.removeDrop(data, d(810));
+    expect([rm.ops, rm.label, rm.done]).toEqual([[{ op: "remove_drop", t: 810 }], "Remove Drop 2", "Drop 2 removed."]);
+    const pr = edits.promote(data, d(600));
+    expect([pr.ops, pr.label, pr.select, pr.optimistic]).toEqual([[{ op: "promote_drop", t: 600 }], "Make it a drop", { kind: "drop", t: 600 }, { kind: "promote", t: 600 }]);
+    expect(edits.confirmDrop(data, d(810)).ops).toEqual([{ op: "confirm_drop", t: 810 }]);
+  });
+
+  it("split, merge and move a song start", () => {
+    const sp = edits.splitSong(data, 1500.6)!;
+    expect([sp.ops, sp.label, sp.done, sp.select]).toEqual([[{ op: "split_song", t: 1500 }], "Split song", "Song split at bar 746.", { kind: "boundary", t: 1500 }]);
+    expect(edits.merge(1000).ops).toEqual([{ op: "merge_songs", t: 1000 }]);
+    const mv = edits.moveBoundary(data, 1, snapDownbeat(data.grid, 1004)!);
+    expect(mv.ops).toEqual([{ op: "merge_songs", t: 1000 }, { op: "split_song", t: 1004 }]);
+    expect([mv.label, mv.select, mv.optimistic]).toEqual(["Move song start", { kind: "boundary", t: 1004 }, { kind: "boundary", from: 1000, to: 1004 }]);
+  });
+
+  it("rename, move beat 1, confirm bar lines, reset", () => {
+    const r = edits.renameSong(data, 1, "  Closer ");
+    expect([r.ops, r.label]).toEqual([[{ op: "rename_song", t: 1495, name: "Closer" }], "Rename Song 2"]);
+    expect(edits.renameSong(data, 1, "").ops).toEqual([{ op: "rename_song", t: 1495, name: null }]);
+    expect(edits.renamePart(data.parts[1], "Riser").ops).toEqual([{ op: "rename_part", t: 355, name: "Riser" }]);
+    const b = edits.shiftBars(300, 410, 1);
+    expect([b.ops, b.label, b.done]).toEqual([[{ op: "shift_bars", start: 300, end: 410, shift: 1 }], "Move beat 1", "Beat 1 moved one beat later."]);
+    expect(edits.shiftBars(300, 410, -1).done).toBe("Beat 1 moved one beat earlier.");
+    expect(edits.confirmBars(1700, 1736).ops).toEqual([{ op: "confirm_bars", start: 1700, end: 1736 }]);
+    expect(edits.reset().ops).toEqual([{ op: "restore", overrides: {} }]);
+  });
+});
+
+describe("optimistic drawing", () => {
+  it("draws a moved drop at its target and a promoted drop solid; nothing else changes", () => {
+    const out = applyOptimistic(data, [{ kind: "move", from: 810, to: 812 }, { kind: "promote", t: 600 }]);
+    expect(out.drops.map((x) => [x.t, x.visible])).toEqual([[410, true], [600, true], [812, true], [1710, true]]);
+    expect(out.parts).toBe(data.parts);
+    expect(data.drops[2].t).toBe(810); // input untouched
+  });
+
+  it("draws a moved song boundary at its target", () => {
+    const out = applyOptimistic(data, [{ kind: "boundary", from: 1000, to: 1004 }]);
+    expect(out.songs.map((s) => [s.start, s.end])).toEqual([[10, 1004], [1004, 1990]]);
+  });
+});
+
+describe("rejections, snapshots, undo", () => {
+  it("maps known engine details to the copy table", () => {
+    const mv = edits.moveDrop(data, d(410), snapDownbeat(data.grid, 600)!);
+    expect(rejectionText("there is already a drop at 10:00.0", mv, data.grid)).toBe("Not saved: there's already a drop at bar 296.");
+    expect(rejectionText("no downbeat near 33:15.0", edits.addDrop(data, 1995) ?? mv, data.grid)).toMatch(/^Not saved: there's no bar line near 0:\d\d:\d\d\.\d{3}\.$/);
+    expect(rejectionText("name longer than 80 characters", mv, data.grid)).toBe("Couldn't make that change: name longer than 80 characters");
+  });
+
+  it("a snapshot drops the orphaned flags", () => {
+    expect(snapshot({ drops_added: [{ t: 3, orphaned: true }], names: [] })).toEqual({ drops_added: [{ t: 3 }], names: [] });
+  });
+
+  it("keeps at most 50 steps and clears redo on a new step", () => {
+    let s: UndoStack = { undo: [], redo: [{ label: "x", before: {}, after: {} }] };
+    for (let i = 0; i < UNDO_MAX + 5; i++) s = pushStep(s, { label: `s${i}`, before: {}, after: {} });
+    expect(s.undo).toHaveLength(UNDO_MAX);
+    expect(s.undo[0].label).toBe("s5");
+    expect(s.redo).toEqual([]);
+  });
+});

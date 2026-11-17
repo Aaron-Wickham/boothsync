@@ -30,6 +30,13 @@
     color-mix(in oklab, var(--st-offline) 25%, var(--surface-2)) 3px 6px
   );
 
+  /* Song map: "Beat unsure" stretch. -45deg (against --hatch-offline), --st-review at the 16% badge tint. */
+  --hatch-unsure: repeating-linear-gradient(
+    -45deg,
+    transparent 0 3px,
+    color-mix(in oklab, var(--st-review) 16%, transparent) 3px 6px
+  );
+
   --font-ui: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
@@ -72,6 +79,11 @@
   --master-lane-h: 64px;
   --status-edge: 3px;
   --playhead-head: 9px;
+  --song-row-h: 24px;
+  --part-row-h: 32px;
+  --drop-line: 2px;
+  --side-w: 320px;
+  --side-min-h: 360px;
 
   --r-sm: 3px;
   --r-md: 6px;

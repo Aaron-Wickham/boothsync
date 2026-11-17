@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+import os
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -181,3 +183,163 @@ def video_factory(tmp_path):
         return make_video(tmp_path, name, **kw)
 
     return _make
+
+
+# The user's real app dir. Tests must never write here (the project registry
+# lives at app_dir()/projects.json); see _isolated_home and the session guard.
+_REAL_HOME = Path.home() / ".setcut"
+_REAL_REGISTRY = _REAL_HOME / "projects.json"
+
+
+def _registry_stamp():
+    try:
+        st = _REAL_REGISTRY.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def pytest_sessionstart(session):
+    session.config._setcut_registry_stamp = _registry_stamp()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    before = getattr(session.config, "_setcut_registry_stamp", None)
+    if _registry_stamp() != before:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        tr = session.config.pluginmanager.get_plugin("terminalreporter")
+        if tr is not None:
+            tr.write_line(f"FAILED: the test run changed the real {_REAL_REGISTRY}", red=True)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(request, tmp_path, monkeypatch):
+    """Every test gets its own SETCUT_HOME, so nothing reaches the real ~/.setcut.
+
+    Slow (real-model) tests keep the real home: they need the cached model weights.
+    """
+    if request.node.get_closest_marker("slow"):
+        return
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.environ.get("SETCUT_SLOW_TESTS") == "1":
+        return
+    skip = pytest.mark.skip(reason="slow: set SETCUT_SLOW_TESTS=1")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
+
+
+@functools.lru_cache(maxsize=8)
+def _bass_note(n: int, sr: int) -> np.ndarray:
+    tt = np.arange(n) / sr
+    out = np.sin(2 * np.pi * 55 * tt) * np.exp(-tt * 3)
+    out.flags.writeable = False
+    return out
+
+
+def bass_note(n: int, sr: int) -> np.ndarray:
+    """A 55 Hz bass note of n samples, decaying (exp(-3 t)); slices of one cached long note, so the
+    synthetic loops are cheap to make (identical to computing each note)."""
+    return _bass_note(max(n, 4 * sr), sr)[:n]
+
+
+def make_drum_loop(
+    bpm_curve,
+    bars: int,
+    sr: int = 44100,
+    kick_on_1: bool = True,
+    breakdown_bars=(),
+    beats_per_bar: int = 4,
+    return_stems: bool = False,
+):
+    """Synthetic 4/4 drum loop with a tempo curve.
+
+    `bpm_curve`: callable(progress in [0, 1]) -> bpm, or (start_bpm, end_bpm) glided linearly
+    across the whole loop. Per bar: bass note (accented on beat 1), kick, snare on beats 2 and 4,
+    closed hats on 8ths. `kick_on_1=True`: kick on beats 1 and 3; False: kick on every beat
+    (four-on-the-floor, no bar accent). Bars listed in `breakdown_bars` drop kick and bass.
+    Returns (audio float32 mono, sr, true_beats, true_downbeats) with times in seconds, plus
+    {"drums": kick+snare+hats, "bass": bass} (unclipped float32) with `return_stems=True`.
+    """
+    if not callable(bpm_curve):
+        a, b = bpm_curve
+        bpm_curve = lambda p, a=a, b=b: a + (b - a) * p  # noqa: E731
+    breakdown = set(breakdown_bars)
+    total = bars * beats_per_bar
+    times, t = [], 0.0
+    for i in range(total):
+        times.append(t)
+        t += 60.0 / bpm_curve(i / total)
+    end_t = t
+    drums = np.zeros(int(round((end_t + 0.6) * sr)), dtype=np.float64)
+    bass = np.zeros_like(drums)
+    rng = np.random.default_rng(1)
+
+    def add(at: float, sig: np.ndarray, out: np.ndarray = drums) -> None:
+        i = int(round(at * sr))
+        n = min(len(sig), len(out) - i)
+        if n > 0:
+            out[i : i + n] += sig[:n]
+
+    kt = np.arange(int(0.18 * sr)) / sr
+    kick = np.sin(2 * np.pi * (50 * kt + 100 * (1 - np.exp(-kt * 30)) / 30)) * np.exp(-kt * 22)
+    st = np.arange(int(0.15 * sr)) / sr
+    snare = rng.standard_normal(len(st)) * np.exp(-st * 28) * 0.45
+    ht = np.arange(int(0.04 * sr)) / sr
+    hat = np.diff(rng.standard_normal(len(ht) + 1)) * np.exp(-ht * 120) * 0.25
+    for i, bt in enumerate(times):
+        bar, beat = divmod(i, beats_per_bar)
+        nxt = times[i + 1] if i + 1 < total else end_t
+        has_low = bar not in breakdown
+        if has_low and (not kick_on_1 or beat % 2 == 0):
+            add(bt, kick * 0.9)
+        if beat in (1, 3):
+            add(bt, snare)
+        add(bt, hat)
+        add(bt + (nxt - bt) / 2, hat * 0.7)
+        if has_low:
+            add(bt, bass_note(int((nxt - bt) * sr), sr) * (0.35 if beat == 0 else 0.2), bass)
+    out = np.clip(drums + bass, -1.0, 1.0).astype(np.float32)
+    true_beats = list(times)
+    true_downbeats = [times[i] for i in range(0, total, beats_per_bar)]
+    if return_stems:
+        return out, sr, true_beats, true_downbeats, {"drums": drums.astype(np.float32), "bass": bass.astype(np.float32)}
+    return out, sr, true_beats, true_downbeats
+
+
+def empty_analysis_steps():
+    """Analysis steps that load no model and read no audio: an empty analysis, instantly."""
+    from setcut.analysis import pipeline, stems
+    from setcut.analysis.beats import RawBeats
+    from setcut.analysis.grid import ENV_SR
+
+    return pipeline.Steps(
+        track_beats=lambda master, project_dir, progress: RawBeats(beats=[], downbeats=[]),
+        decode_low=lambda master: np.zeros(ENV_SR, dtype=np.float32),
+        separate=lambda master, out_dir, progress: stems.Stems(
+            paths={n: Path(out_dir) / f"{n}.wav" for n in stems.STEM_NAMES}),
+        kick_envelope=lambda path, rate: (np.zeros(rate, dtype=np.float32), rate),
+        band_envelopes=lambda master, rate: ({k: np.zeros(rate, dtype=np.float32) for k in ("hats", "mids")}, rate),
+        bar_features=lambda stems_, grid: [],
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_analysis_models(monkeypatch):
+    """Setting a master queues an analyze job; in tests it never runs beat_this / Demucs."""
+    from setcut.analysis import pipeline
+
+    monkeypatch.setattr(pipeline, "DEFAULT_STEPS", empty_analysis_steps())
+
+
+@pytest.fixture(autouse=True)
+def _no_device_warmup(request, monkeypatch):
+    """App start warms the torch device in a thread; tests skip that torch import."""
+    if request.node.get_closest_marker("slow"):
+        return
+    from setcut.analysis import models
+
+    monkeypatch.setattr(models, "warm_device", lambda: None)

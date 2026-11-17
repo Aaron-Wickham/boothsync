@@ -184,7 +184,8 @@ def test_import_then_sync_runs_when_master_set(client, media):
     assert sync["offset_s"] == pytest.approx(2.0, abs=0.05)
     kinds = lambda: {j["kind"] for j in client.get(f"/api/projects/{pid}/jobs").json()}  # noqa: E731
     wait_for(lambda: "place" in kinds(), "place job")  # each camera's sync batch ends with a place pass
-    assert kinds() == {"import", "proxy", "sync", "place"}
+    # setting the master also queued the music analysis, beside the sync pipeline
+    assert kinds() == {"import", "proxy", "sync", "place", "analyze"}
 
 
 def test_setting_master_after_import_triggers_sync(client, media):

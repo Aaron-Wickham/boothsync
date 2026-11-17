@@ -7,7 +7,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from setcut import paths
-from setcut.api import jobs as jobs_api, media, projects, sync, system, ws
+from setcut.analysis import models
+from setcut.api import analysis, jobs as jobs_api, media, projects, sync, system, ws
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
 from setcut.local_guard import LOCAL_HOSTS, OriginGuard, allowed_origins, engine_port
@@ -50,6 +51,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        models.warm_device()
         yield
         jobs.shutdown()
 
@@ -74,6 +76,7 @@ def create_app(
     app.include_router(projects.router)
     app.include_router(media.router)
     app.include_router(sync.router)
+    app.include_router(analysis.router)
     app.include_router(jobs_api.router)
     app.include_router(ws.router)
     dist = _resolve_ui_dist(ui_dist)

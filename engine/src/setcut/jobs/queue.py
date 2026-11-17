@@ -2,7 +2,10 @@ from __future__ import annotations
 
 """In-process background job queue with progress events.
 
-Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy).
+Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy). Jobs
+submitted with ``lane="analysis"`` run on their own single worker instead: a multi-minute music
+analysis (ML models, GBs of memory) never takes a sync / proxy worker, and two analyses never
+run at once.
 Events are appended to a log (``events_since`` for sync inspection) and pushed
 to async subscribers via ``loop.call_soon_threadsafe``.
 """
@@ -31,7 +34,7 @@ class JobCancelled(Exception):
 
 class Job(BaseModel):
     id: str
-    kind: Literal["probe", "proxy", "sync", "import", "place"]
+    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze"]
     project_id: str
     target: str | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
@@ -68,6 +71,10 @@ class Subscription:
 class JobQueue:
     def __init__(self, max_workers: int = 2):
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="setcut-job")
+        self._lanes = {
+            "default": self._executor,
+            "analysis": ThreadPoolExecutor(max_workers=1, thread_name_prefix="setcut-analysis"),
+        }
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
         self._order: list[str] = []
@@ -79,7 +86,9 @@ class JobQueue:
         self._subs: list[Subscription] = []
 
     # -- public API -------------------------------------------------------
-    def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any]) -> Job:
+    def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
+               lane: str = "default") -> Job:
+        executor = self._lanes[lane]
         job = Job(id=uuid.uuid4().hex, kind=kind, project_id=project_id, target=target)  # type: ignore[arg-type]
         with self._lock:
             self._jobs[job.id] = job
@@ -88,7 +97,7 @@ class JobQueue:
             self._done_events[job.id] = threading.Event()
             self._publish_job(job)
             snapshot = job.model_copy()
-        self._executor.submit(self._run, job.id, fn)
+        executor.submit(self._run, job.id, fn)
         return snapshot
 
     def get(self, job_id: str) -> Job:
@@ -172,7 +181,8 @@ class JobQueue:
             ids = [i for i, j in self._jobs.items() if j.status not in _TERMINAL]
         for i in ids:
             self.cancel(i)
-        self._executor.shutdown(wait=True, cancel_futures=True)
+        for ex in self._lanes.values():
+            ex.shutdown(wait=True, cancel_futures=True)
 
     # -- internals --------------------------------------------------------
     def _unsubscribe(self, sub: Subscription) -> None:

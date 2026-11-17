@@ -32,6 +32,47 @@ describe("getEnvelope", () => {
   });
 });
 
+describe("music analysis", () => {
+  it("GETs the analysis view and POSTs a re-run", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "pending", detail: "no_master" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "a1", kind: "analyze", status: "queued" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await api.getAnalysis("p 1")).toEqual({ status: "pending", detail: "no_master" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects/p%201/analysis");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET" });
+    expect(await api.reanalyze("p1")).toMatchObject({ id: "a1", kind: "analyze" });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/projects/p1/analysis");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("a re-run while one runs is a 409 analysis_running", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "analysis_running" }), { status: 409 })));
+    await expect(api.reanalyze("p1")).rejects.toMatchObject({ status: 409, code: "analysis_running" });
+  });
+});
+
+describe("song map edits", () => {
+  it("PATCHes override ops and DELETEs the stem cache", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "ready" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ deleted: true, freed_bytes: 10 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await api.patchOverrides("p1", [{ op: "add_drop", t: 4 }])).toEqual({ status: "ready" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects/p1/analysis/overrides");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "PATCH", body: JSON.stringify({ ops: [{ op: "add_drop", t: 4 }] }) });
+    expect(await api.deleteStems("p1")).toEqual({ deleted: true, freed_bytes: 10 });
+    expect(fetchMock.mock.calls[1]).toEqual(["/api/projects/p1/analysis/stems", expect.objectContaining({ method: "DELETE" })]);
+  });
+
+  it("a rejected op is a 400 invalid_op with the engine detail", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "invalid_op", index: 0, detail: "no drop at 1:00.0" }), { status: 400 })));
+    await expect(api.patchOverrides("p1", [{ op: "remove_drop", t: 60 }])).rejects.toMatchObject({ status: 400, code: "invalid_op", detail: "no drop at 1:00.0" });
+  });
+});
+
 describe("subscribe", () => {
   it("emits reconnected on every open and reconnects after 1 s", () => {
     vi.useFakeTimers();

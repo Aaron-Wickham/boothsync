@@ -205,3 +205,25 @@ def test_event_log_is_a_ring_buffer_with_absolute_indices(queue, monkeypatch):
     assert len(queue.events_since(0)) == 10  # older than retained: everything retained
     assert len(queue.events_since(25)) == 5  # absolute index still addresses the tail
     assert queue.events_since(30) == []
+
+
+def test_analysis_lane_runs_beside_the_workers_one_at_a_time(queue):
+    gate, started = threading.Event(), threading.Event()
+
+    def hold(progress):
+        started.set()
+        gate.wait(5)
+
+    a1 = queue.submit("analyze", "p", "master", hold, lane="analysis")
+    a2 = queue.submit("analyze", "p2", "master", hold, lane="analysis")
+    # both default workers stay free for other work while an analysis holds its lane
+    assert started.wait(5)
+    quick = [queue.submit("sync", "p", f"r{i}", lambda progress: None) for i in range(4)]
+    for j in quick:
+        assert queue.wait(j.id, 5) and queue.get(j.id).status == "done"
+    assert queue.get(a1.id).status == "running" and queue.get(a2.id).status == "queued"  # one at a time
+    gate.set()
+    assert queue.wait(a1.id, 5) and queue.wait(a2.id, 5)
+    with pytest.raises(KeyError):
+        queue.submit("analyze", "p", None, hold, lane="nope")
+    assert [j.id for j in queue.list("p")] == [a1.id] + [j.id for j in quick]  # a refused submit leaves no job

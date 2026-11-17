@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
+import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
+import TimelineSide from "../components/TimelineSide";
 import Transport from "../components/Transport";
+import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
@@ -105,7 +109,7 @@ function release(el: HTMLMediaElement) {
 }
 
 export default function TimelineScreen() {
-  const { project, jobs } = useProjectContext();
+  const { project, jobs, readOnly } = useProjectContext();
   const fps = project.settings.fps ?? DEFAULT_FPS;
   const frame = fps.den / fps.num;
   const lanes = useMemo(() => laneData(project, jobs), [project, jobs]);
@@ -382,19 +386,50 @@ export default function TimelineScreen() {
     return out;
   }, [activeKey]);
 
+  // ---- song map: analysis, state, selection, edits and their keys (lib/useSongMapEditing) ----
+  const map = useSongMapEditing({
+    project, jobs, engineLost: readOnly, masterSet: master !== "unset", seekTo, play, now: () => live.current.t, t,
+  });
+
+  const { ms, setSelection } = map;
+  const mapData = ms.data;
+  // auto-follow is suspended for the whole drag and comes back on release; playback never pauses
+  const followBeforeDrag = useRef<boolean | null>(null);
+  const onDragActive = useCallback(
+    (on: boolean) => {
+      if (on) {
+        followBeforeDrag.current = live.current.following;
+        setFollow(false);
+      } else if (followBeforeDrag.current !== null) {
+        setFollow(followBeforeDrag.current);
+        followBeforeDrag.current = null;
+      }
+    },
+    [setFollow],
+  );
+  const panView = useCallback((dt: number) => applyView(panBy(live.current.view, dt, live.current.extent)), [applyView]);
+  const now = useCallback(() => live.current.t, []);
+  const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly });
+
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
-  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised });
-  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised };
+  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection });
+  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (keys.current.maximised && !modalOpen()) setMaximised(null);
+        if (modalOpen()) return;
+        if (keys.current.maximised) setMaximised(null);
+        // a popover or menu closes first (its own handler); a field reverts first
+        else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) keys.current.setSelection(null);
         return;
       }
-      if (modalOpen() || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (modalOpen() || isTyping(e.target)) return;
       const k = keys.current;
+      // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
+      if (k.mapKey(e)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const now = live.current.t;
       const fr = live.current.frame;
       const act = (fn: () => void) => {
@@ -465,6 +500,9 @@ export default function TimelineScreen() {
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
         {spoken}
       </span>
+      <span className="sr-only" aria-live="polite" data-testid="song-map-live">
+        {map.spoken}
+      </span>
       {master === "ok" && <audio ref={audioRef} src={api.masterUrl(project.id)} preload="auto" />}
 
       {master === "unset" && (
@@ -525,6 +563,7 @@ export default function TimelineScreen() {
         onFollow={following ? null : followNow}
       />
 
+      <div className={master === "unset" ? "tl-body solo" : "tl-body"}>
       <Timeline
         projectId={project.id}
         lanes={lanes}
@@ -543,7 +582,55 @@ export default function TimelineScreen() {
         onSeek={seekTo}
         onZoomAt={zoomAround}
         onPan={pan}
+        songMap={{
+          head: (
+            <SongMapHead
+              state={ms}
+              onRerun={map.rerunFromDialog}
+              rerunBlocked={ms.rerunBlocked}
+              saveState={mapUi.saveNote}
+              menuItems={mapUi.headMenu}
+            />
+          ),
+          strip: (
+            <SongMapStrip
+              state={ms}
+              view={view}
+              widthPx={widthPx}
+              selection={map.resolved}
+              rawSelection={map.selection}
+              onSelect={map.select}
+              onRerun={map.rerunNow}
+              onReload={map.reload}
+              rerunBlocked={ms.rerunBlocked}
+              masterDuration={masterDuration}
+              editor={mapUi.stripEditor}
+            />
+          ),
+          masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
+          grid: mapData?.grid ?? null,
+          gridDim: ms.dim,
+        }}
       />
+      {master !== "unset" && (
+        <TimelineSide
+          state={ms}
+          selection={map.resolved}
+          onSelect={map.select}
+          onCheckNext={map.checkNext}
+          onRerun={map.rerunNow}
+          onReload={map.reload}
+          rerunBlocked={ms.rerunBlocked}
+          rerunError={map.rerunError}
+          job={map.analysisJob}
+          etaMin={map.etaMin}
+          renderActions={mapUi.renderActions}
+          editsAction={mapUi.editsAction}
+          headerMenu={mapUi.headerMenu}
+        />
+      )}
+      {mapUi.dialog}
+      </div>
     </div>
   );
 }

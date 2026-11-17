@@ -1,4 +1,6 @@
 import type {
+  AnalysisView,
+  OverrideOp,
   Camera,
   ColorProfile,
   CameraPatch,
@@ -121,6 +123,14 @@ export const api = {
         points: String(points),
       })}`,
     ),
+
+  /** The effective music analysis with its status (GET also queues a due analysis on the engine). */
+  getAnalysis: (id: string) => request<AnalysisView>("GET", `${base(id)}/analysis`),
+  /** Re-run the music analysis: 409 analysis_running, 400 master_offline / no_master. */
+  reanalyze: (id: string) => request<Job>("POST", `${base(id)}/analysis`),
+  /** Apply override ops, all or nothing; answers with the new analysis view. 400 invalid_op, 409 stale / no_analysis. */
+  patchOverrides: (id: string, ops: OverrideOp[]) => request<AnalysisView>("PATCH", `${base(id)}/analysis/overrides`, { ops }),
+  deleteStems: (id: string) => request<{ deleted: boolean; freed_bytes: number }>("DELETE", `${base(id)}/analysis/stems`),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),

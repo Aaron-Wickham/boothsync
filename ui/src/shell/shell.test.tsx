@@ -13,7 +13,7 @@ vi.mock("../api/client", async (orig) => {
     api: {
       // the Sync review route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
-      getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(),
+      getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(),
     },
     subscribe: vi.fn(),
@@ -51,6 +51,7 @@ beforeEach(() => {
   });
   getProject.mockResolvedValue(twoCams());
   projectJobs.mockResolvedValue([]);
+  vi.mocked(api.getAnalysis).mockResolvedValue({ status: "pending", job_id: "a1", progress: 0, message: "" });
 });
 
 afterEach(() => {
