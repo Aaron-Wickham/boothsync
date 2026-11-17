@@ -197,7 +197,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   position: absolute; right: 0; top: calc(100% + var(--sp-1)); min-width: 160px; padding: var(--sp-1);
   background: var(--surface); border: 1px solid var(--border-strong);
 }
-.menu button { width: 100%; text-align: left; }
+.menu button { width: 100%; text-align: left; white-space: nowrap; }
 .recs > li { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); }
 .recs > li:last-child { border-bottom: 0; }
 .recs > li.offline .rec-name { color: var(--text-muted); }
@@ -445,7 +445,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .facts .fact { display: flex; gap: var(--sp-2); min-width: 0; }
 .facts dt { color: var(--text-muted); flex: none; min-width: 56px; }
 .facts dd { margin: 0; min-width: 0; }
-.menu-note { display: block; margin: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); max-width: 200px; }
+.menu-note { display: block; margin: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); max-width: 32ch; }
 
 .tl-head.song-map-head {
   height: calc(var(--song-row-h) + var(--part-row-h) + 1px); flex-direction: column; align-items: stretch; justify-content: center; gap: 0;

@@ -15,11 +15,18 @@ function readTokens(css: string): { name: string; value: string }[] {
   return out;
 }
 const TOKENS = readTokens(tokensCss);
+const COLOUR_NAMES = new Set(TOKENS.filter((t) => /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|color-mix\()/i.test(t.value)).map((t) => t.name));
+/** A token value is a colour if it is a literal colour or a var() of a colour token. */
+function isColour(value: string): boolean {
+  if (/^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|color-mix\()/i.test(value)) return true;
+  const m = value.match(/^var\((--[a-z0-9-]+)\)$/i);
+  return !!m && COLOUR_NAMES.has(m[1]);
+}
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="design-section">
+  <section className="ds-section">
     <h2>{title}</h2>
-    <div className="row" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-4)", alignItems: "flex-start" }}>{children}</div>
+    <div className="ds-row">{children}</div>
   </section>
 );
 
@@ -80,13 +87,13 @@ export default function DesignShowcase() {
 
       <Section title="Field">
         <Field label="Plain field" hint="A hint under the input.">
-          {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} defaultValue="Value" />}
+          {({ id, describedBy }) => <input className="input" id={id} aria-describedby={describedBy} defaultValue="Value" />}
         </Field>
         <Field label="Field with error" error="Something is wrong here.">
-          {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} aria-invalid defaultValue="Bad" />}
+          {({ id, describedBy }) => <input className="input" id={id} aria-describedby={describedBy} aria-invalid defaultValue="Bad" />}
         </Field>
         <Field label="Disabled field">
-          {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} disabled defaultValue="Locked" />}
+          {({ id, describedBy }) => <input className="input" id={id} aria-describedby={describedBy} disabled defaultValue="Locked" />}
         </Field>
       </Section>
 
@@ -216,7 +223,7 @@ export default function DesignShowcase() {
         <Tour id="design-showcase" steps={TOUR} open={tour} onClose={() => setTour(false)} focusOnOpen />
       </Section>
 
-      <section className="design-section">
+      <section className="ds-section">
         <h2>Tokens</h2>
         <table aria-label="Tokens" className="design-tokens">
           <thead><tr><th>Name</th><th>Value</th><th>Sample</th></tr></thead>
@@ -225,7 +232,7 @@ export default function DesignShowcase() {
               <tr key={t.name}>
                 <td>{t.name}</td>
                 <td>{t.value}</td>
-                <td><span aria-hidden style={{ display: "inline-block", width: 48, height: 16, background: `var(${t.name})`, border: "1px solid var(--border-strong)" }} /></td>
+                <td>{isColour(t.value) ? <span aria-hidden className="ds-swatch" style={{ background: `var(${t.name})` }} /> : "—"}</td>
               </tr>
             ))}
           </tbody>
