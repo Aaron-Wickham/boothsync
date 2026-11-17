@@ -97,6 +97,12 @@ describe("Booth tokens", () => {
     expect(hueDiff(get("--st-manual"), get("--accent"))).toBeGreaterThanOrEqual(25);
   });
 
+  test("manual and failed are told apart", () => {
+    const manual = get("--st-manual");
+    const failed = get("--st-failed");
+    expect(hueDiff(manual, failed) >= 25 || ratio(manual, failed) >= 1.4).toBe(true);
+  });
+
   test("no network URLs", () => {
     for (const [f, text] of Object.entries({ tokens: css, fonts: fontsCss, app: appCss })) expect(text, f).not.toMatch(/https?:\/\//);
   });

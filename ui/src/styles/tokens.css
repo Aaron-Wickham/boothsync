@@ -17,7 +17,7 @@
 
   --st-ok: #5fd38d;
   --st-review: #E9E46A;
-  --st-manual: #FF6A4D;
+  --st-manual: #FFA595;
   --st-offline: #A1A1A8;
   --st-running: var(--text);
   --st-failed: #ff6b6b;
@@ -117,8 +117,8 @@
   --z-toast: 60;
   --disabled-opacity: 0.45;
 
-  --scrim: rgba(8, 10, 13, 0.7);
-  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(7, 7, 8, 0.7);
+  --shadow-pop: 0 8px 24px rgba(7, 7, 8, 0.5);
   --t-fast: 120ms ease-out;
   --t-med: 200ms ease-out;
 
