@@ -61,6 +61,17 @@ def _sync_stamp(res: SyncResult | None) -> tuple | None:
 log = logging.getLogger(__name__)
 
 
+def _proxy_unchanged(proxy: Path, before: int) -> bool:
+    """False only when the proxy is gone or its mtime differs from `before`; any other
+    stat error leaves it True, so the caller's real error is not mistaken for staleness."""
+    try:
+        return proxy.stat().st_mtime_ns == before
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 class ApiError(Exception):
     """Carries an HTTP status and a JSON body, rendered by the app's exception handler."""
 
@@ -217,21 +228,22 @@ class Services:
             if not rec.proxy_path:
                 raise RuntimeError("no proxy to check")
             proxy = Path(rec.proxy_path)
-            try:
-                before = proxy.stat().st_mtime_ns
-                result = video_mod.analyze_video(proxy, rec_id, progress)
-            except JobCancelled:
-                raise
-            except Exception:
-                # The proxy was replaced (or removed) under the decode: this result is stale,
-                # and the proxy job that replaced it chains a fresh check. Not a failure.
+            for _attempt in range(3):
+                before = proxy.stat().st_mtime_ns  # a proxy missing from the start is a real failure
                 try:
-                    if proxy.stat().st_mtime_ns == before:
+                    result = video_mod.analyze_video(proxy, rec_id, progress)
+                except JobCancelled:
+                    raise
+                except Exception:
+                    if _proxy_unchanged(proxy, before):
                         raise
-                except OSError:
-                    pass
-                return
-            video_mod.save_video(project_dir, result)  # atomic; a failure above leaves no file
+                    continue  # replaced or removed under the decode: look again
+                if _proxy_unchanged(proxy, before) and result.proxy_mtime_ns == before:
+                    video_mod.save_video(project_dir, result)  # atomic; a failure leaves no file
+                    break
+                # replaced while decoding (ffmpeg kept the old inode): the result is stale
+            else:
+                raise RuntimeError("proxy kept changing during the footage check")
             self.jobs.publish_project_changed(project_id)
 
         with self._video_submit:

@@ -42,7 +42,7 @@ def test_jittery_crop_is_high_shake_and_unusable(tmp_path):
     _, steady = an(tmp_path, "steady.mp4", seconds=3.0)
     _, shaky = an(tmp_path, "shaky.mp4", seconds=3.0, vf="crop=w=400:h=360:x='random(1)*240':y=0")
     assert max(steady.shake) < video.SHAKE_MAX
-    assert sum(shaky.shake) / len(shaky.shake) > 2 * video.SHAKE_MAX / 2
+    assert sum(shaky.shake) / len(shaky.shake) > video.SHAKE_MAX
     assert sum(not u for u in shaky.usable) >= len(shaky.usable) // 2
 
 
@@ -72,12 +72,25 @@ def test_load_video_none_when_missing_or_proxy_replaced(tmp_path):
     assert load_video(proj, "r1", tmp_path / "gone.mp4") is None
 
 
-def test_failed_analysis_leaves_no_file(tmp_path):
+def test_failed_save_leaves_no_file_or_temp(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    p = make_video(tmp_path, "p.mp4", seconds=1.0, no_audio=True)
+    va = analyze_video(p, "r1", _noop)
+
+    def boom(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(video.os, "replace", boom)
+    with pytest.raises(OSError):
+        video.save_video(proj, va)
+    assert list((proj / "analysis" / "video").iterdir()) == []
+
+
+def test_analyze_bad_file_raises(tmp_path):
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(b"not a video")
     with pytest.raises(Exception):
         analyze_video(bad, "r1", _noop)
-    assert not (tmp_path / "analysis").exists()
 
 
 # -- job wiring -----------------------------------------------------------------------------
@@ -131,3 +144,66 @@ def test_failed_video_job_leaves_no_file(client, tmp_path, monkeypatch):
     wait_for(lambda: _video_jobs(client, pid) and _video_jobs(client, pid)[0]["status"] == "failed", "failed")
     d = client.app.state.store.project_dir(pid) / "analysis" / "video"
     assert not d.exists() or list(d.iterdir()) == []
+
+
+def _jobs_settled(client, pid):
+    return all(j["status"] not in ("queued", "running") for j in _video_jobs(client, pid))
+
+
+def test_real_error_is_not_swallowed_as_stale(client, tmp_path, monkeypatch):
+    from setcut.api import services
+
+    def boom(proxy, rec_id, on_progress):
+        raise FileNotFoundError("ffmpeg")
+
+    pid, rec = _setup(client, tmp_path)
+    wait_for(lambda: _jobs_settled(client, pid), "idle")
+    monkeypatch.setattr(services.video_mod, "analyze_video", boom)
+    os.remove(video_path(client.app.state.store.project_dir(pid), rec["id"]))
+    client.app.state.services.submit_video(pid, rec["id"])
+    wait_for(lambda: any(j["status"] == "failed" for j in _video_jobs(client, pid)), "failed, not done")
+
+
+def test_proxy_replaced_during_run_is_reanalysed(client, tmp_path, monkeypatch):
+    from setcut.api import services
+
+    pid, rec = _setup(client, tmp_path)
+    svc = client.app.state.services
+    pdir = client.app.state.store.project_dir(pid)
+    wait_for(lambda: load_video(pdir, rec["id"], rec["proxy_path"]), "first analysis")
+    wait_for(lambda: _jobs_settled(client, pid), "idle")
+    os.remove(video_path(pdir, rec["id"]))
+    real = video.analyze_video
+    calls = []
+
+    def replacing(proxy, rec_id, on_progress):
+        out = real(proxy, rec_id, on_progress)
+        if not calls:  # the proxy is replaced after the first decode finished
+            future = os.stat(proxy).st_mtime + 20
+            os.utime(proxy, (future, future))
+        calls.append(1)
+        return out
+
+    monkeypatch.setattr(services.video_mod, "analyze_video", replacing)
+    svc.submit_video(pid, rec["id"])
+    wait_for(lambda: _jobs_settled(client, pid), "job done")
+    assert len(calls) == 2  # the stale result was dropped and the check redone
+    assert load_video(pdir, rec["id"], rec["proxy_path"]) is not None
+
+
+def test_proxy_removed_during_run_ends_quietly(client, tmp_path, monkeypatch):
+    from setcut.api import services
+
+    pid, rec = _setup(client, tmp_path)
+    wait_for(lambda: _jobs_settled(client, pid), "idle")
+    pdir = client.app.state.store.project_dir(pid)
+    os.remove(video_path(pdir, rec["id"]))
+
+    def vanishing(proxy, rec_id, on_progress):
+        os.remove(proxy)
+        raise RuntimeError("ffmpeg died")
+
+    monkeypatch.setattr(services.video_mod, "analyze_video", vanishing)
+    client.app.state.services.submit_video(pid, rec["id"])
+    wait_for(lambda: _jobs_settled(client, pid) and _video_jobs(client, pid)[-1]["status"] != "running", "job over")
+    assert not video_path(pdir, rec["id"]).exists()
