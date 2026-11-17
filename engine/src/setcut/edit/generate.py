@@ -525,3 +525,22 @@ def reroll_range(prev: Edit, start: float, end: float) -> list[Shot]:
         return list(prev.shots)
     w0, w1 = min(s.start for s in hit), max(s.end for s in hit)
     return [s for s in prev.shots if s.locked or s.end <= w0 + _EPS or s.start >= w1 - _EPS]
+
+
+def restat(
+    a: EffectiveAnalysis,
+    tracks: list[CamTrack],
+    recs: dict[str, tuple[float, float]],
+    s: EditSettings,
+    duration: float,
+    shots: list[Shot],
+) -> tuple[EditStats, list[EditNote]]:
+    """Stats and (gap, one-camera, no-cuts) notes for shots changed by hand, computed exactly as
+    `generate` does. `zero_only` notes come from the walk and are not recomputed here."""
+    g = _Gen(a, tracks, recs, s, 0, duration)
+    return g.stats(shots), g.notes(shots)
+
+
+def alive_over(track: CamTrack, t0: float, t1: float) -> float:
+    """Time-weighted alive of one camera over [t0, t1), as stored on a shot."""
+    return _Alive(track).over(t0, t1)

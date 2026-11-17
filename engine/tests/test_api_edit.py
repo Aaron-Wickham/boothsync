@@ -1,0 +1,394 @@
+"""Edit routes: view, generate, settings, shot operations; stale and gone-camera behaviour."""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from setcut.edit.models import Edit
+from setcut.edit.store import edit_path
+from setcut.project.models import Recording, SyncResult
+
+from test_api import new_camera, new_project, wait_for
+from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
+from test_api import client, media  # noqa: F401
+
+DUR = 128 * 4 * 60 / 128 + 5  # make_stored: 128 bars at 128 BPM plus 5 s
+
+
+def url(pid, tail=""):
+    return f"/api/projects/{pid}/edit{tail}"
+
+
+def add_recording(client, pid, cam, rec_id, offset=-1.0, duration=400.0, status="ok"):
+    def apply(p):
+        c = next(c for c in p.cameras if c.id == cam)
+        c.recordings.append(Recording(id=rec_id, files=[], media=[], duration_s=duration))
+        p.sync[rec_id] = SyncResult(offset_s=offset, drift_ppm=0.0, confidence=0.9, status=status)
+
+    client.app.state.services.mutate(pid, apply)
+
+
+@pytest.fixture
+def rig(client, media, fake):
+    """A project with an analysed master and two cameras, each with a recording covering it all."""
+    pid = with_master(client, media[0])
+    wait_status(client, pid, "ready")
+    cams = [new_camera(client, pid, label=name) for name in ("Wide", "Crowd")]
+    for cam in cams:
+        add_recording(client, pid, cam, f"{cam}-r")
+    return pid, cams
+
+
+def gen(client, pid, **body):
+    r = client.post(url(pid, "/generate"), json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def shots(v):
+    return v["edit"]["shots"]
+
+
+def ops(client, pid, *items, headers=None):
+    return client.patch(url(pid, "/shots"), json={"ops": list(items)}, headers=headers)
+
+
+def test_view_before_generating_is_none_with_footage_status(client, rig):
+    pid, cams = rig
+    v = client.get(url(pid)).json()
+    assert v["status"] == "none" and v["edit"] is None and v["blocked_reason"] is None and v["warning"] is None
+    assert v["settings"] == {"energy": 1, "ratios": {}, "part_overrides": []}
+    assert v["footage"] == {f"{c}-r": "no_proxy" for c in cams}
+
+
+def test_blocked_without_analysis_or_synced_camera(client, media, fake):
+    pid = new_project(client)
+    v = client.get(url(pid)).json()
+    assert v["status"] == "blocked" and v["blocked_reason"] == "no_analysis"
+    assert client.post(url(pid, "/generate"), json={}).json()["error"] == "no_analysis"
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(media[0])}).status_code == 200
+    wait_status(client, pid, "ready")
+    cam = new_camera(client, pid, label="Wide")
+    add_recording(client, pid, cam, "r1", status="pending")
+    v = client.get(url(pid)).json()
+    assert v["status"] == "blocked" and v["blocked_reason"] == "no_synced_camera"
+    r = client.post(url(pid, "/generate"), json={})
+    assert r.status_code == 409 and r.json()["error"] == "no_synced_camera"
+
+
+def test_generate_makes_a_ready_contiguous_edit(client, rig):
+    pid, cams = rig
+    v = gen(client, pid)
+    assert v["status"] == "ready" and v["blocked_reason"] is None
+    sh = shots(v)
+    assert sh[0]["start"] == 0 and sh[-1]["end"] == pytest.approx(DUR)
+    assert all(a["end"] == b["start"] for a, b in zip(sh, sh[1:]))
+    assert {s["camera_id"] for s in sh} == set(cams)
+    assert client.get(url(pid)).json()["edit"] == v["edit"]
+    assert Edit.model_validate_json(edit_path(client.app.state.store.project_dir(pid)).read_text()).seed == v["edit"]["seed"]
+
+
+def test_seeds_fresh_for_generate_and_all_kept_for_update_and_settings(client, rig):
+    pid, _ = rig
+    s1 = gen(client, pid)["edit"]["seed"]
+    s2 = gen(client, pid, reroll="all")["edit"]["seed"]
+    assert s1 != s2
+    assert gen(client, pid, keep_seed=True)["edit"]["seed"] == s2
+    r = client.patch(url(pid, "/settings"), json={"energy": 2})
+    assert r.status_code == 200 and r.json()["edit"]["seed"] == s2 and r.json()["edit"]["settings"]["energy"] == 2
+    assert gen(client, pid, reroll={"start": 10, "end": 30})["edit"]["seed"] != s2
+
+
+def test_settings_round_trip_and_partial_patch(client, rig):
+    pid, cams = rig
+    r = client.patch(url(pid, "/settings"), json={"ratios": {cams[0]: 70, cams[1]: 30}})
+    assert r.status_code == 200 and r.json()["status"] == "none"  # nothing to regenerate yet
+    client.patch(url(pid, "/settings"), json={"energy": 0.5})
+    s = client.get(url(pid)).json()["settings"]
+    assert s == {"energy": 0.5, "ratios": {cams[0]: 70, cams[1]: 30}, "part_overrides": []}
+    assert client.get(f"/api/projects/{pid}").json()["edit_settings"]["energy"] == 0.5
+    client.patch(url(pid, "/settings"), json={"part_overrides": [{"t": 70.0, "rate": 4, "ratios": {cams[0]: 100}}]})
+    assert client.get(url(pid)).json()["settings"]["part_overrides"] == [
+        {"t": 70.0, "rate": 4, "ratios": {cams[0]: 100}}]
+    for bad in ({"energy": 3}, {"part_overrides": [{"t": 1, "rate": 5}]}, [1]):
+        r = client.patch(url(pid, "/settings"), json=bad)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_settings", bad
+
+
+def test_ratio_for_an_unknown_camera_is_dropped_silently(client, rig):
+    pid, cams = rig
+    client.patch(url(pid, "/settings"), json={"ratios": {cams[0]: 50, "ghost": 50}})
+    assert client.get(url(pid)).json()["settings"]["ratios"] == {cams[0]: 50}
+    assert gen(client, pid)["status"] == "ready"
+
+
+def test_stale_after_sync_nudge_and_update_edit_clears_it(client, rig):
+    pid, cams = rig
+    gen(client, pid)
+    client.app.state.services.mutate(
+        pid, lambda p: p.sync.__setitem__(f"{cams[0]}-r", p.sync[f"{cams[0]}-r"].model_copy(update={"nudge_s": 0.2})))
+    v = client.get(url(pid)).json()
+    assert v["status"] == "stale" and v["edit"] is not None
+    assert gen(client, pid, keep_seed=True)["status"] == "ready"
+
+
+def test_stale_after_analysis_override(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": 33 * 4 * 60 / 128 - 4 * 60 / 128}]})
+    assert r.status_code == 200, r.text
+    assert client.get(url(pid)).json()["status"] == "stale"
+
+
+def test_camera_deleted_after_generating_is_stale_and_update_does_not_crash(client, rig):
+    pid, cams = rig
+    gen(client, pid)
+    assert client.delete(f"/api/projects/{pid}/cameras/{cams[1]}").status_code in (200, 204)
+    v = client.get(url(pid)).json()
+    assert v["status"] == "stale"
+    v = gen(client, pid, keep_seed=True)
+    assert v["status"] == "ready" and {s["camera_id"] for s in shots(v)} == {cams[0]}
+
+
+def test_locked_shot_of_a_deleted_camera_is_dropped_with_a_note(client, rig):
+    pid, cams = rig
+    v = gen(client, pid)
+    target = next(s for s in shots(v) if s["camera_id"] == cams[1] and s["start"] > 20)
+    assert ops(client, pid, {"op": "lock", "start": target["start"], "end": target["end"]}).status_code == 200
+    client.delete(f"/api/projects/{pid}/cameras/{cams[1]}")
+    stale = client.get(url(pid)).json()  # viewing the stale edit never crashes
+    assert stale["status"] == "stale"
+    v = gen(client, pid, keep_seed=True)
+    assert v["status"] == "ready" and not any(s["locked"] for s in shots(v))
+    notes = [n for n in v["edit"]["notes"] if n["code"] == "lock_dropped"]
+    assert len(notes) == 1 and cams[1] not in notes[0]["text"] and "lost its camera" in notes[0]["text"]
+
+
+def test_locked_shot_of_a_removed_recording_is_dropped_with_a_note(client, rig):
+    pid, cams = rig
+    v = gen(client, pid)
+    target = next(s for s in shots(v) if s["camera_id"] == cams[0] and s["start"] > 20)
+    ops(client, pid, {"op": "lock", "start": target["start"], "end": target["end"]})
+
+    def drop_rec(p):
+        cam = next(c for c in p.cameras if c.id == cams[0])
+        cam.recordings = []
+        p.sync.pop(f"{cams[0]}-r")
+
+    client.app.state.services.mutate(pid, drop_rec)
+    assert client.get(url(pid)).json()["status"] == "stale"
+    v = gen(client, pid, keep_seed=True)
+    assert [n["code"] for n in v["edit"]["notes"] if n["code"] == "lock_dropped"] == ["lock_dropped"]
+    assert all(s["recording_id"] != f"{cams[0]}-r" for s in shots(v))
+
+
+def test_locks_survive_generate_update_and_settings_changes(client, rig):
+    pid, _ = rig
+    v = gen(client, pid)
+    t = shots(v)[3]
+    ops(client, pid, {"op": "lock", "start": t["start"], "end": t["end"]})
+
+    def locked(v):
+        return [(s["start"], s["end"], s["camera_id"], s["recording_id"]) for s in shots(v) if s["locked"]]
+
+    want = [(t["start"], t["end"], t["camera_id"], t["recording_id"])]
+    assert locked(client.get(url(pid)).json()) == want
+    assert locked(gen(client, pid, reroll="all")) == want
+    assert locked(gen(client, pid, keep_seed=True)) == want
+    assert locked(client.patch(url(pid, "/settings"), json={"energy": 2}).json()) == want
+    assert locked(gen(client, pid, reroll={"start": 0, "end": 60})) == want
+
+
+def test_range_reroll_keeps_shots_outside_and_needs_an_edit(client, rig):
+    pid, _ = rig
+    r = client.post(url(pid, "/generate"), json={"reroll": {"start": 10, "end": 20}})
+    assert r.status_code == 409 and r.json()["error"] == "no_edit"
+    v = gen(client, pid)
+    after = gen(client, pid, reroll={"start": 60, "end": 80})
+    before_out = [s for s in shots(v) if s["end"] <= 60 or s["start"] >= 80]
+    assert all(s in shots(after) for s in before_out[:3])
+    assert client.post(url(pid, "/generate"), json={"reroll": {"start": 20, "end": 10}}).status_code == 400
+    assert client.post(url(pid, "/generate"), json={"reroll": "none"}).status_code == 400
+
+
+def test_lock_and_unlock_apply_to_every_overlapping_shot(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    a, b = sh[2], sh[4]
+    v = ops(client, pid, {"op": "lock", "start": a["start"] + 0.1, "end": b["end"] - 0.1}).json()
+    assert [s["locked"] for s in shots(v)[1:6]] == [False, True, True, True, False]
+    v = ops(client, pid, {"op": "unlock", "start": sh[3]["start"], "end": sh[3]["end"]}).json()
+    assert [s["locked"] for s in shots(v)[2:5]] == [True, False, True]
+
+
+def test_set_camera_locks_and_assigns_the_covering_recording(client, rig):
+    pid, cams = rig
+    sh = shots(gen(client, pid))
+    s = sh[3]
+    other = next(c for c in cams if c != s["camera_id"])
+    v = ops(client, pid, {"op": "set_camera", "t": (s["start"] + s["end"]) / 2, "camera_id": other}).json()
+    n = shots(v)[3]
+    assert (n["camera_id"], n["recording_id"], n["locked"]) == (other, f"{other}-r", True)
+    assert "no_footage" not in n["flags"] and n["alive"] > 0
+    assert (n["start"], n["end"]) == (s["start"], s["end"]) and len(shots(v)) == len(sh)
+    shares = {c["camera_id"]: c["actual"] for c in v["edit"]["stats"]["shares"]}
+    assert sum(shares.values()) == pytest.approx(1.0, abs=0.02)
+
+
+def test_set_camera_without_footage_flags_no_footage_and_keeps_the_most_overlap(client, rig):
+    pid, cams = rig
+    sh = shots(gen(client, pid))
+    s = next(x for x in sh if x["start"] > 60 and x["end"] - x["start"] > 2)
+    mid = (s["start"] + s["end"]) / 2
+    short = new_camera(client, pid, label="Phone")
+    add_recording(client, pid, short, "short-r", offset=mid, duration=1000.0)  # starts mid-shot
+    v = ops(client, pid, {"op": "set_camera", "t": s["start"] + 0.01, "camera_id": short}).json()
+    n = next(x for x in shots(v) if x["start"] == s["start"])
+    assert n["locked"] and n["camera_id"] == short and "no_footage" in n["flags"]
+    assert n["recording_id"] == "short-r"
+    first = sh[1]  # ends well before the phone starts
+    v = ops(client, pid, {"op": "set_camera", "t": first["start"] + 0.01, "camera_id": short}).json()
+    m = next(x for x in shots(v) if x["start"] == first["start"])
+    assert m["recording_id"] is None and "no_footage" in m["flags"] and m["alive"] == 0
+
+
+def test_invalid_ops_are_all_or_nothing_with_an_index(client, rig):
+    pid, cams = rig
+    r = ops(client, pid, {"op": "lock", "start": 0, "end": 5})
+    assert r.status_code == 409 and r.json()["error"] == "no_edit"
+    v = gen(client, pid)
+    before = client.get(url(pid)).json()["edit"]
+    good = {"op": "lock", "start": 0, "end": 5}
+    for bad, detail in [
+        ({"op": "lock", "start": 5, "end": 5}, "end must come after start"),
+        ({"op": "unlock", "start": DUR + 10, "end": DUR + 20}, "no shot in that range"),
+        ({"op": "set_camera", "t": 3, "camera_id": "ghost"}, "unknown camera"),
+        ({"op": "set_camera", "t": DUR + 5, "camera_id": cams[0]}, "no shot at that time"),
+    ]:
+        r = ops(client, pid, good, bad)
+        assert r.status_code == 400, bad
+        assert r.json() == {"error": "invalid_op", "index": 1, "detail": detail}
+        assert client.get(url(pid)).json()["edit"] == before  # the good op was not kept
+    for body in ({"ops": [{"op": "nope"}]}, {"ops": "x"}, None, {"ops": [good, {"op": "set_camera", "t": "a"}]}):
+        r = client.patch(url(pid, "/shots"), json=body)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op", body
+    assert v["edit"] == before
+
+
+def test_restore_undoes_and_rejects_bad_edits(client, rig):
+    pid, cams = rig
+    v0 = gen(client, pid)
+    first = v0["edit"]
+    ops(client, pid, {"op": "lock", "start": 0, "end": 30})
+    r = ops(client, pid, {"op": "restore", "edit": first})
+    assert r.status_code == 200 and not any(s["locked"] for s in shots(r.json()))
+    assert r.json()["status"] == "ready"
+
+    def bad(mutator, why):
+        e = Edit.model_validate(first).model_dump(mode="json")
+        mutator(e)
+        r = ops(client, pid, {"op": "restore", "edit": e})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op" and r.json()["index"] == 0, why
+        return r.json()["detail"]
+
+    assert "contiguous" in bad(lambda e: e["shots"].pop(2), "gap")
+    assert "contiguous" in bad(lambda e: e["shots"][3].__setitem__("start", e["shots"][3]["start"] - 1), "overlap")
+    assert "contiguous" in bad(lambda e: e["shots"].insert(1, e["shots"].pop(2)), "unsorted")
+    assert "unknown camera" in bad(lambda e: e["shots"][1].__setitem__("camera_id", "ghost"), "camera")
+    assert "unknown recording" in bad(lambda e: e["shots"][1].__setitem__("recording_id", "ghost"), "recording")
+    assert "from 0 to" in bad(lambda e: e["shots"].pop(), "short")
+    assert "from 0 to" in bad(lambda e: e["shots"][0].__setitem__("start", 1.0), "late start")
+
+
+def test_restore_brings_back_the_settings_of_that_edit(client, rig):
+    pid, _ = rig
+    first = gen(client, pid)["edit"]
+    client.patch(url(pid, "/settings"), json={"energy": 2})
+    v = ops(client, pid, {"op": "restore", "edit": first}).json()
+    assert v["settings"]["energy"] == 1 and v["edit"]["settings"]["energy"] == 1
+    assert v["status"] == "ready"
+
+
+def test_shot_ops_keep_a_stale_edit_stale(client, rig):
+    pid, cams = rig
+    gen(client, pid)
+    client.app.state.services.mutate(
+        pid, lambda p: p.sync.__setitem__(f"{cams[0]}-r", p.sync[f"{cams[0]}-r"].model_copy(update={"nudge_s": 0.2})))
+    assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).json()["status"] == "stale"
+
+
+def test_mutating_routes_refuse_a_foreign_origin(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    before = client.get(url(pid)).json()
+    for method, tail, body in [("post", "/generate", {}), ("patch", "/settings", {"energy": 2}),
+                               ("patch", "/shots", {"ops": [{"op": "lock", "start": 0, "end": 5}]})]:
+        r = client.request(method, url(pid, tail), json=body, headers=EVIL)
+        assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}, tail
+    assert client.get(url(pid)).json() == before
+
+
+def test_unreadable_edit_gives_a_view_with_a_warning_and_is_kept_on_regenerate(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    path = edit_path(client.app.state.store.project_dir(pid))
+    path.write_text("{broken")
+    v = client.get(url(pid))
+    assert v.status_code == 200 and v.json()["status"] == "none" and v.json()["edit"] is None
+    assert v.json()["warning"]["code"] == "edit_unreadable"
+    assert path.read_text() == "{broken"
+    assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).json()["error"] == "no_edit"
+    v = gen(client, pid)
+    assert v["status"] == "ready" and v["warning"] is None
+    assert path.with_name("edit.unreadable.json").read_text() == "{broken"
+
+
+def test_unknown_project_is_404(client):
+    for method, tail, body in [("get", "", None), ("post", "/generate", {}), ("patch", "/settings", {}),
+                               ("patch", "/shots", {"ops": []})]:
+        r = client.request(method, url("nope", tail), json=body)
+        assert r.status_code == 404, tail
+
+
+def test_no_cut_point_notes_name_the_camera_by_label(client, rig):
+    from setcut.api.edit_service import EditService
+    from setcut.edit.models import EditNote
+
+    pid, cams = rig
+    v = gen(client, pid)
+    e = Edit.model_validate(v["edit"])
+    e.notes.append(EditNote(code="no_cut_point", text=f"No beat to cut on while {cams[0]} hands over: 1:00–1:08 has no picture.",
+                            camera_id=cams[0]))
+    out = EditService._edit_json(e, client.app.state.store.load(pid))
+    assert "Wide hands over" in out["notes"][-1]["text"] and cams[0] not in out["notes"][-1]["text"]
+    client.delete(f"/api/projects/{pid}/cameras/{cams[0]}")
+    gone = EditService._edit_json(e, client.app.state.store.load(pid))
+    assert cams[0] not in gone["notes"][-1]["text"]
+
+
+def test_view_footage_status_follows_proxies_and_checks(client, rig, tmp_path):
+    pid, cams = rig
+    proxy = tmp_path / "p.mp4"
+    proxy.write_bytes(b"x")
+    client.app.state.services.mutate(pid, lambda p: setattr(p.cameras[0].recordings[0], "proxy_path", str(proxy)))
+    v = client.get(url(pid)).json()  # queues the footage check (which fails on a bogus proxy)
+    assert v["footage"][f"{cams[1]}-r"] == "no_proxy"
+    assert v["footage"][f"{cams[0]}-r"] in ("pending", "running", "failed")
+    wait_for(lambda: client.get(url(pid)).json()["footage"][f"{cams[0]}-r"] == "failed", "failed footage check")
+
+
+def test_generate_is_fast_for_a_35_minute_set_with_four_cameras(client, media, fake):
+    from test_analysis_effective import make_stored
+
+    fake.make = lambda: make_stored(bars=1120, song_bounds=(300, 700))
+    pid = with_master(client, media[0])
+    wait_status(client, pid, "ready")
+    for name in ("Wide", "Crowd", "Decks", "DJ"):
+        cam = new_camera(client, pid, label=name)
+        add_recording(client, pid, cam, f"{cam}-r", duration=2300.0)
+    gen(client, pid)  # warm
+    t0 = time.perf_counter()
+    v = gen(client, pid, reroll="all")
+    assert time.perf_counter() - t0 < 1.0
+    assert v["status"] == "ready" and len(shots(v)) > 100
