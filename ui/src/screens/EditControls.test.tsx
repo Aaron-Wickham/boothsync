@@ -232,7 +232,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getAllByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toHaveLength(1);
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
-    expect(p.queryAllByRole("slider")).toHaveLength(0);
+    expect(p.queryAllByRole("slider").filter((x) => !x.closest(".fx-section"))).toHaveLength(0);
     expect(p.getByText("Alive 58")).toBeInTheDocument();
   });
 
@@ -584,7 +584,7 @@ describe("Part inspector additions", () => {
     renderScreen();
     const s = await selectBuild();
     expect(s.getByRole("radio", { name: "Project mix" })).toBeChecked();
-    fireEvent.click(s.getByRole("radio", { name: "Custom" }));
+    fireEvent.click(within(s.getByRole("radiogroup", { name: "Cameras" })).getByRole("radio", { name: "Custom" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 300, ratios: { c1: 50, c2: 50 } }] }));
     fireEvent.click(s.getByRole("button", { name: "Re-roll this part" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 410 } }));
@@ -596,7 +596,7 @@ describe("Part inspector additions", () => {
     renderScreen();
     const s = await selectBuild();
     expect(s.getByRole("radio", { name: "4" })).toBeChecked();
-    expect(s.getByRole("radio", { name: "Custom" })).toBeChecked();
+    expect(within(s.getByRole("radiogroup", { name: "Cameras" })).getByRole("radio", { name: "Custom" })).toBeChecked();
     expect(s.getByRole("slider", { name: "Cam 1 Wide target" })).toHaveValue("70");
   });
 });

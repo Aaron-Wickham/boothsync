@@ -71,6 +71,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "B ⇧B", action: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
   { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map or edit (one history)" },
   { keys: "P", action: "Program or Cameras (once there is an edit)" },
+  { keys: "⇧E", action: "Effects in preview on or off" },
   { keys: ", .", action: "Previous or next cut: go there and select that shot" },
   { keys: "⇧, ⇧.", action: "Extend the shot selection one shot back or forward" },
   { keys: "⇧L", action: "Lock or unlock the selected shots (with none selected, the shot at the playhead)" },

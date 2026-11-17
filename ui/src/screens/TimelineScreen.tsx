@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
 import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
+import { PartEffects } from "../components/EffectsSection";
+import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
 import type { CamChipInfo } from "../components/Lane";
 import { programState, type ProgramState } from "../components/ProgramMonitor";
@@ -20,7 +22,7 @@ import { MasterClock, type AudioLike } from "../lib/clock";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
-import type { EditRange, EffectivePart, Shot } from "../api/types";
+import type { EditRange, EffectiveDrop, EffectivePart, Shot } from "../api/types";
 import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
 import { cutTarget, extendBy, shotSelection, type EditSelection } from "../lib/editSelection";
 import { beatPeriod } from "../lib/songMap";
@@ -58,6 +60,7 @@ const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
 const NO_SPANS: [number, number][] = [];
+const NO_DROPS: EffectiveDrop[] = [];
 
 const viewKey = (projectId: string) => `setcut:view:${projectId}`;
 /** The remembered Program / Cameras choice of a project, null when there is none (or storage is unavailable). */
@@ -705,6 +708,8 @@ export default function TimelineScreen() {
   const wholeSetEnd = shots.length ? shots[shots.length - 1].end : null;
   const wholeSet: EditRange | null = wholeSetStart !== null && wholeSetEnd !== null ? { start: wholeSetStart, end: wholeSetEnd } : null;
   const noRatios = !editView || Object.keys(editView.settings.ratios).length === 0;
+  const defaults = useSaveDefaults(project.id, speak);
+  const visibleDrops = mapData ? mapData.drops.filter((d) => d.visible).length : null;
   const editMenu = useMemo<MenuItem[]>(
     () => [
       { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
@@ -712,10 +717,11 @@ export default function TimelineScreen() {
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
       { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios, run: () => actions.setRatios({}) },
+      { label: "Use these settings for new projects", run: defaults.save },
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView],
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView, defaults.save],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
@@ -730,6 +736,8 @@ export default function TimelineScreen() {
       target={editView?.edit ? target : null}
       menu={editMenu}
       onRetryLoad={retryEdit}
+      drops={visibleDrops}
+      defaults={defaults}
     />
   ) : null;
   const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot; cameras: boolean } | null>(null);
@@ -759,15 +767,19 @@ export default function TimelineScreen() {
   };
   const projectMixNow = useMemo(() => projectMix(project, editView), [project, editView]);
   const editSettings = editView?.settings;
+  const allDrops = mapData?.drops;
   const partExtras = useMemo(
     () =>
-      hasEdit && editSettings
+      editView && editSettings
         ? (part: EffectivePart) => (
-            // keyed by the part: a pending mix change flushes into its own part, never the next one
-            <PartControls key={part.start} part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />
+            // keyed by the part: a pending change flushes into its own part, never the next one
+            <Fragment key={part.start}>
+              {hasEdit && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />}
+              <PartEffects part={part} view={editView} drops={allDrops ?? NO_DROPS} actions={actions} />
+            </Fragment>
           )
         : undefined,
-    [hasEdit, editSettings, projectMixNow, shots, actions, project.id],
+    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, allDrops],
   );
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
@@ -936,7 +948,7 @@ export default function TimelineScreen() {
         }}
       />
       {master !== "unset" && editSel && hasEdit && editView && (
-        <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} />
+        <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} />
       )}
       {master !== "unset" && !(editSel && hasEdit) && (
         <TimelineSide

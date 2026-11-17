@@ -29,7 +29,9 @@ import CamChip from "./CamChip";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
 import { roleLabel } from "./Lane";
+import { EffectsSection } from "./EffectsSection";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
+import type { SaveDefaults } from "../lib/useSaveDefaults";
 
 /** A camera in the mix. */
 export interface MixCam {
@@ -285,6 +287,10 @@ export interface EditPanelProps {
   target: EditRange | null;
   menu: MenuItem[];
   onRetryLoad: () => void;
+  /** visible drops in the song map (null while there is no analysis): the Effects section's "no drops" note */
+  drops: number | null;
+  /** "Use these settings for new projects" */
+  defaults: SaveDefaults;
 }
 
 const footageNote = (project: Project, view: EditView): string[] => {
@@ -301,7 +307,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
   if (!view)
@@ -377,6 +383,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
       onCommit={a.setRatios}
       onReset={() => a.setRatios({})}
     />
+  );
+  const effects = (
+    <EffectsSection view={view} shots={shots} actions={a} defaults={defaults} drops={drops} blockedId={bid} engineDown={engineDown} />
   );
 
   return (
@@ -459,6 +468,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                 )}
               </>
             )}
+            {effects}
           </div>
         )}
 
@@ -517,6 +527,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
             {energy}
             {!oneCamera && cams.length > 0 && mix}
+            {effects}
 
             <div className="stats stack-tight">
               <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>
@@ -541,7 +552,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         )}
 
         <p className="save-state muted" data-testid="edit-save">
-          {a.busy ??
+          {a.fxSave ? null : a.busy ??
             (a.saveFail ? (
               <>
                 {a.saveFail === "Retry" ? "Not saved. " : `Not saved. ${a.saveFail}`}

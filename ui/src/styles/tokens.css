@@ -113,4 +113,10 @@
 
   /* the flash effect's overlay: part of the picture, not UI chrome (DESIGN.md) */
   --fx-flash: #FFFFFF;
+  /* effect marks in the EDIT lane: decorative shapes under the drop line (DESIGN.md) */
+  --fx-mark: color-mix(in oklab, var(--text-muted) 55%, transparent);
+  --fx-band-h: 6px;
+  /* the .switch track */
+  --switch-w: 28px;
+  --switch-h: 16px;
 }
