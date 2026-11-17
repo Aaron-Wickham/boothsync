@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { EditRange, EditSettingsPatch, EditView, PartRate, Project, Shot } from "../api/types";
+import type { EditRange, EditSettingsPatch, EditView, EffectKind, EffectSetting, EffectSettingsPatch, PartEffects, PartRate, Project, Shot } from "../api/types";
+import { FX_NAME, withPartFx } from "./effectsPanel";
 import { clockWords, clampTyped, generateBlock, plural, withPartOverride, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
 
@@ -50,6 +51,12 @@ export interface EditActions {
   setRatios: (r: Record<string, number>) => void;
   /** a part's cut rate and / or camera mix override (null clears it): part_overrides, keyed by a time inside the part */
   setPart: (part: EditRange, change: { rate?: PartRate | null; ratios?: Record<string, number> | null }) => void;
+  /** the last request was an effects change: the Effects section shows its save state, the panel foot does not */
+  fxSave: boolean;
+  /** switch an effect on or off, or set its strength (rounded to 5, 0–100); saved as the project's setting */
+  setEffect: (kind: EffectKind, change: Partial<EffectSetting>) => void;
+  /** a drop or build part's own effects (null: use the project's); `parts` is sent whole */
+  setPartFx: (part: EditRange, effects: PartEffects["effects"] | null) => void;
   say: (text: string) => void;
 }
 
@@ -76,6 +83,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const lastGen = useRef<GenerateOptions>({});
   const [generating, setGenerating] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [fxSave, setFxSave] = useState(false);
 
   // announcements wait for the render that carries the answer: `after` runs in an effect, with the view and error as drawn
   const [tick, setTick] = useState<{ id: number; fn: (v: EditView | null, err: ApiError | null) => void } | null>(null);
@@ -97,6 +105,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
         return;
       }
       setKind(what);
+      setFxSave(false);
       setSaveFail(null);
       if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
@@ -240,12 +249,39 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     [settings],
   );
 
+  const fxRun = useCallback(
+    (patch: EffectSettingsPatch, ok: string, label: string) => {
+      run("Saving…", () => live.current.edit.setEffects(patch, label), () => ok);
+      setFxSave(true);
+    },
+    [run],
+  );
+  const setEffect = useCallback<EditActions["setEffect"]>(
+    (kind, change) => {
+      const cur = live.current.edit.view?.effects[kind];
+      if (!cur) return;
+      const intensity = change.intensity === undefined ? cur.intensity : Math.min(100, Math.max(0, Math.round(change.intensity / 5) * 5));
+      const next: EffectSetting = { on: change.on ?? cur.on, intensity };
+      const name = FX_NAME[kind];
+      if (next.on !== cur.on) fxRun({ [kind]: next }, `${name} ${next.on ? "on" : "off"}.`, `Turn ${next.on ? "on" : "off"} ${name}`);
+      else if (next.intensity !== cur.intensity) fxRun({ [kind]: next }, `${name} strength ${next.intensity}.`, `Change ${name} strength`);
+    },
+    [fxRun],
+  );
+  const setPartFx = useCallback<EditActions["setPartFx"]>(
+    (part, effects) => {
+      const cur = live.current.edit.view?.effects.parts ?? [];
+      fxRun({ parts: withPartFx(cur, part, effects) }, effects ? "Effects changed in this part." : "Using the project's effects here.", effects ? "Change effects in this part" : "Use project effects here");
+    },
+    [fxRun],
+  );
+
   const busy = edit.saving ? kind : null;
   return useMemo(
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
-      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, say,
+      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, setEffect, setPartFx, say,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, say],
+    [blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, setEffect, setPartFx, say],
   );
 }

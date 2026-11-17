@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Edit, EditRange, EditSettings, EditSettingsPatch, EditView, GenerateBody, Shot, ShotOp } from "../api/types";
+import type { EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, Shot, ShotOp } from "../api/types";
 import {
   applyOpsOptimistic,
   applySettingsOptimistic,
+  EFFECTS_LABEL,
   GENERATE_LABEL,
   opsLabel,
   overlapping,
@@ -16,7 +17,8 @@ import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
 
 /**
- * What undo puts back: the edit's shots, settings, seed and inputs hash (sent as a `restore` op). The
+ * What undo puts back: the edit's shots, settings, seed and inputs hash (sent as a `restore` op) and the
+ * project's effect settings (sent as an effects patch; `restore` never touches them). The
  * hash goes back too: the engine compares it with the current inputs to say "Out of date", so undoing
  * Update edit is out of date again and undoing a settings change is not.
  */
@@ -25,6 +27,7 @@ export interface Snapshot {
   settings: EditSettings;
   seed: number;
   inputs_hash: string;
+  effects: EffectSettings;
 }
 
 /** One undo or redo step: `snap` is the state to restore, `at` is when the change was made (ms, for merging with the song map's history by time). */
@@ -54,6 +57,8 @@ export interface EditHook {
   generate: (opts?: GenerateOptions) => Promise<boolean>;
   /** Send a settings patch at once (the caller debounces drags, Ruling 12); regenerates an existing edit. */
   setSettings: (patch: EditSettingsPatch, label?: string) => Promise<boolean>;
+  /** Save effect settings (any kinds; `parts` replaces the list). The cut is untouched; the engine places the effects again. */
+  setEffects: (patch: EffectSettingsPatch, label?: string) => Promise<boolean>;
   /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
   applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
   undo: () => Promise<boolean>;
@@ -73,7 +78,13 @@ export interface EditHook {
   clearRedo: () => void;
 }
 
-const snapshotOf = (e: Edit): Snapshot => ({ shots: e.shots, settings: e.settings, seed: e.seed, inputs_hash: e.inputs_hash });
+const snapshotOf = (v: EditView): Snapshot => {
+  const e = v.edit!;
+  return { shots: e.shots, settings: e.settings, seed: e.seed, inputs_hash: e.inputs_hash, effects: v.effects };
+};
+/** the cut part of a snapshot (effect events are placed by the engine, not restored) */
+const cutOf = (s: Snapshot) => JSON.stringify([s.shots.map(({ effects: _e, ...rest }) => rest), s.settings, s.seed, s.inputs_hash]);
+const sameEffects = (a: EffectSettings | undefined, b: EffectSettings | undefined) => JSON.stringify(a) === JSON.stringify(b);
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
 /**
@@ -189,6 +200,8 @@ export function useEdit(projectId: string): EditHook {
     optimistic: ((v: EditView) => EditView) | null;
     /** runs inside the request's turn, right after the engine took it: the stacks are updated before the next request starts */
     onDone: (prev: EditView | null) => void;
+    /** true when a failed `call` had already changed the engine (a multi-call step): the view must be read again */
+    partial?: () => boolean;
   }
 
   /**
@@ -220,7 +233,7 @@ export function useEdit(projectId: string): EditHook {
           setView(prev);
           const err = asApiError(e);
           setError(err);
-          if (err.status === 409) void load(true); // the view may be stale; keep the reason on screen
+          if (err.status === 409 || p.partial?.()) void load(true); // the view may be stale; keep the reason on screen
           return false;
         }
       });
@@ -231,7 +244,7 @@ export function useEdit(projectId: string): EditHook {
   const record = useCallback(
     (label: string, prev: EditView | null) => {
       if (!prev?.edit) return;
-      const entry: HistoryEntry = { label, at: Date.now(), snap: snapshotOf(prev.edit) };
+      const entry: HistoryEntry = { label, at: Date.now(), snap: snapshotOf(prev) };
       setStack({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
     },
     [setStack],
@@ -254,6 +267,17 @@ export function useEdit(projectId: string): EditHook {
         call: () => api.patchEditSettings(idRef.current, patch),
         optimistic: (v) => applySettingsOptimistic(v, patch),
         onDone: (prev) => record(label ?? settingsLabel(patch), prev),
+      }));
+    },
+    [mutate, record],
+  );
+
+  const setEffects = useCallback(
+    async (patch: EffectSettingsPatch, label?: string) => {
+      return mutate(() => ({
+        call: () => api.patchEffects(idRef.current, patch),
+        optimistic: (v) => ({ ...v, effects: { ...v.effects, ...patch } }),
+        onDone: (prev) => record(label ?? EFFECTS_LABEL, prev),
       }));
     },
     [mutate, record],
@@ -292,13 +316,31 @@ export function useEdit(projectId: string): EditHook {
         const entry = stackRef.current[from][stackRef.current[from].length - 1];
         const cur = viewRef.current?.edit;
         if (!entry || !cur) return null;
-        const op: ShotOp = { op: "restore", edit: { ...cur, ...entry.snap } };
+        const prevView = viewRef.current!;
+        const { effects, ...cut } = entry.snap;
+        const op: ShotOp = { op: "restore", edit: { ...cur, ...cut } };
+        const effectsMoved = !sameEffects(effects, prevView.effects);
+        const cutMoved = cutOf(entry.snap) !== cutOf(snapshotOf(prevView));
+        let engineMoved = false;
         return {
-          call: () => api.patchShots(idRef.current, [op]),
-          optimistic: (v) => applyOpsOptimistic(v, [op]),
+          partial: () => engineMoved,
+          // effects first (the project's settings), then the cut: a step that moved only one of them sends only that
+          call: async () => {
+            let v: EditView | null = null;
+            if (effectsMoved) {
+              v = await api.patchEffects(idRef.current, effects);
+              engineMoved = cutMoved; // a second call follows: if it fails, the engine already holds the new effects
+            }
+            if (cutMoved || !effectsMoved) v = await api.patchShots(idRef.current, [op]);
+            return v!;
+          },
+          optimistic: (v) => {
+            const w = cutMoved || !effectsMoved ? applyOpsOptimistic(v, [op]) : v;
+            return effectsMoved ? { ...w, effects } : w;
+          },
           onDone: (prev) => {
             const s = stackRef.current;
-            const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev.edit) : entry.snap };
+            const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev) : entry.snap };
             setStack({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
           },
         };
@@ -322,6 +364,7 @@ export function useEdit(projectId: string): EditHook {
       saving: pending > 0,
       generate,
       setSettings,
+      setEffects,
       applyOps,
       undo,
       redo,
@@ -335,6 +378,6 @@ export function useEdit(projectId: string): EditHook {
       refetch,
       clearRedo,
     }),
-    [view, error, failure, pending, generate, setSettings, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [view, error, failure, pending, generate, setSettings, setEffects, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

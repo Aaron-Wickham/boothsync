@@ -9,20 +9,22 @@ import secrets
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 import numpy as np
 from pydantic import BaseModel, Field
 
 from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
+from setcut.analysis.features import BarFeatures
 from setcut.analysis.store import is_current
 from setcut.api.services import ApiError, Services
 from setcut.edit import store
+from setcut.edit.effects import effects_hash, place_effects
 from setcut.edit.footage import CamTrack, covers, footage_tracks, most_overlap, recording_spans
 from setcut.edit.generate import alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.edit.video import VideoAnalysis, load_video
-from setcut.project.models import EditSettings, Project
+from setcut.project.models import EditSettings, EffectSettings, Project
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped")
@@ -92,6 +94,8 @@ class Ctx:
     recs: dict[str, tuple[float, float]]
     hash: str
     settings: EditSettings
+    bars: list[BarFeatures]
+    fx: EffectSettings
 
 
 class EditService:
@@ -128,7 +132,19 @@ class EditService:
                                       if rec.proxy_path else None)
         blocked = "no_analysis" if a is None else ("no_synced_camera" if not recs else None)
         h = store.inputs_hash(a, project, videos) if a is not None else ""
-        return Ctx(project, pdir, a, blocked, videos, recs, h, settings)
+        bars = list(stored.features) if stored is not None else []
+        return Ctx(project, pdir, a, blocked, videos, recs, h, settings, bars, project.effect_settings)
+
+    @staticmethod
+    def _with_effects(edit: Edit, c: Ctx, *, keep_matching: bool = False) -> Edit:
+        """The edit with its effects placed for the current song map and effect settings. Pure on the
+        cut (camera, edges, lock, flags) and on `inputs_hash`: only `effects` and `effects_hash` move.
+        With `keep_matching`, effects that already carry the current hash are kept as they are."""
+        assert c.a is not None
+        h = effects_hash(c.a, c.bars, c.fx, edit.shots)
+        if keep_matching and edit.effects_hash == h:
+            return edit
+        return edit.model_copy(update={"shots": place_effects(edit.shots, c.a, c.bars, c.fx), "effects_hash": h})
 
     @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
@@ -176,6 +192,8 @@ class EditService:
             self.svc.video_if_needed(pid, skip_failed=True)
         c = self._ctx(pid)
         edit, unreadable = store.read_edit(c.project_dir)
+        if edit is not None and c.a is not None and self._effects_stale(edit, c):
+            edit, c = self._replace_effects(pid, edit, c)
         if c.blocked:
             status = "blocked"
         elif edit is None:
@@ -188,10 +206,26 @@ class EditService:
             "status": status,
             "edit": self._edit_json(edit, c.project) if edit is not None else None,
             "settings": c.settings.model_dump(mode="json"),
+            "effects": c.fx.model_dump(mode="json"),
             "footage": self._footage(pid, c),
             "blocked_reason": c.blocked,
             "warning": UNREADABLE if unreadable else None,
         }
+
+    @staticmethod
+    def _effects_stale(edit: Edit, c: Ctx) -> bool:
+        return edit.effects_hash != effects_hash(c.a, c.bars, c.fx, edit.shots)
+
+    def _replace_effects(self, pid: str, edit: Edit, c: Ctx) -> tuple[Edit | None, Ctx]:
+        """The song map or effect settings moved since the effects were placed: place them again and
+        save, under the project lock, whatever the edit's status. Never touches the cut or `inputs_hash`."""
+        with self._lock(pid):
+            c = self._ctx(pid)
+            cur, _ = store.read_edit(c.project_dir)
+            if cur is not None and c.a is not None and self._effects_stale(cur, c):
+                cur = self._with_effects(cur, c)
+                store.save_edit(c.project_dir, cur)
+            return cur, c
 
     @staticmethod
     def _edit_json(edit: Edit, project: Project) -> dict:
@@ -252,6 +286,7 @@ class EditService:
               unreadable: bool = False) -> None:
         edit = generate(c.a, self._tracks(c), c.recs, c.settings, seed, c.a.duration_s, fixed, inputs_hash=c.hash)
         edit.notes.extend(notes)
+        edit = self._with_effects(edit, c)
         if unreadable:
             store.set_aside(c.project_dir)
         store.save_edit(c.project_dir, edit)
@@ -281,6 +316,31 @@ class EditService:
                 self._make(pid, c, prev.seed, fixed, notes)
         return self.view(pid, check_footage=True)
 
+    # ------------------------------------------------------------ effects
+
+    def patch_effects(self, pid: str, body: Any) -> dict:
+        """Save a partial EffectSettings (any kind; `parts` replaces the list) and re-place the effects
+        on the current edit. The cut, its status and `inputs_hash` are untouched."""
+        if not isinstance(body, dict):
+            raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with the effect settings to change."})
+        with self._lock(pid):
+            def apply(p: Project) -> None:
+                merged = p.effect_settings.model_dump(mode="json") | {
+                    k: v for k, v in body.items() if k in EffectSettings.model_fields}
+                try:
+                    p.effect_settings = EffectSettings.model_validate(merged)
+                except ValueError as exc:
+                    err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
+                    where = ".".join(str(x) for x in err.get("loc", ()))
+                    raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
+
+            self.svc.mutate(pid, apply)
+            c = self._ctx(pid)
+            prev, _ = store.read_edit(c.project_dir)
+            if prev is not None and c.a is not None:
+                store.save_edit(c.project_dir, self._with_effects(prev, c))
+        return self.view(pid, check_footage=True)
+
     # ------------------------------------------------------------ shot operations
 
     def patch_shots(self, pid: str, ops: list) -> dict:
@@ -301,6 +361,7 @@ class EditService:
             stats, gap_notes = restat(c.a, tracks, c.recs, settings, c.a.duration_s, cur.shots)
             kept = [n for n in cur.notes if n.code in KEPT_NOTES]
             cur = cur.model_copy(update={"stats": stats, "notes": gap_notes + kept})
+            cur = self._with_effects(cur, c, keep_matching=True)  # a restored edit keeps its effects only if current
             if any(isinstance(op, RestoreOp) for op in ops) and cur.settings != c.project.edit_settings:
                 restored = cur.settings  # undo / redo carries its settings; other ops never touch them
                 self.svc.mutate(pid, lambda p: setattr(p, "edit_settings", restored))

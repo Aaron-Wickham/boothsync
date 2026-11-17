@@ -1,6 +1,8 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
+import { FX_NAME } from "../lib/effectsPanel";
+import { effectsAt } from "../lib/effects";
 import { clockWords, placedBlocks, plural, whyCut } from "../lib/editPanel";
 import { selectedShots, type EditSelection } from "../lib/editSelection";
 import { recordingLabel } from "../lib/recordingLabel";
@@ -9,6 +11,9 @@ import { fmtRange } from "../lib/songMap";
 import type { CoverageBlock } from "../lib/timeline";
 import { ALL_LOCKED, type EditActions } from "../lib/useEditActions";
 import CamChip from "./CamChip";
+import { ClipAction } from "./ClipAction";
+import { rangeSpec } from "../lib/clipBank";
+import type { ClipUi } from "../lib/useClipBank";
 import { uncovered } from "./EditLane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
@@ -22,6 +27,10 @@ interface Props {
   beatPeriod: number | null;
   actions: EditActions;
   onPlayFrom: (t: number) => void;
+  /** Effects in preview is off: the effects line says so */
+  fxOff?: boolean;
+  /** the clip bank: Add as clip for a range of shots */
+  clip?: ClipUi;
 }
 
 export const Chip = ({ project, id }: { project: Pick<Project, "cameras">; id: string | null }) => (
@@ -136,7 +145,7 @@ function rangeShares(shots: Shot[], cameras: Camera[]) {
 }
 
 /** `.tl-side` for a selected shot or a range of shots (UX spec, ShotInspector). */
-function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom }: Props) {
+function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, actions, onPlayFrom, fxOff, clip }: Props) {
   const uid = useId();
   const bid = actions.blocked ? `${uid}-blocked` : undefined;
   const picked = useMemo(() => selectedShots(shots, selection), [shots, selection]);
@@ -212,6 +221,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
             <ReasonButton label="Re-roll selection" reason={blocked ? null : allLocked ? ALL_LOCKED : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
             {locked > 0 && !allLocked && <span className="muted">{`(${locked} ${locked === 1 ? "stays" : "stay"})`}</span>}
           </div>
+          {clip && <ClipAction spec={rangeSpec(selection.start, selection.end)} ui={clip} />}
           {note}
         </div>
       </section>
@@ -227,6 +237,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const gapFrom = gaps.length ? gaps[0][0] : s.start;
   const gapTo = gaps.length ? gaps[gaps.length - 1][1] : s.end;
   const seconds = s.end - s.start;
+  const fx = effectsAt(s);
   const only = s.flags.includes("only_footage");
   // who has no footage (the engine's notes: no_footage when nobody has picture, no_cut_point when another camera does)
   const othersHave = Object.entries(blocks).some(([id, b]) => id !== camera?.id && spans(b).some(([a, z]) => a < gapTo - 1e-6 && z > gapFrom + 1e-6));
@@ -249,6 +260,10 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           <p className="mono">{fmtRange(s.start, s.end)}</p>
           <p>{`${beatPeriod ? `${plural(Math.round(seconds / beatPeriod), "beat")} · ` : ""}${seconds.toFixed(2)} s`}</p>
           <p>{`Why it cut: ${whyCut(s.cut)}`}</p>
+          <p data-testid="shot-effects">
+            {`Effects: ${fx.length ? fx.map((k) => FX_NAME[k]).join(", ") : "None"}`}
+            {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
+          </p>
           <p>{`Alive ${Math.round(s.alive * 100)}`}</p>
           {camera && rec && <p>{`Recording ${recordingLabel(rec, camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}`}</p>}
         </div>

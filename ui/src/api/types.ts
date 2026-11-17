@@ -377,6 +377,99 @@ export type AnalysisView = AnalysisJobState & {
 export type CutKind = "start" | "beat" | "kick" | "drop" | "lock";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
 
+export type EffectKind = "punch_in" | "pulse" | "flash" | "stutter" | "push_in";
+
+/** One effect event on a shot (engine/src/setcut/edit/models.py ShotEffect). */
+export interface ShotEffect {
+  kind: EffectKind;
+  start: number;
+  end: number;
+  /** intensity / 100 */
+  amount: number;
+  /** push_in only: (build start, drop t), the full ramp */
+  ramp: [number, number] | null;
+  /** stutter only: the looped slice of the beat, seconds */
+  slice_s: number | null;
+  /** punch_in / pulse / flash: the UNCLIPPED decay length in seconds (end may be clipped to the shot) */
+  decay_s: number | null;
+}
+
+export interface EffectSetting {
+  on: boolean;
+  /** 0..100, step 5 in the UI */
+  intensity: number;
+}
+
+/** A time inside a part resolves to the containing part at read time. */
+export interface PartEffects {
+  t: number;
+  effects: Partial<Record<EffectKind, EffectSetting>>;
+}
+
+export interface EffectSettings {
+  punch_in: EffectSetting;
+  push_in: EffectSetting;
+  pulse: EffectSetting;
+  flash: EffectSetting;
+  stutter: EffectSetting;
+  parts: PartEffects[];
+}
+
+/** PATCH /edit/effects: any kinds; `parts` replaces the whole override list */
+export type EffectSettingsPatch = Partial<EffectSettings>;
+
+/** engine/src/setcut/defaults.py ProjectDefaults (parts is always empty) */
+export interface ProjectDefaults {
+  energy: 0.5 | 1 | 2;
+  effects: EffectSettings;
+}
+
+/** engine/src/setcut/clips.py ClipView */
+export interface Clip {
+  id: string;
+  start: number;
+  end: number;
+  name: string;
+  auto_name: boolean;
+  source: "drop" | "span";
+  song_id: string | null;
+  song_label: string;
+  drop_n: number | null;
+  bars: number | null;
+  /** a drop clip whose drop is gone from the song map */
+  drop_missing: boolean;
+  /** a drop clip's anchor time; with created_at it lets the UI send `restore` for undo / redo */
+  drop_t: number | null;
+  created_at: string;
+}
+
+export type ClipOp =
+  | { op: "add_drop"; t: number }
+  | { op: "add_span"; start: number; end: number; name?: string | null }
+  | { op: "rename"; id: string; name: string | null }
+  | { op: "remove"; id: string }
+  /** undo / redo: put this whole bank back (the engine's stored shape; extra fields ignored by the view) */
+  | { op: "restore"; clips: ClipRecord[] };
+
+/** a clip as stored in project.json (what `restore` takes) */
+export interface ClipRecord {
+  id: string;
+  start: number;
+  end: number;
+  name: string | null;
+  source: "drop" | "span";
+  drop_t: number | null;
+  created_at: string;
+}
+
+export interface ClipsResult {
+  clips: Clip[];
+  /** id of the clip the last add op made, else null */
+  added: string | null;
+  /** id of the clip an add_drop found already saved (nothing was added), else null */
+  existing: string | null;
+}
+
 export interface Shot {
   start: number;
   end: number;
@@ -389,6 +482,8 @@ export interface Shot {
   /** time-weighted alive of the camera over the shot, 0..1 (0 for no_footage) */
   alive: number;
   flags: ShotFlag[];
+  /** beat-locked effect events on this shot, clipped to it (evaluated by lib/effects.ts) */
+  effects: ShotEffect[];
 }
 
 export interface CameraShare {
@@ -450,6 +545,7 @@ export interface EditView {
   status: EditStatus;
   edit: Edit | null;
   settings: EditSettings;
+  effects: EffectSettings;
   /** footage-check state by recording id */
   footage: Record<string, FootageStatus>;
   blocked_reason: "no_analysis" | "no_synced_camera" | null;

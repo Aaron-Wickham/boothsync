@@ -8,9 +8,10 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from setcut.defaults import load_defaults
 from setcut.paths import app_dir
 
-from .models import Project, ProjectSummary, SyncSummary
+from .models import EditSettings, Project, ProjectSummary, SyncSummary
 from .sync_state import current_result
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -111,7 +112,9 @@ class ProjectStore:
         folder.mkdir(parents=True, exist_ok=False)
         for sub in SUBDIRS:
             (folder / sub).mkdir(exist_ok=True)
-        project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc))
+        start = load_defaults()  # Energy and effects only: ratios and part overrides never carry over
+        project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
+                          edit_settings=EditSettings(energy=start.energy), effect_settings=start.effects)
         registry = self._registry()
         registry[project_id] = {
             "folder": str(folder),

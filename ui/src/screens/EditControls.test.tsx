@@ -1,3 +1,4 @@
+import { FX } from "../lib/fxFixture";
 import { clockWords } from "../lib/editPanel";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -51,7 +52,7 @@ const set012 = (over: Partial<Project> = {}) =>
 const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
 const shot = (start: number, end: number, camera_id: string | null, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : camera_id === "c2" ? "r2" : null,
-  locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], ...over,
+  locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
 /** px: 100–400 → 50/150, 400–500 → 200/50 (locked), 500–1000 → 250/250, 1000–1200 → no footage, 1200–1600 */
 const SHOTS: Shot[] = [
@@ -70,7 +71,7 @@ const mkEdit = (shots: Shot[] = SHOTS, over: Partial<Edit> = {}): Edit => ({
   stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: SHARES }, notes: [], ...over,
 });
 const mkView = (over: Partial<EditView> = {}): EditView => ({
-  status: "ready", edit: mkEdit(), settings, footage: {}, blocked_reason: null, warning: null, ...over,
+  status: "ready", edit: mkEdit(), settings, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over,
 });
 const none = (over: Partial<EditView> = {}) => mkView({ status: "none", edit: null, ...over });
 /** the view after `change` is applied to the shots */
@@ -231,7 +232,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getAllByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toHaveLength(1);
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
-    expect(p.queryAllByRole("slider")).toHaveLength(0);
+    expect(p.queryAllByRole("slider").filter((x) => !x.closest(".fx-section"))).toHaveLength(0);
     expect(p.getByText("Alive 58")).toBeInTheDocument();
   });
 
@@ -583,7 +584,7 @@ describe("Part inspector additions", () => {
     renderScreen();
     const s = await selectBuild();
     expect(s.getByRole("radio", { name: "Project mix" })).toBeChecked();
-    fireEvent.click(s.getByRole("radio", { name: "Custom" }));
+    fireEvent.click(within(s.getByRole("radiogroup", { name: "Cameras" })).getByRole("radio", { name: "Custom" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 300, ratios: { c1: 50, c2: 50 } }] }));
     fireEvent.click(s.getByRole("button", { name: "Re-roll this part" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 410 } }));
@@ -595,7 +596,7 @@ describe("Part inspector additions", () => {
     renderScreen();
     const s = await selectBuild();
     expect(s.getByRole("radio", { name: "4" })).toBeChecked();
-    expect(s.getByRole("radio", { name: "Custom" })).toBeChecked();
+    expect(within(s.getByRole("radiogroup", { name: "Cameras" })).getByRole("radio", { name: "Custom" })).toBeChecked();
     expect(s.getByRole("slider", { name: "Cam 1 Wide target" })).toHaveValue("70");
   });
 });

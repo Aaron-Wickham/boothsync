@@ -65,6 +65,7 @@ export const overlapping = (shots: Shot[], start: number, end: number): number =
 
 export const GENERATE_LABEL = "Generate edit";
 export const REROLL_ALL_LABEL = "Re-roll all";
+export const EFFECTS_LABEL = "Change effects";
 export const UPDATE_LABEL = "Update edit";
 export const rerollLabel = (n: number) => `Re-roll ${shots_(n)}`;
 

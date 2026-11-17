@@ -117,5 +117,22 @@ cd ui && npx vitest run
 - Footage check: both sets are fixed cameras with steady picture (darkest sample mean luma 0.22, largest shake 2.1 px against a 6 px limit), so nothing is judged unusable and the frames at the extremes look fine. A synthetic black stretch is caught in full. The 70 / 30 mix lands 5–7 points short of the target (a majority-camera shot stops growing at 3× its nominal length).
 - Details: `.superpowers/sdd/2026-11-17-setcut-phase2b-generator-preview/task-10-report.md`.
 
+**Effects and clip bank, Phase 2c** (2026-11-17, Apple M5, the branch engine on instant copies of both projects, their existing 2b edits at 70 / 30):
+
+| | #012 (6 visible drops) | #013 (7 visible drops) |
+|---|---|---|
+| Effects all on at 50: punch-in / flash / pulse / stutter / push-in events | 6 / 6 / 418 / 8 / 32 | 7 / 7 / 683 / 10 / 23 |
+| All on at 100: stutter events (1 → 4 beats per drop) | 16 | 22 |
+| Changing effects (server round trip) | 32–33 ms | 41–74 ms |
+| Cut changed by any effects change | no (248 shots identical) | no (266 shots identical) |
+| Clips from every visible drop | 6, all "Song 1 · Drop n", 24 bars each | 7, all "Song 1 · Drop n", 24 bars each |
+
+- Placement (script): every effect event starts on an effect drop, a grid beat with confidence ≥ 0.5 or a kick cut (0 of 478 and 0 of 742 off).
+- Stutter counts are below 2 or 4 per drop where beats before the drop are beat-unsure or a previous drop is close; those beats are skipped by design.
+- Clips: adding a drop twice answers "existing"; the same range twice answers "existing"; renaming works; an 81-character name is refused (400); delete and undo restore the clip with its id.
+- Moving a drop: on #012 the punch-in moves to the new time at once while the edit turns "out of date" and the cut stays as it was; the drop's clip keeps its name and times. On #013 the moved drop landed in a beat-unsure stretch, so it became "time not sure" and correctly got no effects.
+- Program monitor (paused, stepped one second at a time through #012's first build and drop at 100): push-in rises 1.073× → 1.150× on the camera on screen and resets at the drop; punch-in and pulse follow; the drop frame shows the white flash at full strength.
+- Not yet verified: playback smoothness, the stutter's frame capture, and how the effects look and feel at 50 vs 100, all with the app window on screen. These need eyes and ears in front of the program monitor.
+
 - Not yet verified: playback follower timing with the browser window visible and in focus (measure with the Timeline on screen), and audition left/right by ear.
 - Not yet verified: chaptered recordings (one recording split across several camera files). Set #012 was single files. After the chapter-timeline fix, check one real multi-chapter GoPro recording at its last chapter: the picture and an independent `/audio` check against the master.

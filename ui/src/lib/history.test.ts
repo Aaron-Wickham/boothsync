@@ -50,3 +50,20 @@ describe("a fresh change ends the other hook's redo line", () => {
     expect(f.clearMapRedo || f.clearEditRedo).toBe(false);
   });
 });
+
+describe("the clip bank joins the one history", () => {
+  it("undoes and redoes clip steps in time order among map and edit steps", () => {
+    expect(undoSide({ ...none, mapUndo: 10, editUndo: 20, clipsUndo: 30 })).toBe("clips");
+    expect(undoSide({ ...none, mapUndo: 10, editUndo: 40, clipsUndo: 30 })).toBe("edit");
+    expect(undoSide({ ...none, clipsUndo: 5 })).toBe("clips");
+    expect(redoSide({ ...none, clipsRedo: 30, editRedo: 20 })).toBe("edit");
+    expect(redoSide({ ...none, clipsRedo: 20, editRedo: 30 })).toBe("clips");
+    expect(redoSide({ ...none, mapUndo: 40, clipsRedo: 30 })).toBeNull();
+  });
+  it("a fresh clip change ends the map's and the edit's redo lines, and the reverse", () => {
+    let f = freshChange({ ...none, mapRedo: 10, editRedo: 12, clipsUndo: 20 }, 15);
+    expect([f.clearMapRedo, f.clearEditRedo, f.clearClipsRedo]).toEqual([true, true, false]);
+    f = freshChange({ ...none, clipsRedo: 10, editUndo: 30 }, 15);
+    expect([f.clearMapRedo, f.clearEditRedo, f.clearClipsRedo]).toEqual([true, false, true]);
+  });
+});

@@ -6,10 +6,22 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from setcut.project.models import EditSettings
+from setcut.project.models import EditSettings, EffectKind
 
 CutKind = Literal["start", "beat", "kick", "drop", "lock"]
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure"]
+
+
+class ShotEffect(BaseModel):
+    """One effect event on a shot, clipped to it. The UI evaluates the shape (ui/src/lib/effects.ts)."""
+
+    kind: EffectKind
+    start: float
+    end: float
+    amount: float  # intensity / 100
+    ramp: tuple[float, float] | None = None  # push_in only: (build start, drop t), the full ramp
+    slice_s: float | None = None  # stutter only: the looped slice of the beat
+    decay_s: float | None = None  # punch_in / pulse / flash: the UNCLIPPED decay length in seconds (end may be clipped)
 
 
 class Shot(BaseModel):
@@ -23,6 +35,7 @@ class Shot(BaseModel):
     cut: CutKind
     alive: float = 0.0  # time-weighted alive of the camera over the shot (0 for no_footage)
     flags: list[ShotFlag] = Field(default_factory=list)
+    effects: list[ShotEffect] = Field(default_factory=list)
 
 
 class CameraShare(BaseModel):
@@ -50,6 +63,7 @@ class Edit(BaseModel):
     created_at: datetime
     seed: int
     inputs_hash: str
+    effects_hash: str = ""
     settings: EditSettings
     shots: list[Shot]
     stats: EditStats
