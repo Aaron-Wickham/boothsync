@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from setcut import paths
+from setcut.analysis.models import analysis_status
 
 router = APIRouter(prefix="/api")
 
@@ -31,6 +32,7 @@ def health(request: Request) -> dict:
         "ffprobe": _tool_version("ffprobe"),
         "gplog_lut": paths.gplog_lut_path().is_file(),
         "default_project_dir": str(request.app.state.store.root),
+        "analysis": analysis_status(),
     }
 
 

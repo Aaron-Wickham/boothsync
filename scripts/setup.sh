@@ -25,5 +25,10 @@ if [ -f "$ROOT/ui/package.json" ]; then
   (cd "$ROOT/ui" && npm install)
 fi
 
+echo "Downloading analysis models (beat_this, Demucs; ~170 MB, one time)..."
+if ! (cd "$ROOT/engine" && uv run python -m setcut.analysis.models --download); then
+  echo "Model download failed; analysis will retry on first use. Re-run: cd engine && uv run python -m setcut.analysis.models --download" >&2
+fi
+
 mkdir -p "${SETCUT_HOME:-$HOME/.setcut}/luts"
 echo "Setup complete."

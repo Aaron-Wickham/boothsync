@@ -165,6 +165,7 @@ export interface Health {
   ffprobe: string;
   gplog_lut: boolean;
   default_project_dir: string;
+  analysis: { ready: boolean; device: "mps" | "cpu"; detail: string };
 }
 
 export interface WaveformResult {
