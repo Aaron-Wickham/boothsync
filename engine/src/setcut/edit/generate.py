@@ -40,6 +40,7 @@ ALIVE_FLOOR = 0.25
 JITTER = (0.9, 1.1)
 REPEAT_PENALTY = 0.8  # the camera on screen two shots ago, when >= 3 cameras can cover
 TIE = 0.02
+PARTIAL_NEAR = 0.10  # a partial-picture pick prefers a camera off screen within 10 % of the best
 ROLE_ORDER = {"dj_face": 0, "crowd": 1, "decks": 2, "wide": 3, "other": 4}
 _EPS = 1e-6
 
@@ -259,15 +260,21 @@ class _Gen:
         tied = [c for c in choices if scores[c] >= best * (1 - TIE)]
         return min(tied, key=lambda c: (ROLE_ORDER.get(self.by_id[c].role, 99), -scores[c]))
 
-    def partial(self, p: float, q: float) -> tuple[str, str] | None:
+    def partial(self, p: float, q: float, avoid: set) -> tuple[str, str] | None:
         """When no recording covers [p, q): the camera and recording with the most usable picture
-        there (ties by track order), else None."""
-        best, secs = None, 0.0
+        there, preferring one not in `avoid` (on screen / the next fixed shot's) when its usable
+        seconds are within PARTIAL_NEAR of the best; ties by track order. None = no picture."""
+        found = []
         for tr in self.tracks:
             r = self.pic[tr.camera_id].best(p, q)
-            if r is not None and r[1] > secs + 1e-9:
-                best, secs = (tr.camera_id, r[0]), r[1]
-        return best
+            if r is not None:
+                found.append((r[1], tr.camera_id, r[0]))
+        if not found:
+            return None
+        top = max(f[0] for f in found)
+        near = [f for f in found if f[1] not in avoid and f[0] >= (1 - PARTIAL_NEAR) * top - 1e-9]
+        _, cam, rid = max(near or found, key=lambda f: f[0])
+        return cam, rid
 
     def _ratio_hold(self, p: float, q: float, pool: list[str], targ: dict[str, float], open_: _Open) -> bool:
         """The camera on screen is the one furthest behind its target and the shot, held to q,
@@ -317,7 +324,7 @@ class _Gen:
     def interval(self, f0: float, f1: float, next_fixed: Shot | None) -> None:
         pts = self.points(f0, f1)
         avoid_end = None
-        if next_fixed is not None and "no_footage" not in next_fixed.flags:
+        if next_fixed is not None and next_fixed.recording_id is not None:  # not black
             avoid_end = next_fixed.camera_id
         open_: _Open | None = None
         for i, c in enumerate(pts):
@@ -353,7 +360,7 @@ class _Gen:
 
             cut, cam, rid, nf = True, None, None, False
             if not pool:
-                part_cam = self.partial(p, q)
+                part_cam = self.partial(p, q, {screen, avoid} - {None})
                 if part_cam is None:  # nobody has any footage here
                     cut = open_ is None or open_.cam is not None
                     nf = True
@@ -403,9 +410,9 @@ class _Gen:
                 self.interval(cursor, f1, nxt)
             if nxt is not None:
                 self.out.append(nxt)
-                nf = "no_footage" in nxt.flags
-                self.seq.append(None if nf else nxt.camera_id)
-                if not nf:
+                black = nxt.recording_id is None  # a partial-picture shot is on screen
+                self.seq.append(None if black else nxt.camera_id)
+                if not black:
                     self.account(nxt.start, nxt.end, nxt.camera_id)
                 cursor = nxt.end
         # a generated no-footage shot names the camera that comes back after it
@@ -424,13 +431,40 @@ class _Gen:
         alive = sum(s.alive * (s.end - s.start) for s in shots) / dur if dur > 0 else 0.0
         lens = [self.beats.pos(s.end) - self.beats.pos(s.start) for s in shots]
         shares = []
+        on = {c: 0.0 for c in self.ids}
+        nf = {c: 0.0 for c in self.ids}
+        for s in shots:
+            if s.camera_id not in on:
+                continue
+            dark = sum(t1 - t0 for t0, t1, _ in self.dark(s))
+            on[s.camera_id] += s.end - s.start - dark  # the picture portion
+            nf[s.camera_id] += dark  # the portion without picture
         for c in self.ids:
-            on = sum(s.end - s.start for s in shots if s.camera_id == c and "no_footage" not in s.flags)
-            nf = sum(s.end - s.start for s in shots if s.camera_id == c and "no_footage" in s.flags)
             shares.append(CameraShare(camera_id=c, target=self.global_t[c],
-                                      actual=on / self.duration if self.duration > 0 else 0.0, no_footage_s=nf))
+                                      actual=on[c] / self.duration if self.duration > 0 else 0.0,
+                                      no_footage_s=round(nf[c], 6)))
         return EditStats(alive=int(round(100 * alive)), shots=len(shots),
                          median_shot_beats=round(float(np.median(lens)), 2) if lens else 0.0, shares=shares)
+
+    def dark(self, s: Shot) -> list[tuple[float, float, bool]]:
+        """The stretches of a `no_footage` shot without picture from its own recording (all of a
+        black shot), each with whether another camera has picture there."""
+        if "no_footage" not in s.flags:
+            return []
+        ref = self.pic.get(s.camera_id) if s.recording_id is not None else None
+        if ref is None:
+            ref = next(iter(self.pic.values()), None)
+        if ref is None or not len(ref.bt):
+            return [(s.start, s.end, False)]
+        runs = []
+        for i, j in ref.bad(s.start, s.end, s.recording_id):
+            t0 = max(s.start, float(ref.bt[i]))
+            t1 = min(s.end, float(ref.bt[j])) if j < len(ref.bt) else s.end
+            others = s.recording_id is not None and any(
+                p.usable[i:j].any() for c, p in self.pic.items() if c != s.camera_id)
+            if t1 > t0 + _EPS:
+                runs.append((t0, t1, others))
+        return runs
 
     def gaps(self, shots: list[Shot]) -> list[tuple[str, str | None, float, float]]:
         """The stretches without picture inside `no_footage` shots, merged across shots:
@@ -438,23 +472,7 @@ class _Gen:
         t0, t1) where another camera does but there is no cut point to reach it."""
         out: list[tuple[str, str | None, float, float]] = []
         for s in shots:
-            if "no_footage" not in s.flags:
-                continue
-            ref = self.pic.get(s.camera_id) if s.recording_id is not None else None
-            if ref is None:
-                ref = next(iter(self.pic.values()), None)
-            if ref is None or not len(ref.bt):
-                runs = [(s.start, s.end, False)]
-            else:
-                runs = []
-                for i, j in ref.bad(s.start, s.end, s.recording_id):
-                    t0 = max(s.start, float(ref.bt[i]))
-                    t1 = min(s.end, float(ref.bt[j])) if j < len(ref.bt) else s.end
-                    others = s.recording_id is not None and any(
-                        p.usable[i:j].any() for c, p in self.pic.items() if c != s.camera_id)
-                    if t1 > t0 + _EPS:
-                        runs.append((t0, t1, others))
-            for t0, t1, others in runs:
+            for t0, t1, others in self.dark(s):
                 code, cam = ("no_cut_point", s.camera_id) if others else ("no_footage", None)
                 if out and out[-1][0] == code and out[-1][1] == cam and abs(out[-1][3] - t0) < 1e-6:
                     out[-1] = (code, cam, out[-1][2], t1)
