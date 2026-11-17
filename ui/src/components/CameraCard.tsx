@@ -6,6 +6,7 @@ import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
 import { formatDuration } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
+import { MenuButton } from "../ui/Menu";
 import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
 import RecordingRow from "./RecordingRow";
@@ -57,9 +58,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const [pickError, setPickError] = useState<string | null>(null);
   const lastPaths = useRef<string[]>([]);
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuBtn = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const [removing, setRemoving] = useState(false);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -85,25 +83,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     setEditing(true);
     onEditStarted();
   }, [autoEdit, camera.label, onEditStarted]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMenuOpen(false);
-        menuBtn.current?.focus();
-      }
-    };
-    const onDown = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [menuOpen]);
 
   async function save(patch: CameraPatch, what: string) {
     setSaveError(null);
@@ -258,37 +237,13 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         </span>
         {pickBtn("files", "Add files…")}
         {pickBtn("folder", "Add folder…")}
-        <div className="menu-wrap" ref={menuRef}>
-          <button
-            ref={menuBtn}
-            type="button"
-            className="btn ghost"
-            aria-label={`Actions for ${view.label}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            disabled={readOnly}
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            ⋯
-          </button>
-          {menuOpen && (
-            <div className="menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className="btn ghost danger-text"
-                autoFocus
-                onClick={() => {
-                  menuBtn.current?.focus();
-                  setMenuOpen(false);
-                  setRemoving(true);
-                }}
-              >
-                Remove camera
-              </button>
-            </div>
-          )}
-        </div>
+        <MenuButton
+          label={`Actions for ${view.label}`}
+          trigger="⋯"
+          triggerClass="btn ghost"
+          disabled={readOnly}
+          items={[{ label: "Remove camera", danger: true, onSelect: () => setRemoving(true) }]}
+        />
       </div>
       {saveError && (
         <p className="field-error panel-body" role="alert">

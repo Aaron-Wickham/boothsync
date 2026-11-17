@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -209,6 +209,63 @@ describe("jobs button and popover", () => {
     expect(btn).toHaveFocus();
     await userEvent.keyboard("{Shift>}J{/Shift}");
     expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+  });
+});
+
+describe("jobs popover dismissal", () => {
+  it("jobs popover closes on an outside click", async () => {
+    renderAt();
+    const btn = await screen.findByRole("button", { name: /No jobs/ });
+    await userEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("heading", { level: 1 }));
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+    // the button itself still toggles
+    await userEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    await userEvent.click(btn);
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+
+  it("jobs popover closes when the route changes", async () => {
+    renderAt();
+    const btn = await screen.findByRole("button", { name: /No jobs/ });
+    await userEvent.click(btn);
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    // a click with no mousedown: only the route change can close it
+    fireEvent.click(screen.getByRole("link", { name: /Sync review/ }));
+    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+
+  it("with only the jobs popover open, ⌥2 navigates and closes it", async () => {
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    expect(screen.getByRole("dialog", { name: /Jobs/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}2{/Alt}");
+    expect(screen.getByRole("link", { name: /Sync review/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
+  });
+
+  it("with a menu open, ⌥2 does not navigate", async () => {
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Cam 1" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}2{/Alt}");
+    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+});
+
+describe("shortcut sheet", () => {
+  it("keeps Close visible", async () => {
+    renderAt();
+    await screen.findByText("#012 Warehouse");
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    // the table scrolls in the body; Close sits outside it, so it stays on screen
+    expect(sheet.querySelector("table.shortcuts")?.closest(".dialog-body")).not.toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Close" }).closest(".dialog-body")).toBeNull();
   });
 });
 

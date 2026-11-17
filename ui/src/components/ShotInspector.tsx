@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useId, useMemo, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { effectLabels } from "../lib/effects";
@@ -15,6 +15,7 @@ import { rangeSpec } from "../lib/clipBank";
 import type { ClipUi } from "../lib/useClipBank";
 import { uncovered } from "./EditLane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
+import { MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
 interface Props {
   shots: Shot[];
@@ -68,70 +69,29 @@ function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label
 
 /** The camera menu: every camera, each with its chip; one without footage for the whole shot can still be chosen. */
 function CameraMenu({ shot, project, blocks, actions, describedBy }: { shot: Shot; project: Project; blocks: Props["blocks"]; actions: EditActions; describedBy?: string }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const cur = shotLabel(shot, project);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        setOpen(false);
-        btn.current?.focus();
-        return;
-      }
-      if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const list = [...(wrap.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
-      const i = list.indexOf(document.activeElement as HTMLButtonElement);
-      list[(i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus();
-    };
-    const onDown = (e: MouseEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open]);
+  const items: UiMenuItem[] = project.cameras.map((c, i) => ({
+    label: c.label,
+    detail: covers(blocks[c.id], shot) ? undefined : "· no footage for part of it",
+    icon: <CamChip n={i + 1} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
+    checked: c.id === shot.camera_id,
+    onSelect: () => actions.setCamera(shot, c.id),
+  }));
   return (
-    <div className="menu-wrap camera-menu" ref={wrap}>
-      <button ref={btn} type="button" className="btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Camera, ${cur.camera ? cur.label : "none"}`} disabled={!!actions.blocked} aria-describedby={actions.blocked ? describedBy : undefined} onClick={() => setOpen((o) => !o)}>
-        {cur.camera && <CamChip n={cur.number} color={cur.color} reuse={cur.reuse} />} <span className="clamp">{cur.camera ? cur.label : "No camera"}</span> ▾
-      </button>
-      {open && (
-        <div className="menu" role="menu" aria-label="Camera">
-          {project.cameras.map((c, i) => {
-            const full = covers(blocks[c.id], shot);
-            return (
-              <button
-                key={c.id}
-                type="button"
-                role="menuitem"
-                className="btn ghost"
-                autoFocus={c.id === shot.camera_id || (i === 0 && !shot.camera_id)}
-                onClick={() => {
-                  setOpen(false);
-                  actions.setCamera(shot, c.id);
-                }}
-              >
-                <CamChip n={i + 1} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} /> {c.label}
-                {!full && (
-                  <>
-                    {" "}
-                    <span className="muted">· no footage for part of it</span>
-                  </>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <MenuButton
+      label="Camera"
+      className="camera-menu"
+      triggerClass="btn"
+      triggerLabel={`Camera, ${cur.camera ? cur.label : "none"}`}
+      disabled={!!actions.blocked}
+      describedBy={actions.blocked ? describedBy : undefined}
+      trigger={
+        <>
+          {cur.camera && <CamChip n={cur.number} color={cur.color} reuse={cur.reuse} />} <span className="clamp">{cur.camera ? cur.label : "No camera"}</span> ▾
+        </>
+      }
+      items={items}
+    />
   );
 }
 

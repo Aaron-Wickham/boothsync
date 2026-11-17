@@ -766,7 +766,9 @@ describe("Keys and pending changes", () => {
     const shots = await shotButtons();
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
-    const items = within(screen.getByRole("menu", { name: "Shot actions" })).getAllByRole("menuitem");
+    // the shared submenu puts Back first, then one entry per camera
+    const [back, ...items] = within(screen.getByRole("menu", { name: "Shot actions" })).getAllByRole("menuitem");
+    expect(back).toHaveAccessibleName("Back");
     expect(items).toHaveLength(3);
     for (const it of items) expect(it.querySelector(".cam-chip")).not.toBeNull();
   });

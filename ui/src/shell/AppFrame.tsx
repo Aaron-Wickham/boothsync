@@ -12,6 +12,8 @@ import JobsButton from "./JobsButton";
 import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
+import Logo from "../ui/Logo";
+import { layerCount } from "../ui/layers";
 
 const NO_JOBS: Job[] = [];
 const STEP_SLUGS = ["import", "sync", "timeline"];
@@ -53,11 +55,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (open.current.help) setHelpOpen(false);
-        else if (open.current.jobs) closeJobs();
-        return;
-      }
+      // Esc: the jobs popover and the shortcut sheet are on the layer stack, which closes them
       if (isTyping(e.target)) return;
       if (e.key === "?" && open.current.help) {
         setHelpOpen(false);
@@ -65,6 +63,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
       }
       if (modalOpen()) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        // ⌥1–3 go through beside the jobs popover (the route change closes it), never behind a menu or dialog
+        if (layerCount() > (open.current.jobs ? 1 : 0)) return;
         const n = /^Digit([123])$/.exec(e.code)?.[1];
         if (n && projectId) {
           e.preventDefault();
@@ -84,7 +84,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
     <>
       <header className="app-bar">
         <Link to="/" className="brand">
-          SetCut
+          <Logo />
         </Link>
         {projectId && (
           <>
@@ -109,6 +109,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
               project={project}
               open={jobsOpen}
               onToggle={() => (jobsOpen ? closeJobs() : setJobsOpen(true))}
+              onClose={() => setJobsOpen(false)}
               buttonRef={jobsBtn}
               onJobChanged={state.upsertJob}
               readOnly={lost}

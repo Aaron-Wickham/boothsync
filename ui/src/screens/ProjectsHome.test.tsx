@@ -243,6 +243,19 @@ describe("New project dialog", () => {
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
+  it("keeps typed input: Esc and a scrim click don't close it once a name is typed", async () => {
+    listProjects.mockResolvedValue([]);
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Friday");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    await userEvent.click(dialog.parentElement!); // the scrim
+    expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("previews the project folder inside the default location", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();

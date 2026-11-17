@@ -4,6 +4,8 @@ import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/ty
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError } from "../lib/errors";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
+import { Segmented, type RadioOption } from "../ui/Segmented";
 import { checkedByUser, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
@@ -48,6 +50,11 @@ const UNDO_MS = 8000;
 /** Full-band sample peak below this (-60 dBFS) is no audio; real GoPro gig audio on #012 never went below 0.015 in any 250 ms window. */
 const SILENT_PEAK = 1e-3;
 const ZOOM_LABEL: Record<Zoom, string> = { 4: "4 s", 1: "1 s", 0.25: "250 ms" };
+const MODE_OPTIONS: RadioOption<WaveMode>[] = [
+  { value: "beats", label: "Beats", title: "Beats (B)" },
+  { value: "waveform", label: "Waveform", title: "Waveform (B)" },
+];
+const ZOOM_OPTIONS: RadioOption<Zoom>[] = ZOOMS.map((z) => ({ value: z, label: ZOOM_LABEL[z] }));
 
 interface Props {
   project: Project;
@@ -422,7 +429,8 @@ export default function SyncInspector(props: Props) {
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen() || isTyping(e.target)) return;
+      // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
+      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       const noMods = !e.metaKey && !e.ctrlKey;
       if (noMods && (e.code === "BracketLeft" || e.code === "BracketRight")) {
@@ -630,20 +638,8 @@ export default function SyncInspector(props: Props) {
             <div>
               <div className="row sub-row">
                 <p className="mono muted window-line grow">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
-                <div className="segmented" role="group" aria-label="Show">
-                  {(["beats", "waveform"] as const).map((m) => (
-                    <button key={m} type="button" aria-pressed={mode === m} className="btn ghost" data-space="audition" title={`${m === "beats" ? "Beats" : "Waveform"} (B)`} onClick={() => pickMode(m)}>
-                      {m === "beats" ? "Beats" : "Waveform"}
-                    </button>
-                  ))}
-                </div>
-                <div className="segmented" role="group" aria-label="Time span">
-                  {ZOOMS.map((z) => (
-                    <button key={z} type="button" aria-pressed={zoom === z} className="btn ghost" data-space="audition" onClick={() => setZoom(z)}>
-                      {ZOOM_LABEL[z]}
-                    </button>
-                  ))}
-                </div>
+                <Segmented<WaveMode> label="Show" dataSpace="audition" options={MODE_OPTIONS} value={mode} onChange={pickMode} />
+                <Segmented<Zoom> label="Time span" dataSpace="audition" options={ZOOM_OPTIONS} value={zoom} onChange={setZoom} />
               </div>
               {waveErrorText && (
                 <div className="notice error wave-error">

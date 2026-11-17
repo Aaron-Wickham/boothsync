@@ -35,6 +35,7 @@ import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
   activeBlock,
@@ -688,14 +689,17 @@ export default function TimelineScreen() {
       if (e.key === "Escape") {
         if (modalOpen()) return;
         if (keys.current.maximised) setMaximised(null);
-        // a popover or menu closes first (its own handler); a field reverts first
+        // an open menu or popover took this Esc on the layer stack and it never gets here; the
+        // .popover check is for the drag readout (Esc cancels the drag); a field reverts first
         else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) {
           keys.current.setSelection(null);
           keys.current.selectShots(null);
         }
         return;
       }
-      if (modalOpen() || isTyping(e.target)) return;
+      // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
+      // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
+      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {
@@ -875,28 +879,28 @@ export default function TimelineScreen() {
       tabs={editView ? tabs : undefined}
     />
   ) : null;
-  const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot; cameras: boolean } | null>(null);
+  const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot } | null>(null);
   const openShotMenu = useCallback(
     (shot: Shot, x: number, y: number) => {
       selectShots(shotSelection(shot));
-      setShotMenu({ x, y, shot, cameras: false });
+      setShotMenu({ x, y, shot });
     },
     [selectShots],
   );
   const shotMenuItems = (m: NonNullable<typeof shotMenu>): MenuItem[] => {
     const s = m.shot;
-    if (m.cameras)
-      return project.cameras.map((c) => ({
-        id: c.id,
-        icon: <CamChip n={cameraNumber(project.cameras, c.id)} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
-        label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · no footage for part of it"}`,
-        edit: true,
-        run: () => actions.setCamera(s, c.id),
-      }));
+    const cameras: MenuItem[] = project.cameras.map((c) => ({
+      id: c.id,
+      icon: <CamChip n={cameraNumber(project.cameras, c.id)} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
+      label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · no footage for part of it"}`,
+      edit: true,
+      run: () => actions.setCamera(s, c.id),
+    }));
     return [
       { label: s.locked ? "Unlock shot" : "Lock shot", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
       { label: "Re-roll shot", edit: true, disabled: s.locked, hint: "Unlock it to re-roll.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
-      { label: "Camera ▸", edit: true, keep: true, run: () => setShotMenu((x) => x && { ...x, cameras: true }) },
+      // the label is verbatim: the primitive adds no ▸ of its own
+      { label: "Camera ▸", edit: true, submenu: cameras, run: () => {} }, // the submenu opens instead
       { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
     ];
   };
@@ -1065,7 +1069,8 @@ export default function TimelineScreen() {
               onRerun={map.rerunFromDialog}
               rerunBlocked={ms.rerunBlocked}
               saveState={mapUi.saveNote}
-              menuItems={mapUi.headMenu}
+              menuItems={mapUi.headMenu.items}
+              onMenuOpen={mapUi.headMenu.onOpen}
             />
           ),
           strip: (

@@ -25,6 +25,8 @@ import {
 } from "../lib/editPanel";
 import { recordingLabel, labelText } from "../lib/recordingLabel";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../lib/useEditActions";
+import { Segmented, type RadioOption } from "../ui/Segmented";
+import { Tabs } from "../ui/Tabs";
 import CamChip from "./CamChip";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
@@ -226,43 +228,8 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
 
 // ---- radiogroup ---------------------------------------------------------------------------------------
 
-export interface RadioOption<T> {
-  value: T;
-  label: string;
-}
-
-/** `.segmented` radiogroup with arrow-key movement; a choice is applied at once (it commits on release). */
-export function Segmented<T extends string | number | boolean | null>({ label, options, value, onChange, disabled, describedBy }: { label: string; options: RadioOption<T>[]; value: T; onChange: (v: T) => void; disabled?: boolean; describedBy?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const move = (e: React.KeyboardEvent, i: number) => {
-    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const n = (i + d + options.length) % options.length;
-    onChange(options[n].value);
-    window.requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[n]?.focus());
-  };
-  return (
-    <div className="segmented" role="radiogroup" aria-label={label} aria-describedby={describedBy} ref={ref}>
-      {options.map((o, i) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="radio"
-          className="btn"
-          aria-checked={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
-          disabled={disabled}
-          onClick={() => onChange(o.value)}
-          onKeyDown={(e) => move(e, i)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+export { Segmented };
+export type { RadioOption };
 
 /** A disabled control's reason, as text beside it. */
 export function Why({ id, children }: { id: string; children: ReactNode }) {
@@ -304,37 +271,19 @@ export interface PanelTabsProps {
   clips: ReactNode;
 }
 
-/** `.panel-tabs`: Edit and Clips (roving tabindex, ← → between them). */
+/** `.panel-tabs`: Edit and Clips (the Tabs primitive: roving tabindex, ← → between them). The caller remembers the choice. */
 function PanelTabs({ tabs, id }: { tabs: PanelTabsProps; id: string }) {
-  const names: ["edit" | "clips", string][] = [["edit", "Edit"], ["clips", "Clips"]];
   return (
-    <div className="panel-tabs grow" role="tablist" aria-label="Edit panel">
-      {names.map(([k, label]) => (
-        <button
-          key={k}
-          type="button"
-          role="tab"
-          id={`${id}-tab-${k}`}
-          className="panel-tab"
-          aria-selected={tabs.tab === k}
-          aria-controls={`${id}-panel-${k}`}
-          tabIndex={tabs.tab === k ? 0 : -1}
-          aria-label={k === "clips" && tabs.count > 0 ? `Clips, ${tabs.count}` : undefined}
-          onClick={() => tabs.onTab(k)}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-            e.preventDefault();
-            e.stopPropagation(); // not a frame step
-            const to = k === "edit" ? "clips" : "edit";
-            tabs.onTab(to);
-            document.getElementById(`${id}-tab-${to}`)?.focus();
-          }}
-        >
-          {label}
-          {k === "clips" && tabs.count > 0 && <span className="tab-count mono">{tabs.count}</span>}
-        </button>
-      ))}
-    </div>
+    <Tabs
+      label="Edit panel"
+      idPrefix={id}
+      value={tabs.tab}
+      onChange={(t) => tabs.onTab(t as PanelTabsProps["tab"])}
+      tabs={[
+        { id: "edit", label: "Edit" },
+        { id: "clips", label: "Clips", count: tabs.count, ariaLabel: tabs.count > 0 ? `Clips, ${tabs.count}` : undefined },
+      ]}
+    />
   );
 }
 

@@ -8,6 +8,7 @@ import { describeError } from "../lib/errors";
 import { useJobStats } from "../lib/jobs";
 import { readiness } from "../lib/readiness";
 import { isTyping, modalOpen } from "../lib/shortcuts";
+import { topLayerOpen } from "../ui/layers";
 import { useProjectContext } from "../lib/useProject";
 
 /** Open the jobs popover through its app-bar button; leave it alone when it is already open (a click would close it). */
@@ -64,7 +65,8 @@ export default function ImportScreen() {
   live.current = { addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpen()) return;
+      // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
+      if (modalOpen() || topLayerOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (live.current.ready) {
           e.preventDefault();

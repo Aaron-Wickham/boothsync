@@ -1,96 +1,464 @@
-# Design System: SetCut UI
+# SetCut design system ("Booth")
 
-Character: a dark, dense, quiet edit bay. The footage and the waveform are the colour; the chrome stays out of the way. Built for one DJ editing at night.
+This file is the rulebook for how SetCut looks, moves and talks. When the code and this file disagree, fix one of them in the same change.
 
-Tokens live in `ui/src/styles/tokens.css` under the same names as below. Components take every colour, size, spacing and radius from tokens; a value outside the system is added here first, with its why.
+| What | Where |
+|---|---|
+| Tokens (every colour, size, radius, layer, timing) | `ui/src/styles/tokens.css` |
+| Contrast and token checks | `ui/src/styles/tokens.test.ts` |
+| Font files (Inter) | `ui/src/styles/fonts.css`, `ui/src/assets/fonts/` (with `LICENSE-Inter.txt`) |
+| Primitive styles | `ui/src/styles/ui.css` (loaded after `app.css`) |
+| Screen styles | `ui/src/styles/app.css` |
+| Primitives (React) | `ui/src/ui/`, imported from the barrel `ui/src/ui/index.ts` |
+| Live showcase of every primitive and state | `/_design` (`ui/src/screens/DesignShowcase.tsx`; dev builds only) |
+| Logo kit | `docs/brand/` (masters, `USAGE.md`), `ui/public/brand/` (favicons, manifest) |
 
-## Color
-- `--bg` #0F1115, `--surface` #161A20, `--surface-2` #1D222A, `--surface-3` #252B35: cool graphite, a step apart per layer. Neutral black would make video thumbnails glow too hard.
-- `--border` #2A303A, `--border-strong` #3A4250: separation is by 1px borders and surface steps. No shadows except on overlays.
-- `--text` #E6E9EE (15.5:1 on bg), `--text-muted` #9AA3B0 (6.9:1 on surface, 6.3:1 on surface-2): high contrast so small dense text stays readable.
-- `--accent` #5BC8F5 (signal cyan), `--accent-ink` #04141C (9.8:1 on accent). Used ONLY for the primary action, focus ring, the playhead and the running status. Cyan sits 200 degrees from the danger red, and is not one of the generic acid-green or clay accents.
-- `--scrim` rgba(8,10,13,.7): the veil behind dialogs. A darker bg tint, not black, so the footage UI stays legible behind it. Dialogs sit 15vh from the top.
-- `--danger` #FF6B6B for destructive actions and failures. Semantic only.
-- `--wave-master` #9AA3B0 and `--wave-cam` #B79CFF: the two waveform traces in the sync overlay. Violet collides with no status hue (about 7.4:1 on `--surface`, still reads at 1.5px). The legend names both traces, so colour is never the only cue.
-- `--hatch-offline`: 45 degree stripes, 6px pitch, `--st-offline` at 25% over `--surface-2`. Marks media that is offline.
-- `--hatch-unsure`: -45 degree stripes, 6px pitch, `--st-review` at 16% (the badge tint) over transparent. Marks a "Beat unsure" stretch in the song map: amber because it deserves a look, 16% so it stays quiet, and running the opposite way from `--hatch-offline` so the two never read alike.
-- Camera palette (Phase 2b, spec `docs/superpowers/specs/2026-11-17-setcut-ui-phase2b-ux.md`): `--cam-1` #7AA2FF, `--cam-2` #F08BD6, `--cam-3` #BFD95E, `--cam-4` #4CC4AE, `--cam-5` #B8A2FF, `--cam-6` #E3CF78 (all ≥ 7:1 on `--surface`; ordered by distinctness from status hues and `--accent`). Colour comes from camera order, never the label, and marks camera identity only, never status; every coloured element also carries the camera number or label. Camera 7+ reuses `--cam-((n−1) mod 6 + 1)` plus `--cam-pattern` (horizontal lines: `repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in oklab, var(--bg) 40%, transparent) 3px 4px)`).
-- Effects and clips (Phase 2c, spec `docs/superpowers/specs/2026-11-17-setcut-ui-phase2c-ux.md`): `--fx-flash` #FFFFFF is the flash effect's overlay in the program monitor only. It is content (part of the picture), never UI chrome, so it is the one pure white in the app. `--fx-mark` (`--text-muted` at 55% over transparent, about 3:1 on `--bg`) draws effect marks in the EDIT lane, always under the 2px `--text` drop line; they are decorative and the words are in the shot inspector. `--clip-mark` (`--text-muted` at 70%, about 4:1 on `--surface`) and `--clip-mark-current` (`--text`) draw clip bookmarks on the ruler: neutral on purpose, because accent is reserved, status hues are semantic and camera hues are identity.
-- Status colours (see Status and badges): `--st-ok`, `--st-review`, `--st-manual`, `--st-offline`, `--st-running`, `--st-failed`.
+House rules:
+- Components take every colour, size, spacing, radius, layer and timing from a token. A new value is added to `tokens.css` and here, with its reason.
+- No hex, `rgb()` or named colour outside `tokens.css`. The one exception is `--fx-flash` (white), until Flash is removed in Phase 4.
+- Nothing is loaded from the network: no `http(s)://` in shipped CSS or HTML. SetCut works offline.
 
-## Typography
-- Family: the system stack on purpose (`system-ui` resolves to SF Pro on macOS). SetCut is a local app that must work offline, so no font downloads. Mono is `ui-monospace` (SF Mono): used for timecodes, offsets, ppm, durations and file paths only, with `font-variant-numeric: tabular-nums` so digits do not jitter while scrubbing.
-- Scale (px): 11 `--fs-xs` (badges, table meta) / 12 `--fs-sm` (dense UI, labels) / 13 `--fs-md` (body default) / 16 `--fs-lg` (panel titles) / 22 `--fs-xl` (screen titles).
-- Weights: 400 body, 500 labels and buttons, 600 titles. Sentence case everywhere; no all-caps labels.
-- Line height 1.4 body, 1.2 titles. Line length of prose under 70ch.
+## 1. Character
+- **Booth**: a DJ booth at night. True black, one amber light, rounded corners, calm.
+- The footage and the waveform are the colour. The chrome stays quiet.
+- One accent (amber). Everything else is greys, status colours and camera colours, each with one job.
+- Built for one DJ editing a recorded set on a big desktop screen. No phone layout.
 
-## Spacing
-- Base unit 4px: `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 24, `--sp-6` 40.
-- Rhythm: dense. 4 to 8 inside a group, 16 between groups, 24 between panels. Row height 32 (`--row-h`), control height 28 (`--ctl-h`), timeline lane height 40 (`--lane-h`), app bar 40 (`--appbar-h`), readiness bar 44 (`--bar-h`).
-- Layout: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`, full width, padding `--sp-4` vertical and `--sp-5` horizontal.
+## 2. Brand
+- **Mark**: the "Offset Cut": one frame, one cut, the right half drops a beat. A cut landing on the drop.
+- **Wordmark**: Inter Bold, outlined to paths (no font needed to show it).
+- **In the app**: the app bar shows the horizontal lockup (amber mark, `--text` wordmark) at 22px tall, about 65px wide. Component: `Logo` (`ui/src/ui/Logo.tsx`), accessible name "SetCut", colours from `--accent` and `--text`.
+- **Files and rules**: `docs/brand/USAGE.md` (which file for which use, clear space, minimum sizes, don'ts). Browser icons and the manifest are in `ui/public/brand/`, linked from `ui/index.html`.
 
-## Shape and elevation
-- Radii: `--r-sm` 3px (inputs, buttons, badges), `--r-md` 6px (panels, dialogs). Nothing rounder; this is a tool, not a card kit.
-- Separation: borders and surface steps (flat). Only popovers and dialogs get `--shadow-pop`.
+## 3. Colour
+Ratios are WCAG contrast, measured with the formula in `tokens.test.ts`. AA needs 4.5:1 for text (14px and under) and 3:1 for marks and UI shapes. The test fails the build if a checked pair drops below.
 
-## States
-- Hover: background moves one surface step up (`--surface` -> `--surface-2`), buttons use `--surface-3`; primary uses `color-mix(--accent 88%, white)`.
-- Links: `--text` with an underline, never accent (accent is reserved above). Link-styled controls (`.btn`, step nav, brand) have no underline.
-- Focus: 2px `--accent` outline with 2px offset on every focusable element (`:focus-visible`). Never removed.
-- Disabled: 45% opacity, `cursor: not-allowed`, no hover change.
-- Active (pressed): `translateY(1px)` only.
-- Selected row or item: `--accent` at 14% over surface plus a 2px accent bar at the left edge.
+### Surfaces and text
+| Token | Value | Role | Measured |
+|---|---|---|---|
+| `--bg` | #070708 | Page, inputs, video wells, timeline lanes | `--text` 17.96:1 |
+| `--surface` | #111113 | Panels, app bar, menus, popovers | `--text` 16.83:1, `--text-muted` 7.35:1 |
+| `--surface-2` | #18181B | Hover, secondary button fill, slates | `--text` 15.81:1, `--text-muted` 6.90:1 |
+| `--surface-3` | #232327 | Button hover, checked segment, toast | `--text` 13.97:1, `--text-muted` 6.10:1 |
+| `--border` | #26262B | Dividers, panel edges | (decorative) |
+| `--border-strong` | #3A3A41 | Control edges, overlays, ticks | (decorative) |
+| `--text` | #F2F2F0 | Body text, drop lines, "on" switch | see above |
+| `--text-muted` | #A1A1A8 | Labels, meta, hints | 7.84:1 on `--bg` |
 
-## Status and badges
-Text colour on a tint of 16% of the colour over `--surface` (ratios measured with the WCAG formula). Always paired with a text label, never colour alone.
-- ok: #5FD38D on #223831, 6.67:1
-- needs_review: #F2B84B on #393327, 7.00:1
-- manual_required: #FF8A4C on #3B2C27, 5.71:1
-- offline: #9AA3B0 on #2B3037, 5.21:1
-- running: #5BC8F5 on #213642, 6.60:1
-- failed: #FF6B6B on #3B272C, 5.00:1
-Labels (one source in `ui/src/lib/status.ts`): ok "Synced", needs_review "Needs review", manual_required "Needs offset" (manual colour), manual "Set by hand" (ok colour), pending "Not synced" (offline colour), offline "Offline", running "Running", failed "Failed". "Set manually" was dropped: it read as past tense for a recording that still needs a value.
+Separation is by borders and surface steps, a step apart per layer. True black is chosen so the footage, not the chrome, is the brightest thing.
 
-Warning row icons: ✕ in `--danger` (error), ▲ in `--st-review` (warning), ⓘ in `--text-muted` (info). Glyphs are `aria-hidden`; the row text carries the meaning. Classes `.wi.error|.warn|.info`.
+### Accent (amber)
+| Token | Value | Measured |
+|---|---|---|
+| `--accent` | #FFB23E | 11.21:1 on `--bg`, 10.50:1 on `--surface` |
+| `--accent-ink` | #1A1000 | 10.46:1 on `--accent` |
 
-## Motion
-- 120ms `ease-out` for hover and focus, 200ms for panels. Progress bars animate width at 200ms linear. No entrance animations. `prefers-reduced-motion` disables all transitions.
-- Effects in the program monitor are content, not UI motion. They follow the Effects in preview switch, which defaults off under `prefers-reduced-motion`.
+**Amber is used only for:**
+1. the primary action (`.btn.primary`, one per screen region);
+2. the focus ring;
+3. the playhead (and what marks its position: the check-point ring, `.timebar-mark`);
+4. the selection (`--selected-bg` and its bar);
+5. the current step (app bar step underline, current trail step, current ladder pill);
+6. the custom-setting dot (Phase 4);
+7. the logo mark.
 
-## Components (class names in `ui/src/styles/app.css`)
-- Button: `.btn` secondary (surface-2, border); `.btn.primary` (accent fill, accent-ink text; one per screen region); `.btn.ghost` (no fill, muted text); `.btn.danger` (danger text and border, fills danger only in a confirm dialog). Height 28, padding 0 12.
-- Input: `.input` height 28, surface fill, border, accent border on focus. Label above in `--fs-sm` muted. Errors under the field in `--danger`, linked with `aria-describedby`.
-- Reasons (engine-provided `short`/`detail`, never UI copy; an overlap reason's `short` is followed by " · {camera} {recording}" of its `ref_recording_id`): a warn line shows only while the result is open (needs review, needs offset, pending); a fine or decided row stays silent, with at most a quiet ⓘ ("Note: placed using camera clock") for a clock-placed one. On a table or Import row it is the first warn `short`, one line in `--text-muted` `--fs-xs`, ellipsised at `--reason-max-w` (24ch), `detail` in the title (`.reason-line`). The lane head shows a visible clamped note "{recording}: {reason}" for the recording behind its badge, "+N more" when others are flagged; a timeline block carries it in its title and label, and a tile shows it always as one clamped line. The inspector lists every reason (`.reason`), warnings first with the ▲ glyph, notes (`.reason.info`) as plain muted text announced "Note:", each with a "Why: {short}" disclosure (hit height `--hit-min` 24px) showing `detail`; after a decision it says muted "Checked by you" and the old warnings render as notes. A recording name repeated within one camera is followed by folders that differ ("Card A/100GOPRO") or an ordinal by clock start ("2nd"), as a muted `.rec-suffix` that never truncates and is read "from ..."; in sentences and job titles it is "GX010001 (Card B)". Names are always shown beside their camera.
-- Badge: `.badge` plus `.ok|.review|.manual|.offline|.running|.failed`; 11px, 500 weight, radius 3, padding 1px 6px.
-- Panel: `.panel` surface fill, border, radius 6, header row with title.
-- Table/list rows: `.rows` with 32px rows, 1px dividers, hover surface-2.
-- Progress: `JobProgress`, a 4px bar in accent, message in muted `--fs-sm`, failed turns the bar `--danger` and shows the error.
-- Notice: `.notice` (info) and `.notice.error`: inline, bordered, with a text action ("Retry").
-- Timecode: `.mono` class, `--font-mono`.
-- Skeleton: `.skeleton`, a `--surface-2` block, no shimmer (a shimmer is an entrance-like animation, which Motion forbids).
-- Popover: `.popover`, `--surface` with border and `--shadow-pop`; non-modal dialog, Esc closes. Dialog: `.overlay` plus `.dialog`.
-- Readiness bar: `.readiness`, sticky at the top of a project screen, 44px, `--surface` with a bottom border; sits under the sticky app bar (`top: --appbar-h`); holds the screen title, live counts ("Synced" counts ok and set-by-hand only; a review badge links to Sync review), the reason a primary action is disabled (plain text, never a tooltip) and the one primary button.
-- Panel header: `.panel-head`, a 40px wrapped row of controls inside a `.panel`; `.panel-body` pads the content (`--sp-3`), `.stack` and `.stack-lg` space children by `--sp-3` and `--sp-4`.
-- Menu: `.menu`, an overflow menu on `--surface` with border and `--shadow-pop`; Esc closes. Destructive items use `--danger` text, never a fill.
-- Recording row: `.recs`, two lines (name with proxy and sync cells, then a mono `--fs-sm` spec line) plus a `.warnings` list indented `--sp-4`.
-- Confirm dialog: the `.btn.danger` inside `.dialog` is filled with `--danger` and `--accent-ink` text; focus starts on Cancel.
-- Import widths: proxy cell 220px, sync cell 260px, inline label editor 160px, skeleton heading 240px. They fit one recording row of the longest expected copy on a 1280px window and are not reused elsewhere.
-- Sync review sizes (tokens `--sync-pane-min` 560px, `--inspector-min` 480px, `--proxy-max-w` 480px, `--strip-h` 72px, `--wave-h` 120px, `--reason-max-w` 24ch, `--hit-min` 24px; widths `--nudge-btn-w` 56px so −10 ms / +10 ms keep one width and the row never reflows, `--offset-input-w` 160px for `-H:MM:SS.mmm` plus a margin, `--time-input-w` 120px for `H:MM:SS.mmm`): the recordings table keeps its six columns readable at 560px and is resizable from there, never squeezing the inspector below 480px (its proxy frame width); the proxy frame stops at 480px so the waveform and nudge controls stay above the fold on a 1440x900 display; 72px gives the check-point strip room for ±1 frame with ±½ frame gridlines; 120px lets two overlaid traces read at 1.5px.
-- Check-point strip: a canvas of 6px dots, inliers filled `--text-muted`, outliers hollow, the chosen point an `--accent` ring (it marks the playhead position, so accent is allowed); gridlines `--border`, zero line `--border-strong`. Waveform: master filled `--wave-master`, camera a 1.5px `--wave-cam` envelope, a `--border-strong` centre hairline, a 1px `--accent` playhead while auditioning; while new peaks load the previous trace stays at 45% opacity (the disabled value), never blanked. In Beats mode (the default at 1 s and 250 ms) the same two colours draw each trace's onset envelope, 0..1: master a filled `--wave-master` area, camera a 1.5px `--wave-cam` step line (each value holds across its point, so it sits on the master's bars); each trace is drawn by the mode it was fetched in, so switching views keeps the old trace at 45% until the new one lands. The legend then adds how to read it (bumps are kick-drum hits; in sync when the line peaks on the filled bumps). Canvas colours are read from these tokens at draw time.
-- Waveform zoom: a segmented control (`.segmented`, ghost buttons in one bordered group, the checked one on `--surface-3`) with 4 s / 1 s / 250 ms. At 250 ms frame boundaries are drawn as 1px `--border` gridlines, so a one-frame error reads as one cell. Check-point dots beyond ±1 frame are drawn as a triangle at the edge pointing off the strip, so a clamp is never mistaken for exactly one frame; visited points are drawn at 45% so unchecked stretches stand out.
-- Proxy frame while seeking: 45% opacity (the disabled value), so a stale frame never reads as the answer.
-- Timeline sizes (tokens `--grid-max-h` 55dvh, `--transport-h` 40px, `--lane-head-w` 180px, `--ruler-h` 24px, `--master-lane-h` 64px, `--status-edge` 3px, `--playhead-head` 9px): the video grid stops at 55% of the viewport so the ruler, the master lane and at least three camera lanes stay visible on a 1440x900 display; the transport matches the app bar height; 180px fits "Cam 2 · DJ face" plus a full "Needs review" badge without abbreviating; 24px holds one row of `--fs-xs` mono tick labels over 6px tick marks; 64px gives the master waveform twice a camera lane's height because it is the clock the user reads; a 3px status edge on a coverage block reads in the status colour at any zoom without hiding the file name; the 9px playhead head is big enough to grab on the ruler but stays smaller than a tick label.
-- Timeline: video tiles are 16:9 boxes on `--bg` with a 1px `--border` (hover `--border-strong`; selected camera: `--accent` border plus the selected-item bar); tile overlay on `--surface` at 80%, with a mono `--fs-xs` sync readout (offset, drift, nudge, confidence) shown on hover, on focus and always for the selected camera; slates centred `--text-muted` on `--surface-2`; an 8:7 or 4:3 picture gets a dashed `--border-strong` guide for the output crop. A tile whose follower is still seeking shows its picture at 45% (the disabled value, as the Sync review proxy frame), so a stale frame never reads as out of sync. Coverage blocks `--surface-3` with a `--border-strong` border (hover `--text-muted`) and `--r-sm`; a status edge in the status colour, set by hand included (ok colour), so a hand-set offset never looks automatic; a side clipped by the view loses its border; offline blocks use `--hatch-offline` plus the word "Offline". The playhead is a 1px `--accent` line (accent is allowed: it is the playhead) across the ruler and every lane. Camera pre-roll before master 0 and the tail after its end are covered in the ruler and master lane by `--outside-master` (`--bg` at 55%, so what's under it reads at the disabled 45%). Below 10 s of view the ruler draws a 1px `--border` gridline per frame and drop-frame `;FF` labels. While new peaks load the previous master waveform is stretched to the new view at full opacity, never blanked; after a failed load it drops to 45% behind the "Waveform unavailable" note. The transport is sticky under the app bar. The tile maximise button rests at `--tile-tool-rest` 0.6 opacity (full on hover and focus): always visible as a target, quieter than the picture, and distinct from the 45% disabled value.
-- Song map (Phase 2a; spec `docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md`): sizes `--song-row-h` 24px (one `--fs-sm` label plus mono BPM, boundary hit zone of `--hit-min`), `--part-row-h` 32px (= `--row-h`; label on top, `--fs-xs` bar numbers below, so the map costs 56px), `--drop-line` 2px, `--side-w` 320px (fits two "One beat earlier/later" buttons and an `H:MM:SS.mmm` range, leaves ~884px of track at 1440px), `--side-min-h` 360px (the side panel's floor: the timeline sizes it, and with 1–2 cameras that is only ~230px, too short for a drop's facts, reasons and edit buttons without scrolling; the timeline row grows to match). Classes `.song-map`, `.song`, `.part.calm|groove|build|drop|mix`, `.drop-flag`, `.drop-flag.possible`, `.grid-span.unsure|contested`, `.tl-body`, `.tl-side`, `.facts` (a `<dl>` of `--fs-sm` muted terms and values). Parts are surface steps, no new hue: calm `--surface`, groove `--surface-2`, build a `--surface-2`→`--surface-3` gradient, drop `--surface-3` with its label in `--text` at 600, mix `--surface-2` with a dashed `--border-strong` outline. A drop is a 2px `--text` line with a filled flag, through the parts row and master lane: `--accent` is reserved and status colours are semantic, so the brightest free neutral makes drops the loudest thing in the strip. A possible drop is hollow and dashed in `--text-muted` (shape, not opacity: 45% means disabled). "Bar start unsure" is a 2px dotted `--st-review` underline. The ▲ warning glyph also marks a drop that needs a check. Editing (Task 9): while dragging, `.drag-origin` (1px dashed `--text-muted` line where the drag began), `.downbeat-tick` (1px `--border-strong`, `--sp-2` tall, along the bottom of the parts row, only when ≥ 3px apart) and `.popover.drag-readout` (`--fs-xs`, mono bar and time, under the flag); `.menu.context-menu` (a `.menu` at the pointer, `position: fixed`, kept inside the viewport, ↑ ↓ Home End move through it); `.save-state` (head line 3: Saving… / Saved / the rejection, "Not saved. Retry" in `--danger`); `.name-field` (the panel's Name `.input` with its `--fs-sm` muted label).
-- Selection tokens: `--selected-bar` 2px and `--selected-bg` (`--accent` at 14% over `--surface`) name the selected-item treatment from States, for components added from the Timeline on.
-- Edit (Phase 2b, spec `docs/superpowers/specs/2026-11-17-setcut-ui-phase2b-ux.md`): sizes `--edit-lane-h` 40px, `--program-max-h` 45dvh, `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px, `--lock-bar` 2px; shot fill `--cam-n` at `--shot-tint` 22% (`--shot-tint-hover` 30%) over `--surface-2` so drop lines stay the loudest mark. Classes: `.tl-top`, `.edit-panel`, `.mix`, `.mix-row`, `.edit-lane`, `.shot` (`.locked|.no-footage|.held-unsure|.reuse|.clip-l|.clip-r`), `.shot-range`, `.cam-chip`, `.video-grid.program`, `.tile.on-air`. Drop lines run through the edit lane. "Why it cut" phrases and "Alive" are product terms; keep them exactly.
-- Effects and clips (Phase 2c, spec `docs/superpowers/specs/2026-11-17-setcut-ui-phase2c-ux.md`): sizes `--fx-band-h` 6px, `--clip-mark-h` 3px, `--switch-w` 28px, `--switch-h` 16px. Effect-mark lane style: `.fx-band` is a 6px band along the bottom of `.edit-lane`, just above the lock bar, `pointer-events: none`, `aria-hidden`, painted under the drop lines; `.fx-mark` shapes in `--fx-mark`, never colour and never animated: the lane shows Flash marks only (`.flash`, a 3px × 6px block just after the drop line); Motion has no mark. `.clip-mark`: 3px along the top of `.tl-ruler`, `--clip-mark` (current clip `--clip-mark-current`), not clickable. `.clip-row`: a two-line row in `.clip-list` (Clips tab of the edit panel): name `--fs-sm` 500 clamped, then "{song} · {bars} bars · {start}–{end}" in `--fs-xs` muted with mono `H:MM:SS` times; one button for Jump to plus a `⋯` menu; 1px `--border` dividers, hover `--surface-2`, current clip `--selected-bg` plus `--selected-bar`; an optional ⓘ `.reason.info` third line. `.switch`: a `role="switch"` button with a visible label, track 28 × 16 `--r-md`; off `--surface-3` with a `--border-strong` border and a `--text-muted` knob at the left, on a `--text` track with a `--bg` knob at the right (position carries the state, not accent). `.panel-tabs` (+ `.tab-count`): tabs in a `.panel-head`, active `--text` 600 with a 2px `--text` underline, inactive `--text-muted`. Also `.fx-row` (`.compact`), `.fx-where`, `.program-fx`, `.fx-flash`. Effect names Motion, Flash are product terms; keep them exactly.
-- Split divider: `.divider`, a 12px hit area with a 1px `--border` line that turns `--accent` on hover and focus; arrow keys resize in 16px steps.
-- App bar: 40px, brand, project name, step nav (`.step`, active has a 2px accent underline), jobs button.
+Not for: status, hover, decoration, "on" states, program-mode tiles. The program monitor keeps a neutral tile border; `.tile.on-air` is a state class only, with no style.
 
-## Voice
-- Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"); ▲ is never a kind glyph, it means "needs a look".
-- Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name through the flow.
-- Errors say what happened and what to do; no apologies. Example: "Can't reach the engine. Start it with SetCut.command, then retry."
-- Empty states invite the next step: "No projects yet. Create one to start syncing footage."
-- Time is shown as `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
+The earlier leftovers (progress bar fill, range-slider fill, split divider hover) are fixed: they now use `--text` / `--text-muted`, and `tokens.test.ts` guards against accent returning to them.
+
+### Danger
+| Token | Value | Role | Measured |
+|---|---|---|---|
+| `--danger` | #FF6B6B | Destructive actions, errors, failures | 6.80:1 on `--surface`, 7.26:1 on `--bg`; `--accent-ink` on it 6.77:1 |
+
+Semantic only, never decoration.
+
+### Status
+A badge is the status colour as text on a 16% tint of itself over `--surface`. Always paired with a text label, never colour alone.
+
+| Token | Value | Badge tint | Ratio | Told apart by |
+|---|---|---|---|---|
+| `--st-ok` | #5FD38D | #1D3027 | 7.43:1 | green |
+| `--st-review` | #E9E46A | #343321 | 9.65:1 | yellow; see note |
+| `--st-manual` | #FFA595 | #372928 | 7.35:1 | light coral; see note |
+| `--st-offline` | #A1A1A8 (= `--text-muted`) | #28282B | 5.72:1 | grey |
+| `--st-running` | `var(--text)` | #353536 | 10.93:1 | white text, never amber |
+| `--st-failed` | #FF6B6B (= `--danger`) | #371F21 | 5.46:1 | red |
+
+- **Review vs accent**: `--st-review` and `--accent` are both fixed by the redesign spec and sit about 21.6° apart in hue. They are told apart by lightness (review is a paler yellow) and by the review badge's text label. The test keeps them at least 20° apart.
+- **Manual vs failed**: `--st-manual` is 27° from the accent and is told apart from failed (`--st-failed`) by lightness: 1.46:1 between them (the test requires 1.4:1, or 25° of hue).
+
+**Status labels** (one source: `ui/src/lib/status.ts`; keep them exactly):
+
+| Status | Label | Badge class |
+|---|---|---|
+| ok | "Synced" | `.badge.ok` |
+| needs_review | "Needs review" | `.badge.review` |
+| manual_required | "Needs offset" | `.badge.manual` |
+| manual | "Set by hand" | `.badge.ok` (a decided offset reads as done) |
+| pending | "Not synced" | `.badge.offline` |
+| offline | "Offline" | `.badge.offline` |
+| running | "Running" | `.badge.running` |
+| failed | "Failed" | `.badge.failed` |
+
+"Set manually" was dropped: it read as past tense for a recording that still needs a value.
+
+**Warning row icons** (`.wi`): ✕ in `--danger` (`.wi.error`), ▲ in `--st-review` (`.wi.warn`), ⓘ in `--text-muted` (`.wi.info`). The glyph is `aria-hidden`; the row text carries the meaning. ▲ always means "needs a look".
+
+### Camera palette
+Camera identity only, never status. Colour comes from camera order, never from the label, and every coloured element also shows the camera number or label.
+
+| Token | Value | On `--surface` | Chip text (`--bg`) on it |
+|---|---|---|---|
+| `--cam-1` | #7AA2FF | 7.58:1 | 8.09:1 |
+| `--cam-2` | #F08BD6 | 8.41:1 | 8.98:1 |
+| `--cam-3` | #BFD95E | 11.95:1 | 12.75:1 |
+| `--cam-4` | #4CC4AE | 8.81:1 | 9.41:1 |
+| `--cam-5` | #B8A2FF | 8.67:1 | 9.25:1 |
+| `--cam-6` | #6FD3E8 | 10.92:1 | 11.66:1 |
+
+- `--cam-6` moved from #E3CF78 (it collided with amber and review yellow) to cyan.
+- Camera 7 and up reuse `--cam-((n−1) mod 6 + 1)` plus `--cam-pattern` (horizontal lines, so it never reads as a diagonal hatch).
+- Shots use the camera colour at `--shot-tint` 22% (`--shot-tint-hover` 30%) over `--surface-2`, so drop lines stay the loudest mark.
+
+### Waveforms
+| Token | Value | Role | Measured on `--bg` |
+|---|---|---|---|
+| `--wave-master` | `var(--text-muted)` | Master trace today (Sync review, timeline) | 7.84:1 |
+| `--wave-cam` | #B79CFF | Camera trace in the Sync review overlay | 8.27:1 on `--surface` |
+| `--wave-low` | #2F6BFF | Bass band (Phase 4 frequency-coloured master) | 4.48:1 |
+| `--wave-mid` | #FF9A3C | Mids band (Phase 4) | 9.53:1 |
+| `--wave-high` | #F2F2F0 | Highs band (Phase 4) | 17.96:1 |
+
+The Sync review legend names both traces, so colour is never the only cue. Canvases read these tokens at draw time.
+
+### Marks, patterns and veils
+| Token | What it is | Role |
+|---|---|---|
+| `--selected-bg` | `--accent` at 14% over `--surface` (#322819; `--text` 12.93:1, `--text-muted` 5.65:1) | Selected row or item |
+| `--hatch-offline` | 45° stripes, 6px pitch, `--st-offline` at 25% over `--surface-2` | Offline media; no footage in a shot |
+| `--hatch-unsure` | −45° stripes, 6px pitch, `--st-review` at 16% | "Beat unsure" stretch; a shot held through an unclear beat. Runs the other way from `--hatch-offline` so they never read alike |
+| `--outside-master` | `--bg` at 55% | Camera pre-roll before master 0 and the tail after its end |
+| `--fx-flash` | #FFFFFF | The flash effect's overlay in the program monitor. Picture content, not chrome. Removed with Flash in Phase 4 |
+| `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Effect marks in the EDIT lane (decorative; the words are in the inspector) |
+| `--clip-mark`, `--clip-mark-current` | `--text-muted` at 70% (4.16:1 on `--surface`); `--text` | Clip bookmarks on the ruler. Neutral on purpose |
+| `--scrim` | `--bg` at 70% | The veil behind dialogs |
+| `--shadow-pop` | 0 8px 24px, `--bg` at 50% | Every overlay: menus, popovers, dialogs, toasts, tour cards |
+
+## 4. Type
+- **Family**: `--font-ui` = Inter, bundled locally as woff2 (400, 500, 600, 700) under the SIL Open Font License 1.1, then `system-ui`. No font downloads.
+- **Mono**: `--font-mono` = `ui-monospace` (SF Mono). Only for timecodes, offsets, durations, BPM, counts in tabs and file paths. `.mono` adds `tabular-nums` so digits don't jitter while scrubbing.
+
+| Token | Size | Use |
+|---|---|---|
+| `--fs-xs` | 11px | Badges, table meta, tick labels, hints under rows |
+| `--fs-sm` | 12px | Labels, dense UI, field hints |
+| `--fs-md` | 14px | Body default, buttons, inputs |
+| `--fs-lg` | 16px | Panel titles, tab labels, big readouts |
+| `--fs-xl` | 22px | Screen titles |
+
+- **Weights**: 400 body; 500 labels, buttons, names; 600 titles, the current step, active tab. 700 is bundled for the wordmark's family but not used in UI text.
+- **Line height**: 1.4 body, 1.2 titles.
+- Sentence case everywhere; no all-caps labels. Prose stays under 70ch.
+
+## 5. Space, size, shape
+**Spacing** (base 4px): `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 24, `--sp-6` 40.
+- 4–8 inside a group, 16 between groups, 24 between panels.
+
+**Control and row sizes**
+| Token | Size | Use |
+|---|---|---|
+| `--ctl-h` | 32px | Inputs, md buttons, segmented controls |
+| (sm) | 28px | Small buttons and segments (`.btn.sm`, `.segmented.sm`) |
+| `--btn-h-lg` | 40px | Large buttons (`.btn.lg`), e.g. a strip's primary action |
+| `--row-h` | 32px | List and table rows |
+| `--hit-min` | 24px | Smallest click target (icon buttons, tabs, disclosures, timeline marks) |
+| `--appbar-h` | 40px | App bar |
+| `--bar-h` | 44px | Readiness bar |
+| `--lane-h` | 40px | Timeline lane |
+
+**Layout**: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`: full width, `--sp-4` vertical and `--sp-5` horizontal padding.
+
+**Radii** ("Nothing rounder" is retired)
+| Token | Size | Use |
+|---|---|---|
+| `--r-sm` | 6px | Inputs, buttons, badges, chips, blocks and shots |
+| `--r-md` | 10px | Panels, cards, notices, menus, popovers, dialogs, toasts, the switch track |
+| `--r-pill` | 999px | Ladder crumbs, the ⓘ button, round hit targets |
+
+**Elevation**: flat. Only overlays lift, all with one `--shadow-pop`.
+
+**Layers** (z-index; never a literal number)
+| Token | Value | What |
+|---|---|---|
+| `--z-1` … `--z-5` | 1–5 | Stacking inside one component (lane marks, hit targets) |
+| `--z-transport` | 5 | Sticky transport |
+| `--z-readiness` | 10 | Sticky readiness bar |
+| `--z-appbar` | 15 | Sticky app bar |
+| `--z-menu` | 30 | Menus |
+| `--z-popover` | 40 | Popovers, tour cards |
+| `--z-dialog` | 50 | Dialog and scrim |
+| `--z-toast` | 60 | Toasts, above everything |
+
+## 6. States
+| State | Look |
+|---|---|
+| Hover | One surface step up (`--surface` → `--surface-2`); secondary buttons go to `--surface-3`; primary mixes 12% `--text` into `--accent`. Never accent. |
+| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. |
+| Active (pressed) | `translateY(1px)`; primary also darkens. |
+| Disabled | `--disabled-opacity` (45%), `cursor: not-allowed`, no hover change. The reason is shown as visible text nearby, never only in a tooltip. |
+| Busy | A button shows its busy label ("Replacing…"), is disabled and has `aria-busy`. |
+| Error | `--danger` text under the field, linked with `aria-describedby`. |
+| Selected | `--selected-bg` plus a `--selected-bar` (2px) `--accent` bar at the left edge. Where a bar doesn't fit, an `--accent` edge instead: the selected tile's border, the span chip ring, the drop flag outline, the shot range (`.shot-range`). |
+| Pressed toggle | A ghost button with `aria-pressed="true"` sits on `--surface-2` with a `--border-strong` edge (Audition, Loop). |
+| Stale or loading | `--disabled-opacity` too: a frame still seeking, an old trace while new peaks load, a visited check point. Never blanked. |
+| Links | `--text` with an underline, never accent. Link-styled controls (`.btn`, steps, the brand) have no underline. |
+
+## 7. Motion
+- `--t-fast` 120ms ease-out: hover, focus, colour changes, the switch knob.
+- `--t-med` 200ms: progress bar width (linear).
+- No entrance animations, no shimmer. The only loop is the indeterminate progress bar.
+- `prefers-reduced-motion` turns off every transition and animation; the indeterminate bar becomes a still, dim full bar.
+- Effects in the program monitor are content, not UI motion. They follow the "Effects in preview" switch, which starts off under `prefers-reduced-motion`.
+
+## 8. Components
+All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps the ARIA roles the screens' tests look for. See them all at `/_design`.
+
+### Button and IconButton
+- **Purpose**: every clickable action.
+- **Variants**: secondary (default, `.btn`: `--surface-2` fill, `--border-strong` edge); `.btn.primary` (accent fill, `--accent-ink` text, one per screen region); `.btn.ghost` (no fill, muted text); `.btn.danger` (danger text and edge; filled with `--danger` only inside a confirm dialog).
+- **Sizes**: `.btn.sm` 28px, md 32px, `.btn.lg` 40px.
+- **States**: hover, focus, pressed, disabled, busy (`busyLabel`, `aria-busy`), pressed toggle (`aria-pressed`).
+- **IconButton**: `.icon-btn`, ghost by default, at least `--hit-min` square; `label` becomes its `aria-label` (required).
+- **vs a link**: a button does something; a link (`a.btn` when it must look like one) goes somewhere.
+
+### Field (with Input)
+- **Purpose**: a label above its control, a hint and an error below.
+- **Look**: label `--fs-sm` muted; `.input` 32px, `--bg` fill, `--border-strong` edge, `--accent` border on focus; `.field-hint` muted; `.field-error` in `--danger`.
+- **ARIA**: the label's `for` matches the control; hint and error ids go in `aria-describedby`; the error has `role="alert"`.
+- **States**: focus, disabled, error, placeholder (muted).
+
+### Segmented
+- **Purpose**: pick one of 2–4 short options that apply at once (waveform zoom, view mode).
+- **Look**: `.segmented`, ghost buttons in one `--border-strong` group; the checked one on `--surface-3`. `.segmented.sm` is 28px. One look everywhere.
+- **Keyboard**: arrows move and choose (wrapping); one tab stop (roving tabindex).
+- **ARIA**: `role="radiogroup"` with a label; each option `role="radio"` and `aria-checked`.
+- **vs Tabs**: Segmented changes a setting; Tabs change which panel you see.
+
+### Switch
+- **Purpose**: one on/off setting with a visible label (e.g. Effects in preview).
+- **Look**: `.switch`, a 28 × 16 track: off `--surface-3` with a muted knob at the left; on a `--text` track with a `--bg` knob at the right. Position carries the state, not amber.
+- **ARIA**: a `button` with `role="switch"` and `aria-checked`; the label is inside it, so the whole row is the hit area.
+- **vs Segmented**: a Switch is on/off; Segmented picks between named options.
+
+### Slider
+- **Purpose**: a number in a range, optionally with a number box (`.slider-number`).
+- **Look**: `.slider`, `.slider-range`.
+- **Keyboard**: native range keys; Enter commits. Pointer release commits.
+- **ARIA**: `aria-label`, optional `aria-valuetext` ("40 percent"); the number box is named "{label} value".
+
+### Tabs
+- **Purpose**: switch what one panel shows (e.g. the edit panel's tabs).
+- **Look**: `.panel-tabs`, `.panel-tab` at `--fs-lg`; active is `--text` 600 with a 2px `--text` underline; inactive muted; `.tab-count` in mono `--fs-xs`.
+- **Keyboard**: ← → move and wrap, Home/End jump; arrows never step frames here.
+- **ARIA**: `role="tablist"`, `role="tab"` with `aria-selected` and `aria-controls`; panels point back with `aria-labelledby`. The last choice can be remembered (`storageKey`).
+
+### StepTrail (and today's step nav)
+- **Purpose**: the project's steps with done ✓, current and next.
+- **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓.
+- **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done".
+- Today the app bar still uses the step nav (`.steps`, `.step`, amber underline on the current one). StepTrail replaces it in Phase 2.
+
+### Ladder
+- **Purpose**: the editing ladder's breadcrumb ("Editing: Whole set › All drops › Drop 2 › Cut 47").
+- **Look**: `.ladder`, `.ladder-pill` pills on `--r-pill`; the current one filled amber with `--accent-ink` text; `.ladder-sep` › between.
+- **ARIA**: a `nav` named "Editing level"; current pill has `aria-current`.
+
+### Menu (MenuButton and ContextMenu)
+- **Purpose**: a short list of actions. One implementation (`Menu.tsx`) for every ⋯ menu and the right-click menu.
+- **Look**: `.menu` on `--surface`, `--border-strong` edge, `--r-md`, `--shadow-pop`; items `.menu-item`; a ✓ column (`.menu-check`); muted `.menu-note` lines for hints ("Unlock it to re-roll."). Destructive items use `--danger` text (`.danger-text`), never a fill. `.menu.context-menu` sits at the pointer, kept inside the window.
+- **Keyboard**: ↑ ↓ (wrap), Home, End, type-ahead by first letter, Enter/Space choose, Tab closes. Focus starts on the checked item, else the first enabled one.
+- **Submenus**: replace the list in place with "Back" first; labels are passed exactly as shown ("Camera ▸"); the menu adds no glyph.
+- **Closing**: Esc, a click outside, or a choice. Focus returns to the trigger (or to what had it before a right-click).
+- **ARIA**: trigger has `aria-haspopup="menu"` and `aria-expanded`; `role="menu"` with a name; items `role="menuitem"`; the current choice `aria-current`.
+
+### Popover
+- **Purpose**: a non-modal panel under its trigger (the jobs list, an InfoTip).
+- **Look**: `.popover` on `--surface`, `--border-strong`, `--r-md`, `--shadow-pop`.
+- **Closing**: Esc, a click outside it and its trigger, or a route change. Esc returns focus to the trigger.
+- **ARIA**: `role="dialog"` with a name; not modal (the page stays usable).
+- **vs Dialog**: a Popover is a glance beside your work; a Dialog stops you for a decision.
+
+### InfoTip
+- **Purpose**: the ⓘ next to a label that still needs one or two sentences of explaining.
+- **Look**: `.info-tip`, a round `--hit-min` button in muted text; opens a Popover (`.info-tip-body`, 280px max).
+- **ARIA**: named "About {label}", with `aria-expanded`.
+
+### Dialog (and ConfirmDialog)
+- **Purpose**: a decision that stops the flow (confirm a destructive action, create a project, the `?` shortcut sheet).
+- **Look**: `.overlay` (the `--scrim`, the dialog 15vh from the top) plus `.dialog` (440px, `--r-md`, `--shadow-pop`). The body scrolls when tall; `.dialog-actions` stays visible.
+- **Focus**: trapped inside; starts on the safe action (Cancel) in a confirm.
+- **Closing**: Esc or a scrim click, unless it's busy or a form is dirty (`dismissible` false).
+- **ARIA**: `role="dialog"`, `aria-modal`, named by its title.
+- **ConfirmDialog** (`components/ConfirmDialog.tsx`): built on Dialog; the confirm button is the only filled `--danger` button in the app (`--accent-ink` text on it).
+
+### Toast
+- **Purpose**: a short confirmation, or an action you can undo ("Removed Drop 4 · Undo").
+- **Look**: `.toast` on `--surface-3`, bottom centre in `.toast-region`, `--r-md`, `--shadow-pop`; an optional ghost action. Goes after 5s; hovering pauses it.
+- **ARIA**: the region is always present with `aria-live="polite"` and `aria-atomic`, and has no role, so each screen's own `role="status"` stays unique.
+
+### Notice
+- **Purpose**: an inline message that stays until its cause is fixed.
+- **Tones**: info (`.notice`, `--border-strong` edge), warning (`.notice.warning`, `--st-review` edge), error (`.notice.error`, `--danger` edge). Optional action button ("Retry").
+- `.notice-bar` is the full-width version under the app bar.
+
+### Badge
+- **Purpose**: a status, always as words. `.badge` plus `.ok`, `.review`, `.manual`, `.offline`, `.running`, `.failed` (see Status).
+- **Look**: `--fs-xs`, 500, `--r-sm`, 1px × 6px padding.
+
+### Progress
+- **Purpose**: a job's progress (today's JobProgress uses it).
+- **Look**: `.progress-bar`, 4px; `.progress-msg` muted `--fs-sm`. Failed: the bar and message turn `--danger`. No value: an indeterminate slide.
+- **ARIA**: `role="progressbar"`, named, `aria-valuenow` 0–100 (absent when indeterminate).
+
+### Skeleton
+- **Purpose**: the shape of content that is loading. `.skeleton`, a `--surface-2` block, `aria-hidden`. No shimmer.
+
+### EmptyState
+- **Purpose**: nothing here yet. `.empty`: an optional title (`.empty-title`), one muted sentence, one action.
+
+### Panel and Disclosure
+- **Panel**: `.panel` (`--surface`, `--border`, `--r-md`), a named `section`; `.panel-head` (40px, wraps) with its title and actions; `.panel-body` pads `--sp-3`.
+- **Disclosure**: a collapsible row for advanced controls ("Camera mix ›", "More ›"). `.disclosure-btn` at `--hit-min`, title, optional muted summary, › or ⌄; `aria-expanded` and `aria-controls`.
+
+### NextStepStrip
+- **Purpose**: the one sentence that says what to do next, with one primary action and an optional secondary one.
+- **Look**: `.next-step` on `--surface`, `--r-md`.
+- **ARIA**: `role="region"` named "Next step".
+
+### Tour
+- **Purpose**: first-run coach marks, 3–5 per screen.
+- **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target; "1 of 3", title, one or two sentences; "Skip tour" and Next / Done.
+- **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`setcut:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
+- **ARIA**: `role="dialog"`, named by the step title.
+
+### KeyHint
+- **Purpose**: an inline key cap (`D`, `⇧J`). A `kbd` in mono `--fs-sm` on `--surface-3`.
+
+### Logo
+- See Brand. `variant` "lockup" (default) or "mark"; `height` 22 by default.
+
+### Layers and the keyboard (`ui/src/ui/layers.ts`)
+Every menu, popover, dialog and tour registers as a layer while open.
+- **One Esc closes one layer**: the top one. The Esc stops there, so nothing behind it also reacts (a busy dialog takes the Esc and stays open).
+- **Screen shortcuts wait** while any menu, popover, dialog or tour is open (Space, ⌫, ⌘Z and the rest do nothing until it closes).
+- **⇧J** toggles the jobs popover.
+- **⌥1–3** switch steps beside the jobs popover only (the route change closes it), never behind a menu or dialog.
+
+## 9. Patterns
+### The next step, one panel, the ladder
+- **NextStepStrip**: each step screen has exactly one, at the top: what to do now, one primary button. If an action is blocked, the strip says why and links to the fix. Steps guide; they never block.
+- **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows.
+- **The editing ladder** (Cuts and Motion, Phase 4): Whole set › This song › All sections of a kind › This section › From here to here › This cut. The most specific setting wins. Every setting says where its value comes from ("Cut every 8 beats · from whole set"). A level with its own setting gets the amber custom-setting dot.
+- **Disclosure for advanced controls**: fine tools fold under a Disclosure ("Fine-tune ›"), so the panel shows the main decision first.
+
+### Tour
+- 3–5 cards per screen, on the screen's first visit, skippable, re-openable from Help. Never blocks a click.
+
+### Toast vs Notice vs Dialog
+| Use | When | Example |
+|---|---|---|
+| Toast | Something just happened; maybe undo it. Goes away. | "Removed Drop 4 · Undo" |
+| Notice | Something is wrong or worth knowing, and stays until fixed. | "Can't reach the engine. …" + Retry |
+| Dialog | You must decide before going on, or the action can't be undone. | "Reset edits?" Cancel / Reset |
+
+### Empty, loading, error
+- **Empty**: EmptyState with a sentence that invites the next step, and one action.
+- **Loading**: Skeletons in the shape of the content. Keep the old content (dimmed) while new data loads; never blank it.
+- **Error**: a Notice that says what happened and what to do, with an action. Under a field: the field error.
+- **Saving**: `.save-state` says Saving… / Saved / the rejection ("Not saved. Retry" in `--danger`).
+
+### Reasons (why a recording needs a look)
+- Reasons come from the engine (`short` and `detail`); they are never UI copy. An overlap reason's `short` is followed by " · {camera} {recording}".
+- A warning shows only while the result is open (needs review, needs offset, pending). A fine or decided row stays quiet, with at most an ⓘ note ("Note: placed using camera clock").
+- On a row: the first warning's `short`, one muted line (`.reason-line`, cut at `--reason-max-w` 24ch), `detail` in the title.
+- Lane head: "{recording}: {reason}", plus "+N more" when others are flagged. A tile shows one clamped line (`.tile-reason`).
+- Inspector: every reason (`.reason`; notes `.reason.info`, read "Note:"), warnings first with ▲, each with a "Why: {short}" disclosure showing `detail`. After a decision: "Checked by you", and old warnings become notes.
+- A recording name repeated within one camera gets the folder that differs ("Card A/100GOPRO") or an ordinal by clock start ("2nd") as a muted `.rec-suffix`, read "from …". In sentences and job titles: "GX010001 (Card B)". Names always show beside their camera.
+
+## 10. Voice
+### Rules (today)
+- Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name everywhere.
+- Errors say what happened and what to do; no apologies. "Can't reach the engine. Start it with SetCut.command, then retry."
+- Empty states invite the next step. "No projects yet. Create one to start syncing footage."
+- Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
+- Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
+- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect names Motion and Flash; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
+
+### New terms: apply from the phase that rebuilds each screen
+The UI copy does not change in Phase 1. Each change below lands with its screen's own redesign phase, together with its test updates.
+
+| Today | From then on | Phase |
+|---|---|---|
+| "Needs review" | "Needs a listen" | 3 (Sync review) and wherever the badge shows |
+| "Alive" | "Liveliness" | 4 |
+| "EDIT" lane / the edit | "Your cut" / "Cuts" | 4 |
+| "parts" (in UI copy) | "Sections" | 4 |
+| "Retry" and other retry wordings | "Try again" (one wording) | each screen's phase |
+| Raw engine error text | A plain line, with "Details" for the raw text | each screen's phase |
+| Flash | (removed) | 4 |
+
+Kept as they are: Drops, "Set by hand", Motion.
+
+## 11. Screens: sizes and marks
+Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marked as a literal.
+
+### App bar and readiness bar
+- App bar `--appbar-h` 40px: brand, project name, steps, jobs button. Sticky.
+- `.readiness`: sticky under the app bar, `--bar-h` 44px: screen title, live counts ("Synced" counts ok and set-by-hand only; a review badge links to Sync review), the reason a primary action is disabled (plain text, never a tooltip) and the one primary button.
+
+### Import
+- Literal widths: proxy cell 220px (`.rec-cell.proxy`), sync cell 260px (`.rec-cell.syncc`), inline label editor 160px (`.cam-label-input`), skeleton heading 240px (`.sk-head`). They fit one recording row of the longest expected copy on a 1280px window and are not reused elsewhere.
+- Recording row (`.recs`): name with proxy and sync cells, then a mono `--fs-sm` spec line, then a `.warnings` list indented `--sp-4`.
+
+### Sync review
+- `--sync-pane-min` 560px: the recordings table keeps its six columns readable; it resizes from there (`.divider`, arrow keys in 16px steps).
+- `--inspector-min` 480px: never squeezed below its proxy frame width.
+- `--proxy-max-w` 480px: the proxy frame stops there so the waveform and nudge controls stay above the fold on a 1440×900 display.
+- `--strip-h` 72px: room for ±1 frame with ±½ frame gridlines in the check-point strip.
+- `--wave-h` 120px: two overlaid traces read at 1.5px.
+- `--nudge-btn-w` 56px: −10 ms / +10 ms keep one width, so the row never reflows.
+- `--offset-input-w` 160px for `-H:MM:SS.mmm` plus a margin; `--time-input-w` 120px for `H:MM:SS.mmm`.
+- Check-point strip: 6px dots, inliers filled muted, outliers hollow, the chosen point an amber ring (it marks the playhead). Points beyond ±1 frame are triangles at the edge, so a clamp never reads as exactly one frame. Visited points dim.
+- Waveform: master `--wave-master` filled, camera a 1.5px `--wave-cam` line, an amber playhead while auditioning. Beats mode (default at 1 s and 250 ms) draws each trace's onset envelope; the legend says how to read it (bumps are kick-drum hits; in sync when the line peaks on the filled bumps). At 250 ms frames are 1px `--border` gridlines.
+
+### Timeline
+- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900.
+- `--transport-h` 40px: matches the app bar.
+- `--lane-head-w` 180px: fits "Cam 2 · DJ face" plus a full "Needs review" badge.
+- `--ruler-h` 24px: one row of `--fs-xs` mono tick labels over 6px ticks. Below 10 s of view: a gridline per frame and drop-frame `;FF` labels.
+- `--master-lane-h` 64px: the master waveform is twice a camera lane because it is the clock you read.
+- `--status-edge` 3px: a coverage block's status edge reads at any zoom without hiding the file name. Set by hand included (ok colour), so a hand-set offset never looks automatic.
+- `--playhead-head` 9px: big enough to grab, smaller than a tick label. The playhead is a 1px amber line across every lane.
+- Tiles: 16:9 on `--bg`, `--border` edge (hover `--border-strong`, selected amber). A mono `--fs-xs` sync readout shows on hover, focus and for the selected camera. A tile still seeking dims. The maximise button rests at `--tile-tool-rest` 0.6 (quieter than the picture, distinct from disabled). An 8:7 or 4:3 picture gets a dashed guide (`.crop-guide`) for the output crop.
+- Coverage blocks (`.block`): `--surface-3` with a `--border-strong` edge; offline blocks use `--hatch-offline` plus the word "Offline".
+
+### Song map
+- `--song-row-h` 24px (one label plus mono BPM); `--part-row-h` 32px (label over `--fs-xs` bar numbers). The map costs 56px.
+- `--side-w` 320px: fits two "One beat earlier/later" buttons and a time range, and leaves about 884px of track at 1440px.
+- `--side-min-h` 360px: the side panel's floor; with 1–2 cameras the timeline alone is too short for a drop's facts, reasons and buttons.
+- Parts are surface steps, no new hue: calm `--surface`, groove `--surface-2`, build a `--surface-2`→`--surface-3` gradient, drop `--surface-3` with its label in `--text` 600, mix `--surface-2` with a dashed outline.
+- A drop is a `--drop-line` (2px) `--text` line with a filled flag, through every row: amber is reserved and status colours are semantic, so the brightest free neutral makes drops the loudest mark. A possible drop is hollow and dashed (shape, not opacity).
+- "Bar start unsure": a 2px dotted `--st-review` underline. "Beat unsure": `--hatch-unsure`.
+- While dragging: `.drag-origin` (dashed line where the drag began), `.downbeat-tick` marks, `.drag-readout` (mono bar and time under the flag).
+
+### Edit lane (the cut)
+- `--edit-lane-h` 40px, `--program-max-h` 45dvh, `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked shot).
+- No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole shot. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
+- Drop lines run through the edit lane above the shots.
+
+### Effects and clips
+- `--fx-band-h` 6px: `.fx-band`, the effect-mark band along the bottom of the edit lane, above the lock bar, under drop lines, `aria-hidden`. It shows Flash marks only (`.fx-mark`, a 3px block after the drop line); Motion has no mark. Marks are shape, never colour, never animated.
+- `--clip-mark-h` 3px: `.clip-mark` along the top of the ruler; the current clip in `--clip-mark-current`. Not clickable.
+- `.clip-row`: name (`--fs-sm` 500), then "{song} · {bars} bars · {start}–{end}" muted with mono `H:MM:SS` times; Jump to plus a ⋯ menu; the current clip selected.
+- Switch sizes: `--switch-w` 28px, `--switch-h` 16px, `--switch-knob` 10px, `--switch-inset` 2px, `--switch-travel` 16px.

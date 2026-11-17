@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { Fps } from "../api/types";
 import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
+import { Segmented, type RadioOption } from "../ui/Segmented";
 
 export type VideoView = "program" | "cameras";
 
@@ -99,33 +100,12 @@ export default function Transport(p: Props) {
   );
 }
 
-const VIEWS: [VideoView, string][] = [
-  ["program", "Program"],
-  ["cameras", "Cameras"],
+const VIEW_OPTIONS: RadioOption<VideoView>[] = [
+  { value: "program", label: "Program", keyShortcuts: "P" },
+  { value: "cameras", label: "Cameras", keyShortcuts: "P" },
 ];
 
 /** Program | Cameras (key P). A radiogroup: arrows move between the two. */
 function ViewToggle({ value, onChange }: { value: VideoView; onChange: (v: VideoView) => void }) {
-  return (
-    <div
-      className="segmented"
-      role="radiogroup"
-      aria-label="Video view"
-      onKeyDown={(e) => {
-        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-        e.preventDefault();
-        e.stopPropagation(); // not a frame step
-        const group = e.currentTarget; // React clears currentTarget once the handler returns
-        const next = value === "program" ? "cameras" : "program";
-        onChange(next);
-        requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus());
-      }}
-    >
-      {VIEWS.map(([v, label]) => (
-        <button key={v} type="button" role="radio" data-view={v} className="btn" aria-checked={value === v} tabIndex={value === v ? 0 : -1} aria-keyshortcuts="P" onClick={() => onChange(v)}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  return <Segmented label="Video view" options={VIEW_OPTIONS} value={value} onChange={onChange} />;
 }
