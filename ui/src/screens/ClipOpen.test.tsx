@@ -359,4 +359,20 @@ describe("review fixes", () => {
     await panel();
     await waitFor(() => expect(a.getFraming).toHaveBeenCalledWith("p1"));
   });
+
+  it("has a Framing section for the camera on screen, and F shows the phone buttons", async () => {
+    renderAt();
+    const p = await panel();
+    const framing = within(await p.findByRole("group", { name: "Framing" }));
+    expect(framing.getByText("Cam 1")).toBeInTheDocument();
+    expect(framing.getByText("· for every clip")).toBeInTheDocument();
+    expect(framing.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
+    a.patchFraming.mockResolvedValue({ framing: { c1: { mode: "fixed", x: 0.52 } }, people: {} });
+    fireEvent.click(framing.getByRole("button", { name: "Move the window right" }));
+    await waitFor(() => expect(a.patchFraming).toHaveBeenCalledWith("p1", { c1: { x: 0.52 } }));
+    const box = screen.getByRole("checkbox", { name: "Show phone buttons" });
+    expect(box).not.toBeChecked();
+    key("KeyF", { key: "f" });
+    expect(box).toBeChecked();
+  });
 });

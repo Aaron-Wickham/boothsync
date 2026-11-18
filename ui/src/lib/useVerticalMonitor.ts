@@ -1,0 +1,291 @@
+/**
+ * The vertical monitor and the Framing section with a clip open (spec §5.2–5.3): the window on the on-air
+ * tile at the playhead (Fixed from the cut's or camera's framing, Follow from the people seen), the
+ * picture's per-tick frame for ProgramFx, and the framing changes: the camera's (useFraming, for every
+ * clip) at Whole clip or a section, the cut's own (`set_framing`, which locks it) at a cut.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError } from "../api/client";
+import type { Framing, PeopleBox, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
+import { shotAt } from "./edit";
+import { WINDOW_W, fit, clampX, type PathPoint } from "./framing";
+import type { Level } from "./ladder";
+import type { FrameFn } from "./useProgramEffects";
+import type { FramingHook } from "./useFraming";
+import { toRecording } from "./syncMap";
+import {
+  cutFollowPath, dragX, followedBox, framingOf, holdingStill, pathX, pictureSpan, pictureToTile, stepX, windowAt,
+  type Span, type WindowGeometry,
+} from "./verticalWindow";
+
+export const CUT_FRAMING_LABEL = "Frame this cut";
+export const CUT_FRAMING_BACK_LABEL = "Back to the camera's framing";
+export const NOBODY_TEXT = "No one to follow here: holding still";
+
+interface Source {
+  recId: string;
+  srcW: number;
+  srcH: number;
+}
+
+/** The recording a shot shows and its picture size; null without one. */
+function sourceOf(project: Pick<Project, "cameras">, shot: Shot | null): Source | null {
+  if (!shot?.recording_id || !shot.camera_id) return null;
+  const rec = project.cameras.find((c) => c.id === shot.camera_id)?.recordings.find((r) => r.id === shot.recording_id);
+  const m = rec?.media[0];
+  return rec && m && m.width > 0 && m.height > 0 ? { recId: rec.id, srcW: m.width, srcH: m.height } : null;
+}
+
+export interface MonitorView {
+  window: WindowGeometry;
+  pic: Span;
+  zoom: number;
+  /** the person followed, in tile fractions (x across, w of the tile's width, h of its height); null for nobody */
+  followed: { left: number; width: number; height: number } | null;
+  holding: boolean;
+  /** what a drag on the picture changes, said before the drag */
+  dragNote: string;
+  /** the same, short, on the picture while dragging ("frames GOPRO 1 in every clip") */
+  dragTip: string;
+}
+
+export interface FramingTarget {
+  cameraId: string;
+  cameraLabel: string;
+  /** the camera's framing, for every clip */
+  camera: Framing;
+  /** at a cut: its name ("Cut 5") and its own framing (null: the camera's) */
+  cut: { name: string; own: Framing | null } | null;
+  /** what the target is framed with (the cut's own, else the camera's) */
+  framing: Framing;
+  people: PeopleState;
+  /** Follow is set but there is no people data to follow with: it is framed Fixed */
+  fallback: boolean;
+  /** the window on the strip (fractions of the picture's width) */
+  strip: { left: number; width: number };
+}
+
+export interface VerticalMonitor {
+  frame: FrameFn | null;
+  monitor: MonitorView | null;
+  target: FramingTarget | null;
+  /** a drag in progress (drawn at once, sent on release), or null to drop it */
+  preview: (x: number | null) => void;
+  setX: (x: number) => Promise<boolean>;
+  setMode: (mode: Framing["mode"]) => Promise<boolean>;
+  step: (dir: -1 | 1) => Promise<boolean>;
+  back: () => Promise<boolean>;
+  findPeople: () => Promise<boolean>;
+  /** move the picture by `dx` of the tile's width from x (a drag) */
+  xAfterDrag: (fromX: number, dx: number) => number;
+}
+
+interface Args {
+  projectId: string;
+  /** a clip is open and the monitor shows the program */
+  on: boolean;
+  project: Pick<Project, "cameras" | "sync">;
+  clip: { start: number; end: number } | null;
+  fps: number;
+  /** the shot on air at the playhead (null over a slate) */
+  shot: Shot | null;
+  t: number;
+  /** the on-air shot's Motion zoom as drawn now (1 with Effects in preview off) */
+  zoom: number;
+  clipShots: Shot[];
+  level: Level;
+  framing: FramingHook;
+  applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
+}
+
+const EPS = 1e-6;
+type Samples = Record<string, PeopleSamples | "missing">;
+
+export function useVerticalMonitor(a: Args): VerticalMonitor {
+  const { projectId, on, project, clip, fps, shot, t, zoom, clipShots, level, framing } = a;
+  const cams = framing.framing;
+
+  // ---- people samples, per recording, read when a Follow shot needs them ----
+  const [samples, setSamples] = useState<Samples>({});
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    setSamples({});
+    asked.current.clear();
+  }, [projectId]);
+  const atCut = on && level.kind === "cut" ? shotAt(clipShots, level.t + EPS) : null;
+  // the target of the Framing section and of a drag: the cut picked, else the one on air, else the one at
+  // the playhead, else (the playhead outside the clip) its first
+  const targetShot = atCut ?? shot ?? (on ? (shotAt(clipShots, t + EPS) ?? clipShots[0] ?? null) : null);
+  const needs = [shot, targetShot].filter((s): s is Shot => !!s && framingOf(s, cams).mode === "follow" && framing.people[s.camera_id ?? ""] === "done");
+  const needKey = needs.map((s) => s.recording_id).filter(Boolean).join("|");
+  const peopleKey = JSON.stringify(framing.people);
+  useEffect(() => {
+    if (!on) return;
+    for (const recId of needKey ? needKey.split("|") : []) {
+      const key = `${recId}:${peopleKey}`;
+      if (asked.current.has(key)) continue;
+      asked.current.add(key);
+      api.peopleSamples(projectId, recId).then(
+        (p) => setSamples((s) => ({ ...s, [recId]: p })),
+        (e) => {
+          if (e instanceof ApiError && e.status === 404) setSamples((s) => ({ ...s, [recId]: "missing" }));
+          else asked.current.delete(key); // a passing failure: asked again on the next change
+        },
+      );
+    }
+  }, [on, projectId, needKey, peopleKey]);
+
+  // ---- the window's x for a shot at a time (follow paths cached per cut) ----
+  const paths = useRef({ samples, map: new Map<string, PathPoint[]>() });
+  if (paths.current.samples !== samples) paths.current = { samples, map: new Map() };
+  const [dragging, setDragging] = useState<number | null>(null);
+
+  const peopleFor = useCallback(
+    (s: Shot): PeopleSamples | null => {
+      const p = s.recording_id ? samples[s.recording_id] : undefined;
+      return p && p !== "missing" && framing.people[s.camera_id ?? ""] === "done" ? p : null;
+    },
+    [samples, framing.people],
+  );
+
+  const xAt = useCallback(
+    (s: Shot, at: number, src: Source, own: number | null): { x: number; follow: PeopleSamples | null; recT: number } => {
+      const f = framingOf(s, cams);
+      const x = own ?? f.x;
+      const sync = project.sync[src.recId];
+      const p = f.mode === "follow" ? peopleFor(s) : null;
+      if (!p || !sync || !clip) return { x, follow: null, recT: 0 };
+      const key = `${s.start}|${s.end}|${src.recId}|${x}|${JSON.stringify(s.effects)}|${clip.start}|${clip.end}|${fps}`;
+      let path = paths.current.map.get(key);
+      if (!path) {
+        path = cutFollowPath({ shot: s, clip, fps, sync, people: p, startX: x, srcW: src.srcW, srcH: src.srcH });
+        paths.current.map.set(key, path);
+      }
+      const recT = toRecording(sync, at);
+      return { x: pathX(path, recT), follow: p, recT };
+    },
+    [cams, project.sync, peopleFor, clip, fps],
+  );
+
+  // a drag draws on the shot it changes: the on-air one when it is that cut or that camera's
+  const dragsOnAir = !!shot && (atCut ? atCut === shot : !shot.framing);
+  const live = useRef({ xAt, dragging, dragsOnAir });
+  live.current = { xAt, dragging, dragsOnAir };
+
+  const frame = useMemo<FrameFn | null>(() => {
+    if (!on) return null;
+    return (s, at, scale) => {
+      const src = sourceOf(project, s);
+      if (!src) return null;
+      const own = live.current.dragsOnAir ? live.current.dragging : null;
+      const g = windowAt(xAt(s, at, src, own).x, scale, src.srcW, src.srcH);
+      return { offset: g.offset, centre: g.centre };
+    };
+    // dragging is read live but must also re-apply the paused frame
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, project, xAt, dragging]);
+
+  // ---- the target of the Framing section and of a drag ----
+  const camId = targetShot?.camera_id ?? null;
+  const cam = camId ? project.cameras.find((c) => c.id === camId) : null;
+  const targetSrc = sourceOf(project, targetShot);
+
+  let target: FramingTarget | null = null;
+  if (on && targetShot && cam) {
+    const f = framingOf(targetShot, cams);
+    const x = dragging ?? f.x;
+    const people = framing.people[cam.id] ?? "none";
+    const half = targetSrc ? Math.min(0.5, (0.5 * WINDOW_W) / (targetSrc.srcW * fit(targetSrc.srcW, targetSrc.srcH))) : 0.5;
+    const c = targetSrc ? clampX(x, targetSrc.srcW, targetSrc.srcH, 1) : 0.5;
+    target = {
+      cameraId: cam.id,
+      cameraLabel: cam.label,
+      camera: cams[cam.id] ?? framingOf(null, {}),
+      cut: atCut ? { name: `Cut ${clipShots.indexOf(atCut) + 1}`, own: atCut.framing ?? null } : null,
+      framing: { mode: f.mode, x },
+      people,
+      // framed Fixed: nobody looked for yet, or none found (people data still loading draws Fixed for a moment, unsaid)
+      fallback: f.mode === "follow" && (people !== "done" || (targetShot.recording_id ? samples[targetShot.recording_id] === "missing" : true)),
+      strip: { left: c - half, width: 2 * half },
+    };
+  }
+
+  // ---- the monitor at the playhead ----
+  let monitor: MonitorView | null = null;
+  const src = on ? sourceOf(project, shot) : null;
+  if (on && shot && src) {
+    const own = dragsOnAir ? dragging : null;
+    const r = xAt(shot, t, src, own);
+    const g = windowAt(r.x, zoom, src.srcW, src.srcH);
+    const pic = pictureSpan(src.srcW, src.srcH);
+    let followed: MonitorView["followed"] = null;
+    let holding = false;
+    if (r.follow) {
+      holding = holdingStill(r.follow, r.recT);
+      const b: PeopleBox | null = holding ? null : followedBox(r.follow, r.recT, g.x);
+      if (b) {
+        const l = pictureToTile(b.x - b.w / 2, g, zoom, pic);
+        const rgt = pictureToTile(b.x + b.w / 2, g, zoom, pic);
+        followed = { left: l, width: rgt - l, height: Math.min(1, b.h * zoom) };
+      }
+    }
+    const name = cam?.label ?? "this camera";
+    const cutName = target?.cut?.name ?? "this cut";
+    const follow = (target?.framing.mode ?? framingOf(shot, cams).mode) === "follow";
+    const dragNote = atCut
+      ? `Dragging the picture frames ${cutName} only.`
+      : follow
+        ? "The window follows the person nearest the slider, and only moves when they near its edge. Drag to pick someone else."
+        : `Dragging the picture frames ${name} in every clip. Pick a cut first to nudge only that cut.`;
+    const dragTip = atCut ? `frames ${cutName} only` : follow ? "picks who to follow" : `frames ${name} in every clip`;
+    monitor = { window: g, pic, zoom, followed, holding, dragNote, dragTip };
+  }
+
+  // ---- changes ----
+  const live2 = useRef({ atCut, camId, target, targetSrc, applyOps: a.applyOps, framing });
+  live2.current = { atCut, camId, target, targetSrc, applyOps: a.applyOps, framing };
+
+  const send = useCallback((patch: Partial<Framing> | null): Promise<boolean> => {
+    const k = live2.current;
+    if (!k.target || !k.camId) return Promise.resolve(false);
+    if (k.atCut) {
+      const framing = patch === null ? null : { ...k.target.framing, ...patch };
+      return k.applyOps([{ op: "set_framing", t: k.atCut.start, framing }], patch === null ? CUT_FRAMING_BACK_LABEL : CUT_FRAMING_LABEL);
+    }
+    if (patch === null) return Promise.resolve(false);
+    return k.framing.set(k.camId, patch);
+  }, []);
+
+  const preview = useCallback((x: number | null) => setDragging(x), []);
+  const setX = useCallback(
+    (x: number) => {
+      const s = live2.current.targetSrc;
+      setDragging(null);
+      return send({ x: s ? dragX(x, s.srcW, s.srcH) : Math.min(1, Math.max(0, x)) });
+    },
+    [send],
+  );
+  const setMode = useCallback((mode: Framing["mode"]) => send({ mode }), [send]);
+  const step = useCallback(
+    (dir: -1 | 1) => {
+      const k = live2.current;
+      if (!k.target || !k.targetSrc) return Promise.resolve(false);
+      return send({ x: stepX(k.target.framing.x, dir, k.targetSrc.srcW, k.targetSrc.srcH) });
+    },
+    [send],
+  );
+  const back = useCallback(() => send(null), [send]);
+  const findPeople = useCallback(() => {
+    const k = live2.current;
+    return k.camId ? k.framing.findPeople(k.camId) : Promise.resolve(false);
+  }, []);
+  const xAfterDrag = useCallback((fromX: number, dx: number) => {
+    const k = live2.current;
+    const s = k.targetSrc;
+    if (!s) return fromX;
+    const pic = pictureSpan(s.srcW, s.srcH);
+    return dragX(fromX + dx / pic.width, s.srcW, s.srcH);
+  }, []);
+
+  return { frame, monitor, target, preview, setX, setMode, step, back, findPeople, xAfterDrag };
+}

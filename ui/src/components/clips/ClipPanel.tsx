@@ -1,7 +1,7 @@
 /**
  * One clip open (/p/:id/clips/:clipId, spec §5.2, mockup P6ClipOpen): ‹ All clips, the clip's name and
  * "0:42 · 24 bars · drop at 0:03", its Length on the beat, and its own Cuts and Motion (the ladder, trimmed
- * for clips). Framing, the fade out and Export this clip follow (later tasks). Nothing here is amber:
+ * for clips), and Framing. The fade out and Export this clip follow (a later task). Nothing here is amber:
  * the screen's one amber is Export this clip.
  */
 import { useId, useState, type ReactNode } from "react";
@@ -54,6 +54,8 @@ interface Props {
   /** the clip's Cuts and Motion ladders (CutsPanel / MotionPanel with scope "clip") */
   cuts: ReactNode;
   motion: ReactNode;
+  /** the Framing section for the camera on screen (or the cut picked) */
+  framing?: ReactNode;
 }
 
 /** where a ladder line says its value comes from, in the clip's words ("whole clip" for the set, a section type or a song) */
@@ -211,6 +213,7 @@ export function ClipPanel(p: Props) {
             {section("motion", "Motion", motionLine(view, p.level, p.data), p.motion)}
           </div>
         )}
+        {edit && p.framing}
       </>
     );
   }

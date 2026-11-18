@@ -3,6 +3,7 @@ import { api, ApiError } from "../api/client";
 import type { Framing, FramingState, PeopleState } from "../api/types";
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
+import { DEFAULT_FRAMING } from "./verticalWindow";
 
 export const FRAMING_LABEL = "Change framing";
 
@@ -44,9 +45,9 @@ type Stacks = { undo: FramingHistoryEntry[]; redo: FramingHistoryEntry[] };
 
 const EMPTY: FramingState = { framing: {}, people: {} };
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
-/** the given cameras' framing in `state` (each camera the engine knows) */
+/** the given cameras' framing in `state`; a camera not read yet (a change before the first GET answers) has the default */
 const pick = (state: FramingState, ids: string[]) =>
-  Object.fromEntries(ids.filter((id) => state.framing[id]).map((id) => [id, state.framing[id]])) as Record<string, Framing>;
+  Object.fromEntries(ids.map((id) => [id, state.framing[id] ?? DEFAULT_FRAMING])) as Record<string, Framing>;
 
 /**
  * The project's vertical framing per camera and its people state: fetched on mount, on
@@ -165,7 +166,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
     async (id: string, patch: Record<string, Partial<Framing>>, onDone: (prev: FramingState) => void): Promise<boolean> => {
       const prev = stateRef.current;
       const drawn = { ...prev.framing };
-      for (const [cam, part] of Object.entries(patch)) if (drawn[cam]) drawn[cam] = { ...drawn[cam], ...part };
+      for (const [cam, part] of Object.entries(patch)) drawn[cam] = { ...(drawn[cam] ?? DEFAULT_FRAMING), ...part };
       setState({ ...prev, framing: drawn });
       try {
         const r = await api.patchFraming(id, patch);

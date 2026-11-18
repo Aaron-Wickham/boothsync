@@ -30,6 +30,11 @@ import { ClipPanel } from "../components/clips/ClipPanel";
 import ClipHandles from "../components/clips/ClipHandles";
 import { useClipStep } from "../lib/useClipStep";
 import { useFraming } from "../lib/useFraming";
+import { FramingSection } from "../components/clips/FramingSection";
+import { VerticalWindow } from "../components/clips/VerticalWindow";
+import { useVerticalMonitor } from "../lib/useVerticalMonitor";
+import { clipMasterGain, loopTime, type ClipTimes } from "../lib/clipPlayback";
+import { effectFrame } from "../lib/effects";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
@@ -189,6 +194,9 @@ function release(el: HTMLMediaElement) {
   el.load();
 }
 
+/** the Framing section's note while the monitor shows no picture to drag */
+const FRAMING_HINT = "Drag the picture, or use ◀ ▶. Set once per camera; nudge single cuts from the cut.";
+
 /** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { project, jobs, readOnly } = useProjectContext();
@@ -292,13 +300,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, []);
   // effects are written to the program tiles' elements from the same tick, never through state
   const fx = useProgramFx();
+  /** the open clip (its span and fade out): playback loops inside it and the master plays at its export's level */
+  const clipPlay = useRef<ClipTimes | null>(null);
+  /** Show phone buttons (F): the vertical monitor's guide, off by default */
+  const [phoneGuide, setPhoneGuide] = useState(false);
+  const setGain = useCallback(
+    (x: number) => {
+      const el = audio.current;
+      if (!el) return;
+      const c = clipPlay.current;
+      const g = c ? clipMasterGain(x, c, frame) : 1;
+      if (Math.abs(el.volume - g) > 1e-4) el.volume = g;
+    },
+    [frame],
+  );
   const applyT = useCallback(
     (x: number) => {
       live.current.t = x;
       setT(x);
       fx.tick(x);
+      setGain(x);
     },
-    [fx],
+    [fx, setGain],
   );
   const setFollow = useCallback((on: boolean) => {
     live.current.following = on;
@@ -372,6 +395,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       stopLoop(); // reached the end of the extent, or the audio refused to play
       return;
     }
+    const back = clipPlay.current ? loopTime(clock.currentTime, clipPlay.current) : null;
+    if (back !== null) controller.seek(back); // a clip loops from its start
     controller.tick();
     const now = clock.currentTime;
     applyT(now);
@@ -395,6 +420,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (playBlocked || live.current.playing) return;
     setPlayError(false);
     if (clock.currentTime >= live.current.extent.end - 1e-3) seekTo(live.current.extent.start);
+    const c = clipPlay.current;
+    if (c && (clock.currentTime < c.start || clock.currentTime >= c.end - 1e-3)) seekTo(c.start); // a clip plays inside itself
     clock.play();
     setFollow(true);
     setPlaying(true);
@@ -621,7 +648,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   if (!sameProgram(programRef.current, programNow)) programRef.current = programNow;
   const program = programRef.current;
   const fxPreview = useFxPreview();
-  useProgramEffects(fx, videoView === "program" && fxPreview.on, program, t);
   const effectsOff = hasEdit && videoView === "program" && !fxPreview.on && shots.some((s) => s.effects.length > 0);
   pausedText.current = () => (program?.caption ? `Paused on ${program.caption.label}, ${program.caption.role}.` : null);
 
@@ -925,7 +951,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, moveCutEdge: cutsHere && hasEdit ? moveCutEdge : null,
-    clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`),
+    clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -979,6 +1005,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // F with a clip open: Show phone buttons
+      if (k.clipOpen && e.code === "KeyF" && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) k.togglePhone();
+        return;
+      }
       const now = live.current.t;
       const fr = live.current.frame;
       const act = (fn: () => void) => {
@@ -1139,6 +1171,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   // ---- the Cuts and Motion panels' ladder: the level the selection (or a crumb) picks, one for both steps ----
   const cuts = useLadderLevel(hasEdit ? editSel : null, map.selection, map.resolved, mapData ?? null, shots);
+  // ---- a clip open: the vertical monitor, its framing and its playback (loops inside it, the master faded as exported) ----
+  const clipNow = clipOpen ? clipStep.clip : null;
+  const playSpan = clipNow ? (clipStep.span ?? clipNow) : null;
+  clipPlay.current = clipNow && playSpan ? { start: playSpan.start, end: playSpan.end, fade_out_s: clipNow.fade_out_s } : null;
+  const playKey = clipPlay.current ? `${clipPlay.current.start}|${clipPlay.current.end}|${clipPlay.current.fade_out_s}` : "";
+  useEffect(() => setGain(live.current.t), [playKey, setGain]);
+  const programOn = videoView === "program";
+  const vertical = useVerticalMonitor({
+    projectId: project.id,
+    on: clipOpen && !!playSpan,
+    project,
+    clip: playSpan,
+    fps: fps.num / fps.den,
+    shot: programOn && program?.cameraId ? program.shot : null,
+    t,
+    zoom: fxPreview.on && program?.cameraId ? effectFrame(program.shot, t).scale : 1,
+    clipShots,
+    level: cuts.level,
+    framing,
+    applyOps: clipEdit.applyOps,
+  });
+  useProgramEffects(fx, programOn && fxPreview.on, program, t, vertical.frame);
   const asker = useAsk(JSON.stringify(cuts.level));
   // a question belongs to the step it was asked on too: another step drops it
   const { cancel: cancelAsk } = asker;
@@ -1496,6 +1550,20 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       onRetry={clipStep.retry}
       level={cuts.level}
       data={mapData ?? null}
+      framing={
+        vertical.target && (
+          <FramingSection
+            target={vertical.target}
+            chip={chips?.[vertical.target.cameraId] ?? null}
+            note={vertical.monitor?.dragNote ?? FRAMING_HINT}
+            blocked={clipActions.blocked}
+            onMode={(m) => void vertical.setMode(m)}
+            onStep={(d) => void vertical.step(d)}
+            onBack={() => void vertical.back()}
+            onFindPeople={() => void vertical.findPeople()}
+          />
+        )
+      }
       cuts={
         clipView?.edit && (
           <CutsPanel
@@ -1551,6 +1619,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the picture as Premiere fades it: in the Program view, and in either view while the preview plays
   const fadeNow = onExport && exportPlan && (videoView === "program" || preview.playing) ? pictureOpacity(t, exportPlan) : 1;
   const pictureFade = fadeNow < 1 - 1e-6 ? fadeNow : null;
+  const clipViews = clipOpen ? (
+    <label className="row phone-guide-toggle">
+      <input type="checkbox" checked={phoneGuide} onChange={(e) => setPhoneGuide(e.target.checked)} aria-keyshortcuts="F" />
+      Show phone buttons
+    </label>
+  ) : undefined;
   const exportViews =
     exportOn && exportPlan ? (
       <>
@@ -1662,6 +1736,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             fx={fx}
             effectsOff={effectsOff}
             opacity={pictureFade}
+            overlay={
+              vertical.monitor && (
+                <VerticalWindow
+                  view={vertical.monitor}
+                  phone={phoneGuide}
+                  startX={vertical.target?.framing.x ?? 0.5}
+                  xAfterDrag={vertical.xAfterDrag}
+                  onPreview={vertical.preview}
+                  onCommit={(x) => void vertical.setX(x)}
+                  blocked={clipActions.blocked}
+                />
+              )
+            }
           />
           {master !== "unset" && topPanel}
         </div>
@@ -1686,7 +1773,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         viewMode={hasEdit ? { value: videoView, onChange: setVideoView } : null}
         history={history}
         shows={shows}
-        views={exportViews}
+        views={clipOpen ? clipViews : exportViews}
       />
 
       <div className={master === "unset" ? "tl-body solo" : "tl-body"}>

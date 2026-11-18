@@ -120,6 +120,7 @@ export const CLIPS_SHORTCUTS: Shortcut[] = [
   { keys: "⇧[ ⇧]", action: "A clip open: the same, one bar" },
   { keys: "← →", action: "A clip handle focused: move it one beat (⇧ one bar)" },
   { keys: "Esc", action: "A clip open, nothing selected: back to the clip list" },
+  { keys: "F", action: "A clip open: show or hide the phone buttons (top 14%, bottom 20%)" },
 ];
 
 /** Every key the Timeline screen handles (each step's and the ones on every step). */

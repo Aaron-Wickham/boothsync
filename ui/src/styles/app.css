@@ -733,6 +733,26 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clip-length-name { width: 36px; font-size: var(--fs-xs); }
 .clip-length-time { min-width: 52px; text-align: center; font-size: var(--fs-sm); }
 .clip-ladder-toggle { justify-content: flex-start; gap: var(--sp-2); padding-left: 0; height: auto; min-height: var(--ctl-h); flex-wrap: wrap; text-align: left; }
+/* the vertical monitor: the 16:9 picture dimmed around the lit 9:16 window (text-coloured, never amber); it never zooms */
+.vertical-window { grid-area: 1 / 1; position: relative; aspect-ratio: 16 / 9; min-width: 0; overflow: hidden; border-radius: var(--r-sm); cursor: ew-resize; touch-action: none; user-select: none; }
+.vertical-window.off { cursor: default; }
+.vw-dim { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--bg) 72%, transparent); pointer-events: none; }
+.vw-window { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 2px solid var(--text); border-radius: var(--r-sm); pointer-events: none; }
+.vw-phone { position: absolute; left: 0; right: 0; border-color: var(--text-muted); border-style: dashed; border-width: 0; pointer-events: none; }
+.vw-phone.top { top: 0; border-bottom-width: 1px; }
+.vw-phone.bottom { bottom: 0; border-top-width: 1px; }
+.vw-followed { position: absolute; top: 50%; transform: translateY(-50%); box-sizing: border-box; border: 1.5px dashed var(--text); border-radius: var(--r-sm); pointer-events: none; }
+.vw-chip { position: absolute; padding: 2px var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; }
+.vw-following { bottom: calc(100% + 2px); left: 0; background: var(--text); color: var(--bg); font-weight: 600; }
+.vw-tip { top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--text); color: var(--bg); font-weight: 600; font-size: var(--fs-sm); }
+.vw-holding { top: var(--sp-2); right: var(--sp-2); background: var(--surface); color: var(--text); border-radius: var(--r-sm); }
+.vw-premiere { right: var(--sp-2); bottom: var(--sp-2); background: var(--surface); color: var(--text-muted); border-radius: var(--r-sm); }
+/* Framing in the open clip's panel: ◀ a strip of the whole picture with the window marked ▶ */
+.framing-camera, .framing-cut { gap: var(--sp-2); flex-wrap: wrap; }
+.framing-slider { gap: var(--sp-2); }
+.framing-strip { position: relative; flex: 1; height: var(--ctl-h); border-radius: var(--r-sm); background: var(--surface-3); overflow: hidden; }
+.framing-strip-window { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 2px solid var(--text); border-radius: var(--r-sm); }
+.phone-guide-toggle { gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
 /* the open clip's handles reuse the Export step's look; the drop inside says where it lands */
 .clip-drop-label { position: absolute; top: var(--sp-1); margin-left: var(--sp-1); font-size: var(--fs-xs); font-weight: 700; color: var(--text); white-space: nowrap; pointer-events: none; }
 .clip-chip.end { left: auto; right: 0; transform: none; }

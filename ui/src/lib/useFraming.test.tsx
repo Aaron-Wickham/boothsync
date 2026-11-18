@@ -148,4 +148,15 @@ describe("useFraming while no clip is open", () => {
     await waitFor(() => expect(hook.result.current.framing).toEqual(state().framing));
     expect(mocked.getFraming).toHaveBeenCalledTimes(1);
   });
+
+  it("a change before the first read answers undoes to the default framing (fixed, 0.5)", async () => {
+    mocked.getFraming.mockReturnValue(new Promise(() => {})); // never answers
+    const after = state({ c1: { mode: "fixed", x: 0.3 } });
+    mocked.patchFraming.mockResolvedValueOnce(after).mockResolvedValueOnce(state());
+    const { result } = renderHook(() => useFraming("p1"));
+    await act(async () => void (await result.current.set("c1", { x: 0.3 })));
+    expect(result.current.canUndo).toBe(true);
+    await act(async () => void (await result.current.undo()));
+    expect(mocked.patchFraming).toHaveBeenLastCalledWith("p1", { c1: { mode: "fixed", x: 0.5 } });
+  });
 });
