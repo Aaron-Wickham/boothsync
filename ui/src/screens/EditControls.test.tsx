@@ -270,7 +270,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     a.getEdit.mockResolvedValue(mkView({ footage: { r1: "failed", r2: "no_proxy" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its cuts count as usable. Try again from the jobs list.")).toBeInTheDocument();
+    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its footage counts as usable. Try again from the jobs list.")).toBeInTheDocument();
     expect(p.getByText("Cam 2 GX010044 has no proxy yet, so it isn't checked.")).toBeInTheDocument();
   });
 });

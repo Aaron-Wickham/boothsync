@@ -273,7 +273,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
     const rec = cam?.recordings.find((r) => r.id === recId);
     if (!cam || !rec) continue;
     const who = `${cam.label} ${labelText(recordingLabel(rec, cam, project))}`;
-    out.push(st === "failed" ? `Footage check failed for ${who}. Its cuts count as usable. Try again from the jobs list.` : `${who} has no proxy yet, so it isn't checked.`);
+    out.push(st === "failed" ? `Footage check failed for ${who}. Its footage counts as usable. Try again from the jobs list.` : `${who} has no proxy yet, so it isn't checked.`);
   }
   return out;
 };
