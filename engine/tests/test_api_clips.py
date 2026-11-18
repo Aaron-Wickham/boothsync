@@ -271,3 +271,41 @@ def test_failed_save_leaves_the_edit_files_untouched(client, pid, monkeypatch):
     r = patch(client, pid, {"op": "remove", "id": cid})
     assert r.status_code == 404 and r.json()["error"] == "project_offline"
     assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()
+
+
+def test_concurrent_remove_and_undo_cannot_interleave_the_edit_moves(client, pid, monkeypatch):
+    """A remove holds the project's edit lock from its save until its edit is moved aside, so an undo
+    sent in that gap waits, then brings the edit back. Without the lock the undo's bring-back runs
+    first (nothing aside yet) and the remove then hides the restored clip's edit."""
+    import threading
+
+    from setcut.edit import store as edit_store
+    from setcut.edit.store import clip_edit_path
+    t = drop_t(client, pid)
+    cid = patch(client, pid, {"op": "add_drop", "t": t}).json()["added"]
+    snap = client.get(url(pid)).json()["clips"][0]
+    pdir = client.app.state.services.store.project_dir(pid)
+    path = clip_edit_path(pdir, cid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")
+    restore = {k: snap[k] for k in ("id", "start", "end", "source", "drop_t", "created_at")} | {"name": None}
+
+    undo_done = threading.Event()
+    real_move = edit_store.move_clip_edit_aside
+    undo_codes: list[int] = []
+
+    def undo():
+        undo_codes.append(patch(client, pid, {"op": "restore", "clips": [restore]}).status_code)
+        undo_done.set()
+
+    def slow_move(project_dir, clip_id):
+        # the remove is saved but its edit not yet moved: send the undo now and give it every chance to finish
+        threading.Thread(target=undo, daemon=True).start()
+        undo_done.wait(timeout=1.0)  # with the lock it can't finish: it waits for this remove
+        real_move(project_dir, clip_id)
+
+    monkeypatch.setattr(edit_store, "move_clip_edit_aside", slow_move)
+    assert patch(client, pid, {"op": "remove", "id": cid}).status_code == 200
+    assert undo_done.wait(timeout=10.0) and undo_codes == [200]
+    assert [c["id"] for c in clips(client, pid)] == [cid]
+    assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()

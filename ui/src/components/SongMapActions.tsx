@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, EffectivePart } from "../api/types";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
@@ -8,9 +8,9 @@ import type { ClipUi } from "../lib/useClipBank";
 import { dropSpec, rangeSpec } from "../lib/clipBank";
 import { ClipAction, clipMenuItem } from "./ClipAction";
 import ConfirmDialog from "./ConfirmDialog";
+import { NameField, type NameFocus } from "./NameField";
 import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
-export const NAME_MAX = 80;
 const SPLIT_BLOCKED = "Move the playhead into this song to split it.";
 const MOVE_HELP = "Use when the bar lines are a beat off from where the phrase starts.";
 
@@ -234,79 +234,7 @@ export function ResetEditsDialog({ data, onEdit, onClose }: { data: AnalysisData
 
 // ---- side panel ---------------------------------------------------------------------------------------
 
-/** A request to focus the Name field (R, double-click, Rename): `token` bumps; `consumed` is the last one served. */
-export interface NameFocus {
-  token: number;
-  consumed: MutableRefObject<number>;
-}
-
-/** Name `.input`: ↵ or blur saves, `Esc` reverts and returns focus to the strip item, empty restores the default. */
-function NameField({ name, placeholder, focus, onSave }: { name: string | null; placeholder: string; focus: NameFocus; onSave: (v: string) => void }) {
-  const [value, setValue] = useState(name ?? "");
-  const input = useRef<HTMLInputElement>(null);
-  const skipBlur = useRef(false);
-  // keyed per item by the caller: typed text belongs to this item. It is saved here on blur, ↵, or
-  // when the field goes away (another item selected, a drop clicked), never to the next item.
-  const latest = useRef({ value, name, onSave });
-  latest.current = { value, name, onSave };
-  const saved = useRef(name ?? "");
-  useEffect(() => {
-    saved.current = name ?? "";
-    setValue(name ?? "");
-  }, [name]);
-  useEffect(
-    () => () => {
-      const l = latest.current;
-      if (l.value.trim() !== saved.current) l.onSave(l.value);
-    },
-    [],
-  );
-  useLayoutEffect(() => {
-    // on mount too: a double-click selects the song and asks for its field in one go
-    if (focus.token > focus.consumed.current) {
-      focus.consumed.current = focus.token;
-      input.current?.focus();
-      input.current?.select();
-    }
-  }, [focus]);
-  const commit = () => {
-    if (value.trim() === saved.current) return;
-    saved.current = value.trim();
-    onSave(value);
-  };
-  return (
-    <label className="stack-tight name-field">
-      <span className="muted">Name</span>
-      <input
-        ref={input}
-        className="input"
-        value={value}
-        placeholder={placeholder}
-        maxLength={NAME_MAX}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={() => {
-          if (skipBlur.current) skipBlur.current = false;
-          else commit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            skipBlur.current = true;
-            commit();
-            input.current?.blur();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            setValue(name ?? "");
-            latest.current.value = name ?? ""; // reverted: nothing to save when the field goes away
-            skipBlur.current = true;
-            input.current?.blur();
-            document.querySelector<HTMLElement>('.song-map [aria-current="true"]')?.focus();
-          }
-        }}
-      />
-    </label>
-  );
-}
+const toStripItem = () => document.querySelector<HTMLElement>('.song-map [aria-current="true"]')?.focus();
 
 function MoveBeat({ label, range, c }: { label: string; range: [number, number]; c: EditCtx }) {
   return (
@@ -362,7 +290,7 @@ function DropActions({ d, item, c }: { d: EffectiveDrop; item: Resolved; c: Edit
 function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: NameFocus }) {
   return (
     <>
-      <NameField key={`part:${p.start}`} name={p.name} placeholder={kindWord(p.kind)} focus={focus} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
+      <NameField key={`part:${p.start}`} name={p.name} placeholder={kindWord(p.kind)} focus={focus} onEscape={toStripItem} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
       <MoveBeat label="Move beat 1 in this part" range={[p.start, p.end]} c={c} />
       {p.kind === "mix" && (
         <button
@@ -407,7 +335,7 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       const inSong = c.playheadSong === i;
       return (
         <>
-          <NameField key={`song:${item.song.start}`} name={item.song.name} placeholder={songName({ ...item.song, name: null }, i)} focus={focus} onSave={(v) => c.onEdit(edits.renameSong(a, i, v))} />
+          <NameField key={`song:${item.song.start}`} name={item.song.name} placeholder={songName({ ...item.song, name: null }, i)} focus={focus} onEscape={toStripItem} onSave={(v) => c.onEdit(edits.renameSong(a, i, v))} />
           <div className="stack-tight">
             <button
               type="button"

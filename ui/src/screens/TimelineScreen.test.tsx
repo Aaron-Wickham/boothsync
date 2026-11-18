@@ -1161,7 +1161,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     limits: { lead_min: 1, lead_max: 50, tail_min: 1, tail_max: 50 },
     music: [100, 1900],
     cameras: [{ camera_id: "c1", label: "Cam 1", has_sound: true, lead_max_s: 50, tail_max_s: 50 }],
-    room_camera_id: "c1", last_export: null, done: false, ...o,
+    room_camera_id: "c1", last_export: null, done: false, chapters: null, ...o,
   });
   let getExport: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
@@ -1207,6 +1207,24 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(strip()).toHaveTextContent("Make your cut first.");
     expect(within(strip()).getByRole("link", { name: "Go to Cuts" })).toHaveAttribute("href", "/p/p1/cuts");
     expect(primaries()).toHaveLength(0);
+  });
+
+  it("Export: renaming a YouTube chapter is the song map's rename (rename_song at the song's middle)", async () => {
+    const lines = [
+      { frame: 0, seconds: 0, time: "0:00", title: "Song 1", song_index: 0, named: false },
+      { frame: 29700, seconds: 990, time: "16:30", title: "Song 2", song_index: 1, named: false },
+    ];
+    getExport.mockResolvedValue(exportView({ chapters: { lines, text: "0:00 Song 1\n16:30 Song 2\n", ok: false, notes: [] } }));
+    const patch = vi.spyOn(api, "patchOverrides").mockResolvedValue(ready());
+    withEdit();
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    const field = await within(panel).findByRole("textbox", { name: "Chapter at 16:30 name" });
+    await waitFor(() => expect(field).toBeEnabled());
+    fireEvent.change(field, { target: { value: "Closer" } });
+    fireEvent.blur(field);
+    // ready(): Song 2 runs 1000..1990, so its middle is 1495
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("p1", [{ op: "rename_song", t: 1495, name: "Closer" }]));
   });
 
   it("⇧C from Clips never lands on Export: it goes back to the last edit step", async () => {

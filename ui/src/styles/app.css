@@ -932,3 +932,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* the picture fading from black while Play the intro / outro runs */
 .video-grid.fading .program-fx { opacity: var(--picture-opacity); }
 .ok-text { color: var(--st-ok); }
+/* YouTube chapters: the list in a sunken mono well, one line per song (time, then its name) */
+.export-chapters .row .side-sub { margin: 0; }
+.export-chapter-list { list-style: none; margin: 0; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); user-select: text; }
+.export-chapter { display: flex; align-items: center; gap: var(--sp-2); }
+.export-chapter + .export-chapter { margin-top: var(--sp-1); }
+.export-chapter-time { min-width: 56px; white-space: nowrap; }
+.export-chapter .input { flex: 1; min-width: 0; }
+.export-chapters-text { display: block; width: 100%; height: auto; padding: var(--sp-2); font-family: var(--font-mono); resize: none; }

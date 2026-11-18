@@ -19,7 +19,7 @@ const settings = (o: Partial<ExportSettings> = {}): ExportSettings => ({
 });
 const view = (s: ExportSettings, o: Partial<ExportView> = {}): ExportView => ({
   status: "ready", blocked_reason: null, settings: s, effective: null, limits: null, music: [10, 200], cameras: [], room_camera_id: s.room_camera_id,
-  last_export: null, done: false, ...o,
+  last_export: null, done: false, chapters: null, ...o,
 });
 
 async function mount(initial: ExportView) {

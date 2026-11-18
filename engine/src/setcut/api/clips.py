@@ -118,14 +118,17 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
         p.clips = clips
         return {"added": added, "existing": existing, "before": before, "after": {c.id for c in clips}}
 
-    result = svc.mutate(project_id, apply)
-    before, after = result.pop("before"), result.pop("after")
-    # the edit files move only once the bank is saved: a failed save leaves every edit where it was
     pdir = svc.store.project_dir(project_id)
-    for cid in before - after:
-        edit_store.move_clip_edit_aside(pdir, cid)
-    for cid in after - before:
-        edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
+    # The save and the edit-file moves are one step under the edit service's project lock, so a remove and
+    # its undo sent together can't interleave (the undo's bring-back before the remove's move-aside).
+    # The files move only once the bank is saved: a failed save leaves every edit where it was.
+    with es.project_lock(project_id):
+        result = svc.mutate(project_id, apply)
+        before, after = result.pop("before"), result.pop("after")
+        for cid in before - after:
+            edit_store.move_clip_edit_aside(pdir, cid)
+        for cid in after - before:
+            edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
     project = svc.load(project_id)
     views = clip_views(project.clips, _current(svc, project_id, project),
                        edit_states=es.clip_edit_states(project_id), thumb_keys=thumb_keys(project, pdir))

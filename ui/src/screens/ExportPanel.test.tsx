@@ -6,7 +6,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExportSettings, ExportView, RoomCamera } from "../api/types";
+import type { Chapters, ChapterLine, ExportSettings, ExportView, RoomCamera } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {} }));
@@ -38,6 +38,7 @@ let CAMS: RoomCamera[] = ALL_CAMS;
 let state: ExportSettings;
 let exported: { path: string; at: string; fingerprint: string } | null;
 let blocked: ExportView["blocked_reason"];
+let chapters: Chapters | null;
 
 /** The engine's view of `s`: limits from the picture and the room camera's sound, lead and tail clamped to them. */
 function viewOf(s: ExportSettings): ExportView {
@@ -48,7 +49,7 @@ function viewOf(s: ExportSettings): ExportView {
   const lead = Math.min(Math.max(s.lead_s, limits.lead_min), limits.lead_max);
   const tail = Math.min(Math.max(s.tail_s, limits.tail_min), limits.tail_max);
   if (blocked)
-    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false };
+    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null };
   return {
     status: "ready",
     blocked_reason: null,
@@ -60,6 +61,7 @@ function viewOf(s: ExportSettings): ExportView {
     room_camera_id: roomId,
     last_export: exported,
     done: !!exported,
+    chapters,
   };
 }
 
@@ -102,6 +104,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   exported = null;
   blocked = null;
+  chapters = null;
   CAMS = ALL_CAMS;
   a.getExport.mockImplementation(async () => viewOf(state));
   a.patchExport.mockImplementation(async (_id, body) => {
@@ -360,5 +363,169 @@ describe("Export panel: export", () => {
     await act(async () => {});
     expect(within(panel()).getByRole("status", { name: "Export result" })).toHaveTextContent("Saved SET 012 full set 2026-11-18 2140.xml");
     expect(within(panel()).getByRole("button", { name: "Export again" })).toBeInTheDocument();
+  });
+});
+
+describe("Export panel: YouTube chapters", () => {
+  const FEW = "YouTube needs at least 3 chapters to show them. Split the set into songs on the song map (Drops step) first.";
+  const LINES: ChapterLine[] = [
+    { frame: 0, seconds: 0, time: "0:00", title: "Opening", song_index: 0, named: true },
+    { frame: 8760, seconds: 292, time: "4:52", title: "Song 2", song_index: 1, named: false },
+    { frame: 21000, seconds: 700, time: "11:40", title: "Last One", song_index: 2, named: true },
+  ];
+  const TEXT = "0:00 Opening\n4:52 Song 2\n11:40 Last One\n";
+  let writeText: ReturnType<typeof vi.fn>;
+  const onRename = vi.fn();
+  let renameOff: string | null = null;
+
+  function ChaptersHarness() {
+    const exp = useExport("p1");
+    return <ExportPanel project={PROJECT} exp={exp} player={player} onRenameSong={onRename} renameOff={renameOff} />;
+  }
+  async function mountChapters() {
+    state = { ...DEFAULTS };
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <ChaptersHarness />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    return screen.findByRole("list", { name: "YouTube chapters" });
+  }
+  const section = () => panel().querySelector(".export-chapters") as HTMLElement;
+
+  beforeEach(() => {
+    chapters = { lines: LINES, text: TEXT, ok: true, notes: [] };
+    renameOff = null;
+    onRename.mockReset();
+    writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  });
+
+  it("shows the chapters list in order with times and names", async () => {
+    const list = await mountChapters();
+    expect(within(section()).getByRole("heading", { name: "YouTube chapters" })).toHaveClass("side-sub");
+    expect(section()).toHaveTextContent("For your YouTube description. Times count from the video's Start.");
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector(".mono")!.textContent)).toEqual(["0:00", "4:52", "11:40"]);
+    expect(within(list).getByRole("textbox", { name: "Chapter at 0:00 name" })).toHaveValue("Opening");
+    const unnamed = within(list).getByRole("textbox", { name: "Chapter at 4:52 name" });
+    expect(unnamed).toHaveValue("");
+    expect(unnamed).toHaveAttribute("placeholder", "Song 2");
+    expect(within(list).getByRole("textbox", { name: "Chapter at 11:40 name" })).toHaveValue("Last One");
+    // after Check the fades, before the export button
+    const check = panel().querySelector(".export-check")!;
+    expect(check.compareDocumentPosition(section()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
+    expect(section().compareDocumentPosition(go) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("Copy puts the exact text on the clipboard and says so", async () => {
+    await mountChapters();
+    fireEvent.click(within(section()).getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith(TEXT);
+    expect(await screen.findByText("Chapters copied")).toBeInTheDocument();
+  });
+
+  it("a refused clipboard says to copy by hand", async () => {
+    writeText.mockRejectedValue(new Error("NotAllowedError"));
+    await mountChapters();
+    fireEvent.click(within(section()).getByRole("button", { name: "Copy" }));
+    expect(await screen.findByText("Couldn't copy. Select the list and copy it.")).toBeInTheDocument();
+    const box = within(section()).getByRole("textbox", { name: "YouTube chapters text" }) as HTMLTextAreaElement;
+    expect(box.tagName).toBe("TEXTAREA");
+    expect(box).toHaveAttribute("readonly");
+    expect(box).toHaveValue(TEXT);
+    expect(box).toHaveFocus();
+    expect(box.selectionStart).toBe(0);
+    expect(box.selectionEnd).toBe(TEXT.length);
+    // a later Copy that works puts it away
+    writeText.mockResolvedValue(undefined);
+    fireEvent.click(within(section()).getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(within(section()).queryByRole("textbox", { name: "YouTube chapters text" })).toBeNull());
+  });
+
+  it("renaming a chapter runs the song map's rename", async () => {
+    const list = await mountChapters();
+    const field = within(list).getByRole("textbox", { name: "Chapter at 4:52 name" });
+    fireEvent.change(field, { target: { value: "Closer" } });
+    fireEvent.blur(field);
+    expect(onRename).toHaveBeenCalledWith(1, "Closer");
+    // ↵ saves too; Esc puts the saved name back and saves nothing
+    const first = within(list).getByRole("textbox", { name: "Chapter at 0:00 name" });
+    fireEvent.change(first, { target: { value: "Intro" } });
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(onRename).toHaveBeenLastCalledWith(0, "Intro");
+    const last = within(list).getByRole("textbox", { name: "Chapter at 11:40 name" });
+    fireEvent.change(last, { target: { value: "Nope" } });
+    fireEvent.keyDown(last, { key: "Escape" });
+    expect(last).toHaveValue("Last One");
+    expect(onRename).toHaveBeenCalledTimes(2);
+  });
+
+  it("a blank name goes back to Song N: the rename is sent with an empty name", async () => {
+    chapters = { ...chapters!, lines: LINES.map((l) => (l.song_index === 1 ? { ...l, title: "Closer", named: true } : l)) };
+    const list = await mountChapters();
+    const field = within(list).getByRole("textbox", { name: "Chapter at 4:52 name" });
+    expect(field).toHaveValue("Closer");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    expect(onRename).toHaveBeenCalledWith(1, "");
+  });
+
+  it("while renames can't run, the names are disabled with the reason", async () => {
+    renameOff = "Reconnecting to the engine…";
+    const list = await mountChapters();
+    const reason = within(section()).getByText("Reconnecting to the engine…");
+    for (const f of within(list).getAllByRole("textbox")) {
+      expect(f).toBeDisabled();
+      expect(f).toHaveAttribute("aria-describedby", reason.id);
+    }
+    expect(within(section()).getByRole("button", { name: "Copy" })).toBeEnabled();
+  });
+
+  it("one chapter shows the few note; Copy still works", async () => {
+    chapters = { lines: [LINES[0]], text: "0:00 Opening\n", ok: false, notes: [FEW] };
+    await mountChapters();
+    const note = within(section()).getByText(FEW);
+    expect(note).toHaveClass("muted");
+    fireEvent.click(within(section()).getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("0:00 Opening\n");
+    expect(await screen.findByText("Chapters copied")).toBeInTheDocument();
+  });
+
+  it("no chapters in the view: no section", async () => {
+    chapters = null;
+    await mount();
+    await act(async () => {});
+    expect(panel().querySelector(".export-chapters")).toBeNull();
+  });
+
+  it("after export the result names the chapters file", async () => {
+    a.exportPremiere.mockImplementation(async () => {
+      exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
+      return { path: FILE, warnings: [], chapters_path: FILE.replace(".xml", " YouTube chapters.txt") };
+    });
+    await mountChapters();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    const box = await within(panel()).findByRole("status", { name: "Export result" });
+    expect(box).toHaveTextContent("and its YouTube chapters beside it");
+    expect(within(box).getByText("SET 012 full set 2026-11-18 2140 YouTube chapters.txt")).toHaveClass("mono");
+  });
+
+  it("after a reload the result still names the chapters file", async () => {
+    exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
+    await mountChapters();
+    const box = within(panel()).getByRole("status", { name: "Export result" });
+    expect(within(box).getByText("SET 012 full set 2026-11-18 2140 YouTube chapters.txt")).toHaveClass("mono");
+  });
+
+  it("Copy is not amber: the panel still has one primary", async () => {
+    await mountChapters();
+    expect(within(section()).getByRole("button", { name: "Copy" })).not.toHaveClass("primary");
+    const amber = panel().querySelectorAll(".btn.primary");
+    expect(amber).toHaveLength(1);
+    expect(amber[0]).toHaveTextContent("Export to Premiere");
   });
 });

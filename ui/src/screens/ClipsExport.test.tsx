@@ -191,6 +191,16 @@ describe("Export this clip", () => {
     expect(go).toHaveAccessibleDescription("Re-cut it first: something in it changed.");
   });
 
+  it("is off while the clip's cuts are loading, and says so", async () => {
+    c.getEdit.mockReturnValue(new Promise(() => {}));
+    renderAt();
+    const p = await clipPanel();
+    const go = await p.findByRole("button", { name: "Export this clip" });
+    expect(go).toBeDisabled();
+    expect(p.getByText("Loading this clip's cuts…")).toBeInTheDocument();
+    expect(go).toHaveAccessibleDescription("Loading this clip's cuts…");
+  });
+
   it("a failed export says so plainly, with the engine's words under Details", async () => {
     a.exportClips.mockRejectedValue(new ApiError(500, "export_failed", "xmeml writer broke"));
     renderAt();
@@ -371,6 +381,15 @@ describe("the Clips tour", () => {
     await listPanel();
     await screen.findByRole("listitem", { name: "Song 1 · Drop 1" });
     expect(screen.queryByRole("dialog", { name: "Your clips" })).toBeNull();
+  });
+
+  it("is not in Help on the list (its cards would point at nothing)", async () => {
+    renderAt("/p/p1/clips");
+    await listPanel();
+    await screen.findByRole("listitem", { name: "Song 1 · Drop 1" });
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    expect(await screen.findByRole("menuitem", { name: /Keyboard shortcuts/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Show the Clips tour" })).toBeNull();
   });
 
   it("the ? sheet has the Clips keys", async () => {

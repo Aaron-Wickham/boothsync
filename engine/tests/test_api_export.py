@@ -15,7 +15,7 @@ from setcut.project.models import Recording, SyncResult
 
 from test_api import new_camera, new_project
 from test_api import client, media  # noqa: F401
-from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401
+from test_api_analysis import EVIL, fake, patch as patch_overrides, wait_status, with_master  # noqa: F401
 from test_api_edit import gen
 from test_analysis_effective import make_stored
 from test_export_full_set import _media
@@ -338,3 +338,76 @@ def test_preview_room_sound_rises_from_where_it_starts(client, media, fake, monk
     at = lambda t: raw[int(round((t + 1.0) * 48000))]  # noqa: E731
     assert at(-0.5) == pytest.approx(0.0, abs=1e-3)  # its first moment: silent, not full level
     assert at(0.0) == pytest.approx(0.7071, abs=2e-3)  # half way up its own 1 s ramp
+
+
+# ------------------------------------------------------------------ YouTube chapters
+
+FEW = "YouTube needs at least 3 chapters to show them. Split the set into songs on the song map (Drops step) first."
+FAILED = "Couldn't save the YouTube chapters file. Copy them from the panel."
+
+
+@pytest.fixture
+def rig3(client, media, fake):
+    """Like `rig`, but the music is split into three songs."""
+    fake.make = lambda: make_stored(song_bounds=(40, 80))
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    cam = new_camera(client, pid, label="GOPRO 1")
+    add_rec(client, pid, cam, "r-loud")
+    return pid
+
+
+def test_view_has_chapters_when_ready(client, rig3):
+    pid = rig3
+    assert client.get(url(pid)).json()["chapters"] is None  # blocked: no edit yet
+    gen(client, pid)
+    v = client.get(url(pid)).json()
+    assert v["status"] == "ready"
+    ch = v["chapters"]
+    assert ch["lines"][0]["time"] == "0:00" and len(ch["lines"]) == 3 and ch["ok"] is True
+    assert ch["text"].endswith("\n")
+
+
+def test_premiere_writes_chapters_txt_beside_xml(client, rig3, clock):
+    pid = rig3
+    gen(client, pid)
+    view = client.get(url(pid)).json()
+    body = client.post(url(pid, "/premiere")).json()
+    assert body["chapters_path"] == body["path"][:-4] + " YouTube chapters.txt"
+    assert Path(body["chapters_path"]).read_text("utf-8") == view["chapters"]["text"]
+
+
+def test_chapters_txt_failure_is_a_warning(client, rig3, clock, monkeypatch):
+    pid = rig3
+    gen(client, pid)
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(export_api, "write_chapters", boom)
+    r = client.post(url(pid, "/premiere"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["chapters_path"] is None and FAILED in body["warnings"]
+    assert Path(body["path"]).exists()
+
+
+def test_too_few_chapters_warns_on_export(client, media, fake, clock):
+    fake.make = lambda: make_stored(song_bounds=())
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    add_rec(client, pid, new_camera(client, pid, label="GOPRO 1"), "r-loud")
+    gen(client, pid)
+    body = client.post(url(pid, "/premiere")).json()
+    assert FEW in body["warnings"]
+    assert Path(body["chapters_path"]).exists()
+
+
+def test_rename_song_changes_the_chapter_title(client, rig3):
+    pid = rig3
+    gen(client, pid)
+    assert client.get(url(pid)).json()["chapters"]["lines"][0]["title"] == "Song 1"
+    r = patch_overrides(client, pid, {"op": "rename_song", "t": 5.0, "name": "Opener"})
+    assert r.status_code == 200, r.text
+    v = client.get(url(pid)).json()
+    assert v["chapters"]["lines"][0]["title"] == "Opener"

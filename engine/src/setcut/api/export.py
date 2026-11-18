@@ -25,6 +25,7 @@ from setcut.api.services import ApiError, Services, get_services
 from setcut.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
 from setcut.edit.people import PeopleAnalysis, load_people
 from setcut.edit.store import read_edit
+from setcut.export.chapters import FEW_NOTE, chapter_list
 from setcut.export.clip import clip_fingerprint, clip_sequence, sequence_fingerprint, unfollowed_cameras
 from setcut.export.fades import edge_ramp, fade_plan, master_gain, room_gain
 from setcut.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras
@@ -215,6 +216,7 @@ def _view(es: EditService, pid: str) -> dict:
     view: dict[str, Any] = {
         "status": "blocked", "blocked_reason": reason, "settings": _settings_json(settings),
         "effective": None, "limits": None, "music": None, "cameras": [], "room_camera_id": None,
+        "chapters": None,
         "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
         "done": False,
     }
@@ -238,6 +240,10 @@ def _view(es: EditService, pid: str) -> dict:
             view["blocked_reason"] = exc.body["error"]
             return view
         view["status"] = "ready"
+        try:
+            view["chapters"] = chapter_list(project, c.a, settings).model_dump(mode="json")
+        except ValueError:
+            pass
         if settings.last_export is not None:
             _, xml, *_ = _sequence(es, pid)
             view["done"] = settings.last_export.fingerprint == hashlib.sha256(xml.encode()).hexdigest()
@@ -302,11 +308,23 @@ def _create(exports: Path, name: str, stamp: datetime, xml: str, what: str = "fu
             n += 1
 
 
+def chapters_name(xml_path: Path) -> Path:
+    """The YouTube chapters file beside an XML: its name with `.xml` replaced by ` YouTube chapters.txt`."""
+    return xml_path.with_name(f"{xml_path.stem} YouTube chapters.txt")
+
+
+def write_chapters(path: Path, text: str) -> None:
+    """Create `path` (never over an existing file) holding `text`."""
+    with open(path, "x", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 @router.post("/premiere")
 def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
                    svc: Services = Depends(get_services)) -> dict:
     """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
-    no_synced_camera / master_offline / music_too_short. Answers `{path, warnings}`."""
+    no_synced_camera / master_offline / music_too_short. Answers `{path, warnings, chapters_path}`;
+    the YouTube chapters are written beside the XML as a .txt (`chapters_path` is null if that failed)."""
     svc.store.project_dir(project_id)
     seq, xml, c, eff, unread, capped = _sequence(es, project_id)
     exports = c.project_dir / "exports"
@@ -319,7 +337,18 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
         p.export_settings = p.export_settings.model_copy(update={"last_export": last})
 
     svc.mutate(project_id, store)
-    return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings, unread, capped)}
+    warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped)
+    chapters_path: Path | None = None
+    try:
+        chapters = chapter_list(c.project, c.a, c.project.export_settings)
+        if not chapters.ok:
+            warnings += [n for n in chapters.notes if n == FEW_NOTE]
+        target = chapters_name(path)
+        write_chapters(target, chapters.text)
+        chapters_path = target
+    except (OSError, ValueError):
+        warnings.append("Couldn't save the YouTube chapters file. Copy them from the panel.")
+    return {"path": str(path), "warnings": warnings, "chapters_path": str(chapters_path) if chapters_path else None}
 
 
 # ------------------------------------------------------------------ clips

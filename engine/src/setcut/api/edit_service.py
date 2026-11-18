@@ -163,6 +163,10 @@ class EditService:
         with self._guard:
             return self._locks.setdefault(pid, threading.Lock())
 
+    def project_lock(self, pid: str) -> threading.Lock:
+        """The project's edit lock, for routes that move edit files (taken before the Services lock, as here)."""
+        return self._lock(pid)
+
     # ------------------------------------------------------------ context
 
     def _ctx(self, pid: str, clip: str | None = None, *, load_videos: bool = True) -> Ctx:

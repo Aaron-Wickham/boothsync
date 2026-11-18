@@ -30,7 +30,7 @@ type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
 /** The engine's notes a clip shows as notices: fresh cuts (the set had none there), a hand-set cut left outside. */
 export const CLIP_NOTES = ["fresh_not_copied", "cut_dropped"];
-/** Shown beside Re-cut this clip while the clip's edit is stale (Export this clip waits for it). */
+/** Shown beside Re-cut this clip while the clip's edit is stale (Export this clip waits for it, pointing at these words). */
 export const STALE_TEXT = "Re-cut it first: something in it changed.";
 
 interface Props {
@@ -179,7 +179,12 @@ export function ClipPanel(p: Props) {
     const notes: EditNote[] = edit?.notes.filter((n) => CLIP_NOTES.includes(n.code)) ?? [];
     const off = !!p.blocked || !edit;
     const blockedId = p.blocked ? `${uid}-blocked` : undefined;
-    const thisWhy = exportThisWhy(clip, stale);
+    // Export this clip's reason, said once: the stale notice already says "Re-cut it first", and while the edit is
+    // loading or being made the panel already says that, so the button points at those words; anything else is said under it
+    const reason = exportThisWhy(clip, stale);
+    const thisWhy = reason === STALE_TEXT && stale ? null : reason;
+    const waitWhy = edit || p.blocked ? null : p.making ? `${uid}-making` : p.loadFailed ? `${uid}-loadfail` : p.failed ? `${uid}-failed` : `${uid}-loading`;
+    const thisIds = [thisWhy ? `${uid}-this` : null, reason && !thisWhy ? `${uid}-stale` : null, waitWhy, blockedId].filter(Boolean).join(" ") || undefined;
     const goes = exportableClips(p.hook.clips).length;
     const row = (edge: ClipEdge) => {
       const name = edge === "start" ? "Start" : "End";
@@ -224,15 +229,19 @@ export function ClipPanel(p: Props) {
         </div>
         {p.blocked && <Why id={blockedId!}>{p.blocked}</Why>}
         {p.loadFailed && (
-          <Notice tone="error" action={{ label: "Try again", onClick: p.onRetryEdit }}>
+          <Notice tone="error" id={`${uid}-loadfail`} action={{ label: "Try again", onClick: p.onRetryEdit }}>
             Couldn't load this clip's edit.
           </Notice>
         )}
-        {p.making && !edit && <p className="muted" role="status">Making this clip's cuts from your full set…</p>}
+        {p.making && !edit && (
+          <p id={`${uid}-making`} className="muted" role="status">
+            Making this clip's cuts from your full set…
+          </p>
+        )}
         {p.failed && (
           <div className="notice error" role="alert">
             <div className="grow stack-tight">
-              <p>{p.failed === "copy" ? "Couldn't make this clip's cuts." : "Couldn't re-cut this clip."}</p>
+              <p id={`${uid}-failed`}>{p.failed === "copy" ? "Couldn't make this clip's cuts." : "Couldn't re-cut this clip."}</p>
               {p.failDetail && (
                 <details className="reason-why warn-more">
                   <summary>Details</summary>
@@ -247,7 +256,9 @@ export function ClipPanel(p: Props) {
         )}
         {stale && (
           <div className="notice warning">
-            <p className="grow">{STALE_TEXT}</p>
+            <p id={`${uid}-stale`} className="grow">
+              {STALE_TEXT}
+            </p>
             <button type="button" className="btn" disabled={!!p.blocked || p.recutting} aria-describedby={blockedId} onClick={p.onRecut}>
               {p.recutting ? "Re-cutting…" : "Re-cut this clip"}
             </button>
@@ -279,14 +290,15 @@ export function ClipPanel(p: Props) {
         <div className="export-foot clips-foot clip-export stack-tight">
           <ClipsExportOutcome projectId={p.projectId} exp={exp} />
           {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}
+          {waitWhy === `${uid}-loading` && <Why id={waitWhy}>Loading this clip's cuts…</Why>}
           <Button
             variant={p.quiet ? "secondary" : "primary"}
             size="lg"
             className="export-go"
             busy={exp.exporting === "some"}
             busyLabel="Exporting…"
-            disabled={!!thisWhy || !!p.blocked || !!exp.exporting}
-            aria-describedby={[thisWhy ? `${uid}-this` : null, blockedId].filter(Boolean).join(" ") || undefined}
+            disabled={!!reason || !edit || !!p.blocked || !!exp.exporting}
+            aria-describedby={thisIds}
             onClick={() => void exp.run([clip.id])}
           >
             Export this clip

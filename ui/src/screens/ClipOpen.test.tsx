@@ -274,8 +274,11 @@ describe("one clip open", () => {
     c.generateEdit.mockResolvedValue(clipView());
     renderAt();
     const p = await panel();
-    // said beside Re-cut this clip, and again under Export this clip, which waits for it
-    expect(await p.findAllByText("Re-cut it first: something in it changed.")).toHaveLength(2);
+    // said once, beside Re-cut this clip; Export this clip waits for it and points at those words
+    expect(await p.findAllByText("Re-cut it first: something in it changed.")).toHaveLength(1);
+    const go = p.getByRole("button", { name: "Export this clip" });
+    expect(go).toBeDisabled();
+    expect(go).toHaveAccessibleDescription("Re-cut it first: something in it changed.");
     fireEvent.click(p.getByRole("button", { name: "Re-cut this clip" }));
     await waitFor(() => expect(c.generateEdit).toHaveBeenCalledWith({}));
   });
