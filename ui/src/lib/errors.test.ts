@@ -57,8 +57,8 @@ describe("plainImportError", () => {
   it.each([
     ["no media files found", "Couldn't read the footage: there are no video files there."],
     ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: SetCut can't read these files."],
-    ["[Errno 2] No such file or directory: '/Volumes/T7/x'", "Couldn't read the footage: the files aren't where they were. Connect the drive, then try again."],
-    ["path does not exist", "Couldn't read the footage: the files aren't where they were. Connect the drive, then try again."],
+    ["[Errno 2] No such file or directory: '/Volumes/T7/x'", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
+    ["path does not exist", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
     ["ffprobe exited 1", "Couldn't read the footage. Try again."],
     [null, "Couldn't read the footage. Try again."],
   ] as const)("%s", (raw, line) => {
@@ -66,5 +66,7 @@ describe("plainImportError", () => {
   });
   it("an unmapped error without known paths does not say Try again (the card says Add the files again)", () => {
     expect(plainImportError("ffprobe exited 1", false)).toBe("Couldn't read the footage.");
+    // a missing tool is not a missing file
+    expect(plainImportError("ffprobe not found", false)).toBe("Couldn't read the footage.");
   });
 });

@@ -184,6 +184,14 @@ describe("ProjectsHome list", () => {
     expect(await screen.findByText("Warehouse set")).toBeInTheDocument();
   });
 
+  it("a load error from the engine says it plainly, never the engine's own text", async () => {
+    listProjects.mockRejectedValueOnce(new ApiError(500, "internal", "Traceback: KeyError 'folder'"));
+    renderHome();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't load projects. Try again.");
+    expect(alert).not.toHaveTextContent("Traceback");
+  });
+
   it("refetches on window focus without blanking the list", async () => {
     listProjects.mockResolvedValue([summary({ offline: true })]);
     renderHome();

@@ -40,7 +40,7 @@ export function plainJobError(kind: "proxy" | "sync", raw: string | null): strin
 const IMPORT_ERRORS: Array<[string[], string]> = [
   [["no media files found"], "there are no video files there."],
   [["no readable media files"], "SetCut can't read these files."],
-  [["no such file", "does not exist", "not found"], "the files aren't where they were. Connect the drive, then try again."],
+  [["no such file", "does not exist", "not_found"], "the files aren't where they were. Connect their drive."],
 ];
 
 /**

@@ -95,12 +95,14 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const [pathOpen, setPathOpen] = useState(false);
   const pasteRef = useRef<HTMLButtonElement>(null);
   const refocusPaste = useRef(false);
+  const hasMaster = master !== null;
+  // Also after a first master set from the always-open field: it folds away, so focus lands on "Paste a path…", not the page.
   useEffect(() => {
-    if (!pathOpen && refocusPaste.current) {
+    if (!pathOpen && hasMaster && refocusPaste.current) {
       refocusPaste.current = false;
       pasteRef.current?.focus();
     }
-  }, [pathOpen]);
+  }, [pathOpen, hasMaster]);
   const foldPath = () => {
     refocusPaste.current = true;
     setPathOpen(false);
@@ -304,6 +306,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
               const res = await requestMaster(p);
               // replaced: fold the field away; backed out of the dialog: leave it open with the text
               if (hadMaster && res !== "keep") foldPath();
+              else if (!hadMaster && res !== "keep") refocusPaste.current = true;
               return res;
             }}
           />

@@ -108,7 +108,6 @@ export default function AppFrame({ projectId, state, children }: Props) {
           {projectId && project && state && (
             <JobsButton
               stats={stats}
-              jobs={jobs}
               project={project}
               open={jobsOpen}
               onToggle={() => (jobsOpen ? closeJobs() : setJobsOpen(true))}

@@ -179,7 +179,7 @@ export default function ProjectsHome() {
       {load.state === "error" && !(lost && load.error.status === 0) && (
         <div className="notice error" role="alert">
           <span className="grow">
-            {load.error.status === 0 ? describeError(load.error, "") : `Couldn't load projects: ${describeError(load.error, "Try again.")}`}
+            {load.error.status === 0 ? describeError(load.error, "") : `Couldn't load projects. ${describeError(load.error, "Try again.", { plainOnly: true })}`}
           </span>
           <button className="btn" onClick={() => refresh()}>
             Try again

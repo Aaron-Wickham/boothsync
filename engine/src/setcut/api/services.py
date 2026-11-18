@@ -364,8 +364,11 @@ class Services:
             def store_results(p: Project) -> None:
                 if p.master_audio is None or master_stamp(p.master_audio) != stamp:
                     return  # master changed: a newer batch owns this camera
+                present = {r.id for c in p.cameras if c.id == cam_id for r in c.recordings}
                 applied = None
                 for rid, res in changes.items():
+                    if rid not in present:
+                        continue  # the recording or its camera was removed while this ran
                     if rid in before and _sync_stamp(p.sync.get(rid)) == before[rid]:
                         p.sync[rid] = res
                         applied = rid

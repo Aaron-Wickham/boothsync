@@ -1038,6 +1038,17 @@ describe("Import screen", () => {
       expect(m.queryByRole("button", { name: "Paste a path…" })).toBeNull();
     });
 
+    it("after a first master is pasted, focus lands on Paste a path…, not the page", async () => {
+      a.getProject.mockResolvedValueOnce(set012({ master_audio: null, sync: {} })).mockResolvedValue(set012());
+      a.setMaster.mockResolvedValue(set012());
+      a.resync.mockResolvedValue([]);
+      const user = userEvent.setup();
+      renderScreen();
+      const m = await masterCard();
+      await user.type(m.getByLabelText("Path to the master audio"), "/m.wav{Enter}");
+      await waitFor(() => expect(m.getByRole("button", { name: "Paste a path…" })).toHaveFocus());
+    });
+
     it("the button reads Setting master… (not Waiting for Finder) while the master is applied", async () => {
       a.getProject.mockResolvedValue(set012({ master_audio: null, cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: {} }));
       a.pick.mockResolvedValue({ paths: ["/m.wav"] });

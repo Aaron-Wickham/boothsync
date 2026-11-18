@@ -241,6 +241,14 @@ describe("jobs button and popover", () => {
     expect(within(pop).queryByRole("link", { name: "Go to Import" })).toBeNull();
   });
 
+  it("jobs of a removed recording leave the popover saying Nothing is running", async () => {
+    projectJobs.mockResolvedValue([job("old", { kind: "proxy", target: "removed-rec", status: "failed", error: "boom" })]);
+    renderAt("/p/p1/import");
+    await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
+    const pop = screen.getByRole("dialog", { name: /Jobs/ });
+    expect(within(pop).getByText(/^Nothing is running\./)).toBeInTheDocument();
+  });
+
   it("shows count and overall percent, no ETA before 20 s, ETA after", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
