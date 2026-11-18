@@ -205,3 +205,31 @@ def test_a_foreign_origin_is_refused(client, pid):
     ok = {"Origin": "http://127.0.0.1:8765"}
     assert patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}, headers=ok).status_code == 200
     assert client.get(url(pid), headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_remove_moves_the_clips_edit_aside_and_restore_brings_it_back(client, pid, tmp_path):
+    from setcut.edit.store import clip_edit_path
+    t = drop_t(client, pid)
+    cid = patch(client, pid, {"op": "add_drop", "t": t}).json()["added"]
+    snap = client.get(url(pid)).json()["clips"][0]
+    pdir = client.app.state.services.store.project_dir(pid)
+    path = clip_edit_path(pdir, cid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")  # content is not read by remove / restore
+    assert patch(client, pid, {"op": "remove", "id": cid}).status_code == 200
+    assert not path.exists() and path.with_name(f"{cid}.removed.json").exists()
+    restore = {k: snap[k] for k in ("id", "start", "end", "source", "drop_t", "created_at")} | {"name": None}
+    assert patch(client, pid, {"op": "restore", "clips": [restore]}).status_code == 200
+    assert path.exists()
+
+
+def test_add_every_drop_and_fade_out_over_the_api(client, pid):
+    r = patch(client, pid, {"op": "add_every_drop"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert isinstance(body["added"], list) and len(body["added"]) == len(body["clips"]) >= 1
+    cid = body["clips"][0]["id"]
+    v = patch(client, pid, {"op": "set_fade_out", "id": cid, "seconds": 0.5}).json()["clips"][0]
+    assert v["fade_out_s"] == 0.5 and v["export_state"] == "never" and v["has_edit"] is False
+    bad = patch(client, pid, {"op": "set_fade_out", "id": cid, "seconds": 4.5})
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_op"

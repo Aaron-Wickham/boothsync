@@ -278,3 +278,52 @@ def test_shot_without_framing_loads():
 
 def test_clip_span_constants():
     assert (clips.CLIP_MIN_S, clips.CLIP_MAX_S, clips.BEFORE_BEATS) == (15.0, 60.0, 8)
+
+
+# ------------------------------------------------------------------ add every drop, fade out, list states
+
+def test_add_every_drop_adds_only_missing_drops_in_one_op(a):
+    d1, d2 = a.drops
+    have = clip(*drop_clip_span(a, d1), source="drop", name=None, drop_t=d1.t, id="aaaaaaaaaaaa")
+    cur, added, existing = apply_ops([have], a, ops({"op": "add_every_drop"}), a.duration_s, now=NOW)
+    assert len(cur) == 2 and existing is None and isinstance(added, list) and len(added) == 1
+    new = next(c for c in cur if c.id == added[0])
+    assert new.source == "drop" and new.drop_t == pytest.approx(d2.t)
+    again, added2, _ = apply_ops(cur, a, ops({"op": "add_every_drop"}), a.duration_s)
+    assert again == cur and added2 == []
+    from setcut.clips import needs_analysis
+    assert needs_analysis(ops({"op": "add_every_drop"}))
+
+
+def test_set_fade_out_validates_steps(a):
+    base = [clip(bt(1), bt(9), id="bbbbbbbbbbbb")]
+    (c,), _, _ = apply_ops(base, a, ops({"op": "set_fade_out", "id": "bbbbbbbbbbbb", "seconds": 3.5}), a.duration_s)
+    assert c.fade_out_s == 3.5 and base[0].fade_out_s == 2.0
+    for bad in (4.5, -0.5, 1.2):
+        with pytest.raises(InvalidOp) as e:
+            apply_ops(base, a, ops({"op": "set_fade_out", "id": "bbbbbbbbbbbb", "seconds": bad}), a.duration_s)
+        assert e.value.index == 0
+    with pytest.raises(InvalidOp):
+        apply_ops(base, a, ops({"op": "set_fade_out", "id": "nope", "seconds": 1}), a.duration_s)
+
+
+@pytest.mark.parametrize("seconds,ok", [(14.9, False), (15.0, True), (60.0, True), (60.1, False)])
+def test_views_in_range_edges(a, seconds, ok):
+    (v,) = clip_views([clip(10.0, 10.0 + seconds)], a)
+    assert v.in_range is ok and v.seconds == pytest.approx(seconds)
+
+
+def test_view_list_states(a):
+    from setcut.project.models import LastExport
+    c = clip(10.0, 40.0, fade_out_s=1.5)
+    (v,) = clip_views([c], a)
+    assert (v.has_edit, v.stale, v.export_state, v.fade_out_s) == (False, False, "never", 1.5)
+    (v,) = clip_views([c], a, edit_states={c.id: (True, True)})
+    assert (v.has_edit, v.stale) == (True, True)
+    le = LastExport(path="/x.mp4", at=NOW, fingerprint="f1")
+    c = c.model_copy(update={"last_export": le})
+    assert clips.export_state_of(c, "f1") == "current"
+    assert clips.export_state_of(c, "f2") == "changed"
+    assert clips.export_state_of(c, None) == "changed"
+    assert clip_views([c], a)[0].export_state == "changed"
+    assert clip_views([c], a, fingerprints={c.id: "f1"})[0].export_state == "current"

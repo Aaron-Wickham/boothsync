@@ -206,6 +206,24 @@ class EditService:
         h = clip_inputs_hash(c.a, c.project, c.videos, span, c.settings) if c.a is not None else ""
         return replace(c, span=span, hash=h)
 
+    def clip_edit_states(self, pid: str) -> dict[str, tuple[bool, bool]]:
+        """{clip id: (has_edit, stale)} for every clip that has an edit file, for the clip list.
+        One context for all clips; reads and hashes only, never generates or saves."""
+        c = self._ctx(pid)
+        out: dict[str, tuple[bool, bool]] = {}
+        cams = [cam.id for cam in c.project.cameras]
+        for cl in c.project.clips:
+            edit, unreadable = store.read_edit(c.project_dir, cl.id)
+            if edit is None and not unreadable:
+                continue
+            if edit is None or c.a is None:
+                out[cl.id] = (True, False)
+                continue
+            settings = store.clean_settings(cl.edit_settings, cams) if cl.edit_settings is not None else c.settings
+            h = clip_inputs_hash(c.a, c.project, c.videos, (cl.start, cl.end), settings)
+            out[cl.id] = (True, edit.inputs_hash != h)
+        return out
+
     def context(self, pid: str, clip: str | None = None) -> Ctx:
         """The project, its current analysis and the inputs hash, whatever the edit's state."""
         return self._ctx(pid, clip)
