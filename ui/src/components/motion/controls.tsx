@@ -18,19 +18,25 @@ interface SliderProps {
   disabled?: boolean;
   describedBy?: string;
   onCommit: (intensity: number) => void;
+  /** a pending key change sent after the slider went (its level changed); defaults to onCommit */
+  onFlush?: (intensity: number) => void;
   /** the project the slider was drawn for: a pending key change is never sent into another one */
   scope: string;
   getScope: () => string;
 }
 
-/** Strength 0–100, step 5. Off: stays visible and disabled; the strength is kept for when it is switched back on. */
-export function StrengthSlider({ name, setting, disabled, describedBy, onCommit, scope, getScope }: SliderProps) {
+/**
+ * Strength 0–100, step 5. Off: stays visible and disabled; the strength is kept for when it is switched
+ * back on. A stored strength that isn't a multiple of 5 (a section type keeps its factored 43) moves in
+ * steps of 1, so the thumb and the number always agree.
+ */
+export function StrengthSlider({ name, setting, disabled, describedBy, onCommit, onFlush, scope, getScope }: SliderProps) {
   const [draft, setDraft] = useState<number | null>(null);
   const draftRef = useRef<number | null>(null);
   const timer = useRef(0);
   const down = useRef(false);
-  const live = useRef({ setting, onCommit, getScope });
-  live.current = { setting, onCommit, getScope };
+  const live = useRef({ setting, onCommit, onFlush, getScope });
+  live.current = { setting, onCommit, onFlush, getScope };
 
   const commit = () => {
     window.clearTimeout(timer.current);
@@ -44,7 +50,7 @@ export function StrengthSlider({ name, setting, disabled, describedBy, onCommit,
     () => () => {
       window.clearTimeout(timer.current);
       const v = draftRef.current;
-      if (v !== null && live.current.getScope() === scope && v !== live.current.setting.intensity) live.current.onCommit(v);
+      if (v !== null && live.current.getScope() === scope && v !== live.current.setting.intensity) (live.current.onFlush ?? live.current.onCommit)(v);
     },
     [scope],
   );
@@ -68,7 +74,7 @@ export function StrengthSlider({ name, setting, disabled, describedBy, onCommit,
         className="fx-slider"
         min={0}
         max={100}
-        step={5}
+        step={setting.intensity % 5 === 0 ? 5 : 1}
         value={v}
         disabled={disabled || !setting.on}
         aria-label={`${name} strength`}
@@ -98,6 +104,7 @@ export function MotionControl({
   setting,
   zoom,
   onChange,
+  onFlush,
   disabled,
   describedBy,
   actions,
@@ -109,6 +116,8 @@ export function MotionControl({
   /** "Zoom in up to 6% on drops", "Zoom in 4%", "Motion off", "Mixed" */
   zoom: string;
   onChange: (next: EffectSetting) => void;
+  /** a pending key change sent after its level went (see StrengthSlider); defaults to onChange */
+  onFlush?: (next: EffectSetting) => void;
   disabled: boolean;
   describedBy?: string;
   actions: EditActions;
@@ -128,6 +137,7 @@ export function MotionControl({
             disabled={disabled}
             describedBy={disabled ? describedBy : zoomId}
             onCommit={(intensity) => onChange({ ...setting, intensity })}
+            onFlush={onFlush && ((intensity) => onFlush({ ...setting, intensity }))}
             scope={actions.projectId()}
             getScope={actions.projectId}
           />

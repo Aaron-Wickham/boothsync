@@ -1,7 +1,8 @@
-import { memo, useMemo, type ReactNode } from "react";
-import type { Shot } from "../api/types";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import type { AnalysisData, Edit, EffectSettings, Shot } from "../api/types";
+import { selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
 import { motionWedges } from "../lib/motionRow";
-import type { View } from "../lib/timeline";
+import { xToTime, type View } from "../lib/timeline";
 
 export function MotionLaneHead() {
   return (
@@ -15,29 +16,90 @@ interface Props {
   shots: Shot[];
   view: View;
   widthPx: number;
+  /** the Motion settings and the song map: the zoom and the words come from the ladder (lib/ladder) */
+  fx: EffectSettings | null;
+  data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null;
+  edit: Pick<Edit, "shots"> | null;
+  selection: EditSelection | null;
+  /** clicking a cut's wedge selects that cut (its Motion level on the Motion step) */
+  onSelect: (sel: EditSelection | null) => void;
+  onSeek: (t: number) => void;
   /** drop lines through the row */
   overlay?: ReactNode;
 }
 
 /**
- * The Motion row, under the Cuts row: each shot's Motion as a wedge (zooming in grows across the
- * shot, zooming out shrinks), its height the zoom amount. Decorative.
+ * The Motion row, under the Cuts row (spec §5.3): each cut's Motion as a wedge (zooming in grows across
+ * the cut, zooming out shrinks), its height the zoom size. Hover or focus says what it zooms and where
+ * that comes from; a click selects the cut; a cut with its own Motion carries the amber dot.
  */
-function MotionLane({ shots, view, widthPx, overlay }: Props) {
-  const wedges = useMemo(() => motionWedges(shots, view, widthPx), [shots, view, widthPx]);
+function MotionLane({ shots, view, widthPx, fx, data, edit, selection, onSelect, onSeek, overlay }: Props) {
+  const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit), [shots, view, widthPx, fx, data, edit]);
+  const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
+  const laneRef = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
+  // the tip is placed once, on focus: a pan, zoom or new edit moves the wedge from under it
+  useEffect(() => setTip(null), [view.start, view.end, widthPx, shots]);
+  // one tab stop (roving tabindex); while a wedge has focus, focus follows the selection
+  const want = selectedShots(shots, selection)[0];
+  const stop = wedges.find((w) => w.shot === want)?.shot ?? wedges[0]?.shot;
+  useEffect(() => {
+    const el = laneRef.current;
+    const active = document.activeElement;
+    if (!el || !(active instanceof HTMLElement) || !el.contains(active)) return;
+    const s = el.querySelector<HTMLButtonElement>('button.motion-cut[tabindex="0"]');
+    if (s && s !== active) s.focus();
+  }, [selection]);
+  const anyMotion = wedges.some((w) => w.height > 0) || shots.some((s) => s.effects.some((e) => e.kind === "motion"));
+
+  const onFocus = (text: string) => (e: ReactFocusEvent<HTMLButtonElement>) => {
+    if (!text) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ text, left: Math.max(0, r.left), top: r.top });
+  };
+  const onClick = (s: Shot) => (e: ReactMouseEvent<HTMLButtonElement>) => {
+    onSelect(shotSelection(s));
+    // a pointer seeks where it lands (like a cut on the Cuts row); ↵ goes to the cut's start
+    const el = laneRef.current;
+    if (e.detail === 0 || !el || widthPx <= 0) return onSeek(s.start);
+    const x = Math.min(widthPx, Math.max(0, e.clientX - el.getBoundingClientRect().left));
+    onSeek(Math.min(s.end, Math.max(s.start, xToTime(x, view, widthPx))));
+  };
+
   return (
-    <div className="motion-lane" role="group" aria-label="Motion" data-testid="motion-lane">
-      {wedges.map((w) => (
-        <span
-          key={w.key}
-          className={`motion-wedge ${w.dir}`}
-          style={{ left: `${w.left}px`, width: `${w.width}px`, height: `${Math.max(8, Math.round(w.height * 100))}%` }}
-          aria-hidden="true"
-        />
-      ))}
+    <div ref={laneRef} className="motion-lane" role="group" aria-label="Motion" data-testid="motion-lane">
+      {wedges.map((w) => {
+        const isPicked = picked.has(w.shot);
+        const name = `${w.label}${w.text ? `: ${w.text}` : ""}${w.own ? ", has its own Motion" : ""}${isPicked ? ", selected" : ""}.`;
+        return (
+          <button
+            key={w.key}
+            type="button"
+            className="motion-cut"
+            style={{ left: `${w.left}px`, width: `${w.width}px` } as CSSProperties}
+            tabIndex={w.shot === stop ? 0 : -1}
+            aria-label={name}
+            aria-current={isPicked ? "true" : undefined}
+            title={w.text || undefined}
+            // never a scrub: the click selects the cut and seeks
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={onClick(w.shot)}
+            onFocus={onFocus(w.text)}
+            onBlur={() => setTip(null)}
+          >
+            {w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%` }} aria-hidden="true" />}
+            {w.own && <span className="custom-dot" aria-hidden="true" />}
+          </button>
+        );
+      })}
       {overlay}
+      {tip && (
+        <span className="cut-tip" data-testid="motion-tip" aria-hidden="true" style={{ left: `${tip.left}px`, top: `${tip.top}px` }}>
+          {tip.text}
+        </span>
+      )}
       {shots.length === 0 && <span className="lane-note">No cuts yet</span>}
-      {shots.length > 0 && !shots.some((s) => s.effects.some((e) => e.kind === "motion")) && <span className="lane-note">No Motion on these shots</span>}
+      {shots.length > 0 && !anyMotion && <span className="lane-note">No Motion on these cuts</span>}
     </div>
   );
 }

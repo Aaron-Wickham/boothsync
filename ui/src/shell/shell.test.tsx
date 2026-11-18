@@ -467,6 +467,11 @@ describe("help menu", () => {
     ]);
     expect(group(sheet, "Cuts").getByText("Re-roll the selected cut, range or part")).toBeInTheDocument();
     expect(group(sheet, "Motion").getByText("Effects in preview on or off")).toBeInTheDocument();
+    // only keys the Motion step handles: no camera keys, no edge moves
+    const motionKeys = group(sheet, "Motion").getAllByRole("row").map((r) => r.textContent);
+    expect(motionKeys.some((t) => t?.includes("Previous or next cut: go there and edit that cut's Motion"))).toBe(true);
+    expect(motionKeys.some((t) => t?.includes("camera"))).toBe(false);
+    expect(motionKeys.some((t) => t?.includes("⌥"))).toBe(false);
     expect(group(sheet, "Clips").getByText("In the Clips list: move, jump to, rename, delete")).toBeInTheDocument();
     const timeline = group(sheet, "Everywhere on the timeline");
     for (const t of ["Play or pause", "Zoom to fit", "Undo or redo the last change, song map, edit or clips (one history)", "Go to Clips, or back to the step you were on"])

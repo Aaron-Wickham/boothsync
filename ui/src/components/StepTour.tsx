@@ -18,8 +18,10 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
   motion: {
     name: "Motion",
     steps: [
-      { target: '.tl-heads [data-row="motion"]', title: "The Motion row", body: "Motion zooms in and out on every cut, bigger on drops." },
-      { target: '[data-testid="fx-motion"]', title: "Motion on or off, and how strong", body: "Switch Motion off, or slide it gentler or stronger. The cuts stay as they are." },
+      { target: '.tl-heads [data-row="motion"]', title: "The Motion row", body: "Each cut zooms in or out. The taller the shape, the bigger the zoom. Click a cut to change its Motion." },
+      { target: ".motion-ladder .cuts-head", title: "Where you are", body: "Whole set › song › section type › section › range › cut. Click any of these to go back up. The most specific setting wins." },
+      { target: '[data-testid="fx-motion"]', title: "Motion on or off, and how strong", body: "Switch Motion off, or slide it gentler or stronger, for whatever you're editing. The cuts stay as they are." },
+      { target: ".motion-ladder", title: "A cut's own Motion", body: "Select a cut to give it its own Motion. That locks the cut, so a re-roll keeps it." },
     ],
   },
   clips: {

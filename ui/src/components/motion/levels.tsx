@@ -45,21 +45,44 @@ const ASK_ID = "motion";
 /** The level's result, as `effectiveMotion` reads it now. */
 const resultAt = (c: MotionCtx, level: Level) => effectiveMotion(level, c.fx, c.data, c.edit);
 
+const questionAt = (c: MotionCtx, level: Level) => motionQuestion(motionBeneath(level, c.fx, c.data, c.edit), level);
+
 /** Send `next` at once when nothing more specific is beneath `level`; otherwise hold it and ask. */
 function askAt(c: MotionCtx, level: Level, next: EffectSetting, send: (cover: boolean) => void) {
-  const question = motionQuestion(motionBeneath(level, c.fx, c.data, c.edit), level);
-  c.asker.ask({ id: ASK_ID, value: next, preview: words(next), question, send });
+  c.asker.ask({ id: ASK_ID, value: next, preview: words(next), question: questionAt(c, level), send });
+}
+
+/**
+ * A pending arrow-key strength flushed after its level went (no blur): there is no level left to ask
+ * on, so it is sent only when nothing is beneath; otherwise it is dropped, and said.
+ */
+function flushAt(c: MotionCtx, level: Level, send: (cover: boolean) => void) {
+  if (questionAt(c, level)) c.actions.say("Motion change cancelled.");
+  else send(false);
 }
 
 /** The switch and strength (with the pending value while it is asked about), the zoom line and the source line. */
-function LevelControl({ c, r, label, onChange, source }: { c: MotionCtx; r: MotionResult; label?: string; onChange: (next: EffectSetting) => void; source?: ReactNode }) {
+function LevelControl({ c, r, label, onChange, onFlush, source }: { c: MotionCtx; r: MotionResult; label?: string; onChange: (next: EffectSetting) => void; onFlush?: (next: EffectSetting) => void; source?: ReactNode }) {
   const shown = c.asker.shown<EffectSetting>(ASK_ID, r.setting);
   return (
     <Asked id={ASK_ID} asker={c.asker}>
-      <MotionControl label={label} setting={shown} zoom={r.zoom} onChange={onChange} disabled={c.disabled} describedBy={c.describedBy} actions={c.actions}>
+      <MotionControl label={label} setting={shown} zoom={r.zoom} onChange={onChange} onFlush={onFlush} disabled={c.disabled} describedBy={c.describedBy} actions={c.actions}>
         {source}
       </MotionControl>
     </Asked>
+  );
+}
+
+/** A level whose change asks first when more specific Motion is beneath it. */
+function AskedControl({ c, r, level, send, source }: { c: MotionCtx; r: MotionResult; level: Level; send: (next: EffectSetting, cover: boolean) => void; source?: ReactNode }) {
+  return (
+    <LevelControl
+      c={c}
+      r={r}
+      onChange={(next) => askAt(c, level, next, (cover) => send(next, cover))}
+      onFlush={(next) => flushAt(c, level, (cover) => send(next, cover))}
+      source={source}
+    />
   );
 }
 
@@ -80,7 +103,7 @@ export function SetLevel({ c, defaults, engineDown, noEdit }: { c: MotionCtx; de
   const stale = c.view.status === "stale" && !!c.edit;
   return (
     <div className="stack cuts-level motion-level">
-      <LevelControl c={c} r={r} onChange={(next) => askAt(c, level, next, (cover) => c.actions.motionSet(next, cover))} />
+      <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
       {noEdit}
       {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
       {kinds.length > 0 && (
@@ -134,10 +157,11 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
         <h3 className="cuts-title">{kindName(kind)}</h3>
         <p className="muted">{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}. Changes here apply to every ${one}.`}</p>
       </div>
-      <LevelControl
+      <AskedControl
         c={c}
         r={r}
-        onChange={(next) => askAt(c, level, next, (cover) => c.actions.motionKind(kind, next, cover))}
+        level={level}
+        send={(next, cover) => c.actions.motionKind(kind, next, cover)}
         source={<Source text={r.text} note={r.note} onReset={() => c.actions.motionKind(kind, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
       <p className="muted help">{`Click a single ${one} or cut to change just that one.`}</p>
@@ -158,10 +182,11 @@ export function SongLevel({ c, songId }: { c: MotionCtx; songId: string }) {
   return (
     <div className="stack cuts-level motion-level">
       <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(inSong.length, "cut")}`}</h3>
-      <LevelControl
+      <AskedControl
         c={c}
         r={r}
-        onChange={(next) => askAt(c, level, next, (cover) => c.actions.motionSong(songId, next, cover))}
+        level={level}
+        send={(next, cover) => c.actions.motionSong(songId, next, cover)}
         source={<Source text={r.text} onReset={() => c.actions.motionSong(songId, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
     </div>
@@ -179,10 +204,11 @@ export function SectionLevel({ c, partId }: { c: MotionCtx; partId: string }) {
   return (
     <div className="stack cuts-level motion-level">
       <h3 className="cuts-title">{sectionName(p, c.data, true)}</h3>
-      <LevelControl
+      <AskedControl
         c={c}
         r={r}
-        onChange={(next) => askAt(c, level, next, (cover) => c.actions.motionSections([range], () => next, cover))}
+        level={level}
+        send={(next, cover) => c.actions.motionSections([range], () => next, cover)}
         source={<Source text={r.text} onReset={() => c.actions.motionSections([range], () => null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
     </div>
@@ -224,6 +250,12 @@ export function RangeLevel({ c, range }: { c: MotionCtx; range: EditRange }) {
       </div>
     );
   }
+  if (parts.length === 0)
+    return (
+      <div className="stack cuts-level motion-level">
+        <p className="muted">Nothing to change here.</p>
+      </div>
+    );
   const r = resultAt(c, level);
   const shownAt = (p: EditRange) => {
     const part = parts.find((x) => Math.abs(x.start - p.start) < EPS);
@@ -232,16 +264,13 @@ export function RangeLevel({ c, range }: { c: MotionCtx; range: EditRange }) {
   return (
     <div className="stack cuts-level motion-level">
       <h3 className="cuts-title">{`Applies to ${plural(parts.length, "section")}`}</h3>
-      {parts.length > 0 && (
-        <LevelControl
-          c={c}
-          r={r}
-          onChange={(next) =>
-            askAt(c, level, next, (cover) => c.actions.motionSections(parts.map(span), (p) => (next.on !== r.setting.on ? { ...shownAt(p), on: next.on } : next), cover))
-          }
-          source={r.mixed ? undefined : <Source text={r.text} />}
-        />
-      )}
+      <AskedControl
+        c={c}
+        r={r}
+        level={level}
+        send={(next, cover) => c.actions.motionSections(parts.map(span), (p) => (next.on !== r.setting.on ? { ...shownAt(p), on: next.on } : next), cover)}
+        source={r.mixed ? undefined : <Source text={r.text} />}
+      />
     </div>
   );
 }

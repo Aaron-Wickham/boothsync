@@ -8,7 +8,7 @@ import { memo, useId, useMemo } from "react";
 import type { AnalysisData, EditView, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
 import { crumbs, type Level } from "../lib/ladder";
-import type { EditActions } from "../lib/useEditActions";
+import { motionPartialText, type EditActions } from "../lib/useEditActions";
 import type { SaveDefaults } from "../lib/useSaveDefaults";
 import { Ladder } from "../ui/Ladder";
 import type { Asker } from "./cuts/Ask";
@@ -57,7 +57,7 @@ function MotionPanelImpl({ view, data, level: want, onLevel, actions: a, asker, 
   };
   const path = crumbs(level, d, edit);
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;
-  const state = a.fxSave ? (a.busy ?? (a.saveFail ? null : a.changed ? "Saved" : "")) : "";
+  const state = a.fxSave ? (a.busy ?? (a.saveFail || a.motionPartial ? null : a.changed ? "Saved" : "")) : "";
 
   let body;
   switch (level.kind) {
@@ -88,7 +88,7 @@ function MotionPanelImpl({ view, data, level: want, onLevel, actions: a, asker, 
           <span className="save-state muted" data-testid="fx-save">
             {state ?? (
               <>
-                <span className="danger-text">Not saved. </span>
+                <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
                 <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
                   Try again
                 </button>

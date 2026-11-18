@@ -25,8 +25,9 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
-import { api, subscribe } from "../api/client";
+import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
+import { RangeLevel, type MotionCtx } from "../components/motion/levels";
 import { resetFxPreview } from "../lib/useProgramEffects";
 
 let emit: (e: EngineEvent) => void = () => {};
@@ -446,6 +447,43 @@ describe("Motion panel: the timeline", () => {
     expect(part(/^Build, Song 1/)).not.toHaveAccessibleName(/has its own setting/);
   });
 
+  it("the Motion row: each cut's wedge says what it zooms and where from; a click selects the cut as the Motion level", async () => {
+    const shots = SHOTS.map((s) => (s.start === 500 ? { ...s, motion: ON(20), locked: true } : s));
+    begin({ kinds: { calm: OFF(50) } }, shots);
+    renderScreen();
+    const row = within(await screen.findByRole("group", { name: "Motion" }));
+    const cut3 = await row.findByRole("button", { name: "Cut 3: Zoom in 6% · from Whole set." });
+    expect(cut3).toHaveAttribute("title", "Zoom in 6% · from Whole set");
+    expect(row.getByRole("button", { name: "Cut 1: Motion off · from All calm." })).toBeInTheDocument();
+    const cut4 = row.getByRole("button", { name: "Cut 4: Zoom in 2% · this cut's own, has its own Motion." });
+    expect(cut4.querySelector(".custom-dot")).not.toBeNull();
+    expect(cut3.querySelector(".custom-dot")).toBeNull();
+    // the wedge's height is the zoom over 12%: 6% is half
+    expect(cut3.querySelector<HTMLElement>(".motion-wedge")?.style.height).toBe("50%");
+    expect(row.getByRole("button", { name: /^Cut 1:/ }).querySelector(".motion-wedge")).toBeNull();
+    // focus shows the same words
+    fireEvent.focus(cut3);
+    expect(screen.getByTestId("motion-tip")).toHaveTextContent("Zoom in 6% · from Whole set");
+    fireEvent.blur(cut3);
+    expect(screen.queryByTestId("motion-tip")).toBeNull();
+
+    fireEvent.click(cut3);
+    const p = await panel();
+    expect(current(p)).toHaveTextContent("Cut 3");
+    expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
+    expect(row.getByRole("button", { name: /^Cut 3:.*, selected\.$/ })).toHaveAttribute("aria-current", "true");
+    // the same cut is selected on the Cuts row
+    expect(within(await editLane()).getByRole("button", { name: /^Shot 3,.*selected/ })).toBeInTheDocument();
+  });
+
+  it("the Motion row follows a change at once: a strength change grows every wedge", async () => {
+    renderScreen();
+    const row = within(await screen.findByRole("group", { name: "Motion" }));
+    await row.findByRole("button", { name: "Cut 3: Zoom in 6% · from Whole set." });
+    slide(await panel(), 100);
+    expect(await row.findByRole("button", { name: "Cut 3: Zoom in 12% · from Whole set." })).toBeInTheDocument();
+  });
+
   it("the Drops step's part inspector has no Motion of its own any more", async () => {
     renderScreen("/p/p1/drops");
     await editLane();
@@ -453,5 +491,90 @@ describe("Motion panel: the timeline", () => {
     const side = within(await screen.findByRole("region", { name: "Song map details" }));
     expect(side.queryByText("Motion here")).toBeNull();
     expect(side.queryByText("Effects here")).toBeNull();
+  });
+});
+
+describe("Motion panel: review follow-ups", () => {
+  it("half saved: the settings took but the cuts' clears failed — it says so, one undo step, and asks the engine again", async () => {
+    const shots = SHOTS.map((s) => (s.start === 500 || s.start === 1400 ? { ...s, motion: ON(20), locked: true } : s));
+    begin({}, shots);
+    renderScreen();
+    const p = await panel();
+    a.patchShots.mockRejectedValueOnce(new ApiError(500, "boom"));
+    const gets = a.getEdit.mock.calls.length;
+    slide(p, 60);
+    fireEvent.click(p.getByRole("button", { name: "Change them too" }));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
+    expect(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    await waitFor(() => expect(live()).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again."));
+    await waitFor(() => expect(a.getEdit.mock.calls.length).toBeGreaterThan(gets));
+    // one undo step puts the settings back (the cuts never changed, so there is nothing to restore there); a second sends nothing
+    undoKey();
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
+    expect(a.patchEffects.mock.calls[1][1]).toMatchObject({ motion: ON(50) });
+    await waitFor(() => expect(live()).toHaveTextContent("Undid: Change Motion."));
+    undoKey();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchEffects).toHaveBeenCalledTimes(2);
+    expect(a.patchShots).toHaveBeenCalledTimes(1);
+  });
+
+  it("an arrow-key strength change still pending when the level changes goes to its own level when nothing is beneath", async () => {
+    renderScreen();
+    const p = await panel();
+    fireEvent.change(slider(p), { target: { value: "70" } }); // a key: sent 400 ms later, or when the level goes
+    fireEvent.click(part(/^Drop, Song 1/));
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: ON(70) }));
+    expect(current(await panel())).toHaveTextContent("Drop 1 · Song 1");
+  });
+
+  it("a pending arrow-key change that would need a question is dropped, not asked on another level", async () => {
+    begin({ parts: [{ t: 505, effects: { motion: ON(30) } }] });
+    renderScreen();
+    let p = await panel();
+    fireEvent.change(slider(p), { target: { value: "70" } });
+    fireEvent.click(part(/^Build, Song 1/));
+    await waitFor(() => expect(live()).toHaveTextContent("Motion change cancelled."));
+    p = await panel();
+    expect(current(p)).toHaveTextContent("Build 1 · Song 1");
+    expect(p.queryByRole("button", { name: /^Keep / })).toBeNull();
+    expect(p.queryByText(/has its own Motion/)).toBeNull();
+    await new Promise((r) => setTimeout(r, 450));
+    expect(a.patchEffects).not.toHaveBeenCalled();
+  });
+
+  it("a stored strength that isn't a multiple of 5 shows the same number on the thumb and the label", async () => {
+    begin({ kinds: { build: ON(43) } });
+    renderScreen();
+    const p = await openKind(/^All builds/);
+    expect(slider(p)).toHaveValue("43");
+    expect(slider(p)).toHaveAttribute("step", "1");
+    expect(p.getByTestId("fx-motion").querySelector(".fx-value")).toHaveTextContent("43");
+    // a multiple of 5 keeps steps of 5
+    fireEvent.click(p.getByRole("button", { name: "Whole set" }));
+    expect(slider(await panel())).toHaveAttribute("step", "5");
+  });
+
+  it("the lane head, Unlock all and its dialog say cuts on the Motion step", async () => {
+    begin({}, SHOTS.map((s, i) => (i === 2 ? { ...s, locked: true } : s)));
+    renderScreen();
+    await editLane();
+    expect(screen.getByTestId("edit-head")).toHaveTextContent(/9 cuts/);
+    const p = await panel();
+    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unlock all cuts…" }));
+    expect(screen.getByRole("dialog", { name: "Unlock all cuts?" })).toBeInTheDocument();
+  });
+
+  it("a range with no sections and no cuts says there is nothing to change", () => {
+    const view = viewNow();
+    const c = { view, fx: view.effects, data: ready(), edit: view.edit, shots: SHOTS, disabled: false, onLevel: () => {} } as unknown as MotionCtx;
+    // after the last section and the last cut (1990 s): nothing there
+    render(<RangeLevel c={c} range={{ start: 1992, end: 1998 }} />);
+    expect(screen.getByText("Nothing to change here.")).toBeInTheDocument();
+    expect(screen.queryByText(/Applies to/)).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });

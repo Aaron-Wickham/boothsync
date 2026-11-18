@@ -645,9 +645,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- one undo history over the song map, the edit and the clip bank, in time order (UX spec Ruling 7) ----
   const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
-  // the Cuts step says "cut" in every message (the edit's verbs and undo labels say "shot" elsewhere)
   const onCutsStep = step === "cuts";
-  const editSpeak = useCallback((text: string) => speak(onCutsStep ? cutWords(text) : text), [speak, onCutsStep]);
+  // the Cuts and Motion steps say "cut" in every message (the edit's verbs and undo labels say "shot" elsewhere)
+  const sayCut = step === "cuts" || step === "motion";
+  const editSpeak = useCallback((text: string) => speak(sayCut ? cutWords(text) : text), [speak, sayCut]);
   const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak: editSpeak, data: mapData });
   // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
   const opTick = actions.opTick;
@@ -950,13 +951,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
       { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
-      { label: onCutsStep ? "Unlock all cuts…" : "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
+      { label: sayCut ? "Unlock all cuts…" : "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios || oneCamera, run: () => resetMix.current() },
       { label: "Use these settings for new projects", disabled: readOnly, run: defaults.save },
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, onCutsStep, actions, videoView, toggleView, defaults.save, readOnly],
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, sayCut, actions, videoView, toggleView, defaults.save, readOnly],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   // ---- the Cuts and Motion panels' ladder: the level the selection (or a crumb) picks, one for both steps ----
@@ -1110,7 +1111,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead noun={onCutsStep ? "cut" : "shot"} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
+        head: <EditLaneHead noun={sayCut ? "cut" : "shot"} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -1134,7 +1135,20 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             edgeDrag={cutEdges}
           />
         ),
-        motion: <MotionLane shots={shots} view={view} widthPx={widthPx} overlay={dropLines} />,
+        motion: (
+          <MotionLane
+            shots={shots}
+            view={view}
+            widthPx={widthPx}
+            fx={editView?.effects ?? null}
+            data={mapData ?? null}
+            edit={editView?.edit ?? null}
+            selection={editSel}
+            onSelect={selectShots}
+            onSeek={seekTo}
+            overlay={dropLines}
+          />
+        ),
       }
     : null;
   // Show suggested drops / Show beat warnings (transport): what the Songs & sections row draws
@@ -1451,7 +1465,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         />
       )}
       {mapUi.dialog}
-      <UnlockDialog actions={actions} noun={onCutsStep ? "cut" : "shot"} />
+      <UnlockDialog actions={actions} noun={sayCut ? "cut" : "shot"} />
       {shotMenu && (
         <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Shot actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
       )}

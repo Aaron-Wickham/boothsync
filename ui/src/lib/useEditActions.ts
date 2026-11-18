@@ -37,6 +37,8 @@ export interface EditActions {
   genFail: { detail: string } | null;
   /** a "Not saved" reason for any other failed request: null, or the words after "Not saved." */
   saveFail: string | null;
+  /** "Change them too" half saved: the Motion settings took, but this many cuts kept their own (null: not that) */
+  motionPartial: number | null;
   generate: () => void;
   updateEdit: () => void;
   rerollAll: () => void;
@@ -110,6 +112,8 @@ interface Args {
   data?: Data | null;
 }
 
+/** "Change them too" half saved: the settings took, the cuts' clears failed */
+export const motionPartialText = (n: number) => `Motion changed, but ${n === 1 ? "1 cut kept its own" : `${n} cuts kept their own`}. Try again.`;
 const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : e.detail || "Try again.");
 
 /** The edit verbs: each runs one request on useEdit, then (once the new view has been drawn) announces the result. */
@@ -126,6 +130,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const byHand = useCallback((...ts: number[]) => setHandCuts((h) => [...h.filter((x) => !ts.some((t) => Math.abs(t - x) < 1e-6)), ...ts]), []);
   const [genFail, setGenFail] = useState<{ detail: string } | null>(null);
   const [saveFail, setSaveFail] = useState<string | null>(null);
+  const [motionPartial, setMotionPartial] = useState<number | null>(null);
   const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number } | null>(null);
   const [kind, setKind] = useState<"Saving…" | "Updating…">("Saving…");
   const lastGen = useRef<GenerateOptions>({});
@@ -155,6 +160,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       setKind(what);
       setFxSave(false);
       setSaveFail(null);
+      setMotionPartial(null);
       setOpFail(null);
       if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
@@ -278,6 +284,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const projectId = useCallback(() => live.current.project.id, []);
   const retrySave = useCallback(() => {
     setSaveFail(null);
+    setMotionPartial(null);
     void live.current.edit.refetch();
   }, []);
   const cancelUnlock = useCallback(() => setUnlockAsk(null), []);
@@ -394,7 +401,24 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     (change: MotionChange, label: string, ok: string) => {
       const ops = change.cuts.map((t) => cutMotionOp(t, null));
       if (!Object.keys(change.patch).length && !ops.length) return;
-      run("Saving…", () => (ops.length ? live.current.edit.setEffectsAndOps(change.patch, ops, label) : live.current.edit.setEffects(change.patch, label)), () => ok);
+      let partial = false;
+      run(
+        "Saving…",
+        () => (ops.length ? live.current.edit.setEffectsAndOps(change.patch, ops, label, () => (partial = true)) : live.current.edit.setEffects(change.patch, label)),
+        () => ok,
+        (err) => {
+          // the settings took, the cuts' clears did not: not "Not saved"
+          setGenFail(null);
+          if (partial) {
+            setMotionPartial(ops.length);
+            live.current.speak(motionPartialText(ops.length));
+            return;
+          }
+          const r = reasonOf(err);
+          setSaveFail(r);
+          live.current.speak(`Not saved. ${r}`);
+        },
+      );
       setFxSave(true);
     },
     [run],
@@ -479,10 +503,10 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const busy = edit.saving ? kind : null;
   return useMemo(
     () => ({
-      blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
+      blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
       toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say,
       setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
+    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
   );
 }

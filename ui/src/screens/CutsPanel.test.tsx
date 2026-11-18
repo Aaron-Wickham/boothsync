@@ -842,7 +842,7 @@ describe("Cuts step words and the one-camera menu", () => {
 
   it("other steps keep shots in the lane head", async () => {
     render(
-      <MemoryRouter initialEntries={["/p/p1/motion"]}>
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
         <App />
       </MemoryRouter>,
     );

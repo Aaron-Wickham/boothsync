@@ -67,9 +67,10 @@ export interface EditHook {
   setEffects: (patch: EffectSettingsPatch, label?: string) => Promise<boolean>;
   /**
    * Effect settings and shot ops together, one undo step (Motion's "Change them too": the patch, then
-   * the cuts' `set_motion` clears). Either may be empty; undo puts both back.
+   * the cuts' `set_motion` clears). Either may be empty; undo puts both back. `onPartial` is called when
+   * the settings took but the ops failed (still one undo step; the edit is fetched again).
    */
-  setEffectsAndOps: (patch: EffectSettingsPatch, ops: ShotOp[], label: string) => Promise<boolean>;
+  setEffectsAndOps: (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => Promise<boolean>;
   /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
   applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
   undo: () => Promise<boolean>;
@@ -219,6 +220,8 @@ export function useEdit(projectId: string): EditHook {
     partial?: () => boolean;
     /** a multi-call step that failed after a first call took: still one undo step back to before it */
     recordPartial?: boolean;
+    /** a half-done step is not an error here: the caller says what happened (Motion's "Change them too") */
+    quietPartial?: boolean;
     /** a 400 with a plain `reason` is a refusal (shown by the control that sent it), not an error */
     refusable?: boolean;
   }
@@ -256,8 +259,9 @@ export function useEdit(projectId: string): EditHook {
             setRefused(err);
             return false;
           }
-          setError(err);
-          if (p.recordPartial && p.partial?.()) p.onDone(prev);
+          const half = !!p.partial?.();
+          if (!(half && p.quietPartial)) setError(err);
+          if (p.recordPartial && half) p.onDone(prev);
           if (err.status === 409 || p.partial?.()) void load(true); // the view may be stale; keep the reason on screen
           return false;
         }
@@ -310,7 +314,7 @@ export function useEdit(projectId: string): EditHook {
   );
 
   const setEffectsAndOps = useCallback(
-    async (patch: EffectSettingsPatch, ops: ShotOp[], label: string) => {
+    async (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => {
       const both = Object.keys(patch).length > 0 && ops.length > 0;
       let took = false;
       return mutate(() => ({
@@ -321,11 +325,19 @@ export function useEdit(projectId: string): EditHook {
             v = await api.patchEffects(idRef.current, patch);
             took = true;
           }
-          if (ops.length) v = await api.patchShots(idRef.current, ops);
+          if (ops.length) {
+            try {
+              v = await api.patchShots(idRef.current, ops);
+            } catch (e) {
+              if (took) onPartial?.();
+              throw e;
+            }
+          }
           return v!;
         },
         partial: () => both && took,
         recordPartial: true,
+        quietPartial: !!onPartial,
         refusable: !both,
         optimistic: (v) => applyOpsOptimistic({ ...v, effects: { ...v.effects, ...patch } }, ops),
         onDone: (prev) => record(label, prev),

@@ -978,13 +978,13 @@ describe("Timeline: rows follow the step", () => {
     expect(track("cuts")).toHaveAttribute("data-size", "short");
   });
 
-  it("shots without Motion say so in the Motion row", async () => {
+  it("cuts without Motion say so in the Motion row", async () => {
     const shot: Shot = { start: 100, end: 200, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
     const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
     const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: [shot], stats: { alive: 50, shots: 1, median_shot_beats: 8, shares: [] }, notes: [] };
     a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
     renderAt("/p/p1/motion");
-    expect(await screen.findByText("No Motion on these shots")).toBeInTheDocument();
+    expect(await screen.findByText("No Motion on these cuts")).toBeInTheDocument();
   });
 
   it("the Motion row sits under the Cuts row and says when there are no cuts", async () => {
@@ -1298,7 +1298,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
 
   for (const [id, path, name, first, rest] of [
     ["cuts", "cuts", "Cuts", "The Cuts row", ["Where you are", "Section types", "A cut's length", "Re-roll"]],
-    ["motion", "motion", "Motion", "The Motion row", ["Motion on or off, and how strong"]],
+    ["motion", "motion", "Motion", "The Motion row", ["Where you are", "Motion on or off, and how strong", "A cut's own Motion"]],
     ["clips", "clips", "Clips", "Your clips", ["Add as clip"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {

@@ -554,6 +554,17 @@ const zoomPctOf = (m: MotionHere) => (active(m.setting) ? Math.round(m.setting.i
 /** "30", or "off" */
 const motionWord = (m: MotionHere) => (active(m.setting) ? String(shownStrength(m)) : "off");
 
+/**
+ * The Motion row's words for one cut: what it zooms and where that comes from ("Zoom in 6% · from All
+ * drops", "Motion off · from Song 2", "Zoom in 2% · this cut's own").
+ */
+export function cutMotionLine(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data): string {
+  const m = mid(shot);
+  const here = motionHere(fx, a, owner(a.parts, m), owner(a.songs, m), null, shot.motion);
+  const what = active(here.setting) ? `Zoom in ${zoomPctOf(here)}%` : "Motion off";
+  return here.from === "cut" ? `${what} · this cut's own` : `${what} · from ${here.name}`;
+}
+
 /** A level's result. `upTo`: whole set and song show their stored strength and the zoom on drops. */
 function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, upTo = false): MotionResult {
   const shown = upTo ? { ...m, factor: 1 } : m;
