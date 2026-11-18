@@ -74,6 +74,15 @@ def test_inputs_hash_follows_its_inputs():
     assert store.inputs_hash(make(100, drops=[dict(beat=40)]), project(), {}) != base
 
 
+def test_confirming_a_drop_changes_the_hash_only_where_the_cuts_read_it():
+    sure = store.inputs_hash(make(100, drops=[dict(beat=40)]), project(), {})
+    assert store.inputs_hash(make(100, drops=[dict(beat=40, confirmed=True)]), project(), {}) == sure
+    unsure = dict(beat=40, beat_unsure=True)
+    stretch = store.inputs_hash(make(100, drops=[unsure], unsure=[(32, 48)]), project(), {})
+    assert store.inputs_hash(make(100, drops=[dict(unsure, confirmed=True)], unsure=[(32, 48)]),
+                             project(), {}) != stretch
+
+
 def test_ratios_of_unknown_cameras_are_dropped_at_read_time():
     p = project()
     p.edit_settings = EditSettings(ratios={"c1": 60, "gone": 40},
