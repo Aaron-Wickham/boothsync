@@ -1,8 +1,8 @@
-/** The Cuts, Motion and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
+/** The Cuts, Motion, Export and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
 import { useHelpTour } from "../lib/help";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
 
-export type TourStepName = "cuts" | "motion" | "clips";
+export type TourStepName = "cuts" | "motion" | "export" | "clips";
 
 export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] }> = {
   cuts: {
@@ -22,6 +22,14 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
       { target: ".motion-ladder .cuts-head", title: "Where you are", body: "Whole set › song › section type › section › range › cut. Click any of these to go back up. The most specific setting wins." },
       { target: '[data-testid="fx-motion"]', title: "Motion on or off, and how strong", body: "Switch Motion off, or slide it gentler or stronger, for whatever you're editing. The cuts stay as they are." },
       { target: ".motion-ladder", title: "A cut's own Motion", body: "Select a cut to give it its own Motion. That locks the cut, so a re-roll keeps it." },
+    ],
+  },
+  export: {
+    name: "Export",
+    steps: [
+      { target: ".export-ends", title: "Where the video starts and ends", body: "The video starts a little before the music and ends a little after it. Drag the handles on the timeline, or use \u2212 and + here." },
+      { target: ".export-room", title: "Room sound", body: "The camera mic you hear before the music starts and after it ends. Pick the one that sounds best; Hear it plays it." },
+      { target: ".export-go", title: "Export to Premiere", body: "Saves one file for Premiere with your cuts, Motion and fades. Your original files stay where they are." },
     ],
   },
   clips: {

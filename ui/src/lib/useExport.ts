@@ -60,12 +60,15 @@ const labelOf = (partial: Partial<ExportSettings>, prev: ExportSettings) => {
 type Stacks = { undo: ExportHistoryEntry[]; redo: ExportHistoryEntry[] };
 
 /**
- * The project's Premiere export: its view (settings, what they come to, whether it can run) fetched on mount,
- * on `project_changed` and on reconnect. Requests run one at a time. A change waits for the engine's answer
+ * The project's Premiere export: its view (settings, what they come to, whether it can run).
+ * When to read it: answering `done` makes the engine rebuild the whole sequence once an export exists, so
+ * the view is read on mount (for the step bar's ✓), on entering the Export step (`active` turning true),
+ * and on `project_changed` / reconnect only while the step is shown or while the ✓ shows (a change may
+ * have made the export out of date; off the step nothing can make it done again, that takes an export). Requests run one at a time. A change waits for the engine's answer
  * (it clamps the numbers), then the settings before it become an undo step stamped with the time of the change.
  * Undo / redo keep their own stacks and send the whole settings back.
  */
-export function useExport(projectId: string): ExportHook {
+export function useExport(projectId: string, active = true): ExportHook {
   const [view, setViewState] = useState<ExportView | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -129,9 +132,20 @@ export function useExport(projectId: string): ExportHook {
     };
   }, [projectId, refetch, setView, setStacks]);
 
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  // entering the step: read it again (the first read is the mount's)
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) void refetch();
+    wasActive.current = active;
+  }, [active, refetch]);
+
   useEngineEvents((e) => {
-    if (e.type === "reconnected") void refetch();
-    else if (e.type === "project_changed" && e.project_id === idRef.current) void refetch();
+    const wanted = activeRef.current || !!viewRef.current?.done;
+    // a first read that never answered (engine away at load) is retried on reconnect, step or not
+    if (e.type === "reconnected" && (wanted || !viewRef.current)) void refetch();
+    else if (e.type === "project_changed" && e.project_id === idRef.current && wanted) void refetch();
   });
 
   /** One request, after every earlier one; `run` returns whether it took. */

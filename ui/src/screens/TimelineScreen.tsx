@@ -8,6 +8,8 @@ import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
 import { CutsPanel } from "../components/CutsPanel";
 import { MotionPanel } from "../components/MotionPanel";
+import { ExportPanel, useRevealExport } from "../components/ExportPanel";
+import { blockedText } from "../lib/exportPanel";
 import { useLadderLevel } from "../lib/useLadderLevel";
 import { customMarks, motionMarks, whyText } from "../lib/ladder";
 import { useAsk } from "../components/cuts/Ask";
@@ -175,7 +177,7 @@ function release(el: HTMLMediaElement) {
   el.load();
 }
 
-/** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion or Clips). */
+/** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { project, jobs, readOnly } = useProjectContext();
   const fps = project.settings.fps ?? DEFAULT_FPS;
@@ -484,8 +486,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (editKnown) setStatus({ hasEdit });
   }, [editKnown, hasEdit, setStatus]);
-  // Export is done when the engine says the written project still matches the edit
-  const exportHook = useExport(project.id);
+  // Export is done when the engine says the written project still matches the edit; the view is read
+  // on load (for the ✓), on entering the step, and on changes only while on it or while the ✓ shows
+  const exportHook = useExport(project.id, step === "export");
   const exportDone = exportHook.view?.done;
   useEffect(() => {
     if (exportDone !== undefined) setStatus({ exportDone });
@@ -581,9 +584,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const clipsHook = useClips(project.id);
   const onClips = step === "clips";
   const navigate = useNavigate();
-  /** the last of Drops / Cuts / Motion shown: where ⇧C from Clips goes back to */
-  const lastEditStep = useRef<Exclude<TimelineStep, "clips">>("drops");
-  if (step !== "clips") lastEditStep.current = step;
+  const revealExport = useRevealExport(project.id);
+  /** the last of Drops / Cuts / Motion shown: where ⇧C from Clips goes back to (never Export: it edits nothing) */
+  const lastEditStep = useRef<Exclude<TimelineStep, "clips" | "export">>("drops");
+  if (step !== "clips" && step !== "export") lastEditStep.current = step;
   const stepRef = useRef(step);
   stepRef.current = step;
   /** Go to Clips (⇧C, a clip shown), or back to the step you were on (else Drops). */
@@ -1281,8 +1285,41 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         )
       : null;
   const clipsPanel = onClips && master !== "unset" && lanes.length > 0 ? <ClipsPanel count={clipsHook.clips.length}>{clipList}</ClipsPanel> : null;
+  // ---- the Export step: the panel has the one amber (Export to Premiere); the strip says what to do, plainly ----
+  const onExport = step === "export";
+  const exportView = exportHook.view;
+  const exportOn = onExport && master !== "unset" && lanes.length > 0;
+  const exportPanel = exportOn ? <ExportPanel project={project} exp={exportHook} /> : null;
+  const exportBlock = exportView && exportView.status === "blocked" ? blockedText(exportView.blocked_reason) : null;
+  const exportedTo = exportView?.done ? exportView.last_export : null;
+  const exportStrip = exportOn ? (
+    <div className="step-strip export-strip">
+      {exportBlock ? (
+        <NextStepStrip
+          title={`${exportBlock.title}.`}
+          secondary={
+            exportBlock.link && (
+              <Link className="next-step-link" to={`/p/${project.id}/${exportBlock.link}`}>
+                {exportBlock.link === "cuts" ? "Go to Cuts" : "Go to Sync"}
+              </Link>
+            )
+          }
+        >
+          {exportBlock.body}
+        </NextStepStrip>
+      ) : exportedTo ? (
+        <NextStepStrip title="Exported. Open Premiere and choose File › Import." secondary={<Button onClick={() => revealExport(exportedTo.path)}>Show in Finder</Button>}>
+          Change anything and export again: each export is a new file.
+        </NextStepStrip>
+      ) : (
+        <NextStepStrip title="Set where the video starts and ends, pick the room sound, then export.">
+          The picture fades up from black and the room sound rises, then hands over to your master as the music starts.
+        </NextStepStrip>
+      )}
+    </div>
+  ) : null;
   // the panel beside the video: on Drops the video stands alone (one amber per state)
-  const topPanel = onDrops ? null : onClips ? clipsPanel : editPanel;
+  const topPanel = onDrops ? null : onClips ? clipsPanel : onExport ? exportPanel : editPanel;
 
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
@@ -1303,8 +1340,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {cutsStrip}
       {motionStrip}
       {clipsStrip}
+      {exportStrip}
       {onDrops && <DropsTour ready={walkable} />}
-      {step !== "drops" && step !== "export" && <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : hasEdit} />}
+      {step !== "drops" && (
+        <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : onExport ? !!exportPanel && exportView?.status === "ready" : hasEdit} />
+      )}
 
       {master === "unset" && (
         <div className="notice stack-gap" role="status">

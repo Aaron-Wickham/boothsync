@@ -4,7 +4,7 @@ import { projectSteps } from "../lib/steps";
 import { useTimelineStatus } from "../lib/timelineStatus";
 import { StepTrail } from "../ui/StepTrail";
 
-/** The six-step bar; it doubles as a status bar: Sync carries the live attention count, Drops / Cuts / Motion what the Timeline reports. */
+/** The seven-step bar; it doubles as a status bar: Sync carries the live attention count, Drops / Cuts / Motion / Export what the Timeline reports. */
 export default function StepNav({ projectId, project, jobs }: { projectId: string; project: Project; jobs: Job[] }) {
   const { pathname } = useLocation();
   const { dropsProgress, hasEdit, exportDone } = useTimelineStatus();

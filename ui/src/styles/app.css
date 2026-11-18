@@ -126,7 +126,7 @@ a.btn:hover { text-decoration: none; }
 .app-bar { position: sticky; top: 0; z-index: var(--z-appbar); }
 .app-bar .sep { color: var(--text-muted); }
 .project-name { font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the six-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
+/* the seven-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
 .app-bar .step-trail { align-self: stretch; align-items: stretch; flex-wrap: nowrap; gap: var(--sp-1); margin-left: var(--sp-3); }
 .app-bar .trail-step { padding: 0 var(--sp-2); font-weight: 500; transition: color var(--t-fast); }
 .app-bar .trail-step .badge { margin-left: var(--sp-1); }
@@ -829,3 +829,25 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .locked-note { gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
 /* the custom dot: a song, section or cut with its own setting */
 .custom-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--accent); pointer-events: none; }
+
+/* ---- Export step: the panel (Premiere export) ---- */
+.export-panel .export-body { flex: 1; display: flex; flex-direction: column; }
+.export-panel .export-body > * + * { margin-top: var(--sp-3); }
+.export-section { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
+.export-section > * + * { margin-top: var(--sp-2); }
+.export-section .side-sub { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+.export-stepper .term { min-width: 64px; }
+.export-value { min-width: 48px; text-align: center; }
+.export-reset { margin-left: auto; color: var(--text-muted); }
+.export-room-menu { flex: 1; min-width: 0; }
+.export-room-btn { display: flex; align-items: center; gap: var(--sp-2); width: 100%; text-align: left; }
+.export-room-btn .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-room-menu .menu { right: auto; left: 0; min-width: 100%; }
+.export-plays .btn { flex: 1; }
+.export-fades { padding-top: var(--sp-2); }
+.export-foot { margin-top: auto; }
+.export-result { padding: var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); }
+.export-result .mono { overflow-wrap: anywhere; }
+.export-warnings { list-style: none; margin: 0; padding: 0; }
+.export-go { width: 100%; }
+.ok-text { color: var(--st-ok); }

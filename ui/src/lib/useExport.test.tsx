@@ -46,6 +46,34 @@ describe("useExport", () => {
     expect(mocked.getExport).toHaveBeenCalledTimes(3);
   });
 
+  it("off the Export step: fetches once for the ✓, refetches on a change only while that ✓ shows, and again on entering the step", async () => {
+    mocked.getExport.mockResolvedValue(view(settings()));
+    const hook = renderHook(({ active }) => useExport("p1", active), { initialProps: { active: false } });
+    await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+    expect(mocked.getExport).toHaveBeenCalledTimes(1);
+    const send = (e: EngineEvent) => act(async () => void h.handler!(e));
+    // not done: a change can't make it done off the step (that takes an export), so no rebuild is asked for
+    await send({ type: "project_changed", project_id: "p1" });
+    await send({ type: "reconnected" });
+    expect(mocked.getExport).toHaveBeenCalledTimes(1);
+    // entering the step reads it again
+    hook.rerender({ active: true });
+    await waitFor(() => expect(mocked.getExport).toHaveBeenCalledTimes(2));
+    await send({ type: "project_changed", project_id: "p1" });
+    expect(mocked.getExport).toHaveBeenCalledTimes(3);
+    // leaving it with the ✓ showing: the next change checks whether the export still matches
+    mocked.getExport.mockResolvedValue(view(settings(), { done: true, last_export: { path: "/e/a.xml", at: "x", fingerprint: "f" } }));
+    await send({ type: "project_changed", project_id: "p1" });
+    await waitFor(() => expect(hook.result.current.view?.done).toBe(true));
+    hook.rerender({ active: false });
+    mocked.getExport.mockResolvedValue(view(settings(), { done: false, last_export: { path: "/e/a.xml", at: "x", fingerprint: "f" } }));
+    await send({ type: "project_changed", project_id: "p1" });
+    await waitFor(() => expect(hook.result.current.view?.done).toBe(false));
+    const n = mocked.getExport.mock.calls.length;
+    await send({ type: "project_changed", project_id: "p1" });
+    expect(mocked.getExport).toHaveBeenCalledTimes(n);
+  });
+
   it("patch keeps the engine's answer; undo sends the previous settings back, redo the new ones", async () => {
     const a = view(settings());
     const b = view(settings({ lead_s: 12 }));

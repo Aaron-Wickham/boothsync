@@ -214,3 +214,24 @@ describe("recording remove and process", () => {
     expect(fetchMock.mock.calls[1][1].method).toBe("POST");
   });
 });
+
+describe("export", () => {
+  it("reveal POSTs the path and takes a 204 with no body; its errors carry the engine's code and detail", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.revealExport("p1", "/x/exports/a.xml")).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects/p1/export/reveal");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", body: JSON.stringify({ path: "/x/exports/a.xml" }) });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "not_found", detail: "That file is gone." }), { status: 404 }));
+    await expect(api.revealExport("p1", "/x/exports/a.xml")).rejects.toMatchObject({ status: 404, code: "not_found", detail: "That file is gone." });
+    fetchMock.mockRejectedValueOnce(new TypeError("failed"));
+    await expect(api.revealExport("p1", "/x")).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("POSTs the export with no body and answers its result", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ path: "/e/a.xml", warnings: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await api.exportPremiere("p1")).toEqual({ path: "/e/a.xml", warnings: [] });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", headers: undefined, body: undefined });
+  });
+});

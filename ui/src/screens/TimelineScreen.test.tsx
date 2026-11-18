@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Edit, EditSettings, EngineEvent, Project, Shot, SyncResult } from "../api/types";
+import type { Edit, EditSettings, EngineEvent, ExportView, Project, Shot, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { formatTimecode } from "../lib/timecode";
 import { MINUS } from "../lib/timeline";
@@ -1136,12 +1136,85 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: SHOTS, stats: { alive: 50, shots: 4, median_shot_beats: 8, shares: [] }, notes: [] };
   const withEdit = () => a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
   const noEdit = () => a.getEdit.mockResolvedValue({ status: "none", edit: null, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+  const exportView = (o: Partial<ExportView> = {}): ExportView => ({
+    status: "ready", blocked_reason: null,
+    settings: { lead_s: 15, tail_s: 15, room_camera_id: null, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 },
+    effective: { lead_s: 15, tail_s: 15, start: 85, end: 1915, lead_clamped: false, tail_clamped: false },
+    limits: { lead_min: 1, lead_max: 50, tail_min: 1, tail_max: 50 },
+    music: [100, 1900],
+    cameras: [{ camera_id: "c1", label: "Cam 1", has_sound: true, lead_max_s: 50, tail_max_s: 50 }],
+    room_camera_id: "c1", last_export: null, done: false, ...o,
+  });
+  let getExport: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     a.getAnalysis.mockResolvedValue(ready());
     vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+    getExport = vi.spyOn(api, "getExport").mockResolvedValue(exportView());
   });
   const strip = () => screen.getByRole("region", { name: "Next step" });
   const primaries = () => document.querySelectorAll(".btn.primary");
+
+  it("Export: the panel beside the video with Export to Premiere as the one amber; the strip says what to do", async () => {
+    withEdit();
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    const go = await within(panel).findByRole("button", { name: "Export to Premiere" });
+    expect(go).toHaveClass("primary");
+    expect(strip()).toHaveTextContent("Set where the video starts and ends, pick the room sound, then export.");
+    expect(strip()).toHaveTextContent("The picture fades up from black and the room sound rises, then hands over to your master as the music starts.");
+    expect(within(strip()).queryByRole("button")).toBeNull();
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("Export after exporting: the strip says to open Premiere, with Show in Finder", async () => {
+    getExport.mockResolvedValue(exportView({ done: true, last_export: { path: "/e/SET 012 full set.xml", at: "x", fingerprint: "f" } }));
+    const reveal = vi.spyOn(api, "revealExport").mockResolvedValue(undefined);
+    withEdit();
+    renderScreen("/p/p1/export");
+    await screen.findByRole("region", { name: "Export" });
+    await waitFor(() => expect(strip()).toHaveTextContent("Exported. Open Premiere and choose File › Import."));
+    expect(strip()).toHaveTextContent("Change anything and export again: each export is a new file.");
+    fireEvent.click(within(strip()).getByRole("button", { name: "Show in Finder" }));
+    expect(reveal).toHaveBeenCalledWith("p1", "/e/SET 012 full set.xml");
+    expect(within(strip()).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("Export before a cut exists: Make your cut first, in the strip and the panel, with no amber", async () => {
+    getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_edit", effective: null, limits: null }));
+    noEdit();
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    expect(await within(panel).findByRole("heading", { name: "Make your cut first" })).toBeInTheDocument();
+    expect(strip()).toHaveTextContent("Make your cut first.");
+    expect(within(strip()).getByRole("link", { name: "Go to Cuts" })).toHaveAttribute("href", "/p/p1/cuts");
+    expect(primaries()).toHaveLength(0);
+  });
+
+  it("⇧C from Clips never lands on Export: it goes back to the last edit step", async () => {
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    fireEvent.click(screen.getByRole("link", { name: "Export" }));
+    await screen.findByRole("region", { name: "Export" });
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
+  });
+
+  it("the export view is read on load and on entering Export; off the step a change doesn't ask for it", async () => {
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    await waitFor(() => expect(getExport).toHaveBeenCalledTimes(1));
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    expect(getExport).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("link", { name: "Export" }));
+    await waitFor(() => expect(getExport).toHaveBeenCalledTimes(2));
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    await waitFor(() => expect(getExport).toHaveBeenCalledTimes(3));
+  });
 
   it("Cuts: the edit controls without Effects; the strip leads with Drops first, then Watch Drop 1 plays from 2 bars before it", async () => {
     withEdit();
@@ -1301,6 +1374,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     ["cuts", "cuts", "Cuts", "The Cuts row", ["Where you are", "Section types", "A cut's length", "Re-roll"]],
     ["motion", "motion", "Motion", "The Motion row", ["Where you are", "Motion on or off, and how strong", "A cut's own Motion"]],
     ["clips", "clips", "Clips", "Your clips", ["Add as clip"]],
+    ["export", "export", "Export", "Where the video starts and ends", ["Room sound", "Export to Premiere"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {
       localStorage.removeItem(`setcut:tour:${id}`);

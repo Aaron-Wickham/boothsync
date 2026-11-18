@@ -53,7 +53,8 @@ function describe(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+/** Send one request; resolves with the response when it is ok, else throws the ApiError (network failures too). */
+async function send(method: string, url: string, body?: unknown): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -76,26 +77,17 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
     throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined);
   }
+  return res;
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await send(method, url, body);
   return (await res.json()) as T;
 }
 
 /** Like `request` for an answer with no body (204). */
 async function requestVoid(method: string, url: string, body?: unknown): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) {
-    throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
-  }
-  if (!res.ok) {
-    let data: Record<string, unknown> | null = null;
-    try {
-      data = await res.json();
-    } catch {
-      /* non-JSON error body */
-    }
-    throw new ApiError(res.status, typeof data?.error === "string" ? data.error : `http_${res.status}`, describe(data?.detail ?? data?.path ?? res.statusText));
-  }
+  await send(method, url, body);
 }
 
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
@@ -196,9 +188,7 @@ export const api = {
   /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
   exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`),
   /** Show a file of the exports folder in Finder. */
-  revealExport: async (id: string, path: string): Promise<void> => {
-    await requestVoid("POST", `${base(id)}/export/reveal`, { path });
-  },
+  revealExport: (id: string, path: string) => requestVoid("POST", `${base(id)}/export/reveal`, { path }),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),
