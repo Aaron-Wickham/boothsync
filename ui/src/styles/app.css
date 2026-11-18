@@ -970,3 +970,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .colour-none { display: flex; align-items: center; justify-content: center; padding: var(--sp-3); text-align: center; }
 .colour-shot figcaption { gap: var(--sp-2); }
 .colour-head .switch-label { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+
+/* Projects home: the next-step strip and the list are separate blocks, a section gap apart */
+.projects-home > .next-step { margin-bottom: var(--sp-5); }
