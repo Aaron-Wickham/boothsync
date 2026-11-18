@@ -56,7 +56,7 @@ NOTE_ONE_CAMERA = "One camera: nothing to cut between. Sync another camera to ge
 NOTE_NO_CUTS = "No safe place to cut: no confident beats or kick hits."
 NOTE_NO_FOOTAGE = "No camera has footage from {t0} to {t1}."
 NOTE_NO_CUT_POINT = "No beat to cut on while {camera} hands over: {t0}–{t1} has no picture."
-NOTE_UNREACHABLE = "With two cameras, shots would get too long to go higher."
+NOTE_UNREACHABLE = "With two cameras, cuts would get too long to go higher."
 NOTE_ZERO_ONLY = "Set to 0 % but used where it is the only footage. Sync another camera there to replace it."
 
 
