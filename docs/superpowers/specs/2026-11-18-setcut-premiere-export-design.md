@@ -1,6 +1,6 @@
 # SetCut: full-set Premiere export, with the intro/outro fades
 
-Date: 2026-11-18. Status: builder check done, the user's two answers in; awaiting the user's sign-off.
+Date: 2026-11-18. Status: approved by the user ("Approve, build it", 2026-11-18).
 
 Builds on: `2026-11-16-setcut-design.md` §6.8 (fade preset) and §6.10 (export target 1), and `2026-11-17-setcut-redesign-design.md` (steps, Booth look, voice, `DESIGN.md`). Where this doc and §6.10 differ, this doc wins.
 
