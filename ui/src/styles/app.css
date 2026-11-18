@@ -732,7 +732,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clip-length-row { gap: var(--sp-1); }
 .clip-length-name { width: 36px; font-size: var(--fs-xs); }
 .clip-length-time { min-width: 52px; text-align: center; font-size: var(--fs-sm); }
-.clip-ladder-toggle { justify-content: flex-start; gap: var(--sp-2); padding-left: 0; height: auto; min-height: var(--ctl-h); flex-wrap: wrap; text-align: left; }
+.clip-ladder-toggle { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); padding-left: 0; height: auto; min-height: var(--ctl-h); flex-wrap: wrap; text-align: left; }
 /* the vertical monitor: the 16:9 picture dimmed around the lit 9:16 window (text-coloured, never amber); it never zooms */
 .vertical-window { grid-area: 1 / 1; position: relative; aspect-ratio: 16 / 9; min-width: 0; overflow: hidden; border-radius: var(--r-sm); cursor: ew-resize; touch-action: none; user-select: none; }
 .vertical-window.off { cursor: default; }

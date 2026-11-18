@@ -52,6 +52,8 @@ export interface MonitorView {
 export interface FramingTarget {
   cameraId: string;
   cameraLabel: string;
+  /** the camera's recordings, end to end (s): what finding people looks through */
+  footageS: number;
   /** the camera's framing, for every clip */
   camera: Framing;
   /** at a cut: its name ("Cut 5") and its own framing (null: the camera's) */
@@ -216,6 +218,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     target = {
       cameraId: cam.id,
       cameraLabel: cam.label,
+      footageS: cam.recordings.reduce((sum, r) => sum + r.duration_s, 0),
       camera: cams[cam.id] ?? framingOf(null, {}),
       cut: atCut ? { name: `Cut ${clipShots.indexOf(atCut) + 1}`, own: atCut.framing ?? null } : null,
       framing: { mode: f.mode, x },

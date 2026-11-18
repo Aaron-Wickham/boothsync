@@ -25,6 +25,8 @@ interface Args {
   speak: (text: string) => void;
   /** show this view (the clip and two bars either side), once per clip opened */
   zoomTo: (v: View) => void;
+  /** the clip has just opened with this span (once per open, with the zoom): the screen brings the playhead into it */
+  onOpen?: (span: ClipSpanTimes) => void;
 }
 
 export interface ClipStep {
@@ -55,7 +57,7 @@ export interface ClipStep {
 const EPS = 1e-6;
 const same = (a: ClipSpanTimes, b: ClipSpanTimes) => Math.abs(a.start - b.start) < EPS && Math.abs(a.end - b.end) < EPS;
 
-export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo }: Args): ClipStep {
+export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo, onOpen }: Args): ClipStep {
   const clip = useMemo(() => (clipId ? (clips.clips.find((c) => c.id === clipId) ?? null) : null), [clipId, clips.clips]);
   const view = edit.view;
   const fromEdit = view?.clip && view.clip.id === clipId ? view.clip : null;
@@ -105,10 +107,12 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo 
     live.current.speak(refused.reason);
   }, [refused]);
 
-  // the timeline zooms to the clip once per open, as soon as its span is known
+  // the timeline zooms to the clip once per open, as soon as its span is known (and the screen brings the playhead in)
   const zoomed = useRef<string | null>(null);
   const zoomLive = useRef(zoomTo);
   zoomLive.current = zoomTo;
+  const openLive = useRef(onOpen);
+  openLive.current = onOpen;
   useEffect(() => {
     if (!clipId) {
       zoomed.current = null;
@@ -117,6 +121,7 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo 
     if (!span || zoomed.current === clipId) return;
     zoomed.current = clipId;
     zoomLive.current(clipView(span, beats, grid ? beatPeriod(grid) : 0.5));
+    openLive.current?.(span);
   }, [clipId, span, beats, grid]);
 
   // keys pressed before the engine answers build on the span asked for, not the one drawn

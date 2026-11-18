@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { FramingTarget } from "../../lib/useVerticalMonitor";
-import { FALLBACK_NOTE, FramingSection } from "./FramingSection";
+import { FALLBACK_NOTE, findPeopleTime, FramingSection } from "./FramingSection";
 
 const target = (over: Partial<FramingTarget> = {}): FramingTarget => ({
   cameraId: "c2",
   cameraLabel: "GOPRO 2",
+  footageS: 33 * 60,
   camera: { mode: "fixed", x: 0.5 },
   cut: null,
   framing: { mode: "fixed", x: 0.5 },
@@ -38,9 +39,19 @@ describe("FramingSection", () => {
 
   it("Follow without people data offers to find them and says the clip is framed Fixed", () => {
     const f = mount(target({ framing: { mode: "follow", x: 0.5 }, fallback: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Find people in GOPRO 2's footage · about 2 min" }));
+    fireEvent.click(screen.getByRole("button", { name: "Find people in GOPRO 2's footage · about 40 s" }));
     expect(f.onFindPeople).toHaveBeenCalled();
     expect(screen.getByText(FALLBACK_NOTE)).toBeInTheDocument();
+  });
+
+  it("the time it says comes from the camera's footage: 1 s a minute, up to the next 10 s, or the next minute", () => {
+    expect(findPeopleTime(0)).toBe("about 10 s");
+    expect(findPeopleTime(5 * 60)).toBe("about 10 s");
+    expect(findPeopleTime(33 * 60)).toBe("about 40 s");
+    expect(findPeopleTime(33 * 60 + 1)).toBe("about 40 s");
+    expect(findPeopleTime(59 * 60)).toBe("about 60 s");
+    expect(findPeopleTime(60 * 60)).toBe("about 1 min");
+    expect(findPeopleTime(90 * 60)).toBe("about 2 min");
   });
 
   it("while people are being found it says so, with no button", () => {

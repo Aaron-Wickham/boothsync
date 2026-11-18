@@ -796,7 +796,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const actions = clipOpen ? clipActions : setActions;
   // each camera's framing is changed only with a clip open: read it, and join its undo steps to the history, only then
   const framing = useFraming(project.id, clipOpen);
-  const clipStep = useClipStep({ clipId: clipOpen ? openClipId : null, clips: clipsHook, edit: clipEdit, data: mapData ?? null, blocked: clipActions.blocked, speak, zoomTo: applyView });
+  // a clip opens with the playhead in it (the vertical monitor shows the clip, not "Outside the edit"); once per open, so later seeks stand
+  const playheadIntoClip = useCallback(
+    (span: { start: number; end: number }) => {
+      const now = live.current.t;
+      if (now < span.start || now >= span.end) seekTo(span.start);
+    },
+    [seekTo],
+  );
+  const clipStep = useClipStep({ clipId: clipOpen ? openClipId : null, clips: clipsHook, edit: clipEdit, data: mapData ?? null, blocked: clipActions.blocked, speak, zoomTo: applyView, onOpen: playheadIntoClip });
   // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
   const opTick = actions.opTick;
   const shotsNow = useRef(shots);

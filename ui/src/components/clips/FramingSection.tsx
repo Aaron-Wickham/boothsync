@@ -18,7 +18,15 @@ const MODES: RadioOption<Framing["mode"]>[] = [
   { value: "follow", label: "Follow the DJ" },
 ];
 
-export const findPeopleLabel = (camera: string) => `Find people in ${camera}'s footage · about 2 min`;
+/**
+ * How long finding people takes, from the footage it looks through: about 1 s per minute of footage (measured:
+ * ~22 s for 33 min), rounded up to the next 10 s under a minute ("about 40 s"), else to the next minute ("about 2 min").
+ */
+export function findPeopleTime(footageS: number): string {
+  const s = Math.max(1, Math.ceil(footageS / 60 - 1e-9));
+  return s < 60 ? `about ${Math.ceil(s / 10) * 10} s` : `about ${Math.ceil(s / 60 - 1e-9)} min`;
+}
+export const findPeopleLabel = (camera: string, footageS: number) => `Find people in ${camera}'s footage · ${findPeopleTime(footageS)}`;
 export const FALLBACK_NOTE = "Until then this clip is framed Fixed.";
 
 interface Props {
@@ -51,7 +59,7 @@ export function FramingSection({ target, chip, note, blocked, onMode, onStep, on
         <div className="stack-tight">
           {target.people === "failed" && <p className="muted help">{`Couldn't find people in ${label}'s footage.`}</p>}
           <button type="button" className="btn" disabled={off} aria-describedby={blockedId} onClick={onFindPeople}>
-            {target.people === "failed" ? "Try again" : findPeopleLabel(label)}
+            {target.people === "failed" ? "Try again" : findPeopleLabel(label, target.footageS)}
           </button>
           <p className="muted help">{FALLBACK_NOTE}</p>
         </div>

@@ -204,7 +204,12 @@ export function ClipPanel(p: Props) {
       <div className="stack-tight">
         <button type="button" className="btn ghost clip-ladder-toggle" aria-expanded={open === which} aria-controls={`${uid}-${which}`} onClick={() => setOpen((o) => (o === which ? null : which))}>
           <span className="strong">{`${title} ${open === which ? "‹" : "›"}`}</span>
-          {line && <span className="muted">{line}</span>}
+          {line && (
+            <>
+              {" "}
+              <span className="muted">{line}</span>
+            </>
+          )}
         </button>
         {open === which && <div id={`${uid}-${which}`}>{ladder}</div>}
       </div>

@@ -209,6 +209,8 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     const toggle = await p.findByRole("button", { name: /^Cuts ›/ });
+    expect(toggle.textContent).toMatch(/^Cuts › every \d+ beats/); // a gap between the heading and its summary
+    expect(p.getByRole("button", { name: /^Motion ›/ }).textContent).toMatch(/^Motion › on · strength/);
     expect(toggle).toHaveTextContent("every 8 beats · Normal · from whole clip");
     fireEvent.click(toggle);
     const crumbs = () => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
@@ -385,6 +387,35 @@ describe("review fixes", () => {
     fireEvent.click(framing.getByRole("button", { name: "Move the window right" }));
     expect(await framing.findByRole("alert")).toHaveTextContent("Couldn't change the framing.");
     expect(framing.getByText("Cam 1 is not in this project.")).toBeInTheDocument();
+  });
+
+  it("opens with the playhead at the clip's start when it was outside, once: later seeks stand", async () => {
+    renderAt();
+    await panel();
+    const ph = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
+    await waitFor(() => expect(ph()).toBeCloseTo(406, 2));
+    expect(screen.queryByText(/^Outside the edit/)).toBeNull();
+    key("End"); // a seek outside the clip after it opened stays where the user put it
+    await waitFor(() => expect(ph()).toBeGreaterThan(448));
+    await act(async () => {});
+    expect(ph()).toBeGreaterThan(448);
+  });
+
+  it("opening a clip with the playhead already inside it leaves the playhead there", async () => {
+    renderAt();
+    await panel();
+    const ph = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
+    await waitFor(() => expect(ph()).toBeCloseTo(406, 2));
+    key("Escape");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
+    key("ArrowRight", { key: "ArrowRight", shiftKey: true }); // 5 frames on, still inside the clip
+    await waitFor(() => expect(ph()).toBeGreaterThan(406));
+    const inside = ph();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Song 1 · Drop 1" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/c"));
+    await panel();
+    await screen.findByTestId("clip-handles");
+    expect(ph()).toBeCloseTo(inside, 3);
   });
 
   it("turns the monitor vertical (Program) while a clip is open, and gives the cameras back after", async () => {
