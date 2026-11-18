@@ -91,7 +91,7 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
 /** What a patch is changed against, to name the kind, song or section it touches. */
 export interface SettingsContext {
   settings: EditSettings;
-  data: Pick<AnalysisData, "songs" | "parts">;
+  data: Pick<AnalysisData, "songs" | "parts" | "drops">;
 }
 
 type Keyed = { t: number; rate?: number | null; ratios?: Record<string, number> | null };
@@ -128,7 +128,7 @@ export function settingsLabel(patch: EditSettingsPatch, ctx?: SettingsContext): 
   if (patch.part_overrides !== undefined) {
     if (!ctx) return "Change part cut rate";
     const diff = changed(ctx.data.parts, ctx.settings.part_overrides, patch.part_overrides);
-    if (diff.length === 1) return `Change ${sectionName(diff[0], ctx.data)}`;
+    if (diff.length === 1) return `Change ${sectionName(diff[0], ctx.data, true)}`;
     if (diff.length > 1) return `Change ${diff.length} sections`;
     return "Change part cut rate";
   }

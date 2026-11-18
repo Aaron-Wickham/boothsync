@@ -109,7 +109,7 @@ describe("undo labels", () => {
       expect(settingsLabel({ kind_overrides: { drop: { rate: 4 } } }, ctx)).toBe("Change 2 section types");
       expect(settingsLabel({ song_overrides: [{ t: 150, rate: 8 }] }, ctx)).toBe("Change Song 2");
       expect(settingsLabel({ song_overrides: [{ t: 150, rate: 8 }, { t: 10, rate: 8 }] }, ctx)).toBe("Change 2 songs");
-      expect(settingsLabel({ part_overrides: [{ t: 30, rate: 4 }, { t: 130, rate: 2 }] }, ctx)).toBe("Change Drop 2");
+      expect(settingsLabel({ part_overrides: [{ t: 30, rate: 4 }, { t: 130, rate: 2 }] }, ctx)).toBe("Change Drop 1 · Song 2");
       expect(settingsLabel({ part_overrides: [{ t: 60, rate: 2 }, { t: 130, rate: 2 }] }, ctx)).toBe("Change 3 sections");
     });
     it("a broad change that clears the ones beneath reads as the broad one", () => {

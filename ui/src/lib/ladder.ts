@@ -6,7 +6,7 @@
  */
 import type { AnalysisData, Edit, EditSettings, EffectivePart, EffectiveSong, PartKind, Shot } from "../api/types";
 import { energyWord, kindDefault, OUTSIDE_RATE, scaleRate, whyCut } from "./editPanel";
-import { kindWord, partSong, songName } from "./songMap";
+import { dropNumber, kindWord, partSong, songName } from "./songMap";
 
 export type Level =
   | { kind: "set" }
@@ -30,12 +30,15 @@ export interface RateResult {
   ramp?: [number, number];
   from: Source;
   text: string;
+  /** why a kind reads "Mixed": "Some songs set their own rate" */
+  note?: string;
 }
 
 export interface MixResult {
   ratios: Record<string, number> | "mixed";
   from: Source;
   text: string;
+  note?: string;
 }
 
 export interface Beneath {
@@ -49,10 +52,12 @@ export interface CustomMark {
   level: "section" | "song" | "cut";
 }
 
-type Data = Pick<AnalysisData, "songs" | "parts">;
+type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 type Shots = Pick<Edit, "shots">;
 
 const EPS = 1e-6;
+/** a drop section starts on its drop; allow for rounding */
+const DROP_TOL = 0.01;
 const SET: Level = { kind: "set" };
 
 // ---- names --------------------------------------------------------------------------------------------
@@ -63,12 +68,28 @@ export const kindPlural = (k: PartKind) => KIND_PLURAL[k];
 /** "All drops" */
 export const kindName = (k: PartKind) => `All ${KIND_PLURAL[k]}`;
 
-/** A user name, else "{Kind} {n}" counting that kind across the set ("Drop 2"). */
-export function sectionName(p: EffectivePart, a: Data): string {
-  if (p.name) return p.name;
-  const same = a.parts.filter((x) => x.kind === p.kind);
+/**
+ * A section's name, matching the rest of the app: the user's name, else "{Kind} {k}" counted within
+ * its song. A drop section takes its drop flag's number (dropNumber: "Drop 1 · Song 2"); other kinds
+ * count that kind within the song the same way. `withSong` appends " · {song}" for places where the
+ * song isn't clear from context (crumbs, lists of sections, undo labels).
+ */
+export function sectionName(p: EffectivePart, a: Data, withSong = false): string {
+  const song = songOf(a, p);
+  const tail = withSong && song ? ` · ${songLabel(a, song)}` : "";
+  if (p.name) return `${p.name}${tail}`;
+  const n = sectionNumber(p, a, song);
+  return `${kindWord(p.kind)}${n ? ` ${n}` : ""}${tail}`;
+}
+
+function sectionNumber(p: EffectivePart, a: Data, song: EffectiveSong | null): number | null {
+  if (p.kind === "drop") {
+    const d = (a.drops ?? []).find((x) => x.visible && x.t >= p.start - DROP_TOL && x.t < p.end - EPS);
+    if (d) return dropNumber(a as AnalysisData, d);
+  }
+  const same = a.parts.filter((x) => x.kind === p.kind && songOf(a, x)?.id === song?.id);
   const i = same.findIndex((x) => x.id === p.id);
-  return `${kindWord(p.kind)} ${i < 0 ? same.length + 1 : i + 1}`;
+  return i < 0 ? null : i + 1;
 }
 
 const songLabel = (a: Data, s: EffectiveSong) => songName(s, a.songs.indexOf(s));
@@ -82,9 +103,12 @@ export function cutLabel(shot: Pick<Shot, "start">, edit: Shots): string {
 
 // ---- lookups ------------------------------------------------------------------------------------------
 
+/** What's under the cursor: like `owner`, but the set's very end still belongs to the last item. */
 const containing = <T extends { start: number; end: number }>(items: T[], t: number): T | undefined =>
-  items.find((x) => t >= x.start - EPS && t < x.end - EPS) ??
-  (items.length && Math.abs(t - items[items.length - 1].end) <= EPS ? items[items.length - 1] : undefined);
+  owner(items, t) ?? (items.length && Math.abs(t - items[items.length - 1].end) <= EPS ? items[items.length - 1] : undefined);
+/** The item an override belongs to: the engine's strict rule (effective._containing), start <= t < end. */
+const owner = <T extends { start: number; end: number }>(items: T[], t: number): T | undefined =>
+  items.find((x) => t >= x.start - EPS && t < x.end - EPS);
 
 const shotAtT = (shots: Shot[], t: number) => shots.find((s) => t >= s.start - EPS && t < s.end - EPS) ?? null;
 const songOf = (a: Data, p: EffectivePart) => partSong(a as AnalysisData, p)?.song ?? null;
@@ -102,9 +126,9 @@ const kindHas = (s: EditSettings, k: PartKind, f: Field) => {
 };
 /** The last part override inside `p` that sets the field (the engine applies them in order). */
 const partOverride = (s: EditSettings, a: Data, p: EffectivePart, f: Field) =>
-  [...s.part_overrides].reverse().find((o) => hasField(o, f) && containing(a.parts, o.t) === p);
+  [...s.part_overrides].reverse().find((o) => hasField(o, f) && owner(a.parts, o.t) === p);
 const songOverride = (s: EditSettings, a: Data, song: EffectiveSong, f: Field) =>
-  [...s.song_overrides].reverse().find((o) => hasField(o, f) && containing(a.songs, o.t) === song);
+  [...s.song_overrides].reverse().find((o) => hasField(o, f) && owner(a.songs, o.t) === song);
 
 /** The sections a range covers ("Applies to 3 sections"), in either drag direction. */
 export function rangeTargets(range: { start: number; end: number }, a: Data): EffectivePart[] {
@@ -112,6 +136,14 @@ export function rangeTargets(range: { start: number; end: number }, a: Data): Ef
   const hi = Math.max(range.start, range.end);
   return a.parts.filter((p) => p.end > lo + EPS && p.start < hi - EPS);
 }
+
+/** Whether a song with its own value holds a section of this kind (a kind with no value of its own then reads "Mixed"). */
+const songsSetOwn = (k: PartKind, s: EditSettings, a: Data, f: Field) =>
+  a.parts.some((p) => {
+    if (p.kind !== k) return false;
+    const song = songOf(a, p);
+    return song != null && songOverride(s, a, song, f) != null;
+  });
 
 // ---- rate ---------------------------------------------------------------------------------------------
 
@@ -200,7 +232,9 @@ export function effectiveRate(level: Level, s: EditSettings, a: Data): RateResul
     case "kind": {
       const own = kindRate(level.part, s);
       const next = fromSet(defaultRate(level.part, s.energy));
-      return own ? rateResult(own, customLine(`all ${kindPlural(level.part)}`, next, rateValue(next.val))) : plainRate(next, s);
+      if (own) return rateResult(own, customLine(`all ${kindPlural(level.part)}`, next, rateValue(next.val)));
+      if (songsSetOwn(level.part, s, a, "rate")) return { beats: "mixed", from: "song", text: "Mixed", note: "Some songs set their own rate" };
+      return plainRate(next, s);
     }
     case "song": {
       const song = a.songs.find((x) => x.id === level.songId) ?? null;
@@ -220,8 +254,12 @@ export function effectiveRate(level: Level, s: EditSettings, a: Data): RateResul
     case "range": {
       const parts = rangeTargets(level, a);
       if (!parts.length) return plainRate(pointRate(Math.min(level.start, level.end), s, a), s);
-      const all = parts.map((p) => plainRate(partRate(p, s, a), s));
-      return all.every((x) => x.text === all[0].text) ? all[0] : { beats: "mixed", from: "section", text: "Mixed" };
+      const all = parts.map((p) => partRate(p, s, a));
+      const first = plainRate(all[0], s);
+      if (all.every((x) => plainRate(x, s).text === first.text)) return first;
+      if (!all.every((x) => rateValue(x.val) === rateValue(all[0].val))) return { beats: "mixed", from: "section", text: "Mixed" };
+      const several: Resolved<RateVal> = { ...all[0], from: "section", source: "several levels" };
+      return rateResult(several, rateLine(several, s.energy));
     }
   }
 }
@@ -266,7 +304,9 @@ export function effectiveMix(level: Level, s: EditSettings, a: Data): MixResult 
       return plainMix(whole);
     case "kind": {
       const ko = s.kind_overrides[level.part];
-      return mixSet(ko?.ratios) ? customMix(fromKind(level.part, ko.ratios), `all ${kindPlural(level.part)}`, whole) : plainMix(whole);
+      if (mixSet(ko?.ratios)) return customMix(fromKind(level.part, ko.ratios), `all ${kindPlural(level.part)}`, whole);
+      if (songsSetOwn(level.part, s, a, "ratios")) return { ratios: "mixed", from: "song", text: "Mixed", note: "Some songs set their own camera mix" };
+      return plainMix(whole);
     }
     case "song": {
       const song = a.songs.find((x) => x.id === level.songId) ?? null;
@@ -284,9 +324,11 @@ export function effectiveMix(level: Level, s: EditSettings, a: Data): MixResult 
     case "range": {
       const parts = rangeTargets(level, a);
       if (!parts.length) return plainMix(pointMix(Math.min(level.start, level.end), s, a));
-      const all = parts.map((p) => plainMix(partMix(p, s, a)));
-      const key = (m: MixResult) => JSON.stringify([m.ratios, m.text]);
-      return all.every((x) => key(x) === key(all[0])) ? all[0] : { ratios: "mixed", from: "section", text: "Mixed" };
+      const all = parts.map((p) => partMix(p, s, a));
+      const value = (m: Resolved<Mix>) => JSON.stringify(m.val);
+      if (!all.every((x) => value(x) === value(all[0]))) return { ratios: "mixed", from: "section", text: "Mixed" };
+      if (all.every((x) => x.source === all[0].source)) return plainMix(all[0]);
+      return plainMix({ ...all[0], from: "section", source: "several levels" });
     }
   }
 }
@@ -299,8 +341,9 @@ export function effectiveMix(level: Level, s: EditSettings, a: Data): MixResult 
  * and sections. Nothing sits beneath a section, a range (it writes to sections) or a cut.
  */
 export function overridesBeneath(level: Level, s: EditSettings, a: Data, field: Field): Beneath[] {
+  const withSong = level.kind !== "song";
   const sections = (parts: EffectivePart[]): Beneath[] =>
-    parts.filter((p) => partOverride(s, a, p, field)).map((p) => ({ label: sectionName(p, a), t: p.start, kind: "section" }));
+    parts.filter((p) => partOverride(s, a, p, field)).map((p) => ({ label: sectionName(p, a, withSong), t: p.start, kind: "section" }));
   const kinds = (parts: EffectivePart[]): Beneath[] => {
     const seen = new Set<PartKind>();
     const out: Beneath[] = [];
@@ -334,7 +377,7 @@ export function crumbs(level: Level, a: Data, edit: Shots | null): Crumb[] {
   const top: Crumb = { label: "Whole set", level: SET };
   const sectionPath = (p: EffectivePart): Crumb[] => [
     { label: kindName(p.kind), level: { kind: "kind", part: p.kind } },
-    { label: sectionName(p, a), level: { kind: "section", partId: p.id } },
+    { label: sectionName(p, a, true), level: { kind: "section", partId: p.id } },
   ];
   switch (level.kind) {
     case "set":
@@ -399,11 +442,11 @@ export function customMarks(s: EditSettings, edit: Shots | null, a: Data): Custo
   const add = (m: CustomMark) => out.set(`${m.level}:${m.t}`, m);
   const custom = (o: { rate?: number | null; ratios?: Record<string, number> | null }) => hasField(o, "rate") || hasField(o, "ratios");
   for (const o of s.part_overrides) {
-    const p = custom(o) ? containing(a.parts, o.t) : undefined;
+    const p = custom(o) ? owner(a.parts, o.t) : undefined;
     if (p) add({ t: p.start, level: "section" });
   }
   for (const o of s.song_overrides) {
-    const song = custom(o) ? containing(a.songs, o.t) : undefined;
+    const song = custom(o) ? owner(a.songs, o.t) : undefined;
     if (song) add({ t: song.start, level: "song" });
   }
   for (const sh of edit?.shots ?? []) if (sh.locked) add({ t: sh.start, level: "cut" });

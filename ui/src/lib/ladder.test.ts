@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AnalysisData, EditSettings, EffectivePart, EffectiveSong, PartKind, Shot } from "../api/types";
+import type { AnalysisData, EditSettings, EffectiveDrop, EffectivePart, EffectiveSong, PartKind, Shot } from "../api/types";
+import { dropName } from "./songMap";
 import {
   crumbs,
   customMarks,
@@ -22,8 +23,10 @@ const part = (id: string, kind: PartKind, start: number, end: number, song_id: s
   song_id,
   name,
 });
-// Song 1: Build 1, Drop 1, Groove 1 · Song 2: Build 2, Drop 2, Mix 1
+const drop = (t: number) => ({ t, visible: true }) as EffectiveDrop;
+// Song 1: Build 1, Drop 1, Groove 1 · Song 2: Build 1, Drop 1, Mix 1 (numbered within the song, like the drop flags)
 const DATA = {
+  drops: [drop(20), drop(120)],
   songs: [song("s1", 0, 100), song("s2", 100, 200)],
   parts: [
     part("b1", "build", 0, 20, "s1"),
@@ -68,9 +71,25 @@ const BUILD2: Level = { kind: "section", partId: "b2" };
 
 describe("names", () => {
   it("numbers a section among its kind in the set, a user name wins", () => {
-    expect(sectionName(DATA.parts[4], DATA)).toBe("Drop 2");
+    expect(sectionName(DATA.parts[4], DATA)).toBe("Drop 1");
+    expect(sectionName(DATA.parts[3], DATA)).toBe("Build 1");
     expect(sectionName(DATA.parts[5], DATA)).toBe("Mix 1");
     expect(sectionName({ ...DATA.parts[4], name: "The big one" }, DATA)).toBe("The big one");
+  });
+  it("adds the song where it isn't clear from context", () => {
+    expect(sectionName(DATA.parts[4], DATA, true)).toBe("Drop 1 · Song 2");
+    expect(sectionName({ ...DATA.parts[4], name: "The big one" }, DATA, true)).toBe("The big one · Song 2");
+  });
+  it("a drop section is named like its drop flag", () => {
+    const data = { ...DATA, drops: [drop(20), drop(110), drop(120)] } as AnalysisData;
+    expect(sectionName(DATA.parts[4], data, true)).toBe("Drop 2 · Song 2");
+    expect(sectionName(DATA.parts[4], data, true)).toBe(dropName(data, data.drops[2]));
+    expect(sectionName(DATA.parts[1], DATA, true)).toBe(dropName(DATA, DATA.drops[0]));
+  });
+  it("without a flag, counts the kind within the song; a section it can't place reads the kind word", () => {
+    const noFlags = { ...DATA, drops: [] } as unknown as AnalysisData;
+    expect(sectionName(DATA.parts[4], noFlags)).toBe("Drop 1");
+    expect(sectionName(part("x", "groove", 300, 310, "nowhere"), noFlags)).toBe("Groove");
   });
   it("calls a cut by its 1-based place in the edit", () => {
     expect(cutLabel(EDIT.shots[3], EDIT)).toBe("Cut 4");
@@ -85,8 +104,8 @@ describe("crumbs", () => {
     expect(labels(DROPS)).toEqual(["Whole set", "All drops"]);
     expect(labels({ kind: "kind", part: "calm" })).toEqual(["Whole set", "All calm"]);
     expect(labels(SONG2)).toEqual(["Whole set", "Song 2"]);
-    expect(labels(DROP2)).toEqual(["Whole set", "All drops", "Drop 2"]);
-    expect(labels({ kind: "cut", t: 125 })).toEqual(["Whole set", "All drops", "Drop 2", "Cut 5"]);
+    expect(labels(DROP2)).toEqual(["Whole set", "All drops", "Drop 1 · Song 2"]);
+    expect(labels({ kind: "cut", t: 125 })).toEqual(["Whole set", "All drops", "Drop 1 · Song 2", "Cut 5"]);
     expect(labels({ kind: "range", start: 10, end: 60 })).toEqual(["Whole set", "3 sections"]);
     expect(labels({ kind: "range", start: 22, end: 30 })).toEqual(["Whole set", "1 section"]);
   });
@@ -131,9 +150,9 @@ describe("effectiveRate: the value and where it comes from", () => {
       song_overrides: [{ t: 130, rate: 32 }],
       part_overrides: [{ t: 125, rate: 2 }],
     });
-    expect(effectiveRate(DROP2, all, DATA).text).toBe("Custom for Drop 2 · All drops: 8 beats · ↺ Reset");
+    expect(effectiveRate(DROP2, all, DATA).text).toBe("Custom for Drop 1 · All drops: 8 beats · ↺ Reset");
     expect(effectiveRate(DROP2, all, DATA).beats).toBe(2);
-    expect(effectiveRate({ kind: "cut", t: 125 }, all, DATA)).toEqual({ beats: 2, from: "section", text: "Cut every 2 beats · from Drop 2" });
+    expect(effectiveRate({ kind: "cut", t: 125 }, all, DATA)).toEqual({ beats: 2, from: "section", text: "Cut every 2 beats · from Drop 1" });
     // section reset: the kind (Energy-scaled 16 / 2)
     const noSection = { ...all, part_overrides: [] };
     expect(effectiveRate({ kind: "cut", t: 125 }, noSection, DATA).text).toBe("Cut every 8 beats · from all drops");
@@ -149,9 +168,9 @@ describe("effectiveRate: the value and where it comes from", () => {
   });
   it("a section's custom value falls back to the song when its kind isn't set", () => {
     const s = settings({ song_overrides: [{ t: 130, rate: 4 }], part_overrides: [{ t: 120, rate: 16 }] });
-    expect(effectiveRate(DROP2, s, DATA).text).toBe("Custom for Drop 2 · Song 2: 4 beats · ↺ Reset");
+    expect(effectiveRate(DROP2, s, DATA).text).toBe("Custom for Drop 1 · Song 2: 4 beats · ↺ Reset");
     const plain = settings({ part_overrides: [{ t: 120, rate: 16 }] });
-    expect(effectiveRate(DROP2, plain, DATA).text).toBe("Custom for Drop 2 · Whole set: 8 beats · ↺ Reset");
+    expect(effectiveRate(DROP2, plain, DATA).text).toBe("Custom for Drop 1 · Whole set: 8 beats · ↺ Reset");
   });
   it("builds: a kind ramp, a kind rate replacing the ramp, a section rate beating both", () => {
     const ramp = settings({ kind_overrides: { build: { ramp: [8, 2] } } });
@@ -160,7 +179,7 @@ describe("effectiveRate: the value and where it comes from", () => {
     const fixed = settings({ kind_overrides: { build: { rate: 4, ramp: [8, 2] } } });
     expect(effectiveRate(BUILD2, fixed, DATA).text).toBe("Cut every 4 beats · from all builds");
     const section = settings({ kind_overrides: { build: { ramp: [8, 2] } }, part_overrides: [{ t: 110, rate: 32 }] });
-    expect(effectiveRate(BUILD2, section, DATA).text).toBe("Custom for Build 2 · All builds: 8 → 2 beats · ↺ Reset");
+    expect(effectiveRate(BUILD2, section, DATA).text).toBe("Custom for Build 1 · All builds: 8 → 2 beats · ↺ Reset");
     // a song rate replaces the default ramp, never a kind ramp
     expect(effectiveRate(BUILD2, settings({ song_overrides: [{ t: 101, rate: 8 }] }), DATA).text).toBe("Cut every 8 beats · from Song 2");
     expect(effectiveRate(BUILD2, settings({ ...ramp, song_overrides: [{ t: 101, rate: 8 }] }), DATA).text).toBe(
@@ -182,9 +201,32 @@ describe("effectiveRate: the value and where it comes from", () => {
     expect(effectiveRate({ kind: "range", start: 20, end: 160 }, settings(), DATA)).toEqual({ beats: "mixed", from: "section", text: "Mixed" });
     const both = settings({ part_overrides: [{ t: 20, rate: 4 }, { t: 120, rate: 4 }] });
     expect(effectiveRate({ kind: "range", start: 20, end: 160 }, { ...both, part_overrides: [...both.part_overrides, { t: 60, rate: 4 }, { t: 100, rate: 4 }] }, DATA).text).toBe(
-      "Mixed",
+      "Cut every 4 beats · from several levels",
     );
     expect(effectiveRate({ kind: "range", start: 20, end: 50 }, both, DATA).text).toBe("Cut every 4 beats · from Drop 1");
+  });
+  it("a range with one value from different levels says so", () => {
+    const s = settings({ kind_overrides: { drop: { rate: 4 } }, part_overrides: [{ t: 60, rate: 4 }] });
+    expect(effectiveRate({ kind: "range", start: 20, end: 100 }, s, DATA)).toEqual({ beats: 4, from: "section", text: "Cut every 4 beats · from several levels" });
+    const m = settings({ kind_overrides: { drop: { ratios: { a: 70 } } }, part_overrides: [{ t: 60, ratios: { a: 70 } }] });
+    expect(effectiveMix({ kind: "range", start: 20, end: 100 }, m, DATA)).toEqual({ ratios: { a: 70 }, from: "section", text: "Camera mix · from several levels" });
+  });
+  it("a kind with no value of its own reads Mixed when a song holding it sets its own", () => {
+    const s = settings({ song_overrides: [{ t: 150, rate: 4, ratios: { a: 1 } }] });
+    expect(effectiveRate(DROPS, s, DATA)).toEqual({ beats: "mixed", from: "song", text: "Mixed", note: "Some songs set their own rate" });
+    expect(effectiveMix(DROPS, s, DATA)).toEqual({ ratios: "mixed", from: "song", text: "Mixed", note: "Some songs set their own camera mix" });
+    expect(effectiveRate({ kind: "kind", part: "groove" }, s, DATA).text).toBe("Cut every 8 beats · from whole set · Normal energy");
+    // a kind's own value beats the songs
+    expect(effectiveRate(DROPS, { ...s, kind_overrides: { drop: { rate: 16 } } }, DATA).text).toBe("Custom for all drops · Whole set: 8 beats · ↺ Reset");
+  });
+  it("an override exactly at a section's or song's end belongs to the next one (the engine's rule)", () => {
+    const s = settings({ part_overrides: [{ t: 50, rate: 2 }], song_overrides: [{ t: 100, rate: 4 }] });
+    expect(effectiveRate({ kind: "section", partId: "d1" }, s, DATA).text).toBe("Cut every 8 beats · from whole set · Normal energy");
+    expect(effectiveRate({ kind: "section", partId: "g1" }, s, DATA).beats).toBe(2);
+    expect(effectiveRate({ kind: "section", partId: "m1" }, s, DATA).text).toBe("Cut every 4 beats · from Song 2");
+    const end = settings({ part_overrides: [{ t: 200, rate: 2 }], song_overrides: [{ t: 200, rate: 4 }] });
+    expect(customMarks(end, null, DATA)).toEqual([]);
+    expect(effectiveRate({ kind: "section", partId: "m1" }, end, DATA).text).toBe("Cut every 16 beats · from whole set · Normal energy");
   });
   it("outside any section: the song, else the whole set's 16", () => {
     const data = { ...DATA, parts: [] } as AnalysisData;
@@ -201,8 +243,8 @@ describe("effectiveMix", () => {
     part_overrides: [{ t: 125, ratios: { a: 50, b: 50 } }],
   });
   it("Review Focus 1: section › kind › song › whole set", () => {
-    expect(effectiveMix({ kind: "cut", t: 125 }, mix, DATA)).toEqual({ ratios: { a: 50, b: 50 }, from: "section", text: "Camera mix · from Drop 2" });
-    expect(effectiveMix(DROP2, mix, DATA).text).toBe("Custom for Drop 2 · All drops: 100 / 0 · ↺ Reset");
+    expect(effectiveMix({ kind: "cut", t: 125 }, mix, DATA)).toEqual({ ratios: { a: 50, b: 50 }, from: "section", text: "Camera mix · from Drop 1" });
+    expect(effectiveMix(DROP2, mix, DATA).text).toBe("Custom for Drop 1 · All drops: 100 / 0 · ↺ Reset");
     expect(effectiveMix({ kind: "section", partId: "d1" }, mix, DATA).text).toBe("Camera mix · from all drops");
     expect(effectiveMix({ kind: "section", partId: "m1" }, mix, DATA).text).toBe("Camera mix · from Song 2");
     expect(effectiveMix({ kind: "section", partId: "g1" }, mix, DATA).text).toBe("Camera mix · from whole set");
@@ -231,21 +273,21 @@ describe("overridesBeneath: what a change at a level would leave in place", () =
       { label: "All builds", t: 0, kind: "kindOf" },
       { label: "All drops", t: 20, kind: "kindOf" },
       { label: "Song 2", t: 100, kind: "song" },
-      { label: "Drop 1", t: 20, kind: "section" },
-      { label: "Drop 2", t: 120, kind: "section" },
+      { label: "Drop 1 · Song 1", t: 20, kind: "section" },
+      { label: "Drop 1 · Song 2", t: 120, kind: "section" },
     ]);
-    expect(overridesBeneath(SET, s, DATA, "ratios").map((o) => o.label)).toEqual(["All mixes", "Song 1", "Groove 1"]);
+    expect(overridesBeneath(SET, s, DATA, "ratios").map((o) => o.label)).toEqual(["All mixes", "Song 1", "Groove 1 · Song 1"]);
   });
   it("all drops: only the drops with their own value", () => {
-    expect(overridesBeneath(DROPS, s, DATA, "rate").map((o) => o.label)).toEqual(["Drop 1", "Drop 2"]);
+    expect(overridesBeneath(DROPS, s, DATA, "rate").map((o) => o.label)).toEqual(["Drop 1 · Song 1", "Drop 1 · Song 2"]);
     expect(overridesBeneath({ kind: "kind", part: "groove" }, s, DATA, "rate")).toEqual([]);
-    expect(overridesBeneath({ kind: "kind", part: "groove" }, s, DATA, "ratios").map((o) => o.label)).toEqual(["Groove 1"]);
+    expect(overridesBeneath({ kind: "kind", part: "groove" }, s, DATA, "ratios").map((o) => o.label)).toEqual(["Groove 1 · Song 1"]);
   });
   it("a song: its kinds and sections with their own value", () => {
     expect(overridesBeneath(SONG2, s, DATA, "rate")).toEqual([
       { label: "All builds", t: 100, kind: "kindOf" },
       { label: "All drops", t: 120, kind: "kindOf" },
-      { label: "Drop 2", t: 120, kind: "section" },
+      { label: "Drop 1", t: 120, kind: "section" },
     ]);
   });
   it("nothing sits beneath a section, a range or a cut", () => {
@@ -268,7 +310,7 @@ describe("whyText: why a cut is here", () => {
     expect(whyText(shot(4, 8, { cut: "kick", flags: ["held_unsure"] }), DATA)).toBe("Held through an unclear beat");
   });
   it("names the level its rate came from", () => {
-    expect(whyText(shot(120, 124, { part_id: "d2", rate: 8, level: "section" }), DATA)).toBe("Every 8 beats in Drop 2");
+    expect(whyText(shot(120, 124, { part_id: "d2", rate: 8, level: "section" }), DATA)).toBe("Every 8 beats in Drop 1");
     expect(whyText(shot(120, 124, { part_id: "d2", rate: 8, level: "kind" }), DATA)).toBe("Every 8 beats · all drops");
     expect(whyText(shot(120, 124, { part_id: "d2", rate: 16, level: "song" }), DATA)).toBe("Every 16 beats in Song 2");
     expect(whyText(shot(120, 124, { part_id: "d2", rate: 8, level: "set" }), DATA)).toBe("Every 8 beats");
