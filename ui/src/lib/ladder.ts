@@ -2,9 +2,10 @@
  * The editing ladder (spec §5.2): levels from the whole set down to one cut, the value in force at
  * each, where it comes from, and what a change there would leave in place. Pure; mirrors the engine's
  * resolution (edit/cadence.rate_levels, edit/generate.MixTargets): section › kind › song › whole set.
+ * Motion (edit/effects.motion_at) adds the cut on top: cut › section › kind › song › whole set.
  * A range is not a stored level: it writes to the sections it covers.
  */
-import type { AnalysisData, Edit, EditSettings, EffectivePart, EffectiveSong, PartKind, Shot } from "../api/types";
+import type { AnalysisData, Edit, EditSettings, EffectivePart, EffectiveSong, EffectSetting, EffectSettings, PartKind, Shot } from "../api/types";
 import { energyWord, kindDefault, OUTSIDE_RATE, scaleRate, whyCut } from "./editPanel";
 import { dropNumber, kindWord, partSong, songName } from "./songMap";
 
@@ -450,5 +451,261 @@ export function customMarks(s: EditSettings, edit: Shots | null, a: Data): Custo
     if (song) add({ t: song.start, level: "song" });
   }
   for (const sh of edit?.shots ?? []) if (sh.locked) add({ t: sh.start, level: "cut" });
+  return [...out.values()].sort((x, y) => x.t - y.t);
+}
+
+// ---- motion -------------------------------------------------------------------------------------------
+
+/**
+ * Mirrors engine/src/setcut/edit/effects.py: the zoom at strength 100 on a drop, each part kind's factor
+ * and the factor outside every part. Song and whole set strengths are scaled by the factor; cut, section
+ * and kind strengths are absolute.
+ */
+export const MOTION_MAX = 0.12;
+export const PART_FACTOR: Record<PartKind, number> = { drop: 1, build: 0.85, groove: 0.6, mix: 0.5, calm: 0.4 };
+export const OUTSIDE_FACTOR = 0.5;
+
+/** Where a Motion value comes from: the ladder's sources plus a cut's own. */
+export type MotionSource = Source | "cut";
+
+export interface MotionResult {
+  /** on/off and the strength shown at the level (at a section type, section or cut inherited from a
+   *  song or the whole set: that strength × the part factor, rounded) */
+  setting: EffectSetting;
+  /** the zoom in whole %: strength × 12 / 100 (× the factor when inherited from song / whole set); 0 when off */
+  zoomPct: number;
+  source: MotionSource;
+  /** the level has its own value (the source line offers ↺ Reset) */
+  own: boolean;
+  /** "Zoom in up to 6% on drops" (whole set, song), "Zoom in 5%", "Motion off", "Mixed" */
+  zoom: string;
+  /** the source line: "Motion: zoom in 5% · from All drops", "Motion off · from Whole set",
+   *  "Custom for Drop 2 · All drops: 40 · ↺ Reset"; "" at the whole set */
+  text: string;
+  /** a range whose sections differ */
+  mixed?: boolean;
+  /** a section type with no value of its own whose songs set their own: "Some songs set their own Motion" */
+  note?: string;
+}
+
+/** One more specific Motion setting under a level (the inline question names it and its value). */
+export interface MotionBeneath {
+  label: string;
+  t: number;
+  kind: Beneath["kind"] | "cut";
+  value: EffectSetting;
+}
+
+interface MotionHere {
+  setting: EffectSetting;
+  factor: number;
+  from: MotionSource;
+  /** as a level: "Whole set", "All drops", "Song 2", "Drop 2", "Cut 47" */
+  name: string;
+}
+
+const LADDER: MotionSource[] = ["cut", "section", "kind", "song", "set"];
+const mid = (x: { start: number; end: number }) => (x.start + x.end) / 2;
+
+/** The last section override inside `p` holding Motion (the engine: the last override of a part wins). */
+const partMotion = (fx: EffectSettings, a: Data, p: EffectivePart): EffectSetting | null =>
+  [...fx.parts].reverse().find((o) => o.effects.motion != null && owner(a.parts, o.t) === p)?.effects.motion ?? null;
+/** The last song setting inside `song`. */
+const songMotion = (fx: EffectSettings, a: Data, song: EffectiveSong): EffectSetting | null =>
+  [...fx.songs].reverse().find((o) => owner(a.songs, o.t) === song)?.motion ?? null;
+
+/**
+ * The engine's motion_at for a point in `part` / `song`, starting below `after` (null: from the top;
+ * "section": what a section falls back to on ↺ Reset). `cut` is the cut's own Motion, if any.
+ */
+function motionHere(fx: EffectSettings, a: Data, part: EffectivePart | undefined, song: EffectiveSong | undefined, after: MotionSource | null, cut?: EffectSetting | null, cutName = "Cut"): MotionHere {
+  const allow = (l: MotionSource) => after == null || LADDER.indexOf(l) > LADDER.indexOf(after);
+  if (allow("cut") && cut != null) return { setting: cut, factor: 1, from: "cut", name: cutName };
+  if (part) {
+    const o = allow("section") ? partMotion(fx, a, part) : null;
+    if (o) return { setting: o, factor: 1, from: "section", name: sectionName(part, a) };
+    const k = allow("kind") ? fx.kinds[part.kind] : undefined;
+    if (k) return { setting: k, factor: 1, from: "kind", name: kindName(part.kind) };
+  }
+  const factor = part ? (PART_FACTOR[part.kind] ?? OUTSIDE_FACTOR) : OUTSIDE_FACTOR;
+  const so = allow("song") && song ? songMotion(fx, a, song) : null;
+  if (so && song) return { setting: so, factor, from: "song", name: songLabel(a, song) };
+  return { setting: fx.motion, factor, from: "set", name: "Whole set" };
+}
+
+/** The engine's motion_at: a cut's Motion (at its midpoint), the factor its strength is scaled by and the level it came from. */
+export function motionAt(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data): { setting: EffectSetting; factor: number; level: MotionSource } {
+  const m = mid(shot);
+  const r = motionHere(fx, a, owner(a.parts, m), owner(a.songs, m), null, shot.motion);
+  return { setting: r.setting, factor: r.factor, level: r.from };
+}
+
+/** The zoom amount z the engine places on this cut (0 when Motion is off there). */
+export function motionZoom(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data): number {
+  const { setting, factor } = motionAt(shot, fx, a);
+  return setting.on && setting.intensity > 0 ? (setting.intensity / 100) * MOTION_MAX * factor : 0;
+}
+
+const shownStrength = (m: MotionHere) => Math.round(m.setting.intensity * m.factor);
+/** strength × 12 / 100 × factor, in whole % (0 when off) */
+const zoomPctOf = (m: MotionHere) => (m.setting.on ? Math.round(m.setting.intensity * m.factor * MOTION_MAX) : 0);
+/** "30", or "off" */
+const motionWord = (m: MotionHere) => (m.setting.on ? String(shownStrength(m)) : "off");
+
+/** A level's result. `upTo`: whole set and song show their stored strength and the zoom on drops. */
+function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, upTo = false): MotionResult {
+  const shown = upTo ? { ...m, factor: 1 } : m;
+  const zoomPct = zoomPctOf(shown);
+  const on = m.setting.on;
+  const zoom = !on ? "Motion off" : upTo ? `Zoom in up to ${zoomPct}% on drops` : `Zoom in ${zoomPct}%`;
+  const text = own
+    ? customLine(own.levelName, own.next, motionWord(own.next))
+    : !on
+      ? `Motion off · from ${m.name}`
+      : `Motion: zoom in ${upTo ? "up to " : ""}${zoomPct}% · from ${m.name}`;
+  return { setting: { on, intensity: shownStrength(shown) }, zoomPct, source: m.from, own: own != null, zoom, text };
+}
+
+const sectionHere = (fx: EffectSettings, a: Data, p: EffectivePart, after: MotionSource | null = null) => motionHere(fx, a, p, owner(a.songs, mid(p)), after);
+
+function sectionMotion(fx: EffectSettings, a: Data, p: EffectivePart): MotionResult {
+  const m = sectionHere(fx, a, p);
+  return m.from === "section" ? motionResult(m, { levelName: sectionName(p, a), next: sectionHere(fx, a, p, "section") }) : motionResult(m, null);
+}
+
+/** Whether a song with its own Motion holds a section of this kind. */
+const songsSetOwnMotion = (k: PartKind, fx: EffectSettings, a: Data) =>
+  a.parts.some((p) => {
+    if (p.kind !== k) return false;
+    const song = owner(a.songs, mid(p));
+    return song != null && songMotion(fx, a, song) != null;
+  });
+
+/**
+ * The Motion a level shows and where it comes from. Whole set and song show their stored strength
+ * ("Zoom in up to N% on drops"); a section type, section and cut show what applies there. A section
+ * type with nothing stored shows the whole set's strength × its factor (no song context at a kind).
+ * A level with its own value reads "Custom for … · {next level}: {its value} · ↺ Reset".
+ */
+export function effectiveMotion(level: Level, fx: EffectSettings, a: Data, edit: Shots | null): MotionResult {
+  const set: MotionHere = { setting: fx.motion, factor: 1, from: "set", name: "Whole set" };
+  switch (level.kind) {
+    case "set":
+      return { ...motionResult(set, null, true), text: "" };
+    case "kind": {
+      const k = level.part;
+      const next: MotionHere = { ...set, factor: PART_FACTOR[k] };
+      const own = fx.kinds[k];
+      if (own) return motionResult({ setting: own, factor: 1, from: "kind", name: kindName(k) }, { levelName: `all ${kindPlural(k)}`, next });
+      const r = motionResult(next, null);
+      return songsSetOwnMotion(k, fx, a) ? { ...r, note: "Some songs set their own Motion" } : r;
+    }
+    case "song": {
+      const song = a.songs.find((x) => x.id === level.songId);
+      const own = song ? songMotion(fx, a, song) : null;
+      if (own && song) return motionResult({ setting: own, factor: 1, from: "song", name: songLabel(a, song) }, { levelName: songLabel(a, song), next: set }, true);
+      return motionResult(set, null, true);
+    }
+    case "section": {
+      const p = partById(a, level.partId);
+      return p ? sectionMotion(fx, a, p) : motionResult(set, null, true);
+    }
+    case "cut": {
+      const shot = edit ? shotAtT(edit.shots, level.t) : null;
+      const m = shot ? mid(shot) : level.t;
+      const part = shot ? owner(a.parts, m) : containing(a.parts, m);
+      const song = shot ? owner(a.songs, m) : containing(a.songs, m);
+      const here = motionHere(fx, a, part, song, null, shot?.motion, shot && edit ? cutLabel(shot, edit) : "Cut");
+      if (here.from !== "cut") return motionResult(here, null);
+      return motionResult(here, { levelName: here.name, next: motionHere(fx, a, part, song, "cut") });
+    }
+    case "range": {
+      const parts = rangeTargets(level, a);
+      if (!parts.length) return effectiveMotion({ kind: "cut", t: Math.min(level.start, level.end) }, fx, a, null);
+      const all = parts.map((p) => motionResult(sectionHere(fx, a, p), null));
+      const first = all[0];
+      if (all.every((x) => x.text === first.text)) return first;
+      const same = (x: MotionResult) => x.setting.on === first.setting.on && x.setting.intensity === first.setting.intensity && x.zoomPct === first.zoomPct;
+      if (!all.every(same)) return { ...first, source: "section", zoom: "Mixed", text: "Mixed", mixed: true };
+      const several = { ...sectionHere(fx, a, parts[0]), from: "section" as const, name: "several levels" };
+      return motionResult(several, null);
+    }
+  }
+}
+
+/**
+ * The more specific Motion settings a change at `level` would not reach (they keep winning): under the
+ * whole set every section type, song, section and cut with its own; under a section type its sections
+ * and cuts; under a song its section types, sections and cuts; under a section or a range its cuts.
+ * A cut belongs where its midpoint is (the engine's rule).
+ */
+export function motionBeneath(level: Level, fx: EffectSettings, a: Data, edit: Shots | null): MotionBeneath[] {
+  const withSong = level.kind !== "song";
+  const sections = (parts: EffectivePart[]): MotionBeneath[] =>
+    parts.flatMap((p) => {
+      const o = partMotion(fx, a, p);
+      return o ? [{ label: sectionName(p, a, withSong), t: p.start, kind: "section" as const, value: o }] : [];
+    });
+  const kinds = (parts: EffectivePart[]): MotionBeneath[] => {
+    const seen = new Set<PartKind>();
+    const out: MotionBeneath[] = [];
+    for (const p of parts) {
+      if (seen.has(p.kind)) continue;
+      seen.add(p.kind);
+      const k = fx.kinds[p.kind];
+      if (k) out.push({ label: kindName(p.kind), t: p.start, kind: "kindOf", value: k });
+    }
+    return out;
+  };
+  const cuts = (inside: (m: number) => boolean): MotionBeneath[] =>
+    edit
+      ? edit.shots.flatMap((s) => (s.motion != null && inside(mid(s)) ? [{ label: cutLabel(s, edit), t: s.start, kind: "cut" as const, value: s.motion }] : []))
+      : [];
+  const inParts = (parts: EffectivePart[]) => (m: number) => {
+    const p = owner(a.parts, m);
+    return p != null && parts.includes(p);
+  };
+  switch (level.kind) {
+    case "set": {
+      const songs = a.songs.flatMap((x) => {
+        const o = songMotion(fx, a, x);
+        return o ? [{ label: songLabel(a, x), t: x.start, kind: "song" as const, value: o }] : [];
+      });
+      return [...kinds(a.parts), ...songs, ...sections(a.parts), ...cuts(() => true)];
+    }
+    case "kind": {
+      const parts = a.parts.filter((p) => p.kind === level.part);
+      return [...sections(parts), ...cuts(inParts(parts))];
+    }
+    case "song": {
+      const song = a.songs.find((x) => x.id === level.songId);
+      if (!song) return [];
+      const inSong = a.parts.filter((p) => songOf(a, p)?.id === level.songId);
+      return [...kinds(inSong), ...sections(inSong), ...cuts((m) => owner(a.songs, m) === song)];
+    }
+    case "section": {
+      const p = partById(a, level.partId);
+      return p ? cuts(inParts([p])) : [];
+    }
+    case "range":
+      return cuts(inParts(rangeTargets(level, a)));
+    case "cut":
+      return [];
+  }
+}
+
+/** Where the Motion step draws the amber custom dot: songs, sections and cuts with their own Motion. */
+export function motionMarks(fx: EffectSettings, edit: Shots | null, a: Data): CustomMark[] {
+  const out = new Map<string, CustomMark>();
+  const add = (m: CustomMark) => out.set(`${m.level}:${m.t}`, m);
+  for (const o of fx.parts) {
+    const p = o.effects.motion != null ? owner(a.parts, o.t) : undefined;
+    if (p) add({ t: p.start, level: "section" });
+  }
+  for (const o of fx.songs) {
+    const song = owner(a.songs, o.t);
+    if (song) add({ t: song.start, level: "song" });
+  }
+  for (const sh of edit?.shots ?? []) if (sh.motion != null) add({ t: sh.start, level: "cut" });
   return [...out.values()].sort((x, y) => x.t - y.t);
 }

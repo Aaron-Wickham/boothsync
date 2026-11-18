@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
-import type { AnalysisData, EditSettings, EffectiveDrop, EffectivePart, EffectiveSong, PartKind, Shot } from "../api/types";
+import type { AnalysisData, EditSettings, EffectiveDrop, EffectivePart, EffectiveSong, EffectSettings, PartKind, Shot } from "../api/types";
 import { dropName } from "./songMap";
 import {
   crumbs,
   customMarks,
   cutLabel,
   effectiveMix,
+  effectiveMotion,
   effectiveRate,
+  MOTION_MAX,
+  motionAt,
+  motionBeneath,
+  motionMarks,
+  motionZoom,
+  OUTSIDE_FACTOR,
+  PART_FACTOR,
   overridesBeneath,
   rangeTargets,
   sectionName,
@@ -336,5 +344,224 @@ describe("customMarks: where the amber dots go", () => {
       { t: 120, level: "section" },
     ]);
     expect(customMarks(settings(), null, DATA)).toEqual([]);
+  });
+});
+
+// ---- Motion ---------------------------------------------------------------------------------------------
+
+const ON = (intensity: number) => ({ on: true, intensity });
+const OFF = (intensity = 50) => ({ on: false, intensity });
+const fxs = (over: Partial<EffectSettings> = {}): EffectSettings => ({ motion: ON(50), parts: [], kinds: {}, songs: [], ...over });
+// Cut 7 (140–160, in Song 2's drop) has its own Motion
+const MEDIT = {
+  shots: [
+    shot(0, 20),
+    shot(20, 35),
+    shot(35, 50),
+    shot(50, 100),
+    shot(100, 120),
+    shot(120, 140),
+    shot(140, 160, { motion: ON(20), locked: true }),
+    shot(160, 200),
+  ],
+};
+const GROOVES: Level = { kind: "kind", part: "groove" };
+const MIX1: Level = { kind: "section", partId: "m1" };
+const SONG1: Level = { kind: "song", songId: "s1" };
+
+describe("Motion constants mirror the engine (edit/effects.py)", () => {
+  it("MOTION_MAX, PART_FACTOR and OUTSIDE_FACTOR", () => {
+    expect(MOTION_MAX).toBe(0.12);
+    expect(PART_FACTOR).toEqual({ drop: 1, build: 0.85, groove: 0.6, mix: 0.5, calm: 0.4 });
+    expect(OUTSIDE_FACTOR).toBe(0.5);
+  });
+});
+
+describe("motionAt: the engine's resolution per cut", () => {
+  it("Review Focus 1: whole set only, every cut zooms as before (strength × part factor)", () => {
+    const fx = fxs();
+    const z = (s: number, e: number) => motionZoom(shot(s, e), fx, DATA);
+    expect(z(20, 50)).toBeCloseTo(0.5 * 0.12 * 1);
+    expect(z(0, 20)).toBeCloseTo(0.5 * 0.12 * 0.85);
+    expect(z(50, 100)).toBeCloseTo(0.5 * 0.12 * 0.6);
+    expect(z(160, 200)).toBeCloseTo(0.5 * 0.12 * 0.5);
+    const outside = { songs: DATA.songs, parts: [], drops: [] } as unknown as AnalysisData;
+    expect(motionZoom(shot(0, 20), fx, outside)).toBeCloseTo(0.5 * 0.12 * OUTSIDE_FACTOR);
+    expect(motionAt(shot(20, 50), fx, DATA)).toEqual({ setting: ON(50), factor: 1, level: "set" });
+  });
+
+  it("Review Focus 2: cut › section › kind › song › whole set; removing a level falls back", () => {
+    const sh = shot(120, 140, { motion: ON(10) });
+    const all = fxs({ kinds: { drop: ON(40) }, songs: [{ t: 150, motion: ON(80) }], parts: [{ t: 140, effects: { motion: ON(30) } }] });
+    expect(motionAt(sh, all, DATA)).toEqual({ setting: ON(10), factor: 1, level: "cut" });
+    const noCut = shot(120, 140);
+    expect(motionAt(noCut, all, DATA)).toEqual({ setting: ON(30), factor: 1, level: "section" });
+    expect(motionAt(noCut, { ...all, parts: [] }, DATA)).toEqual({ setting: ON(40), factor: 1, level: "kind" });
+    // song and whole set are scaled by the part factor; in a mix: 0.5
+    expect(motionAt(shot(160, 200), { ...all, parts: [], kinds: {} }, DATA)).toEqual({ setting: ON(80), factor: 0.5, level: "song" });
+    expect(motionAt(shot(160, 200), fxs(), DATA)).toEqual({ setting: ON(50), factor: 0.5, level: "set" });
+    expect(motionZoom(noCut, { ...all, parts: [] }, DATA)).toBeCloseTo(0.4 * 0.12);
+  });
+
+  it("Review Focus 2: on/off comes from the same level (a section off beats a kind on)", () => {
+    const fx = fxs({ kinds: { drop: ON(40) }, parts: [{ t: 140, effects: { motion: OFF(30) } }] });
+    expect(motionAt(shot(120, 140), fx, DATA).setting).toEqual(OFF(30));
+    expect(motionZoom(shot(120, 140), fx, DATA)).toBe(0);
+    // a kind on beats the whole set off
+    expect(motionZoom(shot(120, 140), fxs({ motion: OFF(), kinds: { drop: ON(40) } }), DATA)).toBeCloseTo(0.048);
+  });
+
+  it("the last override for a section or a song wins; an override at an end belongs to the next one", () => {
+    const fx = fxs({ parts: [{ t: 125, effects: { motion: ON(30) } }, { t: 150, effects: { motion: ON(60) } }, { t: 160, effects: { motion: ON(5) } }] });
+    expect(motionAt(shot(120, 140), fx, DATA).setting).toEqual(ON(60));
+    expect(motionAt(shot(160, 200), fx, DATA).setting).toEqual(ON(5));
+    const songs = fxs({ songs: [{ t: 110, motion: ON(70) }, { t: 190, motion: ON(90) }, { t: 100, motion: ON(1) }] });
+    expect(motionAt(shot(120, 140), songs, DATA).setting).toEqual(ON(1));
+    expect(motionAt(shot(20, 50), songs, DATA).setting).toEqual(ON(50));
+  });
+});
+
+describe("effectiveMotion: the value a level shows and where it comes from", () => {
+  it("whole set: its stored strength, zoom up to N% on drops", () => {
+    expect(effectiveMotion(SET, fxs(), DATA, MEDIT)).toEqual({
+      setting: ON(50),
+      zoomPct: 6,
+      source: "set",
+      own: false,
+      zoom: "Zoom in up to 6% on drops",
+      text: "",
+    });
+    const off = effectiveMotion(SET, fxs({ motion: OFF() }), DATA, MEDIT);
+    expect([off.zoomPct, off.zoom]).toEqual([0, "Motion off"]);
+  });
+
+  it("Review Focus 1: a kind with nothing stored shows the whole set's strength × its factor", () => {
+    const fx = fxs();
+    const at = (part: PartKind) => effectiveMotion({ kind: "kind", part }, fx, DATA, MEDIT);
+    expect(at("drop")).toMatchObject({ setting: ON(50), zoomPct: 6, source: "set", own: false, zoom: "Zoom in 6%", text: "Motion: zoom in 6% · from Whole set" });
+    expect(at("build")).toMatchObject({ setting: ON(43), zoomPct: 5, text: "Motion: zoom in 5% · from Whole set" });
+    expect(at("groove")).toMatchObject({ setting: ON(30), zoomPct: 4 });
+    expect(at("mix")).toMatchObject({ setting: ON(25), zoomPct: 3 });
+    expect(at("calm")).toMatchObject({ setting: ON(20), zoomPct: 2 });
+    // songs never feed a kind's display; a note says some songs differ
+    const songs = fxs({ songs: [{ t: 150, motion: ON(80) }] });
+    expect(effectiveMotion(DROPS, songs, DATA, MEDIT)).toMatchObject({ setting: ON(50), note: "Some songs set their own Motion" });
+    expect(effectiveMotion(GROOVES, songs, DATA, MEDIT).note).toBeUndefined();
+  });
+
+  it("a kind with its own value: absolute; custom line names the whole set's value there", () => {
+    const fx = fxs({ kinds: { build: ON(40) } });
+    expect(effectiveMotion(BUILDS, fx, DATA, MEDIT)).toEqual({
+      setting: ON(40),
+      zoomPct: 5,
+      source: "kind",
+      own: true,
+      zoom: "Zoom in 5%",
+      text: "Custom for all builds · Whole set: 43 · ↺ Reset",
+    });
+    expect(effectiveMotion(BUILDS, { ...fx, motion: OFF() }, DATA, MEDIT).text).toBe("Custom for all builds · Whole set: off · ↺ Reset");
+  });
+
+  it("a song: its stored strength (or the set's), zoom up to N% on drops", () => {
+    expect(effectiveMotion(SONG2, fxs(), DATA, MEDIT)).toEqual({
+      setting: ON(50),
+      zoomPct: 6,
+      source: "set",
+      own: false,
+      zoom: "Zoom in up to 6% on drops",
+      text: "Motion: zoom in up to 6% · from Whole set",
+    });
+    expect(effectiveMotion(SONG2, fxs({ songs: [{ t: 150, motion: ON(80) }] }), DATA, MEDIT)).toEqual({
+      setting: ON(80),
+      zoomPct: 10,
+      source: "song",
+      own: true,
+      zoom: "Zoom in up to 10% on drops",
+      text: "Custom for Song 2 · Whole set: 50 · ↺ Reset",
+    });
+    expect(effectiveMotion(SONG2, fxs({ motion: OFF() }), DATA, MEDIT).text).toBe("Motion off · from Whole set");
+  });
+
+  it("a section: the strength that applies there, from the most specific level", () => {
+    const fx = fxs({ songs: [{ t: 150, motion: ON(80) }] });
+    expect(effectiveMotion(DROP2, fx, DATA, MEDIT)).toMatchObject({ setting: ON(80), zoomPct: 10, source: "song", own: false, text: "Motion: zoom in 10% · from Song 2" });
+    expect(effectiveMotion(MIX1, fx, DATA, MEDIT)).toMatchObject({ setting: ON(40), zoomPct: 5, text: "Motion: zoom in 5% · from Song 2" });
+    const kind = { ...fx, kinds: { drop: ON(40) } };
+    expect(effectiveMotion(DROP2, kind, DATA, MEDIT)).toMatchObject({ setting: ON(40), source: "kind", text: "Motion: zoom in 5% · from All drops" });
+    const own = { ...kind, parts: [{ t: 140, effects: { motion: ON(30) } }] };
+    expect(effectiveMotion(DROP2, own, DATA, MEDIT)).toEqual({
+      setting: ON(30),
+      zoomPct: 4,
+      source: "section",
+      own: true,
+      zoom: "Zoom in 4%",
+      text: "Custom for Drop 1 · All drops: 40 · ↺ Reset",
+    });
+    // Review Focus 2: a section switched off beats a kind switched on
+    const off = { ...kind, parts: [{ t: 140, effects: { motion: OFF(30) } }] };
+    expect(effectiveMotion(DROP2, off, DATA, MEDIT)).toMatchObject({ setting: OFF(30), zoomPct: 0, zoom: "Motion off", own: true });
+    expect(effectiveMotion(DROP2, fxs({ kinds: { drop: OFF(40) } }), DATA, MEDIT).text).toBe("Motion off · from All drops");
+  });
+
+  it("a cut: its own Motion wins; otherwise what its section resolves to", () => {
+    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(30) } }] });
+    expect(effectiveMotion({ kind: "cut", t: 150 }, fx, DATA, MEDIT)).toEqual({
+      setting: ON(20),
+      zoomPct: 2,
+      source: "cut",
+      own: true,
+      zoom: "Zoom in 2%",
+      text: "Custom for Cut 7 · Drop 1: 30 · ↺ Reset",
+    });
+    expect(effectiveMotion({ kind: "cut", t: 125 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(30), source: "section", own: false, text: "Motion: zoom in 4% · from Drop 1" });
+    expect(effectiveMotion({ kind: "cut", t: 60 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(30), zoomPct: 4, text: "Motion: zoom in 4% · from Whole set" });
+    // no edit: the point's section
+    expect(effectiveMotion({ kind: "cut", t: 150 }, fx, DATA, null).source).toBe("section");
+  });
+
+  it("a range: its sections' value, or Mixed", () => {
+    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(30) } }] });
+    expect(effectiveMotion({ kind: "range", start: 55, end: 90 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(30), text: "Motion: zoom in 4% · from Whole set" });
+    const same = { ...fx, kinds: { build: ON(30) } };
+    expect(effectiveMotion({ kind: "range", start: 150, end: 60 }, same, DATA, MEDIT)).toMatchObject({ setting: ON(30), zoomPct: 4, text: "Motion: zoom in 4% · from several levels" });
+    expect(effectiveMotion({ kind: "range", start: 10, end: 60 }, fx, DATA, MEDIT)).toMatchObject({ mixed: true, zoom: "Mixed", text: "Mixed" });
+  });
+});
+
+describe("motionBeneath: what a Motion change at a level would leave in place", () => {
+  const fx = fxs({ kinds: { drop: ON(40) }, songs: [{ t: 150, motion: ON(80) }], parts: [{ t: 140, effects: { motion: ON(30) } }] });
+  it("whole set: kinds, songs, sections and cuts with their own", () => {
+    expect(motionBeneath(SET, fx, DATA, MEDIT)).toEqual([
+      { label: "All drops", t: 20, kind: "kindOf", value: ON(40) },
+      { label: "Song 2", t: 100, kind: "song", value: ON(80) },
+      { label: "Drop 1 · Song 2", t: 120, kind: "section", value: ON(30) },
+      { label: "Cut 7", t: 140, kind: "cut", value: ON(20) },
+    ]);
+  });
+  it("a kind: its sections and its cuts; a song: its kinds, sections and cuts", () => {
+    expect(motionBeneath(DROPS, fx, DATA, MEDIT).map((b) => b.label)).toEqual(["Drop 1 · Song 2", "Cut 7"]);
+    expect(motionBeneath(BUILDS, fx, DATA, MEDIT)).toEqual([]);
+    expect(motionBeneath(SONG2, fx, DATA, MEDIT).map((b) => b.label)).toEqual(["All drops", "Drop 1", "Cut 7"]);
+    expect(motionBeneath(SONG1, fx, DATA, MEDIT).map((b) => b.label)).toEqual(["All drops"]);
+  });
+  it("a section or a range: its cuts; a cut: nothing", () => {
+    expect(motionBeneath(DROP2, fx, DATA, MEDIT)).toEqual([{ label: "Cut 7", t: 140, kind: "cut", value: ON(20) }]);
+    expect(motionBeneath(MIX1, fx, DATA, MEDIT)).toEqual([]);
+    expect(motionBeneath({ kind: "range", start: 130, end: 170 }, fx, DATA, MEDIT).map((b) => b.label)).toEqual(["Cut 7"]);
+    expect(motionBeneath({ kind: "cut", t: 150 }, fx, DATA, MEDIT)).toEqual([]);
+    expect(motionBeneath(SET, fxs(), DATA, null)).toEqual([]);
+  });
+});
+
+describe("motionMarks: amber dots on the Motion step", () => {
+  it("songs, sections and cuts with their own Motion (a locked cut without one has none)", () => {
+    const fx = fxs({ kinds: { drop: ON(40) }, songs: [{ t: 10, motion: ON(80) }], parts: [{ t: 125, effects: { motion: ON(30) } }, { t: 60, effects: {} }, { t: 999, effects: { motion: ON(5) } }] });
+    const edit = { shots: [shot(0, 10, { locked: true }), shot(10, 20, { motion: OFF() }), shot(20, 30, { motion: null })] };
+    expect(motionMarks(fx, edit, DATA)).toEqual([
+      { t: 0, level: "song" },
+      { t: 10, level: "cut" },
+      { t: 120, level: "section" },
+    ]);
+    expect(motionMarks(fxs(), null, DATA)).toEqual([]);
   });
 });
