@@ -99,3 +99,18 @@ describe("the clip bank joins the one history", () => {
     expect([f.clearMapRedo, f.clearEditRedo, f.clearClipsRedo]).toEqual([true, false, true]);
   });
 });
+
+describe("the open clip's edit and the framing", () => {
+  const none: HistoryTops = { mapUndo: null, mapRedo: null, editUndo: null, editRedo: null };
+  it("join the one history: newest undo, oldest redo", () => {
+    expect(undoSide({ ...none, editUndo: 10, clipEditUndo: 20, framingUndo: 15 })).toBe("clipEdit");
+    expect(undoSide({ ...none, clipEditUndo: 10, framingUndo: 15 })).toBe("framing");
+    expect(redoSide({ ...none, clipEditRedo: 30, framingRedo: 25, editUndo: 10 })).toBe("framing");
+  });
+  it("a fresh step in either ends the other hooks' redo lines", () => {
+    let f = freshChange({ ...none, mapRedo: 10, editRedo: 11, framingRedo: 12, clipEditUndo: 20 }, 15);
+    expect([f.clearMapRedo, f.clearEditRedo, f.clearFramingRedo, f.clearClipEditRedo]).toEqual([true, true, true, false]);
+    f = freshChange({ ...none, clipEditRedo: 10, framingUndo: 30 }, 15);
+    expect([f.clearClipEditRedo, f.clearFramingRedo]).toEqual([true, false]);
+  });
+});

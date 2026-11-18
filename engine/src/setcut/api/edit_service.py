@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import secrets
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
@@ -17,20 +17,22 @@ from pydantic import BaseModel, Field
 from setcut.analysis.effective import EffectiveAnalysis, _containing, effective_analysis
 from setcut.analysis.features import BarFeatures
 from setcut.analysis.store import is_current
+from setcut.api import clip_edit_ops as clip_ops
+from setcut.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpanOp, fit_footage
 from setcut.api.services import ApiError, Services
 from setcut.edit import store
+from setcut.edit.clip_edit import clip_inputs_hash
 from setcut.edit.effects import effects_hash, place_effects
 from setcut.edit.footage import CamTrack, covers, footage_tracks, most_overlap, recording_spans
-from setcut.edit.generate import alive_over, generate, reroll_range, restat
+from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.edit.video import VideoAnalysis, load_video
-from setcut.project.models import EditSettings, EffectSetting, EffectSettings, Project
+from setcut.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project
 
 EPS = 1e-6
-KEPT_NOTES = ("zero_only", "lock_dropped")
+KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
 UNREADABLE = {"code": "edit_unreadable",
               "text": "The saved edit could not be read. Update the edit to make a new one; the old file is kept."}
-GROUP_FLAGS = {"no_footage", "held_ratio", "only_footage"}
 
 
 class InvalidOp(Exception):
@@ -107,8 +109,9 @@ class SetMotionOp(BaseModel):
 
 
 ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp, SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp,
-                         SetMotionOp],
+                         SetMotionOp, SetSpanOp, SetFramingOp],
                    Field(discriminator="op")]
+CLIP_ONLY = (SetSpanOp, SetFramingOp)
 
 
 class ShotOpsBody(BaseModel):
@@ -123,6 +126,8 @@ class Range(BaseModel):
 class GenerateBody(BaseModel):
     reroll: Range | Literal["all"] | None = None
     keep_seed: bool = False
+    # "copy" in the body (a BaseModel attribute name): a clip's edit copied from the set's current cuts
+    copy_from_set: bool = Field(False, alias="copy")
 
 
 def _mmss(t: float) -> str:
@@ -132,6 +137,8 @@ def _mmss(t: float) -> str:
 
 @dataclass
 class Ctx:
+    """What an edit is made from: the full set's (`clip_id` None, `span` [0, duration]) or a clip's
+    (its span, its own settings and effects, `hash` over what the span touches)."""
     project: Project
     project_dir: Path
     a: EffectiveAnalysis | None
@@ -142,6 +149,8 @@ class Ctx:
     settings: EditSettings
     bars: list[BarFeatures]
     fx: EffectSettings
+    span: tuple[float, float] = (0.0, 0.0)
+    clip_id: str | None = None
 
 
 class EditService:
@@ -156,12 +165,13 @@ class EditService:
 
     # ------------------------------------------------------------ context
 
-    def _ctx(self, pid: str) -> Ctx:
+    def _ctx(self, pid: str, clip: str | None = None, *, load_videos: bool = True) -> Ctx:
+        """`load_videos` False leaves `videos` empty (the caller loads what it hashes)."""
         svc = self.svc
         project = svc.load(pid)
         pdir = svc.store.project_dir(pid)
+        cl = clip_ops.find_clip(project, clip) if clip is not None else None  # 404 unknown_clip
         recs = recording_spans(project)
-        settings = store.project_settings(project)
         try:
             stored = svc.stored_analysis(pid)
         except ApiError:
@@ -171,26 +181,69 @@ class EditService:
         if stored is not None and master is not None and is_current(stored, master):
             a = effective_analysis(stored, project.analysis_overrides)
         videos: dict[str, VideoAnalysis | None] = {}
-        for cam in project.cameras:
-            for rec in cam.recordings:
-                if rec.id in recs:
-                    videos[rec.id] = (load_video(pdir, rec.id, Path(rec.proxy_path))
-                                      if rec.proxy_path else None)
+        if load_videos:
+            for cam in project.cameras:
+                for rec in cam.recordings:
+                    if rec.id in recs:
+                        videos[rec.id] = (load_video(pdir, rec.id, Path(rec.proxy_path))
+                                          if rec.proxy_path else None)
         blocked = "no_analysis" if a is None else ("no_synced_camera" if not recs else None)
-        h = store.inputs_hash(a, project, videos) if a is not None else ""
         bars = list(stored.features) if stored is not None else []
-        return Ctx(project, pdir, a, blocked, videos, recs, h, settings, bars, project.effect_settings)
+        c = Ctx(project, pdir, a, blocked, videos, recs, "", store.project_settings(project),
+                bars, project.effect_settings,
+                span=(0.0, a.duration_s) if a is not None else (0.0, 0.0), clip_id=clip)
+        if cl is not None:
+            return self._for_clip(c, cl)
+        return replace(c, hash=store.inputs_hash(a, project, videos) if a is not None else "")
 
-    def context(self, pid: str) -> Ctx:
+    def _for_clip(self, c: Ctx, cl: Clip) -> Ctx:
+        """`c` (the set's context) as the clip's: its own settings and effects, span and hash."""
+        settings, fx = c.settings, c.fx
+        if cl.edit_settings is not None:
+            settings = store.clean_settings(cl.edit_settings, [cam.id for cam in c.project.cameras])
+        if cl.effect_settings is not None:
+            fx = cl.effect_settings
+        return self._respan(replace(c, settings=settings, fx=fx), (cl.start, cl.end))
+
+    def clip_edit_states(self, pid: str) -> dict[str, tuple[bool, bool]]:
+        """{clip id: (has_edit, stale)} for every clip that has an edit file, for the clip list.
+        Reads and hashes only (never generates or saves), and loads video analyses only for the
+        recordings a clip's hash reads, once each however many clips share them."""
+        c = self._ctx(pid, load_videos=False)
+        out: dict[str, tuple[bool, bool]] = {}
+        videos: dict[str, VideoAnalysis | None] = {}
+        recs_by_id = {rec.id: rec for cam in c.project.cameras for rec in cam.recordings}
+        for cl in c.project.clips:
+            edit, unreadable = store.read_edit(c.project_dir, cl.id)
+            if edit is None and not unreadable:
+                continue
+            if edit is None or c.a is None:
+                out[cl.id] = (True, False)
+                continue
+            window = (cl.start - BeatGrid(c.a).period, cl.end + BeatGrid(c.a).period)  # as clip_inputs_hash
+            for rid, (lo, hi) in c.recs.items():
+                if rid not in videos and hi > window[0] and lo < window[1]:
+                    rec = recs_by_id[rid]
+                    videos[rid] = load_video(c.project_dir, rid, Path(rec.proxy_path)) if rec.proxy_path else None
+            out[cl.id] = (True, edit.inputs_hash != self._for_clip(replace(c, videos=videos), cl).hash)
+        return out
+
+    @staticmethod
+    def _respan(c: Ctx, span: tuple[float, float]) -> Ctx:
+        """A clip's context over `span`: its hash is of what that span touches."""
+        h = clip_inputs_hash(c.a, c.project, c.videos, span, c.settings) if c.a is not None else ""
+        return replace(c, span=span, hash=h)
+
+    def context(self, pid: str, clip: str | None = None) -> Ctx:
         """The project, its current analysis and the inputs hash, whatever the edit's state."""
-        return self._ctx(pid)
+        return self._ctx(pid, clip)
 
-    def current(self, pid: str) -> tuple[Edit, Ctx]:
+    def current(self, pid: str, clip: str | None = None) -> tuple[Edit, Ctx]:
         """The edit as the view shows it (effects placed again when out of date), with its context.
         409 no_analysis / no_synced_camera / no_edit / edit_stale otherwise."""
-        c = self._ctx(pid)
-        self._require_ready(c)
-        edit, _ = store.read_edit(c.project_dir)
+        c = self._ctx(pid, clip)
+        self.require_ready(c)
+        edit, _ = store.read_edit(c.project_dir, c.clip_id)
         if edit is None:
             raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
         if self._effects_stale(edit, c):
@@ -217,7 +270,7 @@ class EditService:
         return footage_tracks(c.project, c.videos, np.array([b.t for b in c.a.grid.beats], float))
 
     @staticmethod
-    def _require_ready(c: Ctx) -> None:
+    def require_ready(c: Ctx) -> None:
         if c.blocked == "no_analysis":
             raise ApiError(409, {"error": "no_analysis",
                                  "detail": "Wait for the music analysis to finish, then try again."})
@@ -250,13 +303,15 @@ class EditService:
 
     # ------------------------------------------------------------ view
 
-    def view(self, pid: str, *, check_footage: bool = False) -> dict:
-        """{status, edit, settings, footage, blocked_reason, warning}. `edit` carries notes with
-        camera labels, never ids."""
+    def view(self, pid: str, clip: str | None = None, *, check_footage: bool = False) -> dict:
+        """{status, edit, settings, footage, blocked_reason, warning}, plus `clip` {id, start, end,
+        seconds, in_range} for a clip's edit. `edit` carries notes with camera labels, never ids."""
+        if clip is not None:
+            clip_ops.find_clip(self.svc.load(pid), clip)  # 404 unknown_clip before any job starts
         if check_footage:
             self.svc.video_if_needed(pid, skip_failed=True)
-        c = self._ctx(pid)
-        edit, unreadable = store.read_edit(c.project_dir)
+        c = self._ctx(pid, clip)
+        edit, unreadable = store.read_edit(c.project_dir, c.clip_id)
         if edit is not None and c.a is not None and self._effects_stale(edit, c):
             edit, c = self._replace_effects(pid, edit, c)
         if c.blocked:
@@ -267,7 +322,7 @@ class EditService:
             status = "stale"
         else:
             status = "ready"
-        return {
+        out = {
             "status": status,
             "edit": self._edit_json(edit, c.project) if edit is not None else None,
             "settings": c.settings.model_dump(mode="json"),
@@ -276,6 +331,9 @@ class EditService:
             "blocked_reason": c.blocked,
             "warning": UNREADABLE if unreadable else None,
         }
+        if c.clip_id is not None:
+            out["clip"] = clip_ops.clip_json(c.clip_id, c.span)
+        return out
 
     @staticmethod
     def _effects_stale(edit: Edit, c: Ctx) -> bool:
@@ -285,11 +343,11 @@ class EditService:
         """The song map or effect settings moved since the effects were placed: place them again and
         save, under the project lock, whatever the edit's status. Never touches the cut or `inputs_hash`."""
         with self._lock(pid):
-            c = self._ctx(pid)
-            cur, _ = store.read_edit(c.project_dir)
+            c = self._ctx(pid, c.clip_id)
+            cur, _ = store.read_edit(c.project_dir, c.clip_id)
             if cur is not None and c.a is not None and self._effects_stale(cur, c):
                 cur = self._with_effects(cur, c)
-                store.save_edit(c.project_dir, cur)
+                store.save_edit(c.project_dir, cur, c.clip_id)
             return cur, c
 
     @staticmethod
@@ -323,7 +381,10 @@ class EditService:
             else [s for s in prev.shots if s.locked]
         fixed, notes = [], []
         for s in keep:
-            if self._lock_valid(s, c):
+            if c.clip_id is not None and (s.start < c.span[0] - EPS or s.end > c.span[1] + EPS):  # outside the clip
+                if s.locked:
+                    notes.append(clip_ops.cut_dropped(prev.shots.index(s) + 1))
+            elif self._lock_valid(s, c):
                 fixed.append(s)
             elif s.locked:
                 notes.append(EditNote(code="lock_dropped", text=(
@@ -331,114 +392,182 @@ class EditService:
                     "and cut again. Lock the new cut if you want to keep it.")))
         return fixed, notes
 
-    def generate(self, pid: str, body: GenerateBody) -> dict:
+    def _own(self, pid: str, c: Ctx) -> Ctx:
+        """A clip's settings and effects become its own (copied from the project's) on first make."""
+        if c.clip_id is None:
+            return c
+        cl = clip_ops.find_clip(c.project, c.clip_id)
+        if cl.edit_settings is not None and cl.effect_settings is not None:
+            return c
+        self.svc.mutate(pid, lambda p: clip_ops.own_settings(p, c.clip_id))
+        return self._ctx(pid, c.clip_id)
+
+    def generate(self, pid: str, body: GenerateBody, clip: str | None = None) -> dict:
+        """Body as `GenerateBody`. For a clip, `copy` makes its edit from the set's current cuts."""
+        if body.copy_from_set and clip is None:
+            raise ApiError(400, {"error": "invalid_body", "detail": "copy: only a clip's edit is copied from the set"})
         with self._lock(pid):
-            c = self._ctx(pid)
-            self._require_ready(c)
-            prev, unreadable = store.read_edit(c.project_dir)
+            c = self._ctx(pid, clip)
+            self.require_ready(c)
+            prev, unreadable = store.read_edit(c.project_dir, c.clip_id)
             window = body.reroll if isinstance(body.reroll, Range) else None
             if window is not None:
                 if prev is None:
                     raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then re-roll part of it."})
                 if window.end <= window.start:
                     raise ApiError(400, {"error": "invalid_body", "detail": "reroll: end must come after start"})
-            fixed, notes = self._fixed(prev, c, window)
+            c = self._own(pid, c)  # only once the request is valid: a refused one leaves the clip as it was
             seed = prev.seed if (body.keep_seed and prev is not None and window is None) else secrets.randbits(48)
-            self._make(pid, c, seed, fixed, notes, unreadable)
-        return self.view(pid, check_footage=True)
+            if body.copy_from_set and window is None:
+                self._save_made(pid, c, clip_ops.copy_or_fresh(c, self._tracks(c), seed), unreadable)
+            else:
+                fixed, notes = self._fixed(prev, c, window)
+                self._make(pid, c, seed, fixed, notes, unreadable)
+        return self.view(pid, clip, check_footage=True)
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False) -> None:
-        edit = generate(c.a, self._tracks(c), c.recs, c.settings, seed, c.a.duration_s, fixed, inputs_hash=c.hash)
+        span = c.span if c.clip_id is not None else None
+        edit = generate(c.a, self._tracks(c), c.recs, c.settings, seed, c.a.duration_s, fixed,
+                        inputs_hash=c.hash, span=span)
         edit.notes.extend(notes)
+        self._save_made(pid, c, edit, unreadable)
+
+    def _save_made(self, pid: str, c: Ctx, edit: Edit, unreadable: bool) -> None:
         edit = self._with_effects(edit, c)
         if unreadable:
-            store.set_aside(c.project_dir)
-        store.save_edit(c.project_dir, edit)
+            store.set_aside(c.project_dir, c.clip_id)
+        store.save_edit(c.project_dir, edit, c.clip_id)
         self.svc.jobs.publish_project_changed(pid)
 
     # ------------------------------------------------------------ settings
 
-    def patch_settings(self, pid: str, body: dict) -> dict:
+    def patch_settings(self, pid: str, body: dict, clip: str | None = None) -> dict:
+        """A partial EditSettings, saved to the project (or to the clip, made its own); an existing
+        edit is regenerated with the same seed (locked shots kept)."""
         if not isinstance(body, dict):
             raise ApiError(400, {"error": "invalid_settings", "detail": "Send an object with the settings to change."})
         with self._lock(pid):
             def apply(p: Project) -> None:
-                merged = p.edit_settings.model_dump(mode="json") | {
+                owner = clip_ops.own_settings(p, clip) if clip is not None else p
+                merged = owner.edit_settings.model_dump(mode="json") | {
                     k: v for k, v in body.items() if k in EditSettings.model_fields}
                 try:
-                    p.edit_settings = EditSettings.model_validate(merged)
+                    owner.edit_settings = EditSettings.model_validate(merged)
                 except ValueError as exc:
                     err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_settings", "detail": f"{where}: {err.get('msg')}"}) from None
-                for kind, o in p.edit_settings.kind_overrides.items():
+                for kind, o in owner.edit_settings.kind_overrides.items():
                     if o.ramp is not None and kind != "build":
                         raise ApiError(400, {"error": "invalid_settings",
                                              "detail": f"kind_overrides.{kind}.ramp: only a build has a ramp"})
 
-            self.svc.mutate(pid, apply)
-            c = self._ctx(pid)
-            prev, _ = store.read_edit(c.project_dir)
+            self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
+            c = self._ctx(pid, clip)
+            prev, _ = store.read_edit(c.project_dir, c.clip_id)
             if prev is not None and not c.blocked:
                 fixed, notes = self._fixed(prev, c, None)
                 self._make(pid, c, prev.seed, fixed, notes)
-        return self.view(pid, check_footage=True)
+        return self.view(pid, clip, check_footage=True)
 
     # ------------------------------------------------------------ effects
 
-    def patch_effects(self, pid: str, body: Any) -> dict:
+    def patch_effects(self, pid: str, body: Any, clip: str | None = None) -> dict:
         """Save a partial EffectSettings (any kind; `parts`, `songs` replace the list, `kinds` the dict) and re-place the effects
-        on the current edit. The cut, its status and `inputs_hash` are untouched."""
+        on the current edit. The cut, its status and `inputs_hash` are untouched. For a clip, its own
+        settings (made its own) and its edit."""
         if not isinstance(body, dict):
             raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with the effect settings to change."})
         with self._lock(pid):
             def apply(p: Project) -> None:
-                merged = p.effect_settings.model_dump(mode="json") | {
+                owner = clip_ops.own_settings(p, clip) if clip is not None else p
+                merged = owner.effect_settings.model_dump(mode="json") | {
                     k: v for k, v in body.items() if k in EffectSettings.model_fields}
                 try:
-                    p.effect_settings = EffectSettings.model_validate(merged)
+                    owner.effect_settings = EffectSettings.model_validate(merged)
                 except ValueError as exc:
                     err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
 
-            self.svc.mutate(pid, apply)
-            c = self._ctx(pid)
-            prev, _ = store.read_edit(c.project_dir)
+            self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
+            c = self._ctx(pid, clip)
+            prev, _ = store.read_edit(c.project_dir, c.clip_id)
             if prev is not None and c.a is not None:
-                store.save_edit(c.project_dir, self._with_effects(prev, c))
-        return self.view(pid, check_footage=True)
+                store.save_edit(c.project_dir, self._with_effects(prev, c), c.clip_id)
+        return self.view(pid, clip, check_footage=True)
 
     # ------------------------------------------------------------ shot operations
 
-    def patch_shots(self, pid: str, ops: list) -> dict:
+    def patch_shots(self, pid: str, ops: list, clip: str | None = None) -> dict:
         with self._lock(pid):
-            c = self._ctx(pid)
-            edit, unreadable = store.read_edit(c.project_dir)
+            c = self._ctx(pid, clip)
+            edit, unreadable = store.read_edit(c.project_dir, c.clip_id)
             if edit is None:
                 if unreadable:
                     raise ApiError(409, {"error": "edit_unreadable",
                                          "detail": "The saved edit couldn't be read. Generate edit to make a new one."})
                 raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first."})
-            self._require_ready(c)
+            self.require_ready(c)
+            if c.clip_id is not None and not clip_ops.same_span(clip_ops.edit_span(edit), c.span) and not all(
+                    isinstance(op, (RestoreOp, SetSpanOp)) for op in ops):
+                raise ApiError(409, {"error": "edit_stale",
+                                     "detail": "This clip's range changed since its edit was made. Update the edit first."})
+            span0 = c.span
             tracks = self._tracks(c)
             cur = edit.model_copy(deep=True)
             for i, op in enumerate(ops):
+                # a cut_dropped note names a cut by its number: true only on the op that made it
+                cur = cur.model_copy(update={"notes": [n for n in cur.notes if n.code != "cut_dropped"]})
                 cur = self._apply(i, op, cur, c, tracks)
+                if c.clip_id is not None and not clip_ops.same_span(clip_ops.edit_span(cur), c.span):
+                    old = c.hash
+                    c = self._respan(c, clip_ops.edit_span(cur))
+                    if isinstance(op, SetSpanOp) and cur.inputs_hash == old:  # a current edit stays current
+                        cur = cur.model_copy(update={"inputs_hash": c.hash})
             settings = store.clean_settings(cur.settings, [cam.id for cam in c.project.cameras])
-            stats, gap_notes = restat(c.a, tracks, c.recs, settings, c.a.duration_s, cur.shots)
+            stats, gap_notes = restat(c.a, tracks, c.recs, settings, c.a.duration_s, cur.shots,
+                                      span=c.span if c.clip_id is not None else None)
             kept = [n for n in cur.notes if n.code in KEPT_NOTES]
             cur = cur.model_copy(update={"stats": stats, "notes": gap_notes + kept})
             cur = self._with_effects(cur, c, keep_matching=True)  # a restored edit keeps its effects only if current
-            if any(isinstance(op, RestoreOp) for op in ops) and cur.settings != c.project.edit_settings:
+            restoring = any(isinstance(op, RestoreOp) for op in ops)
+            if c.clip_id is None and restoring and cur.settings != c.project.edit_settings:
                 restored = cur.settings  # undo / redo carries its settings; other ops never touch them
                 self.svc.mutate(pid, lambda p: setattr(p, "edit_settings", restored))
-            store.save_edit(c.project_dir, cur)
+            store.save_edit(c.project_dir, cur, c.clip_id)
+            if c.clip_id is not None:  # after the edit: a failed save leaves the clip matching its old edit
+                self._save_clip(pid, c, cur, span0, restoring)
             self.svc.jobs.publish_project_changed(pid)
-        return self.view(pid, check_footage=True)
+        return self.view(pid, clip, check_footage=True)
+
+    def _save_clip(self, pid: str, c: Ctx, cur: Edit, span0: tuple[float, float], restored: bool) -> None:
+        """A clip's span (set_span, restore) and, after undo / redo, its settings, onto the clip."""
+        cl = clip_ops.find_clip(c.project, c.clip_id)
+        settings = cl.edit_settings if cl.edit_settings is not None else c.project.edit_settings
+        new_settings = cur.settings if restored and cur.settings != settings else None
+        if clip_ops.same_span(c.span, span0) and new_settings is None:
+            return
+
+        def apply(p: Project) -> None:
+            mine = clip_ops.own_settings(p, c.clip_id)
+            mine.start, mine.end = c.span
+            if new_settings is not None:
+                mine.edit_settings = new_settings
+
+        self.svc.mutate(pid, apply)
 
     def _apply(self, i: int, op, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
+        if isinstance(op, CLIP_ONLY):
+            if c.clip_id is None:
+                raise InvalidOp(i, f"{op.op}: only a clip's edit has this operation")
+            try:
+                if isinstance(op, SetSpanOp):
+                    return clip_ops.set_span(op, cur, c, tracks)
+                return clip_ops.set_framing(op, cur)
+            except Refused as exc:
+                raise InvalidOp(i, exc.reason, exc.reason) from None
         if isinstance(op, (LockOp, UnlockOp)):
             if op.end <= op.start:
                 raise InvalidOp(i, "end must come after start")
@@ -495,8 +624,10 @@ class EditService:
         cams = {cam.id for cam in c.project.cameras}
         owned = {cam.id: {r.id for r in cam.recordings} for cam in c.project.cameras}
         recs = set().union(*owned.values()) if owned else set()
-        if abs(shots[0].start) > EPS or abs(shots[-1].end - c.a.duration_s) > 1e-3:
+        if c.clip_id is None and (abs(shots[0].start) > EPS or abs(shots[-1].end - c.a.duration_s) > 1e-3):
             raise InvalidOp(i, f"shots must run from 0 to {c.a.duration_s:.3f}")
+        if c.clip_id is not None and (shots[0].start < -EPS or shots[-1].end > c.a.duration_s + 1e-3):
+            raise InvalidOp(i, "shots must lie inside the set")  # a clip's span comes from its shots
         for k, s in enumerate(shots):
             if s.end <= s.start:
                 raise InvalidOp(i, f"shot {k} ends before it starts")
@@ -512,9 +643,10 @@ class EditService:
 
 
 def _check_contiguous(e: Edit, c: Ctx) -> None:
-    """An edge op must leave the edit contiguous from 0 to the set's end: a bug otherwise (500)."""
+    """An edge op must leave the edit contiguous over its span (0 to the set's end, or the clip's):
+    a bug otherwise (500)."""
     sh = e.shots
-    ok = bool(sh) and abs(sh[0].start) <= EPS and abs(sh[-1].end - c.a.duration_s) <= 1e-3 and all(
+    ok = bool(sh) and abs(sh[0].start - c.span[0]) <= EPS and abs(sh[-1].end - c.span[1]) <= 1e-3 and all(
         s.end > s.start for s in sh) and all(abs(x.end - y.start) <= EPS for x, y in zip(sh, sh[1:]))
     if not ok:
         raise RuntimeError("shot op left the edit non-contiguous")
@@ -584,23 +716,7 @@ class _Edges:
 
     def refit(self, s: Shot, start: float, end: float, **update) -> Shot:
         """`s` over [start, end), locked: its camera's covering recording, alive and flags for the new span."""
-        c = self.c
-        flags = [f for f in s.flags if f not in GROUP_FLAGS and f != "held_unsure"]
-        rid, alive = s.recording_id, 0.0
-        track = self.by_cam.get(s.camera_id) if s.camera_id is not None else None
-        if track is None:  # no camera (black), or one with no footage track: no picture
-            flags = ["no_footage", *flags]
-        else:
-            rid = covers(track, start, end, c.recs)
-            if rid is None:
-                flags = ["no_footage", *flags]
-                mine = [r.id for cam in c.project.cameras if cam.id == s.camera_id for r in cam.recordings]
-                rid = most_overlap(mine, c.recs, start, end)
-            alive = alive_over(track, start, end) if rid is not None and "no_footage" not in flags else 0.0
-        if any(min(end, u1) - max(start, u0) > EPS for u0, u1 in c.a.grid.unsure):
-            flags.append("held_unsure")
-        return s.model_copy(update={"start": start, "end": end, "recording_id": rid, "alive": round(alive, 4),
-                                    "flags": flags, "locked": True, **update})
+        return fit_footage(s, start, end, self.c, self.by_cam).model_copy(update={"locked": True, **update})
 
     def hand(self, s: Shot, start: float, end: float) -> Shot:
         """`s` with a new start edge the user placed."""

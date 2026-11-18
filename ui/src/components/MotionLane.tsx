@@ -4,10 +4,10 @@ import { selectedShots, shotSelection, type EditSelection } from "../lib/editSel
 import { motionWedges } from "../lib/motionRow";
 import { xToTime, type View } from "../lib/timeline";
 
-export function MotionLaneHead() {
+export function MotionLaneHead({ label = "Motion" }: { label?: string }) {
   return (
     <div className="tl-head motion-head" data-testid="motion-head">
-      <span className="strong">Motion</span>
+      <span className="strong">{label}</span>
     </div>
   );
 }

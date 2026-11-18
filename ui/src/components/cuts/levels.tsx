@@ -9,7 +9,7 @@ import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions"
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
 import { Asked, type Asker } from "./Ask";
-import { MIXED, MixChoice, RateRow, ReasonButton, Source, type RatePick } from "./controls";
+import { MIXED, MixChoice, RateRow, ReasonButton, Source, useLadderScope, type RatePick } from "./controls";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 type Ratios = Record<string, number>;
@@ -72,7 +72,9 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   const uid = useId();
   const lockedN = c.shots.filter((x) => x.locked).length;
   const allLocked = c.shots.length > 0 && lockedN === c.shots.length;
-  const kinds = KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k));
+  const clip = useLadderScope() === "clip";
+  // a clip's ladder has no section type level
+  const kinds = clip ? [] : KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k));
   const level: Level = { kind: "set" };
   const energy = asker.shown<number>("energy", s.energy);
   // a pending {} is the equal mix: the rows show the equal share
@@ -98,7 +100,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
             describedBy={c.oneCamera ? energyWhyId : blockedId}
           />
         </div>
-        {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : <p className="muted help">How often it cuts, for the whole set.</p>}
+        {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : <p className="muted help">{`How often it cuts, for the whole ${clip ? "clip" : "set"}.`}</p>}
       </Asked>
       {!c.oneCamera && c.cams.length > 0 && (
         <Asked id="mix" asker={asker}>

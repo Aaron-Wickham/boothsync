@@ -1,0 +1,213 @@
+"""The vertical clip export: a clip's own edit as a 1080 x 1920 `ExportSequence`.
+
+Sequence time 0 is the clip's start (the frame grid and picture placement: export/common.py). V1 has
+one item per cut, split at chapter files, and no stand-ins: where a cut has no picture the track
+stays empty under a "No footage here" marker. Each item is scaled to cover the frame
+(clips_framing.fit) times the cut's Motion zoom, and moved across by its framing (the cut's own,
+else its camera's):
+- Fixed: the window's centre at x. Premiere zooms around the picture's centre, so with Motion the
+  item gets two Position keys on the Scale keys' frames, the offset growing with the zoom.
+- Follow the DJ: one Position key per point of the follow path (clips_framing.follow_path, in the
+  recording's own time), Scale sampled on the same frames when Motion zooms. A camera without people
+  data is framed Fixed.
+Model audio track 0 is the master over the clip (the writer makes it A1/A2): up from silence over
+the first 2 frames, down to silence over the clip's fade out on the equal-power curve.
+"""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+
+from setcut.analysis.effective import EffectiveAnalysis
+from setcut.clips import clip_views
+from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, follow_path, offset_px
+from setcut.edit.models import Edit, Shot
+from setcut.edit.people import PeopleAnalysis
+from setcut.export.common import (
+    Builder, MediaTable, Piece, colour_marker, gap_markers, item_name, merge_keys, motion_of, music_markers,
+    shot_recording, video_item, zoom_at,
+)
+from setcut.export.fades import fade_keys, rise
+from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Param, rate_of
+from setcut.export.xmeml import write_xmeml
+from setcut.project.models import Clip, Framing, Project, Recording, framing_for
+from setcut.sync.service import default_project_fps, to_master, to_recording
+
+FADE_IN_FRAMES = 2
+
+People = Callable[[str], PeopleAnalysis | None]
+
+
+def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
+                  channels: Callable[[str], int] | None = None) -> ExportSequence:
+    """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed)."""
+    fps = project.settings.fps or default_project_fps(project)
+    b = Builder(project, fps, clip.start)
+    duration = b.frame(clip.end)
+    media = MediaTable(b.fps, channels)
+    video = _video_items(b, edit.shots, clip, media, people)
+    master = _master_item(b, project, clip, duration, media)
+    markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration)]
+    markers.sort(key=lambda m: m.frame)
+    return ExportSequence(
+        name=clip_views([clip], a)[0].name, width=WINDOW_W, height=WINDOW_H, rate=rate_of(fps),
+        duration=duration, video=[video], audio=[[master] if master else []], media=media.all(), markers=markers,
+    )
+
+
+def clip_fingerprint(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
+                     channels: Callable[[str], int] | None = None) -> str:
+    """What `last_export.fingerprint` holds: the clip's sequence's fingerprint."""
+    return sequence_fingerprint(clip_sequence(project, clip, edit, a, people, channels))
+
+
+def sequence_fingerprint(seq: ExportSequence) -> str:
+    """sha256 of the sequence written on its own, every file with sound read as stereo: a file's channel
+    count is read from the file itself (2 when its drive is offline), so it stays out of the fingerprint
+    and an offline drive does not make a clip read "Changed since export"."""
+    media = [m.model_copy(update={"audio_channels": 2}) if m.audio_channels > 0 else m for m in seq.media]
+    return hashlib.sha256(write_xmeml([seq.model_copy(update={"media": media})]).encode()).hexdigest()
+
+
+def unfollowed_cameras(project: Project, edit: Edit, clip: Clip, people: People) -> list[str]:
+    """Labels of the cameras a cut inside the clip follows the DJ on without people data (framed Fixed)."""
+    out: list[str] = []
+    for shot in edit.shots:
+        if shot.end <= clip.start or shot.start >= clip.end or shot.camera_id is None or shot.recording_id is None:
+            continue
+        if "no_footage" in shot.flags or _framing(project, shot).mode != "follow" or people(shot.recording_id):
+            continue
+        label = next((c.label for c in project.cameras if c.id == shot.camera_id), None)
+        if label is not None and label not in out:
+            out.append(label)
+    return out
+
+
+def _framing(project: Project, shot: Shot) -> Framing:
+    return shot.framing or framing_for(project, shot.camera_id or "")
+
+
+# -- picture --------------------------------------------------------------------
+
+
+def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, people: People) -> list[ClipItem]:
+    live = sorted((x for x in shots if x.end > clip.start and x.start < clip.end), key=lambda x: x.start)
+    if not live:
+        return []
+    edges = [0] + [b.frame(x.start) for x in live[1:]] + [b.frame(clip.end)]
+    items: list[ClipItem] = []
+    for n, shot in enumerate(live):
+        fa, fb = edges[n], edges[n + 1]
+        rec = shot_recording(b, shot)
+        if fb <= fa or rec is None:
+            continue
+        ta, tb = (clip.start if n == 0 else shot.start), (clip.end if n == len(live) - 1 else shot.end)
+        pieces = b.pieces(rec, ta, tb, fa, fb)  # none where the recording has no picture (or no place)
+        if not pieces:
+            continue
+        motion = motion_of(shot)
+        framing = _framing(b.project, shot)
+        paths: dict[tuple[int, int], list[tuple[float, float]] | None] = {}  # by picture size
+        for p in pieces:
+            m = rec.media[p.file]
+            path = None
+            if framing.mode == "follow":
+                size = (m.width, m.height)
+                if size not in paths:
+                    paths[size] = _follow(b, rec, framing.x, motion, fa, fb, people(rec.id), *size)
+                path = paths[size]
+            item = video_item(p, media.recording(rec, p.file), fit(m.width, m.height) * 100, motion, fa, fb)
+            _place(item, p, framing.x if path is None else path, motion, fa, fb)
+            items.append(item)
+    return items
+
+
+def _follow(b: Builder, rec: Recording, start_x: float, motion: tuple[float, float] | None, fa: int, fb: int,
+            pa: PeopleAnalysis | None, src_w: int, src_h: int) -> list[tuple[float, float]] | None:
+    """(sequence frame, x) points of the window following the DJ on a src_w x src_h picture, from the
+    cut's first frame to its last; None without people data."""
+    if pa is None:
+        return None
+    sync = b.syncs[rec.id]
+    last = fb - 1
+
+    def frame_of(rec_t: float) -> float:
+        return (to_master(sync, rec_t) - b.s) * b.fps
+
+    def zooms(rec_t: float) -> float:
+        return zoom_at(motion, fa, fb, min(max(frame_of(rec_t), fa), last))
+
+    points = follow_path(pa.samples, pa.rate, to_recording(sync, b.time(fa)), to_recording(sync, b.time(last)),
+                         start_x, src_w, src_h, zooms)
+    return [(frame_of(t), x) for t, x in points]
+
+
+def _x_at(path: list[tuple[float, float]], frame: float) -> float:
+    """The path's x at `frame`, straight between its points (held before the first, after the last)."""
+    if frame <= path[0][0]:
+        return path[0][1]
+    for (f0, x0), (f1, x1) in zip(path, path[1:]):
+        if frame <= f1:
+            return x1 if f1 - f0 <= 0 else x0 + (x1 - x0) * (frame - f0) / (f1 - f0)
+    return path[-1][1]
+
+
+def _place(item: ClipItem, p: Piece, where: float | list[tuple[float, float]], motion: tuple[float, float] | None,
+           fa: int, fb: int) -> None:
+    """Add the item's Position: fixed at x (`where` a number), keyed on the Scale keys' frames, or along a
+    follow path, keyed on the item's first and last frame and each path point's (Scale, when Motion
+    zooms, is then sampled on those frames too). A still picture gets one value."""
+    m = p.rec.media[p.file]
+    last = p.end - 1
+    scale = item.params[0]
+    fixed = not isinstance(where, list)
+
+    def x_at(frame: float) -> float:
+        return where if fixed else _x_at(where, frame)
+
+    # (frame, x): a path point keeps its own x on its rounded frame, so a hold stays still
+    if fixed:
+        marks = [(k.frame, where) for k in scale.keys]
+    elif last > p.start:
+        inner = [(round(fr), x) for fr, x in where if p.start < round(fr) < last]
+        marks = [(p.start, x_at(p.start)), *inner, (last, x_at(last))]
+    else:
+        marks = []
+    if not marks:  # a still picture: one value
+        zoom = motion[0] if motion else 1.0
+        item.params.append(Param(name="position", point=(offset_px(x_at(p.start), m.width, m.height, zoom), 0.0)))
+        return
+    keys = merge_keys([Keyframe(frame=fr, point=(offset_px(x, m.width, m.height, zoom_at(motion, fa, fb, fr)), 0.0))
+                       for fr, x in marks])
+    item.params.append(Param(name="position", point=keys[0].point, keys=keys))
+    if motion is not None and not fixed:
+        f = fit(m.width, m.height) * 100
+        scale.keys = [Keyframe(frame=k.frame, value=f * zoom_at(motion, fa, fb, k.frame)) for k in keys]
+        scale.value = scale.keys[0].value
+
+
+# -- sound ----------------------------------------------------------------------
+
+
+def _master_item(b: Builder, project: Project, clip: Clip, duration: int, media: MediaTable) -> ClipItem | None:
+    info = project.master_audio
+    if info is None:
+        return None
+    mid = media.master(info)
+    src_in = max(0, round(clip.start * b.fps))
+    end = min(duration, mid.duration - src_in)
+    if end <= 0:
+        return None
+    last = end - 1
+    keys = [Keyframe(frame=0, value=0.0), Keyframe(frame=min(FADE_IN_FRAMES, last), value=1.0)]
+    fade = clip.fade_out_s
+    if fade > 0:
+        t1 = b.time(last)
+        t0 = t1 - fade
+
+        def gain(t: float) -> float:
+            return float(rise(1 - (t - t0) / fade, "equal_power"))
+
+        keys += fade_keys(gain, t0, t1, lambda t: min(max(b.frame(t), 0), last))
+    return ClipItem(name=item_name(info.path), media_id=mid.id, start=0, end=end, src_in=src_in, src_out=src_in + end,
+                    params=[Param(name="level", value=1.0, keys=merge_keys(keys))])

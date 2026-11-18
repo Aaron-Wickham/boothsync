@@ -7,13 +7,14 @@
 import { memo, useId, useMemo } from "react";
 import type { AnalysisData, EditView, Grid, Project, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
-import { crumbs, type Level } from "../lib/ladder";
+import { crumbs, inScope, type LadderScope, type Level } from "../lib/ladder";
 import type { CoverageBlock } from "../lib/timeline";
 import type { ClipUi } from "../lib/useClipBank";
 import { rangeSpec } from "../lib/clipBank";
 import type { EditActions } from "../lib/useEditActions";
 import { Ladder } from "../ui/Ladder";
 import { ClipAction } from "./ClipAction";
+import { LadderScopeContext } from "./cuts/controls";
 import { projectMix } from "./EditControls";
 import type { Asker } from "./cuts/Ask";
 import { CutLevel } from "./cuts/CutLevel";
@@ -44,9 +45,12 @@ export interface CutsPanelProps {
   clip?: ClipUi;
   /** the visible reason the edit's controls are disabled */
   blockedId?: string;
+  /** whose ladder: the full set's (default) or a clip's ("Whole clip", no song or section type level) */
+  scope?: LadderScope;
 }
 
-function CutsPanelImpl({ project, view, data, level, onLevel, actions, coverage, blocks, grid, asker, playheadIn, now, fxOff, clip, blockedId }: CutsPanelProps) {
+function CutsPanelImpl({ project, view, data, level: want, onLevel, actions, coverage, blocks, grid, asker, playheadIn, now, fxOff, clip, blockedId, scope = "set" }: CutsPanelProps) {
+  const level = inScope(want, scope);
   const uid = useId();
   const levelKey = JSON.stringify(level);
   const edit = view.edit;
@@ -56,7 +60,7 @@ function CutsPanelImpl({ project, view, data, level, onLevel, actions, coverage,
   const oneCamera = !!edit?.notes.some((n) => n.code === "one_camera");
   if (!edit) return null;
   const ctx: LevelCtx = { project, view, settings: view.settings, data: d, shots, actions, blockedId, cams, mix: { values, equal }, oneCamera, asker, onLevel };
-  const path = crumbs(level, d, edit);
+  const path = crumbs(level, d, edit, scope);
   const shares = Object.fromEntries(edit.stats.shares.map((s) => [s.camera_id, s]));
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;
 
@@ -82,16 +86,18 @@ function CutsPanelImpl({ project, view, data, level, onLevel, actions, coverage,
       break;
   }
   return (
-    <div className="stack cuts-ladder">
-      <div className="stack-tight cuts-head">
-        <span className="muted term">Editing</span>
-        <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
+    <LadderScopeContext.Provider value={{ scope, data: d }}>
+      <div className="stack cuts-ladder">
+        <div className="stack-tight cuts-head">
+          <span className="muted term">Editing</span>
+          <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
+        </div>
+        {/* keyed by the level: a pending mix change flushes into its own level, never the next one */}
+        <div key={levelKey} className="stack">
+          {body}
+        </div>
       </div>
-      {/* keyed by the level: a pending mix change flushes into its own level, never the next one */}
-      <div key={levelKey} className="stack">
-        {body}
-      </div>
-    </div>
+    </LadderScopeContext.Provider>
   );
 }
 

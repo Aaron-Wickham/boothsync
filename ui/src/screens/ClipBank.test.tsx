@@ -55,7 +55,7 @@ const mkView = (over: Partial<EditView> = {}): EditView => ({
 
 const clip = (id: string, over: Partial<Clip> = {}): Clip => ({
   id, start: 394, end: 442, name: "Song 1 · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Song 1",
-  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "2026-01-01T00:00:00Z", ...over,
+  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "2026-01-01T00:00:00Z", seconds: 48, in_range: true, stale: false, has_edit: false, export_state: "never", fade_out_s: 2, edit_settings: null, effect_settings: null, last_export: null, ...over,
 });
 const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
 
@@ -147,7 +147,7 @@ describe("Add as clip", () => {
     expect(playhead()).toBe(before);
     // the list shows the row, with its length
     const tab = await openClips();
-    expect(tab.getByRole("button", { name: /^Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22$/ })).toBeInTheDocument();
+    expect(tab.getByRole("button", { name: /^Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22, Not exported yet$/ })).toBeInTheDocument();
     expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true"); // the new row is the current one
   });
 
@@ -268,7 +268,8 @@ describe("Clips step", () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
     renderScreen();
     const tab = await openClips();
-    expect(await tab.findByText("No clips yet. Select a drop and choose Add as clip, or press C. Clips are kept for social posts later.")).toBeInTheDocument();
+    // Clips spec §5.1: clips are vertical Reels now, not kept for later; the way in is Add a clip for every drop
+    expect(await tab.findByText("No clips yet. Add a clip for every drop below, or select a drop and press C.")).toBeInTheDocument();
     expect(stepLink("Clips")).toHaveAttribute("aria-current", "page");
   });
 
@@ -302,17 +303,19 @@ describe("Clips step", () => {
     expect(screen.queryByRole("tab", { name: /^Clips/ })).toBeNull();
   });
 
-  it("lists clips by start with song, length and times; a clip whose drop is gone says so", async () => {
+  it("lists clips by start with length and state (song and times in the name); a clip whose drop is gone says so", async () => {
     a.getClips.mockResolvedValue({
       clips: [clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null, song_label: "Song 2", bars: 24 }), clip("c1", { drop_missing: true })],
     });
     renderScreen();
     const tab = await openClips();
     const rows = await tab.findAllByRole("listitem");
+    // Clips spec §5.1: each row reads its name, "0:48 · 24 bars" and its state; the song and times stay in its accessible name
     expect(rows.map((r) => within(r).getByRole("button", { name: /,/ }).textContent)).toEqual([
-      "Song 1 · Drop 1Song 1 · 24 bars · 0:06:34–0:07:22",
-      "LateSong 2 · 24 bars · 0:18:20–0:19:08",
+      "Song 1 · Drop 10:48 · 24 barsNot exported yet",
+      "Late0:48 · 24 barsNot exported yet",
     ]);
+    expect(within(rows[1]).getByRole("button", { name: "Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
     expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();
     expect(within(rows[1]).queryByText(/drop is gone/)).toBeNull();
   });

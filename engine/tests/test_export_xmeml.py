@@ -155,3 +155,81 @@ def test_negative_zero_is_written_as_zero():
         Param(name="level", value=1.0, keys=[Keyframe(frame=0, value=-0.0), Keyframe(frame=30, value=1.0)])]})
     text = write_xmeml([seq])
     assert "-0<" not in text and "<value>0</value>" in text
+
+
+def _vertical(params: list[Param]) -> ExportSequence:
+    return ExportSequence(
+        name="V", width=1080, height=1920, rate=Rate(timebase=30, ntsc=True), duration=60,
+        media=[Media(id="file-1", path="/v/a.mp4", duration=600, width=5312, height=2988)],
+        video=[[ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=100, src_out=160,
+                         params=params)]],
+    )
+
+
+def test_position_param_written_as_center():
+    seq = _vertical([Param(name="scale", value=50.0),
+                     Param(name="position", value=0, point=(-300.0, 0.0))])
+    root = ET.fromstring(write_xmeml([seq]))
+    effects = root.findall(".//clipitem/filter/effect")
+    assert len(effects) == 1
+    ids = [p.findtext("parameterid") for p in effects[0].findall("parameter")]
+    assert ids == ["scale", "center"]
+    center = effects[0].findall("parameter")[1]
+    assert center.findtext("value/horiz") == "-0.056476"
+    assert center.findtext("value/vert") == "0"
+
+
+def test_scale_and_position_one_basic_motion():
+    seq = _vertical([Param(name="scale", value=50.0),
+                     Param(name="position", value=0, point=(10.0, 20.0))])
+    root = ET.fromstring(write_xmeml([seq]))
+    basics = [e for e in root.iter("effect") if e.findtext("effectid") == "basic"]
+    assert len(basics) == 1
+
+
+def test_position_keys():
+    seq = _vertical([Param(name="position", value=0, keys=[
+        Keyframe(frame=0, point=(0.0, 0.0)), Keyframe(frame=59, point=(531.2, -298.8))])])
+    root = ET.fromstring(write_xmeml([seq]))
+    keys = root.findall(".//parameter/keyframe")
+    assert [k.findtext("when") for k in keys] == ["100", "159"]
+    assert keys[1].findtext("value/horiz") == "0.1"
+    assert keys[1].findtext("value/vert") == "-0.1"
+
+
+def test_media_ids_unique_across_sequences():
+    def seq(paths: list[str]) -> ExportSequence:
+        s = _vertical([])
+        s.media = [Media(id="file-1", path=paths[0], duration=600, width=1920, height=1080)]
+        if len(paths) > 1:
+            s.media.append(Media(id="file-2", path=paths[1], duration=600, width=1920, height=1080))
+        return s
+
+    a = seq(["/v/a.mp4", "/v/c.mp4"])
+    b = seq(["/v/b.mp4", "/v/a.mp4"])
+    b.video = [[ClipItem(name="b", media_id="file-1", start=0, end=60, src_in=0, src_out=60),
+                ClipItem(name="a", media_id="file-2", start=60, end=120, src_in=0, src_out=60)]]
+    a.video = [[ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=0, src_out=60),
+                ClipItem(name="c", media_id="file-2", start=60, end=120, src_in=0, src_out=60)]]
+    root = ET.fromstring(write_xmeml([a, b]))
+    files = list(root.iter("file"))
+    assert len({f.get("id") for f in files}) == 3
+    by_id = {f.get("id"): f.findtext("pathurl") for f in files if len(f)}
+    assert len(by_id) == 3 and len(set(by_id.values())) == 3
+    full = [f for f in files if len(f) and f.findtext("pathurl").endswith("/v/a.mp4")]
+    assert len(full) == 1
+    for clip in root.iter("clipitem"):
+        f = clip.find("file")
+        assert by_id[f.get("id")].endswith("/" + clip.findtext("name") + ".mp4")
+
+
+def test_position_needs_media_size_and_point():
+    seq = _vertical([Param(name="position", value=0, point=(1.0, 1.0))])
+    seq.media[0] = seq.media[0].model_copy(update={"width": None, "height": None})
+    with pytest.raises(ValueError, match="'a'"):
+        write_xmeml([seq])
+    with pytest.raises(ValueError, match="'a'"):
+        write_xmeml([_vertical([Param(name="position", value=0)])])
+    bad_key = Param(name="position", value=0, keys=[Keyframe(frame=0)])
+    with pytest.raises(ValueError, match="'a'"):
+        write_xmeml([_vertical([bad_key])])

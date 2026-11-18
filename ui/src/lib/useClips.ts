@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import type { Clip, ClipOp, ClipRecord, ClipsResult } from "../api/types";
-import { ADD_CLIP_LABEL, applyClipOpsOptimistic, REMOVE_CLIP_LABEL, RENAME_CLIP_LABEL, toRecords } from "./clips";
+import {
+  ADD_CLIP_LABEL,
+  ADD_EVERY_DROP_LABEL,
+  applyClipOpsOptimistic,
+  FADE_OUT_LABEL,
+  REMOVE_CLIP_LABEL,
+  RENAME_CLIP_LABEL,
+  toRecords,
+} from "./clips";
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
 
@@ -22,7 +30,11 @@ export interface ClipsHook {
   /** blank name = the automatic name (a range clip falls back to its time range) */
   rename: (id: string, name: string | null) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
-  /** id of the clip the last add made, else null */
+  /** A clip for each visible drop without one: one undo step (none when every drop already has one). */
+  addEveryDrop: () => Promise<boolean>;
+  /** 0 to 4 s in steps of 0.5; drawn at once. */
+  setFadeOut: (id: string, seconds: number) => Promise<boolean>;
+  /** id of the clip the last add made, else null (also null after addEveryDrop: see `lastOutcome().added`) */
   lastAdded: string | null;
   /** id of the clip an add_drop found already saved (nothing was added): select it. Else null. */
   lastExisting: string | null;
@@ -39,7 +51,7 @@ export interface ClipsHook {
   /** "loading" until the first GET answers; "failed" when it failed before any clips were read */
   status: "loading" | "ready" | "failed";
   /** how the last request ended, read right after its promise resolves (state is still the old render's) */
-  lastOutcome: () => { added: string | null; existing: string | null; error: ApiError | null; clips: Clip[] };
+  lastOutcome: () => { added: ClipsResult["added"]; existing: string | null; error: ApiError | null; clips: Clip[] };
   /** drop the redo steps (a change was made elsewhere: one history, one redo line) */
   clearRedo: () => void;
 }
@@ -48,15 +60,15 @@ const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, 
 
 /**
  * The project's clip bank: fetched on mount, on `project_changed` and on reconnect. Requests run one at
- * a time. Rename and remove are drawn at once and rolled back (with `error`) when the engine refuses;
- * adds wait for the answer (the engine picks the span, name and id). Undo / redo keep their own stacks
+ * a time. Rename, remove and the fade out are drawn at once and rolled back (with `error`) when the engine
+ * refuses; adds wait for the answer (the engine picks the span, name and id). Undo / redo keep their own stacks
  * and send a `restore` op; adding a drop that already has a clip adds nothing and is not a step.
  */
 export function useClips(projectId: string): ClipsHook {
   const [clips, setClipsState] = useState<Clip[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
-  const outcome = useRef<{ added: string | null; existing: string | null; error: ApiError | null }>({ added: null, existing: null, error: null });
+  const outcome = useRef<{ added: ClipsResult["added"]; existing: string | null; error: ApiError | null }>({ added: null, existing: null, error: null });
   const [pending, setPending] = useState(0);
   const [last, setLast] = useState<{ added: string | null; existing: string | null }>({ added: null, existing: null });
   const [stacks, setStacksState] = useState<{ undo: ClipHistoryEntry[]; redo: ClipHistoryEntry[] }>({ undo: [], redo: [] });
@@ -183,7 +195,7 @@ export function useClips(projectId: string): ClipsHook {
       mutate(
         [op],
         (prev, r) => {
-          setLast({ added: r.added, existing: r.existing });
+          setLast({ added: typeof r.added === "string" ? r.added : null, existing: r.existing });
           if (r.added) record(ADD_CLIP_LABEL, prev);
         },
         false,
@@ -196,6 +208,17 @@ export function useClips(projectId: string): ClipsHook {
   );
   const remove = useCallback(
     (cid: string) => mutate([{ op: "remove", id: cid }], (prev) => record(REMOVE_CLIP_LABEL, prev)),
+    [mutate, record],
+  );
+
+  const addEveryDrop = useCallback(
+    () => mutate([{ op: "add_every_drop" }], (prev, r) => {
+      if (Array.isArray(r.added) && r.added.length) record(ADD_EVERY_DROP_LABEL, prev);
+    }, false),
+    [mutate, record],
+  );
+  const setFadeOut = useCallback(
+    (cid: string, seconds: number) => mutate([{ op: "set_fade_out", id: cid, seconds }], (prev) => record(FADE_OUT_LABEL, prev)),
     [mutate, record],
   );
 
@@ -256,6 +279,8 @@ export function useClips(projectId: string): ClipsHook {
       add,
       rename,
       remove,
+      addEveryDrop,
+      setFadeOut,
       lastAdded: last.added,
       lastExisting: last.existing,
       undo,
@@ -271,6 +296,6 @@ export function useClips(projectId: string): ClipsHook {
       lastOutcome,
       clearRedo,
     }),
-    [clips, error, status, lastOutcome, pending, add, rename, remove, last, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [clips, error, status, lastOutcome, pending, add, rename, remove, addEveryDrop, setFadeOut, last, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

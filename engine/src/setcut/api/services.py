@@ -34,6 +34,7 @@ from setcut.analysis.stems import delete_stems, stems_dir
 from setcut.analysis.store import (
     AnalysisStamp, StoredAnalysis, analysis_path, is_current, load_analysis, save_analysis, stamp_for,
 )
+from setcut.edit import people as people_mod
 from setcut.edit import video as video_mod
 from setcut.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn
 from setcut.media.gopro import collect_media_files, group_recordings
@@ -144,11 +145,14 @@ class Services:
         # done-callbacks inline, and that chain can reach submit_place on the same thread.
         self._place_submit = threading.Lock()
         self._video_submit = threading.Lock()  # scan + submit of video jobs (one live per recording)
+        self._people_submit = threading.Lock()  # scan + submit of people jobs (one live per recording)
         # Scan + submit of analyze jobs, and the stems delete that must not race one.
         self._analyze_submit = threading.RLock()
         self._analysed: dict[str, tuple] = {}  # project -> stamp key its newest analyze job targets
         self._analysis_cache: dict[str, tuple] = {}  # project -> (file key, StoredAnalysis | None)
         self._cache_guard = threading.Lock()
+        # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
+        self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -286,6 +290,110 @@ class Services:
                 if newest.get(rec.id) != "failed"]
         return [j for j in jobs if j is not None]
 
+    # -- finding people (on demand, for cameras framed Follow the DJ) --------------------------
+    def submit_people(self, project_id: str, rec_id: str) -> Job:
+        project_dir = self.store.project_dir(project_id)
+
+        def run(progress: ProgressFn) -> None:
+            rec = find_recording(self.store.load(project_id), rec_id)
+            if not rec.proxy_path:
+                raise RuntimeError("no proxy to look at")
+            proxy = Path(rec.proxy_path)
+            for _attempt in range(3):
+                try:
+                    before = proxy.stat().st_mtime_ns
+                except FileNotFoundError:
+                    raise RuntimeError("the proxy is gone") from None
+                try:
+                    result = people_mod.analyze_people(proxy, rec_id, progress)
+                except JobCancelled:
+                    raise
+                except Exception:
+                    if _proxy_unchanged(proxy, before):
+                        raise
+                    continue  # replaced or removed under the decode: look again
+                if _proxy_unchanged(proxy, before) and result.proxy_mtime_ns == before:
+                    people_mod.save_people(project_dir, result)  # atomic; a failure leaves no file
+                    break
+            else:
+                raise RuntimeError("proxy kept changing while finding people")
+            self.jobs.publish_project_changed(project_id)
+
+        with self._people_submit:
+            for old in self.jobs.list(project_id):
+                if old.kind == "people" and old.target == rec_id and old.status in ("queued", "running"):
+                    self.jobs.cancel(old.id)
+            job = self.jobs.submit("people", project_id, rec_id, run)
+        return self._register(job, {"kind": "people", "project_id": project_id, "rec_id": rec_id})
+
+    def _people_current(self, project_id: str, rec: Recording) -> bool:
+        """Whether the recording has boxes of its current proxy. The file is parsed only when it
+        or the proxy changed since the last look (the status is read on every framing call)."""
+        if not rec.proxy_path:
+            return False
+        project_dir = self.store.project_dir(project_id)
+        proxy = Path(rec.proxy_path)
+        try:
+            key = (people_mod.people_path(project_dir, rec.id).stat().st_mtime_ns, str(proxy),
+                   proxy.stat().st_mtime_ns)
+        except OSError:
+            return False
+        with self._cache_guard:
+            hit = self._people_cache.get((project_id, rec.id))
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        current = people_mod.load_people(project_dir, rec.id, proxy) is not None
+        with self._cache_guard:
+            self._people_cache[(project_id, rec.id)] = (key, current)
+        return current
+
+    @staticmethod
+    def has_proxy_file(rec: Recording) -> bool:
+        """Whether people can be found in the recording: its proxy file is there."""
+        return bool(rec.proxy_path) and Path(rec.proxy_path).is_file()
+
+    def find_people(self, project_id: str, camera_id: str) -> tuple[list[Job], list[str]]:
+        """(jobs, ids of recordings without a proxy file): a people job is queued for each
+        recording of the camera that has a proxy file, no current boxes and no live job.
+        404 unknown_camera."""
+        project = self.load(project_id)
+        cam = next((c for c in project.cameras if c.id == camera_id), None)
+        if cam is None:
+            raise ApiError(404, {"error": "unknown_camera", "camera_id": camera_id})
+        out = []
+        no_proxy = [rec.id for rec in cam.recordings if not self.has_proxy_file(rec)]
+        for rec in cam.recordings:
+            if rec.id in no_proxy or self._people_current(project_id, rec):
+                continue
+            with self._people_submit:
+                if any(j.kind == "people" and j.target == rec.id and j.status in ("queued", "running")
+                       for j in self.jobs.list(project_id)):
+                    continue
+            out.append(self.submit_people(project_id, rec.id))
+        return out, no_proxy
+
+    def people_status(self, project: Project) -> dict[str, str]:
+        """Per camera: "running" (a job is live), "done" (every recording with a proxy file has
+        current boxes: the ones `find_people` can work on), "failed" (a recording's newest job
+        failed), else "none"."""
+        newest: dict[str | None, str] = {}
+        for j in self.jobs.list(project.id):
+            if j.kind == "people":
+                newest[j.target] = j.status
+        out = {}
+        for cam in project.cameras:
+            ids = [r.id for r in cam.recordings]
+            with_proxy = [r for r in cam.recordings if self.has_proxy_file(r)]
+            if any(newest.get(i) in ("queued", "running") for i in ids):
+                out[cam.id] = "running"
+            elif with_proxy and all(self._people_current(project.id, r) for r in with_proxy):
+                out[cam.id] = "done"
+            elif any(newest.get(i) == "failed" for i in ids):
+                out[cam.id] = "failed"
+            else:
+                out[cam.id] = "none"
+        return out
+
     def submit_sync(self, project_id: str, rec_id: str) -> Job:
         # Snapshot of what this job is about to replace; if the user changed it (manual offset,
         # nudge, accept) while the job ran, the result is discarded rather than clobbering them.
@@ -418,6 +526,8 @@ class Services:
             return self.submit_proxy(spec["project_id"], spec["rec_id"])
         if spec["kind"] == "video":
             return self.submit_video(spec["project_id"], spec["rec_id"])
+        if spec["kind"] == "people":
+            return self.submit_people(spec["project_id"], spec["rec_id"])
         if spec["kind"] == "place":
             return self.submit_place(spec["project_id"], spec["cam_id"])
         if spec["kind"] == "analyze":

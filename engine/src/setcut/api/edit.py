@@ -5,6 +5,7 @@ route (setcut.local_guard). Every route answers with the same view:
 {status: none|ready|stale|blocked, edit, settings, footage, blocked_reason, warning}."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Request
@@ -36,11 +37,7 @@ def generate_edit(project_id: str, body: Any = Body(None), es: EditService = Dep
     fresh seed; keep_seed (Update edit) keeps the seed; a range re-rolls only the shots it touches.
     Locked shots are kept. 409 no_analysis / no_synced_camera / no_edit (range without an edit)."""
     _known(project_id, svc)
-    try:
-        parsed = GenerateBody.model_validate(body if body is not None else {})
-    except ValidationError as exc:
-        raise ApiError(400, {"error": "invalid_body", "detail": _detail(exc)}) from None
-    return es.generate(project_id, parsed)
+    return es.generate(project_id, parse_generate(body))
 
 
 @router.patch("/settings")
@@ -70,6 +67,18 @@ def patch_shots(project_id: str, body: Any = Body(None), es: EditService = Depen
     it; flagged no_footage when that camera has no picture there), restore {edit} (undo / redo).
     400 invalid_op with the failing op's index; 409 no_edit before a first generate."""
     _known(project_id, svc)
+    return run_shot_ops(body, lambda ops: es.patch_shots(project_id, ops))
+
+
+def parse_generate(body: Any) -> GenerateBody:
+    try:
+        return GenerateBody.model_validate(body if body is not None else {})
+    except ValidationError as exc:
+        raise ApiError(400, {"error": "invalid_body", "detail": _detail(exc)}) from None
+
+
+def run_shot_ops(body: Any, patch: Callable[[list], dict]) -> dict:
+    """Parse {"ops": [...]} and run `patch` on them; 400 invalid_op with the failing op's index."""
     try:
         ops = ShotOpsBody.model_validate(body).ops
     except ValidationError as exc:
@@ -80,7 +89,7 @@ def patch_shots(project_id: str, body: Any = Body(None), es: EditService = Depen
     if not ops:
         raise ApiError(400, {"error": "invalid_op", "index": None, "detail": "ops: send at least one operation"})
     try:
-        return es.patch_shots(project_id, ops)
+        return patch(ops)
     except InvalidOp as exc:
         raise ApiError(400, {"error": "invalid_op", "index": exc.index, "detail": exc.detail,
                              "reason": exc.reason}) from None

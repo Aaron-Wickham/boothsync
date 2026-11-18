@@ -116,6 +116,11 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
 export const CLIPS_SHORTCUTS: Shortcut[] = [
   { keys: "C", action: "Add a clip from the selected drop, part, map range or cut range" },
   { keys: "↑ ↓ ↵ R ⌫", action: "In the Clips list: move, jump to, rename, delete" },
+  { keys: "[ ]", action: "A clip open: its start one beat earlier, its end one beat later" },
+  { keys: "⇧[ ⇧]", action: "A clip open: the same, one bar" },
+  { keys: "← →", action: "A clip handle focused: move it one beat (⇧ one bar)" },
+  { keys: "Esc", action: "A clip open, nothing selected: back to the clip list" },
+  { keys: "F", action: "A clip open: show or hide the phone buttons (top 14%, bottom 20%)" },
 ];
 
 /** Every key the Timeline screen handles (each step's and the ones on every step). */

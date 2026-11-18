@@ -1,6 +1,8 @@
 /** The pieces every level of the Cuts panel shares: Cut every, the source line, Project mix / Custom, a button with its reason. */
-import { useId, type ReactNode } from "react";
+import { createContext, useContext, useId, type ReactNode } from "react";
+import type { AnalysisData } from "../../api/types";
 import { reachable, reachReason } from "../../lib/cutsEdit";
+import { scopeWords, type LadderScope } from "../../lib/ladder";
 import { PART_RATES } from "../../lib/editPanel";
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
@@ -11,8 +13,14 @@ export type RatePick = number | null;
 
 const RESET = " · ↺ Reset";
 
+/** Whose ladder the levels are in, and its song map (the Cuts and Motion panels provide it): a clip's says "whole clip" and has no song or section type level. */
+export const LadderScopeContext = createContext<{ scope: LadderScope; data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null }>({ scope: "set", data: null });
+export const useLadderScope = () => useContext(LadderScopeContext).scope;
+
 /** "Cut every 8 beats · from all drops"; a custom value's line ends in a real ↺ Reset button. */
-export function Source({ text, note, onReset, disabled, describedBy }: { text: string; note?: string; onReset?: () => void; disabled?: boolean; describedBy?: string }) {
+export function Source({ text: raw, note, onReset, disabled, describedBy }: { text: string; note?: string; onReset?: () => void; disabled?: boolean; describedBy?: string }) {
+  const { scope, data } = useContext(LadderScopeContext);
+  const text = scopeWords(raw, scope, data);
   const custom = text.endsWith(RESET);
   const body = custom ? text.slice(0, -RESET.length) : text;
   return (

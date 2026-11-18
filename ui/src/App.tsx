@@ -58,6 +58,7 @@ export default function App() {
               {TIMELINE_STEPS.map((step) => (
                 <Route key={step} path={step} element={null} />
               ))}
+              <Route path="clips/:clipId" element={null} />
             </Route>
           </Route>
         </Routes>

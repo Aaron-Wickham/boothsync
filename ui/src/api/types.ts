@@ -142,7 +142,7 @@ export interface Project {
   analysis_overrides?: OverridesSnapshot;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {
@@ -465,6 +465,21 @@ export interface Clip {
   /** a drop clip's anchor time; with created_at it lets the UI send `restore` for undo / redo */
   drop_t: number | null;
   created_at: string;
+  /** end - start */
+  seconds: number;
+  /** 15 to 60 seconds: its edit can be made and exported */
+  in_range: boolean;
+  /** it has an edit and the set moved under it */
+  stale: boolean;
+  has_edit: boolean;
+  export_state: "never" | "current" | "changed";
+  /** the music's fade out at the clip's end, 0 to 4 s in 0.5 steps */
+  fade_out_s: number;
+  /** the clip's own edit settings as stored (null until its edit is first made); undo sends them back */
+  edit_settings: EditSettings | null;
+  effect_settings: EffectSettings | null;
+  /** the clip's last export as stored (null: never exported); undo sends it back */
+  last_export: LastExport | null;
 }
 
 export type ClipOp =
@@ -472,6 +487,10 @@ export type ClipOp =
   | { op: "add_span"; start: number; end: number; name?: string | null }
   | { op: "rename"; id: string; name: string | null }
   | { op: "remove"; id: string }
+  /** 0 to 4 s in steps of 0.5 */
+  | { op: "set_fade_out"; id: string; seconds: number }
+  /** a clip for each visible drop without one; `added` is then the list of new ids */
+  | { op: "add_every_drop" }
   /** undo / redo: put this whole bank back (the engine's stored shape; extra fields ignored by the view) */
   | { op: "restore"; clips: ClipRecord[] };
 
@@ -484,12 +503,23 @@ export interface ClipRecord {
   source: "drop" | "span";
   drop_t: number | null;
   created_at: string;
+  fade_out_s: number;
+  edit_settings: EditSettings | null;
+  effect_settings: EffectSettings | null;
+  last_export: LastExport | null;
+}
+
+/** engine/src/setcut/project/models.py LastExport */
+export interface LastExport {
+  path: string;
+  at: string;
+  fingerprint: string;
 }
 
 export interface ClipsResult {
   clips: Clip[];
-  /** id of the clip the last add op made, else null */
-  added: string | null;
+  /** id of the clip the last add op made, else null; after add_every_drop the list of ids it added (maybe empty) */
+  added: string | string[] | null;
   /** id of the clip an add_drop found already saved (nothing was added), else null */
   existing: string | null;
 }
@@ -514,6 +544,8 @@ export interface Shot {
   effects: ShotEffect[];
   /** this cut's own Motion (set_motion); null = from the settings. Absent on edits saved before Phase 4c. */
   motion?: EffectSetting | null;
+  /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
+  framing?: Framing | null;
 }
 
 export interface CameraShare {
@@ -601,6 +633,18 @@ export interface EditView {
   blocked_reason: "no_analysis" | "no_synced_camera" | null;
   /** edit_unreadable: the saved edit.json could not be read (status none) */
   warning: { code: string; text: string } | null;
+  /** a clip's edit only: the clip's span as it is now */
+  clip?: ClipSpan;
+}
+
+/** engine/src/setcut/api/clip_edit_ops.py clip_json */
+export interface ClipSpan {
+  id: string;
+  start: number;
+  end: number;
+  seconds: number;
+  /** 15 to 60 seconds */
+  in_range: boolean;
 }
 
 export interface EditRange {
@@ -612,6 +656,8 @@ export interface GenerateBody {
   reroll?: EditRange | "all";
   /** Update edit: keep the seed */
   keep_seed?: boolean;
+  /** a clip's edit: the set's current cuts over the clip's span (fresh, with a `fresh_not_copied` note, when the set has none there) */
+  copy?: boolean;
 }
 
 export type ShotOp =
@@ -628,8 +674,50 @@ export type ShotOp =
   | { op: "merge_next"; t: number }
   /** the shot at t gets its own Motion (null clears it); it is locked */
   | { op: "set_motion"; t: number; motion: EffectSetting | null }
+  /** a clip's edit: new ends, each snapped to the nearest grid beat (15 to 60 s); a dropped locked cut gets a `cut_dropped` note */
+  | { op: "set_span"; start: number; end: number }
+  /** a clip's edit: the shot at t gets its own vertical framing (null: the camera's); it is locked */
+  | { op: "set_framing"; t: number; framing: Framing | null }
   /** undo / redo: put this edit's shots, settings and seed back */
   | { op: "restore"; edit: Edit };
+
+// ---- Vertical framing (GET/PATCH /api/projects/:id/framing, people) ----
+
+/** engine/src/setcut/project/models.py Framing: where the 9:16 window sits across a landscape picture */
+export interface Framing {
+  mode: "fixed" | "follow";
+  /** the window's centre across the picture, 0 = left edge, 1 = right edge */
+  x: number;
+}
+
+/** whether a camera's footage has been looked through for people (Follow the DJ needs it) */
+export type PeopleState = "none" | "running" | "done" | "failed";
+
+export interface FramingState {
+  /** camera id -> its framing for every clip */
+  framing: Record<string, Framing>;
+  people: Record<string, PeopleState>;
+}
+
+/** PATCH /framing: per camera, the fields to replace */
+export type FramingPatch = Record<string, Partial<Framing>>;
+
+/** engine/src/setcut/edit/people.py Box: one person seen in a frame, as picture fractions */
+export interface PeopleBox {
+  /** centre across the picture, 0..1 */
+  x: number;
+  /** width, fraction of the picture width */
+  w: number;
+  /** height, fraction of the picture height */
+  h: number;
+  conf: number;
+}
+
+/** GET /people/{rec_id}: `samples[i]` are the people seen at i / rate seconds of the recording */
+export interface PeopleSamples {
+  rate: number;
+  samples: PeopleBox[][];
+}
 
 // ---- Premiere export (GET/PATCH /api/projects/:id/export) ----
 
@@ -681,11 +769,20 @@ export interface ExportView {
   music: [number, number] | null;
   cameras: RoomCamera[];
   room_camera_id: string | null;
-  last_export: { path: string; at: string; fingerprint: string } | null;
+  last_export: LastExport | null;
   done: boolean;
 }
 
 export interface ExportResult {
   path: string;
+  warnings: string[];
+}
+
+/** POST /export/clips: one vertical sequence per exported clip, all in one file */
+export interface ClipsExportResult {
+  path: string;
+  exported: string[];
+  /** clips left out, with why in plain words */
+  skipped: { id: string; name: string; reason: string }[];
   warnings: string[];
 }

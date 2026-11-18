@@ -7,7 +7,7 @@ import { ApiError } from "../api/client";
 const a = analysisData();
 const clip = (o: Partial<Clip> = {}): Clip => ({
   id: "c", start: 394, end: 442, name: "Song 1 · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Song 1",
-  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "x", ...o,
+  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "x", seconds: 48, in_range: true, stale: false, has_edit: false, export_state: "never", fade_out_s: 2, edit_settings: null, effect_settings: null, last_export: null, ...o,
 });
 
 describe("clip bank rules", () => {

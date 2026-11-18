@@ -326,6 +326,19 @@ class EffectSettings(BaseModel):
         return [p for p in v if p.effects]
 
 
+class LastExport(BaseModel):
+    path: str
+    at: datetime
+    fingerprint: str
+
+
+class Framing(BaseModel):
+    """Where a vertical (9:16) crop sits in a landscape camera: fixed at `x`, or following the people."""
+
+    mode: Literal["fixed", "follow"] = "fixed"
+    x: float = Field(0.5, ge=0, le=1)  # the crop's centre across the frame, 0 = left edge, 1 = right edge
+
+
 class Clip(BaseModel):
     """A saved piece of the set (the clip bank), keyed by master time. Its song and drop are
     resolved at read time (setcut.clips), so it survives a re-analysis and is never deleted
@@ -338,12 +351,18 @@ class Clip(BaseModel):
     source: Literal["drop", "span"]
     drop_t: float | None = None
     created_at: datetime
+    # the clip's own vertical edit: None until it is first made (then copied from the project's)
+    edit_settings: EditSettings | None = None
+    effect_settings: EffectSettings | None = None
+    fade_out_s: float = 2.0
+    last_export: LastExport | None = None
 
-
-class LastExport(BaseModel):
-    path: str
-    at: datetime
-    fingerprint: str
+    @field_validator("fade_out_s")
+    @classmethod
+    def _fade_out_step(cls, v: float) -> float:
+        if not 0 <= v <= 4 or abs(v * 2 - round(v * 2)) > 1e-9:
+            raise ValueError("a fade out is 0 to 4 seconds, in steps of 0.5")
+        return v
 
 
 class ExportSettings(BaseModel):
@@ -381,3 +400,9 @@ class Project(BaseModel):
     effect_settings: EffectSettings = Field(default_factory=EffectSettings)
     export_settings: ExportSettings = Field(default_factory=ExportSettings)
     clips: list[Clip] = Field(default_factory=list)
+    vertical_framing: dict[str, Framing] = Field(default_factory=dict)  # per camera id
+
+
+def framing_for(project: Project, camera_id: str) -> Framing:
+    """The camera's vertical framing, or the default (fixed, centred) when none is set."""
+    return project.vertical_framing.get(camera_id) or Framing()

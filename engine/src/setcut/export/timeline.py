@@ -33,15 +33,22 @@ class Media(BaseModel):
 
 
 class Keyframe(BaseModel):
+    """`point` (dx, dy) is used instead of `value` for position keys."""
+
     frame: int
-    value: float
+    value: float = 0.0
+    point: tuple[float, float] | None = None
 
 
 class Param(BaseModel):
-    """scale in %, opacity 0-100, level linear gain (1.0 = 0 dB). `value` is used when no keys."""
+    """scale in %, opacity 0-100, level linear gain (1.0 = 0 dB). `value` is used when no keys.
 
-    name: Literal["scale", "opacity", "level"]
-    value: float
+    position is the offset from the frame's centre in sequence pixels, (dx, dy); it uses
+    `point` (and the keys' `point`) instead of `value`."""
+
+    name: Literal["scale", "opacity", "level", "position"]
+    value: float = 0.0
+    point: tuple[float, float] | None = None
     keys: list[Keyframe] = []
 
 

@@ -10,6 +10,19 @@ import { effectFrame, NO_EFFECT, type EffectFrame } from "./effects";
  * into the middle of an effect is right at once, and leaving one never leaves a stuck zoom.
  */
 
+/**
+ * With a clip open, where the 9:16 window sits on the tile (fractions of the tile's width): the picture
+ * zooms around the window's centre (`centre`, its transform-origin) and moves by `offset`, so the window
+ * holds still while zooming (lib/verticalWindow.ts).
+ */
+export interface Frame {
+  offset: number;
+  centre: number;
+}
+
+/** The frame of the on-air shot at t for its Motion scale; null to zoom around the picture's centre. */
+export type FrameFn = (shot: Shot, t: number, scale: number) => Frame | null;
+
 /** The elements of one tile that effects write to. `box` wraps the picture (.program-fx), never the caption or slates. */
 export interface FxParts {
   box: HTMLElement;
@@ -21,10 +34,14 @@ export interface FxContext {
   /** the shot on air; null over a slate or outside the edit */
   shot: Shot | null;
   cameraId: string | null;
+  /** a clip is open: the window's frame per tick */
+  frame?: FrameFn | null;
 }
 
 interface TileState {
   scale: number;
+  offset: number;
+  centre: number | null;
 }
 
 export class ProgramFx {
@@ -64,20 +81,25 @@ export class ProgramFx {
    * (the clock moved on, the tile has not switched yet) writes that shot's end scale, never 1.
    */
   private apply(): void {
-    const { enabled, shot, cameraId } = this.ctx;
+    const { enabled, shot, cameraId, frame } = this.ctx;
     const on = enabled && cameraId !== null && this.tiles.has(cameraId);
     const f = on && this.t !== null ? effectFrame(shot, this.t) : NO_EFFECT;
+    // at zoom 1 the window needs no move: the picture is drawn as it is
+    const fr = on && frame && shot && this.t !== null && f.scale !== 1 ? frame(shot, this.t, f.scale) : null;
     for (const [id, parts] of this.tiles) {
-      if (on && id === cameraId) this.write(id, parts, f);
-      else this.write(id, parts, NO_EFFECT);
+      if (on && id === cameraId) this.write(id, parts, f, fr);
+      else this.write(id, parts, NO_EFFECT, null);
     }
   }
 
-  private write(id: string, parts: FxParts, f: EffectFrame): void {
+  private write(id: string, parts: FxParts, f: EffectFrame, fr: Frame | null): void {
     const was = this.written.get(id);
-    if (was && was.scale === f.scale) return;
-    parts.box.style.transform = `scale(${f.scale})`;
-    this.written.set(id, { scale: f.scale });
+    const offset = fr?.offset ?? 0;
+    const centre = fr?.centre ?? null;
+    if (was && was.scale === f.scale && was.offset === offset && was.centre === centre) return;
+    parts.box.style.transform = fr ? `translateX(${offset * 100}%) scale(${f.scale})` : `scale(${f.scale})`;
+    parts.box.style.transformOrigin = centre === null ? "" : `${centre * 100}% 50%`;
+    this.written.set(id, { scale: f.scale, offset, centre });
   }
 }
 
@@ -88,14 +110,14 @@ export function useProgramFx(): ProgramFx {
 }
 
 /** Keeps the effects in step with the program (before paint, so a cut never shows one frame of the old zoom). */
-export function useProgramEffects(fx: ProgramFx, enabled: boolean, program: ProgramState | null, initialT = 0): void {
+export function useProgramEffects(fx: ProgramFx, enabled: boolean, program: ProgramState | null, initialT = 0, frame: FrameFn | null = null): void {
   const shot = program?.cameraId ? program.shot : null;
   const cameraId = program?.cameraId ?? null;
   useLayoutEffect(() => {
-    fx.setContext({ enabled, shot, cameraId });
+    fx.setContext({ enabled, shot, cameraId, frame });
     if (!fx.hasTime()) fx.tick(initialT); // paused on a frame before any tick: show it as it is
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialT only seeds the very first apply
-  }, [fx, enabled, shot, cameraId]);
+  }, [fx, enabled, shot, cameraId, frame]);
 }
 
 // ---- the Effects in preview switch: app-wide, stored in this browser, not undoable (Task 0 spec) ----

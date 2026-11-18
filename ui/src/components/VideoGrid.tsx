@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Fps, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
@@ -260,10 +260,12 @@ interface Props {
   effectsOff?: boolean;
   /** the picture's opacity while the Export step plays its intro or outro (fading from black); null: full */
   opacity?: number | null;
+  /** Program mode: drawn over the picture, under the caption (a clip's vertical window); it never zooms */
+  overlay?: ReactNode;
 }
 
 /** Every camera at once: 1–3 in a row, 4 as 2×2, 5 as 3 + 2. A tile can be maximised (button, double-click or ↵). */
-function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false, opacity = null }: Props) {
+function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false, opacity = null, overlay = null }: Props) {
   const isProgram = mode === "program";
   const max = !isProgram && maximised && lanes.some((l) => l.camera.id === maximised) ? maximised : null;
   const layout = gridLayout(max || isProgram ? 1 : lanes.length);
@@ -312,6 +314,7 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
           />
         );
       })}
+      {isProgram && overlay}
       {isProgram && program && <ProgramOverlay state={program} effectsOff={effectsOff} />}
     </section>
   );

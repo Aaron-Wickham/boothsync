@@ -12,8 +12,12 @@ from pydantic import ValidationError
 
 from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
 from setcut.analysis.store import is_current
+from setcut.api.edit import get_edit_service
+from setcut.api.edit_service import EditService
+from setcut.api.export import clip_fingerprints
 from setcut.api.services import ApiError, Services, get_services
 from setcut.clips import InvalidOp, OpsBody, apply_ops, clip_views, needs_analysis
+from setcut.edit import store as edit_store
 from setcut.project.models import Project
 
 router = APIRouter(prefix="/api/projects/{project_id}/clips")
@@ -32,18 +36,25 @@ def _current(svc: Services, pid: str, project: Project) -> EffectiveAnalysis | N
 
 
 @router.get("")
-def get_clips(project_id: str, svc: Services = Depends(get_services)) -> dict:
+def get_clips(project_id: str, svc: Services = Depends(get_services),
+              es: EditService = Depends(get_edit_service)) -> dict:
     project = svc.load(project_id)
     a = _current(svc, project_id, project)
-    return {"clips": [v.model_dump(mode="json") for v in clip_views(project.clips, a)]}
+    # no edit is generated here; a sequence is built only for a clip exported before
+    views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
+                       fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None)
+    return {"clips": [v.model_dump(mode="json") for v in views]}
 
 
 @router.patch("")
-def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
+def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services),
+                es: EditService = Depends(get_edit_service)) -> dict:
     """Body: {"ops": [...]}, applied in order, all or nothing. Ops: add_drop {t} (a visible drop; one that
     already has a clip adds nothing and answers `existing`), add_span {start, end, name?} (ends snap to
     downbeats), rename {id, name | null} (blank = the automatic name), remove {id}, restore {clips}
-    (undo / redo). Answers {clips, added, existing}. 400 invalid_op with the failing op's index;
+    (undo / redo), set_fade_out {id, seconds} (0 to 4 in 0.5 steps), add_every_drop (a clip for each visible
+    drop without one; `added` is then a list of ids). A removed clip's edit file is moved aside and brought
+    back by a restore. Answers {clips, added, existing}. 400 invalid_op with the failing op's index;
     409 no_analysis for add_drop / add_span without a current analysis."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
     try:
@@ -66,8 +77,19 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
             clips, added, existing = apply_ops(p.clips, a, ops, duration)
         except InvalidOp as exc:
             raise ApiError(400, {"error": "invalid_op", "index": exc.index, "detail": exc.detail}) from None
+        before = {c.id for c in p.clips}
         p.clips = clips
-        return {"clips": [v.model_dump(mode="json") for v in clip_views(clips, a)],
-                "added": added, "existing": existing}
+        return {"added": added, "existing": existing, "before": before, "after": {c.id for c in clips}}
 
-    return svc.mutate(project_id, apply)
+    result = svc.mutate(project_id, apply)
+    before, after = result.pop("before"), result.pop("after")
+    # the edit files move only once the bank is saved: a failed save leaves every edit where it was
+    pdir = svc.store.project_dir(project_id)
+    for cid in before - after:
+        edit_store.move_clip_edit_aside(pdir, cid)
+    for cid in after - before:
+        edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
+    project = svc.load(project_id)
+    views = clip_views(project.clips, _current(svc, project_id, project),
+                       edit_states=es.clip_edit_states(project_id))
+    return {"clips": [v.model_dump(mode="json") for v in views], **result}

@@ -16,6 +16,8 @@ dependencies = [
     "demucs>=4.1.0",
     "librosa>=0.11.0",
     "beat-this",
+    "pyobjc-framework-vision>=13.0",
+    "pyobjc-framework-quartz>=13.0",
 ]
 
 [dependency-groups]

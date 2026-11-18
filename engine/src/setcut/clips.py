@@ -16,14 +16,16 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field
 
 from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
-from setcut.project.models import Clip
+from setcut.project.models import Clip, EditSettings, EffectSettings, LastExport
 
 NAME_MAX = 80
 MAX_OPS = 100
 MAX_CLIPS = 1000
 DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
-BEFORE_BEATS = 32  # a drop clip runs 8 bars before the drop ...
+BEFORE_BEATS = 8  # a drop clip runs 2 bars before the drop ...
 AFTER_BEATS = 64  # ... to 16 bars after it
+CLIP_MIN_S = 15.0  # a clip's edit is 15 to 60 seconds long
+CLIP_MAX_S = 60.0
 SNAP_BEATS = 4  # a span end snaps to a downbeat at most this many beats away
 SNAP_CONFIDENCE = 0.5
 MIN_BEATS = 4  # a clip is at least one bar
@@ -53,8 +55,18 @@ class ClipView(BaseModel):
     drop_n: int | None
     bars: float | None
     drop_missing: bool
+    seconds: float
+    in_range: bool  # 15 to 60 seconds: a clip's edit can be made and exported
+    stale: bool  # it has an edit and the set moved under it
+    has_edit: bool
+    export_state: Literal["never", "current", "changed"]
+    fade_out_s: float
     drop_t: float | None  # the drop's anchor time (a drop clip), so the UI can send `restore` for undo / redo
     created_at: datetime
+    # as stored on the clip (None when unset), so a `restore` from the UI's undo puts them back unchanged
+    edit_settings: EditSettings | None
+    effect_settings: EffectSettings | None
+    last_export: LastExport | None
 
 
 # ------------------------------------------------------------------ helpers
@@ -112,7 +124,7 @@ def range_name(a: EffectiveAnalysis | None, start: float, end: float) -> str:
 # ------------------------------------------------------------------ spans
 
 def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, float]:
-    """8 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
+    """2 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
     beats = a.grid.beats
     if not beats:
         return max(0.0, drop.t), min(a.duration_s, drop.t)
@@ -142,7 +154,21 @@ def snap_span(a: EffectiveAnalysis, start: float, end: float) -> tuple[float, fl
 
 # ------------------------------------------------------------------ views
 
-def clip_views(clips: list[Clip], a: EffectiveAnalysis | None) -> list[ClipView]:
+def export_state_of(clip: Clip, fingerprint: str | None) -> Literal["never", "current", "changed"]:
+    """never without a last export; current when it matches `fingerprint`; else changed (also when
+    the fingerprint is not known)."""
+    if clip.last_export is None:
+        return "never"
+    return "current" if fingerprint is not None and fingerprint == clip.last_export.fingerprint else "changed"
+
+
+def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
+               edit_states: dict[str, tuple[bool, bool]] | None = None,
+               fingerprints: dict[str, str] | None = None) -> list[ClipView]:
+    """`edit_states` {clip id: (has_edit, stale)} and `fingerprints` {clip id: export fingerprint} are
+    facts the caller computed; a clip missing from them has no edit / no known fingerprint."""
+    edit_states = edit_states or {}
+    fingerprints = fingerprints or {}
     out: list[ClipView] = []
     for c in sorted(clips, key=lambda c: (c.start, c.id)):
         is_drop = c.source == "drop" and c.drop_t is not None
@@ -167,9 +193,15 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None) -> list[ClipView]
             name, auto = range_name(a, c.start, c.end), False
         pa, pb = (_beat_pos(a, c.start), _beat_pos(a, c.end)) if a is not None else (None, None)
         bars = round((pb - pa) / 4, 2) if pa is not None and pb is not None else None
+        seconds = c.end - c.start
+        has_edit, stale = edit_states.get(c.id, (False, False))
         out.append(ClipView(id=c.id, start=c.start, end=c.end, name=name, auto_name=auto, source=c.source,
                             song_id=song.id if song else None, song_label=label, drop_n=drop_n,
-                            bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at))
+                            bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at,
+                            seconds=seconds, in_range=CLIP_MIN_S - 1e-6 <= seconds <= CLIP_MAX_S + 1e-6,
+                            stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s,
+                            edit_settings=c.edit_settings, effect_settings=c.effect_settings, last_export=c.last_export,
+                            export_state=export_state_of(c, fingerprints.get(c.id))))
     return out
 
 
@@ -207,7 +239,17 @@ class Restore(_Op):
     clips: list[Clip]
 
 
-Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore], Field(discriminator="op")]
+class SetFadeOut(_Op):
+    op: Literal["set_fade_out"]
+    id: str
+    seconds: float
+
+
+class AddEveryDrop(_Op):
+    op: Literal["add_every_drop"]
+
+
+Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, AddEveryDrop], Field(discriminator="op")]
 
 
 class OpsBody(BaseModel):
@@ -216,7 +258,7 @@ class OpsBody(BaseModel):
 
 
 def needs_analysis(ops: list) -> bool:
-    return any(isinstance(o, (AddDrop, AddSpan)) for o in ops)
+    return any(isinstance(o, (AddDrop, AddSpan, AddEveryDrop)) for o in ops)
 
 
 def _clean_name(i: int, name: str | None) -> str | None:
@@ -248,12 +290,18 @@ def _check_restore(i: int, clips: list[Clip], duration: float | None) -> None:
             raise InvalidOp(i, f"clip {c.id}: use a name of 1 to {NAME_MAX} characters")
 
 
+def _check_room(i: int, cur: list[Clip], adding: int) -> None:
+    if len(cur) + adding > MAX_CLIPS:
+        raise InvalidOp(i, f"A set holds at most {MAX_CLIPS} clips. Remove some first.")
+
+
 def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duration: float | None,
-              *, now: datetime | None = None) -> tuple[list[Clip], str | None, str | None]:
-    """(new clips, added id, existing id). All or nothing: InvalidOp on the first op that cannot apply;
+              *, now: datetime | None = None) -> tuple[list[Clip], str | list[str] | None, str | None]:
+    """(new clips, added id (a list of ids after add_every_drop), existing id). All or nothing: InvalidOp on the first op that cannot apply;
     `clips` is never mutated. `a` may be None only when `ops` has no add_drop / add_span."""
     cur = list(clips)
-    added = existing = None
+    added: str | list[str] | None = None
+    existing = None
     now = now or datetime.now(timezone.utc)
     for i, op in enumerate(ops):
         if isinstance(op, AddDrop):
@@ -270,6 +318,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if dup is not None:
                 existing, added = dup.id, None
                 continue
+            _check_room(i, cur, 1)
             s, e = drop_clip_span(a, drop)
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
             cur.append(c)
@@ -287,6 +336,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if dup is not None:  # the same snapped ends are already in the bank
                 existing, added = dup.id, None
                 continue
+            _check_room(i, cur, 1)
             name = _clean_name(i, op.name) or range_name(a, s, e)[:NAME_MAX]
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=name, source="span", created_at=now)
             cur.append(c)
@@ -299,11 +349,37 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if name is None and cur[idx].source == "span":
                 name = range_name(a, cur[idx].start, cur[idx].end)[:NAME_MAX]
             cur[idx] = cur[idx].model_copy(update={"name": name})
+        elif isinstance(op, SetFadeOut):
+            idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
+            if idx is None:
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            if not 0 <= op.seconds <= 4 or abs(op.seconds * 2 - round(op.seconds * 2)) > 1e-9:
+                raise InvalidOp(i, "Use a fade out of 0 to 4 seconds, in steps of 0.5.")
+            cur[idx] = cur[idx].model_copy(update={"fade_out_s": op.seconds})
+        elif isinstance(op, AddEveryDrop):
+            assert a is not None
+            if not a.grid.beats:
+                raise InvalidOp(i, "No beat grid here")
+            new_ids: list[str] = []
+            for drop in sorted((d for d in a.drops if d.visible), key=lambda d: d.t):
+                at = _anchor(drop)
+                if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) <= DROP_MATCH_S for c in cur):
+                    continue
+                _check_room(i, cur, 1)
+                s, e = drop_clip_span(a, drop)
+                c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
+                cur.append(c)
+                new_ids.append(c.id)
+            added, existing = new_ids, None
         elif isinstance(op, Remove):
             if not any(c.id == op.id for c in cur):
                 raise InvalidOp(i, "That clip is no longer in the bank.")
             cur = [c for c in cur if c.id != op.id]
         else:
             _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
-            cur = [c.model_copy() for c in op.clips]
+            now_by_id = {c.id: c for c in cur}
+            # the bank owns only a clip's name and fade out; a clip still in the bank keeps its span, settings
+            # and export state as its own edit left them. A clip coming back takes its snapshot whole.
+            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s})
+                   if c.id in now_by_id else c.model_copy() for c in op.clips]
     return cur, added, existing

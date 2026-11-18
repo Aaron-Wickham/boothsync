@@ -16,7 +16,7 @@ export const NO_CLIP_SELECTION = "Select a drop, part or range to add a clip.";
 /** the engine's drop match window (clips.py DROP_MATCH_S) */
 const DROP_MATCH_S = 0.05;
 
-/** What to save: a drop (the engine picks 8 bars before to 16 after) or a span (a part keeps its name). */
+/** What to save: a drop (the engine picks 2 bars before to 16 after) or a span (a part keeps its name). */
 export type ClipSpec = { kind: "drop"; t: number } | { kind: "span"; start: number; end: number; name?: string };
 
 export const specKey = (s: ClipSpec) => (s.kind === "drop" ? `d:${s.t}` : `s:${s.start}:${s.end}`);
@@ -85,8 +85,6 @@ export function clipLength(c: Clip, a: AnalysisData | null): string {
   if (unsure || c.bars === null) return `${Math.round(c.end - c.start)} s`;
   return `${c.bars} bars`;
 }
-
-export const clipFacts = (c: Clip, a: AnalysisData | null) => `${clipSong(c, a)} · ${clipLength(c, a)} · ${hms(c.start)}–${hms(c.end)}`;
 
 /** The row button's accessible name. */
 export const clipLabel = (c: Clip, a: AnalysisData | null) =>

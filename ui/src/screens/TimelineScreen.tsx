@@ -23,8 +23,18 @@ import { askResetMix } from "../components/cuts/levels";
 
 const NO_MAP = { songs: [], parts: [], drops: [] };
 
-import { ClipAction, clipAddable } from "../components/ClipAction";
-import { ClipList, ClipsPanel } from "../components/ClipList";
+import { ClipAction } from "../components/ClipAction";
+import { ClipList } from "../components/ClipList";
+import { ClipsListPanel } from "../components/clips/ClipsListPanel";
+import { ClipPanel } from "../components/clips/ClipPanel";
+import ClipHandles from "../components/clips/ClipHandles";
+import { useClipStep } from "../lib/useClipStep";
+import { useFraming } from "../lib/useFraming";
+import { FramingSection } from "../components/clips/FramingSection";
+import { VerticalWindow } from "../components/clips/VerticalWindow";
+import { useVerticalMonitor } from "../lib/useVerticalMonitor";
+import { clipMasterGain, loopTime, type ClipTimes } from "../lib/clipPlayback";
+import { effectFrame } from "../lib/effects";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
@@ -55,13 +65,14 @@ import { ENGINE_DOWN, partSpec, sameSpan, specFor } from "../lib/clipBank";
 import { useClipBank } from "../lib/useClipBank";
 import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
+import { clipsStepDone, clipsStrip as clipsStripWords, exportableClips, latestClipExport, type ClipsStripState } from "../lib/clipsStep";
 import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping } from "../lib/shortcuts";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
-import type { TimelineStep } from "../lib/timelineStep";
+import { useOpenClipId, type TimelineStep } from "../lib/timelineStep";
 import { stepRows } from "../lib/stepRows";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
@@ -183,6 +194,11 @@ function release(el: HTMLMediaElement) {
   el.load();
 }
 
+/** P with a clip open: the monitor stays vertical */
+export const CLIP_VIEW_NOTE = "With a clip open the monitor shows what Premiere gets. Go back to All clips to see every camera.";
+/** the Framing section's note while the monitor shows no picture to drag */
+const FRAMING_HINT = "Drag the picture, or use ◀ ▶. Set once per camera; nudge single cuts from the cut.";
+
 /** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { project, jobs, readOnly } = useProjectContext();
@@ -286,13 +302,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, []);
   // effects are written to the program tiles' elements from the same tick, never through state
   const fx = useProgramFx();
+  /** the open clip (its span and fade out): playback loops inside it and the master plays at its export's level */
+  const clipPlay = useRef<ClipTimes | null>(null);
+  /** Show phone buttons (F): the vertical monitor's guide, off by default */
+  const [phoneGuide, setPhoneGuide] = useState(false);
+  const setGain = useCallback(
+    (x: number) => {
+      const el = audio.current;
+      if (!el) return;
+      const c = clipPlay.current;
+      const g = c ? clipMasterGain(x, c, frame) : 1;
+      if (Math.abs(el.volume - g) > 1e-4) el.volume = g;
+    },
+    [frame],
+  );
   const applyT = useCallback(
     (x: number) => {
       live.current.t = x;
       setT(x);
       fx.tick(x);
+      setGain(x);
     },
-    [fx],
+    [fx, setGain],
   );
   const setFollow = useCallback((on: boolean) => {
     live.current.following = on;
@@ -366,6 +397,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       stopLoop(); // reached the end of the extent, or the audio refused to play
       return;
     }
+    const back = clipPlay.current ? loopTime(clock.currentTime, clipPlay.current) : null;
+    if (back !== null) controller.seek(back); // a clip loops from its start
     controller.tick();
     const now = clock.currentTime;
     applyT(now);
@@ -389,6 +422,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (playBlocked || live.current.playing) return;
     setPlayError(false);
     if (clock.currentTime >= live.current.extent.end - 1e-3) seekTo(live.current.extent.start);
+    const c = clipPlay.current;
+    if (c && (clock.currentTime < c.start || clock.currentTime >= c.end - 1e-3)) seekTo(c.start); // a clip plays inside itself
     clock.play();
     setFollow(true);
     setPlaying(true);
@@ -487,17 +522,25 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, [activeKey]);
 
   // ---- the cut: the edit, the Program / Cameras view and the selection on the EDIT lane ----
-  const edit = useEdit(project.id);
+  // with a clip open (Clips, /p/:id/clips/:clipId) its own edit feeds the Cuts and Motion rows, the panels and the verbs
+  const openClipId = useOpenClipId();
+  const clipOpen = step === "clips" && !!openClipId;
+  const setEdit = useEdit(project.id);
+  const clipEdit = useEdit(project.id, clipOpen ? openClipId : null, clipOpen);
+  const edit = clipOpen ? clipEdit : setEdit;
   const editView = edit.view;
   const shots = useMemo(() => editView?.edit?.shots ?? NO_SHOTS, [editView]);
+  const setShots = useMemo(() => setEdit.view?.edit?.shots ?? NO_SHOTS, [setEdit.view]);
+  const clipShots = useMemo(() => clipEdit.view?.edit?.shots ?? NO_SHOTS, [clipEdit.view]);
   const hasEdit = master !== "unset" && lanes.length > 0 && !!editView?.edit;
-  // the step bar ticks Cuts and Motion once an edit exists; until the edit has loaded it is not known
+  const setHasEdit = master !== "unset" && lanes.length > 0 && !!setEdit.view?.edit;
+  // the step bar ticks Cuts and Motion once the set's edit exists; until it has loaded it is not known
   // the stable setter only: writing the status never re-renders this screen
   const setStatus = useSetTimelineStatus();
-  const editKnown = editView != null;
+  const editKnown = setEdit.view != null;
   useEffect(() => {
-    if (editKnown) setStatus({ hasEdit });
-  }, [editKnown, hasEdit, setStatus]);
+    if (editKnown) setStatus({ hasEdit: setHasEdit });
+  }, [editKnown, setHasEdit, setStatus]);
   // Export is done when the engine says the written project still matches the edit; the view is read
   // on load (for the ✓), on entering the step, and on changes only while on it or while the ✓ shows
   const exportHook = useExport(project.id, step === "export");
@@ -578,7 +621,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const [pref, setPref] = useState<{ id: string; v: VideoView | null }>(() => ({ id: project.id, v: readViewPref(project.id) }));
   if (pref.id !== project.id) setPref({ id: project.id, v: readViewPref(project.id) }); // another project: read its choice once
   const stored = pref.id === project.id ? pref.v : null;
-  const videoView: VideoView = hasEdit ? (stored ?? "program") : "cameras";
+  // a clip open turns the monitor vertical (Program, what Premiere gets); the stored choice comes back when it closes
+  const videoView: VideoView = hasEdit ? (clipOpen ? "program" : (stored ?? "program")) : "cameras";
   useEffect(() => {
     // the first edit switches to Program, once; after that the choice is the user's
     // (a late effect never overwrites a choice made meanwhile: re-check storage and the latest state)
@@ -607,7 +651,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   if (!sameProgram(programRef.current, programNow)) programRef.current = programNow;
   const program = programRef.current;
   const fxPreview = useFxPreview();
-  useProgramEffects(fx, videoView === "program" && fxPreview.on, program, t);
   const effectsOff = hasEdit && videoView === "program" && !fxPreview.on && shots.some((s) => s.effects.length > 0);
   pausedText.current = () => (program?.caption ? `Paused on ${program.caption.label}, ${program.caption.role}.` : null);
 
@@ -666,6 +709,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- the clip bank: the list, Add as clip, the Clips step (UX spec e, f, g) ----
   const clipsHook = useClips(project.id);
   const onClips = step === "clips";
+  // the step bar ticks Clips once every clip is exported since it last changed (unknown until the bank is read)
+  const clipsDone = clipsHook.status === "ready" ? clipsStepDone(clipsHook.clips) : undefined;
+  useEffect(() => {
+    if (clipsDone !== undefined) setStatus({ clipsDone });
+  }, [clipsDone, setStatus]);
   const navigate = useNavigate();
   const revealExport = useRevealExport(project.id);
   /** the last of Drops / Cuts / Motion shown: where ⇧C from Clips goes back to (never Export: it edits nothing) */
@@ -740,7 +788,23 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- one undo history over the song map, the edit and the clip bank, in time order (UX spec Ruling 7) ----
   const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
   const onCutsStep = step === "cuts";
-  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
+  /** the Cuts row's own tools (edges, why, ⌥← ⌥→): on Cuts, and on a clip's own cuts */
+  const cutsHere = onCutsStep || clipOpen;
+  // one set of verbs per edit: what each holds (a failure, the cuts set by hand) belongs to its own edit
+  const setActions = useEditActions({ edit: setEdit, project, shots: setShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
+  const clipActions = useEditActions({ edit: clipEdit, project, shots: clipShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
+  const actions = clipOpen ? clipActions : setActions;
+  // each camera's framing is changed only with a clip open: read it, and join its undo steps to the history, only then
+  const framing = useFraming(project.id, clipOpen);
+  // a clip opens with the playhead in it (the vertical monitor shows the clip, not "Outside the edit"); once per open, so later seeks stand
+  const playheadIntoClip = useCallback(
+    (span: { start: number; end: number }) => {
+      const now = live.current.t;
+      if (now < span.start || now >= span.end) seekTo(span.start);
+    },
+    [seekTo],
+  );
+  const clipStep = useClipStep({ clipId: clipOpen ? openClipId : null, clips: clipsHook, edit: clipEdit, data: mapData ?? null, blocked: clipActions.blocked, speak, zoomTo: applyView, onOpen: playheadIntoClip });
   // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
   const opTick = actions.opTick;
   const shotsNow = useRef(shots);
@@ -768,13 +832,55 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     followEdge.current = "start";
     setHeldEdge(null);
   }, [opFailed, saveFailed]);
-  const tops = { mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt, exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt };
+  // every clip's edit is one side of the history: the open one's steps and the closed ones' kept steps; undo takes
+  // the newest of their tops, redo the oldest
+  const bankIds = new Set(clipsHook.clips.map((c) => c.id));
+  const clipTops = [
+    ...(openClipId && clipOpen ? [{ clipId: openClipId, undoAt: clipEdit.undoAt, redoAt: clipEdit.redoAt, undoLabel: clipEdit.undoLabel, redoLabel: clipEdit.redoLabel }] : []),
+    ...clipEdit.parked.filter((p) => bankIds.has(p.clipId)),
+  ];
+  const ceUndoTop = clipTops.reduce<(typeof clipTops)[number] | null>((a, b) => (b.undoAt !== null && (a === null || b.undoAt > a.undoAt!) ? b : a), null);
+  const ceRedoTop = clipTops.reduce<(typeof clipTops)[number] | null>((a, b) => (b.redoAt !== null && (a === null || b.redoAt < a.redoAt!) ? b : a), null);
+  const tops = {
+    mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: setEdit.undoAt, editRedo: setEdit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt,
+    exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt, clipEditUndo: ceUndoTop?.undoAt ?? null, clipEditRedo: ceRedoTop?.redoAt ?? null,
+    framingUndo: clipOpen ? framing.undoAt : null, framingRedo: clipOpen ? framing.redoAt : null,
+  };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
   const stepEdit = (dir: "undo" | "redo") => {
-    if (actions.blocked) return speak(actions.blocked);
-    const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
-    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+    if (setActions.blocked) return speak(setActions.blocked);
+    const label = dir === "undo" ? setEdit.undoLabel : setEdit.redoLabel;
+    void (dir === "undo" ? setEdit.undo() : setEdit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+  };
+  const stepClipEdit = (dir: "undo" | "redo") => {
+    const top = dir === "undo" ? ceUndoTop : ceRedoTop;
+    if (!top) return;
+    const label = dir === "undo" ? top.undoLabel : top.redoLabel;
+    const said = (ok: boolean) => {
+      if (!ok) return;
+      speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`);
+      void clipsHook.refetch(); // a restore can move the clip's span: the bank's row follows
+    };
+    if (top.clipId !== (clipOpen ? openClipId : null)) {
+      // a closed clip's step goes through that clip's own edit routes
+      if (readOnly) return speak(ENGINE_DOWN);
+      const name = clipsHook.clips.find((c) => c.id === top.clipId)?.name;
+      return void clipEdit.stepParked(top.clipId, dir).then((ok) => {
+        if (ok) {
+          speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}${name ? ` in “${name}”` : ""}.`);
+          return void clipsHook.refetch();
+        }
+        speak(`Couldn't ${dir} “${label ?? "the last change"}”${name ? ` in “${name}”` : ""}. Open the clip and try again.`);
+      });
+    }
+    if (clipActions.blocked) return speak(clipActions.blocked);
+    void (dir === "undo" ? clipEdit.undo() : clipEdit.redo()).then(said);
+  };
+  const stepFraming = (dir: "undo" | "redo") => {
+    if (readOnly) return speak(ENGINE_DOWN);
+    const label = dir === "undo" ? framing.undoLabel : framing.redoLabel;
+    void (dir === "undo" ? framing.undo() : framing.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
   const stepClips = (dir: "undo" | "redo") => {
     if (readOnly) return speak(ENGINE_DOWN);
@@ -787,30 +893,46 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     void (dir === "undo" ? exportHook.undo() : exportHook.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
   const histFns = useRef({ undo: () => {}, redo: () => {} });
+  const steppers = { edit: stepEdit, clipEdit: stepClipEdit, framing: stepFraming, clips: stepClips, export: stepExport, map: (dir: "undo" | "redo") => void (dir === "undo" ? map.edits.undo() : map.edits.redo()) };
   histFns.current = {
-    undo: () => (uSide === "edit" ? stepEdit("undo") : uSide === "clips" ? stepClips("undo") : uSide === "export" ? stepExport("undo") : uSide === "map" ? map.edits.undo() : undefined),
-    redo: () => (rSide === "edit" ? stepEdit("redo") : rSide === "clips" ? stepClips("redo") : rSide === "export" ? stepExport("redo") : rSide === "map" ? map.edits.redo() : undefined),
+    undo: () => uSide && steppers[uSide]("undo"),
+    redo: () => rSide && steppers[rSide]("redo"),
   };
-  const undoLabel = uSide === "edit" ? edit.undoLabel : uSide === "clips" ? clipsHook.undoLabel : uSide === "export" ? exportHook.tops.undoLabel : uSide === "map" ? map.edits.undoLabel : null;
-  const redoLabel = rSide === "edit" ? edit.redoLabel : rSide === "clips" ? clipsHook.redoLabel : rSide === "export" ? exportHook.tops.redoLabel : rSide === "map" ? map.edits.redoLabel : null;
+  const labels = {
+    edit: [setEdit.undoLabel, setEdit.redoLabel], clipEdit: [ceUndoTop?.undoLabel ?? null, ceRedoTop?.redoLabel ?? null], framing: [framing.undoLabel, framing.redoLabel],
+    clips: [clipsHook.undoLabel, clipsHook.redoLabel], export: [exportHook.tops.undoLabel, exportHook.tops.redoLabel], map: [map.edits.undoLabel, map.edits.redoLabel],
+  };
+  const undoLabel = uSide ? labels[uSide][0] : null;
+  const redoLabel = rSide ? labels[rSide][1] : null;
   // stable: the panels re-render for a change of step, not for a frame of playback
   const history = useMemo(() => ({ undoLabel, redoLabel, undo: () => histFns.current.undo(), redo: () => histFns.current.redo() }), [undoLabel, redoLabel]);
   // a fresh change in one hook ends the other's redo line (one history, one redo line)
   const seenMax = useRef(0);
   const { undoAt: mUndo, redoAt: mRedo } = map.edits;
-  const { undoAt: eUndo, redoAt: eRedo, clearRedo: clearEditRedo } = edit;
+  const { undoAt: eUndo, redoAt: eRedo, clearRedo: clearEditRedo } = setEdit;
+  const ceUndo = ceUndoTop?.undoAt ?? null;
+  const ceRedo = ceRedoTop?.redoAt ?? null;
+  const clearClipEditRedo = clipEdit.clearRedo;
+  const fUndo = clipOpen ? framing.undoAt : null;
+  const fRedo = clipOpen ? framing.redoAt : null;
+  const clearFramingRedo = framing.clearRedo;
   const clearMapRedo = map.edits.clearRedo;
   const { undoAt: cUndo, redoAt: cRedo, clearRedo: clearClipsRedo } = clipsHook;
   const { undoAt: xUndo, redoAt: xRedo } = exportHook.tops;
   const clearExportRedo = exportHook.clearRedo;
   useEffect(() => {
-    const f = freshChange({ mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo, clipsUndo: cUndo, clipsRedo: cRedo, exportUndo: xUndo, exportRedo: xRedo }, seenMax.current);
+    const f = freshChange(
+      { mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo, clipsUndo: cUndo, clipsRedo: cRedo, exportUndo: xUndo, exportRedo: xRedo, clipEditUndo: ceUndo, clipEditRedo: ceRedo, framingUndo: fUndo, framingRedo: fRedo },
+      seenMax.current,
+    );
     seenMax.current = f.seenMax;
     if (f.clearEditRedo) clearEditRedo();
     if (f.clearMapRedo) clearMapRedo();
     if (f.clearClipsRedo) clearClipsRedo();
     if (f.clearExportRedo) clearExportRedo();
-  }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, xUndo, xRedo, clearEditRedo, clearMapRedo, clearClipsRedo, clearExportRedo]);
+    if (f.clearClipEditRedo) clearClipEditRedo();
+    if (f.clearFramingRedo) clearFramingRedo();
+  }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, xUndo, xRedo, ceUndo, ceRedo, fUndo, fRedo, clearEditRedo, clearMapRedo, clearClipsRedo, clearExportRedo, clearClipEditRedo, clearFramingRedo]);
   const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history, clip: clipUi });
 
   // ---- keys ----
@@ -820,7 +942,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const tStart = editSel ? editSel.start : sel?.kind === "part" ? sel.part.start : sel?.kind === "range" ? sel.start : null;
   const tEnd = editSel ? editSel.end : sel?.kind === "part" ? sel.part.end : sel?.kind === "range" ? sel.end : null;
   const target = useMemo<EditRange | null>(() => (tStart !== null && tEnd !== null ? { start: tStart, end: tEnd } : null), [tStart, tEnd]);
-  const toggleView = useCallback(() => setVideoView(videoView === "program" ? "cameras" : "program"), [setVideoView, videoView]);
+  const toggleView = useCallback(
+    () => (clipOpen ? speak(CLIP_VIEW_NOTE) : setVideoView(videoView === "program" ? "cameras" : "program")),
+    [setVideoView, videoView, clipOpen, speak],
+  );
   // ⇧E: Effects in preview (app-wide, not undoable)
   const toggleFx = () => {
     const next = !fxPreview.on;
@@ -865,12 +990,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, moveCutEdge: onCutsStep && hasEdit ? moveCutEdge : null,
+    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, moveCutEdge: cutsHere && hasEdit ? moveCutEdge : null,
+    clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
-  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, ...editKeys });
-  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, ...editKeys };
+  const mapSelected = !!map.selection;
+  const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys });
+  keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, preview, mapSelected, ...editKeys };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -881,8 +1008,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         // an open menu or popover took this Esc on the layer stack and it never gets here; the
         // .popover check is for the drag readout (Esc cancels the drag); a field reverts first
         else if (!document.querySelector(".popover, .menu") && !isTyping(e.target)) {
-          keys.current.setSelection(null);
-          keys.current.selectShots(null);
+          const k = keys.current;
+          // with a clip open and nothing selected, Esc goes back to the list
+          if (k.clipOpen && !k.editSel && !k.mapSelected) return k.backToClips();
+          k.setSelection(null);
+          k.selectShots(null);
         }
         return;
       }
@@ -897,6 +1027,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         return e.shiftKey ? k.history.redo() : k.history.undo();
       }
       if (dropsKey.current?.(e)) return;
+      // [ ] with a clip open: its start and end handle, one beat (⇧ one bar), before the song map's previous / next drop
+      if (k.clipOpen && !e.altKey && !e.metaKey && !e.ctrlKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+        e.preventDefault();
+        if (e.repeat) return; // one step per press: a held key would make an undo step per repeat
+        const n = e.shiftKey ? 4 : 1;
+        void (e.code === "BracketLeft" ? k.moveClip("start", -n) : k.moveClip("end", n));
+        return;
+      }
       // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
       if (k.mapKey(e)) return;
       // ⌥← ⌥→ (Cuts, a cut selected): move its end edge one beat
@@ -907,6 +1045,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // F with a clip open: Show phone buttons
+      if (k.clipOpen && e.code === "KeyF" && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) k.togglePhone();
+        return;
+      }
       const now = live.current.t;
       const fr = live.current.frame;
       const act = (fn: () => void) => {
@@ -1029,9 +1173,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     () => clipsHook.clips.map((c) => ({ id: c.id, start: c.start, end: c.end, current: isCurrentClip(c) })),
     [clipsHook.clips, isCurrentClip],
   );
+  const openClip = useCallback((c: Clip) => navigate(`/p/${project.id}/clips/${encodeURIComponent(c.id)}`), [navigate, project.id]);
+  // a stand-in for the clip's first frame until there is a frame to show: the colour of the set's camera at its start
+  const clipThumb = useCallback((c: Clip) => cameraColor(project.cameras, shotAt(setShots, c.start)?.camera_id ?? null), [project.cameras, setShots]);
   const clipList = useMemo(
-    () => <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} say={speak} focusReq={clipFocus} />,
-    [clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, speak, clipFocus],
+    () => (
+      <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} onOpen={openClip} thumbColor={clipThumb} say={speak} focusReq={clipFocus} />
+    ),
+    [clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, openClip, clipThumb, speak, clipFocus],
   );
 
   // ---- the generator controls, the shot menu and the inspector ----
@@ -1053,15 +1202,37 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
       { label: "Unlock all cuts…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios || oneCamera, run: () => resetMix.current() },
-      { label: "Use these settings for new projects", disabled: readOnly, run: defaults.save },
-      { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
+      ...(clipOpen ? [] : [{ label: "Use these settings for new projects", disabled: readOnly, run: defaults.save }]),
+      ...(clipOpen ? [] : [{ label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView }]),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, actions, videoView, toggleView, defaults.save, readOnly],
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, actions, videoView, toggleView, defaults.save, readOnly, clipOpen],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   // ---- the Cuts and Motion panels' ladder: the level the selection (or a crumb) picks, one for both steps ----
   const cuts = useLadderLevel(hasEdit ? editSel : null, map.selection, map.resolved, mapData ?? null, shots);
+  // ---- a clip open: the vertical monitor, its framing and its playback (loops inside it, the master faded as exported) ----
+  const clipNow = clipOpen ? clipStep.clip : null;
+  const playSpan = clipNow ? (clipStep.span ?? clipNow) : null;
+  clipPlay.current = clipNow && playSpan ? { start: playSpan.start, end: playSpan.end, fade_out_s: clipNow.fade_out_s } : null;
+  const playKey = clipPlay.current ? `${clipPlay.current.start}|${clipPlay.current.end}|${clipPlay.current.fade_out_s}` : "";
+  useEffect(() => setGain(live.current.t), [playKey, setGain]);
+  const programOn = videoView === "program";
+  const vertical = useVerticalMonitor({
+    projectId: project.id,
+    on: clipOpen && !!playSpan,
+    project,
+    clip: playSpan,
+    fps: fps.num / fps.den,
+    shot: programOn && program?.cameraId ? program.shot : null,
+    t,
+    zoom: fxPreview.on && program?.cameraId ? effectFrame(program.shot, t).scale : 1,
+    clipShots,
+    level: cuts.level,
+    framing,
+    applyOps: clipEdit.applyOps,
+  });
+  useProgramEffects(fx, programOn && fxPreview.on, program, t, vertical.frame);
   const asker = useAsk(JSON.stringify(cuts.level));
   // a question belongs to the step it was asked on too: another step drops it
   const { cancel: cancelAsk } = asker;
@@ -1076,6 +1247,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { reset: resetLevel } = cuts;
   const bgLive = useRef({ editSel, mapSel: map.selection });
   bgLive.current = { editSel, mapSel: map.selection };
+  // another clip (or none): its own cuts, nothing selected, the whole clip
+  useEffect(() => {
+    setEditSel(null);
+    resetLevel();
+  }, [openClipId, resetLevel]);
   const onBackground = useCallback(() => {
     if (bgLive.current.editSel) selectShots(null);
     if (bgLive.current.mapSel) setSelection(null);
@@ -1202,16 +1378,17 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const dropLines = useMemo(() => <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />, [mapData, view, widthPx, ms.dim]);
   const editNote = editLaneNote(editView, edit.error);
   // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
-  const cutWhy = useMemo(() => (onCutsStep && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [onCutsStep, mapData]);
+  const cutWhy = useMemo(() => (cutsHere && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [cutsHere, mapData]);
   const cutEdges = useMemo(
-    () => (onCutsStep && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge, busy: !!actions.busy } : null),
-    [onCutsStep, mapData, actions.blocked, onCutEdge, heldEdge, actions.busy],
+    () => (cutsHere && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge, busy: !!actions.busy } : null),
+    [cutsHere, mapData, actions.blocked, onCutEdge, heldEdge, actions.busy],
   );
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
+        motionLabel: clipOpen ? "This clip’s Motion" : undefined,
+        head: <EditLaneHead label={clipOpen ? "This clip’s cuts" : undefined} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -1357,18 +1534,119 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           ) : null,
         )
       : null;
-  const clipsStrip =
-    onClips && master !== "unset" && lanes.length > 0
-      ? stepLine(
-          "Pick 15–60 s around a drop. Clips get their own edit later.",
-          clipAddable(clipSpec, clipUi) && !sideAmber ? (
-            <Button variant="primary" onClick={() => clipUi.add(clipSpec)}>
-              ＋ Add as clip
-            </Button>
-          ) : undefined,
-        )
+  // the Clips strip never has an amber: the panel's Export all clips (or Add a clip for every drop) is the one
+  const clipsOn = onClips && master !== "unset" && lanes.length > 0;
+  // after an export: the open clip is exported, or (no clip open) every clip that can go is
+  const openClipNow = openClipId ? clipsHook.clips.find((x) => x.id === openClipId) : undefined;
+  const clipsGo = exportableClips(clipsHook.clips);
+  const clipsExported = openClipId
+    ? openClipNow?.export_state === "current"
+      ? (openClipNow.last_export?.path ?? null)
+      : null
+    : clipsGo.length && clipsGo.every((x) => x.export_state === "current")
+      ? latestClipExport(clipsGo)
       : null;
-  const clipsPanel = onClips && master !== "unset" && lanes.length > 0 ? <ClipsPanel count={clipsHook.clips.length}>{clipList}</ClipsPanel> : null;
+  const clipsState: ClipsStripState =
+    ms.phase !== "loading" && !mapData
+      ? { kind: "no-analysis" }
+      : clipsExported
+        ? { kind: "exported" }
+        : openClipId
+          ? { kind: "open" }
+          : !clipsHook.clips.length
+            ? { kind: "empty" }
+            : { kind: "list", count: clipsHook.clips.length };
+  const clipsWords = clipsStripWords(clipsState);
+  const clipsStrip = clipsOn ? (
+    <div className="step-strip clips-strip">
+      <NextStepStrip
+        title={clipsWords.title}
+        secondary={
+          clipsWords.link ? (
+            <Link className="next-step-link" to={`/p/${project.id}/drops`}>
+              Go to Drops
+            </Link>
+          ) : clipsExported ? (
+            <Button onClick={() => revealExport(clipsExported)}>Show in Finder</Button>
+          ) : undefined
+        }
+      >
+        {clipsWords.body}
+      </NextStepStrip>
+    </div>
+  ) : null;
+  const clipView = clipEdit.view;
+  const clipsPanel = !clipsOn ? null : openClipId ? (
+    <ClipPanel
+      projectId={project.id}
+      hook={clipsHook}
+      quiet={!!sideAmber}
+      clip={clipStep.clip}
+      status={clipsHook.status}
+      onRetryClips={() => void clipsHook.refetch()}
+      view={clipView}
+      loadFailed={!!clipEdit.error && clipEdit.errorKind === "load"}
+      onRetryEdit={() => void clipEdit.refetch()}
+      span={clipStep.span}
+      bars={clipStep.bars}
+      dropT={clipStep.dropT}
+      onLength={(edge, d) => void clipStep.move(edge, d)}
+      stopNote={clipStep.stop}
+      blocked={clipActions.blocked}
+      making={clipStep.making}
+      onRecut={clipStep.recut}
+      recutting={clipStep.recutting}
+      failed={clipStep.failed}
+      failDetail={clipStep.failed ? (clipEdit.error?.detail || null) : null}
+      onRetry={clipStep.retry}
+      level={cuts.level}
+      data={mapData ?? null}
+      framing={
+        vertical.target && (
+          <FramingSection
+            target={vertical.target}
+            chip={chips?.[vertical.target.cameraId] ?? null}
+            note={vertical.monitor?.dragNote ?? FRAMING_HINT}
+            blocked={clipActions.blocked}
+            onMode={(m) => void vertical.setMode(m)}
+            onStep={(d) => void vertical.step(d)}
+            onBack={() => void vertical.back()}
+            onFindPeople={() => void vertical.findPeople()}
+            problem={vertical.problem}
+          />
+        )
+      }
+      cuts={
+        clipView?.edit && (
+          <CutsPanel
+            project={project}
+            view={clipView}
+            data={mapData ?? null}
+            level={cuts.level}
+            onLevel={cuts.setLevel}
+            actions={clipActions}
+            coverage={coverage}
+            blocks={blocksByCamera}
+            grid={mapData?.grid ?? null}
+            asker={asker}
+            playheadIn={playheadIn}
+            now={now}
+            fxOff={fxOffNow}
+            scope="clip"
+          />
+        )
+      }
+      motion={
+        clipView && (
+          <MotionPanel view={clipView} data={mapData ?? null} level={cuts.level} onLevel={cuts.setLevel} actions={clipActions} asker={asker} defaults={defaults} engineDown={readOnly} scope="clip" />
+        )
+      }
+    />
+  ) : (
+    <ClipsListPanel projectId={project.id} hook={clipsHook} blocked={clipUi.blocked} say={speak} quiet={!!sideAmber}>
+      {clipList}
+    </ClipsListPanel>
+  );
   // ---- the Export step: the panel has the one amber (Export to Premiere); the strip says what to do, plainly ----
   const onExport = step === "export";
   const exportView = exportHook.view;
@@ -1377,9 +1655,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =
     exportOn && exportPlan && exportLimits ? <ExportHandles view={view} widthPx={widthPx} plan={exportPlan} limits={exportLimits} onChange={moveHandle} onReveal={revealHandle} /> : undefined;
+  const clipHandles =
+    clipOpen && clipStep.span && clipStep.beats.length ? (
+      <ClipHandles
+        view={view}
+        widthPx={widthPx}
+        span={clipStep.span}
+        beats={clipStep.beats}
+        downbeats={clipStep.downbeats}
+        drops={clipStep.drops}
+        onChange={clipStep.setSpan}
+        onReveal={revealHandle}
+      />
+    ) : undefined;
   // the picture as Premiere fades it: in the Program view, and in either view while the preview plays
   const fadeNow = onExport && exportPlan && (videoView === "program" || preview.playing) ? pictureOpacity(t, exportPlan) : 1;
   const pictureFade = fadeNow < 1 - 1e-6 ? fadeNow : null;
+  const clipViews = clipOpen ? (
+    <label className="row phone-guide-toggle">
+      <input type="checkbox" checked={phoneGuide} onChange={(e) => setPhoneGuide(e.target.checked)} aria-keyshortcuts="F" />
+      Show phone buttons
+    </label>
+  ) : undefined;
   const exportViews =
     exportOn && exportPlan ? (
       <>
@@ -1444,7 +1741,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {exportStrip}
       {onDrops && <DropsTour ready={walkable} />}
       {step !== "drops" && (
-        <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : onExport ? !!exportPanel && exportView?.status === "ready" : hasEdit} />
+        <StepTour key={step} step={step} ready={onClips ? !!clipHandles && !!vertical.target && !!clipView?.edit : onExport ? !!exportPanel && exportView?.status === "ready" : hasEdit} />
       )}
 
       {master === "unset" && (
@@ -1491,6 +1788,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             fx={fx}
             effectsOff={effectsOff}
             opacity={pictureFade}
+            overlay={
+              vertical.monitor && (
+                <VerticalWindow
+                  view={vertical.monitor}
+                  phone={phoneGuide}
+                  startX={vertical.target?.framing.x ?? 0.5}
+                  xAfterDrag={vertical.xAfterDrag}
+                  onPreview={vertical.preview}
+                  onCommit={(x) => void vertical.setX(x)}
+                  blocked={clipActions.blocked}
+                />
+              )
+            }
           />
           {master !== "unset" && topPanel}
         </div>
@@ -1512,10 +1822,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onFit={fit}
         canZoom={canZoom}
         onFollow={following ? null : followNow}
-        viewMode={hasEdit ? { value: videoView, onChange: setVideoView } : null}
+        viewMode={hasEdit && !clipOpen ? { value: videoView, onChange: setVideoView } : null}
         history={history}
         shows={shows}
-        views={exportViews}
+        views={clipOpen ? clipViews : exportViews}
       />
 
       <div className={master === "unset" ? "tl-body solo" : "tl-body"}>
@@ -1538,10 +1848,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onZoomAt={zoomAround}
         onPan={pan}
         edit={editSlot}
-        rows={stepRows(step)}
-        onBackground={step === "cuts" || step === "motion" ? onBackground : undefined}
+        rows={stepRows(step, clipOpen)}
+        onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}
         clipMarks={master !== "unset" ? clipMarks : undefined}
-        overlay={exportHandles}
+        overlay={clipHandles ?? exportHandles}
         songMap={{
           head: (
             <SongMapHead

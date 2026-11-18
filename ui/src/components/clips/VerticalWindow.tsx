@@ -1,0 +1,86 @@
+/**
+ * The vertical monitor over the on-air tile with a clip open (spec §5.2–5.3, mockups P6ClipFraming and
+ * P6ClipFollow): the 16:9 picture dimmed around the lit 9:16 window that Premiere gets, the person being
+ * followed, the phone-buttons guide, and a left / right drag that moves the window (sent on release).
+ * Positions come from lib/useVerticalMonitor; nothing here is amber.
+ */
+import { useRef, useState } from "react";
+import type { MonitorView } from "../../lib/useVerticalMonitor";
+import { NOBODY_TEXT } from "../../lib/useVerticalMonitor";
+import { PHONE_BOTTOM, PHONE_TOP } from "../../lib/verticalWindow";
+
+export const PREMIERE_CHIP = "9:16 · what Premiere gets";
+
+interface Props {
+  view: MonitorView;
+  /** Show phone buttons (F): the top 14% and bottom 20% of the frame */
+  phone: boolean;
+  /** the x a drag starts from (the target's framing) */
+  startX: number;
+  /** x after moving the picture by dx of the tile's width */
+  xAfterDrag: (fromX: number, dx: number) => number;
+  onPreview: (x: number | null) => void;
+  onCommit: (x: number) => void;
+  /** why framing can't change now; the drag is off */
+  blocked: string | null;
+}
+
+const pct = (f: number) => `${f * 100}%`;
+
+export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onCommit, blocked }: Props) {
+  const { window: w, followed, holding, dragNote } = view;
+  const drag = useRef<{ id: number; x0: number; width: number; from: number; x: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const end = (commit: boolean) => {
+    const d = drag.current;
+    drag.current = null;
+    setDragging(false);
+    if (!d) return;
+    if (commit && d.x !== d.from) onCommit(d.x);
+    else onPreview(null);
+  };
+
+  return (
+    <div
+      className={`vertical-window${dragging ? " dragging" : ""}${blocked ? " off" : ""}`}
+      data-testid="vertical-window"
+      role="img"
+      aria-label={`${PREMIERE_CHIP}. ${blocked ?? dragNote}`}
+      onPointerDown={(e) => {
+        if (blocked || e.button !== 0) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        drag.current = { id: e.pointerId, x0: e.clientX, width: r.width || 1, from: startX, x: startX };
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        d.x = xAfterDrag(d.from, (e.clientX - d.x0) / d.width);
+        onPreview(d.x);
+      }}
+      onPointerUp={() => end(true)}
+      onPointerCancel={() => end(false)}
+    >
+      <div className="vw-dim" style={{ left: 0, width: pct(Math.max(0, w.left)) }} />
+      <div className="vw-dim" style={{ left: pct(w.left + w.width), right: 0 }} />
+      <div className="vw-window" data-testid="vw-window" style={{ left: pct(w.left), width: pct(w.width) }}>
+        {phone && (
+          <>
+            <span className="vw-phone top" data-testid="vw-phone-top" style={{ height: pct(PHONE_TOP) }} />
+            <span className="vw-phone bottom" data-testid="vw-phone-bottom" style={{ height: pct(PHONE_BOTTOM) }} />
+          </>
+        )}
+      </div>
+      {followed && (
+        <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), width: pct(followed.width), height: pct(followed.height) }}>
+          <span className="vw-chip vw-following">Following</span>
+        </div>
+      )}
+      {holding && <span className="vw-chip vw-holding" role="status">{NOBODY_TEXT}</span>}
+      {dragging && <span className="vw-chip vw-tip">{`⇠ drag ⇢ ${view.dragTip}`}</span>}
+      <span className="vw-chip vw-premiere mono">{PREMIERE_CHIP}</span>
+    </div>
+  );
+}

@@ -10,8 +10,10 @@ from setcut.analysis.features import BarFeatures
 from setcut.analysis.grid import Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
 from setcut.analysis.structure import Drop, Song, parts
+from setcut import clips
 from setcut.clips import InvalidOp, OpsBody, TooShort, apply_ops, clip_views, drop_clip_span, snap_span
-from setcut.project.models import AnalysisOverrides, Clip, DropRef, NameOverride
+from setcut.edit.models import Shot
+from setcut.project.models import AnalysisOverrides, Clip, DropRef, Framing, NameOverride, Project, framing_for
 
 BPM = 140.0
 P = 60 / BPM
@@ -62,10 +64,10 @@ def clip(start, end, **kw):
     return Clip(id=kw.pop("id", "aaaaaaaaaaaa"), start=start, end=end, created_at=NOW, **kw)
 
 
-def test_drop_span_is_8_bars_before_and_16_after(a):
+def test_drop_span_is_8_beats_before_and_16_bars_after(a):
     d = a.drops[0]
     s, e = drop_clip_span(a, d)
-    assert s == pytest.approx(d.t - 8 * BAR, abs=1e-3)
+    assert s == pytest.approx(d.t - 8 * P, abs=1e-3)
     assert e == pytest.approx(d.t + 16 * BAR, abs=1e-3)
 
 
@@ -182,6 +184,64 @@ def test_remove_and_restore(a):
     assert apply_ops([], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0] == base
 
 
+def test_restore_keeps_each_clips_settings_and_export_state(a):
+    from setcut.project.models import EditSettings, EffectSettings, LastExport
+
+    own = clip(bt(1), bt(9), id="bbbbbbbbbbbb", fade_out_s=3.5, edit_settings=EditSettings(energy=2),
+               effect_settings=EffectSettings(),
+               last_export=LastExport(path="/x/exports/a.xml", at=NOW, fingerprint="f" * 16))
+    (view,) = clip_views([own], a)
+    snap = [view.model_dump(mode="json")]  # what the UI sends back for undo: the view, as it read it
+    (back,) = apply_ops([], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0]
+    assert back.edit_settings == own.edit_settings and back.effect_settings == own.effect_settings
+    assert back.last_export == own.last_export and back.fade_out_s == 3.5
+    (unset,) = clip_views([clip(bt(1), bt(9))], a)
+    assert unset.edit_settings is None and unset.effect_settings is None and unset.last_export is None
+
+
+def test_restore_keeps_a_present_clips_own_export_state(a):
+    from setcut.project.models import LastExport
+
+    before = [clip(bt(1), bt(9), id="bbbbbbbbbbbb", name="Old")]
+    snap = [c.model_dump(mode="json") for c in before]
+    renamed, _, _ = apply_ops(before, a, ops({"op": "rename", "id": "bbbbbbbbbbbb", "name": "New"}), a.duration_s)
+    exported = [renamed[0].model_copy(update={"last_export": LastExport(path="/x/a.xml", at=NOW, fingerprint="f" * 16)})]
+    (back,) = apply_ops(exported, a, ops({"op": "restore", "clips": snap}), a.duration_s)[0]
+    assert back.name == "Old" and back.last_export == exported[0].last_export
+
+
+def test_restore_keeps_a_present_clips_span_and_settings_from_its_edit(a):
+    from setcut.project.models import EditSettings, EffectSettings
+
+    old = clip(bt(1), bt(9), id="bbbbbbbbbbbb", name="Old", fade_out_s=1.0)
+    snap = [old.model_dump(mode="json")]
+    now = old.model_copy(update={"name": "New", "fade_out_s": 3.0, "start": bt(2), "end": bt(12),
+                                 "edit_settings": EditSettings(energy=2), "effect_settings": EffectSettings()})
+    (back,) = apply_ops([now], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0]
+    assert (back.name, back.fade_out_s) == ("Old", 1.0)  # the bank's own fields come back
+    assert (back.start, back.end) == (bt(2), bt(12))  # the clip's own edit keeps its span and settings
+    assert back.edit_settings == now.edit_settings and back.effect_settings == now.effect_settings
+
+
+def test_restore_brings_a_removed_clip_back_whole(a):
+    from setcut.project.models import EditSettings, LastExport
+
+    gone = clip(bt(1), bt(9), id="bbbbbbbbbbbb", edit_settings=EditSettings(energy=2),
+                last_export=LastExport(path="/x/a.xml", at=NOW, fingerprint="f" * 16))
+    (back,) = apply_ops([], a, ops({"op": "restore", "clips": [gone.model_dump(mode="json")]}), a.duration_s)[0]
+    assert back == gone
+
+
+def test_adds_stop_at_the_clip_limit(a, monkeypatch):
+    monkeypatch.setattr(clips, "MAX_CLIPS", 1)
+    full = [clip(bt(100), bt(108), id="bbbbbbbbbbbb")]
+    for op in ({"op": "add_every_drop"}, {"op": "add_drop", "t": a.drops[0].t},
+               {"op": "add_span", "start": bt(1), "end": bt(9)}):
+        with pytest.raises(InvalidOp) as e:
+            apply_ops(full, a, ops(op), a.duration_s)
+        assert e.value.index == 0 and "at most 1 clips" in e.value.detail
+
+
 def test_restore_rejects_duplicates_and_bad_ranges(a):
     one = clip(bt(1), bt(9), id="bbbbbbbbbbbb").model_dump(mode="json")
     for bad in ([one, one], [{**one, "start": 5.0, "end": 5.0}], [{**one, "start": 9.0, "end": 3.0}],
@@ -201,7 +261,7 @@ def test_views_resolve_song_drop_and_bars(a):
     assert (v1.id, v1.name, v1.auto_name, v1.song_id, v1.song_label, v1.drop_n) == (
         "aaaaaaaaaaaa", "Song 1 · Drop 1", True, "s1", "Song 1", 1)
     assert v2.name == "Song 2 · Drop 1" and v2.song_id == "s2" and v2.drop_n == 1
-    assert v1.bars == 24.0 and not v1.drop_missing
+    assert v1.bars == 18.0 and not v1.drop_missing
 
 
 def test_renaming_a_song_renames_its_auto_clips():
@@ -248,3 +308,80 @@ def test_clip_view_carries_drop_t_and_created_at_for_restore():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     (v,) = clip_views([Clip(id="a" * 12, start=1.0, end=9.0, name=None, source="drop", drop_t=5.0, created_at=now)], None)
     assert v.drop_t == 5.0 and v.created_at == now and v.drop_missing
+
+
+def test_clip_new_fields_default_and_fade_out_validates():
+    c = clip(0.0, 20.0)
+    assert (c.edit_settings, c.effect_settings, c.last_export, c.fade_out_s) == (None, None, None, 2.0)
+    assert clip(0.0, 20.0, fade_out_s=4.0).fade_out_s == 4.0
+    for bad in (4.5, 0.75, -0.5):
+        with pytest.raises(ValueError):
+            clip(0.0, 20.0, fade_out_s=bad)
+
+
+def test_framing_bounds_and_project_default():
+    assert Framing().mode == "fixed" and Framing().x == 0.5
+    with pytest.raises(ValueError):
+        Framing(x=1.2)
+    p = Project(id="p", name="n", created_at=NOW, vertical_framing={"c1": Framing(mode="follow", x=0.2)})
+    assert framing_for(p, "c1").mode == "follow"
+    assert framing_for(p, "other") == Framing()
+
+
+def test_shot_without_framing_loads():
+    s = Shot.model_validate({"start": 0, "end": 2, "camera_id": "c1", "recording_id": "r1", "cut": "start"})
+    assert s.framing is None
+    assert Shot.model_validate({**s.model_dump(), "framing": {"x": 0.3}}).framing == Framing(x=0.3)
+
+
+def test_clip_span_constants():
+    assert (clips.CLIP_MIN_S, clips.CLIP_MAX_S, clips.BEFORE_BEATS) == (15.0, 60.0, 8)
+
+
+# ------------------------------------------------------------------ add every drop, fade out, list states
+
+def test_add_every_drop_adds_only_missing_drops_in_one_op(a):
+    d1, d2 = a.drops
+    have = clip(*drop_clip_span(a, d1), source="drop", name=None, drop_t=d1.t, id="aaaaaaaaaaaa")
+    cur, added, existing = apply_ops([have], a, ops({"op": "add_every_drop"}), a.duration_s, now=NOW)
+    assert len(cur) == 2 and existing is None and isinstance(added, list) and len(added) == 1
+    new = next(c for c in cur if c.id == added[0])
+    assert new.source == "drop" and new.drop_t == pytest.approx(d2.t)
+    again, added2, _ = apply_ops(cur, a, ops({"op": "add_every_drop"}), a.duration_s)
+    assert again == cur and added2 == []
+    from setcut.clips import needs_analysis
+    assert needs_analysis(ops({"op": "add_every_drop"}))
+
+
+def test_set_fade_out_validates_steps(a):
+    base = [clip(bt(1), bt(9), id="bbbbbbbbbbbb")]
+    (c,), _, _ = apply_ops(base, a, ops({"op": "set_fade_out", "id": "bbbbbbbbbbbb", "seconds": 3.5}), a.duration_s)
+    assert c.fade_out_s == 3.5 and base[0].fade_out_s == 2.0
+    for bad in (4.5, -0.5, 1.2):
+        with pytest.raises(InvalidOp) as e:
+            apply_ops(base, a, ops({"op": "set_fade_out", "id": "bbbbbbbbbbbb", "seconds": bad}), a.duration_s)
+        assert e.value.index == 0
+    with pytest.raises(InvalidOp):
+        apply_ops(base, a, ops({"op": "set_fade_out", "id": "nope", "seconds": 1}), a.duration_s)
+
+
+@pytest.mark.parametrize("seconds,ok", [(14.9, False), (15.0, True), (60.0, True), (60.1, False)])
+def test_views_in_range_edges(a, seconds, ok):
+    (v,) = clip_views([clip(10.0, 10.0 + seconds)], a)
+    assert v.in_range is ok and v.seconds == pytest.approx(seconds)
+
+
+def test_view_list_states(a):
+    from setcut.project.models import LastExport
+    c = clip(10.0, 40.0, fade_out_s=1.5)
+    (v,) = clip_views([c], a)
+    assert (v.has_edit, v.stale, v.export_state, v.fade_out_s) == (False, False, "never", 1.5)
+    (v,) = clip_views([c], a, edit_states={c.id: (True, True)})
+    assert (v.has_edit, v.stale) == (True, True)
+    le = LastExport(path="/x.mp4", at=NOW, fingerprint="f1")
+    c = c.model_copy(update={"last_export": le})
+    assert clips.export_state_of(c, "f1") == "current"
+    assert clips.export_state_of(c, "f2") == "changed"
+    assert clips.export_state_of(c, None) == "changed"
+    assert clip_views([c], a)[0].export_state == "changed"
+    assert clip_views([c], a, fingerprints={c.id: "f1"})[0].export_state == "current"

@@ -465,10 +465,12 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
+  /** the row's name: "Edit", or "This clip’s cuts" with a clip open */
+  label?: string;
 }
 
 /** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, label = "Edit" }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
@@ -479,7 +481,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">
-        <span className="strong">Edit</span>
+        <span className="strong">{label}</span>
         {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
         {menu}
       </div>

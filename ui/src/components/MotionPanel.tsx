@@ -7,10 +7,11 @@
 import { memo, useId, useMemo } from "react";
 import type { AnalysisData, EditView, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
-import { crumbs, type Level } from "../lib/ladder";
+import { crumbs, inScope, type LadderScope, type Level } from "../lib/ladder";
 import { motionPartialText, type EditActions } from "../lib/useEditActions";
 import type { SaveDefaults } from "../lib/useSaveDefaults";
 import { Ladder } from "../ui/Ladder";
+import { LadderScopeContext } from "./cuts/controls";
 import type { Asker } from "./cuts/Ask";
 import { CutLevel, KindLevel, NoEditWhy, RangeLevel, SectionLevel, SetLevel, SongLevel, type MotionCtx } from "./motion/levels";
 
@@ -32,9 +33,12 @@ export interface MotionPanelProps {
   engineDown: boolean;
   /** the visible reason the edit's controls are disabled */
   blockedId?: string;
+  /** whose ladder: the full set's (default) or a clip's ("Whole clip", no song or section type level) */
+  scope?: LadderScope;
 }
 
-function MotionPanelImpl({ view, data, level: want, onLevel, actions: a, asker, defaults, engineDown, blockedId }: MotionPanelProps) {
+function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker, defaults, engineDown, blockedId, scope = "set" }: MotionPanelProps) {
+  const want = inScope(asked, scope);
   const uid = useId();
   const edit = view.edit;
   const shots: Shot[] = useMemo(() => edit?.shots ?? [], [edit]);
@@ -55,7 +59,7 @@ function MotionPanelImpl({ view, data, level: want, onLevel, actions: a, asker, 
     describedBy: !edit ? noEditId : blockedId,
     onLevel,
   };
-  const path = crumbs(level, d, edit);
+  const path = crumbs(level, d, edit, scope);
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;
   const state = a.fxSave ? (a.busy ?? (a.saveFail || a.motionPartial ? null : a.changed ? "Saved" : "")) : "";
 
@@ -81,28 +85,30 @@ function MotionPanelImpl({ view, data, level: want, onLevel, actions: a, asker, 
       break;
   }
   return (
-    <div className="stack cuts-ladder motion-ladder" data-testid="effects">
-      <div className="stack-tight cuts-head">
-        <div className="mix-head">
-          <span className="muted term grow">Editing</span>
-          <span className="save-state muted" data-testid="fx-save">
-            {state ?? (
-              <>
-                <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
-                <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
-                  Try again
-                </button>
-              </>
-            )}
-          </span>
+    <LadderScopeContext.Provider value={{ scope, data: d }}>
+      <div className="stack cuts-ladder motion-ladder" data-testid="effects">
+        <div className="stack-tight cuts-head">
+          <div className="mix-head">
+            <span className="muted term grow">Editing</span>
+            <span className="save-state muted" data-testid="fx-save">
+              {state ?? (
+                <>
+                  <span className="danger-text">{a.motionPartial ? motionPartialText(a.motionPartial).replace(/Try again\.$/, "") : "Not saved. "}</span>
+                  <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
+                    Try again
+                  </button>
+                </>
+              )}
+            </span>
+          </div>
+          <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
         </div>
-        <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
+        {/* keyed by the level: a pending strength change flushes into its own level, never the next one */}
+        <div key={levelKey} className="stack">
+          {body}
+        </div>
       </div>
-      {/* keyed by the level: a pending strength change flushes into its own level, never the next one */}
-      <div key={levelKey} className="stack">
-        {body}
-      </div>
-    </div>
+    </LadderScopeContext.Provider>
   );
 }
 

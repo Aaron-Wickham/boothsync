@@ -57,7 +57,7 @@ def test_add_drop_is_one_click_and_saved(client, pid):
     assert body["added"] == c["id"] and body["existing"] is None
     assert (c["name"], c["auto_name"], c["source"], c["song_label"], c["drop_n"]) == (
         "Song 1 · Drop 1", True, "drop", "Song 1", 1)
-    assert c["bars"] == 24.0 and c["start"] == pytest.approx(t - 8 * 4 * 60 / 128, abs=1e-3)
+    assert c["bars"] == 18.0 and c["start"] == pytest.approx(t - 8 * 60 / 128, abs=1e-3)
     assert clips(client, pid) == body["clips"]
     assert [x["id"] for x in project(client, pid)["clips"]] == [c["id"]]
 
@@ -129,6 +129,27 @@ def test_remove_then_restore_undoes_it(client, pid):
     assert patch(client, pid, {"op": "remove", "id": cid}).json()["clips"] == []
     back = patch(client, pid, {"op": "restore", "clips": before}).json()
     assert [c["id"] for c in back["clips"]] == [cid]
+
+
+def test_restore_round_trips_each_clips_settings_and_export_state(client, pid):
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    (view,) = clips(client, pid)
+    assert view["edit_settings"] is None and view["effect_settings"] is None and view["last_export"] is None
+    p = project(client, pid)
+    own = {**view, "edit_settings": {**p["edit_settings"], "energy": 2}, "effect_settings": p["effect_settings"],
+           "last_export": {"path": "/x/exports/a.xml", "at": "2026-01-01T00:00:00Z", "fingerprint": "f" * 16}}
+    # a clip coming back (absent now) takes its snapshot whole; a present one keeps its own settings
+    assert patch(client, pid, {"op": "remove", "id": cid}).status_code == 200
+    assert patch(client, pid, {"op": "restore", "clips": [own]}).status_code == 200
+    (before,) = clips(client, pid)  # the UI's undo snapshot is the view it read
+    assert patch(client, pid, {"op": "rename", "id": cid, "name": "Peak"}).status_code == 200
+    (back,) = patch(client, pid, {"op": "restore", "clips": [before]}).json()["clips"]
+    assert back["name"] == before["name"]
+    for k in ("edit_settings", "effect_settings", "last_export", "fade_out_s"):
+        assert back[k] == before[k], k
+    assert back["edit_settings"]["energy"] == 2 and back["last_export"]["fingerprint"] == "f" * 16
+    (stored,) = project(client, pid)["clips"]
+    assert stored["edit_settings"] == before["edit_settings"] and stored["last_export"] == before["last_export"]
 
 
 def test_restore_rejects_duplicate_ids_and_bad_ranges(client, pid):
@@ -205,3 +226,48 @@ def test_a_foreign_origin_is_refused(client, pid):
     ok = {"Origin": "http://127.0.0.1:8765"}
     assert patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}, headers=ok).status_code == 200
     assert client.get(url(pid), headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_remove_moves_the_clips_edit_aside_and_restore_brings_it_back(client, pid, tmp_path):
+    from setcut.edit.store import clip_edit_path
+    t = drop_t(client, pid)
+    cid = patch(client, pid, {"op": "add_drop", "t": t}).json()["added"]
+    snap = client.get(url(pid)).json()["clips"][0]
+    pdir = client.app.state.services.store.project_dir(pid)
+    path = clip_edit_path(pdir, cid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")  # content is not read by remove / restore
+    assert patch(client, pid, {"op": "remove", "id": cid}).status_code == 200
+    assert not path.exists() and path.with_name(f"{cid}.removed.json").exists()
+    restore = {k: snap[k] for k in ("id", "start", "end", "source", "drop_t", "created_at")} | {"name": None}
+    assert patch(client, pid, {"op": "restore", "clips": [restore]}).status_code == 200
+    assert path.exists()
+
+
+def test_add_every_drop_and_fade_out_over_the_api(client, pid):
+    r = patch(client, pid, {"op": "add_every_drop"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert isinstance(body["added"], list) and len(body["added"]) == len(body["clips"]) >= 1
+    cid = body["clips"][0]["id"]
+    v = patch(client, pid, {"op": "set_fade_out", "id": cid, "seconds": 0.5}).json()["clips"][0]
+    assert v["fade_out_s"] == 0.5 and v["export_state"] == "never" and v["has_edit"] is False
+    bad = patch(client, pid, {"op": "set_fade_out", "id": cid, "seconds": 4.5})
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_op"
+
+
+def test_failed_save_leaves_the_edit_files_untouched(client, pid, monkeypatch):
+    from setcut.edit.store import clip_edit_path
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    pdir = client.app.state.services.store.project_dir(pid)
+    path = clip_edit_path(pdir, cid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")
+
+    def boom(project):
+        raise OSError("drive unplugged")
+
+    monkeypatch.setattr(client.app.state.services.store, "save", boom)
+    r = patch(client, pid, {"op": "remove", "id": cid})
+    assert r.status_code == 404 and r.json()["error"] == "project_offline"
+    assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()

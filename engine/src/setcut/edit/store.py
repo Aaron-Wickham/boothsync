@@ -1,14 +1,18 @@
-"""The edit on disk (<project>/edit/edit.json) and the hash of what it was made from.
+"""The edit on disk (<project>/edit/edit.json, a clip's at edit/clips/<clip_id>.json) and the
+hash of what it was made from.
 
 Written atomically. A file that cannot be read is reported (`read_edit` says so) and never
-overwritten silently: `set_aside` keeps it next to the new one before a regenerate.
+overwritten silently: `set_aside` keeps it next to the new one before a regenerate. A deleted
+clip's edit is moved aside (`move_clip_edit_aside`), never deleted, so an undo can bring it back.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
+import math
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -20,16 +24,30 @@ from setcut.edit.footage import PLACED
 from setcut.edit.models import Edit
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import EditSettings, KindOverride, PartOverride, Project, SongOverride
+from setcut.sync.service import to_master
 
 log = logging.getLogger(__name__)
+
+
+_CLIP_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def edit_path(project_dir: Path) -> Path:
     return Path(project_dir) / "edit" / "edit.json"
 
 
-def save_edit(project_dir: Path, edit: Edit) -> Path:
-    path = edit_path(project_dir)
+def clip_edit_path(project_dir: Path, clip_id: str) -> Path:
+    if not _CLIP_ID.fullmatch(clip_id):
+        raise ValueError(f"not a clip id: {clip_id!r}")
+    return Path(project_dir) / "edit" / "clips" / f"{clip_id}.json"
+
+
+def _path(project_dir: Path, clip_id: str | None) -> Path:
+    return edit_path(project_dir) if clip_id is None else clip_edit_path(project_dir, clip_id)
+
+
+def save_edit(project_dir: Path, edit: Edit, clip_id: str | None = None) -> Path:
+    path = _path(project_dir, clip_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".edit.", suffix=".tmp")
     try:
@@ -44,10 +62,10 @@ def save_edit(project_dir: Path, edit: Edit) -> Path:
     return path
 
 
-def read_edit(project_dir: Path) -> tuple[Edit | None, bool]:
-    """(edit or None, unreadable). A missing file is (None, False); a file that will not parse
-    or cannot be read is (None, True)."""
-    path = edit_path(project_dir)
+def read_edit(project_dir: Path, clip_id: str | None = None) -> tuple[Edit | None, bool]:
+    """(edit or None, unreadable): the set's, or the clip's when `clip_id` is given. A missing
+    file is (None, False); a file that will not parse or cannot be read is (None, True)."""
+    path = _path(project_dir, clip_id)
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -62,17 +80,40 @@ def read_edit(project_dir: Path) -> tuple[Edit | None, bool]:
         return None, True
 
 
-def load_edit(project_dir: Path) -> Edit | None:
-    return read_edit(project_dir)[0]
+def load_edit(project_dir: Path, clip_id: str | None = None) -> Edit | None:
+    return read_edit(project_dir, clip_id)[0]
 
 
-def set_aside(project_dir: Path) -> None:
-    """Keep an unreadable edit.json as edit.unreadable.json (replacing an older one)."""
-    path = edit_path(project_dir)
+def _move(src: Path, dst: Path) -> None:
     try:
-        os.replace(path, path.with_name("edit.unreadable.json"))
+        os.replace(src, dst)
+    except FileNotFoundError:
+        pass
     except OSError as exc:
-        log.warning("could not set aside %s: %s", path, exc)
+        log.warning("could not move %s to %s: %s", src, dst, exc)
+
+
+def set_aside(project_dir: Path, clip_id: str | None = None) -> None:
+    """Keep an unreadable edit as <name>.unreadable.json next to it (replacing an older one)."""
+    path = _path(project_dir, clip_id)
+    _move(path, path.with_name(f"{path.stem}.unreadable.json"))
+
+
+def move_clip_edit_aside(project_dir: Path, clip_id: str) -> None:
+    """A deleted clip's edit becomes <clip_id>.removed.json (nothing to do when it has none)."""
+    path = clip_edit_path(project_dir, clip_id)
+    _move(path, path.with_name(f"{clip_id}.removed.json"))
+
+
+def bring_back_clip_edit(project_dir: Path, clip_id: str) -> bool:
+    """Undo of `move_clip_edit_aside`: True when the edit was brought back. False, changing
+    nothing, when nothing was moved aside or the clip already has an edit again (never overwritten)."""
+    path = clip_edit_path(project_dir, clip_id)
+    removed = path.with_name(f"{clip_id}.removed.json")
+    if path.exists() or not removed.exists():
+        return False
+    _move(removed, path)
+    return path.exists()
 
 
 def clean_settings(s: EditSettings, camera_ids) -> EditSettings:
@@ -112,30 +153,54 @@ def inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoA
     """sha256 of everything an edit is generated from: the analysis stamp, the effective drops,
     parts and grid, the sync mapping and duration of every placed recording, camera ids (and what
     they are), the footage-check versions and the settings."""
-    grid = [(round(b.t, 4), b.bar, b.beat_in_bar, round(b.confidence, 2)) for b in a.grid.beats]
+    return doc_hash(inputs_doc(a, project, videos, project_settings(project)))
+
+
+def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAnalysis | None],
+               settings: EditSettings, window: tuple[float, float] | None = None) -> dict:
+    """What `inputs_hash` hashes. With a `window` (lo, hi) in master time, only what touches it:
+    drops and kicks inside it, parts, songs and unsure stretches overlapping it, the grid beats in
+    it, and the recordings whose placed span overlaps it (a clip's hash)."""
+    lo, hi = window if window is not None else (-math.inf, math.inf)
+
+    def inside(t: float) -> bool:
+        return lo <= t <= hi
+
+    def overlaps(t0: float, t1: float) -> bool:
+        return t1 > lo and t0 < hi
+
+    grid = [(round(b.t, 4), b.bar, b.beat_in_bar, round(b.confidence, 2)) for b in a.grid.beats if inside(b.t)]
     placed = []
     for cam in project.cameras:
         for rec in cam.recordings:
             sync = project.sync.get(rec.id)
             if sync is None or sync.status not in PLACED:
                 continue
+            if window is not None and not overlaps(to_master(sync, 0.0), to_master(sync, rec.duration_s)):
+                continue
             va = videos.get(rec.id)
             placed.append([cam.id, rec.id, rec.duration_s, sync.offset_s, sync.drift_ppm, sync.nudge_s,
                            va.proxy_mtime_ns if va is not None else None])
-    doc = {
+    kicks = a.kick_cuts
+    if kicks is not None and window is not None:
+        kicks = [t for t in kicks if inside(t)]
+    return {
         "stamp": a.stamp.model_dump(mode="json"),
         "duration": a.duration_s,
         # timing and kind only: renaming a song or part must not make the edit stale; `confirmed`
         # only where the cut generator reads it (a drop in an unsure stretch)
         "drops": [[d.id, d.t, d.timed, d.visible, d.beat_unsure, d.off_downbeat,
-                   d.confirmed and confirmed_matters(d, a.grid.unsure)] for d in a.drops],
-        "parts": [[p.id, p.kind, p.start, p.end, p.song_id] for p in a.parts],
-        "songs": [[s.id, s.start, s.end, s.bpm] for s in a.songs],
-        "kicks": a.kick_cuts,
+                   d.confirmed and confirmed_matters(d, a.grid.unsure)] for d in a.drops if inside(d.t)],
+        "parts": [[p.id, p.kind, p.start, p.end, p.song_id] for p in a.parts if overlaps(p.start, p.end)],
+        "songs": [[s.id, s.start, s.end, s.bpm] for s in a.songs if overlaps(s.start, s.end)],
+        "kicks": kicks,
         "grid": hashlib.sha256(json.dumps(grid).encode()).hexdigest(),
-        "unsure": a.grid.unsure,
+        "unsure": [u for u in a.grid.unsure if overlaps(*u)],
         "cameras": [[c.id, c.role, c.motion] for c in project.cameras],
         "recordings": placed,
-        "settings": _settings_doc(project_settings(project)),
+        "settings": _settings_doc(settings),
     }
+
+
+def doc_hash(doc: dict) -> str:
     return hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()
