@@ -180,7 +180,7 @@ export function nudgeQueue(state: NudgeQueueState | undefined, action: NudgeActi
     case "retry":
       return { ...s, error: null, pending: s.lost, lost: [] };
     case "dismiss":
-      // keep showing the last confirmed result until a refetch carries it (no stale pre-nudge flash)
+      // keep showing the last confirmed result until a refetch carries it (no stale pre-nudge frame)
       return { ...s, error: null, lost: [], settling: true };
     case "settled":
       return s.pending.length || s.inFlight ? s : { ...s, settling: false };

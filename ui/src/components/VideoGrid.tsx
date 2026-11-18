@@ -8,7 +8,7 @@ import { roleLabel, type CamChipInfo } from "./Lane";
 import type { ProgramFx } from "../lib/useProgramEffects";
 import { ProgramOverlay, type ProgramState } from "./ProgramMonitor";
 
-/** A stalled follower shows "Buffering" only after this, so ordinary seeks don't flash it. */
+/** A stalled follower shows "Buffering" only after this, so ordinary seeks don't show it. */
 export const BUFFERING_DELAY_MS = 300;
 
 export interface VideoEvents {
@@ -47,7 +47,7 @@ interface TileProps {
   onSelect: (camId: string) => void;
   onToggleMax: (camId: string) => void;
   events: VideoEvents;
-  /** the program's effects writer: this tile's picture, and flash register with it */
+  /** the program's effects writer: this tile's picture registers with it */
   fx?: ProgramFx;
   /** Focus target after a restore. */
   selectRef: (camId: string, el: HTMLButtonElement | null) => void;
@@ -64,12 +64,11 @@ function CameraTile(p: TileProps) {
   const els = useRef(new Map<string, HTMLVideoElement>());
   // effects write straight to these (never through state); the wrapper is always there, so a mode switch never remounts a video
   const fxBox = useRef<HTMLDivElement>(null);
-  const fxFlash = useRef<HTMLDivElement>(null);
   const { fx } = p;
   const camId = camera.id;
   useEffect(() => {
-    if (!fx || !fxBox.current || !fxFlash.current) return;
-    fx.register(camId, { box: fxBox.current, flash: fxFlash.current });
+    if (!fx || !fxBox.current) return;
+    fx.register(camId, { box: fxBox.current });
     return () => fx.register(camId, null);
   }, [fx, camId]);
 
@@ -170,7 +169,6 @@ function CameraTile(p: TileProps) {
               }}
             />
           ))}
-        <div className="fx-flash" ref={fxFlash} aria-hidden="true" />
         </div>
         {guide && !slate && <span className="crop-guide" style={{ width: `${guide.w}%`, height: `${guide.h}%` }} aria-hidden="true" />}
         {!program && (

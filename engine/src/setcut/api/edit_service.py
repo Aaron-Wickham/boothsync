@@ -24,7 +24,7 @@ from setcut.edit.footage import CamTrack, covers, footage_tracks, most_overlap, 
 from setcut.edit.generate import alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.edit.video import VideoAnalysis, load_video
-from setcut.project.models import EditSettings, EffectSettings, Project
+from setcut.project.models import EditSettings, EffectSetting, EffectSettings, Project
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped")
@@ -99,7 +99,15 @@ class MergeNextOp(BaseModel):
     t: float
 
 
-ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp, SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp],
+class SetMotionOp(BaseModel):
+    """The shot at `t` gets its own Motion (None clears it: the settings apply again); it is locked."""
+    op: Literal["set_motion"]
+    t: float
+    motion: EffectSetting | None
+
+
+ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp, SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp,
+                         SetMotionOp],
                    Field(discriminator="op")]
 
 
@@ -361,7 +369,7 @@ class EditService:
     # ------------------------------------------------------------ effects
 
     def patch_effects(self, pid: str, body: Any) -> dict:
-        """Save a partial EffectSettings (any kind; `parts` replaces the list) and re-place the effects
+        """Save a partial EffectSettings (any kind; `parts`, `songs` replace the list, `kinds` the dict) and re-place the effects
         on the current edit. The cut, its status and `inputs_hash` are untouched."""
         if not isinstance(body, dict):
             raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with the effect settings to change."})
@@ -427,6 +435,13 @@ class EditService:
             return cur.model_copy(update={"shots": shots})
         if isinstance(op, SetCameraOp):
             return self._set_camera(i, op, cur, c, tracks)
+        if isinstance(op, SetMotionOp):
+            idx = next((k for k, s in enumerate(cur.shots) if s.start - EPS <= op.t < s.end - EPS), None)
+            if idx is None:
+                raise InvalidOp(i, "no shot at that time", NO_CUT)
+            shots = list(cur.shots)
+            shots[idx] = shots[idx].model_copy(update={"motion": op.motion, "locked": shots[idx].locked or op.motion is not None})
+            return cur.model_copy(update={"shots": shots})
         if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
             out = _Edges(i, cur, c, tracks).apply(op)
             _check_contiguous(out, c)

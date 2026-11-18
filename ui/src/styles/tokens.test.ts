@@ -106,9 +106,8 @@ describe("Booth tokens", () => {
 
   test("app.css uses no literal colours, z-indexes or 0.45", () => {
     const body = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
-    // colour keywords inside var() / color-mix() arguments are token plumbing; the one allowed raw white is --fx-flash, reached through var(--fx-flash)
-    // --fx-flash is the one allowed raw colour; its uses are stripped before the literal-colour checks
-    let bare = body.replace(/var\(--fx-flash\)/g, "");
+    // colour keywords inside var() / color-mix() arguments are token plumbing
+    let bare = body;
     for (let i = 0; i < 4; i++) bare = bare.replace(/(?:var|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "");
     expect(bare.match(/#[0-9a-fA-F]{3,8}\b/g), "hex").toBeNull();
     expect(bare.match(/\brgba?\(/g), "rgb()").toBeNull();

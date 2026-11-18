@@ -31,9 +31,7 @@ import CamChip from "./CamChip";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
 import { roleLabel } from "./Lane";
-import { EffectsSection } from "./EffectsSection";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
-import type { SaveDefaults } from "../lib/useSaveDefaults";
 
 /** A camera in the mix. */
 export interface MixCam {
@@ -254,14 +252,10 @@ export interface EditPanelProps {
   target: EditRange | null;
   menu: MenuItem[];
   onRetryLoad: () => void;
-  /** visible drops in the song map (null while there is no analysis): the Effects section's "no drops" note */
-  drops: number | null;
-  /** "Use these settings for new projects" */
-  defaults: SaveDefaults;
-  /** the step the panel is shown on: Cuts has the generator controls, Motion the Effects section */
+  /** the step the panel is shown on: Cuts has the generator controls, Motion the Motion ladder */
   step: PanelStep;
-  /** Cuts with an edit: the editing ladder (CutsPanel) in place of Re-roll, Energy and the mix */
-  ladder?: (blockedId: string | undefined) => ReactNode;
+  /** the editing ladder: on Cuts (with an edit) the CutsPanel in place of Re-roll, Energy and the mix; on Motion the MotionPanel */
+  ladder?: (blockedId: string | undefined, engineDown: boolean) => ReactNode;
 }
 
 export type PanelStep = "cuts" | "motion";
@@ -286,7 +280,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step, ladder }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, step, ladder }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
   const name = PANEL_NAME[step];
@@ -365,9 +359,6 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
       onReset={() => a.setRatios({})}
     />
   );
-  const effects = (
-    <EffectsSection view={view} actions={a} defaults={defaults} drops={drops} blockedId={bid} engineDown={engineDown} />
-  );
 
   return (
     <section className={`panel edit-panel ${step}-panel`} aria-label={name.label}>
@@ -411,7 +402,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           </div>
         )}
 
-        {!onCuts && effects}
+        {!onCuts && ladder?.(bid, engineDown)}
 
         {onCuts && !edit && (
           <div className="stack">
@@ -493,7 +484,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
               </p>
             )}
 
-            {ladder ? ladder(bid) : (
+            {ladder ? ladder(bid, engineDown) : (
             <>
             <div className="stack-tight">
               <div className="row wrap" data-tour="reroll">

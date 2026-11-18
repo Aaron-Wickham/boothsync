@@ -397,20 +397,18 @@ export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand";
 export type RateLevel = "section" | "kind" | "song" | "set";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
 
-export type EffectKind = "motion" | "flash";
+export type EffectKind = "motion";
 
 /** One effect event on a shot (engine/src/setcut/edit/models.py ShotEffect). */
 export interface ShotEffect {
   kind: EffectKind;
   start: number;
   end: number;
-  /** Flash: intensity / 100. Motion: z, the zoom amount (the scale difference). */
+  /** Motion: z, the zoom amount (the scale difference). */
   amount: number;
-  /** motion only: the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
+  /** the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
   scale_from: number | null;
   scale_to: number | null;
-  /** flash: the UNCLIPPED decay length in seconds (end may be clipped to the shot) */
-  decay_s: number | null;
 }
 
 export interface EffectSetting {
@@ -425,13 +423,23 @@ export interface PartEffects {
   effects: Partial<Record<EffectKind, EffectSetting>>;
 }
 
-export interface EffectSettings {
+/** Motion for one song. `t` is a time inside the song (the UI writes its midpoint), resolved to the containing song. */
+export interface SongEffects {
+  t: number;
   motion: EffectSetting;
-  flash: EffectSetting;
-  parts: PartEffects[];
 }
 
-/** PATCH /edit/effects: any kinds; `parts` replaces the whole override list */
+/** Motion's ladder, most specific first: a cut's own (Shot.motion), the section's (`parts`), the
+ *  part kind's (`kinds`), the song's (`songs`), the whole set's (`motion`). Cut, section and kind
+ *  are absolute; song and whole set are scaled by the part's factor (engine/src/setcut/edit/effects.py). */
+export interface EffectSettings {
+  motion: EffectSetting;
+  parts: PartEffects[];
+  kinds: Partial<Record<PartKind, EffectSetting>>;
+  songs: SongEffects[];
+}
+
+/** PATCH /edit/effects: any kinds; `parts` and `songs` replace the whole list, `kinds` the whole dict */
 export type EffectSettingsPatch = Partial<EffectSettings>;
 
 /** engine/src/setcut/defaults.py ProjectDefaults (parts is always empty) */
@@ -504,6 +512,8 @@ export interface Shot {
   flags: ShotFlag[];
   /** beat-locked effect events on this shot, clipped to it (evaluated by lib/effects.ts) */
   effects: ShotEffect[];
+  /** this cut's own Motion (set_motion); null = from the settings. Absent on edits saved before Phase 4c. */
+  motion?: EffectSetting | null;
 }
 
 export interface CameraShare {
@@ -616,5 +626,7 @@ export type ShotOp =
   | { op: "split"; t: number }
   /** the shot at t absorbs the next one, keeping its camera */
   | { op: "merge_next"; t: number }
+  /** the shot at t gets its own Motion (null clears it); it is locked */
+  | { op: "set_motion"; t: number; motion: EffectSetting | null }
   /** undo / redo: put this edit's shots, settings and seed back */
   | { op: "restore"; edit: Edit };

@@ -360,7 +360,7 @@ describe("useEdit races", () => {
 });
 
 describe("useEdit effects", () => {
-  const withFx = (v: EditView, flash: { on: boolean; intensity: number }): EditView => ({ ...v, effects: { ...v.effects, flash } });
+  const withFx = (v: EditView, motion: { on: boolean; intensity: number }): EditView => ({ ...v, effects: { ...v.effects, motion } });
 
   it("setEffects merges optimistically, sends the partial, and is one undo step that sends the earlier effects", async () => {
     const hook = await mount(view(base()));
@@ -368,9 +368,9 @@ describe("useEdit effects", () => {
     let resolve!: (v: EditView) => void;
     mocked.patchEffects.mockReturnValueOnce(new Promise((r) => (resolve = r)));
     let done!: Promise<boolean>;
-    act(() => void (done = hook.result.current.setEffects({ flash: { on: true, intensity: 80 } })));
-    await waitFor(() => expect(hook.result.current.view?.effects.flash).toEqual({ on: true, intensity: 80 }));
-    expect(mocked.patchEffects).toHaveBeenCalledWith("p1", { flash: { on: true, intensity: 80 } });
+    act(() => void (done = hook.result.current.setEffects({ motion: { on: true, intensity: 80 } })));
+    await waitFor(() => expect(hook.result.current.view?.effects.motion).toEqual({ on: true, intensity: 80 }));
+    expect(mocked.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 80 } });
     await act(async () => {
       resolve(withFx(view(base()), { on: true, intensity: 80 }));
       await done;
@@ -381,15 +381,15 @@ describe("useEdit effects", () => {
     await act(async () => void (await hook.result.current.undo()));
     expect(mocked.patchEffects).toHaveBeenLastCalledWith("p1", before);
     expect(mocked.patchShots).not.toHaveBeenCalled();
-    expect(hook.result.current.view?.effects.flash).toEqual(before.flash);
+    expect(hook.result.current.view?.effects.motion).toEqual(before.motion);
     expect(hook.result.current.canRedo).toBe(true);
   });
 
   it("rolls back a refused effects change", async () => {
     const hook = await mount(view(base()));
-    mocked.patchEffects.mockRejectedValueOnce(new ApiError(400, "invalid_body", "flash.intensity: too big"));
-    await act(async () => void (await hook.result.current.setEffects({ flash: { on: true, intensity: 500 } })));
-    expect(hook.result.current.view?.effects.flash.intensity).toBe(50);
+    mocked.patchEffects.mockRejectedValueOnce(new ApiError(400, "invalid_body", "motion.intensity: too big"));
+    await act(async () => void (await hook.result.current.setEffects({ motion: { on: true, intensity: 500 } })));
+    expect(hook.result.current.view?.effects.motion.intensity).toBe(50);
     expect(hook.result.current.error?.code).toBe("invalid_body");
     expect(hook.result.current.canUndo).toBe(false);
   });
@@ -397,7 +397,7 @@ describe("useEdit effects", () => {
   it("undo steps send only what moved: a shot change a restore, an effects change an effects patch", async () => {
     const hook = await mount(view(base()));
     mocked.patchEffects.mockResolvedValueOnce(withFx(view(base()), { on: true, intensity: 80 }));
-    await act(async () => void (await hook.result.current.setEffects({ flash: { on: true, intensity: 80 } })));
+    await act(async () => void (await hook.result.current.setEffects({ motion: { on: true, intensity: 80 } })));
     const locked = withFx(view(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")])), { on: true, intensity: 80 });
     mocked.patchShots.mockResolvedValueOnce(locked);
     await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
@@ -418,13 +418,13 @@ describe("useEdit two-call undo steps", () => {
   afterEach(() => mocked.getEdit.mockReset()); // the 500 test sets a persistent getEdit answer
   const fx80 = { on: true, intensity: 80 };
   const locked = () => mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]);
-  const withFx = (v: EditView): EditView => ({ ...v, effects: { ...v.effects, flash: fx80 } });
+  const withFx = (v: EditView): EditView => ({ ...v, effects: { ...v.effects, motion: fx80 } });
 
   /** a step whose snapshot differs from the current view in both the effects and the cut */
   async function bothMoved() {
     const hook = await mount(view(base()));
     mocked.patchEffects.mockResolvedValueOnce(withFx(view(locked())));
-    await act(async () => void (await hook.result.current.setEffects({ flash: fx80 })));
+    await act(async () => void (await hook.result.current.setEffects({ motion: fx80 })));
     expect(hook.result.current.view?.edit?.shots[0].locked).toBe(true);
     mocked.patchEffects.mockClear();
     return hook;
@@ -437,7 +437,7 @@ describe("useEdit two-call undo steps", () => {
     mocked.patchShots.mockImplementationOnce(async () => (order.push("shots"), view(base())));
     await act(async () => void (await hook.result.current.undo()));
     expect(order).toEqual(["effects", "shots"]);
-    expect(mocked.patchEffects.mock.calls[0][1].flash).toEqual({ on: true, intensity: 50 });
+    expect(mocked.patchEffects.mock.calls[0][1].motion).toEqual({ on: true, intensity: 50 });
     expect(mocked.patchShots.mock.calls[0][1][0].op).toBe("restore");
     expect(hook.result.current.view).toEqual(view(base()));
     expect(hook.result.current.canUndo).toBe(false);

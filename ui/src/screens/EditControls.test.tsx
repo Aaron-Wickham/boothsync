@@ -253,7 +253,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getAllByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toHaveLength(1);
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
-    expect(p.queryAllByRole("slider").filter((x) => !x.closest(".fx-section"))).toHaveLength(0);
+    expect(p.queryAllByRole("slider")).toHaveLength(0);
     expect(p.getByText("Alive 58")).toBeInTheDocument();
   });
 

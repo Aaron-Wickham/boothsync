@@ -19,7 +19,7 @@ def test_missing_or_unreadable_defaults_are_the_built_ins():
         assert defaults.load_defaults() == defaults.ProjectDefaults(), text
 
 
-def test_a_2c_defaults_file_loads_to_motion_default_and_flash_as_saved():
+def test_a_2c_defaults_file_loads_to_motion_default_and_drops_flash():
     app_dir().mkdir(parents=True, exist_ok=True)
     off = {"on": False, "intensity": 50}
     (app_dir() / "defaults.json").write_text(json.dumps({"energy": 2, "effects": {
@@ -27,7 +27,7 @@ def test_a_2c_defaults_file_loads_to_motion_default_and_flash_as_saved():
         "flash": {"on": True, "intensity": 65}, "parts": []}}))
     d = defaults.load_defaults()
     assert d.energy == 2 and d.effects.motion == EffectSetting(on=True, intensity=50)
-    assert d.effects.flash == EffectSetting(on=True, intensity=65)
+    assert not hasattr(d.effects, "flash")
 
 
 def test_an_untouched_2c_defaults_file_gets_the_new_defaults():
@@ -39,14 +39,14 @@ def test_an_untouched_2c_defaults_file_gets_the_new_defaults():
 
 
 def test_save_round_trips_and_empties_parts_inside_setcut_home(tmp_path):
-    fx = EffectSettings(flash=EffectSetting(on=True, intensity=80),
-                        parts=[PartEffects(t=3.0, effects={"flash": EffectSetting(on=False)})])
+    fx = EffectSettings(motion=EffectSetting(on=True, intensity=80),
+                        parts=[PartEffects(t=3.0, effects={"motion": EffectSetting(on=False)})])
     defaults.save_defaults(defaults.ProjectDefaults(energy=2, effects=fx))
     path = app_dir() / "defaults.json"
     assert path.is_file() and path.is_relative_to(tmp_path / "home")
     assert json.loads(path.read_text())["effects"]["parts"] == []
     d = defaults.load_defaults()
-    assert d.energy == 2 and d.effects.flash == EffectSetting(on=True, intensity=80) and d.effects.parts == []
+    assert d.energy == 2 and d.effects.motion == EffectSetting(on=True, intensity=80) and d.effects.parts == []
     assert [p.name for p in app_dir().iterdir()] == ["defaults.json"]  # no temp files left
 
 
@@ -70,19 +70,19 @@ def test_from_project_copies_energy_and_effects_but_not_part_overrides_or_ratios
     def apply(p):
         p.edit_settings = EditSettings(energy=2, ratios={"cam": 60})
         p.effect_settings = EffectSettings(
-            flash=EffectSetting(on=True, intensity=65),
-            parts=[PartEffects(t=9.0, effects={"flash": EffectSetting(on=False)})])
+            motion=EffectSetting(on=True, intensity=65),
+            parts=[PartEffects(t=9.0, effects={"motion": EffectSetting(on=False)})])
 
     client.app.state.services.mutate(pid, apply)
     r = client.post(f"/api/defaults/from-project/{pid}")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["energy"] == 2 and body["effects"]["flash"] == {"on": True, "intensity": 65}
+    assert body["energy"] == 2 and body["effects"]["motion"] == {"on": True, "intensity": 65} and "flash" not in body["effects"]
     assert body["effects"]["parts"] == [] and "ratios" not in body
     saved = defaults.load_defaults()
-    assert saved.energy == 2 and saved.effects.flash.intensity == 65 and saved.effects.parts == []
+    assert saved.energy == 2 and saved.effects.motion.intensity == 65 and saved.effects.parts == []
     nxt = client.app.state.store.load(new_project(client, "Next"))
-    assert nxt.edit_settings == EditSettings(energy=2) and nxt.effect_settings.flash.intensity == 65
+    assert nxt.edit_settings == EditSettings(energy=2) and nxt.effect_settings.motion.intensity == 65
 
 
 def test_from_project_refuses_a_foreign_origin_and_unknown_project(client):
@@ -91,3 +91,12 @@ def test_from_project_refuses_a_foreign_origin_and_unknown_project(client):
     assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}
     assert not (app_dir() / "defaults.json").exists()
     assert client.post("/api/defaults/from-project/nope").status_code == 404
+
+
+def test_defaults_keep_whole_set_motion_only_never_kinds_or_songs():
+    from setcut.project.models import SongEffects
+    fx = EffectSettings(motion=EffectSetting(on=True, intensity=70), kinds={"drop": EffectSetting(on=False)},
+                        songs=[SongEffects(t=3.0, motion=EffectSetting(on=True, intensity=90))])
+    defaults.save_defaults(defaults.ProjectDefaults(energy=1, effects=fx))
+    d = defaults.load_defaults()
+    assert d.effects == EffectSettings(motion=EffectSetting(on=True, intensity=70))

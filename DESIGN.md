@@ -15,7 +15,7 @@ This file is the rulebook for how SetCut looks, moves and talks. When the code a
 
 House rules:
 - Components take every colour, size, spacing, radius, layer and timing from a token. A new value is added to `tokens.css` and here, with its reason.
-- No hex, `rgb()` or named colour outside `tokens.css`. The one exception is `--fx-flash` (white), until Flash is removed in Phase 4.
+- No hex, `rgb()` or named colour outside `tokens.css`.
 - Nothing is loaded from the network: no `http(s)://` in shipped CSS or HTML. SetCut works offline.
 
 ## 1. Character
@@ -141,8 +141,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--hatch-offline` | 45° stripes, 6px pitch, `--st-offline` at 25% over `--surface-2` | Offline media; no footage in a shot |
 | `--hatch-unsure` | −45° stripes, 6px pitch, `--st-review` at 16% | "Beat unsure" stretch; a shot held through an unclear beat. Runs the other way from `--hatch-offline` so they never read alike |
 | `--outside-master` | `--bg` at 55% | Camera pre-roll before master 0 and the tail after its end |
-| `--fx-flash` | #FFFFFF | The flash effect's overlay in the program monitor. Picture content, not chrome. Removed with Flash in Phase 4 |
-| `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Effect marks in the EDIT lane (decorative; the words are in the inspector) |
+| `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Motion wedges in the Motion row (the words are in each cut's name, hover and focus tip) |
 | `--clip-mark`, `--clip-mark-current` | `--text-muted` at 70% (4.16:1 on `--surface`); `--text` | Clip bookmarks on the ruler. Neutral on purpose |
 | `--scrim` | `--bg` at 70% | The veil behind dialogs |
 | `--shadow-pop` | 0 8px 24px, `--bg` at 50% | Every overlay: menus, popovers, dialogs, toasts, tour cards |
@@ -421,6 +420,13 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - A cut's level has Length (− 1 beat, + 1 beat, or drag its edges on the Cuts row; edges snap to the beat), a camera choice, a lock, and why it cut on hover. Length and camera locks are said beside the control ("Changing the length locks the cut.", "Choosing a camera locks the cut.").
 - Keys: `,` `.` previous or next cut, `⌥← ⌥→` move the selected cut's end one beat, `⇧L` lock, `⇧R` re-roll, `1`–`6` camera. All are in the `?` sheet.
 
+### Motion panel
+- Motion uses the ladder pattern of the Cuts panel: the same crumbs under "Editing", the same levels (Whole set, Song, Section type, Section, range, Cut), the same "no silent overwrites" question and one undo step for "Change them too". Each level has Motion on or off and a strength (0–100), a zoom line ("Zoom in 5%") and a source line ("Motion: zoom in 5% · from All drops"); a level with its own value says "Custom for … · ↺ Reset". Strength moves in steps of 5, or 1 when a level's value is not a multiple of 5 (as the slider does). Strength 0 reads as Motion off.
+- **How a value is passed down, in plain words.** A section type, a section and a cut take exactly the value you set: builds at 40 zoom every build by the same amount. A song and the whole set are a general level: "bigger on drops, gentler in calm sections", so a song at 50 zooms its drops fully and its builds, grooves, mixes and calm sections less. A section type with no value of its own shows the whole set's strength as it lands on that type (builds at 43 when the whole set is 50), and stores that number when changed, so nothing jumps.
+- A cut's own Motion locks the cut (so a re-roll keeps it), and "↺ Use the section's Motion" clears it.
+- **The Motion row** (Motion step: tall; elsewhere: short and dim): one wedge per cut, rising for a zoom in and falling for a zoom out, its height the zoom size (full height is the largest Motion can be, 12%). Hover or focus says what the cut zooms and where that comes from ("Zoom in 6% · from All drops", "Motion off · from Song 2", "Zoom in 2% · this cut's own"). A click selects the cut, which is the panel's cut level, and seeks there. A cut with its own Motion carries the amber custom dot, as on the Cuts row.
+- Keys on the Motion step: `,` `.` previous or next cut, `⇧,` `⇧.` extend, `A` play from 2 bars before, `⇧L` lock, `P` Program or Cameras, `⇧E` effects in preview. All are in the `?` sheet's Motion group.
+
 ### Plain refusals
 - The engine decides whether a cut can change and returns a reason when it cannot: "That's the last cut.", "The next cut would be shorter than a beat.", "The cut before would be shorter than a beat.", "A cut can't cross into the next song.", "Too short to split.", "There's no beat there.", "There's no cut there.". The UI shows the engine's words beside the control that was refused. It also pre-checks a few cases itself and words them in the same plain voice ("It's already 1 beat.", "This is the last cut.", "Move the playhead inside this cut.", "Unlock it to re-roll.", and the Energy reach reasons), so the control is disabled with its reason shown, never silently. A refused change changes nothing. A disabled control keeps its reason in `aria-describedby`.
 
@@ -458,7 +464,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - Empty states invite the next step. "No projects yet. Create one to start syncing footage."
 - Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
 - Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
-- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect names Motion and Flash; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
+- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect name Motion; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
 
 ### New terms: apply from the phase that rebuilds each screen
 The UI copy does not change in Phase 1. Each change below lands with its screen's own redesign phase, together with its test updates.
@@ -471,7 +477,6 @@ The UI copy does not change in Phase 1. Each change below lands with its screen'
 | "parts" (in UI copy) | "Sections" | 4 |
 | "Retry" and other retry wordings | "Try again" (one wording; done on Import and the shell) | each screen's phase |
 | Raw engine error text | A plain line, with "Details" for the raw text | each screen's phase |
-| Flash | (removed) | 4 |
 
 Kept as they are: Drops, "Set by hand", Motion.
 
@@ -534,7 +539,7 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 One screen with four steps, each its own route, over one mounted timeline (see Patterns). The step sets the strip, the lit rows and the side panel.
 - **Drops**: the Found / Maybe / Missed one? panel and walk (Drops first). Sections and Music rows lit and tall; Cuts and Motion short and dim; cameras on the summary line.
 - **Cuts**: the editing ladder (see Cuts panel): Energy, camera mix, Section types and per-cut Length and camera. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
-- **Motion**: today's Motion controls, until 4c. The Motion row is lit and tall; its wedges show the zoom amount.
+- **Motion**: the editing ladder for Motion (see Motion panel). The Motion row is lit and tall, the Cuts row short; each cut's wedge shows its zoom in or out and how big it is.
 - **Clips**: the clip list, Jump to and ⋯, as before. `C` adds a clip from the panel; `⇧C` goes to Clips and back to the step you were on.
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
 - Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (a minimum; see tokens), `--row-dim-opacity` 0.6. The rest as below.
@@ -564,7 +569,6 @@ One screen with four steps, each its own route, over one mounted timeline (see P
 - Drop lines run through the edit lane above the shots.
 
 ### Effects and clips
-- `--fx-band-h` 6px: `.fx-band`, the effect-mark band along the bottom of the edit lane, above the lock bar, under drop lines, `aria-hidden`. It shows Flash marks only (`.fx-mark`, a 3px block after the drop line); Motion has no mark. Marks are shape, never colour, never animated.
 - `--clip-mark-h` 3px: `.clip-mark` along the top of the ruler; the current clip in `--clip-mark-current`. Not clickable.
 - `.clip-row`: name (`--fs-sm` 500), then "{song} · {bars} bars · {start}–{end}" muted with mono `H:MM:SS` times; Jump to plus a ⋯ menu; the current clip selected.
 - Switch sizes: `--switch-w` 28px, `--switch-h` 16px, `--switch-knob` 10px, `--switch-inset` 2px, `--switch-travel` 16px.

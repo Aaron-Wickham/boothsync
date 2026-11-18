@@ -176,13 +176,13 @@ describe("effects, defaults and clips", () => {
   it("PATCHes effects, POSTs defaults, GETs and PATCHes clips", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(ok({})));
     vi.stubGlobal("fetch", fetchMock);
-    await api.patchEffects("p 1", { flash: { on: true, intensity: 80 } });
+    await api.patchEffects("p 1", { motion: { on: true, intensity: 80 } });
     await api.saveDefaultsFromProject("p 1");
     await api.getClips("p 1");
     await api.patchClips("p1", [{ op: "add_drop", t: 12 }, { op: "rename", id: "a", name: null }]);
     const calls = fetchMock.mock.calls.map(([u, i]) => [i.method, u, i.body]);
     expect(calls).toEqual([
-      ["PATCH", "/api/projects/p%201/edit/effects", JSON.stringify({ flash: { on: true, intensity: 80 } })],
+      ["PATCH", "/api/projects/p%201/edit/effects", JSON.stringify({ motion: { on: true, intensity: 80 } })],
       ["POST", "/api/defaults/from-project/p%201", undefined],
       ["GET", "/api/projects/p%201/clips", undefined],
       ["PATCH", "/api/projects/p1/clips", JSON.stringify({ ops: [{ op: "add_drop", t: 12 }, { op: "rename", id: "a", name: null }] })],

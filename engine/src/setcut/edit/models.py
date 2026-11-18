@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind
+from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting
 
 CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand"]  # hand: an edge the user placed
 RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cut's rate came from
@@ -19,10 +19,9 @@ class ShotEffect(BaseModel):
     kind: EffectKind
     start: float
     end: float
-    amount: float  # flash: intensity / 100; motion: z, the zoom amount (the scale difference)
-    scale_from: float | None = None  # motion only: scale at the shot's start (1.0 or 1 + amount)
-    scale_to: float | None = None  # motion only: scale at the shot's end
-    decay_s: float | None = None  # flash: the UNCLIPPED decay length in seconds (end may be clipped)
+    amount: float  # motion: z, the zoom amount (the scale difference)
+    scale_from: float | None = None  # scale at the shot's start (1.0 or 1 + amount)
+    scale_to: float | None = None  # scale at the shot's end
 
 
 class Shot(BaseModel):
@@ -42,11 +41,12 @@ class Shot(BaseModel):
     alive: float = 0.0  # time-weighted alive of the camera over the shot (0 for no_footage)
     flags: list[ShotFlag] = Field(default_factory=list)
     effects: list[ShotEffect] = Field(default_factory=list)
+    motion: EffectSetting | None = None  # this cut's own Motion (set_motion); None = from the settings
 
     @field_validator("effects", mode="before")
     @classmethod
     def _drop_removed_kinds(cls, v):
-        """An edit saved by 2c may carry punch_in / pulse / stutter / push_in events: dropped (re-placed on view)."""
+        """An edit saved by 2c may carry flash, punch_in / pulse / stutter / push_in events: dropped (re-placed on view)."""
         if isinstance(v, list):
             return [e for e in v if not isinstance(e, dict) or e.get("kind") in EFFECT_KINDS]
         return v

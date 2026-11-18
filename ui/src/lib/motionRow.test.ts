@@ -1,30 +1,79 @@
 import { describe, expect, it } from "vitest";
-import type { Shot, ShotEffect } from "../api/types";
+import type { AnalysisData, EffectivePart, EffectiveSong, PartKind, Shot, ShotEffect } from "../api/types";
+import { FX } from "./fxFixture";
 import { motionWedges } from "./motionRow";
 
-const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.06, scale_from: null, scale_to: null, decay_s: null, ...over });
-const shot = (start: number, end: number, effects: ShotEffect[]): Shot => ({
-  start, end, camera_id: "c1", recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 1, flags: [], effects,
+const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.06, scale_from: null, scale_to: null, ...over });
+const shot = (start: number, end: number, effects: ShotEffect[] = [], over: Partial<Shot> = {}): Shot => ({
+  start, end, camera_id: "c1", recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 1, flags: [], effects, ...over,
 });
+const song = (id: string, start: number, end: number): EffectiveSong => ({ id, start, end, bpm: 128, name: null });
+const part = (id: string, kind: PartKind, start: number, end: number, song_id: string): EffectivePart => ({ id, kind, start, end, song_id, name: null });
+// Song 1: Drop 1 0–50, Calm 1 50–100
+const DATA = { drops: [], songs: [song("s1", 0, 100)], parts: [part("d1", "drop", 0, 50, "s1"), part("c1", "calm", 50, 100, "s1")] } as unknown as AnalysisData;
 
 describe("motionWedges", () => {
   const view = { start: 0, end: 100 };
-  it("one wedge per shot with Motion, its height the zoom amount over the biggest, its direction in or out", () => {
+
+  it("one wedge per cut in view: height is the zoom over the biggest Motion can be (12%), direction in or out from the engine", () => {
     const shots = [
-      shot(0, 10, [ev({ kind: "motion", start: 0, end: 10, amount: 0.1, scale_from: 1, scale_to: 1.1 })]),
-      shot(10, 20, [ev({ kind: "motion", start: 10, end: 20, amount: 0.05, scale_from: 1.05, scale_to: 1 }), ev({ kind: "flash", start: 10, end: 10.5, amount: 1 })]),
-      shot(20, 30, [ev({ kind: "flash", start: 20, end: 20.5, amount: 1 })]),
+      shot(0, 10, [ev({ kind: "motion", start: 0, end: 10, scale_from: 1, scale_to: 1.06 })]),
+      shot(50, 60, [ev({ kind: "motion", start: 50, end: 60, scale_from: 1.024, scale_to: 1 })]),
     ];
-    expect(motionWedges(shots, view, 1000)).toEqual([
-      { key: "0", left: 0, width: 100, height: 1, dir: "in" },
-      { key: "10", left: 100, width: 100, height: 0.5, dir: "out" },
+    const w = motionWedges(shots, view, 1000, FX, DATA, { shots });
+    expect(w.map(({ key, left, width, height, dir }) => ({ key, left, width, height, dir }))).toEqual([
+      { key: "0", left: 0, width: 100, height: 0.5, dir: "in" }, // a drop at 50: 6% of 12%
+      { key: "50", left: 500, width: 100, height: 0.2, dir: "out" }, // calm × 0.4: 2.4%
     ]);
   });
 
-  it("skips shots out of view; one at the edge keeps its whole shape (the row clips it)", () => {
-    const shots = [shot(-10, 5, [ev({ kind: "motion", start: -10, end: 5, scale_from: 1, scale_to: 1.06 })]), shot(200, 210, [ev({ kind: "motion", start: 200, end: 210, scale_from: 1, scale_to: 1.06 })])];
-    const w = motionWedges(shots, view, 1000);
+  it("says what each cut zooms and where that comes from (the ladder's words)", () => {
+    const shots = [shot(0, 10), shot(10, 20, [], { motion: { on: true, intensity: 20 }, locked: true }), shot(50, 60)];
+    const fx = { ...FX, kinds: { calm: { on: false, intensity: 50 } } };
+    const w = motionWedges(shots, view, 1000, fx, DATA, { shots });
+    expect(w.map((x) => [x.label, x.text, x.own])).toEqual([
+      ["Cut 1", "Zoom in 6% · from Whole set", false],
+      ["Cut 2", "Zoom in 2% · this cut's own", true],
+      ["Cut 3", "Motion off · from All calm", false],
+    ]);
+    expect(w[2].height).toBe(0);
+  });
+
+  it("a cut that zooms out says Zoom out; a zoom that rounds to nothing says under 1%", () => {
+    const out = shot(50, 60, [ev({ kind: "motion", start: 50, end: 60, scale_from: 1.024, scale_to: 1 })]);
+    expect(motionWedges([out], view, 1000, FX, DATA, { shots: [out] })[0].text).toBe("Zoom out 2% · from Whole set");
+    const tiny = { ...FX, motion: { on: true, intensity: 4 } };
+    expect(motionWedges([shot(0, 10)], view, 1000, tiny, DATA, { shots: [shot(0, 10)] })[0].text).toBe("Zoom in under 1% · from Whole set");
+  });
+
+  it("a section's own Motion is named as the section", () => {
+    const shots = [shot(0, 10)];
+    const fx = { ...FX, parts: [{ t: 25, effects: { motion: { on: true, intensity: 40 } } }] };
+    expect(motionWedges(shots, view, 1000, fx, DATA, { shots })[0].text).toBe("Zoom in 5% · from Drop 1");
+  });
+
+  it("a cut with no camera has no Motion", () => {
+    const shots = [shot(0, 10, [], { camera_id: null })];
+    expect(motionWedges(shots, view, 1000, FX, DATA, { shots })[0]).toMatchObject({ height: 0, text: "No Motion · no camera" });
+  });
+
+  it("without the song map, heights come from the engine's Motion and there are no words", () => {
+    const shots = [shot(0, 10, [ev({ kind: "motion", start: 0, end: 10, amount: 0.03, scale_from: 1, scale_to: 1.03 })]), shot(10, 20)];
+    const w = motionWedges(shots, view, 1000, FX, null, { shots });
+    expect(w.map((x) => [x.height, x.text])).toEqual([
+      [0.25, ""],
+      [0, ""],
+    ]);
+  });
+
+  it("skips cuts out of view; one at the edge keeps its whole shape (the row clips it)", () => {
+    const shots = [shot(-10, 5), shot(200, 210)];
+    const w = motionWedges(shots, view, 1000, FX, DATA, { shots });
     expect(w).toHaveLength(1);
     expect(w[0]).toMatchObject({ left: -100, width: 150 });
+  });
+
+  it("nothing when the track has no width", () => {
+    expect(motionWedges([shot(0, 10)], view, 0, FX, DATA, null)).toEqual([]);
   });
 });

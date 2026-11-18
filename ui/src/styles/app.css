@@ -591,7 +591,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .video-grid.program .tile-box { border-color: var(--border); }
 /* Effects live on the picture only: the caption, slates and crop guide sit outside .program-fx and never zoom */
 .program-fx { position: absolute; inset: 0; transform-origin: 50% 50%; overflow: hidden; }
-.program-fx .fx-flash { position: absolute; inset: 0; background: var(--fx-flash); opacity: 0; pointer-events: none; }
 .tile-cap .fx-off { font-size: var(--fs-xs); color: var(--text-muted); }
 .program-overlay { position: relative; aspect-ratio: 16 / 9; pointer-events: none; min-width: 0; }
 .program-overlay .slate, .tile-box .slate {
@@ -687,23 +686,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .switch[aria-checked="true"] .switch-track { background: var(--text); border-color: var(--text); }
 .switch[aria-checked="true"] .switch-knob { background: var(--bg); transform: translateX(calc(var(--switch-w) - var(--switch-travel))); }
 @media (prefers-reduced-motion: reduce) { .switch-knob { transition: none; } }
-.fx-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .fx-row { display: flex; flex-direction: column; gap: 0; }
 .fx-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.fx-where { font-size: var(--fs-xs); }
 .fx-slider { flex: 1; min-width: 0; accent-color: var(--text); }
 .fx-row.off .fx-slider, .fx-row.off .fx-value { opacity: var(--disabled-opacity); }
 .fx-value { width: var(--pct-input-w); flex: none; text-align: right; font-size: var(--fs-sm); }
 .fx-key { font-size: var(--fs-xs); }
-.fx-row.compact { flex-direction: row; align-items: center; gap: var(--sp-2); }
-.fx-row.compact .fx-line:last-child { flex: 1; }
-.fx-section { border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-3); }
-.part-fx { border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-3); }
-.part-fx .side-sub { margin: 0; }
-/* effect marks: a 6px band above the lock bar, under the drop line (z 5) */
-.fx-band { position: absolute; left: 0; right: 0; bottom: var(--lock-bar); height: var(--fx-band-h); overflow: hidden; pointer-events: none; z-index: var(--z-2); }
-.fx-mark { position: absolute; bottom: 0; background: var(--fx-mark); }
-.fx-mark.flash { width: 3px; height: 100%; }
 /* edit panel tabs and the clip bank */
 .edit-panel [hidden] { display: none; }
 .panel-tabs { display: flex; align-items: stretch; gap: var(--sp-3); align-self: stretch; margin: calc(-1 * var(--sp-2)) 0; }
@@ -741,11 +729,17 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* short: the neutral "Saving… / Saved" line goes; an error (with its Retry) keeps the row tall */
 .tl-row[data-row="cuts"][data-size="short"] .edit-head:not([data-error]) .lane-head-note { display: none; }
 .timeline:has(.edit-head[data-error]) .tl-row[data-row="cuts"] :is(.edit-head, .edit-lane) { height: var(--edit-lane-h); }
-/* the Motion row: one wedge per shot, its height the zoom amount */
+/* the Motion row: one button per cut, its wedge's height the zoom size; a click selects the cut */
 .motion-head { height: var(--motion-lane-h); }
 .motion-lane { position: relative; height: var(--motion-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
 .tl-row[data-row="motion"][data-size="short"] :is(.motion-head, .motion-lane) { height: var(--motion-lane-short-h); }
-.motion-wedge { position: absolute; bottom: 0; background: var(--fx-mark); pointer-events: none; }
+.motion-cut {
+  position: absolute; top: 0; bottom: 0; padding: 0; border: 0; border-right: 1px solid var(--border); background: transparent; cursor: pointer;
+}
+.motion-cut:hover { background: var(--surface-2); }
+.motion-cut[aria-current="true"] { background: var(--selected-bg); box-shadow: inset 0 var(--selected-bar) 0 var(--accent); }
+.motion-cut:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.motion-wedge { position: absolute; left: 0; right: 0; bottom: 0; background: var(--fx-mark); pointer-events: none; }
 .motion-wedge.in { clip-path: polygon(0 100%, 100% 0, 100% 100%); }
 .motion-wedge.out { clip-path: polygon(0 0, 100% 100%, 0 100%); }
 .motion-lane .drop-line { z-index: var(--z-2); }

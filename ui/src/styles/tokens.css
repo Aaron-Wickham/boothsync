@@ -140,11 +140,8 @@
   --t-fast: 120ms ease-out;
   --t-med: 200ms ease-out;
 
-  /* the flash effect's overlay: part of the picture, not UI chrome (DESIGN.md) */
-  --fx-flash: #FFFFFF;
-  /* effect marks in the EDIT lane: decorative shapes under the drop line (DESIGN.md) */
+  /* Motion wedges in the Motion lane: decorative shapes under the drop line (DESIGN.md) */
   --fx-mark: color-mix(in oklab, var(--text-muted) 55%, transparent);
-  --fx-band-h: 6px;
   /* clip bookmarks along the top of the ruler: neutral on purpose (DESIGN.md) */
   --clip-mark: color-mix(in oklab, var(--text-muted) 70%, transparent);
   --clip-mark-current: var(--text);

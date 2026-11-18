@@ -102,7 +102,15 @@ export const CUTS_SHORTCUTS: Shortcut[] = [
   { keys: "A", action: "Play from 2 bars before the selected cut" },
 ];
 
-export const MOTION_SHORTCUTS: Shortcut[] = [{ keys: "⇧E", action: "Effects in preview on or off" }];
+/** The Motion step: only keys its screen handles (a cut selected is the panel's cut level). */
+export const MOTION_SHORTCUTS: Shortcut[] = [
+  { keys: "⇧E", action: "Effects in preview on or off" },
+  { keys: ", .", action: "Previous or next cut: go there and edit that cut's Motion" },
+  { keys: "⇧, ⇧.", action: "Extend the cut selection one cut back or forward" },
+  { keys: "A", action: "Play from 2 bars before the selected cut" },
+  { keys: "⇧L", action: "Lock or unlock the selected cuts (with none selected, the cut at the playhead)" },
+  { keys: "P", action: "Program or Cameras (once there is an edit)" },
+];
 
 export const CLIPS_SHORTCUTS: Shortcut[] = [
   { keys: "C", action: "Add a clip from the selected drop, part, map range or shot range" },
