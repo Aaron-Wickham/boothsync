@@ -7,6 +7,9 @@ import {
   energyHelp,
   equalPercent,
   generateBlock,
+  kindDefault,
+  rampSteps,
+  scaleRate,
   mixReason,
   mixTotal,
   partOverrideAt,
@@ -85,5 +88,28 @@ describe("generateBlock: why Generate edit is disabled", () => {
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "failed", pct: null })?.text).toBe("Fix the music analysis in the song map first.");
     expect(generateBlock(v({ blocked_reason: "no_synced_camera" }), { phase: "ready", pct: null })).toEqual({ text: "Sync at least one camera to generate an edit.", link: true });
     expect(generateBlock(v({ status: "none" }), { phase: "ready", pct: null })).toBeNull();
+  });
+});
+
+describe("the engine's ramp_steps, kind defaults and Energy", () => {
+  it("ramps a build's quarters in powers of two, ties toward the end", () => {
+    expect(rampSteps(16, 2)).toEqual([16, 8, 4, 2]);
+    expect(rampSteps(8, 2)).toEqual([8, 4, 4, 2]);
+    expect(rampSteps(2, 8)).toEqual([2, 4, 4, 8]);
+    expect(rampSteps(32, 2)).toEqual([32, 16, 4, 2]);
+    expect(rampSteps(8, 8)).toEqual([8, 8, 8, 8]);
+  });
+  it("scales kind, song and default rates by Energy, clipped 2–32", () => {
+    expect(scaleRate(8, 0.5)).toBe(16);
+    expect(scaleRate(8, 2)).toBe(4);
+    expect(scaleRate(2, 2)).toBe(2);
+    expect(scaleRate(32, 0.5)).toBe(32);
+  });
+  it("gives each kind's default, a build's as its ramp", () => {
+    expect(kindDefault("drop", 1)).toBe(8);
+    expect(kindDefault("calm", 2)).toBe(8);
+    expect(kindDefault("build", 1)).toEqual([16, 2]);
+    expect(kindDefault("build", 0.5)).toEqual([32, 4]);
+    expect(kindDefault("build", 2)).toEqual([8, 2]);
   });
 });
