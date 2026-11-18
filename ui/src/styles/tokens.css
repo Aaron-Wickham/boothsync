@@ -105,7 +105,8 @@
   --motion-lane-h: 40px;
   --motion-lane-short-h: 20px;
   --cam-line-h: 40px;
-  --row-dim-opacity: 0.4;
+  /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
+  --row-dim-opacity: 0.6;
   --status-edge: 3px;
   --playhead-head: 9px;
   --song-row-h: 24px;

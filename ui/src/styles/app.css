@@ -716,11 +716,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clip-mark.current { background: var(--clip-mark-current); }
 
 /* ---- Rows per step (Phase 4a, lib/stepRows): every row stays; the step lights its own and sizes them ---- */
-/* dimmed rows keep content, focus and clicks; only their contents' contrast drops: drop lines (and the
-   playhead, outside the rows) stay full strength through every row, and the menu in a head stays too */
+/* dimmed rows keep content, focus and clicks; only their contents' contrast drops: the content graphics
+   to --row-dim-opacity (0.6 at least), the head's text to --text-muted at full opacity (never opacity on
+   text). Drop lines (and the playhead, outside the rows) stay full strength through every row; the menu,
+   badges and camera chips in a head stay too */
 .tl-tracks .tl-row[data-lit="false"] > * > :not(.drop-line),
 .tl-tracks [data-lit="false"]:not(.tl-row) > :not(.drop-line) { opacity: var(--row-dim-opacity); transition: opacity var(--t-fast); }
-.tl-heads [data-lit="false"] .tl-head :is(.strong, .muted, .lane-head-note, .badge, .cam-chip, .clamp) { opacity: var(--row-dim-opacity); }
+.tl-heads [data-lit="false"] .tl-head :is(.strong, .muted, .lane-head-note, .clamp) { color: var(--text-muted); }
 .tl-head.master-head[data-size="short"], .tl-master[data-size="short"] { height: var(--master-lane-short-h); }
 .tl-row[data-row="cuts"][data-size="short"] :is(.edit-head, .edit-lane) { height: var(--edit-lane-short-h); }
 /* short: the neutral "Saving… / Saved" line goes; an error (with its Retry) keeps the row tall */
@@ -735,10 +737,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .motion-wedge.out { clip-path: polygon(0 0, 100% 100%, 0 100%); }
 .motion-lane .drop-line { z-index: var(--z-2); }
 .motion-lane .lane-note { font-size: var(--fs-xs); }
-/* the camera lanes outside Cuts: one summary line, each camera's chip and its coverage as a thin bar */
+/* the camera lanes outside Cuts: one summary line, each camera's chip and its coverage as a thin bar.
+   The line grows in height rather than clip its "n not synced · Set offset" link or a warning */
 .tl-cam-heads[data-size="line"] {
-  display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 0 var(--sp-2); height: var(--cam-line-h); padding: 0 var(--sp-3); overflow: hidden;
+  display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 0 var(--sp-2); min-height: var(--cam-line-h); padding: var(--sp-1) var(--sp-3); box-sizing: border-box;
 }
+.tl-cam-heads[data-size="line"] .lane-head-unsynced { white-space: normal; }
 .lane-head.compact { flex-direction: row; align-items: center; gap: var(--sp-1); height: auto; padding: 0; border: 0; min-width: 0; flex: none; font-size: var(--fs-xs); line-height: 1.4; }
 .lane-head-unsynced { color: var(--text-muted); white-space: nowrap; }
 .tl-cams { position: relative; }
