@@ -164,8 +164,12 @@ export default function SyncInspector(props: Props) {
   // ---- line up by hand: the whole body for a camera with no audio, on M (or Fine-tune) for one with audio ----
   const [lineUp, setLineUp] = useState(false);
   const lineUpShown = needsOffset || lineUp;
+  /** No sound on this camera: leaving the flow is "Close", not "Back to listening". */
+  const silentCamera = rec.media[0]?.has_audio === false;
   const [typedOpen, setTypedOpen] = useState(false);
-  const [camT, setCamT] = useState(Math.max(0, mappedRecT));
+  /** The camera time stays on the recording. */
+  const clampCam = (t: number) => Math.min(rec.duration_s, Math.max(0, t));
+  const [camT, setCamT] = useState(() => clampCam(mappedRecT));
   const manualInput = useRef<HTMLInputElement>(null);
   const frameRecT = lineUpShown ? camT : mappedRecT;
   const [focusManual, setFocusManual] = useState(0);
@@ -173,8 +177,9 @@ export default function SyncInspector(props: Props) {
   const [linedUp, setLinedUp] = useState(false);
   const openLineUp = useCallback(() => {
     if (!hasResult && !needsOffset) return;
-    if (!lineUpShown) setCamT(Math.max(0, mappedRecT));
+    if (!lineUpShown) setCamT(clampCam(mappedRecT));
     setLineUp(true);
+    // clampCam only reads rec.duration_s, fixed for this inspector (keyed by recording)
   }, [hasResult, needsOffset, lineUpShown, mappedRecT]);
   /** M: the flow with its typed field open and focused. */
   const openManual = useCallback(() => {
@@ -288,7 +293,8 @@ export default function SyncInspector(props: Props) {
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [auditionError, setAuditionError] = useState<string | null>(null);
   const camClip = hasResult && !!rec.proxy_path;
-  const ranges = auditionRanges(camClip && sync ? sync : null, masterT, zoom);
+  // lining up by hand: the master alone, so you hear the moment, not the old fit
+  const ranges = auditionRanges(camClip && sync && !lineUpShown ? sync : null, masterT, zoom);
   const spec: AuditionSpec = {
     masterUrl: masterAvailable ? api.audioUrl(project.id, "master", ranges.master.start, ranges.master.end) : null,
     cameraUrl: ranges.camera ? api.audioUrl(project.id, rec.id, ranges.camera.start, ranges.camera.end) : null,
@@ -394,6 +400,8 @@ export default function SyncInspector(props: Props) {
     try {
       await api.acceptSync(project.id, rec.id);
       await refetch();
+      setLineUp(false);
+      setTypedOpen(false);
       setLinedUp(false);
       setUndone(false);
       setUndoGone(false);
@@ -461,8 +469,8 @@ export default function SyncInspector(props: Props) {
   );
 
   // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows });
-  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows };
+  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, say });
+  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, say };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -484,7 +492,12 @@ export default function SyncInspector(props: Props) {
         return;
       }
       if (e.altKey && noMods) {
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const nudgeKey = e.key === "ArrowRight" || e.key === "ArrowLeft" || e.code === "Digit0";
+        if (nudgeKey && k.lineUpShown) {
+          // the flow sets the offset; a nudge would move the old fit underneath it
+          e.preventDefault();
+          k.say("Nudges are off while lining up by hand.");
+        } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           e.preventDefault();
           const sign = e.key === "ArrowRight" ? 1 : -1;
           k.nudge(sign * (e.shiftKey ? MS10 : frame));
@@ -499,7 +512,9 @@ export default function SyncInspector(props: Props) {
         // only where he is looking: a stray ⇧↵ in the table must not accept a row
         if (e.target instanceof Element && sectionRef.current?.contains(e.target)) {
           e.preventDefault();
-          void k.accept();
+          // Accept is hidden while lining up by hand: ⇧↵ must not accept the fit behind it
+          if (k.lineUpShown) k.say("Go back to listening to accept.");
+          else void k.accept();
         }
       } else if (e.key === " " && spaceAuditions(e.target)) {
         // also on a just-clicked nudge button or the strip: Space means listen, never "press again"
@@ -685,7 +700,9 @@ export default function SyncInspector(props: Props) {
                 inputRef={manualInput}
                 typedOpen={typedOpen}
                 onTypedOpen={setTypedOpen}
-                onBack={needsOffset ? null : () => setLineUp(false)}
+                playReason={auditionReason}
+                playError={auditionError}
+                onBack={needsOffset ? null : { label: silentCamera ? "Close" : "Back to listening", onClick: () => setLineUp(false) }}
               />
             ) : (
               <>

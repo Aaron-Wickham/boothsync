@@ -571,6 +571,71 @@ describe("Sync: line up a camera with no audio", () => {
     expect(screen.queryByRole("slider", { name: "Camera time" })).toBeNull();
   });
 
+  it("with the flow open, ⇧↵ does not accept the fit behind it and ⌥→ does not nudge; both say why", async () => {
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("button", { name: "Play" });
+    await userEvent.keyboard("m");
+    camBar().focus();
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(a.acceptSync).not.toHaveBeenCalled();
+    expect(inspector()).toHaveTextContent("Go back to listening to accept.");
+    await userEvent.keyboard("{Alt>}{ArrowRight}{/Alt}");
+    expect(a.nudge).not.toHaveBeenCalled();
+    expect(inspector()).toHaveTextContent("Nudges are off while lining up by hand.");
+    expect(camBar()).toBeInTheDocument();
+  });
+
+  it("'Play from here' plays the master only while lining up a camera that has audio", async () => {
+    renderScreen("/p/p1/sync?rec=r2");
+    await ready();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Line up by hand" }));
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Play from here" }));
+    await waitFor(() => expect(player.start).toHaveBeenCalled());
+    const spec = (player.start.mock.calls[0] as unknown[])[0] as { masterUrl: string | null; cameraUrl: string | null };
+    expect(spec.masterUrl).toBeTruthy();
+    expect(spec.cameraUrl).toBeNull();
+  });
+
+  it("'Play from here' says why it is off", async () => {
+    a.getProject.mockResolvedValue(longMaster(set012({ master_offline: true })));
+    renderScreen();
+    expect(await screen.findByRole("button", { name: "Play from here" })).toBeDisabled();
+    expect(within(inspector()).getByText("Master audio is offline")).toBeInTheDocument();
+  });
+
+  it("a silent camera already lined up, reopened with M, offers Close (not Back to listening)", async () => {
+    const p = longMaster(set012({ sync: { ...set012().sync, r3: { ...sync("manual", 1), offset_s: -7 } } }));
+    p.cameras[2].recordings[0].media = [{ ...p.cameras[2].recordings[0].media[0], has_audio: false }];
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r3");
+    await screen.findByRole("button", { name: "Play" });
+    await userEvent.keyboard("m");
+    expect(within(inspector()).queryByRole("button", { name: "Back to listening" })).toBeNull();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("slider", { name: "Camera time" })).toBeNull();
+  });
+
+  it("the camera time starts on the recording even when the spot maps past its end", async () => {
+    const p = longMaster(set012());
+    p.cameras[1].recordings[0].duration_s = 80; // its check point sits at 100 s into the recording
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("button", { name: "Play" });
+    await userEvent.keyboard("m");
+    expect(camBar()).toHaveAttribute("aria-valuenow", "80");
+  });
+
+  it("while a sync runs, the scrubs don't move", async () => {
+    a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r3", status: "running" })]);
+    renderScreen();
+    await screen.findByRole("slider", { name: "Camera time" });
+    const before = caption();
+    camBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(caption()).toBe(before);
+    expect(camBar()).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("'Line up by hand' in Fine-tune opens the flow", async () => {
     renderScreen("/p/p1/sync?rec=r2");
     await ready();

@@ -189,18 +189,21 @@ interface BarProps {
   step?: number;
   /** Spoken value; defaults to the whole-second duration. */
   valueText?: string;
+  /** Read-only while locked: no clicks or keys move it. */
+  disabled?: boolean;
   onPick: (recT: number) => void;
 }
 
 /** Stand-in for the strip when there are no windows (set by hand): click anywhere along the recording. */
-export function TimeBar({ value, durationS, label, bigStep, step: small = 1, valueText, onPick }: BarProps) {
+export function TimeBar({ value, durationS, label, bigStep, step: small = 1, valueText, disabled = false, onPick }: BarProps) {
   const pick = (e: MouseEvent<HTMLDivElement>) => {
+    if (disabled) return;
     const r = e.currentTarget.getBoundingClientRect();
     if (r.width > 0) onPick(((e.clientX - r.left) / r.width) * durationS);
   };
   const onKey = (e: KeyboardEvent) => {
     const step = e.key === "ArrowRight" ? small : e.key === "ArrowLeft" ? -small : e.key === "PageUp" ? bigStep : e.key === "PageDown" ? -bigStep : 0;
-    if (!step || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (disabled || !step || e.altKey || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     onPick(Math.max(0, Math.min(durationS, value + step)));
   };
@@ -215,6 +218,7 @@ export function TimeBar({ value, durationS, label, bigStep, step: small = 1, val
         aria-valuemax={Math.round(durationS)}
         aria-valuenow={Math.round(value)}
         aria-valuetext={valueText ?? formatDuration(value)}
+        aria-disabled={disabled || undefined}
         onClick={pick}
         onKeyDown={onKey}
       >

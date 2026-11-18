@@ -109,13 +109,16 @@ interface Props {
   playing: boolean;
   canPlay: boolean;
   onPlay: () => void;
+  /** Why Play is off (no master, master offline), shown beside it. */
+  playReason: string | null;
+  playError: string | null;
   disabled: boolean;
   onSave: (offsetS: number) => Promise<void>;
   inputRef: RefObject<HTMLInputElement | null>;
   typedOpen: boolean;
   onTypedOpen: (open: boolean) => void;
-  /** A camera that has audio: go back to listening. null for a camera with none. */
-  onBack: (() => void) | null;
+  /** Leave the flow: "Back to listening" on a camera with audio, "Close" on a silent one; null when it must be lined up. */
+  onBack: { label: string; onClick: () => void } | null;
 }
 
 /**
@@ -172,7 +175,7 @@ export default function LineUpByHand(props: Props) {
               ◀
             </button>
             <div className="grow">
-              <TimeBar value={camT} durationS={props.camDurationS} label="Camera time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(camT)} onPick={props.onCamT} />
+              <TimeBar value={camT} durationS={props.camDurationS} label="Camera time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(camT)} disabled={disabled} onPick={props.onCamT} />
             </div>
             <button type="button" className="btn" data-space="audition" aria-label="Camera forward 1 frame" disabled={disabled} onClick={() => stepCam(frame)}>
               ▶
@@ -188,13 +191,19 @@ export default function LineUpByHand(props: Props) {
             Move the master to where you hear it
           </h3>
           {props.masterView}
-          <TimeBar value={masterT} durationS={props.masterDurationS} label="Master time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} onPick={props.onMasterT} />
+          <TimeBar value={masterT} durationS={props.masterDurationS} label="Master time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} disabled={disabled} onPick={props.onMasterT} />
           <div className="row">
             <button type="button" className="btn" data-space="audition" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
               <span aria-hidden="true">{props.playing ? "❚❚" : "▶"}</span> {props.playing ? "Stop" : "Play from here"}
             </button>
             <span className="mono muted">{`master ${timeAndTc(masterT, fps)}`}</span>
+            {props.playReason && <span className="muted">{props.playReason}</span>}
           </div>
+          {props.playError && (
+            <p className="field-error" role="alert">
+              {props.playError}
+            </p>
+          )}
         </div>
       </div>
       <div className="row line-up-go">
@@ -203,8 +212,8 @@ export default function LineUpByHand(props: Props) {
         </button>
         {ready ? <span className="muted">{`The camera will start ${startsText(offset).replace(/^With/, "with")}.`}</span> : <span className="muted">Move both to the same moment first.</span>}
         {props.onBack && (
-          <button type="button" className="btn ghost" onClick={props.onBack}>
-            Back to listening
+          <button type="button" className="btn ghost" onClick={props.onBack.onClick}>
+            {props.onBack.label}
           </button>
         )}
       </div>
