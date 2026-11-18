@@ -76,7 +76,7 @@ A 16:9 picture shown 9:16 keeps a window about a third of its width. Where that 
 - C. Fit the whole 16:9 picture with blurred bars above and below. No framing work, but looks like a repost, not a Reel.
 
 ### 4.4 How the file is made
-- **A. A `clip_sequence()` builder beside `full_set_sequence()`, sharing its pieces, handed to the same `write_xmeml` (chosen).** This is the shape the export was built for (`premiere-export-design.md` §6.1). The writer learns one new parameter: Position (center).
+- **A. A `clip_sequence()` builder beside `full_set_sequence()`, sharing its pieces, handed to the same `write_xmeml` (chosen).** This is the shape the export was built for (`premiere-export-design.md` §6.1). The sequence model and writer grow in three ways (§7.2): a 2D Position parameter, Scale and Position written as one Basic Motion effect, and media ids unique across the whole file.
 - B. Reuse `full_set_sequence()` with a "vertical" flag. Its fades, room sound, stand-ins and handles don't apply to clips; a flag would tangle two jobs.
 
 ## 5. The Clips step (UI)
@@ -123,12 +123,13 @@ A 16:9 picture shown 9:16 keeps a window about a third of its width. Where that 
 - A cut can carry its own nudge, which locks the cut (as every hand edit does). "↺ Back to the camera's" removes it.
 - Dragging on the monitor sets the camera's framing when the panel is at Whole clip or a section, and the cut's own when the panel is at a cut. The panel says which before the drag: "Dragging frames GOPRO 1 in every clip."
 - The window never leaves the picture: it stops at the edge.
-- Motion zooms around the window's centre; when zoomed in, the window can't drift outside the picture either.
+- Motion zooms around the window's centre, in the app and in Premiere: the window stays put while it zooms. When zoomed in, the window can't drift outside the picture either.
 - 8:7 and 4:3 sources are framed the same way (their full height fills 1920; only left/right moves).
 
 ### 5.4 Keys
 - `⌥7` Clips; `⇧C` toggles Clips as today; `C` adds a clip as today.
-- With a clip open: `Esc` back to the list (when nothing else is selected); `[` / `]` move the start / end handle one beat (⇧ one bar) when no cut is selected (with a cut selected they keep their Cuts-step meaning); `F` toggles the phone-buttons guide.
+- With a clip open: `Esc` back to the list (when nothing else is selected); `[` / `]` move the start / end handle one beat (⇧ one bar). (`[` / `]` mean previous / next drop on the Drops step and are unused on Cuts, so nothing clashes.) `F` toggles the phone-buttons guide.
+- **Playback in a clip** stays inside the clip and loops from its start, and plays the master with the clip's fade out, using the same curve as the export (the TS twin of `fades.py` the Export step already uses). So what you hear is what Premiere gets.
 - Every Cuts and Motion key works on the clip's own edit while a clip is open.
 
 **Mockups**: on the Claude Design canvas (https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz), row "Clips: vertical Reels and TikToks": the clip list, one clip open at the drop, and framing a camera.
@@ -144,20 +145,22 @@ A 16:9 picture shown 9:16 keeps a window about a third of its width. Where that 
   Old projects load with the defaults.
 - `Project.vertical_framing: dict[camera_id, float]` (0–1, default 0.5): the per-camera window.
 - `Shot.frame_x: float | None`: a cut's own nudge (None = the camera's).
-- Each clip's edit is stored like the set's, in `edits/clips/<clip_id>.json` (same `Edit` model and atomic write). Deleting a clip moves its edit file aside (restored by undo), never deletes it.
+- Each clip's edit is stored with the same `Edit` model and atomic write as the set's (`edit/edit.json`), at `edit/clips/<clip_id>.json`. Deleting a clip moves its edit file aside (restored by undo), never deletes it.
 
 ### 6.2 Making and changing a clip's edit
 - A clip's edit is made the first time it's needed (opened, or exported), by the existing generator over the clip's span only, with the clip's settings and its own seed. The generator already keeps fixed shots and walks the free time between them, so the span can be expressed as fixed placeholders outside it, or as a `span` argument (builder's call).
 - **Clip pace defaults**: Energy "Faster" (cuts every 4 beats in drops instead of 8), Motion as the full set's whole-set setting. Both editable per clip. (Subject to the user's answer to Q2.)
 - All existing shot ops (lock, unlock, set camera, set length, move edge, split, merge, set Motion, restore) and settings patches work on a clip's edit exactly as on the set's. Plus `set_frame_x` on a cut.
 - **Changing the clip's length**: shortening trims the edit (the cut crossing the new edge is shortened; cuts beyond are dropped). Lengthening generates new cuts only in the added time, keeping every existing cut fixed. Locked cuts are never moved; a locked cut beyond a shortened edge is dropped with an undo step, and the panel says so ("Cut 12 was set by hand and is now outside the clip. Undo to keep it.").
-- The clip's start and end snap to **beats** (not only downbeats as `add_span` does today), and stay within 15–60 s. A clip already outside that range (made before this phase) keeps its span until edited; it can't be exported until it is in range.
+- **Limits are checked on edit and on export, not on creation.** Making a clip stays as today everywhere (`C`, "Add as clip" on Drops and Cuts, `add_drop` / `add_span`), so the Drops and Cuts steps don't change. A clip shorter than 15 s or longer than 60 s is a normal state in the list ("Too short: 0:11" / "Too long for a Reel: 1:24"), and can't be exported until its length is fixed. Editing the length (`set_span`, the handles) snaps to **beats** and won't leave 15–60 s, except that a clip already outside the range can move toward it.
+- The default span of a new drop clip follows the user's answer to Q1 (§10). It changes `drop_clip_span`, so "Add as clip" on Drops and Cuts makes the same shape.
 
 ### 6.3 Motion
 - Placed by the existing `place_effects` over the clip's own shots, with the clip's `effect_settings`, so drops still zoom harder than the rest.
 
 ### 6.4 When the analysis changes
-- Same rule as the full set: each clip's edit carries its own `inputs_hash`; when it no longer matches, the clip is marked "Needs a fresh cut" in the list and the panel offers "Re-cut this clip" (locked cuts kept), exactly as the full set does today. Nothing is regenerated silently.
+- Each clip's edit carries its own `inputs_hash`, but **covering only what the clip uses**: the beats, sections and drops inside its span, and the sync and footage of the recordings that have picture there. Fixing a drop in another song, or a camera that isn't in the clip, leaves the clip alone. When the hash no longer matches, the clip is marked "Needs a fresh cut" in the list and the panel offers "Re-cut this clip" (locked cuts kept). Nothing is regenerated silently.
+- **Export and a stale clip**: "Export this clip" is disabled with the reason ("Re-cut it first: its drop moved"); "Export all" skips it and says so, as the full-set export refuses a stale edit today.
 - Clips stay keyed by master time; a moved drop does not move a clip.
 
 ### 6.5 API
@@ -176,18 +179,24 @@ A 16:9 picture shown 9:16 keeps a window about a third of its width. Where that 
 - **Time 0 = the clip's start.** Frames as in the full set: each cut edge rounded once and shared by both neighbours; in-points from the rounded frame's time; speed always 100%.
 - **V1**: the clip's cuts, linked to the original files. No stand-ins, no stretching: the clip is cut exactly at its start and end. A cut without footage stays empty (black) with a "No footage here" marker.
 - **Scale** per cut: the fit for 9:16, `max(1080 / w, 1920 / h)` (5312×2988 → 64.3%), times Motion's `scale_from` → `scale_to` as two linear keys per cut (as the full set).
-- **Position** per cut: from the cut's `frame_x` or its camera's framing, as Premiere's Motion › Position (FCP7 `center`), constant over the cut. The exact units are settled by the import check (§8.1).
+- **Position** per cut: from the cut's `frame_x` or its camera's framing, as Premiere's Motion › Position (FCP7 `center`). Premiere scales around the picture's centre, so where Motion zooms, Position gets two linear keys alongside Scale's, keeping the window still (or the anchor point moves to the window's centre, whichever the import check shows Premiere honours). Without Motion it is one constant value. Units are settled by the import check (§8.1).
 - **A1/A2**: the master as a left/right pair over the clip's span, starting at full level with a 2-frame rise (no click), and the fade out traced as keys every 0.1 s with the export's existing curve (`fades.py`).
 - **Markers**: sections and drops inside the clip, named as on the full set; "Colour" at frame 0 with the per-camera LUT note; "No footage here" where needed.
 - **Name**: the clip's name, e.g. "Song 3 · Drop 2".
 
-### 7.2 The file
+### 7.2 What changes in the shared export code
+- `timeline.py`: `Param` gains `position` (and `anchor` if §8.1 picks it), with 2D values for it and its keys.
+- `xmeml.py`: Scale and Position (and anchor) on one clip item go in **one** Basic Motion filter, not one each.
+- **Media ids unique across the file**: today each `full_set_sequence` numbers its media from `file-1`, and the writer writes each id once per document. Several clip sequences built that way would point the second clip's `file-1` at the first clip's file. Media ids become unique per path for the whole document (one media table shared by every sequence written together). The full-set export keeps its golden file apart from the renumbering.
+
+### 7.3 The file
 - One clip: `exports/<project name> · <clip name> <YYYY-MM-DD HHmm>.xml`. All clips: `exports/<project name> clips <YYYY-MM-DD HHmm>.xml`, one sequence per clip in list order. Never overwrites. Each exported clip's `last_export` is set (path, time, fingerprint of its sequence), which drives "Exported" / "Changed since export" and the step's ✓.
 - Media paths, frame rate and audio as in `premiere-export-design.md` §6.7.
 
 ## 8. How we'll know it works
 
 ### 8.1 Premiere import check (first, before the bulk of the work)
+(Also checks that Scale and Position in one Basic Motion filter both arrive, and whether keyed Position or a moved anchor point keeps the window still while zooming.)
 As for the full set, the builder hand-writes a tiny XML from #012's real files: two 1080×1920 sequences in one file, each with two cuts, one with a Position offset and a Scale ramp, a master fade out, and a marker. Imported into Premiere Pro 2026 in a **scratch project** (the user has allowed computer control of Premiere for this; the builder says when it starts), to settle:
 - that several sequences in one file arrive as several sequences;
 - the Position (`center`) units and that the window lands where the app shows it;
@@ -213,6 +222,10 @@ On a **copy** of #012 with `SETCUT_HOME` in a scratch folder: add a clip for eve
 - **A new clip's cuts start fresh at a faster pace** ("Faster" energy) until the user answers Q2.
 - **Every export writes a new file**, never overwriting. "Export all" skips clips outside 15–60 s and says which.
 - **The Clips step is done when every clip is exported since it last changed.**
+- **A clip goes stale only when something inside it changes**, and a stale clip isn't exported until it's re-cut.
+- **Making a clip is unchanged; the 15–60 s limit applies when editing and exporting.** Cost: short or long clips can sit in the list until fixed.
+- **Playback in a clip loops and plays the fade out**, so you hear what Premiere gets.
+- **The window holds still while Motion zooms**, in the app and in Premiere.
 - **"Add a clip for every drop"** is the only automatic clip-making this phase.
 - **Deleting a clip keeps its edit file aside**, so undo brings the clip back with its cuts.
 
