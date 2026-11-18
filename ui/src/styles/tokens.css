@@ -57,8 +57,8 @@
   --font-ui: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --fs-xs: 11px;
-  --fs-sm: 12px;
+  --fs-xs: 12px; /* the floor: nothing smaller (was 11) */
+  --fs-sm: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 22px;

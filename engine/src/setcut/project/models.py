@@ -203,6 +203,29 @@ class BarRange(BaseModel):
     end: float
 
 
+class MusicBound(BaseModel):
+    """Where the user says the music starts or ends (master seconds), over the analysis' own."""
+
+    edge: Literal["start", "end"]
+    t: float
+
+
+PartKind = Literal["calm", "build", "drop", "groove", "mix"]  # time outside every part has no kind level
+
+
+class PartEdit(BaseModel):
+    """One edit of the sections (parts), applied in list order on top of the analysed parts:
+    move_edge {t, to}: the boundary at t moves to `to` (clamped so both neighbours keep a bar);
+    split {t, kind?}: the part containing t splits there, the right piece takes `kind` (default:
+    the same); delete {t}: the part containing t joins the part before (the first joins the next);
+    set_kind {t, kind}: the part containing t gets `kind`."""
+
+    op: Literal["move_edge", "split", "delete", "set_kind"]
+    t: float
+    to: float | None = None
+    kind: PartKind | None = None
+
+
 class AnalysisOverrides(BaseModel):
     """User edits on top of the stored analysis (analysis.json). Keyed by time, never by the
     analysis' own ids, so they survive a re-analysis: at read time each is re-snapped to the
@@ -221,10 +244,13 @@ class AnalysisOverrides(BaseModel):
     drops_confirmed: list[DropRef] = Field(default_factory=list)  # a drop's time the user confirmed
     # possible drops the user said are "not a drop" (by their analysed time): still possible, marked
     drops_dismissed: list[DropRef] = Field(default_factory=list)
+    # the music's start / end set by the user (at most one of each): the export, fades and chapters follow
+    music_bounds: list[MusicBound] = Field(default_factory=list)
+    # section edits (move an edge, split, delete, set the kind), applied in order over the analysed parts
+    part_edits: list[PartEdit] = Field(default_factory=list)
 
 
 CutRate = Literal[2, 4, 8, 16, 32]  # beats per shot
-PartKind = Literal["calm", "build", "drop", "groove", "mix"]  # time outside every part has no kind level
 
 
 class PartOverride(BaseModel):

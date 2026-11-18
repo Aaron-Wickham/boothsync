@@ -1020,3 +1020,10 @@ select.input option { background: var(--surface); color: var(--text); }
   .rec-cell.proxy, .rec-cell.syncc { grid-column: 1; }
 }
 .cam-card > .panel-body.stack > .recs { margin-top: var(--sp-1); }
+
+/* ---- One rhythm for every side panel (step panels and the song map's): 16 px in, sections 24 px apart,
+   a section title closer to its content than to the section above ---- */
+.edit-panel > .panel-head, .tl-side > .panel-head { padding: var(--sp-3) var(--sp-4); }
+.edit-panel > .panel-body, .tl-side > .panel-body { padding: var(--sp-4); }
+.edit-panel .side-sub, .tl-side .side-sub { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); letter-spacing: 0.01em; }
+.edit-panel .help, .tl-side .help { line-height: 1.45; }

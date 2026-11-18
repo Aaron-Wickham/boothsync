@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { MenuButton } from "../ui/Menu";
 
 /** The one undo history, as the transport shows it (the same functions ⌘Z / ⇧⌘Z call). */
 export interface TransportHistory {
@@ -17,14 +18,14 @@ export function HistoryButtons({ history }: { history: TransportHistory }) {
     <div className="row transport-history">
       <button
         type="button"
-        className="btn ghost"
+        className="btn ghost icon-btn"
         aria-label="Undo"
         title={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"}
         aria-describedby={undoLabel ? undefined : undoWhy}
         disabled={!undoLabel}
         onClick={history.undo}
       >
-        <span aria-hidden="true">↶</span> Undo
+        <span aria-hidden="true">↶</span>
       </button>
       {!undoLabel && (
         <span id={undoWhy} className="sr-only">
@@ -33,14 +34,14 @@ export function HistoryButtons({ history }: { history: TransportHistory }) {
       )}
       <button
         type="button"
-        className="btn ghost"
+        className="btn ghost icon-btn"
         aria-label="Redo"
         title={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"}
         aria-describedby={redoLabel ? undefined : redoWhy}
         disabled={!redoLabel}
         onClick={history.redo}
       >
-        <span aria-hidden="true">↷</span> Redo
+        <span aria-hidden="true">↷</span>
       </button>
       {!redoLabel && (
         <span id={redoWhy} className="sr-only">
@@ -60,18 +61,27 @@ export interface ShowToggles {
   onWarnings: (on: boolean) => void;
 }
 
-/** "Show suggested drops (n)" and "Show beat warnings": what the Songs & sections row draws. */
+/** View ▾: what the Songs & sections row draws (suggested drops, beat warnings). One quiet menu instead of two
+ * always-on checkboxes; each item toggles and the menu stays open. */
 export function ShowTogglesRow({ t }: { t: ShowToggles }) {
   return (
-    <div className="row transport-shows">
-      <label className="transport-check">
-        <input type="checkbox" checked={t.showSuggested} onChange={(e) => t.onSuggested(e.target.checked)} />
-        {`Show suggested drops (${t.suggested})`}
-      </label>
-      <label className="transport-check">
-        <input type="checkbox" checked={t.showWarnings} onChange={(e) => t.onWarnings(e.target.checked)} />
-        Show beat warnings
-      </label>
-    </div>
+    <MenuButton
+      label="View"
+      className="transport-view"
+      triggerClass="btn ghost"
+      trigger={
+        <>
+          View{" "}
+          <span className="caret" aria-hidden="true">
+            ▾
+          </span>
+        </>
+      }
+      triggerLabel="View options"
+      items={[
+        { label: "Suggested drops", detail: `(${t.suggested})`, checked: t.showSuggested, keep: true, onSelect: () => t.onSuggested(!t.showSuggested) },
+        { label: "Beat warnings", checked: t.showWarnings, keep: true, onSelect: () => t.onWarnings(!t.showWarnings) },
+      ]}
+    />
   );
 }

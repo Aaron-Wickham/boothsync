@@ -1,0 +1,41 @@
+/* ---- Cuts and Motion panels (polish) ---- */
+/* Section types: each row a clear, clickable line with a chevron, not loose text */
+.kind-list { gap: 0; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.kind-list > li + li { border-top: 1px solid var(--border); }
+.kind-row {
+  display: flex; align-items: center; width: 100%; min-height: 36px; padding: 0 var(--sp-3);
+  border-radius: 0; color: var(--text); font-size: var(--fs-sm);
+}
+.kind-row::after { content: "›"; margin-left: auto; padding-left: var(--sp-2); color: var(--text-muted); }
+.kind-row:hover:not(:disabled) { background: var(--surface-2); }
+/* camera mix: one % per camera (the ask); what the cut came to only when it is off */
+.mix-now { margin: 0 0 var(--sp-1) calc(16px + var(--sp-1)); font-size: var(--fs-xs); }
+.mix-row { gap: var(--sp-2); }
+
+/* ---- Export panel: three groups (Sound, Picture, YouTube) under one title each; Export always in view ---- */
+.export-panel .export-body > .export-group-title {
+  margin: var(--sp-5) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--border);
+  font-size: var(--fs-md); font-weight: 600; color: var(--text);
+}
+/* inside a group the sections sit closer, without their own top rule (proximity, not dividers) */
+.export-panel .export-group-title + .export-section { border-top: 0; padding-top: var(--sp-2); }
+.export-panel .export-group-title ~ .export-section { padding-top: var(--sp-3); }
+.export-panel .export-foot {
+  position: sticky; bottom: calc(-1 * var(--sp-4)); z-index: var(--z-1);
+  margin: var(--sp-4) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  background: var(--surface); border-top: 1px solid var(--border);
+}
+.mix-row .mix-label { flex: 0 0 88px; }
+.mix-row input[type="range"] { min-width: 64px; }
+
+/* ---- Drops panel: the tabs and the drop's heading stay on one line each at the new type scale ---- */
+.drops-panel .panel-tab { font-size: var(--fs-sm); white-space: nowrap; }
+.drops-panel .tab-sub { font-size: var(--fs-xs); white-space: nowrap; }
+.drops-nav { flex-wrap: wrap; row-gap: 2px; }
+.drops-nav .drops-title { white-space: nowrap; font-size: var(--fs-md); }
+.drops-nav .drops-at { white-space: nowrap; }
+
+/* Export › Start and end: "Music 0:12 – 33:34 · Change ▾" */
+.export-music-span { gap: var(--sp-2); font-size: var(--fs-sm); }
+.export-music-span .term { min-width: 64px; }
+.export-music-span .menu { right: 0; left: auto; }

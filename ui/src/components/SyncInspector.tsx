@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
@@ -33,6 +33,7 @@ import {
   type Zoom,
 } from "../lib/syncReview";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
+import { formatOffset, formatTimecode } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
 import LineUpByHand, { timeAndTc } from "./ManualOffset";
 import RecSuffix from "./RecSuffix";
@@ -43,6 +44,8 @@ import SyncDetails from "./SyncDetails";
 import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
 
 const FALLBACK_WIDTH = 800;
+/** "0:23:17.9": the master time to a tenth, for the caption under the picture. */
+const shortTime = (t: number) => formatOffset(Math.round(t * 10) / 10).replace(/\d\d$/, "");
 /** Debounce for refetching peaks and audition clips after a nudge, zoom or resize. */
 const REFETCH_MS = 150;
 const MS10 = 0.01;
@@ -70,7 +73,6 @@ interface Props {
   /** The next recording that needs a listen or lining up ("Camera · file"), for the Accepted notice. */
   next: { id: string; label: string } | null;
   onNext: (id: string) => void;
-  onContinue: () => void;
   /** How Continue to Drops would go now: straight on, through the soft gate, or blocked (with the strip's reason). */
   continueMode: "go" | "gate" | "blocked";
   continueReason: string;
@@ -149,6 +151,7 @@ export default function SyncInspector(props: Props) {
     },
     [sync, windows],
   );
+  const nudgeLabelId = useId();
   const [zoom, setZoom] = useState<Zoom>(ZOOMS[0]);
   const win = windowAround(masterT, zoom);
   const [pickedMode, setPickedMode] = useState<WaveMode | null>(chosenWaveMode);
@@ -551,10 +554,10 @@ export default function SyncInspector(props: Props) {
   const effective = sync ? sync.offset_s + sync.nudge_s : 0;
   // earlier = a negative nudge (the camera plays earlier on the master), later = positive
   const moveBtns: [number, string, string, string][] = [
-    [-frame, "◀ 1 frame earlier", "1 frame earlier", "⌥←"],
-    [-MS10, "◀ a little", "a little earlier", "⌥⇧←"],
-    [MS10, "a little ▶", "a little later", "⌥⇧→"],
-    [frame, "1 frame later ▶", "1 frame later", "⌥→"],
+    [-frame, "◀◀", "1 frame earlier", "⌥←"],
+    [-MS10, "◀", "a little earlier", "⌥⇧←"],
+    [MS10, "▶", "a little later", "⌥⇧→"],
+    [frame, "▶▶", "1 frame later", "⌥→"],
   ];
   const showResultBody = hasResult || needsOffset;
   const failedJob = syncJob?.status === "failed" ? syncJob : null;
@@ -574,7 +577,9 @@ export default function SyncInspector(props: Props) {
       recT={frameRecT}
       durationS={rec.duration_s}
       frameS={frame}
-      caption={lineUpShown ? `camera ${timeAndTc(camT, fps)}` : `master ${timeAndTc(masterT, fps)}`}
+      // lining up by hand needs the exact frame; listening needs one readable time (timecode on hover)
+      caption={lineUpShown ? `camera ${timeAndTc(camT, fps)}` : `Master ${shortTime(masterT)}`}
+      captionTitle={lineUpShown ? undefined : `Master timecode ${formatTimecode(Math.max(0, masterT), fps)}`}
       label={`${camera.label} frame`}
     />
   );
@@ -612,7 +617,7 @@ export default function SyncInspector(props: Props) {
         <span className="swatch cam" aria-hidden="true" />
         <span className="muted">{camera.label} (line)</span>
         {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
-        {mode === "beats" && <span className="muted">Bumps are kick-drum hits. In sync when the line peaks on the filled bumps.</span>}
+        {mode === "beats" && <span className="muted">In sync when the line peaks on the bumps.</span>}
         {camSilent && <span className="muted">No camera audio in this window</span>}
       </div>
     </div>
@@ -724,15 +729,18 @@ export default function SyncInspector(props: Props) {
                 )}
 
                 {hasResult && sync && (
-                  <div className="moves">
-                    <div className="row nudge sync-nudge">
+                  <div className="row moves">
+                    <span className="moves-label" id={nudgeLabelId}>
+                      Nudge
+                    </span>
+                    <div className="nudge sync-nudge" role="group" aria-labelledby={nudgeLabelId}>
                       {moveBtns.map(([d, text, words, key]) => (
-                        <button key={text} type="button" className="btn" data-space="audition" title={`${words} (${key})`} aria-label={`Move ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
-                          {text}
+                        <button key={text} type="button" className="btn" data-space="audition" title={`Move ${words} (${key})`} aria-label={`Move ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
+                          <span aria-hidden="true">{text}</span>
                         </button>
                       ))}
                     </div>
-                    <p className="muted moved-line">{movedText(sync.nudge_s, fps)}</p>
+                    {Math.abs(sync.nudge_s) >= 5e-4 && <p className="muted moved-line">{movedText(sync.nudge_s, fps)}</p>}
                   </div>
                 )}
                 {waveView}
@@ -772,18 +780,15 @@ export default function SyncInspector(props: Props) {
                 <span className="grow">Lined up.</span>
               </div>
             )}
-            {showNext && (
+            {showNext && (props.next || (props.continueMode !== "go" && props.continueReason)) && (
               <div className="row next-up">
                 {props.next ? (
                   <button type="button" className="btn primary" onClick={() => props.onNext(props.next!.id)}>
                     {`Next to review: ${props.next.label} ›`}
                   </button>
-                ) : props.continueMode === "go" ? (
-                  <button type="button" className="btn" onClick={props.onContinue}>
-                    All checked. Continue to Drops
-                  </button>
                 ) : (
-                  props.continueReason && <span className="muted">{props.continueReason}</span>
+                  // nothing left to review: the strip's Continue to Drops is the one way on, so no copy here
+                  props.continueMode !== "go" && props.continueReason && <span className="muted">{props.continueReason}</span>
                 )}
               </div>
             )}

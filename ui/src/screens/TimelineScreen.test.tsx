@@ -8,6 +8,7 @@ import { formatTimecode } from "../lib/timecode";
 import { MINUS } from "../lib/timeline";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 import { drop, ready } from "../test/analysisFixtures";
+import { toggleView, viewIsOn } from "../test/viewMenu";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -1103,27 +1104,27 @@ describe("Timeline: Show toggles on the transport", () => {
   beforeEach(() => a.getAnalysis.mockResolvedValue(ready()));
   const parts = () => screen.getByTestId("parts-row");
 
-  it("Show suggested drops (n) is off at first; on, it draws the possible drops", async () => {
+  it("View › Suggested drops (n) is off at first; on, it draws the possible drops", async () => {
     renderScreen();
-    const box = await screen.findByRole("checkbox", { name: "Show suggested drops (1)" });
+    await screen.findByRole("button", { name: "View options" });
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(box).not.toBeChecked();
+    expect(viewIsOn("Suggested drops (1)")).toBe(false);
     expect(parts().querySelector(".drop-flag.possible")).toBeNull();
-    fireEvent.click(box);
-    expect(box).toBeChecked();
+    toggleView("Suggested drops (1)");
+    expect(viewIsOn("Suggested drops (1)")).toBe(true);
     expect(parts().querySelector(".drop-flag.possible")).not.toBeNull();
     expect(within(parts()).getByRole("button", { name: /^Drop 1, Song 1/ })).toBeInTheDocument(); // drops are always drawn
-    fireEvent.click(box);
+    toggleView("Suggested drops (1)");
     expect(parts().querySelector(".drop-flag.possible")).toBeNull();
   });
 
-  it("Show beat warnings is off at first; on, it draws the beat unsure and bar start unsure marks", async () => {
+  it("View › Beat warnings is off at first; on, it draws the beat unsure and bar start unsure marks", async () => {
     renderScreen();
-    const box = await screen.findByRole("checkbox", { name: "Show beat warnings" });
+    await screen.findByRole("button", { name: "View options" });
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(box).not.toBeChecked();
+    expect(viewIsOn("Beat warnings")).toBe(false);
     expect(within(parts()).queryByRole("button", { name: /^Beat unsure/ })).toBeNull();
-    fireEvent.click(box);
+    toggleView("Beat warnings");
     expect(within(parts()).getByRole("button", { name: /^Beat unsure/ })).toBeInTheDocument();
     expect(within(parts()).getByRole("button", { name: /^Bar start unsure/ })).toBeInTheDocument();
   });
@@ -1137,8 +1138,7 @@ describe("Timeline: Show toggles on the transport", () => {
           <App />
         </MemoryRouter>,
       );
-      expect(await screen.findByRole("checkbox", { name: /^Show suggested drops/ })).toBeInTheDocument();
-      expect(screen.getByRole("checkbox", { name: "Show beat warnings" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "View options" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
       unmount();
     }

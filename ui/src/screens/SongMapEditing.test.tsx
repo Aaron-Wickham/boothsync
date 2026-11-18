@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
 import { media, project, seeStepTours } from "../test/fixtures";
+import { toggleView } from "../test/viewMenu";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -35,6 +36,16 @@ function renderScreen() {
       <App />
     </MemoryRouter>,
   );
+}
+
+/** The song map summary: on Drops, opened with Song map summary (Cuts shows the panel only while something is picked). */
+async function renderSummary() {
+  render(
+    <MemoryRouter initialEntries={["/p/p1/drops"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Song map summary" }));
 }
 
 /** The engine's answer: the fixture with `change` applied (ids renumbered like the engine's). */
@@ -88,10 +99,10 @@ const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
 
-/** "Show suggested drops" and "Show beat warnings" are off by default (Phase 4a): turn both on. */
+/** View › Suggested drops and Beat warnings are off by default (Phase 4a): turn both on. */
 const showMarks = () => {
-  fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat warnings" }));
+  toggleView(/^Suggested drops/);
+  toggleView("Beat warnings");
 };
 const dropAt = (t: number) => parts().querySelector(`.drop-flag:not(.possible)[data-t="${t}"]`);
 const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key: k, ...init });
@@ -512,9 +523,9 @@ describe("Song map editing: side panel and menus", () => {
 
   it("Reset edits… confirms (focus on Cancel), then restores no overrides; undo names it", async () => {
     a.getAnalysis.mockResolvedValue(ready({ overrides: { drops_added: [{ t: 1300, orphaned: false }] } }));
-    renderScreen();
+    await renderSummary();
     await loaded();
-    fireEvent.click(within(side()).getByRole("button", { name: "Reset edits…" }));
+    fireEvent.click(await within(side()).findByRole("button", { name: "Reset edits…" }));
     const dlg = screen.getByRole("dialog", { name: "Reset song map edits?" });
     expect(dlg).toHaveTextContent("Your 1 edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.");
     expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -613,14 +624,14 @@ describe("Song map editing: failures and paused edits", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "remove_drop", t: 810 }]));
   });
 
-  it("selection lost after an edit (a merge) falls back to the summary", async () => {
+  it("selection lost after an edit (a merge): the song map's panel goes on Cuts", async () => {
     a.patchOverrides.mockResolvedValue(answer((d) => (d.songs = [{ ...d.songs[0], end: 1990 }])));
     renderScreen();
     await loaded();
     fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song boundary/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Song boundary"));
     fireEvent.click(within(side()).getByRole("button", { name: "Merge songs" }));
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song map"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
     await waitFor(() => expect(live()).toHaveTextContent("Songs merged."));
   });
 });

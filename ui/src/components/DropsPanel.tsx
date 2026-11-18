@@ -522,7 +522,7 @@ function DropsPanel(props: Props) {
             ＋ Yes, make it a drop — next
           </Button>
           <Button disabled={locked} onClick={noMaybe}>No, not a drop — next</Button>
-          <p className="muted help">“Not a drop” hides it from this list. You can still find it under Show suggested drops.</p>
+          <p className="muted help">“Not a drop” hides it from this list. You can still find it under View › Suggested drops.</p>
           {lockedNote}
         </div>
       </>

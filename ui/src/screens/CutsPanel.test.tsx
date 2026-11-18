@@ -832,7 +832,7 @@ describe("Cuts step words and the one-camera menu", () => {
     a.getEdit.mockResolvedValue(mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, locked: true } : s))));
     renderScreen();
     await editLane();
-    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts · Alive 64");
+    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts");
     const p = await panel();
     fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unlock all cuts…" }));
@@ -847,7 +847,7 @@ describe("Cuts step words and the one-camera menu", () => {
       </MemoryRouter>,
     );
     await editLane();
-    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts · Alive 64");
+    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts");
     // and the cuts carry no why title or edge handles there
     expect((await shotButtons())[2]).not.toHaveAttribute("title");
   });

@@ -1,0 +1,36 @@
+/* ---- Sync (loads after app.css) ----
+   Inspector rhythm: 16px panel padding; 12px inside a group; 24px between groups
+   (listen → decide → folds); a section title sits closer to its content than to the section before. */
+
+.inspector > .panel-body { padding: var(--sp-4); }
+
+/* the listen group: picture, sentence, Play, Nudge, waveform */
+.inspector .inspector-top + .starts-line { margin-top: var(--sp-2); }
+
+/* the decision group starts a new section */
+.inspector > .panel-body > .notice.accepted,
+.inspector > .panel-body > .next-up,
+.inspector > .panel-body > .actions { margin-top: var(--sp-5); }
+.inspector > .panel-body > .notice.accepted + .next-up,
+.inspector > .panel-body > .next-up + .actions { margin-top: var(--sp-3); }
+
+/* the folds: one section, the two Disclosures close together */
+.inspector > .panel-body > :not(.disclosure) + .disclosure { margin-top: var(--sp-5); }
+.inspector > .panel-body > .disclosure + .disclosure { margin-top: var(--sp-1); }
+
+/* inside Fine-tune: sections 24px apart, each title 4px over its content */
+.inspector .fine-tune.stack > * + * { margin-top: var(--sp-5); }
+.inspector .fine-tune.stack > .sub-row + .actions { margin-top: var(--sp-3); }
+.inspector .fine-tune .sub-row:has(.sub-head) { margin-bottom: var(--sp-1); }
+.inspector .fine-tune .sub-head { margin: 0; }
+
+/* Nudge: one segmented group with short arrows; the full words are each button's name and title */
+.inspector .moves { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.moves-label { font-size: var(--fs-sm); color: var(--text-muted); }
+.sync-nudge { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--r-sm); overflow: hidden; }
+.sync-nudge .btn { min-width: var(--nudge-btn-w); border: 0; border-radius: 0; font-size: var(--fs-sm); letter-spacing: -0.05em; }
+.sync-nudge .btn + .btn { border-left: 1px solid var(--border); }
+.inspector .moved-line { font-size: var(--fs-sm); }
+
+/* header: the ⋯ Sync actions trigger */
+.sync-head .right .menu-wrap .btn { font-size: var(--fs-md); }

@@ -302,7 +302,9 @@ describe("Edit panel: Energy and the camera mix", () => {
     expect(a.patchEditSettings).not.toHaveBeenCalled(); // never per pixel
     fireEvent.pointerUp(s1);
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 40, c2: 50 } }));
-    expect(await within(p.getByTestId("mix-c1")).findByText("38%")).toBeInTheDocument();
+    // 38% is within 3 of the 40% asked: the row shows only the ask (the share is in the slider's value text)
+    await waitFor(() => expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 38 percent"));
+    expect(within(p.getByTestId("mix-c1")).queryByText(/In the cut now/)).toBeNull();
     expect(p.getByText(/Total 90%/)).toHaveTextContent("scaled to 100%");
     expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 38 percent");
   });

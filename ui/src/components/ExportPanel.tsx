@@ -76,6 +76,22 @@ export interface ExportPanelProps {
   onRenameSong?: (songIndex: number, name: string) => void;
   /** why chapter names can't be changed now (the song map's own reason); null = they can */
   renameOff?: string | null;
+  /** where the music starts and ends, and how to move them (the song map's edit, with its Undo step) */
+  music?: MusicEdges;
+}
+
+/** The music's edges as the Export step shows and moves them. */
+export interface MusicEdges {
+  /** the master's length (s) */
+  duration: number;
+  /** which edge the user set (else the analysis' own) */
+  edited: { start: boolean; end: boolean };
+  /** the playhead now (master s) */
+  now: () => number;
+  /** t null = back to what MultiCut found */
+  set: (edge: "start" | "end", t: number | null) => void;
+  /** why the edges can't move now; null = they can */
+  off: string | null;
 }
 
 const noop = () => {};
@@ -158,7 +174,63 @@ function Stepper({
   );
 }
 
-function Ends({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }) {
+/** "The music 0:12 – 33:34 · Change ▾": where MultiCut thinks the music starts and ends, which the start and end
+ * count from; the menu moves either edge to the master's own edge or the playhead, or back. */
+function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
+  const id = useId();
+  if (!view.music) return null;
+  const [m0, m1] = view.music;
+  const at = (t: number) => fmtClock(t);
+  const items: MenuItem[] = [
+    { label: "Starts at the master's start", detail: "0:00", disabled: m0 <= 0.05, onSelect: () => music.set("start", 0) },
+    { label: "Starts at the playhead", detail: at(music.now()), onSelect: () => music.set("start", Math.max(0, music.now())) },
+    { label: "Ends at the playhead", detail: at(music.now()), divider: true, onSelect: () => music.set("end", Math.min(music.duration, music.now())) },
+    { label: "Ends at the master's end", detail: at(music.duration), disabled: m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
+  ];
+  if (music.edited.start || music.edited.end)
+    items.push({
+      label: "Back to what MultiCut found",
+      divider: true,
+      onSelect: () => {
+        if (music.edited.start) music.set("start", null);
+        if (music.edited.end) music.set("end", null);
+      },
+    });
+  return (
+    <div className="row export-music-span">
+      <span className="muted term">Music</span>
+      <span className="mono grow">
+        {`${at(m0)} – ${at(m1)}`}
+        {(music.edited.start || music.edited.end) && <span className="muted"> · set by you</span>}
+      </span>
+      <MenuButton
+        label="Where the music starts and ends"
+        items={items}
+        triggerClass="btn sm"
+        trigger="Change ▾"
+        triggerLabel="Change where the music starts or ends"
+        disabled={!!music.off}
+        describedBy={music.off ? `${id}-off` : undefined}
+      />
+      {music.off && (
+        <span id={`${id}-off`} className="sr-only">
+          {music.off}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 0:12 or 1:02:05, to the second (the music's edges). */
+function fmtClock(t: number): string {
+  const s = Math.max(0, Math.round(t));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+function Ends({ view, patch, music }: { view: ExportView; patch: ExportHook["patch"]; music?: MusicEdges }) {
   const eff = view.effective!;
   const lim = view.limits!;
   const end = (edge: "start" | "end") => {
@@ -196,6 +268,7 @@ function Ends({ view, patch }: { view: ExportView; patch: ExportHook["patch"] })
   return (
     <div className="export-section export-ends stack-tight">
       <h3 className="side-sub">Start and end</h3>
+      {music && <MusicLine view={view} music={music} />}
       {end("start")}
       {end("end")}
       <p className="muted help">Or drag the handles on the timeline.</p>
@@ -389,7 +462,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
-export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null }: ExportPanelProps) {
+export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -455,7 +528,9 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
     const txt = last && view.chapters && mine?.chapters_path !== null ? fileName(chaptersPath(last.path)) : null;
     body = (
       <>
-        <Ends view={view} patch={patch} />
+        <Ends view={view} patch={patch} music={music} />
+        {/* grouped by what they shape: the sound, the picture, then YouTube; Export stays in view at the foot */}
+        <h3 className="export-group-title">Sound</h3>
         <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} />
         <div className="export-section export-check stack-tight">
           <h3 className="side-sub">Check the fades</h3>
@@ -469,7 +544,9 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
           </div>
           <Fades view={view} patch={patch} />
         </div>
+        <h3 className="export-group-title">Picture</h3>
         <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
+        {view.chapters && <h3 className="export-group-title">YouTube</h3>}
         {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} />}
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">

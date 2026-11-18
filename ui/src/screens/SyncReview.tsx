@@ -15,6 +15,7 @@ import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { CONTINUE_GATE_TITLE, continueGateText, type GateNeed, nextToReview, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
+import { MenuButton } from "../ui/Menu";
 import { NextStepStrip } from "../ui/NextStepStrip";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
@@ -291,11 +292,26 @@ export default function SyncReview() {
       <div className="sync-head">
         <h1>Sync</h1>
         <div className="right">
-          {headerSync && rerunReason && <span className="reason muted">{rerunReason}</span>}
-          {headerSync && (
+          {/* before any result, Sync all is the way forward, so it stays visible; once there are results it is a rare re-run, folded into ⋯ */}
+          {headerSync && !anyResult && rerunReason && <span className="reason muted">{rerunReason}</span>}
+          {headerSync && !anyResult && (
             <button type="button" className="btn ghost" disabled={syncAllDisabled} onClick={askRerun}>
-              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : anyResult ? "Sync all again…" : "Sync all"}
+              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : "Sync all"}
             </button>
+          )}
+          {anyResult && (
+            <MenuButton
+              label="Sync actions"
+              trigger={<span aria-hidden="true">⋯</span>}
+              items={[
+                {
+                  label: "Sync all again…",
+                  disabled: syncAllDisabled,
+                  hint: rerunReason ?? (rerunBusy ? "Starting…" : syncActive ? "A sync is running." : undefined),
+                  onSelect: askRerun,
+                },
+              ]}
+            />
           )}
         </div>
       </div>
@@ -364,7 +380,6 @@ export default function SyncReview() {
               headingRef={headingRef}
               next={next}
               onNext={open}
-              onContinue={tryContinue}
               continueMode={continueMode}
               continueReason={step.reason}
             />
