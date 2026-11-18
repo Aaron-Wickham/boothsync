@@ -37,16 +37,17 @@ export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: Eff
     const camera = s.camera_id != null;
     const z = !camera ? 0 : fx && data ? motionZoom(s, fx, data) : (ev?.amount ?? 0);
     const left = timeToX(s.start, view, widthPx);
+    const dir = ev && (ev.scale_to ?? 1) < (ev.scale_from ?? 1) ? "out" : "in";
     out.push({
       key: String(s.start),
       shot: s,
       left,
       width: timeToX(s.end, view, widthPx) - left,
       height: round3(Math.min(1, Math.abs(z) / MOTION_MAX)),
-      dir: ev && (ev.scale_to ?? 1) < (ev.scale_from ?? 1) ? "out" : "in",
+      dir,
       own: s.motion != null,
       label: edit ? cutLabel(s, edit) : "Cut",
-      text: !camera ? "No Motion · no camera" : fx && data ? cutMotionLine(s, fx, data) : "",
+      text: !camera ? "No Motion · no camera" : fx && data ? cutMotionLine(s, fx, data, dir) : "",
     });
   }
   return out;

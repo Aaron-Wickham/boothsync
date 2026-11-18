@@ -166,7 +166,7 @@ export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
         ),
       };
     } else if (op.op === "set_motion") {
-      next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, motion: op.motion, locked: true } : s)) };
+      next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, motion: op.motion, locked: op.motion == null ? s.locked : true } : s)) };
     } else if (op.op === "restore") {
       next = { ...next, shots: op.edit.shots, settings: op.edit.settings, seed: op.edit.seed };
     }

@@ -130,7 +130,7 @@ export const rangeMotionChange = (fx: EffectSettings, a: Data, edit: Shots | nul
 // ---- the inline question ------------------------------------------------------------------------------
 
 /** "30", or "off" */
-export const motionValue = (s: EffectSetting) => (s.on ? String(s.intensity) : "off");
+export const motionValue = (s: EffectSetting) => (s.on && s.intensity > 0 ? String(s.intensity) : "off");
 
 const possessive = (label: string) => (label.endsWith("s") ? `${label}'` : `${label}'s`);
 

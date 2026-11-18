@@ -131,6 +131,8 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const [genFail, setGenFail] = useState<{ detail: string } | null>(null);
   const [saveFail, setSaveFail] = useState<string | null>(null);
   const [motionPartial, setMotionPartial] = useState<number | null>(null);
+  /** the cuts a half-saved "Change them too" still has to clear (their times), for Try again */
+  const partialAt = useRef<number[] | null>(null);
   const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number } | null>(null);
   const [kind, setKind] = useState<"Saving…" | "Updating…">("Saving…");
   const lastGen = useRef<GenerateOptions>({});
@@ -283,10 +285,42 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   );
   const projectId = useCallback(() => live.current.project.id, []);
   const retrySave = useCallback(() => {
-    setSaveFail(null);
-    setMotionPartial(null);
-    void live.current.edit.refetch();
-  }, []);
+    const ts = partialAt.current;
+    if (!ts) {
+      setSaveFail(null);
+      setMotionPartial(null);
+      void live.current.edit.refetch();
+      return;
+    }
+    // half saved: rebuild the clears from the fresh view (cuts that still have their own Motion) and send them, one undo step
+    let left: number[] = [];
+    run(
+      "Saving…",
+      async () => {
+        const v = await live.current.edit.refetch();
+        left = ts.filter((t) => v?.edit?.shots.some((s) => s.start - EPS <= t && t < s.end - EPS && s.motion != null));
+        if (!left.length) return true;
+        return live.current.edit.applyOps(left.map((t) => cutMotionOp(t, null)), "Change Motion");
+      },
+      () => {
+        partialAt.current = null;
+        return "Motion changed for every cut.";
+      },
+      (err) => {
+        setGenFail(null);
+        if (left.length) {
+          partialAt.current = left;
+          setMotionPartial(left.length);
+          live.current.speak(motionPartialText(left.length));
+          return;
+        }
+        const r = reasonOf(err);
+        setSaveFail(r);
+        live.current.speak(`Not saved. ${r}`);
+      },
+    );
+    setFxSave(true);
+  }, [run]);
   const cancelUnlock = useCallback(() => setUnlockAsk(null), []);
 
   const settings = useCallback(
@@ -410,6 +444,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
           // the settings took, the cuts' clears did not: not "Not saved"
           setGenFail(null);
           if (partial) {
+            partialAt.current = change.cuts;
             setMotionPartial(ops.length);
             live.current.speak(motionPartialText(ops.length));
             return;

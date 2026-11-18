@@ -225,5 +225,6 @@ describe("motionQuestion: the inline question", () => {
   it("motionValue: strength, or off", () => {
     expect(motionValue(ON(30))).toBe("30");
     expect(motionValue(OFF(30))).toBe("off");
+    expect(motionValue(ON(0))).toBe("off"); // on at 0 zooms nothing
   });
 });

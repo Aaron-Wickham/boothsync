@@ -440,7 +440,7 @@ class EditService:
             if idx is None:
                 raise InvalidOp(i, "no shot at that time", NO_CUT)
             shots = list(cur.shots)
-            shots[idx] = shots[idx].model_copy(update={"motion": op.motion, "locked": True})
+            shots[idx] = shots[idx].model_copy(update={"motion": op.motion, "locked": shots[idx].locked or op.motion is not None})
             return cur.model_copy(update={"shots": shots})
         if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
             out = _Edges(i, cur, c, tracks).apply(op)

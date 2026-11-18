@@ -521,6 +521,23 @@ describe("Motion panel: review follow-ups", () => {
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
 
+  it("Try again after a half save sends the cuts' clears again (one undo step) from the fresh view", async () => {
+    const shots = SHOTS.map((s) => (s.start === 500 || s.start === 1400 ? { ...s, motion: ON(20), locked: true } : s));
+    begin({}, shots);
+    renderScreen();
+    const p = await panel();
+    a.patchShots.mockRejectedValueOnce(new ApiError(500, "boom"));
+    slide(p, 60);
+    fireEvent.click(p.getByRole("button", { name: "Change them too" }));
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
+    fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+    const sent = a.patchShots.mock.calls[1][1] as ShotOp[];
+    expect(sent.map((o) => o.op === "set_motion" && o.motion)).toEqual([null, null]);
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Saved"));
+    expect(state.shots.filter((s) => s.motion != null)).toHaveLength(0);
+  });
+
   it("an arrow-key strength change still pending when the level changes goes to its own level when nothing is beneath", async () => {
     renderScreen();
     const p = await panel();

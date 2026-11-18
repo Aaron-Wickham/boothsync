@@ -87,7 +87,7 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, selection, onSelect,
             onFocus={onFocus(w.text)}
             onBlur={() => setTip(null)}
           >
-            {w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%` }} aria-hidden="true" />}
+            {w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />}
             {w.own && <span className="custom-dot" aria-hidden="true" />}
           </button>
         );

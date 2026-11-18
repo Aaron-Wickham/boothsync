@@ -1118,7 +1118,11 @@ def test_set_motion_locks_the_cut_and_re_places_its_motion(client, rig):
                                   "motion": {"on": False, "intensity": 100}}).json())[i]
     assert off["effects"] == [] and off["locked"]
     cleared = shots(ops(client, pid, {"op": "set_motion", "t": _mid(before), "motion": None}).json())[i]
-    assert cleared["motion"] is None and cleared["locked"] and cleared["effects"]
+    assert cleared["motion"] is None and cleared["locked"] and cleared["effects"]  # it was locked: stays locked
+    # clearing a Motion on a cut that was never locked leaves it unlocked
+    j = next(k for k, s in enumerate(sh) if s["camera_id"] and not s["locked"] and k > i)
+    again = shots(ops(client, pid, {"op": "set_motion", "t": _mid(sh[j]), "motion": None}).json())[j]
+    assert again["motion"] is None and not again["locked"]
     assert cleared["effects"][0]["amount"] == pytest.approx(before["effects"][0]["amount"])
 
 

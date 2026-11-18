@@ -551,6 +551,8 @@ const shownStrength = (m: MotionHere) => Math.round(m.setting.intensity * m.fact
 const active = (s: EffectSetting) => s.on && s.intensity > 0;
 /** strength × 12 / 100 × factor, in whole % (0 when off) */
 const zoomPctOf = (m: MotionHere) => (active(m.setting) ? Math.round(m.setting.intensity * m.factor * MOTION_MAX) : 0);
+/** "6%", or "under 1%" when there is a zoom that rounds to nothing */
+const pctWords = (pct: number, m: MotionHere) => (pct === 0 && active(m.setting) && m.setting.intensity * m.factor > 0 ? "under 1%" : `${pct}%`);
 /** "30", or "off" */
 const motionWord = (m: MotionHere) => (active(m.setting) ? String(shownStrength(m)) : "off");
 
@@ -558,10 +560,10 @@ const motionWord = (m: MotionHere) => (active(m.setting) ? String(shownStrength(
  * The Motion row's words for one cut: what it zooms and where that comes from ("Zoom in 6% · from All
  * drops", "Motion off · from Song 2", "Zoom in 2% · this cut's own").
  */
-export function cutMotionLine(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data): string {
+export function cutMotionLine(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data, dir: "in" | "out" = "in"): string {
   const m = mid(shot);
   const here = motionHere(fx, a, owner(a.parts, m), owner(a.songs, m), null, shot.motion);
-  const what = active(here.setting) ? `Zoom in ${zoomPctOf(here)}%` : "Motion off";
+  const what = active(here.setting) ? `Zoom ${dir} ${pctWords(zoomPctOf(here), here)}` : "Motion off";
   return here.from === "cut" ? `${what} · this cut's own` : `${what} · from ${here.name}`;
 }
 
@@ -571,12 +573,12 @@ function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere 
   const zoomPct = zoomPctOf(shown);
   const on = m.setting.on;
   const live = active(m.setting);
-  const zoom = !live ? "Motion off" : upTo ? `Zoom in up to ${zoomPct}% on drops` : `Zoom in ${zoomPct}%`;
+  const zoom = !live ? "Motion off" : upTo ? `Zoom in up to ${pctWords(zoomPct, shown)} on drops` : `Zoom in ${pctWords(zoomPct, shown)}`;
   const text = own
     ? customLine(own.levelName, own.next, motionWord(own.next))
     : !live
       ? `Motion off · from ${m.name}`
-      : `Motion: zoom in ${upTo ? "up to " : ""}${zoomPct}% · from ${m.name}`;
+      : `Motion: zoom in ${upTo ? "up to " : ""}${pctWords(zoomPct, shown)} · from ${m.name}`;
   return { setting: { on, intensity: shownStrength(shown) }, zoomPct, source: m.from, own: own != null, zoom, text };
 }
 

@@ -39,6 +39,13 @@ describe("motionWedges", () => {
     expect(w[2].height).toBe(0);
   });
 
+  it("a cut that zooms out says Zoom out; a zoom that rounds to nothing says under 1%", () => {
+    const out = shot(50, 60, [ev({ kind: "motion", start: 50, end: 60, scale_from: 1.024, scale_to: 1 })]);
+    expect(motionWedges([out], view, 1000, FX, DATA, { shots: [out] })[0].text).toBe("Zoom out 2% · from Whole set");
+    const tiny = { ...FX, motion: { on: true, intensity: 4 } };
+    expect(motionWedges([shot(0, 10)], view, 1000, tiny, DATA, { shots: [shot(0, 10)] })[0].text).toBe("Zoom in under 1% · from Whole set");
+  });
+
   it("a section's own Motion is named as the section", () => {
     const shots = [shot(0, 10)];
     const fx = { ...FX, parts: [{ t: 25, effects: { motion: { on: true, intensity: 40 } } }] };
