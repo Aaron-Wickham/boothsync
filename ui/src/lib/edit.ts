@@ -61,7 +61,7 @@ export function shotGeometry(shot: Pick<Shot, "start" | "end">, view: View, widt
 // ---- undo labels (UX spec, "Undo labels") -------------------------------------------------------------
 
 const EPS = 1e-6;
-const shots_ = (n: number) => `${n} shot${n === 1 ? "" : "s"}`;
+const cuts_ = (n: number) => `${n} cut${n === 1 ? "" : "s"}`;
 export const overlapping = (shots: Shot[], start: number, end: number): number =>
   shots.filter((s) => s.end > start + EPS && s.start < end - EPS).length;
 
@@ -69,13 +69,13 @@ export const GENERATE_LABEL = "Generate edit";
 export const REROLL_ALL_LABEL = "Re-roll all";
 export const EFFECTS_LABEL = "Change effects";
 export const UPDATE_LABEL = "Update edit";
-export const rerollLabel = (n: number) => `Re-roll ${shots_(n)}`;
+export const rerollLabel = (n: number) => `Re-roll ${cuts_(n)}`;
 
 export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   const first = ops[0];
   if (!first) return "Change edit";
-  if (first.op === "lock") return `Lock ${shots_(overlapping(shots, first.start, first.end))}`;
-  if (first.op === "unlock") return `Unlock ${shots_(overlapping(shots, first.start, first.end))}`;
+  if (first.op === "lock") return `Lock ${cuts_(overlapping(shots, first.start, first.end))}`;
+  if (first.op === "unlock") return `Unlock ${cuts_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "set_camera") return "Set camera";
   if (first.op === "set_motion") {
     if (ops.length > 1) return `Change Motion for ${ops.length} cuts`;

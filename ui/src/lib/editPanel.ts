@@ -64,7 +64,7 @@ const WHY: Record<CutKind, string> = {
   kick: "On a kick (beat unsure)",
   drop: "Drop",
   start: "Start of the set",
-  lock: "Next to a locked shot",
+  lock: "Next to a locked cut",
   hand: "You placed this cut",
 };
 export const whyCut = (cut: CutKind) => WHY[cut];
@@ -105,7 +105,7 @@ export function mixReason(s: CameraShare, c: { notes: EditNote[]; coverage: numb
   if (note) return note.text;
   if (c.coverage < 0.95) return `Has footage for ${Math.round(c.coverage * 100)}% of the set.`;
   if (s.target === 0) return "Used only where no other camera has footage.";
-  if (c.locks) return "Locked shots fix part of the mix.";
+  if (c.locks) return "Locked cuts fix part of the mix.";
   return "Drops and beat-unsure holds pull it off target.";
 }
 
@@ -170,5 +170,3 @@ export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "
 /** "0:22:41" (a time in a sentence) */
 export const clockWords = (t: number) => spanTime(t).replace(/\.\d+$/, "");
 
-/** "Locked 1 shot." → "Locked 1 cut.": the Cuts step's one word for a shot (messages, notes, undo labels said aloud) */
-export const cutWords = (text: string) => text.replace(/\b([Ss])hot(s?)\b/g, (_m, s: string, pl: string) => `${s === "S" ? "C" : "c"}ut${pl}`);

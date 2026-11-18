@@ -113,7 +113,7 @@ afterEach(() => {
 });
 
 const editLane = async () => screen.findByRole("group", { name: "Edit" });
-const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Shot / });
+const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const masterAudio = () => document.querySelector("audio") as HTMLAudioElement;
 const tile = (id: string) => screen.getByTestId(`tile-${id}`);
 const onAir = () => ["c1", "c2", "c3"].filter((id) => tile(id).classList.contains("on-air"));
@@ -137,8 +137,8 @@ describe("EDIT lane", () => {
     expect(shots).toHaveLength(SHOTS.length);
     expect(shots[0]).toHaveStyle({ left: "50px", width: "150px" });
     expect(shots[2]).toHaveStyle({ left: "250px", width: "250px" });
-    expect(shots[0]).toHaveAccessibleName(/^Shot 1, Cam 1 Wide from CardA, 0:01:40\.000 to 0:06:40\.000/);
-    expect(shots[1]).toHaveAccessibleName(/^Shot 2, Cam 2 DJ face, 0:06:40\.000 to 0:08:20\.000.*cut on a drop.*locked/);
+    expect(shots[0]).toHaveAccessibleName(/^Cut 1, Cam 1 Wide from CardA, 0:01:40\.000 to 0:06:40\.000/);
+    expect(shots[1]).toHaveAccessibleName(/^Cut 2, Cam 2 DJ face, 0:06:40\.000 to 0:08:20\.000.*cut on a drop.*locked/);
     expect(shots[0]).toHaveTextContent("Cam 1"); // camera chip and label
     expect(shots[0].querySelector(".cam-chip")).toHaveTextContent("1");
     expect(shots[1].querySelector(".cam-chip")).toHaveTextContent("2");
@@ -572,7 +572,7 @@ describe("programState", () => {
     expect(programState(partial, p, active({ c1: "r1" }), 150)).toMatchObject({ cameraId: "c1", slate: null });
     expect(programState(partial, p, active(), 150)).toMatchObject({
       cameraId: null,
-      slate: "Cam 1 has no footage here. The shot is locked to it.",
+      slate: "Cam 1 has no footage here. The cut is locked to it.",
     });
   });
   it("is empty outside the edit", () => {

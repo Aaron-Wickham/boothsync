@@ -71,7 +71,7 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "↵", action: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
   { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map, edit or clips (one history)" },
   { keys: "⇧C", action: "Go to Clips, or back to the step you were on" },
-  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the shot selection)" },
+  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the cut selection)" },
 ];
 
 /** The Drops step: the Drops panel's answers, then the song map's keys. */
@@ -113,7 +113,7 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
 ];
 
 export const CLIPS_SHORTCUTS: Shortcut[] = [
-  { keys: "C", action: "Add a clip from the selected drop, part, map range or shot range" },
+  { keys: "C", action: "Add a clip from the selected drop, part, map range or cut range" },
   { keys: "↑ ↓ ↵ R ⌫", action: "In the Clips list: move, jump to, rename, delete" },
 ];
 

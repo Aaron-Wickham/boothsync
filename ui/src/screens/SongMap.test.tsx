@@ -199,7 +199,7 @@ describe("Song map: selection", () => {
     showMarks();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Beat unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Beat unsure"));
-    expect(side()).toHaveTextContent("The beat couldn't be tracked here. The auto-cut holds the shot through this stretch instead of cutting.");
+    expect(side()).toHaveTextContent("The beat couldn't be tracked here. The auto-cut holds the cut through this stretch instead of cutting.");
     fireEvent.click(within(parts()).getByRole("button", { name: /^Bar start unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     expect(side()).toHaveTextContent("SetCut isn't sure which beat is beat 1 here.");

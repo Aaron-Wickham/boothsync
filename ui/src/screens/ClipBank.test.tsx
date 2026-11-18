@@ -447,8 +447,8 @@ describe("Clips step", () => {
     expect(playhead()).toBe(0);
     fireEvent.click(await tab.findByRole("button", { name: /^Opener, / }));
     await waitFor(() => expect(playhead()).toBe(150));
-    const insp = await screen.findByRole("region", { name: "Shot details" });
-    expect(within(insp).getByRole("heading", { level: 2 })).toHaveTextContent("2 shots selected");
+    const insp = await screen.findByRole("region", { name: "Cut details" });
+    expect(within(insp).getByRole("heading", { level: 2 })).toHaveTextContent("2 cuts selected");
     expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true");
     expect(within(insp).getByText("In clips as Opener.")).toBeInTheDocument();
     expect(document.querySelectorAll(".clip-mark.current")).toHaveLength(1);

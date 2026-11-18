@@ -5,7 +5,7 @@ import { ToastProvider, useToast } from "./Toast";
 function Demo({ onUndo, ms }: { onUndo?: () => void; ms?: number }) {
   const toast = useToast();
   return (
-    <button type="button" onClick={() => toast("Shot locked.", { action: onUndo && { label: "Undo", onClick: onUndo }, ms })}>
+    <button type="button" onClick={() => toast("Cut locked.", { action: onUndo && { label: "Undo", onClick: onUndo }, ms })}>
       Fire
     </button>
   );
@@ -28,7 +28,7 @@ describe("Toast", () => {
     expect(region).not.toHaveAttribute("role");
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
-    expect(region).toHaveTextContent("Shot locked.");
+    expect(region).toHaveTextContent("Cut locked.");
     expect(region.querySelector(".toast")).toHaveAttribute("aria-atomic", "true");
   });
 
@@ -42,7 +42,7 @@ describe("Toast", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(onUndo).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Shot locked.")).toBeNull();
+    expect(screen.queryByText("Cut locked.")).toBeNull();
   });
 
   it("a mouseleave without a mouseenter does not leave a second timer running", () => {
@@ -52,11 +52,11 @@ describe("Toast", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
-    const toast = screen.getByText("Shot locked.").closest(".toast")!;
+    const toast = screen.getByText("Cut locked.").closest(".toast")!;
     fireEvent.mouseLeave(toast);
     fireEvent.mouseEnter(toast);
     act(() => vi.advanceTimersByTime(10000));
-    expect(screen.getByText("Shot locked.")).toBeInTheDocument();
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
   });
 
   it("the toast leaves after ms; hovering pauses it", () => {
@@ -67,15 +67,15 @@ describe("Toast", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
     act(() => vi.advanceTimersByTime(1500));
-    const toast = screen.getByText("Shot locked.").closest(".toast")!;
+    const toast = screen.getByText("Cut locked.").closest(".toast")!;
     fireEvent.mouseEnter(toast);
     act(() => vi.advanceTimersByTime(5000));
-    expect(screen.getByText("Shot locked.")).toBeInTheDocument();
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
     fireEvent.mouseLeave(toast);
     act(() => vi.advanceTimersByTime(499));
-    expect(screen.getByText("Shot locked.")).toBeInTheDocument();
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.queryByText("Shot locked.")).toBeNull();
+    expect(screen.queryByText("Cut locked.")).toBeNull();
   });
 
   it("defaults to 5000 ms", () => {
@@ -86,8 +86,8 @@ describe("Toast", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Fire" }));
     act(() => vi.advanceTimersByTime(4999));
-    expect(screen.getByText("Shot locked.")).toBeInTheDocument();
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.queryByText("Shot locked.")).toBeNull();
+    expect(screen.queryByText("Cut locked.")).toBeNull();
   });
 });

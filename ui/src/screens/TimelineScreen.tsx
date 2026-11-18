@@ -28,7 +28,7 @@ import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide, { sidePrimary } from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
-import { cutWords, plural } from "../lib/editPanel";
+import { plural } from "../lib/editPanel";
 import { snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -646,10 +646,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- one undo history over the song map, the edit and the clip bank, in time order (UX spec Ruling 7) ----
   const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
   const onCutsStep = step === "cuts";
-  // the Cuts and Motion steps say "cut" in every message (the edit's verbs and undo labels say "shot" elsewhere)
-  const sayCut = step === "cuts" || step === "motion";
-  const editSpeak = useCallback((text: string) => speak(sayCut ? cutWords(text) : text), [speak, sayCut]);
-  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak: editSpeak, data: mapData });
+  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
   // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
   const opTick = actions.opTick;
   const shotsNow = useRef(shots);
@@ -681,9 +678,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
   const stepEdit = (dir: "undo" | "redo") => {
-    if (actions.blocked) return editSpeak(actions.blocked);
+    if (actions.blocked) return speak(actions.blocked);
     const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
-    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && editSpeak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
   const stepClips = (dir: "undo" | "redo") => {
     if (readOnly) return speak(ENGINE_DOWN);
@@ -753,7 +750,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const moveCutEdge = (start: number, dir: 1 | -1) => {
     const cut = shotAt(shots, start + 1e-6);
     if (!cut) return;
-    if (dir === 1 && cut === shots[shots.length - 1]) return editSpeak("That's the last cut.");
+    if (dir === 1 && cut === shots[shots.length - 1]) return speak("That's the last cut.");
     let to: number | null = null;
     for (const b of mapData?.grid.beats ?? []) {
       if (dir === 1 && b.t > cut.end + 1e-3) {
@@ -766,7 +763,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak: editSpeak, moveCutEdge: onCutsStep && hasEdit ? moveCutEdge : null,
+    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, moveCutEdge: onCutsStep && hasEdit ? moveCutEdge : null,
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -821,7 +818,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           return act(() => {
             if (e.repeat) return;
             if (r) k.actions.toggleLockKey({ start: r.start, end: r.end });
-            else k.speak("No shot at the playhead.");
+            else k.speak("No cut at the playhead.");
           });
         }
         if (e.code === "KeyR" && e.shiftKey)
@@ -829,7 +826,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             if (e.repeat) return;
             if (!k.target) return k.speak(NO_SELECTION_SAY);
             const picks = shotsIn(k.shots, k.target);
-            if (picks.length > 0 && picks.every((s) => s.locked)) return k.speak("Every shot is locked. Unlock some to re-roll.");
+            if (picks.length > 0 && picks.every((s) => s.locked)) return k.speak("Every cut is locked. Unlock some to re-roll.");
             k.actions.rerollRange(k.target);
           });
         if (!e.shiftKey && /^Digit[1-6]$/.test(e.code))
@@ -838,7 +835,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             const cam = k.cameras[n - 1];
             const at = shotAt(k.shots, now);
             if (!cam) k.speak(`There is no camera ${n}.`);
-            else if (!at) k.speak("No shot at the playhead.");
+            else if (!at) k.speak("No cut at the playhead.");
             else k.actions.setCamera(at, cam.id);
           });
         if (e.code === "KeyA" && !e.shiftKey && k.editSel) return act(() => k.playFrom(k.editSel!.start));
@@ -951,13 +948,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
       { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
-      { label: sayCut ? "Unlock all cuts…" : "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
+      { label: "Unlock all cuts…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios || oneCamera, run: () => resetMix.current() },
       { label: "Use these settings for new projects", disabled: readOnly, run: defaults.save },
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, sayCut, actions, videoView, toggleView, defaults.save, readOnly],
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, actions, videoView, toggleView, defaults.save, readOnly],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   // ---- the Cuts and Motion panels' ladder: the level the selection (or a crumb) picks, one for both steps ----
@@ -1070,8 +1067,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       run: () => actions.setCamera(s, c.id),
     }));
     return [
-      { label: s.locked ? "Unlock shot" : "Lock shot", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
-      { label: "Re-roll shot", edit: true, disabled: s.locked, hint: "Unlock it to re-roll.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
+      { label: s.locked ? "Unlock cut" : "Lock cut", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
+      { label: "Re-roll cut", edit: true, disabled: s.locked, hint: "Unlock it to re-roll.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
       // the label is verbatim: the primitive adds no ▸ of its own
       { label: "Camera ▸", edit: true, submenu: cameras, run: () => {} }, // the submenu opens instead
       { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
@@ -1111,7 +1108,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead noun={sayCut ? "cut" : "shot"} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
+        head: <EditLaneHead view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -1465,9 +1462,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         />
       )}
       {mapUi.dialog}
-      <UnlockDialog actions={actions} noun={sayCut ? "cut" : "shot"} />
+      <UnlockDialog actions={actions} />
       {shotMenu && (
-        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Shot actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
+        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Cut actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
       )}
       </div>
     </div>

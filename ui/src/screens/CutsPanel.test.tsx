@@ -103,7 +103,7 @@ const panel = async () => within(await screen.findByRole("region", { name: "Edit
 const crumbNames = (p: ReturnType<typeof within>) => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
 const current = (p: ReturnType<typeof within>) => within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true });
 const editLane = async () => screen.findByRole("group", { name: "Edit" });
-const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Shot / });
+const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const live = () => screen.getByTestId("tl-live");
 const press = async (x: number, opts: { shift?: boolean; to?: number } = {}) => {
   const lane = await editLane();
@@ -628,7 +628,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(screen.queryByTestId("edge-readout")).toBeNull();
     await waitFor(() => expect(live()).toHaveTextContent("Cut moved, locked."));
     // the moved cut stays selected
-    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Shot / })[2]).toHaveAccessibleName(/selected\.$/));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Cut \d+, / })[2]).toHaveAccessibleName(/selected\.$/));
   });
 
   it("an edge can't cross the next cut's edge: it stops a beat short", async () => {
@@ -789,7 +789,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     const p = await panel();
     fireEvent.click(p.getByRole("button", { name: "Split at playhead" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenLastCalledWith("p1", [{ op: "split", t: 460 }]));
-    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Shot / })).toHaveLength(8));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Cut \d+, / })).toHaveLength(8));
     const shots = await shotButtons();
     await waitFor(() => expect(shots[2]).toHaveAccessibleName(/selected\.$/));
     expect(shots[3]).not.toHaveAccessibleName(/selected\.$/);
@@ -840,14 +840,14 @@ describe("Cuts step words and the one-camera menu", () => {
     expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
   });
 
-  it("other steps keep shots in the lane head", async () => {
+  it("other steps count cuts in the lane head too", async () => {
     render(
       <MemoryRouter initialEntries={["/p/p1/drops"]}>
         <App />
       </MemoryRouter>,
     );
     await editLane();
-    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 shots · Alive 64");
+    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts · Alive 64");
     // and the cuts carry no why title or edge handles there
     expect((await shotButtons())[2]).not.toHaveAttribute("title");
   });

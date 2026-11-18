@@ -30,7 +30,7 @@ describe("mixReason: why the actual share differs from the target", () => {
   it("then coverage, a zero target, locks, and the general line", () => {
     expect(mixReason(share("c1", 0.4, 0.11), { notes: [], coverage: 0.58, locks: true })).toBe("Has footage for 58% of the set.");
     expect(mixReason(share("c1", 0, 0.2), { notes: [], coverage: 1, locks: true })).toBe("Used only where no other camera has footage.");
-    expect(mixReason(share("c1", 0.4, 0.2), { notes: [], coverage: 1, locks: true })).toBe("Locked shots fix part of the mix.");
+    expect(mixReason(share("c1", 0.4, 0.2), { notes: [], coverage: 1, locks: true })).toBe("Locked cuts fix part of the mix.");
     expect(mixReason(share("c1", 0.4, 0.2), { notes: [], coverage: 1, locks: false })).toBe("Drops and beat-unsure holds pull it off target.");
   });
 });
@@ -63,7 +63,7 @@ describe("copy", () => {
   it("why it cut", () => {
     expect(whyCut("beat")).toBe("On the beat");
     expect(whyCut("kick")).toBe("On a kick (beat unsure)");
-    expect(whyCut("lock")).toBe("Next to a locked shot");
+    expect(whyCut("lock")).toBe("Next to a locked cut");
     expect(whyCut("hand")).toBe("You placed this cut");
   });
 });

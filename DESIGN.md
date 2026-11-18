@@ -121,7 +121,7 @@ Camera identity only, never status. Colour comes from camera order, never from t
 
 - `--cam-6` moved from #E3CF78 (it collided with amber and review yellow) to cyan.
 - Camera 7 and up reuse `--cam-((n−1) mod 6 + 1)` plus `--cam-pattern` (horizontal lines, so it never reads as a diagonal hatch).
-- Shots use the camera colour at `--shot-tint` 22% (`--shot-tint-hover` 30%) over `--surface-2`, so drop lines stay the loudest mark.
+- Cuts use the camera colour at `--shot-tint` 22% (`--shot-tint-hover` 30%) over `--surface-2`, so drop lines stay the loudest mark.
 
 ### Waveforms
 | Token | Value | Role | Measured on `--bg` |
@@ -138,8 +138,8 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | Token | What it is | Role |
 |---|---|---|
 | `--selected-bg` | `--accent` at 14% over `--surface` (#322819; `--text` 12.93:1, `--text-muted` 5.65:1) | Selected row or item |
-| `--hatch-offline` | 45° stripes, 6px pitch, `--st-offline` at 25% over `--surface-2` | Offline media; no footage in a shot |
-| `--hatch-unsure` | −45° stripes, 6px pitch, `--st-review` at 16% | "Beat unsure" stretch; a shot held through an unclear beat. Runs the other way from `--hatch-offline` so they never read alike |
+| `--hatch-offline` | 45° stripes, 6px pitch, `--st-offline` at 25% over `--surface-2` | Offline media; no footage in a cut |
+| `--hatch-unsure` | −45° stripes, 6px pitch, `--st-review` at 16% | "Beat unsure" stretch; a cut held through an unclear beat. Runs the other way from `--hatch-offline` so they never read alike |
 | `--outside-master` | `--bg` at 55% | Camera pre-roll before master 0 and the tail after its end |
 | `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Motion wedges in the Motion row (the words are in each cut's name, hover and focus tip) |
 | `--clip-mark`, `--clip-mark-current` | `--text-muted` at 70% (4.16:1 on `--surface`); `--text` | Clip bookmarks on the ruler. Neutral on purpose |
@@ -183,7 +183,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 **Radii** ("Nothing rounder" is retired)
 | Token | Size | Use |
 |---|---|---|
-| `--r-sm` | 6px | Inputs, buttons, badges, chips, blocks and shots |
+| `--r-sm` | 6px | Inputs, buttons, badges, chips, blocks and cuts |
 | `--r-md` | 10px | Panels, cards, notices, menus, popovers, dialogs, toasts, the switch track |
 | `--r-pill` | 999px | Ladder crumbs, the ⓘ button, round hit targets |
 
@@ -210,7 +210,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | Disabled | `--disabled-opacity` (45%), `cursor: not-allowed`, no hover change. The reason is shown as visible text nearby, never only in a tooltip. |
 | Busy | A button shows its busy label ("Replacing…"), is disabled and has `aria-busy`. |
 | Error | `--danger` text under the field, linked with `aria-describedby`. |
-| Selected | `--selected-bg` plus a `--selected-bar` (2px) `--accent` bar at the left edge. Where a bar doesn't fit, an `--accent` edge instead: the selected tile's border, the span chip ring, the drop flag outline, the shot range (`.shot-range`). |
+| Selected | `--selected-bg` plus a `--selected-bar` (2px) `--accent` bar at the left edge. Where a bar doesn't fit, an `--accent` edge instead: the selected tile's border, the span chip ring, the drop flag outline, the cut range (`.shot-range`). |
 | Pressed toggle | A ghost button with `aria-pressed="true"` sits on `--surface-2` with a `--border-strong` edge (Audition, Loop). |
 | Stale or loading | `--disabled-opacity` too: a frame still seeking, an old trace while new peaks load, a visited check point. Never blanked. |
 | Links | `--text` with an underline, never accent. Link-styled controls (`.btn`, steps, the brand) have no underline. |
@@ -564,9 +564,9 @@ One screen with four steps, each its own route, over one mounted timeline (see P
 - While dragging: `.drag-origin` (dashed line where the drag began), `.downbeat-tick` marks, `.drag-readout` (mono bar and time under the flag).
 
 ### Edit lane (the cut)
-- `--edit-lane-h` 40px, `--program-max-h` 45dvh, `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked shot).
-- No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole shot. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
-- Drop lines run through the edit lane above the shots.
+- `--edit-lane-h` 40px, `--program-max-h` 45dvh, `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
+- No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole cut. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
+- Drop lines run through the edit lane above the cuts.
 
 ### Effects and clips
 - `--clip-mark-h` 3px: `.clip-mark` along the top of the ruler; the current clip in `--clip-mark-current`. Not clickable.

@@ -123,7 +123,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const head = (title: ReactNode) => (
     <div className="panel-head">
       <h2 className="grow side-title">{title}</h2>
-      <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Shot actions" />
+      <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Cut actions" />
     </div>
   );
   const note = blocked && (
@@ -135,8 +135,8 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   if (selection.kind === "range") {
     const shares = rangeShares(picked, project.cameras);
     return (
-      <section className="tl-side panel" aria-label="Shot details">
-        {head(plural(picked.length, "shot") + " selected")}
+      <section className="tl-side panel" aria-label="Cut details">
+        {head(plural(picked.length, "cut") + " selected")}
         <div className="panel-body stack">
           <div className="stack-tight">
             <p className="mono">{fmtRange(selection.start, selection.end)}</p>
@@ -161,7 +161,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
               </button>
               {allLocked && !blocked && (
                 <p id={`${uid}-lockall`} className="muted disabled-reason">
-                  Every shot here is already locked.
+                  Every cut here is already locked.
                 </p>
               )}
             </div>
@@ -171,7 +171,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
               </button>
               {locked === 0 && !blocked && (
                 <p id={`${uid}-unlockall`} className="muted disabled-reason">
-                  No shots here are locked.
+                  No cuts here are locked.
                 </p>
               )}
             </div>
@@ -203,15 +203,15 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const noFootageWords = !camera
     ? null
     : s.locked
-      ? `${l.label} has no footage here. The shot is locked to it.`
+      ? `${l.label} has no footage here. The cut is locked to it.`
       : othersHave
         ? `No beat to cut on while ${l.label} hands over: ${clockWords(gapFrom)}–${clockWords(gapTo)} has no picture.`
         : null;
   return (
-    <section className="tl-side panel" aria-label="Shot details">
+    <section className="tl-side panel" aria-label="Cut details">
       {head(
         <>
-          Shot · {l.camera && <CamChip n={l.number} color={l.color} reuse={l.reuse} />} {l.camera ? l.label : "No camera"}
+          Cut · {l.camera && <CamChip n={l.number} color={l.color} reuse={l.reuse} />} {l.camera ? l.label : "No camera"}
         </>,
       )}
       <div className="panel-body stack">
@@ -236,13 +236,13 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
         )}
         <div className="stack-tight">
           <CameraMenu shot={s} project={project} blocks={blocks} actions={actions} describedBy={bid} />
-          <p className="muted">Choosing a camera locks the shot.</p>
+          <p className="muted">Choosing a camera locks the cut.</p>
         </div>
         <div className="row wrap">
           <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>
-            {s.locked ? "Unlock shot" : "Lock shot"}
+            {s.locked ? "Unlock cut" : "Lock cut"}
           </button>
-          <ReasonButton label="Re-roll shot" reason={blocked ? null : s.locked ? "Unlock it to re-roll." : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
+          <ReasonButton label="Re-roll cut" reason={blocked ? null : s.locked ? "Unlock it to re-roll." : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
         </div>
         {note}
       </div>

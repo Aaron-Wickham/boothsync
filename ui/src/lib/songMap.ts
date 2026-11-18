@@ -537,7 +537,7 @@ export const COPY = {
   engineLost: "Can't reach the engine. Start it with SetCut.command, then try again.",
   loadFailed: "Couldn't load the song map.",
   rerunRunning: "Music analysis is already running.",
-  beatUnsure: "The beat couldn't be tracked here. The auto-cut holds the shot through this stretch instead of cutting.",
+  beatUnsure: "The beat couldn't be tracked here. The auto-cut holds the cut through this stretch instead of cutting.",
   barStartUnsure: "SetCut isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines.",
   possibleConsequence: "Not used for cuts until you make it a drop.",
   noDrops: "No drops found. Put the playhead on one and press D, or make a possible drop a drop.",
