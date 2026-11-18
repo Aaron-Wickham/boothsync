@@ -338,8 +338,6 @@ class EditService:
     def _lock_valid(s: Shot, c: Ctx) -> bool:
         if s.end <= s.start or s.start >= c.a.duration_s - EPS or s.end > c.a.duration_s + EPS:
             return False
-        if s.start < c.span[0] - EPS or s.end > c.span[1] + EPS:  # a clip's edit: outside its span
-            return False
         cams = {cam.id: {r.id for r in cam.recordings} for cam in c.project.cameras}
         if s.camera_id is not None and s.camera_id not in cams:
             return False
@@ -355,7 +353,10 @@ class EditService:
             else [s for s in prev.shots if s.locked]
         fixed, notes = [], []
         for s in keep:
-            if self._lock_valid(s, c):
+            if c.clip_id is not None and (s.start < c.span[0] - EPS or s.end > c.span[1] + EPS):  # outside the clip
+                if s.locked:
+                    notes.append(clip_ops.cut_dropped(prev.shots.index(s) + 1))
+            elif self._lock_valid(s, c):
                 fixed.append(s)
             elif s.locked:
                 notes.append(EditNote(code="lock_dropped", text=(
@@ -380,7 +381,6 @@ class EditService:
         with self._lock(pid):
             c = self._ctx(pid, clip)
             self._require_ready(c)
-            c = self._own(pid, c)
             prev, unreadable = store.read_edit(c.project_dir, c.clip_id)
             window = body.reroll if isinstance(body.reroll, Range) else None
             if window is not None:
@@ -388,6 +388,7 @@ class EditService:
                     raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then re-roll part of it."})
                 if window.end <= window.start:
                     raise ApiError(400, {"error": "invalid_body", "detail": "reroll: end must come after start"})
+            c = self._own(pid, c)  # only once the request is valid: a refused one leaves the clip as it was
             seed = prev.seed if (body.keep_seed and prev is not None and window is None) else secrets.randbits(48)
             if body.copy_from_set and window is None:
                 self._save_made(pid, c, clip_ops.copy_or_fresh(c, self._tracks(c), seed), unreadable)
@@ -489,6 +490,8 @@ class EditService:
             tracks = self._tracks(c)
             cur = edit.model_copy(deep=True)
             for i, op in enumerate(ops):
+                # a cut_dropped note names a cut by its number: true only on the op that made it
+                cur = cur.model_copy(update={"notes": [n for n in cur.notes if n.code != "cut_dropped"]})
                 cur = self._apply(i, op, cur, c, tracks)
                 if c.clip_id is not None and not clip_ops.same_span(clip_ops.edit_span(cur), c.span):
                     old = c.hash
@@ -501,13 +504,13 @@ class EditService:
             kept = [n for n in cur.notes if n.code in KEPT_NOTES]
             cur = cur.model_copy(update={"stats": stats, "notes": gap_notes + kept})
             cur = self._with_effects(cur, c, keep_matching=True)  # a restored edit keeps its effects only if current
-            if c.clip_id is None:
-                if any(isinstance(op, RestoreOp) for op in ops) and cur.settings != c.project.edit_settings:
-                    restored = cur.settings  # undo / redo carries its settings; other ops never touch them
-                    self.svc.mutate(pid, lambda p: setattr(p, "edit_settings", restored))
-            else:
-                self._save_clip(pid, c, cur, span0, any(isinstance(op, RestoreOp) for op in ops))
+            restoring = any(isinstance(op, RestoreOp) for op in ops)
+            if c.clip_id is None and restoring and cur.settings != c.project.edit_settings:
+                restored = cur.settings  # undo / redo carries its settings; other ops never touch them
+                self.svc.mutate(pid, lambda p: setattr(p, "edit_settings", restored))
             store.save_edit(c.project_dir, cur, c.clip_id)
+            if c.clip_id is not None:  # after the edit: a failed save leaves the clip matching its old edit
+                self._save_clip(pid, c, cur, span0, restoring)
             self.svc.jobs.publish_project_changed(pid)
         return self.view(pid, clip, check_footage=True)
 

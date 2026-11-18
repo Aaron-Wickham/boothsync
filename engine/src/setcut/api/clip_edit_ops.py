@@ -204,19 +204,25 @@ def set_span(op: SetSpanOp, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
         return cur
     kept, dropped = trim_or_extend(cur, s, e, a)
     kept = refit_changed(kept, cur.shots, c, _by_cam(tracks))
-    shots = _fill(kept, s, e, c, tracks, cur.seed)
-    notes = [EditNote(code="cut_dropped", text=(
-        f"Cut {cur.shots.index(d) + 1} was set by hand and is now outside the clip. Undo to keep it."))
-        for d in dropped if d.locked]
-    return cur.model_copy(update={"shots": shots, "notes": [*cur.notes, *notes]})
+    shots, from_set = _fill(kept, s, e, c, tracks, cur.seed)
+    notes = [n for n in cur.notes if not (from_set and n.code == FRESH.code)]  # no longer true
+    notes += [cut_dropped(cur.shots.index(d) + 1) for d in dropped if d.locked]
+    return cur.model_copy(update={"shots": shots, "notes": notes})
 
 
-def _fill(kept: list[Shot], s: float, e: float, c: Ctx, tracks: list[CamTrack], seed: int) -> list[Shot]:
+def cut_dropped(n: int) -> EditNote:
+    """Cut `n` (1-based, in the clip's edit before the change) was locked and is now outside the clip."""
+    return EditNote(code="cut_dropped", text=f"Cut {n} was set by hand and is now outside the clip. Undo to keep it.")
+
+
+def _fill(kept: list[Shot], s: float, e: float, c: Ctx, tracks: list[CamTrack],
+          seed: int) -> tuple[list[Shot], bool]:
+    """(the shots over [s, e) around `kept`, whether the added time was copied from the set)."""
     set_edit = current_set_edit(c)
     if set_edit is not None:
         head_end = kept[0].start if kept else e
         head = copied(set_edit, s, head_end, c, tracks) if head_end > s + EPS else []
         tail = copied(set_edit, kept[-1].end, e, c, tracks) if kept and e > kept[-1].end + EPS else []
         if head is not None and tail is not None:
-            return [*head, *kept, *tail]
-    return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, kept, span=(s, e)).shots
+            return [*head, *kept, *tail], bool(head or tail)
+    return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, kept, span=(s, e)).shots, False

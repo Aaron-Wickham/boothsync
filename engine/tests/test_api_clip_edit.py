@@ -317,3 +317,53 @@ def test_a_clip_moved_in_the_bank_is_stale_and_only_restore_or_set_span_apply(cl
     contiguous(v["edit"]["shots"], bar_t(32), bar_t(49))
     assert v["status"] == "stale"  # made for another range: Update edit makes it current
     assert gen(client, pid, cid, keep_seed=True)["status"] == "ready"
+
+
+def codes(v, code):
+    return [n for n in v["edit"]["notes"] if n["code"] == code]
+
+
+def test_cut_dropped_notes_last_only_for_the_op_that_made_them(client, clip):
+    pid, _, cid = clip
+    sh = gen(client, pid, cid)["edit"]["shots"]
+    ok(ops(client, pid, cid, {"op": "lock", "start": sh[-1]["start"], "end": sh[-1]["end"]}))
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(31), "end": bar_t(41)}))
+    assert len(codes(v, "cut_dropped")) == 1
+    s = max(v["edit"]["shots"], key=lambda s: s["end"] - s["start"])
+    v = ok(ops(client, pid, cid, {"op": "split", "t": (s["start"] + s["end"]) / 2}))
+    assert codes(v, "cut_dropped") == []  # its cut number no longer names the right cut
+    v = ok(ops(client, pid, cid, {"op": "lock", "start": bar_t(40), "end": bar_t(41)},
+              {"op": "set_span", "start": bar_t(31), "end": bar_t(39)},
+              {"op": "set_span", "start": bar_t(31), "end": bar_t(40)}))
+    assert codes(v, "cut_dropped") == []  # a later op in the same batch drops it too
+
+
+def test_fresh_note_goes_when_a_later_set_span_copies_the_set(client, clip):
+    pid, _, cid = clip
+    v = gen(client, pid, cid, copy=True)
+    assert len(codes(v, "fresh_not_copied")) == 1
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(31), "end": bar_t(45)}))
+    assert len(codes(v, "fresh_not_copied")) == 1  # trimmed only: still fresh cuts
+    gen(client, pid)
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(29), "end": bar_t(45)}))
+    assert codes(v, "fresh_not_copied") == []
+
+
+def test_a_lock_left_outside_a_moved_clip_says_it_is_outside(client, clip):
+    pid, _, cid = clip
+    sh = gen(client, pid, cid)["edit"]["shots"]
+    ok(ops(client, pid, cid, {"op": "lock", "start": sh[0]["start"], "end": sh[0]["end"]}))
+    moved = {**project_clip(client, pid, cid), "start": sh[0]["start"] + BEAT}
+    assert client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "restore", "clips": [moved]}]}).status_code == 200
+    v = gen(client, pid, cid, keep_seed=True)
+    assert codes(v, "lock_dropped") == []
+    assert codes(v, "cut_dropped") == [{"code": "cut_dropped", "camera_id": None,
+                                        "text": "Cut 1 was set by hand and is now outside the clip. Undo to keep it."}]
+
+
+def test_a_refused_reroll_leaves_the_clip_settings_unset(client, clip):
+    pid, _, cid = clip
+    r = client.post(url(pid, cid, "/generate"), json={"reroll": {"start": bar_t(32), "end": bar_t(34)}})
+    assert r.status_code == 409 and r.json()["error"] == "no_edit"
+    c = project_clip(client, pid, cid)
+    assert c["edit_settings"] is None and c["effect_settings"] is None
