@@ -23,6 +23,13 @@ read, so overrides survive a re-analysis -- each is re-resolved against the grid
 - drops_confirmed: the user says a drop's time is right (matched by its current time within
   MATCH_BEATS beats): it counts as timed and its beat-unsure / contested flags clear -- unless a
   bar shift left it off the bar line (`off_downbeat`), which only moving it fixes.
+- drops_dismissed: the user says a possible drop is "not a drop" (matched by its analysed time,
+  like drops_promoted). It stays a possible drop with `dismissed: true`; promoting it (or adding a
+  drop there) clears the dismissal. Orphaned when no possible drop is there any more.
+- missed: downbeats where the low band (stored bar feature `low`, drums + bass below 150 Hz) comes
+  back -- the 2-bar mean is >= MISSED_RISE x the mean of the previous 8 bars and stays there for
+  4 bars -- away from every drop and possible drop (> MISSED_CLEAR_BARS bars): drops the analysis
+  may have missed. Empty without stored features.
 An override whose target is gone (no drop there any more, no downbeat near, no beats in a shift
 range, ...) is kept and reported with `orphaned: true` in `overrides`; it simply has no effect.
 
@@ -51,6 +58,13 @@ SNAP_BARS = 1.0  # a user time snaps to a downbeat at most this many bars away
 NAME_MAX = 80
 MAX_OPS = 100  # per PATCH
 MAX_RESTORE = 1000  # override entries in one restore snapshot
+MISSED_RISE = 2.0  # the low band's 2-bar mean over its previous 8-bar mean
+MISSED_BEFORE_BARS = 8
+MISSED_MEAN_BARS = 2
+MISSED_HOLD_BARS = 4  # it stays up this long
+MISSED_CLEAR_BARS = 8  # not within this many bars of a drop or possible drop
+MISSED_MAX = 8
+MISSED_FLOOR = 0.05  # the previous mean is floored here (features are 0-1), so near-silence -> quiet is not "2x"
 _EPS = 1e-6
 
 
@@ -73,6 +87,7 @@ class EffectiveDrop(BaseModel):
     # holds through it) until the user moves it onto a bar line
     off_downbeat: bool = False
     confirmed: bool = False  # the user confirmed its time (drops_confirmed)
+    dismissed: bool = False  # a possible drop the user said is "not a drop" (drops_dismissed)
 
 
 class EffectiveSong(BaseModel):
@@ -90,6 +105,14 @@ class EffectivePart(BaseModel):
     end: float
     song_id: str | None = None
     name: str | None = None
+
+
+class MissedMoment(BaseModel):
+    """A downbeat where the bass comes back away from any drop: maybe a drop the analysis missed."""
+
+    t: float
+    bar: int
+    song_id: str | None = None
 
 
 class EffectiveAnalysis(BaseModel):
@@ -110,6 +133,7 @@ class EffectiveAnalysis(BaseModel):
     overrides: dict[str, list[dict]]
     timings: dict[str, float]
     kick_cuts: list[float] | None = None  # stored as analysed; None = analysis made before 2b
+    missed: list[MissedMoment] = Field(default_factory=list)  # loudest jump first, at most MISSED_MAX
 
 
 # ------------------------------------------------------------------ grid helpers
@@ -294,6 +318,11 @@ def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
         if m is not None:
             m.promoted = True  # keeps its own `timed`
             m.visible = True
+    for i, e in enumerate(ov.drops_dismissed):
+        m = _match(auto, e.t, tol, anchor=True)
+        flags["drops_dismissed"][i] = m is None or m.visible
+        if m is not None and not m.visible:
+            m.dismissed = True
     user = []
     for i, e in enumerate(ov.drops_added):
         db = snap_downbeat(g, e.t)
@@ -368,6 +397,39 @@ def _containing(items, t: float):
     return next((x for x in items if x.start - _EPS <= t < x.end - _EPS), None)
 
 
+def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop],
+            songs: list[EffectiveSong]) -> list[MissedMoment]:
+    """See the module docstring. Bars are the stored feature bars (analysed bar lines); each moment
+    takes the effective downbeat nearest its bar start for its time and bar number."""
+    feats = stored.features
+    downs = _downbeats(g)
+    if len(feats) < MISSED_BEFORE_BARS + MISSED_HOLD_BARS or not downs:
+        return []
+    low = np.array([f.low for f in feats], dtype=float)
+    means = np.convolve(low, np.ones(MISSED_MEAN_BARS) / MISSED_MEAN_BARS, mode="valid")  # means[i] = bars i, i+1
+    cands = []
+    for i in range(MISSED_BEFORE_BARS, len(feats) - MISSED_HOLD_BARS + 1):
+        before = max(MISSED_FLOOR, float(low[i - MISSED_BEFORE_BARS:i].mean()))
+        need = MISSED_RISE * before
+        if means[i] >= need and all(means[j] >= need for j in range(i, i + MISSED_HOLD_BARS - MISSED_MEAN_BARS + 1)):
+            cands.append((float(means[i]) - before, i))
+    events: list[int] = []  # one per rise: its biggest jump (later bars of the same rise also qualify)
+    for _, i in sorted(cands, key=lambda c: (-c[0], c[1])):
+        if all(abs(i - j) > MISSED_BEFORE_BARS for j in events):
+            events.append(i)
+    down_t = np.array([b.t for b in downs])
+    out = []
+    for i in events:
+        db = downs[int(np.argmin(np.abs(down_t - feats[i].start)))]
+        if any(abs(db.bar - d.bar) <= MISSED_CLEAR_BARS for d in drops):
+            continue
+        song = _containing(songs, db.t)
+        out.append(MissedMoment(t=db.t, bar=db.bar, song_id=song.id if song else None))
+        if len(out) == MISSED_MAX:
+            break
+    return out
+
+
 def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> EffectiveAnalysis:
     flags = {k: [False] * len(getattr(ov, k)) for k in AnalysisOverrides.model_fields}
     # confirms first, on the analysed contested stretches: a later bar shift over a confirmed range
@@ -398,6 +460,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
         music_span=stored.music_span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
         energy=_energy(stored, g, shifted), mix=stored.mix, drops=drops, songs=songs, parts=parts,
         overrides=overrides, timings=stored.timings, kick_cuts=stored.kick_cuts,
+        missed=_missed(stored, g, drops, songs),
     )
 
 
@@ -472,6 +535,13 @@ class ConfirmDrop(_Op):
     t: float
 
 
+class DismissPossible(_Op):
+    """"Not a drop": mark a possible drop as dismissed (it stays a possible drop)."""
+
+    op: Literal["dismiss_possible"]
+    t: float
+
+
 def _finite(x) -> None:
     if isinstance(x, float) and not math.isfinite(x):
         raise ValueError("times must be finite numbers")
@@ -503,7 +573,7 @@ class Restore(_Op):
 
 Op = Annotated[
     Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset,
-          ConfirmBars, ConfirmDrop, Restore],
+          ConfirmBars, ConfirmDrop, DismissPossible, Restore],
     Field(discriminator="op"),
 ]
 
@@ -578,9 +648,13 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
                 return i
         raise ValueError(f"no user drop at {_fmt(d.t)}")  # cannot happen for a resolved user drop
 
-    def forget(anchor: float) -> None:  # drop the move / promote overrides of an analysed drop
+    def undismiss(anchor: float) -> None:  # matched like the view does (survives a re-analysis)
+        ov.drops_dismissed = [e for e in ov.drops_dismissed if abs(e.t - anchor) > tol + _EPS]
+
+    def forget(anchor: float) -> None:  # drop the move / promote / dismiss overrides of an analysed drop
         ov.drops_moved = [e for e in ov.drops_moved if abs(e.from_t - anchor) > _EPS]
         ov.drops_promoted = [e for e in ov.drops_promoted if abs(e.t - anchor) > _EPS]
+        undismiss(anchor)
 
     def unconfirm(d: EffectiveDrop) -> None:  # a moved or removed drop loses its confirmation
         ov.drops_confirmed = [e for e in ov.drops_confirmed if abs(e.t - d.t) > tol + _EPS]
@@ -596,6 +670,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
         undo = next((e for e in ov.drops_removed if abs(e.t - db.t) <= tol), None)
         if here is not None:  # a possible drop there: adding it = promoting it
             ov.drops_promoted.append(DropRef(t=here.anchor_t))
+            undismiss(here.anchor_t)
         elif undo is not None:  # the analysed drop the user removed here comes back
             ov.drops_removed.remove(undo)
         else:
@@ -625,6 +700,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
         d = target_drop(op.t)
         if not d.visible:
             ov.drops_promoted.append(DropRef(t=d.anchor_t))
+            undismiss(d.anchor_t)
     elif isinstance(op, SplitSong):
         db = downbeat(op.t)
         if not eff.songs:
@@ -692,6 +768,12 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             raise ValueError(f"the drop at {_fmt(d.t)} is off the bar line; move it onto a bar line first")
         if not d.confirmed and (not d.timed or d.beat_unsure or d.phase_contested):
             ov.drops_confirmed.append(DropRef(t=d.t))
+    elif isinstance(op, DismissPossible):
+        d = target_drop(op.t)
+        if d.visible or d.anchor_t is None:
+            raise ValueError(f"the drop at {_fmt(d.t)} is not a possible drop")
+        if not d.dismissed:
+            ov.drops_dismissed.append(DropRef(t=d.anchor_t))
 
 
 def apply_ops(stored: StoredAnalysis, ov: AnalysisOverrides, ops: list) -> AnalysisOverrides:

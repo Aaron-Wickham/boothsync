@@ -114,7 +114,8 @@ export const api = {
   /** 16-bit PCM WAV of exactly [start, end] (master time for "master", recording time for a recording id), max 30 s. */
   audioUrl: (id: string, source: string, start: number, end: number) =>
     `${base(id)}/audio?${new URLSearchParams({ source, start: start.toFixed(6), end: end.toFixed(6) })}`,
-  waveform: (id: string, source: string, start: number, end: number, points = 1000) =>
+  /** Min/max peaks of [start, end]; `{ bands: true }` adds low / mid / high band levels (0..1) per point. */
+  waveform: (id: string, source: string, start: number, end: number, points = 1000, opts: { bands?: boolean } = {}) =>
     request<WaveformResult>(
       "GET",
       `${base(id)}/waveform?${new URLSearchParams({
@@ -122,6 +123,7 @@ export const api = {
         start: String(start),
         end: String(end),
         points: String(points),
+        ...(opts.bands ? { bands: "1" } : {}),
       })}`,
     ),
   /** Beat (onset) envelope of [start, end], `points` values in 0..1 normalised per request; same time convention as waveform. Max 60 s. */

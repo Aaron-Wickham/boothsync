@@ -219,6 +219,8 @@ class AnalysisOverrides(BaseModel):
     bar_shifts: list[BarShift] = Field(default_factory=list)
     bars_confirmed: list[BarRange] = Field(default_factory=list)
     drops_confirmed: list[DropRef] = Field(default_factory=list)  # a drop's time the user confirmed
+    # possible drops the user said are "not a drop" (by their analysed time): still possible, marked
+    drops_dismissed: list[DropRef] = Field(default_factory=list)
 
 
 class PartOverride(BaseModel):

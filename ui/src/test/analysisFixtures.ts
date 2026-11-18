@@ -16,7 +16,7 @@ export function steadyGrid(from = 10, to = 1990, period = 0.5): Grid {
 
 export const drop = (t: number, over: Partial<EffectiveDrop> = {}): EffectiveDrop => ({
   id: "d0", t, bar: Math.round((t - 10) / 2) + 1, confidence: "high", kind: "full", beat_unsure: false, phase_contested: false,
-  absence_bars: 16, promoted: false, timed: true, visible: true, source: "auto", moved: false, anchor_t: t, off_downbeat: false, confirmed: false, ...over,
+  absence_bars: 16, promoted: false, timed: true, visible: true, source: "auto", moved: false, anchor_t: t, off_downbeat: false, confirmed: false, dismissed: false, ...over,
 });
 
 export const song = (id: string, start: number, end: number, bpm: number, name: string | null = null): EffectiveSong => ({ id, start, end, bpm, name });
@@ -27,7 +27,7 @@ export const part = (id: string, kind: EffectivePart["kind"], start: number, end
 
 const EMPTY_OVERRIDES = {
   drops_added: [], drops_removed: [], drops_moved: [], drops_promoted: [], song_splits: [], song_merges: [], names: [], bar_shifts: [],
-  bars_confirmed: [], drops_confirmed: [],
+  bars_confirmed: [], drops_confirmed: [], drops_dismissed: [],
 };
 
 /**
@@ -73,6 +73,7 @@ export function analysisData(over: Partial<AnalysisData> = {}): AnalysisData {
     ],
     overrides: { ...EMPTY_OVERRIDES },
     timings: { stems: 100, beats: 51 },
+    missed: [],
     ...over,
   };
 }
