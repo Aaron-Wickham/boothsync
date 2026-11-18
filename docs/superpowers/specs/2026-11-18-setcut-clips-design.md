@@ -1,6 +1,6 @@
 # SetCut: the Clips step (vertical Reels and TikToks around a drop)
 
-Date: 2026-11-18. Status: draft, awaiting the user's approval.
+Date: 2026-11-18. Status: approved by the user ("Approve, build it", 2026-11-18).
 
 Builds on:
 - `2026-11-18-setcut-premiere-export-design.md` (the export this reuses; §6.1 shape of the code, §7.4 what Premiere import taught us). Where the two differ for clips, this doc wins.
