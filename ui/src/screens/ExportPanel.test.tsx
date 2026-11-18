@@ -26,7 +26,7 @@ const M0 = 100;
 const M1 = 1900;
 /** How far before and after the music any camera has picture. */
 const PICTURE = { lead: 25, tail: 40 };
-const CAMS: RoomCamera[] = [
+const ALL_CAMS: RoomCamera[] = [
   { camera_id: "c1", label: "GOPRO 1", has_sound: true, lead_max_s: 20, tail_max_s: 12 },
   { camera_id: "c2", label: "GOPRO 2", has_sound: true, lead_max_s: 9, tail_max_s: 30 },
   { camera_id: "c3", label: "Phone", has_sound: false, lead_max_s: 0, tail_max_s: 0 },
@@ -34,14 +34,15 @@ const CAMS: RoomCamera[] = [
 const DEFAULTS: ExportSettings = { lead_s: 15, tail_s: 15, room_camera_id: null, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 };
 const FILE = "/Volumes/T7/012/exports/SET 012 full set 2026-11-18 2140.xml";
 
+let CAMS: RoomCamera[] = ALL_CAMS;
 let state: ExportSettings;
 let exported: { path: string; at: string; fingerprint: string } | null;
 let blocked: ExportView["blocked_reason"];
 
 /** The engine's view of `s`: limits from the picture and the room camera's sound, lead and tail clamped to them. */
 function viewOf(s: ExportSettings): ExportView {
-  const roomId = s.room_camera_id ?? "c1";
-  const room = CAMS.find((c) => c.camera_id === roomId)!;
+  const roomId = CAMS.some((c) => c.has_sound) ? (s.room_camera_id ?? "c1") : null;
+  const room = CAMS.find((c) => c.camera_id === roomId) ?? { lead_max_s: PICTURE.lead, tail_max_s: PICTURE.tail };
   const lo = Math.ceil(Math.max(s.picture_fade_s, s.room_fade_s));
   const limits = { lead_min: lo, tail_min: lo, lead_max: Math.max(lo, Math.min(PICTURE.lead, room.lead_max_s)), tail_max: Math.max(lo, Math.min(PICTURE.tail, room.tail_max_s)) };
   const lead = Math.min(Math.max(s.lead_s, limits.lead_min), limits.lead_max);
@@ -98,6 +99,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   exported = null;
   blocked = null;
+  CAMS = ALL_CAMS;
   a.getExport.mockImplementation(async () => viewOf(state));
   a.patchExport.mockImplementation(async (_id, body) => {
     state = { ...state, ...body };
@@ -143,6 +145,19 @@ describe("Export panel: start and end", () => {
     expect(within(group("Start")).getByText("GOPRO 2's sound starts later: the start moved to 9 s before the music.")).toBeInTheDocument();
   });
 
+  it("when the start can't move either way, each button says why for its own direction", async () => {
+    // a 9 s picture fade needs 9 s before the music; GOPRO 2's sound reaches only 9 s back
+    await mount({ room_camera_id: "c2", picture_fade_s: 9 });
+    const start = group("Start");
+    expect(value("Start")).toBe("9 s");
+    const less = within(start).getByRole("button", { name: "One second less" });
+    const more = within(start).getByRole("button", { name: "One second more" });
+    expect(less).toBeDisabled();
+    expect(more).toBeDisabled();
+    expect(less).toHaveAccessibleDescription("The fades need at least 9 s.");
+    expect(more).toHaveAccessibleDescription("GOPRO 2's sound starts later: the start moved to 9 s before the music.");
+  });
+
   it("↺ 15 s shows on an end that isn't 15 s and puts it back", async () => {
     await mount({ lead_s: 12 });
     expect(within(group("End")).queryByRole("button", { name: /15 s/ })).toBeNull();
@@ -178,6 +193,15 @@ describe("Export panel: room sound", () => {
     fireEvent.click(stop);
     expect(player.stop).toHaveBeenCalled();
     expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
+  });
+
+  it("with no camera that has sound, Hear it is disabled and says why", async () => {
+    CAMS = ALL_CAMS.map((c) => ({ ...c, has_sound: false, lead_max_s: 0, tail_max_s: 0 }));
+    await mount();
+    const hear = within(panel()).getByRole("button", { name: "▶ Hear it" });
+    expect(hear).toBeDisabled();
+    expect(hear).toHaveAccessibleDescription("No camera has sound.");
+    expect(within(panel()).getByRole("button", { name: "Room sound: none" })).toHaveAccessibleDescription("No camera has sound.");
   });
 
   it("Hear it says so when the sound can't be played", async () => {
@@ -251,6 +275,37 @@ describe("Export panel: export", () => {
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
     expect(await within(panel()).findByText("Your cut is out of date. Update it on Cuts, then export.")).toBeInTheDocument();
+  });
+
+  it("an export that fails for another reason says so plainly, with the engine's words under Details", async () => {
+    a.exportPremiere.mockRejectedValue(new ApiError(500, "write_failed", "No space left on device"));
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    const line = await within(panel()).findByText("Couldn't export. Try again.");
+    const box = line.closest(".notice") as HTMLElement;
+    expect(within(box).getByText("Details")).toBeInTheDocument();
+    expect(box.querySelector("details pre")).toHaveTextContent("write_failed: No space left on device");
+  });
+
+  it("an export that can't reach the engine says so, with no Details", async () => {
+    a.exportPremiere.mockRejectedValue(new ApiError(0, "network", "Failed to fetch"));
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    const line = await within(panel()).findByText("Can't reach the engine. Try again once it's back.");
+    expect(line.closest(".notice")!.querySelector("details")).toBeNull();
+  });
+
+  it("a refused change says so plainly, with the engine's words under Details; no_sound is the engine's own sentence", async () => {
+    await mount();
+    a.patchExport.mockRejectedValueOnce(new ApiError(400, "invalid_body", "lead_s: Input should be less than or equal to 600"));
+    fireEvent.click(within(group("Start")).getByRole("button", { name: "One second more" }));
+    const line = await within(panel()).findByText("Couldn't save that change. Try again.");
+    const box = line.closest(".export-error") as HTMLElement;
+    expect(box.querySelector("details pre")).toHaveTextContent("invalid_body: lead_s: Input should be less than or equal to 600");
+    a.patchExport.mockRejectedValueOnce(new ApiError(400, "no_sound", "Phone has no sound, so it cannot be the room sound."));
+    fireEvent.click(within(group("Start")).getByRole("button", { name: "One second more" }));
+    const ns = await within(panel()).findByText("Phone has no sound, so it cannot be the room sound.");
+    expect(ns.closest(".export-error")!.querySelector("details")).toBeNull();
   });
 
   it("before a cut exists: Make your cut first, with a link to Cuts, and nothing to export", async () => {

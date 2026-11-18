@@ -372,7 +372,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **One Esc closes one layer**: the top one. The Esc stops there, so nothing behind it also reacts (a busy dialog takes the Esc and stays open).
 - **`topLayerOpen()` is the single gate.** Screen shortcuts (Space, ⌫, ⌘Z and the rest) return early while it is true. There is no `modalOpen()`; do not add a second gate.
 - **⇧J** toggles the jobs popover.
-- **⌥1–6** switch steps. The app bar lets ⇧J and ⌥1–6 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
+- **⌥1–7** switch steps. The app bar lets ⇧J and ⌥1–7 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
 - **The one deliberate variant**: the app bar checks `layerCount()` (zero, or one when that one is its own jobs popover) instead of `topLayerOpen()`, so ⇧J can close the popover it opened. Nothing else uses `layerCount()`.
 
 ## 9. Patterns

@@ -27,28 +27,30 @@ const placed = new Set(["ok", "needs_review", "manual"]);
 export const roomCamera = (view: ExportView) => view.cameras.find((c) => c.camera_id === view.room_camera_id) ?? null;
 
 /**
- * Why a handle can't go further, or moved: the line under Start or End. Null when it is free.
+ * Why each of an end's buttons stopped, or why the handle moved: `less` for −, `more` for + (null when it is free).
  * The room camera is named only when its sound is what stops the handle: another camera's sound reaches
  * further (and every camera's picture reaches at least as far as its own sound).
  */
-export function endsNote(view: ExportView, edge: "start" | "end"): string | null {
+export function endsNotes(view: ExportView, edge: "start" | "end"): { less: string | null; more: string | null } {
   const eff = view.effective;
   const lim = view.limits;
-  if (!eff || !lim) return null;
+  if (!eff || !lim) return { less: null, more: null };
   const start = edge === "start";
   const want = start ? view.settings.lead_s : view.settings.tail_s;
   const got = start ? eff.lead_s : eff.tail_s;
   const min = start ? lim.lead_min : lim.tail_min;
   const max = start ? lim.lead_max : lim.tail_max;
-  if (got <= min && (want < min || got < max)) return `The fades need at least ${secs(min)}.`;
-  if (got < max) return null;
+  const less = got <= min ? `The fades need at least ${secs(min)}.` : null;
+  if (got < max || want < min) return { less, more: null };
   const room = roomCamera(view);
   const reach = (c: RoomCamera) => (start ? c.lead_max_s : c.tail_max_s);
   const roomStops = !!room && reach(room) <= max && view.cameras.some((c) => c.has_sound && reach(c) > reach(room));
   const moved = want > got;
-  if (!roomStops || !room) return start ? "No camera has picture before this." : "No camera has picture after this.";
-  if (start) return moved ? `${room.label}'s sound starts later: the start moved to ${secs(got)} before the music.` : `${room.label}'s sound starts here.`;
-  return moved ? `${room.label}'s sound ends earlier: the end moved to ${secs(got)} after the music.` : `${room.label}'s sound ends here.`;
+  let more: string;
+  if (!roomStops || !room) more = start ? "No camera has picture before this." : "No camera has picture after this.";
+  else if (start) more = moved ? `${room.label}'s sound starts later: the start moved to ${secs(got)} before the music.` : `${room.label}'s sound starts here.`;
+  else more = moved ? `${room.label}'s sound ends earlier: the end moved to ${secs(got)} after the music.` : `${room.label}'s sound ends here.`;
+  return { less, more };
 }
 
 /** How long a fade may be: a picture or room fade no longer than the start or end (so the fades never overlap). */
@@ -96,30 +98,33 @@ export function blockedText(reason: ExportBlockedReason | null): { title: string
   }
 }
 
-/** A refused or failed export, in plain words. */
-export function exportErrorText(e: unknown): string {
-  const err = e instanceof ApiError ? e : null;
-  if (!err) return "Couldn't export. Try again.";
-  if (err.status === 0) return "Can't reach the engine. Try again once it's back.";
-  switch (err.code) {
-    case "no_edit":
-      return "Make your cut first, then export.";
-    case "edit_stale":
-      return "Your cut is out of date. Update it on Cuts, then export.";
-    case "no_analysis":
-      return "Wait for the music analysis to finish, then export.";
-    case "master_offline":
-      return "The master audio is offline. Reconnect it, then export.";
-    case "music_too_short":
-      return "The music is too short for these fades. Make the fades shorter, then export.";
-    default:
-      return "Couldn't export. Try again.";
-  }
+/** A failure in plain words, and the engine's raw code and detail for a "Details" disclosure (null when the line says it all). */
+export interface ErrorWords {
+  text: string;
+  raw: string | null;
 }
 
-/** A change the engine refused (or couldn't take), in plain words. */
-export function changeErrorText(err: ApiError): string {
-  if (err.code === "no_sound" && err.detail) return err.detail;
-  if (err.status === 0) return "Can't reach the engine. Try again once it's back.";
-  return "Couldn't save that change. Try again.";
+const rawOf = (err: ApiError) => (err.detail ? `${err.code}: ${err.detail}` : err.code);
+
+const EXPORT_WORDS: Record<string, string> = {
+  no_edit: "Make your cut first, then export.",
+  edit_stale: "Your cut is out of date. Update it on Cuts, then export.",
+  no_analysis: "Wait for the music analysis to finish, then export.",
+  master_offline: "The master audio is offline. Reconnect it, then export.",
+  music_too_short: "The music is too short for these fades. Make the fades shorter, then export.",
+};
+
+/** A refused or failed export: the known refusals in plain words; anything else says to try again, with Details. */
+export function exportErrorText(e: unknown): ErrorWords {
+  if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
+  if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  const known = EXPORT_WORDS[e.code];
+  return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: rawOf(e) };
+}
+
+/** A change the engine refused (or couldn't take): no_sound is the engine's own sentence; anything else says to try again, with Details. */
+export function changeErrorText(err: ApiError): ErrorWords {
+  if (err.code === "no_sound" && err.detail) return { text: err.detail, raw: null };
+  if (err.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  return { text: "Couldn't save that change. Try again.", raw: rawOf(err) };
 }

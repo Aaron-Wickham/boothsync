@@ -13,7 +13,8 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   blockedText,
   changeErrorText,
-  endsNote,
+  endsNotes,
+  type ErrorWords,
   ENDS_DEFAULT_S,
   exportErrorText,
   FADE_DEFAULTS,
@@ -37,6 +38,23 @@ import { useToast } from "../ui/Toast";
 import CamChip from "./CamChip";
 
 export type FadePreview = "intro" | "outro";
+
+/** A failure: the plain line, and the engine's raw words under Details when the line doesn't say it all. */
+function ErrorLine({ words, className }: { words: ErrorWords; className: string }) {
+  return (
+    <div className={className} role="alert">
+      <div className="grow stack-tight">
+        <p>{words.text}</p>
+        {words.raw && (
+          <details className="reason-why warn-more">
+            <summary>Details</summary>
+            <pre className="mono">{words.raw}</pre>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export interface ExportPanelProps {
   project: Project;
@@ -75,7 +93,8 @@ function Stepper({
   stepWords,
   unit,
   onStep,
-  note,
+  lessWhy,
+  moreWhy,
   lessOff,
   moreOff,
   extra,
@@ -88,30 +107,40 @@ function Stepper({
   stepWords: string;
   unit?: string;
   onStep: (to: number) => void;
-  note: string | null;
+  /** why − stopped (shown while it is disabled) */
+  lessWhy: string | null;
+  /** why + stopped, or why the value moved */
+  moreWhy: string | null;
   lessOff: boolean;
   moreOff: boolean;
   extra?: ReactNode;
 }) {
   const id = useId();
-  const why = note ? id : undefined;
+  const lessNote = lessOff ? lessWhy : null;
+  const lessId = lessNote ? `${id}-less` : undefined;
+  const moreId = moreWhy ? `${id}-more` : undefined;
   return (
     <div className="export-stepper stack-tight" role="group" aria-label={label}>
       <div className="row">
         <span className="muted term">{term}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} less`} disabled={lessOff} aria-describedby={lessOff ? why : undefined} onClick={() => onStep(less)}>
+        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} less`} disabled={lessOff} aria-describedby={lessId} onClick={() => onStep(less)}>
           −
         </button>
         <span className="mono export-value">{secs(value)}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} more`} disabled={moreOff} aria-describedby={moreOff ? why : undefined} onClick={() => onStep(more)}>
+        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} more`} disabled={moreOff} aria-describedby={moreOff ? moreId : undefined} onClick={() => onStep(more)}>
           +
         </button>
         {unit && <span className="muted help">{unit}</span>}
         {extra}
       </div>
-      {note && (
-        <p id={id} className="muted disabled-reason">
-          {note}
+      {lessNote && (
+        <p id={lessId} className="muted disabled-reason">
+          {lessNote}
+        </p>
+      )}
+      {moreWhy && (
+        <p id={moreId} className="muted disabled-reason">
+          {moreWhy}
         </p>
       )}
     </div>
@@ -128,6 +157,7 @@ function Ends({ view, patch }: { view: ExportView; patch: ExportHook["patch"] })
     const min = start ? lim.lead_min : lim.tail_min;
     const max = start ? lim.lead_max : lim.tail_max;
     const name = start ? "Start" : "End";
+    const why = endsNotes(view, edge);
     return (
       <Stepper
         label={name}
@@ -138,7 +168,8 @@ function Ends({ view, patch }: { view: ExportView; patch: ExportHook["patch"] })
         stepWords="One second"
         unit={start ? "before the music" : "after the music"}
         onStep={(to) => void patch({ [key]: Math.round(to) })}
-        note={endsNote(view, edge)}
+        lessWhy={why.less}
+        moreWhy={why.more}
         lessOff={got <= min}
         moreOff={got >= max}
         extra={
@@ -206,7 +237,8 @@ function RoomSound({ project, view, patch, player }: { project: Project; view: E
     checked: c.camera_id === roomId,
     onSelect: () => void patch({ room_camera_id: c.camera_id }),
   }));
-  const noListen = room && !listen ? `${room.label} has no sound before the music.` : null;
+  const noSound = !view.cameras.some((c) => c.has_sound);
+  const noListen = noSound ? "No camera has sound." : room && !listen ? `${room.label} has no sound before the music.` : null;
 
   return (
     <div className="export-section export-room stack-tight">
@@ -229,7 +261,8 @@ function RoomSound({ project, view, patch, player }: { project: Project; view: E
               </span>
             </>
           }
-          disabled={!view.cameras.some((c) => c.has_sound)}
+          disabled={noSound}
+          describedBy={noSound ? why : undefined}
         />
         <Button onClick={hear} disabled={!listen && !hearing} aria-describedby={noListen ? why : undefined}>
           {hearing ? "■ Stop" : "▶ Hear it"}
@@ -267,13 +300,8 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
           const max = fadeMax(view, f.key);
           const lessOff = v <= FADE_MIN_S;
           const moreOff = v + FADE_STEP_S > max + 1e-9;
-          const note = moreOff
-            ? f.key === "crossfade_s" || max >= 10
-              ? `${secs(max)} at most.`
-              : "No longer than the time before or after the music."
-            : lessOff
-              ? `${secs(FADE_MIN_S)} at least.`
-              : null;
+          const moreWhy = moreOff ? (f.key === "crossfade_s" || max >= 10 ? `${secs(max)} at most.` : "No longer than the time before or after the music.") : null;
+          const lessWhy = lessOff ? `${secs(FADE_MIN_S)} at least.` : null;
           return (
             <Stepper
               key={f.key}
@@ -284,7 +312,8 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
               more={v + FADE_STEP_S}
               stepWords="Half a second"
               onStep={(to) => void patch({ [f.key]: Math.round(to * 2) / 2 })}
-              note={note}
+              lessWhy={lessWhy}
+              moreWhy={moreWhy}
               lessOff={lessOff}
               moreOff={moreOff}
             />
@@ -308,7 +337,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, playe
   const reveal = useRevealExport(project.id);
   const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<ErrorWords | null>(null);
   const { view, status, patch } = exp;
 
   const run = async () => {
@@ -377,11 +406,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, playe
           </div>
           <Fades view={view} patch={patch} />
         </div>
-        {exp.error && (
-          <p className="reason refused" role="alert">
-            {changeErrorText(exp.error)}
-          </p>
-        )}
+        {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">
           {last && (
             <div className="export-result stack-tight" role="status" aria-label="Export result">
@@ -410,7 +435,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, playe
               ))}
             </ul>
           )}
-          {failed && <Notice tone="error">{failed}</Notice>}
+          {failed && <ErrorLine className="notice error" words={failed} />}
           <Button variant="primary" size="lg" className="export-go" busy={exporting} busyLabel="Exporting…" onClick={() => void run()}>
             {view.last_export ? "Export again" : "Export to Premiere"}
           </Button>
