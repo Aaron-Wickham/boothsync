@@ -1,0 +1,171 @@
+"""Vertical framing routes: per-camera Fixed / Follow the DJ, finding people, the people samples."""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from conftest import make_video
+from setcut.edit import people
+from setcut.edit.people import Box, load_people
+
+from test_api import (  # noqa: F401  (fixtures + helpers)
+    all_recs, client, import_and_wait_proxies, new_camera, new_project, project, wait_for,
+)
+
+
+@pytest.fixture
+def fake_vision(monkeypatch):
+    calls = []
+
+    def detect(frame):
+        calls.append(frame.shape)
+        return [Box(x=0.45, w=0.12, h=0.3, conf=0.9)]
+
+    monkeypatch.setattr(people, "detect", detect)
+    return calls
+
+
+def _people_jobs(client, pid):
+    return [j for j in client.get(f"/api/projects/{pid}/jobs").json() if j["kind"] == "people"]
+
+
+def _settled(client, pid):
+    return all(j["status"] not in ("queued", "running") for j in _people_jobs(client, pid))
+
+
+def _framing(client, pid):
+    r = client.get(f"/api/projects/{pid}/framing")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_framing_defaults_then_patch_merges(client):
+    pid = new_project(client)
+    a, b = new_camera(client, pid), new_camera(client, pid)
+    assert _framing(client, pid) == {
+        "framing": {a: {"mode": "fixed", "x": 0.5}, b: {"mode": "fixed", "x": 0.5}},
+        "people": {a: "none", b: "none"},
+    }
+    r = client.patch(f"/api/projects/{pid}/framing", json={a: {"x": 0.3}})
+    assert r.status_code == 200, r.text
+    assert r.json()["framing"][a] == {"mode": "fixed", "x": 0.3}
+    r = client.patch(f"/api/projects/{pid}/framing", json={a: {"mode": "follow"}, b: {"x": 0.7}})
+    assert r.json()["framing"] == {a: {"mode": "follow", "x": 0.3}, b: {"mode": "fixed", "x": 0.7}}
+    assert _framing(client, pid)["framing"] == r.json()["framing"]
+    assert project(client, pid)["vertical_framing"][a] == {"mode": "follow", "x": 0.3}
+
+
+@pytest.mark.parametrize("body,error", [
+    ({"nope": {"x": 0.2}}, "unknown_camera"),
+    (None, "invalid_framing"),
+    ([1], "invalid_framing"),
+])
+def test_patch_rejects_body(client, body, error):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    r = client.patch(f"/api/projects/{pid}/framing", json=body)
+    assert r.status_code == 400 and r.json()["error"] == error, r.text
+    assert _framing(client, pid)["framing"][cam] == {"mode": "fixed", "x": 0.5}  # nothing stored
+
+
+@pytest.mark.parametrize("bad", [{"x": 1.5}, {"x": -0.1}, {"mode": "wobble"}, {"y": 0.1}, 3])
+def test_patch_rejects_value(client, bad):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    r = client.patch(f"/api/projects/{pid}/framing", json={cam: bad})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_framing", r.text
+    assert _framing(client, pid)["framing"][cam] == {"mode": "fixed", "x": 0.5}
+
+
+def test_patch_all_or_nothing(client):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    r = client.patch(f"/api/projects/{pid}/framing", json={cam: {"x": 0.2}, "nope": {"x": 0.2}})
+    assert r.status_code == 400
+    assert _framing(client, pid)["framing"][cam]["x"] == 0.5
+
+
+def test_unknown_project_is_404(client):
+    assert client.get("/api/projects/nope/framing").status_code == 404
+
+
+def test_find_people_queues_one_job_per_recording(client, tmp_path, fake_vision):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    other = new_camera(client, pid)
+    clips = [make_video(tmp_path, n, seconds=1.0) for n in ("a.mp4", "b.mp4")]
+    import_and_wait_proxies(client, pid, cam, clips)
+    recs = all_recs(project(client, pid))
+    assert len(recs) == 2
+    r = client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    assert r.status_code == 200, r.text
+    assert sorted(j["target"] for j in r.json()["jobs"]) == sorted(x["id"] for x in recs)
+    wait_for(lambda: _settled(client, pid), "people jobs")
+    assert [j["status"] for j in _people_jobs(client, pid)] == ["done", "done"]
+    pdir = client.app.state.store.project_dir(pid)
+    for rec in recs:
+        pa = load_people(pdir, rec["id"], rec["proxy_path"])
+        assert pa is not None and pa.samples[0] == [Box(x=0.45, w=0.12, h=0.3, conf=0.9)]
+    assert _framing(client, pid)["people"] == {cam: "done", other: "none"}
+    # done ones are skipped
+    r = client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    assert r.json()["jobs"] == []
+    # the samples, for the UI's own follow path
+    s = client.get(f"/api/projects/{pid}/people/{recs[0]['id']}")
+    assert s.status_code == 200 and s.json()["rate"] == 4.0
+    assert s.json()["samples"][0] == [{"x": 0.45, "w": 0.12, "h": 0.3, "conf": 0.9}]
+    # a replaced proxy makes them stale
+    future = os.stat(recs[0]["proxy_path"]).st_mtime + 10
+    os.utime(recs[0]["proxy_path"], (future, future))
+    s = client.get(f"/api/projects/{pid}/people/{recs[0]['id']}")
+    assert s.status_code == 404 and s.json()["error"] == "no_people"
+    assert _framing(client, pid)["people"][cam] == "none"
+    r = client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    assert [j["target"] for j in r.json()["jobs"]] == [recs[0]["id"]]
+    wait_for(lambda: _settled(client, pid), "re-run")
+    assert _framing(client, pid)["people"][cam] == "done"
+
+
+def test_find_people_failed_and_running(client, tmp_path, monkeypatch):
+    import threading
+
+    gate = threading.Event()
+
+    def stuck(frame):
+        gate.wait(10)
+        raise RuntimeError("Vision failed")
+
+    monkeypatch.setattr(people, "detect", stuck)
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, "a.mp4", seconds=1.0)])
+    client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    wait_for(lambda: _framing(client, pid)["people"][cam] == "running", "running")
+    assert client.post(f"/api/projects/{pid}/framing/{cam}/find-people").json()["jobs"] == []  # one at a time
+    gate.set()
+    wait_for(lambda: _framing(client, pid)["people"][cam] == "failed", "failed")
+    d = client.app.state.store.project_dir(pid) / "analysis" / "people"
+    assert not d.exists() or list(d.iterdir()) == []
+    # retry runs it again through the same submit
+    job = _people_jobs(client, pid)[0]
+    monkeypatch.setattr(people, "detect", lambda f: [])
+    r = client.post(f"/api/jobs/{job['id']}/retry")
+    assert r.status_code == 200, r.text
+    wait_for(lambda: _framing(client, pid)["people"][cam] == "done", "done after retry")
+
+
+def test_find_people_unknown_camera(client):
+    pid = new_project(client)
+    r = client.post(f"/api/projects/{pid}/framing/nope/find-people")
+    assert r.status_code == 404 and r.json()["error"] == "unknown_camera"
+
+
+def test_people_samples_missing(client, tmp_path):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, "a.mp4", seconds=1.0)])
+    rec = all_recs(project(client, pid))[0]
+    r = client.get(f"/api/projects/{pid}/people/{rec['id']}")
+    assert r.status_code == 404 and r.json()["error"] == "no_people"
+    assert client.get(f"/api/projects/{pid}/people/nope").status_code == 404
