@@ -183,7 +183,7 @@ describe("Edit panel: generate", () => {
     p = within(await panel());
     expect(p.getByRole("button", { name: "Generate edit" })).toBeDisabled();
     expect(p.getByText("Sync at least one camera to generate an edit.")).toBeInTheDocument();
-    expect(p.getByRole("link", { name: "Go to sync review" })).toHaveAttribute("href", "/p/p1/sync");
+    expect(p.getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
   it("says when the saved edit couldn't be read and offers Generate edit", async () => {
@@ -659,7 +659,7 @@ describe("Disabled controls name their reason for every control", () => {
     }
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(describedBy(p.getByRole("radiogroup", { name: "Energy" }))).toContain(reason);
-    expect(p.getByRole("link", { name: "Go to sync review" })).toHaveAttribute("href", "/p/p1/sync");
+    expect(p.getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
     expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
     await press(75);
     const s = within(inspector());

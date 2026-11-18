@@ -47,7 +47,7 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "⌥0", action: "Reset nudge" },
   { keys: "⇧↵", action: "Accept as synced (focus in the inspector)" },
   { keys: "M", action: "Set offset by hand" },
-  { keys: "⌘↵", action: "Continue to timeline" },
+  { keys: "⌘↵", action: "Continue to Drops" },
 ];
 
 export const TIMELINE_SHORTCUTS: Shortcut[] = [

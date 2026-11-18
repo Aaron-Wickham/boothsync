@@ -180,8 +180,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .dialog .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: transparent; }
 .dialog .btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 88%, var(--text)); }
 /* Import's next-step strip sticks under the app bar (the window scrolls, not .workspace); the counts line sits under it. */
+.sync-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.sync-head .right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .import-strip { position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); margin: var(--sp-3) 0 var(--sp-2); background: var(--bg); }
-.import-strip .next-step { box-shadow: 0 1px 0 var(--bg); }
+.sync-strip { position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); margin: var(--sp-3) 0 var(--sp-2); background: var(--bg); }
+.import-strip .next-step, .sync-strip .next-step { box-shadow: 0 1px 0 var(--bg); }
 .next-step-reason { font-size: var(--fs-sm); }
 .next-step-link { display: inline-flex; align-items: center; min-height: var(--hit-min); font-size: var(--fs-sm); }
 .import-counts { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
@@ -230,7 +233,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .rec-cell.proxy, .rec-cell.syncc { min-width: 0; }
 .path-input { display: flex; flex-direction: column; gap: var(--sp-1); }
 
-/* ---- Sync review ---- */
+/* ---- Sync ---- */
 .stack-gap { margin-bottom: var(--sp-4); }
 .sync-split {
   display: grid; grid-template-columns: minmax(var(--sync-pane-min), auto) auto minmax(0, 1fr);
@@ -254,6 +257,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .sync-table tbody tr:hover { background: var(--surface-2); }
 .sync-table tbody tr.selected { background: var(--selected-bg); box-shadow: inset 2px 0 0 var(--accent); }
 .sync-table tbody tr.offline .strong { color: var(--text-muted); }
+.sync-table .check-cell { max-width: var(--reason-max-w); overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); }
 .sync-table .progress-bar { margin-top: var(--sp-1); width: 100%; }
 .status-cell { gap: var(--sp-1); }
 .inspector h2 { outline-offset: 2px; }
@@ -329,7 +333,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tile.selected .tile-box { border-color: var(--accent); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
 .tile-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity var(--t-fast); }
 .tile-box video[hidden] { display: none; }
-/* a frame still seeking is not the answer (as in Sync review) */
+/* a frame still seeking is not the answer (as in Sync) */
 .tile.seeking .tile-box video { opacity: var(--disabled-opacity); }
 .tile-select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; background: transparent; border: 0; cursor: pointer; }
 .tile-select:focus-visible { outline-offset: calc(-1 * var(--sp-1)); }

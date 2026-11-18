@@ -679,7 +679,7 @@ export default function SyncInspector(props: Props) {
             </div>
 
             <div className="row audition">
-              <button type="button" className="btn" data-space="audition" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
+              <button type="button" className="btn sync-listen" data-space="audition" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
                 {playing ? "❚❚ Stop" : "▶ Audition"}
               </button>
               {auditionReason && <span className="muted">{auditionReason}</span>}
@@ -695,7 +695,7 @@ export default function SyncInspector(props: Props) {
             )}
 
             {hasResult && (
-              <div className="row nudge">
+              <div className="row nudge sync-nudge">
                 <span className="field-label">Nudge</span>
                 {nudgeBtns.map(([d, text, words, key]) => (
                   <button key={text} type="button" className="btn mono" data-space="audition" title={`${text} (${key})`} aria-label={`Nudge ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
@@ -731,7 +731,7 @@ export default function SyncInspector(props: Props) {
 
             <div className="row actions">
               {stored === "needs_review" && (
-                <button type="button" className="btn" title="Accept as synced (⇧↵)" disabled={!canAccept} onClick={() => void accept()}>
+                <button type="button" className="btn sync-accept" title="Accept as synced (⇧↵)" disabled={!canAccept} onClick={() => void accept()}>
                   {accepting ? "Accepting…" : "Accept as synced"}
                 </button>
               )}

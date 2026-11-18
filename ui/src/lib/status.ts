@@ -25,7 +25,7 @@ const CLASSES: Record<DisplayStatus, string> = {
 };
 
 export const statusLabel = (s: DisplayStatus): string => LABELS[s];
-/** Import's wording (Phase 2): "Needs a listen" for needs_review; Sync review and Timeline keep statusLabel until they are redesigned. */
+/** Import's wording (Phase 2): "Needs a listen" for needs_review; Timeline keeps statusLabel until it is redesigned. */
 export const importStatusLabel = (s: DisplayStatus): string => (s === "needs_review" ? "Needs a listen" : LABELS[s]);
 /** Sync screen wording (Phase 3). */
 const SYNC_LABELS: Record<DisplayStatus, string> = {

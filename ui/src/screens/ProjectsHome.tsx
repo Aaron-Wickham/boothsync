@@ -26,7 +26,7 @@ function SyncBadge({ p }: { p: ProjectSummary }) {
   const s = p.sync_summary;
   if (!s) return null;
   const needs = (n: number) => (n === 1 ? "1 needs" : `${n} need`);
-  // "a listen", as Import and the step bar say it (Sync review keeps its wording until it is redesigned)
+  // "a listen", as Import and the step bar say it (and now Sync)
   const badges = [
     s.manual_required > 0 && <span key="o" className="badge manual">{needs(s.manual_required)} offset</span>,
     s.review > 0 && <span key="r" className="badge review">{needs(s.review)} a listen</span>,

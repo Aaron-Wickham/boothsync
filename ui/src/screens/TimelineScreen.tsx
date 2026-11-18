@@ -1011,7 +1011,7 @@ export default function TimelineScreen() {
             ▲
           </span>
           <span className="grow">
-            {`${gate}.`} Spot-check here or <Link to={`/p/${project.id}/sync`}>Go to sync review</Link>
+            {`${gate}.`} Spot-check here or <Link to={`/p/${project.id}/sync`}>Go to Sync</Link>
           </span>
         </div>
       )}

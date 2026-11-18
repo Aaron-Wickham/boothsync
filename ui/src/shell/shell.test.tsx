@@ -11,7 +11,7 @@ vi.mock("../api/client", async (orig) => {
   return {
     ...actual,
     api: {
-      // the Sync review route renders the real screen
+      // the Sync route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(),
@@ -55,6 +55,7 @@ function renderAt(path = "/p/p1/import") {
 beforeEach(() => {
   // the Import tour opens on a first visit; these tests are about the frame around it
   localStorage.setItem("setcut:tour:import", "1");
+  localStorage.setItem("setcut:tour:sync", "1");
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
   vi.mocked(subscribe).mockImplementation((cb) => {
@@ -590,6 +591,11 @@ describe("keyboard, title and announcements", () => {
   it("uses the screen name when idle", async () => {
     renderAt("/p/p1/timeline");
     await waitFor(() => expect(document.title).toBe("Timeline · #012 Warehouse · SetCut"));
+  });
+
+  it("calls the Sync screen Sync in the tab title", async () => {
+    renderAt("/p/p1/sync");
+    await waitFor(() => expect(document.title).toBe("Sync · #012 Warehouse · SetCut"));
   });
 
   it("announces job completions with the sync result, not progress", async () => {

@@ -396,7 +396,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             {!engineDown && block?.link && (
               <>
                 {" "}
-                <Link to={`/p/${project.id}/sync`}>Go to sync review</Link>
+                <Link to={`/p/${project.id}/sync`}>Go to Sync</Link>
               </>
             )}
           </Why>
@@ -441,7 +441,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                   {block.link && (
                     <>
                       {" "}
-                      <Link to={`/p/${project.id}/sync`}>Go to sync review</Link>
+                      <Link to={`/p/${project.id}/sync`}>Go to Sync</Link>
                     </>
                   )}
                 </Why>

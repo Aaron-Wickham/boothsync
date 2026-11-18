@@ -116,7 +116,7 @@ export interface AnalysisBrief {
 }
 export interface Block {
   text: string;
-  /** offer "Go to sync review" */
+  /** offer "Go to Sync" */
   link: boolean;
 }
 

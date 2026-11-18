@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Job, Project } from "../api/types";
 import type { JobStats } from "./jobs";
 
-const SCREENS: Record<string, string> = { import: "Import", sync: "Sync review", timeline: "Timeline" };
+const SCREENS: Record<string, string> = { import: "Import", sync: "Sync", timeline: "Timeline" };
 
 export function screenName(pathname: string): string {
   if (pathname === "/") return "Projects";
@@ -11,13 +11,13 @@ export function screenName(pathname: string): string {
 
 /**
  * Priority: "{n} failed" > "{pct}%" while jobs run > "Ready to review" (plus "· n need attention")
- * once a sync finished and the user has not opened Sync review since > "{screen}".
+ * once a sync finished and the user has not opened Sync since > "{screen}".
  * Always followed by "· {project} · SetCut".
  */
 export function useDocumentTitle(pathname: string, project: Project | null, jobs: Job[], stats: JobStats, attention: number) {
   const [ready, setReady] = useState(false);
   const wasActive = useRef(false);
-  const onSync = screenName(pathname) === "Sync review";
+  const onSync = screenName(pathname) === "Sync";
 
   useEffect(() => {
     if (stats.active > 0) setReady(false);
