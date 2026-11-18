@@ -547,25 +547,29 @@ export function motionZoom(shot: Pick<Shot, "start" | "end" | "motion">, fx: Eff
 }
 
 const shownStrength = (m: MotionHere) => Math.round(m.setting.intensity * m.factor);
+/** on with strength 0 zooms nothing: the engine treats it as off, and so do the words */
+const active = (s: EffectSetting) => s.on && s.intensity > 0;
 /** strength × 12 / 100 × factor, in whole % (0 when off) */
-const zoomPctOf = (m: MotionHere) => (m.setting.on ? Math.round(m.setting.intensity * m.factor * MOTION_MAX) : 0);
+const zoomPctOf = (m: MotionHere) => (active(m.setting) ? Math.round(m.setting.intensity * m.factor * MOTION_MAX) : 0);
 /** "30", or "off" */
-const motionWord = (m: MotionHere) => (m.setting.on ? String(shownStrength(m)) : "off");
+const motionWord = (m: MotionHere) => (active(m.setting) ? String(shownStrength(m)) : "off");
 
 /** A level's result. `upTo`: whole set and song show their stored strength and the zoom on drops. */
 function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, upTo = false): MotionResult {
   const shown = upTo ? { ...m, factor: 1 } : m;
   const zoomPct = zoomPctOf(shown);
   const on = m.setting.on;
-  const zoom = !on ? "Motion off" : upTo ? `Zoom in up to ${zoomPct}% on drops` : `Zoom in ${zoomPct}%`;
+  const live = active(m.setting);
+  const zoom = !live ? "Motion off" : upTo ? `Zoom in up to ${zoomPct}% on drops` : `Zoom in ${zoomPct}%`;
   const text = own
     ? customLine(own.levelName, own.next, motionWord(own.next))
-    : !on
+    : !live
       ? `Motion off · from ${m.name}`
       : `Motion: zoom in ${upTo ? "up to " : ""}${zoomPct}% · from ${m.name}`;
   return { setting: { on, intensity: shownStrength(shown) }, zoomPct, source: m.from, own: own != null, zoom, text };
 }
 
+/** A section shows the value at its midpoint (where an override keyed inside it, or its song, is found). */
 const sectionHere = (fx: EffectSettings, a: Data, p: EffectivePart, after: MotionSource | null = null) => motionHere(fx, a, p, owner(a.songs, mid(p)), after);
 
 function sectionMotion(fx: EffectSettings, a: Data, p: EffectivePart): MotionResult {

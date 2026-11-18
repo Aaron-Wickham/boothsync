@@ -565,3 +565,37 @@ describe("motionMarks: amber dots on the Motion step", () => {
     expect(motionMarks(fxs(), null, DATA)).toEqual([]);
   });
 });
+
+describe("Motion: review fixes", () => {
+  it("on with strength 0 reads as Motion off (the engine treats it as inactive); the switch still shows on", () => {
+    const zero = fxs({ motion: ON(0) });
+    expect(effectiveMotion(SET, zero, DATA, MEDIT)).toMatchObject({ setting: ON(0), zoomPct: 0, zoom: "Motion off" });
+    expect(effectiveMotion(DROPS, zero, DATA, MEDIT)).toMatchObject({ zoomPct: 0, zoom: "Motion off", text: "Motion off · from Whole set" });
+    expect(effectiveMotion(BUILDS, fxs({ motion: ON(0), kinds: { build: ON(40) } }), DATA, MEDIT).text).toBe("Custom for all builds · Whole set: off · ↺ Reset");
+    expect(motionZoom(shot(20, 50), zero, DATA)).toBe(0);
+  });
+
+  it("a cut straddling a section or song boundary belongs where its midpoint is", () => {
+    // 90–130: midpoint 110, Build 1 of Song 2 (not Groove 1 of Song 1)
+    const fx = fxs({ songs: [{ t: 150, motion: ON(80) }], parts: [{ t: 60, effects: { motion: ON(30) } }] });
+    expect(motionAt(shot(90, 130), fx, DATA)).toEqual({ setting: ON(80), factor: 0.85, level: "song" });
+    // 10–40: midpoint 25, Drop 1's own value, not Build 1's
+    const parts = fxs({ parts: [{ t: 10, effects: { motion: ON(5) } }, { t: 30, effects: { motion: ON(70) } }] });
+    expect(motionAt(shot(10, 40), parts, DATA)).toEqual({ setting: ON(70), factor: 1, level: "section" });
+    expect(motionAt(shot(0, 22), parts, DATA)).toEqual({ setting: ON(5), factor: 1, level: "section" });
+  });
+
+  it("a midpoint outside every section skips section and section type: song or whole set × 0.5", () => {
+    const gap = { ...DATA, parts: DATA.parts.filter((p) => p.end <= 50) } as unknown as AnalysisData;
+    const fx = fxs({ kinds: { drop: ON(40), groove: ON(90) }, parts: [{ t: 70, effects: { motion: ON(90) } }] });
+    expect(motionAt(shot(60, 80), fx, gap)).toEqual({ setting: ON(50), factor: OUTSIDE_FACTOR, level: "set" });
+    expect(motionAt(shot(60, 80), { ...fx, songs: [{ t: 10, motion: ON(80) }] }, gap)).toEqual({ setting: ON(80), factor: OUTSIDE_FACTOR, level: "song" });
+  });
+
+  it("a song: a section override in the neighbouring song is not beneath it and does not change it", () => {
+    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(30) } }] });
+    expect(motionBeneath(SONG1, fx, DATA, null)).toEqual([]);
+    expect(motionBeneath(SONG2, fx, DATA, null)).toEqual([{ label: "Drop 1", t: 120, kind: "section", value: ON(30) }]);
+    expect(effectiveMotion(SONG1, fx, DATA, null)).toMatchObject({ setting: ON(50), source: "set", own: false });
+  });
+});
