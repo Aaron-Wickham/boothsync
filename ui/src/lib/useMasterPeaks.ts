@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api } from "../api/client";
 import type { View } from "./timeline";
 import type { Bands } from "./waveBands";
 
@@ -19,21 +19,11 @@ export const PEAKS_DEBOUNCE_MS = 150;
 const MAX_POINTS = 4000;
 
 /**
- * Set for the session once the engine answers a banded request with an error (not a network
- * failure): it can't do bands, so later views ask for plain peaks only.
- */
-let bandsUnsupported = false;
-/** Tests: forget a previous engine's answer. */
-export function resetBandsSupport() {
-  bandsUnsupported = false;
-}
-
-/**
  * Master peaks for the visible part of the master, one point per px, refetched 150 ms after the
  * view settles. The previous result stays until the new one lands (the lane stretches it).
  * Asks for frequency bands; when that request fails it asks again for plain peaks, so the lane
- * falls back to the single-colour waveform and only says "unavailable" when both fail. An engine
- * that refuses bands is remembered for the session.
+ * falls back to the single-colour waveform and only says "unavailable" when both fail. Each view
+ * asks again (no session latch); a master without band data is drawn plain by `usableBands`.
  */
 export function useMasterPeaks(projectId: string, enabled: boolean, view: View, masterDuration: number, widthPx: number) {
   const [span, setSpan] = useState<MasterPeaks | null>(null);
@@ -49,12 +39,9 @@ export function useMasterPeaks(projectId: string, enabled: boolean, view: View, 
     let live = true;
     const timer = setTimeout(() => {
       const plain = () => (live ? api.waveform(projectId, "master", start, end, points) : Promise.reject(new Error("stale")));
-      const banded = () =>
-        api.waveform(projectId, "master", start, end, points, { bands: true }).catch((e: unknown) => {
-          if (e instanceof ApiError && e.status !== 0) bandsUnsupported = true;
-          return plain();
-        });
-      (bandsUnsupported ? plain() : banded())
+      api
+        .waveform(projectId, "master", start, end, points, { bands: true })
+        .catch(plain)
         .then(
           (r) => {
             if (!live) return;

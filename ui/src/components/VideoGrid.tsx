@@ -113,7 +113,7 @@ function CameraTile(p: TileProps) {
   else if (!active) slate = "No footage here";
   else if (!active.hasProxy) slate = proxySlate(active);
   else if (failed.has(active.recId)) {
-    slate = "Couldn't load the proxy.";
+    slate = "Couldn't load the preview.";
     const id = active.recId;
     retry = () => {
       setFailed((cur) => {
@@ -200,7 +200,7 @@ function CameraTile(p: TileProps) {
                 <>
                   {" "}
                   <button type="button" className="btn ghost inline-btn" onClick={retry}>
-                    Retry
+                    Try again
                   </button>
                 </>
               )}

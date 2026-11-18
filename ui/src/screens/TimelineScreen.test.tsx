@@ -20,7 +20,6 @@ vi.mock("../api/client", async (orig) => {
 
 import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
-import { resetBandsSupport } from "../lib/useMasterPeaks";
 
 const a = vi.mocked(api);
 let emit: (e: EngineEvent) => void = () => {};
@@ -77,7 +76,6 @@ let pause: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  resetBandsSupport();
   localStorage.setItem("setcut:tour:drops", "1"); // the Drops tour (it holds the keys while open) has its own tests in DropsPanel.test
   seeStepTours(); // so do the Cuts, Motion and Clips tours: their tests are at the end of this file
   vi.mocked(subscribe).mockImplementation((cb) => {
@@ -246,7 +244,7 @@ describe("Timeline: master waveform", () => {
     expect(screen.queryByText(/Waveform unavailable/)).toBeNull();
   });
 
-  it("an engine that refuses bands is remembered: later views ask for plain peaks only", async () => {
+  it("no session latch: a refused banded request falls back for that view only; the next view asks for bands again", async () => {
     a.waveform.mockImplementation(async (...args: unknown[]) => {
       if ((args[5] as { bands?: boolean } | undefined)?.bands) throw new ApiError(400, "bad_request", "bands");
       return { peaks: [0, 1] };
@@ -257,8 +255,9 @@ describe("Timeline: master waveform", () => {
     expect(banded()).toBe(1);
     const calls = a.waveform.mock.calls.length;
     fireEvent.keyDown(window, { key: "=", code: "Equal" });
-    await waitFor(() => expect(a.waveform.mock.calls.length).toBeGreaterThan(calls));
-    expect(banded()).toBe(1);
+    await waitFor(() => expect(banded()).toBe(2));
+    await waitFor(() => expect(a.waveform.mock.calls.length).toBe(calls + 2)); // banded, then plain again
+    expect(wave()).toHaveAttribute("data-bands", "false");
   });
 
   it("says when the waveform can't load at all and retries", async () => {
@@ -369,7 +368,7 @@ describe("Timeline: video grid", () => {
     expect(screen.getByTestId("tile-c1")).not.toHaveClass("seeking");
   });
 
-  it("a proxy that fails to load says so and can be retried", async () => {
+  it("a preview that fails to load says so and can be tried again", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 300, pointerId: 1 }); // 600 s, inside Cam 1
@@ -378,10 +377,11 @@ describe("Timeline: video grid", () => {
     const load = vi.spyOn(v1, "load");
     fireEvent(v1, new Event("error"));
     const tile = screen.getByTestId("tile-c1");
-    expect(within(tile).getByText("Couldn't load the proxy.")).toBeInTheDocument();
-    fireEvent.click(within(tile).getByRole("button", { name: "Retry" }));
+    expect(within(tile).getByText("Couldn't load the preview.")).toBeInTheDocument();
+    expect(within(tile).queryByRole("button", { name: "Retry" })).toBeNull(); // one retry wording
+    fireEvent.click(within(tile).getByRole("button", { name: "Try again" }));
     expect(load).toHaveBeenCalled();
-    expect(within(tile).queryByText("Couldn't load the proxy.")).toBeNull();
+    expect(within(tile).queryByText("Couldn't load the preview.")).toBeNull();
   });
 
   it("a proxy still building says it will play when ready", async () => {
