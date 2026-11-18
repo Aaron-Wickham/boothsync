@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
+import MotionLane from "../components/MotionLane";
 import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
 import { PartEffects } from "../components/EffectsSection";
@@ -37,6 +38,7 @@ import { PlaybackController, type Follower, type FollowerVideo } from "../lib/pl
 import { isTyping } from "../lib/shortcuts";
 import { useTimelineStatus } from "../lib/timelineStatus";
 import type { TimelineStep } from "../lib/timelineStep";
+import { stepRows } from "../lib/stepRows";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
@@ -962,8 +964,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             onPan={panView}
           />
         ),
+        motion: <MotionLane shots={shots} view={view} widthPx={widthPx} overlay={dropLines} />,
       }
     : null;
+  // Show suggested drops / Show beat warnings (transport): what the Songs & sections row draws
+  const [showSuggested, setShowSuggested] = useState(true);
+  const [showWarnings, setShowWarnings] = useState(true);
+  const suggested = mapData ? mapData.drops.filter((d) => !d.visible).length : 0;
+  const shows = { suggested, showSuggested, onSuggested: setShowSuggested, showWarnings, onWarnings: setShowWarnings };
 
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
@@ -1046,6 +1054,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         canZoom={canZoom}
         onFollow={following ? null : followNow}
         viewMode={hasEdit ? { value: videoView, onChange: setVideoView } : null}
+        history={history}
+        shows={shows}
       />
 
       <div className={master === "unset" ? "tl-body solo" : "tl-body"}>
@@ -1068,6 +1078,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onZoomAt={zoomAround}
         onPan={pan}
         edit={editSlot}
+        rows={stepRows(step)}
         clipMarks={master !== "unset" ? clipMarks : undefined}
         songMap={{
           head: (
@@ -1093,6 +1104,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               rerunBlocked={ms.rerunBlocked}
               masterDuration={masterDuration}
               editor={mapUi.stripEditor}
+              hidePossible={!showSuggested}
+              hideWarnings={!showWarnings}
             />
           ),
           masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,

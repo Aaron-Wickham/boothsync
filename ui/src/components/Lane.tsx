@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
@@ -88,13 +88,15 @@ interface Props {
   widthPx: number;
   /** ↵ on a block: seek to its start. */
   onSeek: (masterT: number) => void;
+  /** the camera's colour once an edit exists (the collapsed summary line draws coverage in it) */
+  color?: string;
 }
 
 /** One camera's coverage at master-time positions. */
-function Lane({ lane, view, widthPx, onSeek }: Props) {
+function Lane({ lane, view, widthPx, onSeek, color }: Props) {
   const { camera, blocks } = lane;
   return (
-    <div className="tl-lane" role="group" aria-label={`${camera.label} lane`}>
+    <div className="tl-lane" role="group" aria-label={`${camera.label} lane`} style={color ? ({ "--cam-color": color } as CSSProperties) : undefined}>
       {widthPx > 0 &&
         blocks.map((b) => {
           if (b.end < view.start || b.start > view.end) return null;

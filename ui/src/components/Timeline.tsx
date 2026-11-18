@@ -15,6 +15,9 @@ import {
   type View,
 } from "../lib/timeline";
 import type { MasterPeaks } from "../lib/useMasterPeaks";
+import { rowAttrs, type StepRows } from "../lib/stepRows";
+import { bandHeights, bandScale, usableBands } from "../lib/waveBands";
+import { MotionLaneHead } from "./MotionLane";
 import { useCanvasSize } from "./CheckPointStrip";
 import Lane, { LaneHead, type CamChipInfo } from "./Lane";
 
@@ -59,8 +62,13 @@ interface Props {
   /** Pan, seconds. */
   onPan: (dt: number) => void;
   songMap?: SongMapSlots;
-  /** The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes. */
-  edit?: { head: ReactNode; lane: ReactNode; chips?: Record<string, CamChipInfo> } | null;
+  /**
+   * The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes;
+   * `motion` is the Motion row under it.
+   */
+  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; chips?: Record<string, CamChipInfo> } | null;
+  /** which rows the step lights, and their sizes (lib/stepRows); absent: every row lit at full size */
+  rows?: StepRows;
   /** clip bookmarks along the top of the ruler (decorative; the Clips list is how you act on them) */
   clipMarks?: { id: string; start: number; end: number; current: boolean }[];
 }
@@ -104,10 +112,26 @@ function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
     if (!span || span.peaks.length < 2) return;
     const mid = h / 2;
     const n = span.peaks.length / 2;
-    const k = peakScale(span.peaks);
     // the last fetched span, mapped into the current view: stretched while new peaks load, never blanked
     const x0 = timeToX(span.start, view, widthPx);
     const bw = (timeToX(span.end, view, widthPx) - x0) / n;
+    const bands = usableBands(span);
+    if (bands) {
+      // per bucket, mirrored around the centre line: high outermost, then mid, then low at the centre
+      const scale = bandScale(bands);
+      const heights = Array.from({ length: n }, (_, i) => bandHeights(bands, i, mid - 2, scale));
+      for (const band of ["high", "mid", "low"] as const) {
+        ctx.fillStyle = token(el, `--wave-${band}`);
+        for (let i = 0; i < n; i++) {
+          const x = x0 + i * bw;
+          if (x + bw < 0 || x > widthPx) continue;
+          const hh = heights[i][band];
+          if (hh > 0) ctx.fillRect(x, mid - hh, Math.max(1, bw), Math.max(1, 2 * hh));
+        }
+      }
+      return;
+    }
+    const k = peakScale(span.peaks);
     ctx.fillStyle = token(el, "--wave-master");
     for (let i = 0; i < n; i++) {
       const x = x0 + i * bw;
@@ -118,7 +142,7 @@ function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
     }
   }, [span, view.start, view.end, widthPx, size, grid, gridDim]);
   return (
-    <div ref={box} className={`tl-wave${dim ? " dim" : ""}`}>
+    <div ref={box} className={`tl-wave${dim ? " dim" : ""}`} data-bands={usableBands(span) ? "true" : "false"}>
       <canvas ref={canvas} aria-hidden="true" />
     </div>
   );
@@ -139,7 +163,7 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const size = useCanvasSize(tracks);
   const live = useRef(props);
@@ -206,12 +230,31 @@ export default function Timeline(props: Props) {
     <section className="timeline panel" aria-label="Timeline">
       <div className="tl-heads">
         <div className="tl-head ruler-head" />
-        {songMap?.head}
-        <div className="tl-head master-head strong">Master</div>
-        {edit?.head}
-        {lanes.map((l) => (
-          <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} chip={edit?.chips?.[l.camera.id] ?? null} />
-        ))}
+        {songMap && (
+          <div className="tl-row" {...rowAttrs("sections", rows?.sections)}>
+            {songMap.head}
+          </div>
+        )}
+        <div className="tl-head master-head strong" {...rowAttrs("music", rows?.music)}>
+          Master
+        </div>
+        {edit && (
+          <div className="tl-row" {...rowAttrs("cuts", rows?.cuts)}>
+            {edit.head}
+          </div>
+        )}
+        {edit?.motion && (
+          <div className="tl-row" {...rowAttrs("motion", rows?.motion)}>
+            <MotionLaneHead />
+          </div>
+        )}
+        {lanes.length > 0 && (
+          <div className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows?.cameras)}>
+            {lanes.map((l) => (
+              <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} chip={edit?.chips?.[l.camera.id] ?? null} />
+            ))}
+          </div>
+        )}
       </div>
       <div ref={tracks} className="tl-tracks" data-testid="tracks" onPointerDown={onPointerDown}>
         <div
@@ -245,8 +288,12 @@ export default function Timeline(props: Props) {
             </span>
           ))}
         </div>
-        {songMap?.strip}
-        <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane">
+        {songMap && (
+          <div className="tl-row" {...rowAttrs("sections", rows?.sections)}>
+            {songMap.strip}
+          </div>
+        )}
+        <div className={`tl-master${master === "offline" ? " hatch-offline" : ""}`} data-testid="master-lane" {...rowAttrs("music", rows?.music)}>
           {master === "ok" && (
             <MasterWave span={peaks.span} view={view} widthPx={widthPx} dim={peaks.error} grid={songMap?.grid ?? null} gridDim={songMap?.gridDim ?? false} />
           )}
@@ -263,10 +310,23 @@ export default function Timeline(props: Props) {
             </span>
           )}
         </div>
-        {edit?.lane}
-        {lanes.map((l) => (
-          <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} />
-        ))}
+        {edit && (
+          <div className="tl-row" {...rowAttrs("cuts", rows?.cuts)}>
+            {edit.lane}
+          </div>
+        )}
+        {edit?.motion && (
+          <div className="tl-row" {...rowAttrs("motion", rows?.motion)}>
+            {edit.motion}
+          </div>
+        )}
+        {lanes.length > 0 && (
+          <div className="tl-row tl-cams" {...rowAttrs("cameras", rows?.cameras)}>
+            {lanes.map((l) => (
+              <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} color={edit?.chips?.[l.camera.id]?.color} />
+            ))}
+          </div>
+        )}
         {phX >= 0 && phX <= widthPx && <div className="tl-playhead" style={{ left: `${phX}px` }} aria-hidden="true" />}
       </div>
     </section>

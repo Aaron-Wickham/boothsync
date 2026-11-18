@@ -88,6 +88,10 @@ interface StripProps {
   /** the master's length: the strip is veiled outside 0..masterDuration */
   masterDuration: number;
   editor?: StripEditor;
+  /** "Show suggested drops" is off: possible drops are not drawn (the Maybe list still has them) */
+  hidePossible?: boolean;
+  /** "Show beat warnings" is off: no Beat unsure / Bar start unsure marks */
+  hideWarnings?: boolean;
 }
 
 interface RowEdit {
@@ -201,8 +205,11 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit }: { data: An
 }
 
 /** Parts row: parts, grid spans, possible drops and drops in time order (stacked by z-index), bar numbers. */
-function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect">) {
-  const markers = useMemo(() => data.drops.map((d) => ({ kind: d.visible ? ("drop" as const) : ("possible" as const), t: d.t, drop: d })), [data.drops]);
+function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit, hidePossible, hideWarnings }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect" | "hidePossible" | "hideWarnings">) {
+  const markers = useMemo(
+    () => data.drops.filter((d) => d.visible || !hidePossible).map((d) => ({ kind: d.visible ? ("drop" as const) : ("possible" as const), t: d.t, drop: d })),
+    [data.drops, hidePossible],
+  );
   const songOf = (p: AnalysisData["parts"][number]) => {
     const s = partSong(data, p);
     return s ? songName(s.song, s.index) : "";
@@ -306,7 +313,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
       ),
     });
   }
-  const chips = chipLayout(data.grid, view, widthPx);
+  const chips = hideWarnings ? [] : chipLayout(data.grid, view, widthPx);
   for (const c of chips) {
     const g = span(c.a, c.b, view, widthPx);
     const word = c.kind === "unsure" ? "Beat unsure" : "Bar start unsure";
@@ -333,7 +340,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
     });
   }
   for (const d of data.drops) {
-    if (!inView(d.t, d.t, view) || (!d.visible && hiddenPossible(d, data.drops, view, widthPx))) continue;
+    if (!inView(d.t, d.t, view) || (!d.visible && (hidePossible || hiddenPossible(d, data.drops, view, widthPx)))) continue;
     const current = selectedDrop(selection, d);
     const name = dropAccessibleName(data, d);
     const head = !d.visible && edit.editable && !possibleHeadHidden(d, data.drops, view, widthPx);

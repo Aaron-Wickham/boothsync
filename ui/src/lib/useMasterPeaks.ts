@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { View } from "./timeline";
+import type { Bands } from "./waveBands";
 
 export interface MasterPeaks {
   /** min/max pairs */
@@ -8,6 +9,8 @@ export interface MasterPeaks {
   /** Master time the peaks cover. */
   start: number;
   end: number;
+  /** low / mid / high per bucket, when the engine sent them (else the lane draws one colour) */
+  bands?: Bands;
 }
 
 /** Wait this long after the last zoom or pan before asking for new peaks. */
@@ -18,6 +21,8 @@ const MAX_POINTS = 4000;
 /**
  * Master peaks for the visible part of the master, one point per px, refetched 150 ms after the
  * view settles. The previous result stays until the new one lands (the lane stretches it).
+ * Asks for frequency bands; when that request fails it asks again for plain peaks, so the lane
+ * falls back to the single-colour waveform and only says "unavailable" when both fail.
  */
 export function useMasterPeaks(projectId: string, enabled: boolean, view: View, masterDuration: number, widthPx: number) {
   const [span, setSpan] = useState<MasterPeaks | null>(null);
@@ -32,16 +37,19 @@ export function useMasterPeaks(projectId: string, enabled: boolean, view: View, 
     if (!enabled || end <= start || points < 1 || widthPx <= 0) return;
     let live = true;
     const timer = setTimeout(() => {
-      api.waveform(projectId, "master", start, end, points).then(
-        (r) => {
-          if (!live) return;
-          setSpan({ peaks: r.peaks, start, end });
-          setError(false);
-        },
-        () => {
-          if (live) setError(true);
-        },
-      );
+      api
+        .waveform(projectId, "master", start, end, points, { bands: true })
+        .catch(() => (live ? api.waveform(projectId, "master", start, end, points) : Promise.reject(new Error("stale"))))
+        .then(
+          (r) => {
+            if (!live) return;
+            setSpan(r.bands ? { peaks: r.peaks, start, end, bands: r.bands } : { peaks: r.peaks, start, end });
+            setError(false);
+          },
+          () => {
+            if (live) setError(true);
+          },
+        );
     }, PEAKS_DEBOUNCE_MS);
     return () => {
       live = false;

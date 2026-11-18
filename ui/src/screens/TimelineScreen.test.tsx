@@ -6,6 +6,7 @@ import { FX } from "../lib/fxFixture";
 import { formatTimecode } from "../lib/timecode";
 import { MINUS } from "../lib/timeline";
 import { cam, job, media, project, rec, sync } from "../test/fixtures";
+import { ready } from "../test/analysisFixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -204,18 +205,48 @@ describe("Timeline: lanes", () => {
 });
 
 describe("Timeline: master waveform", () => {
-  it("fetches peaks for the visible range at one point per px", async () => {
+  const wave = () => screen.getByTestId("master-lane").querySelector(".tl-wave") as HTMLElement;
+
+  it("fetches frequency bands for the visible range at one point per px", async () => {
     renderScreen();
-    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W, { bands: true }));
   });
 
-  it("says when the waveform can't load and retries", async () => {
-    a.waveform.mockRejectedValueOnce(new Error("boom"));
+  it("draws the bands when the engine sends them", async () => {
+    a.waveform.mockImplementation(async (_id, _s, _a, _b, points = 1) => ({
+      peaks: Array.from({ length: points * 2 }, (_, i) => (i % 2 ? 0.5 : -0.5)),
+      bands: { low: Array(points).fill(0.6), mid: Array(points).fill(0.3), high: Array(points).fill(0.1) },
+    }));
+    renderScreen();
+    await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "true"));
+  });
+
+  it("a response without bands draws today's single-colour waveform", async () => {
+    renderScreen();
+    await waitFor(() => expect(a.waveform).toHaveBeenCalled());
+    await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "false"));
+    expect(screen.queryByText(/Waveform unavailable/)).toBeNull();
+  });
+
+  it("a failed banded request falls back to the single-colour peaks, without an error", async () => {
+    a.waveform.mockImplementation(async (...args: unknown[]) => {
+      if ((args[5] as { bands?: boolean } | undefined)?.bands) throw new Error("no bands here");
+      return { peaks: [0, 1] };
+    });
+    renderScreen();
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
+    await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "false"));
+    expect(screen.queryByText(/Waveform unavailable/)).toBeNull();
+  });
+
+  it("says when the waveform can't load at all and retries", async () => {
+    a.waveform.mockRejectedValueOnce(new Error("boom")).mockRejectedValueOnce(new Error("boom")); // banded, then plain
     renderScreen();
     const retry = await screen.findByRole("button", { name: "Retry" });
     expect(screen.getByText(/Waveform unavailable\./)).toBeInTheDocument();
+    expect(a.waveform).toHaveBeenCalledTimes(2);
     fireEvent.click(retry);
-    await waitFor(() => expect(a.waveform).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(screen.queryByText(/Waveform unavailable/)).toBeNull());
   });
 });
@@ -844,5 +875,181 @@ describe("Timeline: step from the step bar", () => {
     expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("link", { name: "Clips" }));
     expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("Timeline: rows follow the step", () => {
+  beforeEach(() => {
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+  });
+  const renderAt = (path: string) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Where />
+      </MemoryRouter>,
+    );
+  const track = (row: string) => screen.getByTestId("tracks").querySelector(`[data-row="${row}"]`) as HTMLElement;
+  const headOf = (row: string) => document.querySelector(`.tl-heads [data-row="${row}"]`) as HTMLElement;
+  const look = (row: string) => [track(row).dataset.lit, track(row).dataset.size, headOf(row).dataset.lit, headOf(row).dataset.size];
+
+  it("each step lights its rows and dims the others; heads match their tracks", async () => {
+    const want: Record<string, Record<string, [string, string]>> = {
+      drops: { sections: ["true", "tall"], music: ["true", "tall"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
+      cuts: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["true", "tall"], motion: ["false", "short"], cameras: ["true", "tall"] },
+      motion: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["false", "short"], motion: ["true", "tall"], cameras: ["false", "line"] },
+      clips: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
+    };
+    for (const [step, rows] of Object.entries(want)) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      await screen.findByText("No cuts yet");
+      for (const [row, [lit, size]] of Object.entries(rows)) expect([row, ...look(row)]).toEqual([row, lit, size, lit, size]);
+      unmount();
+    }
+  });
+
+  it("dimmed and collapsed rows keep their content, names and focus", async () => {
+    renderAt("/p/p1/drops");
+    await screen.findByText("No cuts yet");
+    expect(track("cameras")).toHaveAttribute("data-size", "line");
+    const block = within(lane("Cam 1")).getByRole("button", { name: /GX010021/ });
+    block.focus();
+    expect(block).toHaveFocus();
+    expect(screen.getByTestId("lane-head-c3")).toHaveTextContent("1 not synced: GX010051");
+    expect(screen.getByRole("link", { name: "Set offset for GX010051" })).toBeInTheDocument();
+  });
+
+  it("the Motion row sits under the Cuts row and says when there are no cuts", async () => {
+    renderAt("/p/p1/motion");
+    const row = await screen.findByRole("group", { name: "Motion" });
+    expect(row).toHaveTextContent("No cuts yet");
+    const rows = [...screen.getByTestId("tracks").querySelectorAll("[data-row]")].map((e) => (e as HTMLElement).dataset.row);
+    expect(rows.indexOf("motion")).toBe(rows.indexOf("cuts") + 1);
+  });
+
+  it("switching steps keeps playback, the playhead, the zoom and the undo history", async () => {
+    a.getAnalysis.mockResolvedValue(ready());
+    vi.spyOn(api, "patchOverrides").mockResolvedValue(ready());
+    renderAt("/p/p1/drops");
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    // an undoable song-map edit: Drop 1 one bar later
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight", altKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(1));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    await waitFor(() => expect(undo).toBeEnabled());
+    const undoTitle = undo.getAttribute("title");
+    fireEvent.keyDown(window, { key: "=", code: "Equal" });
+    const zoom = screen.getByRole("slider", { name: "Zoom" }) as HTMLInputElement;
+    const zoomed = zoom.value;
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const audio = masterAudio();
+    const at = Number(playhead().getAttribute("aria-valuenow"));
+    for (const name of ["Cuts", "Motion", "Clips", "Drops"]) {
+      fireEvent.click(screen.getByRole("link", { name }));
+      await waitFor(() => expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page"));
+      expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+      expect(masterAudio()).toBe(audio);
+      expect((screen.getByRole("slider", { name: "Zoom" }) as HTMLInputElement).value).toBe(zoomed);
+      expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(at, 0);
+      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", undoTitle);
+    }
+  });
+});
+
+describe("Timeline: Undo and Redo on the transport", () => {
+  beforeEach(() => {
+    a.getAnalysis.mockResolvedValue(ready());
+    vi.spyOn(api, "patchOverrides").mockResolvedValue(ready());
+  });
+  const editDrop1 = async () => {
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight", altKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+  };
+
+  it("both are there and disabled, with the reason, when there is nothing to undo or redo", async () => {
+    renderScreen();
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Nothing to undo");
+    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Redo" })).toHaveAttribute("title", "Nothing to redo");
+  });
+
+  it("the Undo button does what ⌘Z does, and Redo what ⇧⌘Z does; the title says what", async () => {
+    const { unmount } = renderScreen();
+    await editDrop1();
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled());
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(3));
+    const [, undoByKey, redoByKey] = vi.mocked(api.patchOverrides).mock.calls;
+    unmount();
+    vi.mocked(api.patchOverrides).mockClear();
+
+    renderScreen();
+    await editDrop1();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo.getAttribute("title")).toMatch(/^Undo ./);
+    fireEvent.click(undo);
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.patchOverrides).mock.calls[1]).toEqual(undoByKey);
+    const redo = await screen.findByRole("button", { name: "Redo" });
+    await waitFor(() => expect(redo).toBeEnabled());
+    expect(redo.getAttribute("title")).toMatch(/^Redo ./);
+    fireEvent.click(redo);
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(api.patchOverrides).mock.calls[2]).toEqual(redoByKey);
+  });
+});
+
+describe("Timeline: Show toggles on the transport", () => {
+  beforeEach(() => a.getAnalysis.mockResolvedValue(ready()));
+  const parts = () => screen.getByTestId("parts-row");
+
+  it("Show suggested drops (n) shows and hides the possible drops", async () => {
+    renderScreen();
+    const box = await screen.findByRole("checkbox", { name: "Show suggested drops (1)" });
+    expect(box).toBeChecked();
+    expect(parts().querySelector(".drop-flag.possible")).not.toBeNull();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(parts().querySelector(".drop-flag.possible")).toBeNull();
+    expect(within(parts()).getByRole("button", { name: /^Drop 1, Song 1/ })).toBeInTheDocument(); // drops stay
+    fireEvent.click(box);
+    expect(parts().querySelector(".drop-flag.possible")).not.toBeNull();
+  });
+
+  it("Show beat warnings shows and hides the beat unsure and bar start unsure marks", async () => {
+    renderScreen();
+    const box = await screen.findByRole("checkbox", { name: "Show beat warnings" });
+    expect(box).toBeChecked();
+    expect(within(parts()).getByRole("button", { name: /^Beat unsure/ })).toBeInTheDocument();
+    fireEvent.click(box);
+    expect(within(parts()).queryByRole("button", { name: /^Beat unsure/ })).toBeNull();
+    expect(within(parts()).queryByRole("button", { name: /^Bar start unsure/ })).toBeNull();
+  });
+
+  it("the toggles are there on every step", async () => {
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+    for (const step of ["drops", "cuts", "motion", "clips"]) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[`/p/p1/${step}`]}>
+          <App />
+        </MemoryRouter>,
+      );
+      expect(await screen.findByRole("checkbox", { name: /^Show suggested drops/ })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Show beat warnings" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+      unmount();
+    }
   });
 });
