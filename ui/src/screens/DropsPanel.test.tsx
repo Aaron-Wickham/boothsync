@@ -501,3 +501,83 @@ describe("Drops strip and tour", () => {
     expect(await screen.findByRole("dialog", { name: "Found" })).toBeInTheDocument();
   });
 });
+
+describe("Drops panel: fix round 1", () => {
+  it("D on Missed one? adds at the playhead, never promotes a maybe left selected; opening the tab clears it", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    fireEvent.click(btn("Next maybe")); // the walk selects the possible drop at 600
+    await waitFor(() => expect(playheadAt()).toBe(600));
+    expect(screen.getByTestId("parts-row").querySelector(".drop-flag.possible.selected")).not.toBeNull();
+    fireEvent.click(tab(/^Missed one\?/));
+    await waitFor(() => expect(screen.getByTestId("parts-row").querySelector(".drop-flag.possible.selected")).toBeNull());
+    fireEvent.click(btn("8 bars ▸"));
+    expect(playheadAt()).toBe(616);
+    key("d", { code: "KeyD" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 616 }]));
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+  });
+
+  it("D on Maybe is Y: makes it a drop with its time confirmed", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    key("d", { code: "KeyD" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }, { op: "confirm_drop", t: 600 }]));
+  });
+
+  it("the last maybe answered yes: it stays on Maybe and says No maybes left.", async () => {
+    a.patchOverrides.mockResolvedValue(answer((d) => setDrop(d, 600, { visible: true, promoted: true, confirmed: true })));
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    fireEvent.click(btn("Next maybe")); // selected on the timeline too
+    fireEvent.click(btn("＋ Yes, make it a drop — next"));
+    await waitFor(() => expect(screen.getByTestId("song-map-head")).toHaveTextContent("Saved"));
+    expect(tab(/^Maybe/)).toHaveAttribute("aria-selected", "true");
+    expect(panel()).toHaveTextContent("No maybes left.");
+  });
+
+  it("an off-bar drop: Yes snaps it to the nearest bar line and confirms it, one step", async () => {
+    a.getAnalysis.mockResolvedValue(answer((d) => setDrop(d, 410, { t: 410.6, off_downbeat: true })));
+    renderScreen();
+    await loaded();
+    expect(panel()).toHaveTextContent("Drop 1 of 3");
+    fireEvent.click(btn("✓ Yes, it's right — next"));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "move_drop", t: 410.6, to: 410 }, { op: "confirm_drop", t: 410 }]));
+  });
+
+  it("an off-bar drop whose bar line is taken: no Yes, it says to move it first", async () => {
+    a.getAnalysis.mockResolvedValue(answer((d) => d.drops.push(drop(1709.4, { off_downbeat: true }))));
+    renderScreen();
+    await loaded();
+    fireEvent.click(within(within(panel()).getByRole("list", { name: "Found drops" })).getAllByRole("button")[2]); // 1709.4, beside 1710
+    await waitFor(() => expect(panel()).toHaveTextContent("Drop 3 of 4"));
+    expect(panel()).toHaveTextContent("This drop is off the beat grid. Move it a bar earlier or later first.");
+    expect(within(panel()).queryByRole("button", { name: /Yes, it's right/ })).toBeNull();
+    key("y", { code: "KeyY" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+  });
+
+  it("N on Found and Missed one? is left alone (not prevented)", async () => {
+    renderScreen();
+    await loaded();
+    expect(fireEvent.keyDown(window, { key: "n", code: "KeyN" })).toBe(true);
+    fireEvent.click(tab(/^Missed one\?/));
+    expect(fireEvent.keyDown(window, { key: "n", code: "KeyN" })).toBe(true);
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+  });
+
+  it("Song map summary shows today's summary in the panel's place, with Back to drops", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(btn("Song map summary"));
+    const side = await screen.findByRole("region", { name: "Song map details" });
+    expect(within(side).getByRole("heading", { level: 2 })).toHaveTextContent("Song map");
+    expect(within(side).getByRole("list", { name: "To check" })).toBeInTheDocument();
+    fireEvent.click(within(side).getByRole("button", { name: "Back to drops" }));
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+  });
+});

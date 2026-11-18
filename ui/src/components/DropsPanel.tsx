@@ -14,12 +14,10 @@ import {
   type DropsTab,
 } from "../lib/dropsWalk";
 import { useHelpTour } from "../lib/help";
-import { isTyping } from "../lib/shortcuts";
 import { beatPeriod, COPY, fmtShort, songAt, songName, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
 import { Button, IconButton } from "../ui/Button";
 import { KeyHint } from "../ui/KeyHint";
-import { topLayerOpen } from "../ui/layers";
 import { Tabs } from "../ui/Tabs";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
 
@@ -87,6 +85,15 @@ interface Props {
   onRerun: () => void;
   onReload: () => void;
   rerunBlocked: string | null;
+  /** clear the song map's selection (Missed one? opens with no possible drop selected) */
+  clearSelection: () => void;
+  /** show today's song map summary (To check, Your edits, orphans) in this slot */
+  onSummary: () => void;
+  /**
+   * The screen's key handler calls this first (after its own top-layer and typing checks): Y, N on
+   * Maybe, and D on Maybe (= Y) and on Missed one? (always at the playhead). True when handled.
+   */
+  keyRef: { current: ((e: KeyboardEvent) => boolean) | null };
 }
 
 const songLabel = (a: AnalysisData, t: number) => {
@@ -178,7 +185,7 @@ function Nav({ prev, next, title, of, at, onPrev, onNext }: { prev: string; next
  * edit on the one undo history.
  */
 function DropsPanel(props: Props) {
-  const { projectId, state, resolved, select, edit, playFrom, seekTo, now, hereT, playing, onToggle } = props;
+  const { projectId, state, resolved, select, edit, playFrom, seekTo, now, hereT, playing, onToggle, clearSelection, keyRef } = props;
   const usable = dropsUsable(state);
   const a = usable ? state.data : null;
   const found = useMemo(() => (a ? foundList(a) : []), [a]);
@@ -191,12 +198,16 @@ function DropsPanel(props: Props) {
   // the default is picked once, when the map is known: it never jumps while you work through a list
   else if (stored.v === null && progress) setStored({ id: projectId, v: defaultTab(progress) });
   const tab: DropsTab = (stored.id === projectId ? stored.v : null) ?? (progress ? defaultTab(progress) : "found");
+  const possibleSelected = useRef(false);
+  possibleSelected.current = resolved?.kind === "possible";
   const chooseTab = useCallback(
     (v: DropsTab) => {
       writeTab(projectId, v);
       setStored({ id: projectId, v });
+      // a maybe left selected would turn D into "make that one a drop": Missed one? starts clear
+      if (v === "missed" && possibleSelected.current) clearSelection();
     },
-    [projectId],
+    [projectId, clearSelection],
   );
 
   // the one shown on each list: the drop selected on the timeline, else the last one flipped to
@@ -241,9 +252,13 @@ function DropsPanel(props: Props) {
   const allConfirmed = !!progress && progress.confirmed === progress.found;
 
   // ---- actions (also the Y / N keys) ----
+  // off the bar line (after a bar shift): Yes snaps it to the nearest bar line and confirms it, one step
+  const snap = a && cur?.off_downbeat ? edits.snapConfirm(a, cur) : null;
+  const cantConfirm = !!cur?.off_downbeat && !snap;
   const yesFound = () => {
-    if (!a || !cur) return;
-    if (!cur.confirmed) edit({ ...edits.confirmDrop(a, cur), select: undefined }); // the walk picks what's selected next
+    if (!a || !cur || cantConfirm) return;
+    if (snap) edit(snap);
+    else if (!cur.confirmed) edit({ ...edits.confirmDrop(a, cur), select: undefined }); // the walk picks what's selected next
     const next = nextUnconfirmed(found, fi);
     if (next >= 0) pickFound(found[next]);
   };
@@ -266,25 +281,27 @@ function DropsPanel(props: Props) {
     const e = edits.addDrop(a, now());
     if (e) edit(e);
   };
-  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, usable });
-  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, usable };
+  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, usable, hasMaybe: !!maybe });
+  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, usable, hasMaybe: !!maybe };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || topLayerOpen() || isTyping(e.target)) return;
-      if (e.code !== "KeyY" && e.code !== "KeyN") return;
+    keyRef.current = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
       const k = keyActs.current;
-      if (!k.usable) return;
+      if (!k.usable) return false;
+      let act: (() => void) | null = null;
+      if (e.code === "KeyY") act = k.tab === "found" ? k.yesFound : k.tab === "maybe" ? k.yesMaybe : k.dropHere;
+      else if (e.code === "KeyN" && k.tab === "maybe") act = k.noMaybe;
+      else if (e.code === "KeyD" && k.tab === "maybe" && k.hasMaybe) act = k.yesMaybe;
+      else if (e.code === "KeyD" && k.tab === "missed") act = k.dropHere;
+      if (!act) return false; // N on Found / Missed one?, D on Found: not ours
       e.preventDefault();
-      if (e.repeat) return;
-      if (e.code === "KeyN") {
-        if (k.tab === "maybe") k.noMaybe();
-      } else if (k.tab === "found") k.yesFound();
-      else if (k.tab === "maybe") k.yesMaybe();
-      else k.dropHere();
+      if (!e.repeat) act();
+      return true;
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    return () => {
+      keyRef.current = null;
+    };
+  }, [keyRef]);
 
   const missedHeadId = useId();
 
@@ -338,6 +355,8 @@ function DropsPanel(props: Props) {
               <h4 className="drops-ask">Does the drop hit here?</h4>
               {allConfirmed ? (
                 <p className="drops-done">All found drops confirmed.</p>
+              ) : cantConfirm ? (
+                <p className="muted">This drop is off the beat grid. Move it a bar earlier or later first.</p>
               ) : (
                 <Button variant="primary" size="lg" onClick={yesFound}>
                   ✓ Yes, it's right — next
@@ -519,7 +538,12 @@ function DropsPanel(props: Props) {
         )}
         {body}
       </div>
-      <p className="drops-keys muted">{keys}</p>
+      <div className="drops-keys muted">
+        <p>{keys}</p>
+        <Button variant="ghost" size="sm" className="drops-summary" onClick={props.onSummary}>
+          Song map summary
+        </Button>
+      </div>
     </section>
   );
 }

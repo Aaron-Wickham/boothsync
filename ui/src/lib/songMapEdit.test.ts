@@ -92,6 +92,17 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     expect([yes.ops, yes.label, yes.done, yes.optimistic]).toEqual([
       [{ op: "promote_drop", t: 600 }, { op: "confirm_drop", t: 600 }], "Make it a drop", "Made a drop at bar 296.", { kind: "promote", t: 600 },
     ]);
+    // an off-bar drop: Yes snaps it to the nearest bar line and confirms it there (one PATCH, one undo step)
+    const withOff = (t: number) => {
+      const off = { ...d(810), t, off_downbeat: true };
+      return [{ ...data, drops: data.drops.map((x) => (x.t === 810 ? off : x)) }, off] as const;
+    };
+    const sc = edits.snapConfirm(...withOff(810.6))!;
+    expect([sc.ops, sc.label, sc.optimistic]).toEqual([
+      [{ op: "move_drop", t: 810.6, to: 810 }, { op: "confirm_drop", t: 810 }], "Confirm Drop 2", { kind: "move", from: 810.6, to: 810 },
+    ]);
+    // the nearest bar line is taken by another drop: not possible
+    expect(edits.snapConfirm(...withOff(410.6))).toBeNull(); // Drop 1 sits on 410
     // off the bar line: the engine refuses a confirm there, so it is only made a drop
     expect(edits.promoteConfirmed(data, { ...d(600), off_downbeat: true }).ops).toEqual([{ op: "promote_drop", t: 600 }]);
   });

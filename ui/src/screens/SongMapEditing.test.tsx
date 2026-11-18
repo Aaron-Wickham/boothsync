@@ -515,7 +515,7 @@ describe("Song map editing: side panel and menus", () => {
     await loaded();
     fireEvent.click(within(side()).getByRole("button", { name: "Reset edits…" }));
     const dlg = screen.getByRole("dialog", { name: "Reset song map edits?" });
-    expect(dlg).toHaveTextContent("Your 1 edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. You can undo this.");
+    expect(dlg).toHaveTextContent("Your 1 edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.");
     expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(dlg).getByRole("button", { name: "Reset edits" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "restore", overrides: {} }]));

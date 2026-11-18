@@ -227,7 +227,7 @@ export function ResetEditsDialog({ data, onEdit, onClose }: { data: AnalysisData
       }}
       onCancel={onClose}
     >
-      {`Your ${n} edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. You can undo this.`}
+      {`Your ${n} edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.`}
     </ConfirmDialog>
   );
 }

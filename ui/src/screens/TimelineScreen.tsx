@@ -701,6 +701,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0 && !!editView,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
   };
+  /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
+  const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   const keys = useRef({ toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys });
   keys.current = { toggle, play, pause, seekTo, zoomAtPlayhead, fit, edges, maximised, mapKey: map.onKey, setSelection, ...editKeys };
   useEffect(() => {
@@ -727,6 +729,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         e.preventDefault();
         return e.shiftKey ? k.history.redo() : k.history.undo();
       }
+      if (dropsKey.current?.(e)) return;
       // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
       if (k.mapKey(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -989,8 +992,23 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- the Drops step: the strip, the panel (a song or section selected shows the song map tools instead) ----
   const onDrops = step === "drops";
-  const songSelected = !!map.resolved && map.resolved.kind !== "drop" && map.resolved.kind !== "possible";
-  const backToDrops = useCallback(() => setSelection(null), [setSelection]);
+  const dropSelected = !!map.resolved && (map.resolved.kind === "drop" || map.resolved.kind === "possible");
+  const songSelected = !!map.resolved && !dropSelected;
+  // "Song map summary" (the panel's footer): today's summary in the Drops panel's place until Back to drops
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  useEffect(() => {
+    if (summaryOpen && dropSelected) setSummaryOpen(false); // a drop picked on the timeline: back to the walk
+  }, [summaryOpen, dropSelected]);
+  const showSongMapSide = !onDrops || songSelected || summaryOpen;
+  const clearSelection = useCallback(() => setSelection(null), [setSelection]);
+  const openSummary = useCallback(() => {
+    setSelection(null);
+    setSummaryOpen(true);
+  }, [setSelection]);
+  const backToDrops = useCallback(() => {
+    setSelection(null);
+    setSummaryOpen(false);
+  }, [setSelection]);
   const hereT = onDrops && mapData ? (snapDownbeat(mapData.grid, t)?.t ?? null) : null;
   const dropsStrip = onDrops ? (
     <div className="drops-strip">
@@ -1155,7 +1173,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {master !== "unset" && editSel && hasEdit && editView && (
         <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />
       )}
-      {master !== "unset" && !(editSel && hasEdit) && onDrops && !songSelected && (
+      {master !== "unset" && !(editSel && hasEdit) && !showSongMapSide && (
         <DropsPanel
           projectId={project.id}
           state={ms}
@@ -1171,9 +1189,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onRerun={map.rerunNow}
           onReload={map.reload}
           rerunBlocked={ms.rerunBlocked}
+          clearSelection={clearSelection}
+          onSummary={openSummary}
+          keyRef={dropsKey}
         />
       )}
-      {master !== "unset" && !(editSel && hasEdit) && !(onDrops && !songSelected) && (
+      {master !== "unset" && !(editSel && hasEdit) && showSongMapSide && (
         <TimelineSide
           onBack={onDrops ? backToDrops : undefined}
           state={ms}

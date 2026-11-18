@@ -168,6 +168,18 @@ export const edits = {
     optimistic: { kind: "dismiss", t: d.t },
     target: d.t,
   }),
+  /** Drops › Found "Yes" on a drop off the bar line: onto the nearest bar line and confirmed there, one undo step; null when that bar is taken */
+  snapConfirm: (a: AnalysisData, d: EffectiveDrop): Edit | null => {
+    const to = snapDownbeat(a.grid, d.t);
+    if (!to || dropDragTarget(a, d, d.t)?.t !== to.t) return null;
+    return {
+      ops: [{ op: "move_drop", t: d.t, to: to.t }, { op: "confirm_drop", t: to.t }],
+      label: `Confirm ${dropLabel(a, d)}`,
+      done: `${dropLabel(a, d)} moved to bar ${to.bar} and confirmed.`,
+      optimistic: { kind: "move", from: d.t, to: to.t },
+      target: to.t,
+    };
+  },
   confirmDrop: (a: AnalysisData, d: EffectiveDrop): Edit => ({
     ops: [{ op: "confirm_drop", t: d.t }],
     label: `Confirm ${dropLabel(a, d)}`,
