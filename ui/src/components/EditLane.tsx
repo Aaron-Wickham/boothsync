@@ -477,7 +477,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   const loadFailed = !!error && (!view || errorKind === "load");
   const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${plural(edit.shots.length, "cut")} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
+  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? plural(edit.shots.length, "cut") : error && !view ? null : "No edit yet.";
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">
@@ -486,10 +486,10 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
         {menu}
       </div>
       {(second || error) && (
-        <div className="lane-head-note clamp">
+        <div className="lane-head-note clamp" title={edit ? `${plural(edit.shots.length, "cut")} · liveliness ${Math.round(edit.stats.alive)}` : undefined}>
           <span>{second}</span>
           {edit && locked > 0 && ` · ${locked} locked`}
-          {(error || saving || edit) && (second ? " · " : "")}
+          {(error || saving) && (second ? " · " : "")}
           <span className="save-state">
             {error ? (
               <span className="danger-text">
@@ -500,8 +500,6 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
               </span>
             ) : saving ? (
               (busy ?? "Saving…")
-            ) : edit ? (
-              "Saved"
             ) : null}
           </span>
         </div>

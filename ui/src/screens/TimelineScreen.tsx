@@ -1450,7 +1450,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (summaryOpen && dropSelected) setSummaryOpen(false); // a drop picked on the timeline: back to the walk
   }, [summaryOpen, dropSelected]);
-  const showSongMapSide = !onDrops || songSelected || summaryOpen;
+  // the song map's side panel: the Drops step's own (a song, a section or the summary picked); on the other
+  // steps only when something on the song map is picked, or the analysis needs attention, so their own panel stands alone
+  const mapNeedsSide = ms.phase !== "ready" || ms.noBeats;
+  const showSongMapSide = onDrops ? songSelected || summaryOpen : map.resolved != null || mapNeedsSide;
   const clearSelection = useCallback(() => setSelection(null), [setSelection]);
   const openSummary = useCallback(() => {
     setSelection(null);
@@ -1838,7 +1841,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         views={clipOpen ? clipViews : exportViews}
       />
 
-      <div className={master === "unset" ? "tl-body solo" : "tl-body"}>
+      <div className={master === "unset" || (!shotSide && !onDrops && !showSongMapSide) ? "tl-body solo" : "tl-body"}>
       <Timeline
         projectId={project.id}
         lanes={lanes}
@@ -1899,7 +1902,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {master !== "unset" && shotSide && editSel && editView && (
         <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />
       )}
-      {master !== "unset" && !shotSide && !showSongMapSide && (
+      {master !== "unset" && !shotSide && onDrops && !showSongMapSide && (
         <DropsPanel
           projectId={project.id}
           state={ms}

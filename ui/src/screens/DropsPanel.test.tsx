@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EffectiveDrop, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
 import { media, project, seeStepTours } from "../test/fixtures";
+import { toggleView } from "../test/viewMenu";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -231,7 +232,7 @@ describe("Drops panel: Maybe", () => {
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toHaveTextContent("＋ Yes, make it a drop — next");
     expect(btn("No, not a drop — next")).not.toHaveClass("primary");
-    expect(panel()).toHaveTextContent("“Not a drop” hides it from this list. You can still find it under Show suggested drops.");
+    expect(panel()).toHaveTextContent("“Not a drop” hides it from this list. You can still find it under View › Suggested drops.");
     expect(panel()).toHaveTextContent("⌥[ ⌥] flip through · Y make it a drop · N not a drop");
     fireEvent.click(btn("Next maybe"));
     await waitFor(() => expect(panel()).toHaveTextContent("Maybe 3 of 3"));
@@ -625,7 +626,7 @@ describe("Drops panel: final review", () => {
     a.getAnalysis.mockResolvedValue(maybes());
     renderScreen();
     await loaded();
-    fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
+    toggleView(/^Suggested drops/);
     const flag = screen.getByTestId("parts-row").querySelector('.drop-flag.possible[data-t="300"]') as HTMLElement;
     fireEvent.click(flag);
     await waitFor(() => expect(panel()).toHaveTextContent("Marked not a drop"));

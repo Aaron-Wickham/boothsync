@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready, song, steadyGrid } from "../test/analysisFixtures";
 import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
+import { toggleView } from "../test/viewMenu";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -31,6 +32,17 @@ function renderScreen() {
       <App />
     </MemoryRouter>,
   );
+}
+
+/** The song map summary: on Drops, opened with Song map summary (on Cuts, Motion and Clips the song map's panel
+ * shows only while something on it is picked, or while the analysis needs attention). */
+async function renderSummary() {
+  render(
+    <MemoryRouter initialEntries={["/p/p1/drops"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Song map summary" }));
 }
 
 beforeEach(() => {
@@ -65,10 +77,10 @@ const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
 
-/** "Show suggested drops" and "Show beat warnings" are off by default (Phase 4a): turn both on. */
+/** View › Suggested drops and Beat warnings are off by default (Phase 4a): turn both on. */
 const showMarks = () => {
-  fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat warnings" }));
+  toggleView(/^Suggested drops/);
+  toggleView("Beat warnings");
 };
 
 describe("Song map: layout and drawing", () => {
@@ -206,13 +218,13 @@ describe("Song map: selection", () => {
     expect(side()).toHaveTextContent("18 bars");
   });
 
-  it("Esc clears the selection back to the summary", async () => {
+  it("Esc clears the selection: on Cuts the song map's panel goes, leaving the Cuts panel alone", async () => {
     renderScreen();
     await loaded();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Drop 1, Song 1/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
     fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song map"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
   });
 
   it("falls back to the summary when the selected item is gone after a refetch", async () => {
@@ -223,13 +235,13 @@ describe("Song map: selection", () => {
     const d = analysisData();
     a.getAnalysis.mockResolvedValue(ready({ drops: d.drops.filter((x) => x.t !== 410) }));
     act(() => emit({ type: "reconnected" }));
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song map"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
   });
 });
 
 describe("Song map: summary and keys", () => {
   it("summarises songs, drops, the To check list, beat unsure and the analysis footer", async () => {
-    renderScreen();
+    await renderSummary();
     await loaded();
     expect(sideTitle()).toHaveTextContent("Song map");
     expect(side()).toHaveTextContent("2 songs · 120.0 → 123.0 BPM");
@@ -247,28 +259,31 @@ describe("Song map: summary and keys", () => {
     expect(side()).not.toHaveTextContent("Your edits");
   });
 
-  it("a To check row selects and seeks; Check next and ⇧N walk the list", async () => {
-    renderScreen();
+  it("a To check row selects and seeks (Drops summary); on Cuts ⇧N walks the list and opens the song map's panel", async () => {
+    await renderSummary();
     await loaded();
     fireEvent.click(within(side()).getByRole("button", { name: "Bar start unsure · 0:28:20" }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     expect(playheadAt()).toBe(1700);
+    cleanup();
+    renderScreen();
+    await loaded();
+    expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull();
+    fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1"));
+    fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 2"));
-    expect(playheadAt()).toBe(1710);
-    fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true }); // wraps
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1"));
     fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song map"));
-    fireEvent.click(within(side()).getByRole("button", { name: "Check next" }));
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure")); // the next after the playhead (810)
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
   });
 
   it("shows six To check rows, then +n more", async () => {
     const g = steadyGrid();
     g.contested = Array.from({ length: 8 }, (_, i): [number, number] => [100 + i * 100, 110 + i * 100]);
     a.getAnalysis.mockResolvedValue(ready({ grid: g, drops: [] }));
-    renderScreen();
+    await renderSummary();
     const list = await screen.findByRole("list", { name: "To check" });
     expect(within(list).getAllByRole("button")).toHaveLength(6);
     fireEvent.click(within(side()).getByRole("button", { name: "+2 more" }));
@@ -312,7 +327,7 @@ describe("Song map: summary and keys", () => {
 
   it("no drops: the summary invites the next step; one song: the split hint", async () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [], songs: [song("s1", 10, 1990, 120)] }));
-    renderScreen();
+    await renderSummary();
     await screen.findByRole("region", { name: "Song map details" });
     await waitFor(() => expect(side()).toHaveTextContent("No drops found. Put the playhead on one and press D, or make a possible drop a drop."));
     expect(side()).toHaveTextContent("One song so far. Press S at a track change to split it.");
@@ -323,7 +338,7 @@ describe("Song map: summary and keys", () => {
     a.getAnalysis.mockResolvedValue(
       ready({ overrides: { drops_moved: [{ from_t: 1357, to_t: 1361, orphaned: true }], drops_added: [{ t: 410, orphaned: false }] } }),
     );
-    renderScreen();
+    await renderSummary();
     await loaded();
     expect(side()).toHaveTextContent("Your edits: 2");
     expect(side()).toHaveTextContent("1 of your edits no longer match the new analysis and have no effect.");

@@ -328,13 +328,14 @@ describe("EDIT lane states", () => {
     expect(shots[0]).toHaveAttribute("aria-current", "true");
   });
 
-  it("head: cuts (on the Cuts step), Alive, locked and save state", async () => {
+  it("head: cuts (on the Cuts step) and locked; liveliness in the tooltip; quiet when saved", async () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("5 cuts · Alive 64");
-    expect(head).toHaveTextContent("1 locked");
-    expect(head).toHaveTextContent("Saved");
+    expect(head).toHaveTextContent("5 cuts · 1 locked");
+    expect(head).not.toHaveTextContent("Alive");
+    expect(head).not.toHaveTextContent("Saved");
+    expect(head.querySelector(".lane-head-note")).toHaveAttribute("title", "5 cuts · liveliness 64");
   });
 
   it("unreadable edit.json says how to recover", async () => {
@@ -357,7 +358,7 @@ describe("EDIT lane states", () => {
     expect(head).not.toHaveTextContent("Not saved");
     a.getEdit.mockResolvedValue(mkView());
     fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(head).toHaveTextContent("Saved"));
+    await waitFor(() => expect(head).not.toHaveTextContent("Couldn't load"));
   });
 
   it("a change the engine refused reads Not saved. Try again; a failed re-roll reads Couldn't generate the edit. Try again", async () => {
@@ -378,7 +379,7 @@ describe("EDIT lane states", () => {
     a.generateEdit.mockResolvedValueOnce(mkView());
     fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Saved"));
+    await waitFor(() => expect(head).not.toHaveTextContent("Couldn't generate"));
 
     // a failed re-roll followed by a failed save reads as the save, not the old generate
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));

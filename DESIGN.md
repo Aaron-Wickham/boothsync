@@ -153,8 +153,8 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 
 | Token | Size | Use |
 |---|---|---|
-| `--fs-xs` | 11px | Badges, table meta, tick labels, hints under rows |
-| `--fs-sm` | 12px | Labels, dense UI, field hints |
+| `--fs-xs` | 12px | Badges, table meta, tick labels, hints under rows. The floor: no text smaller |
+| `--fs-sm` | 13px | Labels, dense UI, field hints |
 | `--fs-md` | 14px | Body default, buttons, inputs |
 | `--fs-lg` | 16px | Panel titles, tab labels, big readouts |
 | `--fs-xl` | 22px | Screen titles |

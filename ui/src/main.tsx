@@ -6,6 +6,8 @@ import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/ui.css";
+import "./styles/sync.css";
+import "./styles/panels.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
