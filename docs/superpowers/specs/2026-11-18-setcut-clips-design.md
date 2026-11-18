@@ -133,7 +133,7 @@ The user asked for both: a frame slider and automatic follow (Q3). So the choice
   - a **slider position**: the window's centre across the picture, 0 (left edge) to 1 (right edge), default 0.5.
 - **Fixed**: the window stays where the slider puts it.
 - **Follow the DJ**: the window follows the person nearest the slider's position, smoothly (§6.6). The slider picks who and where to start; the monitor marks the person being followed with a small outline so the user can see it's the right one. Dragging the picture in Follow mode moves the slider (re-picks the person).
-  - Before a camera's footage has been looked through, Follow shows "Find people in GOPRO 2's footage · about 2 min" and runs a job (in the jobs list, like the footage check). The clip falls back to Fixed until it's done, and says so.
+  - Before a camera's footage has been looked through, Follow shows "Find people in GOPRO 2's footage · about 40 s" and runs a job (in the jobs list, like the footage check). The clip falls back to Fixed until it's done, and says so.
   - Where nobody is found for a while (the DJ walked off, the camera was covered), the window holds still and the monitor says "No one to follow here: holding still".
 - A cut can carry its own framing (mode and slider), which locks the cut, as every hand edit does. "↺ Back to the camera's" removes it.
 - Dragging on the monitor sets the camera's framing when the panel is at Whole clip or a section, and the cut's own when the panel is at a cut. The panel says which before the drag: "Dragging frames GOPRO 1 in every clip."
@@ -234,7 +234,7 @@ As for the full set, the builder hand-writes a tiny XML from #012's real files: 
 Findings: §8.1a.
 
 ### 8.1a What the checks found (2026-11-18)
-- **Person detection** (Apple Vision from the engine's Python, on #012's proxies at 4 frames a second, 640 px wide): 1–2 s per minute of footage, so about 1–2 minutes per hour of footage per camera. People were found in every frame (4–6 per frame); the DJ is the widest upper body near the middle. The image is handed over as 32-bit RGBA and the request handler takes no options (`None`).
+- **Person detection** (Apple Vision from the engine's Python, on #012's proxies at 4 frames a second, 640 px wide): 1–2 s per minute of footage, so about a minute per hour of footage per camera (measured on #012: 22 s for GOPRO 2's 33 minutes). People were found in every frame (4–6 per frame); the DJ is the widest upper body near the middle. The image is handed over as 32-bit RGBA and the request handler takes no options (`None`).
 - **Premiere import** (Premiere Pro 2026, scratch project, then trashed): several sequences in one file arrive as several 1080×1920 sequences in one bin, media linked; Scale and Position share one Motion effect; Position and Scale keys arrive.
 - **Position units**: FCP7 `center` counts in the *source file's* size, not the sequence's: `horiz = dx / media width`, `vert = dy / media height` (dx, dy the offset in sequence pixels).
 - **Zooming holds the window with keyed Position**: Premiere zooms around the picture's centre, so a zooming cut gets Position keys in step with its Scale keys. The anchor point is left alone.
@@ -251,7 +251,7 @@ On a **copy** of #012 with `SETCUT_HOME` in a scratch folder: add a clip for eve
 - **Clips are edited on the shared timeline**, zoomed to the clip, with the monitor turned vertical. Cost: the full set's cuts aren't visible while a clip is open.
 - **Each clip owns a whole edit**, made by the same generator over its span. Cost: a re-analysis may ask to re-cut each clip separately.
 - **Framing per camera: Fixed or Follow the DJ, with the slider in both.** In Follow, the slider picks who to follow. Each cut can have its own.
-- **People are found with Apple's on-device Vision**, one new Python dependency (`pyobjc-framework-Vision`), on demand per camera. Cost: about 2 min per hour of footage per camera, once.
+- **People are found with Apple's on-device Vision**, one new Python dependency (`pyobjc-framework-Vision`), on demand per camera. Cost: about a minute per hour of footage per camera, once.
 - **Follow is calm by design**: it only moves when the DJ nears the window's edge, and eases. Cost: a fast move may briefly put the DJ off centre.
 - **Framing is shared by every clip**: frame GOPRO 1 once, it's framed in every clip. Cost: a different window for one clip means setting its cuts' own framing.
 - **A new clip copies the full set's cuts** (Q2); re-roll inside a clip makes fresh ones at the clip's pace, which starts as the set's.
