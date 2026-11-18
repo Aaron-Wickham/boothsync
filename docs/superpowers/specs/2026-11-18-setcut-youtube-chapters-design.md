@@ -63,7 +63,7 @@ The user renders the full set from Premiere and uploads it to YouTube. In the vi
 
 ### 5.4 In the Export panel
 
-A section "YouTube chapters" after "Check the fades", before the export button (mockup: the Claude Design canvas, row "YouTube chapters").
+A section "YouTube chapters" after "Check the fades", before the export button (mockup: https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz, row "YouTube chapters for the full set": boards `P7Chapters` after an export, `P7ChaptersFew` with one song. The mockup shows the other sections collapsed only to fit the frame; the real panel keeps them as they are and scrolls).
 
 - The list, in the mono face, one line per chapter, exactly the text that's copied.
 - **Copy** (secondary button; the panel's amber stays Export to Premiere). On click, the text goes to the clipboard and a toast says "Chapters copied". If the clipboard is refused, the toast says "Couldn't copy. Select the list and copy it." and the list is selectable text.
@@ -76,7 +76,9 @@ A section "YouTube chapters" after "Check the fades", before the export button (
 
 - POST `/export/premiere` also writes `<the XML's name without .xml> YouTube chapters.txt` in the same folder, same exclusive-create rule as the XML, UTF-8, one line per chapter, a trailing newline.
 - Written even when the rules aren't met (it is what the panel shows); the answer's `warnings` gains the §5.3 note in that case.
-- Answer gains `chapters_path`. The export result in the panel shows "and YouTube chapters" with the same Show in Finder (which reveals the XML; the `.txt` sits beside it).
+- The `.txt` name is always derived from the XML's (`chapters_name(xml_path)`), so nothing new is stored in the project: after a reload the panel's export result (shown while `view.done`) still names it. (Claude's call; cost: none, `LastExport` is unchanged.)
+- If the XML is written but the `.txt` can't be, the export still succeeds and `warnings` says "Couldn't save the YouTube chapters file. Copy them from the panel." (Claude's call: the XML is the main product.)
+- The export result in the panel adds a line: "and its YouTube chapters beside it (… YouTube chapters.txt)", with the same Show in Finder (which reveals the XML; the `.txt` sits beside it).
 
 ### 5.6 Engine shape
 
