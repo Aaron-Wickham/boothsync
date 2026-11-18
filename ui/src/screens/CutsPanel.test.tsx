@@ -445,6 +445,10 @@ describe("Cuts panel: one cut", () => {
 
 describe("Cuts panel: review fixes", () => {
   it("a crumb's level stays after a settings change made from it", async () => {
+    // the answer moves the selected cut's end: re-creating the selection from the new shots would drop the crumb
+    a.patchEditSettings.mockImplementation(async (_id, patch) =>
+      mkView({ ...base, ...patch }, SHOTS.map((s, i) => (i === 2 ? { ...s, end: 480 } : i === 3 ? { ...s, start: 480 } : s))),
+    );
     renderScreen();
     await press(230);
     const p = await panel();
@@ -572,5 +576,164 @@ describe("Cuts panel: review fixes", () => {
     expect(p.queryByText("Locked: set by hand")).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Cam 2 DJ face" }));
     expect(await p.findByText("Locked: set by hand")).toBeInTheDocument();
+  });
+});
+
+describe("Cuts row: drag a cut's edges; why it cut", () => {
+  const handle = (name: "Start of cut" | "End of cut") => within(screen.getByRole("group", { name: "Edit" })).getByRole("separator", { name });
+  const drag = (el: HTMLElement, from: number, to: number) => {
+    fireEvent.pointerDown(el, { clientX: from, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: to, pointerId: 1 });
+  };
+
+  it("a selected cut shows a handle on each edge; the first cut has no start handle, the last no end handle", async () => {
+    renderScreen();
+    await editLane();
+    expect(within(await editLane()).queryByRole("separator")).toBeNull();
+    await press(230);
+    expect(handle("Start of cut")).toBeInTheDocument();
+    expect(handle("End of cut")).toBeInTheDocument();
+    expect(handle("End of cut")).not.toHaveClass("primary");
+    await press(50); // the first cut
+    expect(within(await editLane()).queryByRole("separator", { name: "Start of cut" })).toBeNull();
+    expect(handle("End of cut")).toBeInTheDocument();
+    await press(990); // the last cut
+    expect(within(await editLane()).queryByRole("separator", { name: "End of cut" })).toBeNull();
+  });
+
+  it("dragging the end edge snaps to a beat, reads {n} beats, and release sends move_edge", async () => {
+    a.patchShots.mockResolvedValue(mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, end: 520, locked: true } : i === 3 ? { ...s, start: 520, cut: "hand" } : s))));
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 260.1); // 520.2 s: snaps to 520
+    expect(screen.getByTestId("edge-readout")).toHaveTextContent("220 beats");
+    fireEvent.pointerUp(window, { clientX: 260.1, pointerId: 1 });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 520 }]));
+    expect(screen.queryByTestId("edge-readout")).toBeNull();
+    await waitFor(() => expect(live()).toHaveTextContent("Cut moved, locked."));
+    // the moved cut stays selected
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Shot / })[2]).toHaveAccessibleName(/selected\.$/));
+  });
+
+  it("an edge can't cross the next cut's edge: it stops a beat short", async () => {
+    a.patchShots.mockResolvedValue(mkView());
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 400); // 800 s, past the next cut's end (600)
+    expect(screen.getByTestId("edge-readout")).toHaveTextContent("379 beats");
+    fireEvent.pointerUp(window, { clientX: 400, pointerId: 1 });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 599.5 }]));
+  });
+
+  it("dragging the start edge moves it; the same cut stays selected", async () => {
+    a.patchShots.mockResolvedValue(mkView(base, SHOTS.map((s, i) => (i === 1 ? { ...s, end: 420 } : i === 2 ? { ...s, start: 420, locked: true, cut: "hand" } : s))));
+    renderScreen();
+    await press(230);
+    drag(handle("Start of cut"), 205, 210); // 420 s
+    expect(screen.getByTestId("edge-readout")).toHaveTextContent("160 beats");
+    fireEvent.pointerUp(window, { clientX: 210, pointerId: 1 });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 410, to: 420 }]));
+    await waitFor(() => expect(live()).toHaveTextContent("Cut moved, locked."));
+    const shots = await shotButtons();
+    expect(shots[2]).toHaveAccessibleName(/selected\.$/);
+    expect(shots[1]).not.toHaveAccessibleName(/selected\.$/);
+  });
+
+  it("Esc cancels a drag and keeps the selection; a drag of no beats sends nothing", async () => {
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 270);
+    expect(screen.getByTestId("edge-readout")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+    expect(screen.queryByTestId("edge-readout")).toBeNull();
+    fireEvent.pointerUp(window, { clientX: 270, pointerId: 1 });
+    expect((await shotButtons())[2]).toHaveAccessibleName(/selected\.$/);
+    // back to where it was: nothing to send
+    drag(handle("End of cut"), 250, 250.1);
+    fireEvent.pointerUp(window, { clientX: 250.1, pointerId: 1 });
+    await act(async () => {});
+    expect(a.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("a refused move says the engine's reason", async () => {
+    a.patchShots.mockRejectedValueOnce(new ApiError(400, "invalid_op", "A cut can't cross a song's start.", "A cut can't cross a song's start."));
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 260);
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    await waitFor(() => expect(live()).toHaveTextContent("A cut can't cross a song's start."));
+    expect(screen.getByTestId("edit-head")).not.toHaveTextContent("Not saved");
+  });
+
+  it("⌥← ⌥→ move the selected cut's end one beat", async () => {
+    a.patchShots.mockResolvedValue(mkView());
+    renderScreen();
+    await press(230);
+    key("ArrowRight", { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 500.5 }]));
+    key("ArrowLeft", { key: "ArrowLeft", altKey: true });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 499.5 }]));
+  });
+
+  it("⌥→ with no cut selected moves nothing", async () => {
+    renderScreen();
+    await editLane();
+    key("ArrowRight", { key: "ArrowRight", altKey: true });
+    await act(async () => {});
+    expect(a.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("each cut says why it's there: hover title, accessible description, and a tip on focus", async () => {
+    renderScreen();
+    const shots = await shotButtons();
+    expect(shots[2]).toHaveAttribute("title", "On the drop");
+    expect(shots[2]).toHaveAccessibleDescription("On the drop");
+    expect(shots[3]).toHaveAttribute("title", "Every 8 beats");
+    expect(screen.queryByTestId("cut-tip")).toBeNull();
+    act(() => shots[3].focus());
+    expect(screen.getByTestId("cut-tip")).toHaveTextContent("Every 8 beats");
+    act(() => shots[3].blur());
+    expect(screen.queryByTestId("cut-tip")).toBeNull();
+  });
+
+  it("the shortcut sheet lists ⌥← ⌥→ under Cuts", async () => {
+    const { CUTS_SHORTCUTS } = await import("../lib/shortcuts");
+    expect(CUTS_SHORTCUTS).toContainEqual({ keys: "⌥← ⌥→", action: "Move the selected cut's end one beat (locks it)" });
+  });
+});
+
+describe("Cuts step words and the one-camera menu", () => {
+  it("the lane head, Unlock all and its dialog say cuts", async () => {
+    a.getEdit.mockResolvedValue(mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, locked: true } : s))));
+    renderScreen();
+    await editLane();
+    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts · Alive 64");
+    const p = await panel();
+    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unlock all cuts…" }));
+    const dlg = screen.getByRole("dialog", { name: "Unlock all cuts?" });
+    expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
+  });
+
+  it("other steps keep shots in the lane head", async () => {
+    render(
+      <MemoryRouter initialEntries={["/p/p1/motion"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await editLane();
+    expect(screen.getByTestId("edit-head")).toHaveTextContent("7 shots · Alive 64");
+    // and the cuts carry no why title or edge handles there
+    expect((await shotButtons())[2]).not.toHaveAttribute("title");
+  });
+
+  it("on a one-camera edit the ⋯ menu's Reset camera mix is off", async () => {
+    const v = mkView({ ...base, ratios: { c1: 60, c2: 40 } });
+    v.edit!.notes = [{ code: "one_camera", text: "One camera: nothing to cut between. Sync another camera to get cuts.", camera_id: null }];
+    a.getEdit.mockResolvedValue(v);
+    renderScreen();
+    const p = await panel();
+    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    expect(screen.getByRole("menuitem", { name: "Reset camera mix" })).toBeDisabled();
   });
 });

@@ -328,11 +328,11 @@ describe("EDIT lane states", () => {
     expect(shots[0]).toHaveAttribute("aria-current", "true");
   });
 
-  it("head: shots, Alive, locked and save state", async () => {
+  it("head: cuts (on the Cuts step), Alive, locked and save state", async () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("5 shots · Alive 64");
+    expect(head).toHaveTextContent("5 cuts · Alive 64");
     expect(head).toHaveTextContent("1 locked");
     expect(head).toHaveTextContent("Saved");
   });

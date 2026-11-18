@@ -564,12 +564,13 @@ export const EditPanel = memo(EditPanelImpl);
 
 // ---- Unlock all dialog --------------------------------------------------------------------------------
 
-export function UnlockDialog({ actions }: { actions: EditActions }) {
+/** `noun`: "cut" on the Cuts step, "shot" elsewhere. */
+export function UnlockDialog({ actions, noun = "shot" }: { actions: EditActions; noun?: "shot" | "cut" }) {
   const ask = actions.unlockAsk;
   if (!ask) return null;
   return (
-    <ConfirmDialog title="Unlock all shots?" confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
-      {`${plural(ask.k, "locked shot")} can then change on the next re-roll. You can undo this.`}
+    <ConfirmDialog title={`Unlock all ${noun}s?`} confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
+      {`${plural(ask.k, `locked ${noun}`)} can then change on the next re-roll. You can undo this.`}
     </ConfirmDialog>
   );
 }

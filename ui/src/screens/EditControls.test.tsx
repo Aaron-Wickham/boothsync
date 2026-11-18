@@ -525,9 +525,9 @@ describe("Context menu, ⋯ menu, Unlock all", () => {
     renderScreen();
     const p = within(await panel());
     fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
-    fireEvent.click(p.getByRole("menuitem", { name: "Unlock all shots…" }));
-    const dlg = screen.getByRole("dialog", { name: "Unlock all shots?" });
-    expect(dlg).toHaveTextContent("1 locked shot can then change on the next re-roll. You can undo this.");
+    fireEvent.click(p.getByRole("menuitem", { name: "Unlock all cuts…" }));
+    const dlg = screen.getByRole("dialog", { name: "Unlock all cuts?" });
+    expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
     expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(dlg).getByRole("button", { name: "Unlock all" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "unlock", start: 100, end: 1600 }]));
@@ -740,7 +740,7 @@ describe("Keys and pending changes", () => {
     renderScreen();
     await press(75, { to: 225 });
     lockKey();
-    expect(screen.getByRole("dialog", { name: "Unlock all shots?" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Unlock all cuts?" })).toBeInTheDocument();
     expect(a.patchShots).not.toHaveBeenCalled();
   });
 
@@ -779,7 +779,7 @@ describe("Keys and pending changes", () => {
     renderScreen();
     const p = within(await panel());
     fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
-    fireEvent.click(p.getByRole("menuitem", { name: "Unlock all shots…" }));
+    fireEvent.click(p.getByRole("menuitem", { name: "Unlock all cuts…" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlock all" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalled());
     expect(a.patchShots).toHaveBeenCalledTimes(1);

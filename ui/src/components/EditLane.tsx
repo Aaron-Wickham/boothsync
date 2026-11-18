@@ -1,6 +1,8 @@
-import { memo, useEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
-import type { EditView, Project, Shot } from "../api/types";
+import type { EditView, Grid, Project, Shot } from "../api/types";
+import { gridBeats } from "../lib/cutsEdit";
+import { plural } from "../lib/editPanel";
 import { shotGeometry } from "../lib/edit";
 import { effectLabels } from "../lib/effects";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
@@ -81,6 +83,34 @@ interface Props {
   onPan: (dt: number) => void;
   /** Cuts: the starts of cuts with their own setting (lib/ladder customMarks): an amber dot and ", has its own setting" */
   marks?: number[];
+  /** Cuts: why each cut is there (lib/ladder whyText): its hover title and description, and a tip while it has focus */
+  why?: (shot: Shot) => string;
+  /** Cuts: the selected cut's edges drag, snapped to these beats; release moves the edge from `t` to `to` */
+  edgeDrag?: EdgeDragProps | null;
+}
+
+export interface EdgeDragProps {
+  grid: Pick<Grid, "beats">;
+  onMove: (edge: "start" | "end", t: number, to: number) => void;
+}
+
+const EDGE_EPS = 1e-3;
+
+/** The grid beat nearest `t` strictly inside (lo, hi): an edge keeps at least a beat on each side. Null when none. */
+export function snapEdge(grid: Pick<Grid, "beats">, t: number, lo: number, hi: number): number | null {
+  let best: number | null = null;
+  for (const b of grid.beats) {
+    if (b.t <= lo + EDGE_EPS || b.t >= hi - EDGE_EPS) continue;
+    if (best === null || Math.abs(b.t - t) < Math.abs(best - t)) best = b.t;
+  }
+  return best;
+}
+
+interface EdgeDragState {
+  edge: "start" | "end";
+  from: number;
+  to: number;
+  beats: number;
 }
 
 /** What a shot looks like apart from where it is: computed when the edit, cameras or analysis change, not per frame. */
@@ -164,6 +194,8 @@ const EditLane = memo(function EditLane(props: Props) {
   const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const inRange = selection?.kind === "range";
   const laneRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<EdgeDragState | null>(null);
+  const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
   // one tab stop (roving tabindex): ← → are the playhead's frame keys, so , . move between shots; while a
   // shot has focus, focus follows the selection they make
   useEffect(() => {
@@ -222,6 +254,70 @@ const EditLane = memo(function EditLane(props: Props) {
     window.addEventListener("pointercancel", up);
   };
 
+  /** Drag one edge of the selected cut: snapped to beats, never across a neighbour's edge; Esc cancels. */
+  const onEdgeDown = (edge: "start" | "end", s: Shot) => (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = live.current.edgeDrag;
+    if (e.button !== 0 || !g) return;
+    e.stopPropagation(); // not a range drag on the lane, nor a scrub
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* the pointer is gone */
+    }
+    const all = live.current.shots;
+    const i = all.indexOf(s);
+    const prev = all[i - 1];
+    const next = all[i + 1];
+    const from = edge === "start" ? s.start : s.end;
+    const lo = edge === "start" ? (prev?.start ?? s.start) : s.start;
+    const hi = edge === "start" ? s.end : (next?.end ?? s.end);
+    const beatsTo = (to: number) => (edge === "start" ? gridBeats(g.grid, to, s.end) : gridBeats(g.grid, s.start, to));
+    const at = (clientX: number) => {
+      const p = live.current;
+      const left = laneRef.current?.getBoundingClientRect().left ?? 0;
+      return xToTime(Math.min(p.widthPx, Math.max(0, clientX - left)), p.view, p.widthPx);
+    };
+    let to = from;
+    setDrag({ edge, from, to, beats: beatsTo(from) });
+    live.current.onDragActive(true);
+    const move = (ev: PointerEvent) => {
+      to = snapEdge(g.grid, at(ev.clientX), lo, hi) ?? from;
+      setDrag({ edge, from, to, beats: beatsTo(to) });
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", onKey, true);
+      setDrag(null);
+      live.current.onDragActive(false);
+    };
+    const up = () => {
+      end();
+      if (Math.abs(to - from) > EDGE_EPS) g.onMove(edge, from, to);
+    };
+    const cancel = () => end();
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      // the drag takes this Esc: the selection stays
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      end();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", onKey, true);
+  };
+
+  const onShotFocus = (s: Shot) => (e: ReactFocusEvent<HTMLButtonElement>) => {
+    const why = live.current.why;
+    if (!why) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ text: why(s), left: Math.max(0, r.left), top: r.top });
+  };
+
   const visible: Prepared[] = [];
   if (widthPx > 0) for (let i = firstEndingAfter(shots, view.start); i < prepared.length && prepared[i].shot.start <= view.end; i++) visible.push(prepared[i]);
   const rangeShots = inRange ? shots.filter((s) => picked.has(s)) : [];
@@ -229,6 +325,16 @@ const EditLane = memo(function EditLane(props: Props) {
   const last = rangeShots[rangeShots.length - 1];
   const want = inRange ? first : [...picked][0];
   const stop = visible.find((v) => v.shot === want)?.shot ?? visible[0]?.shot;
+  // the selected cut's edge handles (Cuts): none at the set's start or end, which don't move
+  const edgeDrag = props.edgeDrag;
+  const cut = edgeDrag && selection?.kind === "shot" ? [...picked][0] : undefined;
+  const cutIndex = cut ? shots.indexOf(cut) : -1;
+  const handles: { edge: "start" | "end"; t: number }[] = [];
+  if (cut && widthPx > 0) {
+    if (cutIndex > 0) handles.push({ edge: "start", t: drag?.edge === "start" ? drag.to : cut.start });
+    if (cutIndex < shots.length - 1) handles.push({ edge: "end", t: drag?.edge === "end" ? drag.to : cut.end });
+  }
+  const why = props.why;
 
   return (
     <div ref={laneRef} className="edit-lane" role="group" aria-label="Edit" data-testid="edit-lane" onPointerDown={onPointerDown}>
@@ -249,6 +355,9 @@ const EditLane = memo(function EditLane(props: Props) {
             style={{ left: `${left}px`, width: `${w}px`, "--shot-color": l.color } as CSSProperties}
             tabIndex={s === stop ? 0 : -1}
             aria-label={isPicked ? `${named.slice(0, -1)}, selected.` : named}
+            title={why ? why(s) : undefined}
+            onFocus={why ? onShotFocus(s) : undefined}
+            onBlur={why ? () => setTip(null) : undefined}
             aria-current={isPicked && !inRange ? "true" : undefined}
             aria-pressed={isPicked && inRange ? true : undefined}
             onContextMenu={(e) => {
@@ -295,6 +404,32 @@ const EditLane = memo(function EditLane(props: Props) {
       )}
       {widthPx > 0 && <FxBand shots={visible.map((v) => v.shot)} view={view} widthPx={widthPx} />}
       {overlay}
+      {drag && <span className="drag-origin" style={{ left: `${timeToX(drag.from, view, widthPx)}px` }} aria-hidden="true" />}
+      {handles.map(({ edge, t }) => {
+        const x = timeToX(t, view, widthPx);
+        if (x < 0 || x > widthPx) return null;
+        return (
+          <div
+            key={edge}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={edge === "start" ? "Start of cut" : "End of cut"}
+            className={`cut-edge ${edge}${drag?.edge === edge ? " dragging" : ""}`}
+            style={{ left: `${x}px` }}
+            onPointerDown={cut ? onEdgeDown(edge, cut) : undefined}
+          />
+        );
+      })}
+      {drag && (
+        <span className="edge-readout" data-testid="edge-readout" role="status" style={{ left: `${timeToX(drag.to, view, widthPx)}px` }}>
+          {plural(drag.beats, "beat")}
+        </span>
+      )}
+      {tip && (
+        <span className="cut-tip" data-testid="cut-tip" aria-hidden="true" style={{ left: `${tip.left}px`, top: `${tip.top}px` }}>
+          {tip.text}
+        </span>
+      )}
       <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
       {note && <span className="lane-note">{note}</span>}
     </div>
@@ -331,17 +466,19 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
+  /** what the status counts: "cut" on the Cuts step, "shot" elsewhere */
+  noun?: "shot" | "cut";
 }
 
 /** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, noun = "shot" }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
   const loadFailed = !!error && (!view || errorKind === "load");
   const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${edit.shots.length} shot${edit.shots.length === 1 ? "" : "s"} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
+  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${plural(edit.shots.length, noun)} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">

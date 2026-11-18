@@ -635,6 +635,19 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .shot-held { background: var(--hatch-unsure); }
 .shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; z-index: var(--z-2); } /* above the gap / held hatch overlays */
 .shot-range { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; z-index: var(--z-2); }
+/* the Cuts row (Phase 4b): the selected cut's edge handles (accent, not a button), the drag readout, the focus tip */
+.cut-edge { position: absolute; top: 0; bottom: 0; width: var(--hit-min); transform: translateX(-50%); cursor: ew-resize; touch-action: none; z-index: var(--z-5); }
+.cut-edge::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); border-radius: var(--r-pill); background: var(--accent); }
+.cut-edge:hover::before, .cut-edge.dragging::before { width: 5px; }
+.edge-readout {
+  position: absolute; top: var(--shot-edge); transform: translateX(-50%); padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); pointer-events: none; z-index: var(--z-5);
+}
+.cut-tip {
+  position: fixed; transform: translateY(calc(-100% - var(--sp-1))); max-width: calc(8 * var(--sp-6)); padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-xs); color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  box-shadow: var(--shadow-pop); pointer-events: none; z-index: var(--z-popover);
+}
 
 /* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */
 .edit-panel { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
