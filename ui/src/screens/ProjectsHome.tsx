@@ -142,7 +142,7 @@ export default function ProjectsHome() {
   );
 
   return (
-    <main className="screen">
+    <main className="screen projects-home">
       <div className="screen-head">
         <h1>Projects</h1>
         {(load.state === "loading" || load.state === "error") && newProject(false)}
