@@ -1,8 +1,9 @@
 """The auto-cut generator: camera assignment, locks and re-roll (pure, synchronous).
 
 Cuts only ever land on `cadence.candidates` (confident beats, timed drops, kick cuts), on the
-edges of fixed shots (locks, or the kept shots of a range re-roll) and at 0. The generator walks
-the candidates in time order over the free intervals between fixed shots. At each one it picks
+edges of fixed shots (locks, or the kept shots of a range re-roll) and at 0 (for a clip's edit,
+the start of its span). The generator walks the candidates in time order over the free intervals
+between fixed shots. At each one it picks
 among the cameras that have footage for [this cut, next candidate) and differ from the camera on
 screen, scoring each by how far it is behind its ratio target (globally and within the current
 drop-to-drop stretch), how alive its footage is there, and a seeded jitter. A non-forced
@@ -235,8 +236,10 @@ class _Open:
 
 
 class _Gen:
-    def __init__(self, a, tracks, recs, s, seed, duration):
+    def __init__(self, a, tracks, recs, s, seed, duration, span=None):
         self.a, self.recs, self.s, self.duration = a, recs, s, duration
+        self.span = span  # (t0, t1) for a clip's edit; None = the whole set, [0, duration]
+        self.t0, self.t1 = span if span is not None else (0.0, duration)
         self.tracks = list(tracks)
         self.by_id = {t.camera_id: t for t in self.tracks}
         self.ids = [t.camera_id for t in self.tracks]
@@ -411,7 +414,7 @@ class _Gen:
                         and not (cur == avoid and others))
 
             if first:
-                kind: CutKind = "start" if f0 <= _EPS else "lock"
+                kind: CutKind = "start" if f0 <= self.t0 + _EPS else "lock"
             else:
                 kind = c.kind
             rate = c.rate if c is not None else self.beats.rate_at(p)
@@ -466,13 +469,17 @@ class _Gen:
             self.close(open_, f1)
 
     def run(self, fixed: Sequence[Shot]) -> list[Shot]:
+        if self.span is not None:  # fixed shots outside the span are not this edit's
+            fixed = [x for x in fixed if x.end > self.t0 + _EPS and x.start < self.t1 - _EPS]
+            if any(x.start < self.t0 - _EPS or x.end > self.t1 + _EPS for x in fixed):
+                raise ValueError("a fixed shot crosses the span's edge")
         fx = sorted(fixed, key=lambda x: x.start)
         for x, y in zip(fx, fx[1:]):
             if y.start < x.end - _EPS:
                 raise ValueError("fixed shots overlap")
-        cursor = 0.0
+        cursor = self.t0
         for nxt in [*fx, None]:
-            f1 = nxt.start if nxt is not None else self.duration
+            f1 = nxt.start if nxt is not None else self.t1
             if f1 - cursor > _EPS:
                 self.interval(cursor, f1, nxt)
             if nxt is not None:
@@ -508,7 +515,7 @@ class _Gen:
             nf[s.camera_id] += dark  # the portion without picture
         for c in self.ids:
             shares.append(CameraShare(camera_id=c, target=self.global_t[c],
-                                      actual=on[c] / self.duration if self.duration > 0 else 0.0,
+                                      actual=on[c] / (self.t1 - self.t0) if self.t1 > self.t0 else 0.0,
                                       no_footage_s=round(nf[c], 6)))
         return EditStats(alive=int(round(100 * alive)), shots=len(shots),
                          median_shot_beats=round(float(np.median(lens)), 2) if lens else 0.0, shares=shares)
@@ -547,11 +554,21 @@ class _Gen:
                     out.append((code, cam, t0, t1))
         return out
 
+    def has_picture(self, tr: CamTrack) -> bool:
+        """Whether the camera has any usable picture in the edit's time (the set, or the span)."""
+        if self.span is None:
+            return bool(tr.usable.any())
+        bt = tr.beat_times
+        a = max(int(np.searchsorted(bt, self.t0, "right")) - 1, 0)
+        b = int(np.searchsorted(bt, self.t1, "left"))
+        return bool(np.asarray(tr.usable)[a:b].any())
+
     def notes(self, shots: list[Shot]) -> list[EditNote]:
         notes = []
-        if sum(1 for t in self.tracks if t.usable.any()) == 1:
+        if sum(1 for t in self.tracks if self.has_picture(t)) == 1:
             notes.append(EditNote(code="one_camera", text=NOTE_ONE_CAMERA))
-        if not self.cands:
+        if not self.cands or (self.span is not None
+                              and not any(self.t0 < c.t < self.t1 for c in self.cands)):
             notes.append(EditNote(code="no_cuts", text=NOTE_NO_CUTS))
         for code, cam, t0, t1 in self.gaps(shots):
             if code == "no_footage":
@@ -562,7 +579,7 @@ class _Gen:
         for c in self.ids:
             if c in self.zero_used:
                 notes.append(EditNote(code="zero_only", text=NOTE_ZERO_ONLY, camera_id=c))
-        usable = [t.camera_id for t in self.tracks if t.usable.any()]
+        usable = [t.camera_id for t in self.tracks if self.has_picture(t)]
         if len(usable) == 2:
             actual = {sh.camera_id: sh.actual for sh in self.stats(shots).shares}
             for c in usable:
@@ -582,10 +599,13 @@ def generate(
     fixed: Sequence[Shot] = (),
     *,
     inputs_hash: str = "",
+    span: tuple[float, float] | None = None,
 ) -> Edit:
-    """A full, contiguous edit over [0, duration]. `fixed` (locks, and for a range re-roll every
-    shot outside the range) is kept exactly; its edges are forced cuts."""
-    g = _Gen(a, tracks, recs, s, seed, duration)
+    """A full, contiguous edit over [0, duration], or over `span` (a clip's edit: its first shot
+    starts at span[0], its last ends at span[1], shares are of the span). `fixed` (locks, and for a
+    range re-roll every shot outside the range) is kept exactly; its edges are forced cuts. With a
+    span, fixed shots outside it are ignored (one crossing its edge is refused)."""
+    g = _Gen(a, tracks, recs, s, seed, duration, span)
     shots = g.run(fixed)
     return Edit(created_at=datetime.now(UTC), seed=seed, inputs_hash=inputs_hash, settings=s,
                 shots=shots, stats=g.stats(shots), notes=g.notes(shots))
@@ -608,10 +628,12 @@ def restat(
     s: EditSettings,
     duration: float,
     shots: list[Shot],
+    span: tuple[float, float] | None = None,
 ) -> tuple[EditStats, list[EditNote]]:
     """Stats and (gap, one-camera, no-cuts) notes for shots changed by hand, computed exactly as
-    `generate` does. `zero_only` notes come from the walk and are not recomputed here."""
-    g = _Gen(a, tracks, recs, s, 0, duration)
+    `generate` does (over `span` for a clip's edit). `zero_only` notes come from the walk and are
+    not recomputed here."""
+    g = _Gen(a, tracks, recs, s, 0, duration, span)
     return g.stats(shots), g.notes(shots)
 
 
