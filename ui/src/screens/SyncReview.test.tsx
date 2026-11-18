@@ -115,6 +115,11 @@ const mainText = () => {
   c.querySelectorAll(".disclosure").forEach((d) => d.remove());
   return c.textContent ?? "";
 };
+/** Opens the header's ⋯ Sync actions menu and returns its "Sync all again…" item. */
+const syncAllAgain = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Sync actions" }));
+  return screen.getByRole("menuitem", { name: "Sync all again…" });
+};
 const onePrimary = () => expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
 /** A master as long as a set (the fixture's is 100 s), so the master time can move around 10 minutes in. */
 const longMaster = (p: Project): Project => ({ ...p, master_audio: { ...p.master_audio!, duration_s: 3600 } });
@@ -133,7 +138,8 @@ describe("Sync review: table", () => {
     expect(r[0]).toHaveAttribute("aria-selected", "true");
   });
 
-  it("has the columns Camera · Recording · Status · Starts · Check, in plain words", async () => {
+  it("has the columns Camera · Recording · Status · Starts (· Check), in plain words", async () => {
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: { ...cam2Sync, reasons: [{ code: "low_agreement", short: "Weak match", detail: "d", level: "warn" }] } } }));
     renderScreen();
     await screen.findByRole("grid", { name: "Recordings" });
     expect(within(grid()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Camera", "Recording", "Status", "Starts", "Check"]);
@@ -141,14 +147,17 @@ describe("Sync review: table", () => {
     expect(within(r2).getByText("1:00.7 before the master")).toBeInTheDocument();
     expect(within(r2).getByText(/GX010044 \+1/)).toBeInTheDocument();
     expect(within(rows()[2]).getByText("1:04.7 before the master")).toBeInTheDocument();
-    expect(within(rows()[2]).getByText("Sounds right")).toBeInTheDocument();
+    // Check speaks only for a row that needs you: a synced row's cell stays empty
+    expect(within(rows()[2]).queryByText("Sounds right")).toBeNull();
+    expect(rows()[2].querySelector(".check-cell")).toBeEmptyDOMElement();
+    expect(within(rows()[1]).getByText("Weak match")).toBeInTheDocument();
     // no ppm, drift, confidence or windows in the list
     expect(grid().textContent).not.toMatch(/ppm|%|windows/);
     // needs offset: no start yet
     expect(within(rows()[0]).getAllByText("—")).toHaveLength(1);
   });
 
-  it("Starts reads 'With the master' at 0 and Check reads 'Lined up by you' for a hand-set offset", async () => {
+  it("Starts reads 'With the master' at 0; with every row settled, Check has nothing to say and goes", async () => {
     a.getProject.mockResolvedValue(
       project({
         cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Cam 2", [rec("r2")], "c2")],
@@ -158,7 +167,9 @@ describe("Sync review: table", () => {
     renderScreen();
     await screen.findByRole("grid", { name: "Recordings" });
     expect(within(rows()[0]).getByText("7.3 s after the master")).toBeInTheDocument();
-    expect(within(rows()[0]).getByText("Lined up by you")).toBeInTheDocument();
+    expect(within(rows()[0]).queryByText("Lined up by you")).toBeNull();
+    expect(within(grid()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Camera", "Recording", "Status", "Starts"]);
+    rows().forEach((r) => expect(r.querySelectorAll("td")).toHaveLength(4));
     expect(within(rows()[1]).getByText("With the master")).toBeInTheDocument();
   });
 
@@ -213,7 +224,8 @@ describe("Sync review: table", () => {
     expect(strip()).toHaveTextContent("Set the master audio first.");
     expect(strip()).toHaveTextContent("Every camera syncs to it.");
     expect(within(strip()).getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
-    expect(screen.getByRole("button", { name: "Sync all again…" })).toBeDisabled();
+    expect(await syncAllAgain()).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
     const cont = within(strip()).getByRole("button", { name: "Continue to Drops" });
     expect(cont).toBeEnabled();
     await userEvent.click(cont);
@@ -756,6 +768,7 @@ describe("Sync: header and next-step strip", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     // no result yet: the header has no Sync all of its own
     expect(screen.queryByRole("button", { name: /Sync all again/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync actions" })).toBeNull();
     onePrimary();
     const all = within(strip()).getByRole("button", { name: "Sync all" });
     expect(all).toHaveClass("btn", "primary");
@@ -842,7 +855,7 @@ describe("Sync: header and next-step strip", () => {
     );
     a.resync.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "queued" })]);
     renderScreen();
-    await userEvent.click(await screen.findByRole("button", { name: "Sync all again…" }));
+    await userEvent.click(await syncAllAgain());
     const dialog = screen.getByRole("dialog", { name: "Sync all again?" });
     expect(dialog).toHaveTextContent("Sync 2 recordings again? 1 recording's moves will be replaced. 1 offset set by hand is kept.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Sync all again" }));
@@ -854,7 +867,7 @@ describe("Sync: header and next-step strip", () => {
     a.getProject.mockResolvedValue(set012({ sync: { r1: cam1Sync, r2: cam2Sync, r3: sync("manual_required", 0) } }));
     a.resync.mockResolvedValue([]);
     renderScreen();
-    await userEvent.click(await screen.findByRole("button", { name: "Sync all again…" }));
+    await userEvent.click(await syncAllAgain());
     expect(a.resync).toHaveBeenCalledWith("p1");
   });
 
@@ -862,7 +875,7 @@ describe("Sync: header and next-step strip", () => {
     a.resync.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "queued" })]);
     a.getProject.mockResolvedValue(set012({ sync: { r1: cam1Sync, r2: cam2Sync, r3: sync("manual_required", 0) } }));
     renderScreen();
-    await userEvent.click(await screen.findByRole("button", { name: "Sync all again…" }));
+    await userEvent.click(await syncAllAgain());
     // r1 now needs review: it must not jump while the job runs
     a.getProject.mockResolvedValue(set012({ sync: { r1: { ...cam1Sync, status: "needs_review", confidence: 0.3 }, r2: cam2Sync, r3: sync("manual_required", 0) } }));
     await act(async () => emit({ type: "job", job: job("j1", { kind: "sync", target: "r1", status: "running" }) }));
@@ -1047,8 +1060,9 @@ describe("Sync review: review fixes", () => {
   it("says why Sync all again is disabled", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { r1: sync("manual", 1), r2: sync("manual", 1), r3: sync("manual", 1) } }));
     renderScreen();
-    expect(await screen.findByRole("button", { name: "Sync all again…" })).toBeDisabled();
-    expect(screen.getByText("Nothing to sync: every recording is set by hand.")).toBeInTheDocument();
+    const item = await syncAllAgain();
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleDescription("Nothing to sync: every recording is set by hand.");
   });
 
   it("names the trace that failed and keeps the waveform", async () => {
@@ -1077,7 +1091,7 @@ describe("Sync review: review fixes", () => {
     await screen.findByRole("grid", { name: "Recordings" });
     expect(within(rows()[2]).getByText("1:04.6 before the master")).toBeInTheDocument();
     expect(within(rows()[2]).queryByText(/nudged/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Move Cam 1 1 frame later" })).toHaveAttribute("title", "1 frame later (⌥→)");
+    expect(screen.getByRole("button", { name: "Move Cam 1 1 frame later" })).toHaveAttribute("title", "Move 1 frame later (⌥→)");
   });
 
   it("zooms the window with the segmented control and Z", async () => {
@@ -1395,12 +1409,13 @@ describe("Sync review: beats view", () => {
     expect(screen.getByText("Beats view", { selector: '[aria-live], [aria-live] *' })).toBeInTheDocument();
   });
 
-  it("explains how to read Beats, and only in Beats", async () => {
+  it("explains how to read Beats, in one short clause, and only in Beats", async () => {
     renderScreen("/p/p1/sync?rec=r1");
     await ready();
-    expect(screen.queryByText(/Bumps are kick-drum hits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/In sync when the line peaks/)).not.toBeInTheDocument();
     await userEvent.keyboard("b");
-    expect(screen.getByText("Bumps are kick-drum hits. In sync when the line peaks on the filled bumps.")).toBeInTheDocument();
+    expect(screen.getByText("In sync when the line peaks on the bumps.")).toBeInTheDocument();
+    expect(screen.queryByText(/kick-drum/)).not.toBeInTheDocument();
     expect(screen.queryByText(/snare/)).not.toBeInTheDocument();
   });
 
@@ -1518,8 +1533,17 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(play).toHaveTextContent("Play");
     const names = ["Move Cam 2 1 frame earlier", "Move Cam 2 a little earlier", "Move Cam 2 a little later", "Move Cam 2 1 frame later"];
     const moves = names.map((n) => insp.getByRole("button", { name: n }));
-    expect(moves.map((b) => b.textContent)).toEqual(["◀ 1 frame earlier", "◀ a little", "a little ▶", "1 frame later ▶"]);
-    const moved = insp.getByText("Not moved yet.");
+    // one "Nudge" group: short arrows on screen, the full words as each button's name and title
+    expect(moves.map((b) => b.textContent)).toEqual(["◀◀", "◀", "▶", "▶▶"]);
+    expect(moves.map((b) => b.title)).toEqual(["Move 1 frame earlier (⌥←)", "Move a little earlier (⌥⇧←)", "Move a little later (⌥⇧→)", "Move 1 frame later (⌥→)"]);
+    const group = insp.getByRole("group", { name: "Nudge" });
+    moves.forEach((b) => expect(group).toContainElement(b));
+    // nothing moved yet: no "moved" line
+    expect(insp.queryByText("Not moved yet.")).toBeNull();
+    // one readable time under the picture; the SMPTE timecode only on hover
+    const cap = inspector().querySelector(".proxy-frame figcaption")!;
+    expect(cap.textContent).toMatch(/^Master \d+:\d\d:\d\d\.\d$/);
+    expect(cap.getAttribute("title")).toMatch(/^Master timecode \d\d:\d\d:\d\d[;:]\d\d$/);
     const wave = insp.getByRole("img", { name: /Master and Cam 2 beats/ });
     const accept = insp.getByRole("button", { name: "Accept as synced" });
     expect(accept).toHaveClass("btn", "primary", "sync-accept");
@@ -1527,7 +1551,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     const dt = insp.getByRole("button", { name: "Details" });
     expect(ft).toHaveAttribute("aria-expanded", "false");
     expect(dt).toHaveAttribute("aria-expanded", "false");
-    [head, badge, how, frame, starts, play, ...moves, moved, wave, accept, ft, dt].reduce((x, y) => (before(x, y), y));
+    [head, badge, how, frame, starts, play, ...moves, wave, accept, ft, dt].reduce((x, y) => (before(x, y), y));
     onePrimary();
     // no numbers in the main view
     expect(mainText()).not.toMatch(/confidence|ppm|window|How sure|Why\?/i);
@@ -1685,15 +1709,16 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(within(inspector()).getByRole("heading", { level: 2 })).toHaveTextContent("Cam 3");
   });
 
-  it("with nothing left: 'All checked. Continue to Drops' is a plain button; the strip's Continue is the primary", async () => {
+  it("with nothing left: the strip's Continue to Drops is the one way on, with no copy in the inspector", async () => {
     const accepted = { ...cam2Sync, status: "ok" as const, pre_accept: { status: "needs_review" as const, accepted_overlaps: [] } };
     a.getProject.mockResolvedValue(set012({ sync: { r1: cam1Sync, r2: accepted, r3: { ...sync("manual", 1), offset_s: -7 } } }));
     renderScreen("/p/p1/sync?rec=r2");
     await screen.findByRole("button", { name: "Play" });
-    const btn = within(inspector()).getByRole("button", { name: "All checked. Continue to Drops" });
-    expect(btn).not.toHaveClass("primary");
+    expect(within(inspector()).queryByRole("button", { name: /Continue to Drops/ })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: /Next to review/ })).toBeNull();
     onePrimary();
-    expect(within(strip()).getByRole("button", { name: "Continue to Drops" })).toHaveClass("primary");
+    const btn = within(strip()).getByRole("button", { name: "Continue to Drops" });
+    expect(btn).toHaveClass("primary");
     await userEvent.click(btn);
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });

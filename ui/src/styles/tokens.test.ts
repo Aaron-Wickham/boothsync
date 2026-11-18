@@ -65,7 +65,7 @@ describe("Booth tokens", () => {
       "--wave-low": "#2F6BFF", "--wave-mid": "#FF9A3C", "--wave-high": "#F2F2F0",
       "--r-sm": "6px", "--r-md": "10px", "--r-pill": "999px",
       "--font-ui": '"Inter", system-ui, -apple-system, sans-serif',
-      "--fs-md": "14px", "--fs-sm": "12px", "--fs-xs": "11px", "--fs-lg": "16px", "--fs-xl": "22px",
+      "--fs-md": "14px", "--fs-sm": "13px", "--fs-xs": "12px", "--fs-lg": "16px", "--fs-xl": "22px",
       "--ctl-h": "32px", "--btn-h-lg": "40px",
       "--z-menu": "30", "--z-popover": "40", "--z-dialog": "50", "--z-toast": "60",
       "--disabled-opacity": "0.45",

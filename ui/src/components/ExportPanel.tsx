@@ -456,6 +456,8 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
     body = (
       <>
         <Ends view={view} patch={patch} />
+        {/* grouped by what they shape: the sound, the picture, then YouTube; Export stays in view at the foot */}
+        <h3 className="export-group-title">Sound</h3>
         <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} />
         <div className="export-section export-check stack-tight">
           <h3 className="side-sub">Check the fades</h3>
@@ -469,7 +471,9 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
           </div>
           <Fades view={view} patch={patch} />
         </div>
+        <h3 className="export-group-title">Picture</h3>
         <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
+        {view.chapters && <h3 className="export-group-title">YouTube</h3>}
         {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} />}
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">

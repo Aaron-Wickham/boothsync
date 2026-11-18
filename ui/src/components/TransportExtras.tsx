@@ -64,7 +64,6 @@ export interface ShowToggles {
 /** View ▾: what the Songs & sections row draws (suggested drops, beat warnings). One quiet menu instead of two
  * always-on checkboxes; each item toggles and the menu stays open. */
 export function ShowTogglesRow({ t }: { t: ShowToggles }) {
-  const off = (t.showSuggested ? 0 : 1) + (t.showWarnings ? 0 : 1);
   return (
     <MenuButton
       label="View"
@@ -72,7 +71,7 @@ export function ShowTogglesRow({ t }: { t: ShowToggles }) {
       triggerClass="btn ghost"
       trigger={
         <>
-          View{off ? ` · ${2 - off} of 2` : ""}{" "}
+          View{" "}
           <span className="caret" aria-hidden="true">
             ▾
           </span>

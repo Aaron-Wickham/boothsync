@@ -30,6 +30,13 @@ const NONE = <span className="muted">—</span>;
 /** Recordings in frozen attention-first order, in plain words. A real table inside role="grid" with a roving tabindex. */
 export default function SyncTable({ rows, project, selected, onSelect, onOpen }: Props) {
   const focusIdx = Math.max(0, rows.findIndex((r) => r.recording.id === selected));
+  // Check speaks only for a row that needs you ("Weak match", "No sound on this camera"); a settled row stays quiet,
+  // and with nothing to say on any row the column goes
+  const checks = rows.map(({ recording: rec, sync, syncJob }) => {
+    const st = rowStatus(sync, syncJob);
+    return st === "needs_review" || st === "manual_required" ? checkText(sync, rec, project) : "";
+  });
+  const showCheck = checks.some(Boolean);
 
   const onKey = (e: KeyboardEvent<HTMLTableRowElement>, id: string) => {
     if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
@@ -46,7 +53,7 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
           <th scope="col">Recording</th>
           <th scope="col">Status</th>
           <th scope="col">Starts</th>
-          <th scope="col">Check</th>
+          {showCheck && <th scope="col">Check</th>}
         </tr>
       </thead>
       <tbody>
@@ -93,7 +100,7 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
                 {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}
               </td>
               <td>{sync && placed ? startsText(sync.offset_s + sync.nudge_s) : NONE}</td>
-              <td className="muted check-cell">{active ? null : checkText(sync, rec, project)}</td>
+              {showCheck && <td className="muted check-cell">{active ? null : checks[i]}</td>}
             </tr>
           );
         })}

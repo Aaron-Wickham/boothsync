@@ -9,13 +9,15 @@ interface Props {
   durationS: number;
   /** One frame, seconds: the seek lands mid-frame so rounding can't show the previous one. */
   frameS: number;
-  /** Caption, e.g. "master 0:18:42.300 · 00:18:42;09". */
+  /** Caption, e.g. "Master 0:18:42.3" (or "camera 0:18:42.300 · 00:18:42;09" while lining up by hand). */
   caption: string;
+  /** Tooltip on the caption, e.g. the SMPTE timecode. */
+  captionTitle?: string;
   label: string;
 }
 
 /** The proxy paused at a recording time. Dimmed while a seek is in flight; a slate when there is nothing to show. */
-export default function ProxyFrame({ src, recT, durationS, frameS, caption, label }: Props) {
+export default function ProxyFrame({ src, recT, durationS, frameS, caption, captionTitle, label }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [seeking, setSeeking] = useState(false);
@@ -82,7 +84,9 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, labe
           </div>
         )}
       </div>
-      <figcaption className="mono muted">{caption}</figcaption>
+      <figcaption className="mono muted" title={captionTitle}>
+        {caption}
+      </figcaption>
     </figure>
   );
 }

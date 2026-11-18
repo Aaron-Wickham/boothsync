@@ -148,8 +148,6 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
     <div className="mix">
       <div className="mix-head">
         <h3 className="side-sub grow">Camera mix</h3>
-        <span className="muted mix-col">Target</span>
-        {shares && <span className="muted mix-col mix-actual">Actual</span>}
       </div>
       <ul className="rows mix-rows">
         {cams.map((c) => {
@@ -197,8 +195,11 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
                   }}
                 />
                 <span aria-hidden="true">%</span>
-                {actual !== null && <span className="mono mix-actual">{`${actual}%`}</span>}
               </div>
+              {/* what the cut came to, only when it is noticeably off the ask (the slider is the ask) */}
+              {actual !== null && Math.abs(actual - v) >= 3 && (
+                <p className="muted mix-now" aria-hidden="true">{`In the cut now: ${actual}%`}</p>
+              )}
               {reason && (
                 <p id={reasonId} className="reason mix-reason">
                   <span className="wi warn" aria-hidden="true">

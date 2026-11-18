@@ -64,7 +64,6 @@ export default function SyncFineTune(p: Props) {
             <TimeBar value={p.timeBar.value} durationS={p.durationS} label="Point in the recording" bigStep={p.timeBar.bigStep} onPick={p.timeBar.onPick} />
           )}
           {windows.length > 0 && <p className="hint">On the line = agrees · above or below = doesn't · faded = you've listened</p>}
-          <p className="hint">[ ] next or previous spot · ⇧[ ⇧] first, last · Z span · B beats or waveform · Space play</p>
         </div>
         <div className="row sub-row">
           <Segmented<WaveMode> label="Show" dataSpace="audition" options={MODE_OPTIONS} value={p.mode} onChange={p.onMode} />
