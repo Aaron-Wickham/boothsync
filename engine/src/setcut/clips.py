@@ -16,7 +16,7 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field
 
 from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
-from setcut.project.models import Clip, LastExport
+from setcut.project.models import Clip, EditSettings, EffectSettings, LastExport
 
 NAME_MAX = 80
 MAX_OPS = 100
@@ -63,6 +63,10 @@ class ClipView(BaseModel):
     fade_out_s: float
     drop_t: float | None  # the drop's anchor time (a drop clip), so the UI can send `restore` for undo / redo
     created_at: datetime
+    # as stored on the clip (None when unset), so a `restore` from the UI's undo puts them back unchanged
+    edit_settings: EditSettings | None
+    effect_settings: EffectSettings | None
+    last_export: LastExport | None
 
 
 # ------------------------------------------------------------------ helpers
@@ -196,6 +200,7 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
                             bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at,
                             seconds=seconds, in_range=CLIP_MIN_S - 1e-6 <= seconds <= CLIP_MAX_S + 1e-6,
                             stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s,
+                            edit_settings=c.edit_settings, effect_settings=c.effect_settings, last_export=c.last_export,
                             export_state=export_state_of(c, fingerprints.get(c.id))))
     return out
 

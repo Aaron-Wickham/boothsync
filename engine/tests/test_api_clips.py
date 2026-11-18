@@ -131,6 +131,24 @@ def test_remove_then_restore_undoes_it(client, pid):
     assert [c["id"] for c in back["clips"]] == [cid]
 
 
+def test_restore_round_trips_each_clips_settings_and_export_state(client, pid):
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    (view,) = clips(client, pid)
+    assert view["edit_settings"] is None and view["effect_settings"] is None and view["last_export"] is None
+    p = project(client, pid)
+    own = {**view, "edit_settings": {**p["edit_settings"], "energy": 2}, "effect_settings": p["effect_settings"],
+           "last_export": {"path": "/x/exports/a.xml", "at": "2026-01-01T00:00:00Z", "fingerprint": "f" * 16}}
+    assert patch(client, pid, {"op": "restore", "clips": [own]}).status_code == 200
+    (before,) = clips(client, pid)  # the UI's undo snapshot is the view it read
+    assert patch(client, pid, {"op": "rename", "id": cid, "name": "Peak"}).status_code == 200
+    (back,) = patch(client, pid, {"op": "restore", "clips": [before]}).json()["clips"]
+    for k in ("edit_settings", "effect_settings", "last_export", "fade_out_s"):
+        assert back[k] == before[k], k
+    assert back["edit_settings"]["energy"] == 2 and back["last_export"]["fingerprint"] == "f" * 16
+    (stored,) = project(client, pid)["clips"]
+    assert stored["edit_settings"] == before["edit_settings"] and stored["last_export"] == before["last_export"]
+
+
 def test_restore_rejects_duplicate_ids_and_bad_ranges(client, pid):
     cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
     one = project(client, pid)["clips"][0]

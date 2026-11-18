@@ -475,6 +475,11 @@ export interface Clip {
   export_state: "never" | "current" | "changed";
   /** the music's fade out at the clip's end, 0 to 4 s in 0.5 steps */
   fade_out_s: number;
+  /** the clip's own edit settings as stored (null until its edit is first made); undo sends them back */
+  edit_settings: EditSettings | null;
+  effect_settings: EffectSettings | null;
+  /** the clip's last export as stored (null: never exported); undo sends it back */
+  last_export: LastExport | null;
 }
 
 export type ClipOp =
@@ -499,6 +504,16 @@ export interface ClipRecord {
   drop_t: number | null;
   created_at: string;
   fade_out_s: number;
+  edit_settings: EditSettings | null;
+  effect_settings: EffectSettings | null;
+  last_export: LastExport | null;
+}
+
+/** engine/src/setcut/project/models.py LastExport */
+export interface LastExport {
+  path: string;
+  at: string;
+  fingerprint: string;
 }
 
 export interface ClipsResult {
@@ -754,7 +769,7 @@ export interface ExportView {
   music: [number, number] | null;
   cameras: RoomCamera[];
   room_camera_id: string | null;
-  last_export: { path: string; at: string; fingerprint: string } | null;
+  last_export: LastExport | null;
   done: boolean;
 }
 

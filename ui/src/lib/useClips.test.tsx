@@ -11,13 +11,15 @@ vi.mock("../api/client", async (orig) => {
 import { api, ApiError } from "../api/client";
 import { undoSide } from "./history";
 import { useClips } from "./useClips";
+import { FX } from "./fxFixture";
 
 const mocked = api as unknown as Record<"getClips" | "patchClips", ReturnType<typeof vi.fn>>;
 
 const clip = (id: string, o: Partial<Clip> = {}): Clip => ({
   id, start: 10, end: 50, name: "Set · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Set",
   drop_n: 1, bars: 24, drop_missing: false, drop_t: 20, created_at: "2026-01-01T00:00:00Z",
-  seconds: 40, in_range: true, stale: false, has_edit: false, export_state: "never", fade_out_s: 2, ...o,
+  seconds: 40, in_range: true, stale: false, has_edit: false, export_state: "never", fade_out_s: 2,
+  edit_settings: null, effect_settings: null, last_export: null, ...o,
 });
 const result = (clips: Clip[], added: ClipsResult["added"] = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
 
@@ -59,7 +61,13 @@ describe("useClips", () => {
     mocked.patchClips.mockResolvedValueOnce(result_([a]));
     await act(async () => void (await result.current.undo()));
     expect(mocked.patchClips.mock.calls[1][1]).toEqual([
-      { op: "restore", clips: [{ id: "a", start: 10, end: 50, name: null, source: "drop", drop_t: 20, created_at: "2026-01-01T00:00:00Z", fade_out_s: 2 }] },
+      {
+        op: "restore",
+        clips: [{
+          id: "a", start: 10, end: 50, name: null, source: "drop", drop_t: 20, created_at: "2026-01-01T00:00:00Z", fade_out_s: 2,
+          edit_settings: null, effect_settings: null, last_export: null,
+        }],
+      },
     ]);
     expect(result.current.clips.map((c) => c.id)).toEqual(["a"]);
     expect(result.current.canRedo).toBe(true);
@@ -196,6 +204,31 @@ describe("useClips: every drop and the fade out", () => {
     mocked.patchClips.mockResolvedValueOnce(result_([a]));
     await act(async () => void (await result.current.undo()));
     expect(mocked.patchClips.mock.calls[1][1][0].clips[0].fade_out_s).toBe(2);
+  });
+});
+
+describe("useClips: undo keeps each clip's own settings and export state", () => {
+  it("undo of a rename sends a restore record carrying edit_settings, effect_settings and last_export unchanged", async () => {
+    const own = {
+      edit_settings: { energy: 2 as const, ratios: { c1: 60 }, part_overrides: [], kind_overrides: {}, song_overrides: [] },
+      effect_settings: FX,
+      last_export: { path: "/x/exports/a.xml", at: "2026-01-02T00:00:00Z", fingerprint: "ffff" },
+    };
+    const a = clip("a", { ...own, fade_out_s: 3.5, export_state: "current" });
+    const b = clip("b", { start: 100, end: 140, drop_t: 110 });
+    const { result } = await mount([a, b]);
+    mocked.patchClips.mockResolvedValueOnce(result_([{ ...a, name: "Peak", auto_name: false }, b]));
+    await act(async () => void (await result.current.rename("a", "Peak")));
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b]));
+    await act(async () => void (await result.current.undo()));
+    const [rec, other] = mocked.patchClips.mock.calls[1][1][0].clips;
+    expect(rec).toMatchObject({ id: "a", name: null, fade_out_s: 3.5, ...own });
+    expect(other).toMatchObject({ id: "b", edit_settings: null, effect_settings: null, last_export: null });
+
+    // redo sends the renamed bank with the same settings
+    mocked.patchClips.mockResolvedValueOnce(result_([{ ...a, name: "Peak", auto_name: false }, b]));
+    await act(async () => void (await result.current.redo()));
+    expect(mocked.patchClips.mock.calls[2][1][0].clips[0]).toMatchObject({ id: "a", name: "Peak", ...own });
   });
 });
 

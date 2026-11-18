@@ -184,6 +184,21 @@ def test_remove_and_restore(a):
     assert apply_ops([], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0] == base
 
 
+def test_restore_keeps_each_clips_settings_and_export_state(a):
+    from setcut.project.models import EditSettings, EffectSettings, LastExport
+
+    own = clip(bt(1), bt(9), id="bbbbbbbbbbbb", fade_out_s=3.5, edit_settings=EditSettings(energy=2),
+               effect_settings=EffectSettings(),
+               last_export=LastExport(path="/x/exports/a.xml", at=NOW, fingerprint="f" * 16))
+    (view,) = clip_views([own], a)
+    snap = [view.model_dump(mode="json")]  # what the UI sends back for undo: the view, as it read it
+    (back,) = apply_ops([], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0]
+    assert back.edit_settings == own.edit_settings and back.effect_settings == own.effect_settings
+    assert back.last_export == own.last_export and back.fade_out_s == 3.5
+    (unset,) = clip_views([clip(bt(1), bt(9))], a)
+    assert unset.edit_settings is None and unset.effect_settings is None and unset.last_export is None
+
+
 def test_restore_rejects_duplicates_and_bad_ranges(a):
     one = clip(bt(1), bt(9), id="bbbbbbbbbbbb").model_dump(mode="json")
     for bad in ([one, one], [{**one, "start": 5.0, "end": 5.0}], [{**one, "start": 9.0, "end": 3.0}],
