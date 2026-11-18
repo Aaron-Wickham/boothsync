@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
-import { describeError } from "../lib/errors";
+import { describeError, plainImportError } from "../lib/errors";
 import { MOTIONS, roleOptions } from "../lib/cameraOptions";
 import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
@@ -30,7 +30,6 @@ interface Props {
   upsertJob: (job: Job) => void;
 }
 
-const firstLine = (s: string) => s.split("\n")[0].trim().replace(/\.$/, "");
 const NEW_ROLE = "__new__";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -345,10 +344,18 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         )}
         {importFailed && (
           <div className="notice error" role="alert">
-            <span className="grow">
-              Couldn't read the footage: {firstLine(importFailed.error ?? "unknown error")}.
-              {lastPaths.current.length === 0 && " Add the files again."}
-            </span>
+            <div className="grow">
+              <span>
+                {plainImportError(importFailed.error, lastPaths.current.length > 0)}
+                {lastPaths.current.length === 0 && " Add the files again."}
+              </span>
+              {importFailed.error && (
+                <details className="reason-why">
+                  <summary>Details</summary>
+                  <pre className="mono">{importFailed.error}</pre>
+                </details>
+              )}
+            </div>
             {lastPaths.current.length > 0 && (
               <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
                 Try again

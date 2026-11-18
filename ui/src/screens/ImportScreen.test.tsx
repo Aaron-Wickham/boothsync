@@ -590,7 +590,7 @@ describe("Import screen", () => {
       expect(c.getByText("Synced")).toBeInTheDocument();
     });
 
-    it("a failed import shows the error and Try again re-runs the same paths", async () => {
+    it("a failed import says so in plain words, keeps the engine text under Details, and Try again re-runs the same paths", async () => {
       a.importFiles.mockResolvedValue(job("j9", { kind: "import", target: "c1", status: "queued" }));
       a.pick.mockResolvedValue({ paths: ["/a/GX010021.MP4"] });
       renderScreen();
@@ -600,10 +600,24 @@ describe("Import screen", () => {
       const failed = job("j9", { kind: "import", target: "c1", status: "failed", error: "ffprobe exited 1" });
       a.projectJobs.mockResolvedValue([failed]);
       act(() => emit({ type: "job", job: failed }));
-      expect(await c.findByText("Couldn't read the footage: ffprobe exited 1.")).toBeInTheDocument();
+      expect(await c.findByText("Couldn't read the footage. Try again.")).toBeInTheDocument();
+      // the raw engine text only under Details (20)
+      const raw = c.getByText("ffprobe exited 1", { selector: "pre" });
+      expect(raw).not.toBeVisible();
+      await userEvent.click(c.getByText("Details"));
+      expect(raw).toBeVisible();
+      expect(c.getAllByText(/ffprobe exited 1/)).toHaveLength(1);
       await userEvent.click(c.getByRole("button", { name: "Try again" }));
       expect(a.importFiles).toHaveBeenCalledTimes(2);
       expect(a.importFiles).toHaveBeenLastCalledWith("p1", "c1", ["/a/GX010021.MP4"]);
+    });
+
+    it("a failed import with no known paths maps the reason and asks to add the files again (20)", async () => {
+      a.projectJobs.mockResolvedValue([job("j9", { kind: "import", target: "c1", status: "failed", error: "no media files found" })]);
+      renderScreen();
+      const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      expect(c.getByRole("alert")).toHaveTextContent("Couldn't read the footage: there are no video files there. Add the files again.");
+      expect(c.queryByRole("button", { name: "Try again" })).toBeNull();
     });
 
     it("camera ⋯ menu moves with arrow keys", async () => {

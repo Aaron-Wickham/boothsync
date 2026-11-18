@@ -36,3 +36,20 @@ export function plainJobError(kind: "proxy" | "sync", raw: string | null): strin
   const mapped = hit?.[1] ?? "something went wrong. Try again; if it keeps failing, remove this recording.";
   return `${kind === "proxy" ? "Couldn't make the proxy" : "Couldn't sync it"}: ${mapped}`;
 }
+
+const IMPORT_ERRORS: Array<[string[], string]> = [
+  [["no media files found"], "there are no video files there."],
+  [["no readable media files"], "SetCut can't read these files."],
+  [["no such file", "does not exist", "not found"], "the files aren't where they were. Connect the drive, then try again."],
+];
+
+/**
+ * One plain sentence for a failed import; the raw engine text belongs only in a Details disclosure.
+ * An unmapped error says "Try again." only when `canRetry` (the card knows the paths to re-run).
+ */
+export function plainImportError(raw: string | null, canRetry = true): string {
+  const low = (raw ?? "").toLowerCase();
+  const hit = IMPORT_ERRORS.find(([needles]) => needles.some((n) => low.includes(n)));
+  if (hit) return `Couldn't read the footage: ${hit[1]}`;
+  return canRetry ? "Couldn't read the footage. Try again." : "Couldn't read the footage.";
+}

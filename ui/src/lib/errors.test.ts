@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { describeError, plainJobError } from "./errors";
+import { describeError, plainImportError, plainJobError } from "./errors";
 
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
@@ -50,5 +50,21 @@ describe("plainJobError", () => {
   });
   it("says something went wrong when there is no error text", () => {
     expect(plainJobError("proxy", null)).toBe("Couldn't make the proxy: something went wrong. Try again; if it keeps failing, remove this recording.");
+  });
+});
+
+describe("plainImportError", () => {
+  it.each([
+    ["no media files found", "Couldn't read the footage: there are no video files there."],
+    ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: SetCut can't read these files."],
+    ["[Errno 2] No such file or directory: '/Volumes/T7/x'", "Couldn't read the footage: the files aren't where they were. Connect the drive, then try again."],
+    ["path does not exist", "Couldn't read the footage: the files aren't where they were. Connect the drive, then try again."],
+    ["ffprobe exited 1", "Couldn't read the footage. Try again."],
+    [null, "Couldn't read the footage. Try again."],
+  ] as const)("%s", (raw, line) => {
+    expect(plainImportError(raw)).toBe(line);
+  });
+  it("an unmapped error without known paths does not say Try again (the card says Add the files again)", () => {
+    expect(plainImportError("ffprobe exited 1", false)).toBe("Couldn't read the footage.");
   });
 });
