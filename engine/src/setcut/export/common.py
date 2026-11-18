@@ -249,6 +249,11 @@ def drop_names(songs: list, drops: list) -> list[tuple]:
     return out
 
 
+def song_title(song, n: int) -> str:
+    """The name the app shows for song `n` (1-based, by start): its own, else "Song n"."""
+    return song.name or f"Song {n}"
+
+
 def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: bool) -> list[Marker]:
     """Song starts (when `songs`), drops and sections that fall on frames [0, duration], by the names
     the app shows."""
@@ -262,7 +267,7 @@ def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: boo
     ordered = sorted(a.songs, key=lambda x: x.start)
     if songs:
         for n, song in enumerate(ordered, start=1):
-            add(song.start, song.name or f"Song {n}")
+            add(song.start, song_title(song, n))
     # drops by the name the app shows: "{song} · Drop {k}", k counting the song's visible drops
     # (ui/src/lib/songMap.ts dropNumber / clip names), so names never repeat across the set
     drop_frames: set[int] = set()
