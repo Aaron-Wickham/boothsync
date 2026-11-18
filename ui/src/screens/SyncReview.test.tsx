@@ -8,6 +8,7 @@ import type { EngineEvent, Project, SyncReason, SyncResult, SyncWindow } from ".
 import { chooseWaveMode, resetWaveMode } from "../lib/waveMode";
 import { toRecording } from "../lib/syncMap";
 import { SYNC_TOUR } from "./syncTour";
+import { SYNC_SHORTCUTS } from "../lib/shortcuts";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -1390,15 +1391,86 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops");
   });
 
-  it("Undo is hidden when the accept can't be undone, and its errors are plain", async () => {
+  it("a refused Undo (409 not_undoable) refetches, hides Undo and says it can't be undone any more", async () => {
     const accepted = { ...cam2Sync, status: "ok" as const, pre_accept: { status: "needs_review" as const, accepted_overlaps: [] } };
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: accepted } }));
-    a.unacceptSync.mockRejectedValue(new ApiError(409, "not_undoable", "last decision was not an accept (decision_rev 4)"));
+    a.unacceptSync.mockImplementation(async () => {
+      // something else was decided since: the stored result no longer carries pre_accept
+      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: { ...accepted, nudge_s: FRAME, pre_accept: null } } }));
+      throw new ApiError(409, "not_undoable", "last decision was not an accept (decision_rev 4)");
+    });
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("button", { name: "Play" });
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Undo" }));
+    expect(await within(inspector()).findByText("This can't be undone any more.")).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(inspector().textContent).not.toMatch(/decision_rev/);
+  });
+
+  it("other Undo errors are plain", async () => {
+    const accepted = { ...cam2Sync, status: "ok" as const, pre_accept: { status: "needs_review" as const, accepted_overlaps: [] } };
+    a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: accepted } }));
+    a.unacceptSync.mockRejectedValue(new ApiError(500, "boom", "Traceback: KeyError 'pre_accept'"));
     renderScreen("/p/p1/sync?rec=r2");
     await screen.findByRole("button", { name: "Play" });
     await userEvent.click(within(inspector()).getByRole("button", { name: "Undo" }));
     expect(await within(inspector()).findByText("Couldn't undo the accept. Try again.")).toBeInTheDocument();
-    expect(inspector().textContent).not.toMatch(/decision_rev/);
+    expect(inspector().textContent).not.toMatch(/Traceback|KeyError/);
+  });
+
+  it("any synced row points to the next one that needs you, without the Accepted notice", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    expect(within(inspector()).getByRole("button", { name: "Next to review: Cam 3 · GX010051 ›" })).toHaveClass("primary");
+    expect(within(inspector()).queryByText("Accepted as synced.")).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: "Undo" })).toBeNull();
+    onePrimary();
+  });
+
+  it("while recordings are syncing, a synced row says why instead of offering Continue", async () => {
+    a.getProject.mockResolvedValue(allChecked());
+    a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r3", status: "running", progress: 0.4 })]);
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    expect(await within(inspector()).findByText("Waiting for sync")).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("button", { name: /Continue to Drops/ })).toBeNull();
+  });
+
+  it("behind the soft gate (a recording out of reach), a synced row offers no Continue of its own", async () => {
+    const p = allChecked();
+    p.cameras.push(cam("Cam 4", [rec("r4", { offline: true })], "c4"));
+    a.getProject.mockResolvedValue(p);
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    expect(strip()).toHaveTextContent("1 recording can't sync.");
+    expect(within(inspector()).queryByRole("button", { name: /Continue to Drops/ })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: /Next to review/ })).toBeNull();
+  });
+
+  it("the waveform's name is plain: no signed offset", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    expect(within(inspector()).getByRole("img", { name: "Master and Cam 1 beats, 4 s around the selected spot" })).toBeInTheDocument();
+  });
+
+  it("the shortcut list uses the screen's words, with the same keys", () => {
+    expect(SYNC_SHORTCUTS.map((s) => [s.keys, s.action])).toEqual([
+      ["↑ ↓", "Previous or next recording"],
+      ["⇧N", "Next recording needing attention"],
+      ["[ ]", "Previous or next spot"],
+      ["⇧[ ⇧]", "First or last spot"],
+      ["⌥[ ⌥]", "Previous or next spot that disagrees"],
+      ["Z ⇧Z", "Span: 4 s, 1 s, ¼ s"],
+      ["B", "Beats or waveform view"],
+      ["Space", "Play or stop"],
+      ["⌥← ⌥→", "Move the camera 1 frame earlier or later"],
+      ["⌥⇧← ⌥⇧→", "Move it a little earlier or later"],
+      ["⌥0", "Reset my moves"],
+      ["⇧↵", "Accept as synced"],
+      ["M", "Line up by hand"],
+      ["⌘↵", "Continue to Drops"],
+    ]);
   });
 
   it("a move after the accept hides Undo at once (the accept is no longer the last decision)", async () => {
@@ -1427,6 +1499,8 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(await insp.findByText("Sync failed", { selector: ".badge" })).toBeInTheDocument();
     expect(insp.getByText(/^Couldn't sync it: the file looks cut short/)).toBeInTheDocument();
     expect(insp.getByText(/RuntimeError: moov atom not found/)).not.toBeVisible();
+    expect(insp.getByRole("button", { name: "Try again" })).toHaveClass("primary");
+    onePrimary();
     await userEvent.click(insp.getByRole("button", { name: "Try again" }));
     expect(a.resyncOne).toHaveBeenCalledWith("p1", "r1");
   });

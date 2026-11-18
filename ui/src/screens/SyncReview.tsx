@@ -355,6 +355,8 @@ export default function SyncReview() {
               next={next}
               onNext={open}
               onContinue={tryContinue}
+              continueMode={continueMode}
+              continueReason={step.reason}
             />
           )}
         </div>

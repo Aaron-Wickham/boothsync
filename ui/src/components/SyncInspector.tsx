@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError, plainJobError } from "../lib/errors";
@@ -71,6 +71,9 @@ interface Props {
   next: { id: string; label: string } | null;
   onNext: (id: string) => void;
   onContinue: () => void;
+  /** How Continue to Drops would go now: straight on, through the soft gate, or blocked (with the strip's reason). */
+  continueMode: "go" | "gate" | "blocked";
+  continueReason: string;
 }
 
 /**
@@ -366,10 +369,10 @@ export default function SyncInspector(props: Props) {
   const busyQueue = queueBusy(queue);
   const [accepting, setAccepting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  /** Accepted here; the notice also shows for any result whose last decision was an accept. */
-  const [accepted, setAccepted] = useState(false);
   /** Undone here: "Back to Needs a listen." until the next accept. */
   const [undone, setUndone] = useState(false);
+  /** The accept stopped being the last decision before Undo reached the engine. */
+  const [undoGone, setUndoGone] = useState(false);
   const canAccept = stored === "needs_review" && !locked && !accepting && !busyQueue;
   const acceptingRef = useRef(false);
   const accept = useCallback(async () => {
@@ -381,7 +384,7 @@ export default function SyncInspector(props: Props) {
       await api.acceptSync(project.id, rec.id);
       await refetch();
       setUndone(false);
-      setAccepted(true);
+      setUndoGone(false);
       say(`${camera.label} accepted as synced.`);
     } catch (e) {
       setActionError(describeError(e, "Couldn't accept this sync. Try again."));
@@ -398,11 +401,14 @@ export default function SyncInspector(props: Props) {
     try {
       await api.unacceptSync(project.id, rec.id);
       await refetch();
-      setAccepted(false);
       setUndone(true);
       say(`${camera.label} back to Needs a listen.`);
     } catch (e) {
-      setActionError(describeError(e, "Couldn't undo the accept. Try again.", { plainOnly: true }));
+      if (e instanceof ApiError && e.code === "not_undoable") {
+        // something else was decided since: the stored result no longer offers Undo
+        setUndoGone(true);
+        await refetch().catch(() => null);
+      } else setActionError(describeError(e, "Couldn't undo the accept. Try again.", { plainOnly: true }));
     } finally {
       setUndoing(false);
     }
@@ -418,7 +424,6 @@ export default function SyncInspector(props: Props) {
     try {
       upsertJob(await api.resyncOne(project.id, rec.id));
       setConfirmRerun(false);
-      setAccepted(false);
       setUndone(false);
     } catch (e) {
       const msg = describeError(e, "Couldn't start the sync. Try again.");
@@ -522,8 +527,10 @@ export default function SyncInspector(props: Props) {
   const showResultBody = hasResult || needsOffset;
   const failedJob = syncJob?.status === "failed" ? syncJob : null;
   const warnReason = openWarn(sync);
-  const acceptedView = stored === "ok" && (accepted || !!sync?.pre_accept);
-  const canUndo = !!sync?.pre_accept && !busyQueue && !locked;
+  const acceptedView = stored === "ok" && !!sync?.pre_accept;
+  const canUndo = acceptedView && !busyQueue && !locked;
+  // a synced row points on: amber "Next to review", or Continue when it would go straight on
+  const showNext = (stored === "ok" || stored === "manual") && !failedJob;
   const details: [string, string][] = [
     ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${formatOffset(effective)}`] as [string, string]] : []),
     ...(showResultBody ? [["Window", `${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`] as [string, string]] : []),
@@ -574,7 +581,8 @@ export default function SyncInspector(props: Props) {
                 </details>
               )}
             </div>
-            <button type="button" className="btn" disabled={readOnly || rerunning} onClick={() => void rerun()}>
+            {/* the row's one amber action, unless its old result can still be accepted */}
+            <button type="button" className={stored === "needs_review" ? "btn" : "btn primary"} disabled={readOnly || rerunning} onClick={() => void rerun()}>
               {rerunning ? "Starting…" : "Try again"}
             </button>
           </div>
@@ -663,7 +671,7 @@ export default function SyncInspector(props: Props) {
                 camera={camSpan}
                 ticks={ticks}
                 loading={loadingMaster || loadingCam}
-                label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around ${formatOffset(masterT)}`}
+                label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
                 playhead={playheadOnWindow}
                 onWidth={onWidth}
               />
@@ -686,14 +694,25 @@ export default function SyncInspector(props: Props) {
                     {undoing ? "Undoing…" : "Undo"}
                   </button>
                 )}
+              </div>
+            )}
+            {undoGone && !acceptedView && (
+              <div className="notice" role="status">
+                <span className="grow">This can't be undone any more.</span>
+              </div>
+            )}
+            {showNext && (
+              <div className="row next-up">
                 {props.next ? (
                   <button type="button" className="btn primary" onClick={() => props.onNext(props.next!.id)}>
                     {`Next to review: ${props.next.label} ›`}
                   </button>
-                ) : (
+                ) : props.continueMode === "go" ? (
                   <button type="button" className="btn" onClick={props.onContinue}>
                     All checked. Continue to Drops
                   </button>
+                ) : (
+                  props.continueReason && <span className="muted">{props.continueReason}</span>
                 )}
               </div>
             )}
