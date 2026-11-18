@@ -119,3 +119,17 @@ def test_text_has_one_line_each_and_trailing_newline():
     c = _run(_project(), _analysis([100.0, 200.0, 300.0]))
     assert c.text == "0:00 Song 1\n1:55 Song 2\n3:35 Song 3\n"
     assert len(c.text.splitlines()) == len(c.lines)
+
+
+def test_short_last_song_folds_into_previous():
+    # the video ends at 415 (music end 400 + the 15 s tail): a song starting at 410 has 5 s left
+    c = _run(_project(), _analysis([100.0, 200.0, 300.0, 410.0]))
+    assert [ln.title for ln in c.lines] == ["Song 1", "Song 2", "Song 3"]
+    assert c.notes == ["“Song 4” is under 10 s, so it's part of “Song 3” here."]
+
+
+def test_song_at_or_after_the_end_is_left_out():
+    # music ends at 400, plus the default 15 s tail: the video ends at 415
+    c = _run(_project(), _analysis([100.0, 200.0, 300.0, 420.0, 500.0]))
+    assert [ln.title for ln in c.lines] == ["Song 1", "Song 2", "Song 3"]
+    assert c.notes == []

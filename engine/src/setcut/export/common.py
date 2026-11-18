@@ -245,7 +245,7 @@ def drop_names(songs: list, drops: list) -> list[tuple]:
             out.append((d, f"Drop {n}"))
             continue
         count[i] = count.get(i, 0) + 1
-        out.append((d, f"{songs[i].name or f'Song {i + 1}'} · Drop {count[i]}"))
+        out.append((d, f"{song_title(songs[i], i + 1)} · Drop {count[i]}"))
     return out
 
 
