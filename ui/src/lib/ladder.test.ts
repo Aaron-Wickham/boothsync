@@ -421,6 +421,17 @@ describe("motionAt: the engine's resolution per cut", () => {
   });
 });
 
+describe("effectiveMotion at a cut that zooms out", () => {
+  it("the cut level says zoom out in both lines; the levels above keep zoom in", () => {
+    const out = { start: 140, end: 160, kind: "motion" as const, amount: 0.06, scale_from: 1.06, scale_to: 1 };
+    const edit = { shots: [...MEDIT.shots.slice(0, 6), shot(140, 160, { effects: [out] }), shot(160, 200)] };
+    const r = effectiveMotion({ kind: "cut", t: 150 }, fxs(), DATA, edit);
+    expect(r.zoom).toMatch(/^Zoom out /);
+    expect(r.text).toMatch(/^Motion: zoom out /);
+    expect(effectiveMotion(SET, fxs(), DATA, edit).zoom).toMatch(/^Zoom in /);
+  });
+});
+
 describe("effectiveMotion: the value a level shows and where it comes from", () => {
   it("whole set: its stored strength, zoom up to N% on drops", () => {
     expect(effectiveMotion(SET, fxs(), DATA, MEDIT)).toEqual({

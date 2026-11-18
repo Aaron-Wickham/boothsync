@@ -163,6 +163,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       setFxSave(false);
       setSaveFail(null);
       setMotionPartial(null);
+      partialAt.current = null; // a new action: an old half save is not its business
       setOpFail(null);
       if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
@@ -294,10 +295,15 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     }
     // half saved: rebuild the clears from the fresh view (cuts that still have their own Motion) and send them, one undo step
     let left: number[] = [];
+    let fresh = true;
     run(
       "Saving…",
       async () => {
         const v = await live.current.edit.refetch();
+        if (!v) {
+          fresh = false;
+          return false;
+        } // no fresh view (it failed or went stale): do not claim anything, keep the half-saved message
         left = ts.filter((t) => v?.edit?.shots.some((s) => s.start - EPS <= t && t < s.end - EPS && s.motion != null));
         if (!left.length) return true;
         return live.current.edit.applyOps(left.map((t) => cutMotionOp(t, null)), "Change Motion");
@@ -308,10 +314,11 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       },
       (err) => {
         setGenFail(null);
-        if (left.length) {
-          partialAt.current = left;
-          setMotionPartial(left.length);
-          live.current.speak(motionPartialText(left.length));
+        if (left.length || !fresh) {
+          const n = left.length || ts.length;
+          partialAt.current = left.length ? left : ts;
+          setMotionPartial(n);
+          live.current.speak(motionPartialText(n));
           return;
         }
         const r = reasonOf(err);

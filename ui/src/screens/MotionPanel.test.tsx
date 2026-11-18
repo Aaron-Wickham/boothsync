@@ -538,6 +538,42 @@ describe("Motion panel: review follow-ups", () => {
     expect(state.shots.filter((s) => s.motion != null)).toHaveLength(0);
   });
 
+  it("Try again with no fresh view says nothing was saved and keeps the half-saved message", async () => {
+    const shots = SHOTS.map((s) => (s.start === 500 || s.start === 1400 ? { ...s, motion: ON(20), locked: true } : s));
+    begin({}, shots);
+    renderScreen();
+    const p = await panel();
+    a.patchShots.mockRejectedValueOnce(new ApiError(500, "boom"));
+    slide(p, 60);
+    fireEvent.click(p.getByRole("button", { name: "Change them too" }));
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again"));
+    a.getEdit.mockRejectedValueOnce(new ApiError(500, "down"));
+    fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(a.getEdit).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own. Try again");
+    expect(live()).not.toHaveTextContent("Motion changed for every cut");
+    expect(a.patchShots).toHaveBeenCalledTimes(1);
+  });
+
+  it("a half save forgotten: a later failed save's Try again sends no set_motion clears", async () => {
+    const shots = SHOTS.map((s) => (s.start === 500 || s.start === 1400 ? { ...s, motion: ON(20), locked: true } : s));
+    begin({}, shots);
+    renderScreen();
+    const p = await panel();
+    a.patchShots.mockRejectedValueOnce(new ApiError(500, "boom"));
+    slide(p, 60);
+    fireEvent.click(p.getByRole("button", { name: "Change them too" }));
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Motion changed, but 2 cuts kept their own"));
+    a.patchEffects.mockRejectedValueOnce(new ApiError(500, "nope"));
+    slide(p, 30);
+    fireEvent.click(await p.findByRole("button", { name: /^Keep/ })); // the cuts still have their own Motion: keep them
+    await waitFor(() => expect(screen.getByTestId("fx-save")).toHaveTextContent("Not saved"));
+    fireEvent.click(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(a.patchShots).toHaveBeenCalledTimes(1);
+  });
+
   it("an arrow-key strength change still pending when the level changes goes to its own level when nothing is beneath", async () => {
     renderScreen();
     const p = await panel();

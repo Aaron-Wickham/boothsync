@@ -7,6 +7,7 @@
  */
 import type { AnalysisData, Edit, EditSettings, EffectivePart, EffectiveSong, EffectSetting, EffectSettings, PartKind, Shot } from "../api/types";
 import { energyWord, kindDefault, OUTSIDE_RATE, scaleRate, whyCut } from "./editPanel";
+import { motionDirection } from "./effects";
 import { dropNumber, kindWord, partSong, songName } from "./songMap";
 
 export type Level =
@@ -568,17 +569,17 @@ export function cutMotionLine(shot: Pick<Shot, "start" | "end" | "motion">, fx: 
 }
 
 /** A level's result. `upTo`: whole set and song show their stored strength and the zoom on drops. */
-function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, upTo = false): MotionResult {
+function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, upTo = false, dir: "in" | "out" = "in"): MotionResult {
   const shown = upTo ? { ...m, factor: 1 } : m;
   const zoomPct = zoomPctOf(shown);
   const on = m.setting.on;
   const live = active(m.setting);
-  const zoom = !live ? "Motion off" : upTo ? `Zoom in up to ${pctWords(zoomPct, shown)} on drops` : `Zoom in ${pctWords(zoomPct, shown)}`;
+  const zoom = !live ? "Motion off" : upTo ? `Zoom in up to ${pctWords(zoomPct, shown)} on drops` : `Zoom ${dir} ${pctWords(zoomPct, shown)}`;
   const text = own
     ? customLine(own.levelName, own.next, motionWord(own.next))
     : !live
       ? `Motion off · from ${m.name}`
-      : `Motion: zoom in ${upTo ? "up to " : ""}${pctWords(zoomPct, shown)} · from ${m.name}`;
+      : `Motion: zoom ${dir} ${upTo ? "up to " : ""}${pctWords(zoomPct, shown)} · from ${m.name}`;
   return { setting: { on, intensity: shownStrength(shown) }, zoomPct, source: m.from, own: own != null, zoom, text };
 }
 
@@ -633,8 +634,9 @@ export function effectiveMotion(level: Level, fx: EffectSettings, a: Data, edit:
       const part = shot ? owner(a.parts, m) : containing(a.parts, m);
       const song = shot ? owner(a.songs, m) : containing(a.songs, m);
       const here = motionHere(fx, a, part, song, null, shot?.motion, shot && edit ? cutLabel(shot, edit) : "Cut");
-      if (here.from !== "cut") return motionResult(here, null);
-      return motionResult(here, { levelName: here.name, next: motionHere(fx, a, part, song, "cut") });
+      const dir = motionDirection(shot) ?? "in"; // a cut's own direction; levels above describe strength
+      if (here.from !== "cut") return motionResult(here, null, false, dir);
+      return motionResult(here, { levelName: here.name, next: motionHere(fx, a, part, song, "cut") }, false, dir);
     }
     case "range": {
       const parts = rangeTargets(level, a);
