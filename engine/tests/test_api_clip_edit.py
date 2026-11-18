@@ -1,0 +1,319 @@
+"""A clip's own edit through the edit service: copy from the set, span and framing ops, isolation from the set."""
+from __future__ import annotations
+
+import pytest
+
+from setcut.edit.store import clip_edit_path, edit_path, read_edit
+
+from test_analysis_effective import bar_t
+from test_api_edit import add_recording, rig  # noqa: F401  (fixture)
+from test_api import client, media, new_camera  # noqa: F401
+from test_api_analysis import fake  # noqa: F401
+
+BEAT = 60 / 128
+
+
+def url(pid, cid, tail=""):
+    return f"/api/projects/{pid}/clips/{cid}/edit{tail}"
+
+
+def set_url(pid, tail=""):
+    return f"/api/projects/{pid}/edit{tail}"
+
+
+def add_clip(client, pid, op):
+    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [op]})
+    assert r.status_code == 200, r.text
+    return r.json()["added"]
+
+
+@pytest.fixture
+def clip(client, rig):
+    """The rig plus a drop clip: 2 bars before the drop at bar 33 to 16 bars after (33.75 s)."""
+    pid, cams = rig
+    return pid, cams, add_clip(client, pid, {"op": "add_drop", "t": bar_t(33)})
+
+
+def gen(client, pid, cid=None, **body):
+    r = client.post(url(pid, cid, "/generate") if cid else set_url(pid, "/generate"), json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def ops(client, pid, cid, *items):
+    return client.patch(url(pid, cid, "/shots") if cid else set_url(pid, "/shots"), json={"ops": list(items)})
+
+
+def ok(r):
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def refused(r, reason):
+    assert r.status_code == 400, r.text
+    assert r.json()["error"] == "invalid_op" and r.json()["reason"] == reason, r.json()
+
+
+def pdir(client, pid):
+    return client.app.state.store.project_dir(pid)
+
+
+def project_clip(client, pid, cid):
+    return next(c for c in client.get(f"/api/projects/{pid}").json()["clips"] if c["id"] == cid)
+
+
+def contiguous(sh, start, end):
+    assert sh[0]["start"] == pytest.approx(start) and sh[-1]["end"] == pytest.approx(end)
+    assert all(a["end"] == b["start"] for a, b in zip(sh, sh[1:]))
+
+
+def at(sh, t):
+    return next(s for s in sh if s["start"] <= t < s["end"])
+
+
+def test_view_before_making_is_none_with_the_clip(client, clip):
+    pid, _, cid = clip
+    v = ok(client.get(url(pid, cid)))
+    assert v["status"] == "none" and v["edit"] is None
+    assert v["clip"] == {"id": cid, "start": pytest.approx(bar_t(31)), "end": pytest.approx(bar_t(49)),
+                         "seconds": pytest.approx(33.75), "in_range": True}
+    assert v["settings"] == ok(client.get(set_url(pid)))["settings"]
+
+
+def test_unknown_clip_is_404(client, clip):
+    pid, _, _ = clip
+    for r in (client.get(url(pid, "0123456789ab")), client.post(url(pid, "0123456789ab", "/generate"), json={}),
+              client.patch(url(pid, "0123456789ab", "/settings"), json={"energy": 2}),
+              client.patch(url(pid, "0123456789ab", "/effects"), json={}),
+              ops(client, pid, "0123456789ab", {"op": "split", "t": 60})):
+        assert r.status_code == 404 and r.json()["error"] == "unknown_clip", r.text
+
+
+def test_open_copies_set_cuts(client, clip):
+    pid, _, cid = clip
+    whole = gen(client, pid)["edit"]["shots"]
+    v = gen(client, pid, cid, copy=True)
+    assert v["status"] == "ready"
+    assert all(n["code"] != "fresh_not_copied" for n in v["edit"]["notes"])
+    sh = v["edit"]["shots"]
+    t0, t1 = bar_t(31), bar_t(49)
+    contiguous(sh, t0, t1)
+    inside = [s for s in whole if s["end"] > t0 and s["start"] < t1]
+    # every cut inside the clip is the set's, with the set's camera on either side
+    set_edges = {s["start"] for s in whole}
+    assert all(s["start"] in set_edges for s in sh[1:])
+    for s in sh:
+        mid = (s["start"] + s["end"]) / 2
+        assert s["camera_id"] == at(inside, mid)["camera_id"] and s["locked"] == at(inside, mid)["locked"]
+    assert len(sh) >= len(inside) - 2  # only a sliver at either end may be merged away
+    # the clip's settings are now its own, copied from the project's
+    c = project_clip(client, pid, cid)
+    assert c["edit_settings"] == client.get(f"/api/projects/{pid}").json()["edit_settings"]
+    assert c["effect_settings"] is not None
+    assert ok(client.get(url(pid, cid)))["edit"] == v["edit"]
+
+
+def test_copy_without_a_current_set_edit_is_fresh_with_a_note(client, clip):
+    pid, _, cid = clip
+    v = gen(client, pid, cid, copy=True)
+    assert v["status"] == "ready"
+    assert {"code": "fresh_not_copied", "text": "Your full set has no cuts here yet, so these cuts are fresh.",
+            "camera_id": None} in v["edit"]["notes"]
+    contiguous(v["edit"]["shots"], bar_t(31), bar_t(49))
+
+
+def test_clip_ops_never_touch_set(client, clip):
+    pid, cams, cid = clip
+    gen(client, pid)
+    set_file = edit_path(pdir(client, pid))
+    before = set_file.read_bytes()
+    gen(client, pid, cid, copy=True)
+    gen(client, pid, cid)
+    ok(client.patch(url(pid, cid, "/settings"), json={"energy": 2}))
+    ok(client.patch(url(pid, cid, "/effects"), json={"motion": {"on": True, "intensity": 80}}))
+    sh = ok(client.get(url(pid, cid)))["edit"]["shots"]
+    s = max(sh, key=lambda s: s["end"] - s["start"])
+    mid = (s["start"] + s["end"]) / 2
+    ok(ops(client, pid, cid, {"op": "split", "t": mid}))
+    ok(ops(client, pid, cid, {"op": "set_camera", "t": bar_t(40), "camera_id": cams[1]}))
+    ok(ops(client, pid, cid, {"op": "set_motion", "t": bar_t(40), "motion": {"on": False, "intensity": 0}}))
+    ok(ops(client, pid, cid, {"op": "set_framing", "t": bar_t(40), "framing": {"mode": "fixed", "x": 0.3}}))
+    ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(31), "end": bar_t(45)}))
+    assert set_file.read_bytes() == before
+    assert client.get(f"/api/projects/{pid}").json()["edit_settings"]["energy"] == 1
+    # and the reverse: set ops leave the clip's file alone
+    clip_file = clip_edit_path(pdir(client, pid), cid)
+    mine = clip_file.read_bytes()
+    gen(client, pid)
+    ok(client.patch(set_url(pid, "/settings"), json={"energy": 0.5}))
+    ok(client.patch(set_url(pid, "/effects"), json={"motion": {"on": True, "intensity": 20}}))
+    ok(ops(client, pid, None, {"op": "set_camera", "t": bar_t(40), "camera_id": cams[0]}))
+    ok(ops(client, pid, None, {"op": "lock", "start": 0, "end": 10}))
+    ok(client.get(url(pid, cid)))
+    assert clip_file.read_bytes() == mine
+
+
+def test_set_span_snaps_and_limits(client, clip):
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    t0 = bar_t(31)
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": t0 + 0.1, "end": t0 + 20.1}))
+    assert v["clip"]["start"] == pytest.approx(t0) and v["clip"]["end"] == pytest.approx(t0 + 43 * BEAT)
+    contiguous(v["edit"]["shots"], t0, t0 + 43 * BEAT)
+    c = project_clip(client, pid, cid)
+    assert (c["start"], c["end"]) == (pytest.approx(t0), pytest.approx(t0 + 43 * BEAT))
+    assert v["status"] == "ready"
+    refused(ops(client, pid, cid, {"op": "set_span", "start": t0, "end": t0 + 14}), "A clip is 15 to 60 seconds.")
+    refused(ops(client, pid, cid, {"op": "set_span", "start": t0, "end": t0 + 61}), "A clip is 15 to 60 seconds.")
+    assert project_clip(client, pid, cid)["end"] == pytest.approx(t0 + 43 * BEAT)  # nothing changed
+
+
+def test_a_stored_long_clip_may_shorten_toward_the_range(client, rig):
+    pid, _ = rig
+    cid = add_clip(client, pid, {"op": "add_span", "start": bar_t(10), "end": bar_t(10) + 80})
+    c = project_clip(client, pid, cid)
+    assert c["end"] - c["start"] > 70
+    v = gen(client, pid, cid)
+    assert v["clip"]["in_range"] is False
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": c["start"], "end": c["start"] + 70}))
+    assert v["clip"]["seconds"] == pytest.approx(70, abs=BEAT)
+    contiguous(v["edit"]["shots"], c["start"], v["clip"]["end"])
+    refused(ops(client, pid, cid, {"op": "set_span", "start": c["start"], "end": c["start"] + 72}),
+            "A clip is 15 to 60 seconds.")
+    refused(ops(client, pid, cid, {"op": "set_span", "start": c["start"], "end": c["start"] + 10}),
+            "A clip is 15 to 60 seconds.")
+
+
+def test_set_span_lengthens_from_the_set_when_it_is_current(client, clip):
+    pid, _, cid = clip
+    whole = gen(client, pid)["edit"]["shots"]
+    gen(client, pid, cid, copy=True)
+    t0, t1 = bar_t(29), bar_t(51)
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": t0, "end": t1}))
+    sh = v["edit"]["shots"]
+    contiguous(sh, t0, t1)
+    # the set's cuts, plus the clip's old ends (its kept shots keep their edges)
+    edges = {s["start"] for s in whole} | {bar_t(31), bar_t(49)}
+    assert all(s["start"] in edges for s in sh[1:])
+    for s in sh:
+        if s["start"] >= bar_t(49) or s["end"] <= bar_t(31):  # added time: the set's cameras
+            assert s["camera_id"] == at(whole, (s["start"] + s["end"]) / 2)["camera_id"]
+    assert v["status"] == "ready"
+
+
+def test_set_span_lengthens_with_fresh_cuts_without_a_set_edit(client, clip):
+    pid, _, cid = clip
+    first = gen(client, pid, cid)["edit"]["shots"]
+    t0, t1 = bar_t(29), bar_t(51)
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": t0, "end": t1}))
+    sh = v["edit"]["shots"]
+    contiguous(sh, t0, t1)
+    inner = {(s["start"], s["end"]) for s in first[1:-1]}
+    assert inner <= {(s["start"], s["end"]) for s in sh}  # the old cuts inside are kept
+    assert not edit_path(pdir(client, pid)).exists()
+
+
+def test_set_span_shorten_then_restore(client, clip):
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    sh = ok(client.get(url(pid, cid)))["edit"]["shots"]
+    last = sh[-1]
+    before = ok(ops(client, pid, cid, {"op": "lock", "start": last["start"], "end": last["end"]}))
+    t0, t1 = bar_t(31), bar_t(49)
+    n = len(before["edit"]["shots"])
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": t0, "end": bar_t(41)}))
+    assert v["clip"]["end"] == pytest.approx(bar_t(41))
+    assert {"code": "cut_dropped", "text": f"Cut {n} was set by hand and is now outside the clip. Undo to keep it.",
+            "camera_id": None} in v["edit"]["notes"]
+    cur, snap = v["edit"], before["edit"]
+    undo = {**cur, **{k: snap[k] for k in ("shots", "settings", "seed", "inputs_hash")}}
+    v = ok(ops(client, pid, cid, {"op": "restore", "edit": undo}))
+    assert v["clip"]["start"] == pytest.approx(t0) and v["clip"]["end"] == pytest.approx(t1)
+    assert v["edit"]["shots"] == snap["shots"] and v["status"] == "ready"
+    c = project_clip(client, pid, cid)
+    assert (c["start"], c["end"]) == (pytest.approx(t0), pytest.approx(t1))
+
+
+def test_set_framing_locks(client, clip):
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    sh = ok(client.get(url(pid, cid)))["edit"]["shots"]
+    s = next(s for s in sh if not s["locked"])
+    mid = (s["start"] + s["end"]) / 2
+    v = ok(ops(client, pid, cid, {"op": "set_framing", "t": mid, "framing": {"mode": "follow", "x": 0.4}}))
+    got = at(v["edit"]["shots"], mid)
+    assert got["locked"] and got["framing"] == {"mode": "follow", "x": 0.4}
+    v = ok(ops(client, pid, cid, {"op": "set_framing", "t": mid, "framing": None}))
+    assert at(v["edit"]["shots"], mid)["framing"] is None
+    r = ops(client, pid, cid, {"op": "set_framing", "t": bar_t(60), "framing": None})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+
+
+def test_clip_stale_when_inside_changes(client, clip):
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    ov = f"/api/projects/{pid}/analysis/overrides"
+    r = client.patch(ov, json={"ops": [{"op": "add_drop", "t": bar_t(100)}]})
+    assert r.status_code == 200, r.text
+    assert ok(client.get(url(pid, cid)))["status"] == "ready"
+    r = client.patch(ov, json={"ops": [{"op": "move_drop", "t": bar_t(33), "to": bar_t(35)}]})
+    assert r.status_code == 200, r.text
+    assert ok(client.get(url(pid, cid)))["status"] == "stale"
+
+
+def test_set_span_rejected_on_set(client, clip):
+    pid, _, _ = clip
+    gen(client, pid)
+    for op in ({"op": "set_span", "start": bar_t(31), "end": bar_t(45)},
+               {"op": "set_framing", "t": bar_t(40), "framing": None}):
+        r = ops(client, pid, None, op)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op" and r.json()["index"] == 0, r.text
+
+
+def test_copy_is_only_for_a_clip(client, clip):
+    pid, _, _ = clip
+    r = client.post(set_url(pid, "/generate"), json={"copy": True})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_body"
+
+
+def test_a_stretched_shot_is_refitted_and_flagged_when_it_loses_picture(client, clip):
+    """A copied or trimmed shot that now runs past its recording (a sliver merged into it) is
+    flagged no_footage with no alive, never left looking covered; a moved start takes its part."""
+    from setcut.api import clip_edit_ops
+
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    es = client.app.state.edit
+    c = es.context(pid, cid)
+    s = c.span[0]
+    phone = new_camera(client, pid, label="Phone")
+    add_recording(client, pid, phone, "phone-r", offset=s, duration=8 * BEAT)
+    c = es.context(pid, cid)
+    tracks = es._tracks(c)
+    by_cam = {t.camera_id: t for t in tracks}
+    edit, _ = read_edit(pdir(client, pid), cid)
+    shot = edit.shots[0].model_copy(update={"camera_id": phone, "recording_id": "phone-r", "end": s + 8 * BEAT})
+    fitted = clip_edit_ops.fit_footage(shot, s, s + 8 * BEAT, c, by_cam)
+    assert "no_footage" not in fitted.flags and fitted.recording_id == "phone-r"
+    stretched = shot.model_copy(update={"end": s + 16 * BEAT})
+    (out,) = clip_edit_ops.refit_changed([stretched], [shot], c, by_cam)
+    assert "no_footage" in out.flags and out.alive == 0 and out.locked == shot.locked
+    moved = shot.model_copy(update={"start": bar_t(41), "end": bar_t(42), "part_id": "stale"})
+    (out,) = clip_edit_ops.refit_changed([moved], [shot], c, by_cam)
+    assert out.part_id != "stale"
+
+
+def test_a_clip_moved_in_the_bank_is_stale_and_only_restore_or_set_span_apply(client, clip):
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    c = project_clip(client, pid, cid)
+    moved = {**c, "start": bar_t(32)}
+    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "restore", "clips": [moved]}]})
+    assert r.status_code == 200, r.text
+    assert ok(client.get(url(pid, cid)))["status"] == "stale"
+    r = ops(client, pid, cid, {"op": "split", "t": bar_t(40)})
+    assert r.status_code == 409 and r.json()["error"] == "edit_stale"
+    v = ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(32), "end": bar_t(49)}))
+    contiguous(v["edit"]["shots"], bar_t(32), bar_t(49))
+    assert v["status"] == "stale"  # made for another range: Update edit makes it current
+    assert gen(client, pid, cid, keep_seed=True)["status"] == "ready"
