@@ -51,6 +51,38 @@ describe("a fresh change ends the other hook's redo line", () => {
   });
 });
 
+describe("the export settings join the one history", () => {
+  it("undo order on a tie: edit, clips, export, map", () => {
+    expect(undoSide({ ...none, exportUndo: 20, mapUndo: 20 })).toBe("export");
+    expect(undoSide({ ...none, exportUndo: 20, clipsUndo: 20 })).toBe("clips");
+    expect(undoSide({ ...none, exportUndo: 20, editUndo: 20, clipsUndo: 20, mapUndo: 20 })).toBe("edit");
+    expect(undoSide({ ...none, exportUndo: 30, editUndo: 20 })).toBe("export");
+    expect(undoSide({ ...none, exportUndo: 5 })).toBe("export");
+  });
+  it("redo order on a tie: map, export, clips, edit; a redo older than a later change is dead", () => {
+    expect(redoSide({ ...none, exportRedo: 20, mapRedo: 20 })).toBe("map");
+    expect(redoSide({ ...none, exportRedo: 20, clipsRedo: 20 })).toBe("export");
+    expect(redoSide({ ...none, exportRedo: 20, editRedo: 20 })).toBe("export");
+    expect(redoSide({ ...none, exportRedo: 10, editRedo: 20 })).toBe("export");
+    expect(redoSide({ ...none, exportRedo: 10, editUndo: 40 })).toBeNull();
+    expect(redoSide({ ...none, editRedo: 10, exportUndo: 40 })).toBeNull();
+  });
+  it("a fresh export change ends every other redo line, and a fresh change elsewhere ends its", () => {
+    let f = freshChange({ ...none, mapRedo: 10, editRedo: 11, clipsRedo: 12, exportUndo: 20 }, 15);
+    expect([f.clearMapRedo, f.clearEditRedo, f.clearClipsRedo, f.clearExportRedo]).toEqual([true, true, true, false]);
+    f = freshChange({ ...none, exportRedo: 10, clipsUndo: 30 }, 15);
+    expect([f.clearMapRedo, f.clearEditRedo, f.clearClipsRedo, f.clearExportRedo]).toEqual([true, true, false, true]);
+    f = freshChange({ ...none, exportRedo: 10, mapUndo: 30 }, 15);
+    expect(f.clearExportRedo).toBe(true);
+    f = freshChange({ ...none, exportRedo: 10, editUndo: 30 }, 15);
+    expect(f.clearExportRedo).toBe(true);
+  });
+  it("an old tops object without export fields still works", () => {
+    expect(undoSide({ ...none, editUndo: 3 })).toBe("edit");
+    expect(freshChange(none, 0).clearExportRedo).toBe(false);
+  });
+});
+
 describe("the clip bank joins the one history", () => {
   it("undoes and redoes clip steps in time order among map and edit steps", () => {
     expect(undoSide({ ...none, mapUndo: 10, editUndo: 20, clipsUndo: 30 })).toBe("clips");

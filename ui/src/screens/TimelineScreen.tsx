@@ -45,6 +45,7 @@ import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions
 import { cutTarget, extendBy, rangeSelection, shotSelection, type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, partSpec, sameSpan, specFor } from "../lib/clipBank";
 import { useClipBank } from "../lib/useClipBank";
+import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
 import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
@@ -483,6 +484,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (editKnown) setStatus({ hasEdit });
   }, [editKnown, hasEdit, setStatus]);
+  // Export is done when the engine says the written project still matches the edit
+  const exportHook = useExport(project.id);
+  const exportDone = exportHook.view?.done;
+  useEffect(() => {
+    if (exportDone !== undefined) setStatus({ exportDone });
+  }, [exportDone, setStatus]);
   /**
    * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
    * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–6 keys.
@@ -674,7 +681,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     followEdge.current = "start";
     setHeldEdge(null);
   }, [opFailed, saveFailed]);
-  const tops = { mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt };
+  const tops = { mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt, exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
   const stepEdit = (dir: "undo" | "redo") => {
@@ -687,13 +694,18 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const label = dir === "undo" ? clipsHook.undoLabel : clipsHook.redoLabel;
     void (dir === "undo" ? clipsHook.undo() : clipsHook.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
+  const stepExport = (dir: "undo" | "redo") => {
+    if (readOnly) return speak(ENGINE_DOWN);
+    const label = dir === "undo" ? exportHook.tops.undoLabel : exportHook.tops.redoLabel;
+    void (dir === "undo" ? exportHook.undo() : exportHook.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+  };
   const histFns = useRef({ undo: () => {}, redo: () => {} });
   histFns.current = {
-    undo: () => (uSide === "edit" ? stepEdit("undo") : uSide === "clips" ? stepClips("undo") : uSide === "map" ? map.edits.undo() : undefined),
-    redo: () => (rSide === "edit" ? stepEdit("redo") : rSide === "clips" ? stepClips("redo") : rSide === "map" ? map.edits.redo() : undefined),
+    undo: () => (uSide === "edit" ? stepEdit("undo") : uSide === "clips" ? stepClips("undo") : uSide === "export" ? stepExport("undo") : uSide === "map" ? map.edits.undo() : undefined),
+    redo: () => (rSide === "edit" ? stepEdit("redo") : rSide === "clips" ? stepClips("redo") : rSide === "export" ? stepExport("redo") : rSide === "map" ? map.edits.redo() : undefined),
   };
-  const undoLabel = uSide === "edit" ? edit.undoLabel : uSide === "clips" ? clipsHook.undoLabel : uSide === "map" ? map.edits.undoLabel : null;
-  const redoLabel = rSide === "edit" ? edit.redoLabel : rSide === "clips" ? clipsHook.redoLabel : rSide === "map" ? map.edits.redoLabel : null;
+  const undoLabel = uSide === "edit" ? edit.undoLabel : uSide === "clips" ? clipsHook.undoLabel : uSide === "export" ? exportHook.tops.undoLabel : uSide === "map" ? map.edits.undoLabel : null;
+  const redoLabel = rSide === "edit" ? edit.redoLabel : rSide === "clips" ? clipsHook.redoLabel : rSide === "export" ? exportHook.tops.redoLabel : rSide === "map" ? map.edits.redoLabel : null;
   // stable: the panels re-render for a change of step, not for a frame of playback
   const history = useMemo(() => ({ undoLabel, redoLabel, undo: () => histFns.current.undo(), redo: () => histFns.current.redo() }), [undoLabel, redoLabel]);
   // a fresh change in one hook ends the other's redo line (one history, one redo line)
@@ -702,13 +714,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { undoAt: eUndo, redoAt: eRedo, clearRedo: clearEditRedo } = edit;
   const clearMapRedo = map.edits.clearRedo;
   const { undoAt: cUndo, redoAt: cRedo, clearRedo: clearClipsRedo } = clipsHook;
+  const { undoAt: xUndo, redoAt: xRedo } = exportHook.tops;
+  const clearExportRedo = exportHook.clearRedo;
   useEffect(() => {
-    const f = freshChange({ mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo, clipsUndo: cUndo, clipsRedo: cRedo }, seenMax.current);
+    const f = freshChange({ mapUndo: mUndo, mapRedo: mRedo, editUndo: eUndo, editRedo: eRedo, clipsUndo: cUndo, clipsRedo: cRedo, exportUndo: xUndo, exportRedo: xRedo }, seenMax.current);
     seenMax.current = f.seenMax;
     if (f.clearEditRedo) clearEditRedo();
     if (f.clearMapRedo) clearMapRedo();
     if (f.clearClipsRedo) clearClipsRedo();
-  }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, clearEditRedo, clearMapRedo, clearClipsRedo]);
+    if (f.clearExportRedo) clearExportRedo();
+  }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, xUndo, xRedo, clearEditRedo, clearMapRedo, clearClipsRedo, clearExportRedo]);
   const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history, clip: clipUi });
 
   // ---- keys ----
@@ -1289,7 +1304,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {motionStrip}
       {clipsStrip}
       {onDrops && <DropsTour ready={walkable} />}
-      {step !== "drops" && <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : hasEdit} />}
+      {step !== "drops" && step !== "export" && <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : hasEdit} />}
 
       {master === "unset" && (
         <div className="notice stack-gap" role="status">

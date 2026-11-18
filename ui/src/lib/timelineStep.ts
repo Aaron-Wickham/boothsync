@@ -1,10 +1,10 @@
 import { useLocation } from "react-router-dom";
 
 /** The steps that live on the one Timeline screen, each its own route under /p/:id/. */
-export const TIMELINE_STEPS = ["drops", "cuts", "motion", "clips"] as const;
+export const TIMELINE_STEPS = ["drops", "cuts", "motion", "export", "clips"] as const;
 export type TimelineStep = (typeof TIMELINE_STEPS)[number];
 
-export const STEP_NAMES: Record<TimelineStep, string> = { drops: "Drops", cuts: "Cuts", motion: "Motion", clips: "Clips" };
+export const STEP_NAMES: Record<TimelineStep, string> = { drops: "Drops", cuts: "Cuts", motion: "Motion", export: "Export", clips: "Clips" };
 
 const isStep = (v: string | null | undefined): v is TimelineStep => (TIMELINE_STEPS as readonly string[]).includes(v ?? "");
 

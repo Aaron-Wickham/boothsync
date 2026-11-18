@@ -32,6 +32,16 @@ describe("stepRows (parent spec §5.3)", () => {
     });
   });
 
+  it("Export: sections, cuts and motion dim and short, music lit and tall, cameras one line", () => {
+    expect(stepRows("export")).toEqual({
+      sections: { lit: false, size: "short" },
+      music: { lit: true, size: "tall" },
+      cuts: { lit: false, size: "short" },
+      motion: { lit: false, size: "short" },
+      cameras: { lit: false, size: "line" },
+    });
+  });
+
   it("Clips: sections and music lit, the rest dim, cameras one line", () => {
     const r = stepRows("clips");
     expect(r.sections.lit && r.music.lit).toBe(true);

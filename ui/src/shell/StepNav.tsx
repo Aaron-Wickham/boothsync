@@ -7,6 +7,6 @@ import { StepTrail } from "../ui/StepTrail";
 /** The six-step bar; it doubles as a status bar: Sync carries the live attention count, Drops / Cuts / Motion what the Timeline reports. */
 export default function StepNav({ projectId, project, jobs }: { projectId: string; project: Project; jobs: Job[] }) {
   const { pathname } = useLocation();
-  const { dropsProgress, hasEdit } = useTimelineStatus();
-  return <StepTrail steps={projectSteps(projectId, project, jobs, pathname, { dropsProgress, hasEdit })} />;
+  const { dropsProgress, hasEdit, exportDone } = useTimelineStatus();
+  return <StepTrail steps={projectSteps(projectId, project, jobs, pathname, { dropsProgress, hasEdit, exportDone })} />;
 }

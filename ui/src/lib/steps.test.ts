@@ -6,16 +6,17 @@ import { stepOfPath, stepOfSearch } from "./timelineStep";
 const byId = (steps: ReturnType<typeof projectSteps>) => Object.fromEntries(steps.map((s) => [s.id, s]));
 
 describe("projectSteps", () => {
-  it("lists the six steps with their links", () => {
+  it("lists the seven steps with their links", () => {
     const steps = projectSteps("x", project(), [], "/p/x/import");
-    expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "clips"]);
-    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Clips"]);
+    expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "export", "clips"]);
+    expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Export", "Clips"]);
     expect(steps.map((s) => s.href)).toEqual([
       "/p/x/import",
       "/p/x/sync",
       "/p/x/drops",
       "/p/x/cuts",
       "/p/x/motion",
+      "/p/x/export",
       "/p/x/clips",
     ]);
     expect(STEP_PATHS.map((p) => `/p/x/${p}`)).toEqual(steps.map((s) => s.href));
@@ -67,7 +68,7 @@ describe("projectSteps", () => {
   });
 
   it("the step route is current", () => {
-    for (const id of ["drops", "cuts", "motion", "clips"]) {
+    for (const id of ["drops", "cuts", "motion", "export", "clips"]) {
       const steps = projectSteps("x", project(), [], `/p/x/${id}`);
       expect(byId(steps)[id].state).toBe("current");
       expect(steps.filter((s) => s.state === "current")).toHaveLength(1);
@@ -99,10 +100,24 @@ describe("projectSteps", () => {
   });
 });
 
+describe("the Export step", () => {
+  it("is done when the Timeline says the export is done, not when an edit merely exists", () => {
+    expect(byId(projectSteps("x", project(), [], "/p/x/import", { hasEdit: true })).export.state).toBe("next");
+    expect(byId(projectSteps("x", project(), [], "/p/x/import", { exportDone: true })).export.state).toBe("done");
+    expect(byId(projectSteps("x", project(), [], "/p/x/export", { exportDone: true })).export.state).toBe("current");
+    expect(byId(projectSteps("x", project(), [], "/p/x/import")).export.href).toBe("/p/x/export");
+  });
+  it("is the sixth key, Clips the seventh", () => {
+    expect(STEP_PATHS[5]).toBe("export");
+    expect(STEP_PATHS[6]).toBe("clips");
+  });
+});
+
 describe("timeline steps", () => {
   it("names the step of a path, null off the four routes", () => {
     expect(stepOfPath("/p/x/drops")).toBe("drops");
     expect(stepOfPath("/p/x/clips")).toBe("clips");
+    expect(stepOfPath("/p/x/export")).toBe("export");
     expect(stepOfPath("/p/x/cuts/")).toBe("cuts");
     expect(stepOfPath("/p/x/timeline")).toBeNull();
     expect(stepOfPath("/p/x/sync")).toBeNull();

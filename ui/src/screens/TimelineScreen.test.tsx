@@ -871,14 +871,14 @@ describe("Timeline: step from the step bar", () => {
     expect(audio.currentTime).toBeCloseTo(2000);
   });
 
-  it("⇧C from Clips goes back to the last other step (Drops by default); ⌥6 then shows Clips again", async () => {
+  it("⇧C from Clips goes back to the last other step (Drops by default); ⌥7 then shows Clips again", async () => {
     renderAt("/p/p1/clips");
     expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
     expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops"));
     expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page");
-    fireEvent.keyDown(window, { code: "Digit6", key: "º", altKey: true });
+    fireEvent.keyDown(window, { code: "Digit7", key: "7", altKey: true });
     expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
   });
@@ -930,6 +930,7 @@ describe("Timeline: rows follow the step", () => {
       drops: { sections: ["true", "tall"], music: ["true", "tall"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
       cuts: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["true", "tall"], motion: ["false", "short"], cameras: ["true", "tall"] },
       motion: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["false", "short"], motion: ["true", "tall"], cameras: ["false", "line"] },
+      export: { sections: ["false", "short"], music: ["true", "tall"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
       clips: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
     };
     for (const [step, rows] of Object.entries(want)) {

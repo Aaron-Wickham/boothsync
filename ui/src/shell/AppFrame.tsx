@@ -68,7 +68,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
       // ⇧J, ? and ⌥digits act only when nothing but the jobs popover is open (a route change closes it)
       if (layerCount() !== (open.current.jobs ? 1 : 0)) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const n = /^Digit([1-6])$/.exec(e.code)?.[1];
+        const n = /^Digit([1-7])$/.exec(e.code)?.[1];
         if (n && projectId) {
           e.preventDefault();
           navigate(`/p/${projectId}/${STEP_PATHS[Number(n) - 1]}`);

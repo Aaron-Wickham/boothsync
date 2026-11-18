@@ -7,6 +7,9 @@ import type {
   EditSettingsPatch,
   EffectSettingsPatch,
   ClipOp,
+  ExportResult,
+  ExportSettings,
+  ExportView,
   ClipsResult,
   Clip,
   ProjectDefaults,
@@ -74,6 +77,25 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined);
   }
   return (await res.json()) as T;
+}
+
+/** Like `request` for an answer with no body (204). */
+async function requestVoid(method: string, url: string, body?: unknown): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) {
+    throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+  }
+  if (!res.ok) {
+    let data: Record<string, unknown> | null = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, typeof data?.error === "string" ? data.error : `http_${res.status}`, describe(data?.detail ?? data?.path ?? res.statusText));
+  }
 }
 
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
@@ -167,9 +189,23 @@ export const api = {
   /** Clip ops, all or nothing. 400 invalid_op (with index), 409 no_analysis for add_drop / add_span. */
   patchClips: (id: string, ops: ClipOp[]) => request<ClipsResult>("PATCH", `${base(id)}/clips`, { ops }),
 
+  /** The Premiere export: its settings, what they come to, and whether it can run. */
+  getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`),
+  /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */
+  patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
+  /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
+  exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`),
+  /** Show a file of the exports folder in Finder. */
+  revealExport: async (id: string, path: string): Promise<void> => {
+    await requestVoid("POST", `${base(id)}/export/reveal`, { path });
+  },
+
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),
 };
+
+/** The audio of the first or last seconds of the export (for a play button); the answer carries X-Window-Start. */
+export const exportPreviewUrl = (id: string, which: "intro" | "outro") => `${base(id)}/export/preview?which=${which}`;
 
 export type { Fps };
 
