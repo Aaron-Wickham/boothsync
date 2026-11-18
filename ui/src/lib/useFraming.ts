@@ -53,9 +53,10 @@ const pick = (state: FramingState, ids: string[]) =>
  * `project_changed`, on reconnect and on every people job state change. Requests run one at a time.
  * A change is drawn at once and rolled back (with `error`) when the engine refuses; undo / redo keep
  * their own stacks (the screen merges them with the other histories by `undoAt` / `redoAt`) and send
- * the cameras' earlier framing back as a PATCH.
+ * the cameras' earlier framing back as a PATCH. With `active` false (no clip open) nothing is asked for and
+ * engine events are ignored; turning it on reads the framing again.
  */
-export function useFraming(projectId: string): FramingHook {
+export function useFraming(projectId: string, active = true): FramingHook {
   const [state, setStateRaw] = useState<FramingState>(EMPTY);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -66,6 +67,8 @@ export function useFraming(projectId: string): FramingHook {
   const stackRef = useRef(stacks);
   const idRef = useRef(projectId);
   idRef.current = projectId;
+  const onRef = useRef(active);
+  onRef.current = active;
   const seq = useRef(0);
   const inFlight = useRef(0);
   const staleGet = useRef(false);
@@ -115,13 +118,16 @@ export function useFraming(projectId: string): FramingHook {
     setStatus("loading");
     setStacks({ undo: [], redo: [] });
     jobStates.current.clear();
-    void refetch();
     return () => {
       seq.current++;
     };
-  }, [projectId, refetch, setState, setStacks]);
+  }, [projectId, setState, setStacks]);
+  useEffect(() => {
+    if (active) void refetch();
+  }, [projectId, active, refetch]);
 
   useEngineEvents((e) => {
+    if (!onRef.current) return;
     if (e.type === "reconnected") void refetch();
     else if (e.type === "project_changed") {
       if (e.project_id === idRef.current) void refetch();

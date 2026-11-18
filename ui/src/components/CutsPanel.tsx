@@ -86,7 +86,7 @@ function CutsPanelImpl({ project, view, data, level: want, onLevel, actions, cov
       break;
   }
   return (
-    <LadderScopeContext.Provider value={scope}>
+    <LadderScopeContext.Provider value={{ scope, data: d }}>
       <div className="stack cuts-ladder">
         <div className="stack-tight cuts-head">
           <span className="muted term">Editing</span>

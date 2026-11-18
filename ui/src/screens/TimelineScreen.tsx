@@ -765,7 +765,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const setActions = useEditActions({ edit: setEdit, project, shots: setShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
   const clipActions = useEditActions({ edit: clipEdit, project, shots: clipShots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
   const actions = clipOpen ? clipActions : setActions;
-  const framing = useFraming(project.id);
+  // each camera's framing is changed only with a clip open: read it, and join its undo steps to the history, only then
+  const framing = useFraming(project.id, clipOpen);
   const clipStep = useClipStep({ clipId: clipOpen ? openClipId : null, clips: clipsHook, edit: clipEdit, data: mapData ?? null, blocked: clipActions.blocked, speak, zoomTo: applyView });
   // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
   const opTick = actions.opTick;
@@ -796,7 +797,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, [opFailed, saveFailed]);
   const tops = {
     mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: setEdit.undoAt, editRedo: setEdit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt,
-    exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt, clipEditUndo: clipEdit.undoAt, clipEditRedo: clipEdit.redoAt, framingUndo: framing.undoAt, framingRedo: framing.redoAt,
+    exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt, clipEditUndo: clipEdit.undoAt, clipEditRedo: clipEdit.redoAt,
+    framingUndo: clipOpen ? framing.undoAt : null, framingRedo: clipOpen ? framing.redoAt : null,
   };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
@@ -848,7 +850,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { undoAt: mUndo, redoAt: mRedo } = map.edits;
   const { undoAt: eUndo, redoAt: eRedo, clearRedo: clearEditRedo } = setEdit;
   const { undoAt: ceUndo, redoAt: ceRedo, clearRedo: clearClipEditRedo } = clipEdit;
-  const { undoAt: fUndo, redoAt: fRedo, clearRedo: clearFramingRedo } = framing;
+  const fUndo = clipOpen ? framing.undoAt : null;
+  const fRedo = clipOpen ? framing.redoAt : null;
+  const clearFramingRedo = framing.clearRedo;
   const clearMapRedo = map.edits.clearRedo;
   const { undoAt: cUndo, redoAt: cRedo, clearRedo: clearClipsRedo } = clipsHook;
   const { undoAt: xUndo, redoAt: xRedo } = exportHook.tops;
@@ -960,6 +964,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       // [ ] with a clip open: its start and end handle, one beat (⇧ one bar), before the song map's previous / next drop
       if (k.clipOpen && !e.altKey && !e.metaKey && !e.ctrlKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
         e.preventDefault();
+        if (e.repeat) return; // one step per press: a held key would make an undo step per repeat
         const n = e.shiftKey ? 4 : 1;
         void (e.code === "BracketLeft" ? k.moveClip("start", -n) : k.moveClip("end", n));
         return;
@@ -1486,6 +1491,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       making={clipStep.making}
       onRecut={clipStep.recut}
       recutting={clipStep.recutting}
+      failed={clipStep.failed}
+      failDetail={clipStep.failed ? (clipEdit.error?.detail || null) : null}
+      onRetry={clipStep.retry}
       level={cuts.level}
       data={mapData ?? null}
       cuts={

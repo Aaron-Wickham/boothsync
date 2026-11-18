@@ -85,7 +85,7 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
       break;
   }
   return (
-    <LadderScopeContext.Provider value={scope}>
+    <LadderScopeContext.Provider value={{ scope, data: d }}>
       <div className="stack cuts-ladder motion-ladder" data-testid="effects">
         <div className="stack-tight cuts-head">
           <div className="mix-head">

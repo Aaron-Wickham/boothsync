@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup as cleanupRender, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip, Edit, EditNote, EditSettings, EditView, Shot, ShotOp } from "../api/types";
@@ -281,5 +281,82 @@ describe("the 15 s stop", () => {
     expect(await p.findByText("A Reel is at least 15 s")).toBeInTheDocument();
     await act(async () => {});
     expect(c.patchShots).not.toHaveBeenCalled();
+  });
+});
+
+describe("review fixes", () => {
+  it("a failed first copy says so and Try again copies again", async () => {
+    c.getEdit.mockResolvedValue(NO_EDIT);
+    c.generateEdit.mockRejectedValueOnce(new ApiError(500, "boom", "the copy broke")).mockResolvedValue(clipView());
+    renderAt();
+    const p = await panel();
+    expect(await p.findByText("Couldn't make this clip's cuts.")).toBeInTheDocument();
+    expect(p.getByText("the copy broke")).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(c.generateEdit).toHaveBeenCalledTimes(2));
+    expect(c.generateEdit.mock.calls[1][0]).toEqual({ copy: true });
+    await waitFor(() => expect(p.queryByText("Couldn't make this clip's cuts.")).toBeNull());
+    expect(await p.findByRole("button", { name: "End 1 beat later" })).toBeEnabled();
+  });
+
+  it("a failed Re-cut says so and Try again re-cuts again", async () => {
+    c.getEdit.mockResolvedValue(clipView(SHOTS, { status: "stale" }));
+    c.generateEdit.mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValue(clipView());
+    renderAt();
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: "Re-cut this clip" }));
+    expect(await p.findByText("Couldn't re-cut this clip.")).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(c.generateEdit).toHaveBeenCalledTimes(2));
+    expect(c.generateEdit.mock.calls[1][0]).toEqual({});
+  });
+
+  it("the engine's reason for refusing a span is shown and said", async () => {
+    c.patchShots.mockRejectedValue(new ApiError(400, "invalid_op", "", "There's no beat there."));
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
+    expect(await p.findByText("There's no beat there.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("There's no beat there."));
+  });
+
+  it("a held [ or ] moves once, not once per repeat", async () => {
+    renderAt();
+    await screen.findByText("This clip’s cuts");
+    await handle("End");
+    key("BracketRight", { key: "]" });
+    key("BracketRight", { key: "]", repeat: true });
+    key("BracketRight", { key: "]", repeat: true });
+    await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(c.patchShots).toHaveBeenCalledTimes(1);
+  });
+
+  it("a value from a section type or a song reads as from the whole clip", async () => {
+    const own: EditSettings = { ...settings, kind_overrides: { drop: { rate: 4 } } };
+    c.getEdit.mockResolvedValue({ ...clipView(), settings: own });
+    renderAt();
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: /^Cuts ›/ }));
+    const lane = within(await screen.findByRole("group", { name: "Edit" }));
+    fireEvent.click(lane.getAllByRole("button", { name: /^Cut 2, / })[0]);
+    const nav = () => within(p.getByRole("navigation", { name: "Editing level" }));
+    await waitFor(() => expect(nav().getAllByRole("button")).toHaveLength(3));
+    fireEvent.click(nav().getAllByRole("button")[1]); // the drop section
+    expect(await p.findByText("Cut every 4 beats · from whole clip")).toBeInTheDocument();
+    expect(p.queryByText(/from all drops/)).toBeNull();
+    expect(p.getByRole("button", { name: /^Cuts ‹/ })).toHaveTextContent("every 4 beats · Normal · from whole clip");
+  });
+
+  it("the framing is read only with a clip open", async () => {
+    renderAt("/p/p1/clips");
+    await screen.findByRole("region", { name: "Clips" });
+    await act(async () => {});
+    expect(a.getFraming).not.toHaveBeenCalled();
+    cleanupRender();
+    renderAt();
+    await panel();
+    await waitFor(() => expect(a.getFraming).toHaveBeenCalledWith("p1"));
   });
 });

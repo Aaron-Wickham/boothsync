@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import type { AnalysisData, Clip, EditNote, EditView } from "../../api/types";
 import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
 import { energyWord } from "../../lib/editPanel";
-import { effectiveMotion, effectiveRate, inScope, type Level } from "../../lib/ladder";
+import { effectiveMotion, effectiveRate, inScope, scopeWords, type Level } from "../../lib/ladder";
 import { Notice } from "../../ui/Notice";
 import { Why } from "../EditControls";
 
@@ -44,6 +44,10 @@ interface Props {
   making: boolean;
   onRecut: () => void;
   recutting: boolean;
+  /** making its first edit or the re-cut failed, with the engine's words (under Details) */
+  failed: "copy" | "recut" | null;
+  failDetail: string | null;
+  onRetry: () => void;
   /** the ladder's level, for the Cuts › and Motion › lines */
   level: Level;
   data: Data | null;
@@ -52,7 +56,8 @@ interface Props {
   motion: ReactNode;
 }
 
-const fromIn = (text: string) => /· from ([^·]+?)(?: · |$)/.exec(text)?.[1]?.replace(/^Whole set$/i, "whole clip") ?? null;
+/** where a ladder line says its value comes from, in the clip's words ("whole clip" for the set, a section type or a song) */
+const fromIn = (text: string, data: Data) => /· from ([^·]+?)(?: · |$)/.exec(scopeWords(text, "clip", data))?.[1] ?? null;
 
 /** "every 4 beats · Faster · from whole clip" (at the whole clip, the rate its cuts run at: their median length) */
 export function cutsLine(view: EditView, level: Level, data: Data): string {
@@ -67,7 +72,7 @@ export function cutsLine(view: EditView, level: Level, data: Data): string {
         : r.beats === "ramp" && r.ramp
           ? `speed up ${r.ramp[0]} → ${r.ramp[1]}`
           : "mixed";
-  const from = l.kind === "cut" ? "this cut" : l.kind === "set" ? "whole clip" : fromIn(r.text);
+  const from = l.kind === "cut" ? "this cut" : l.kind === "set" ? "whole clip" : fromIn(r.text, data);
   return [rate, energyWord(view.settings.energy), from && (from === "this cut" ? from : `from ${from}`)].filter(Boolean).join(" · ");
 }
 
@@ -77,7 +82,7 @@ export function motionLine(view: EditView, level: Level, data: Data): string {
   const r = effectiveMotion(l, view.effects, data, view.edit);
   if (r.mixed) return "mixed";
   const what = r.setting.on ? `on · strength ${r.setting.intensity}` : "off";
-  const from = l.kind === "set" ? "whole clip" : r.source === "cut" ? null : fromIn(r.text);
+  const from = l.kind === "set" ? "whole clip" : r.source === "cut" ? null : fromIn(r.text, data);
   return [what, r.source === "cut" ? "this cut" : from ? `from ${from}` : null].filter(Boolean).join(" · ");
 }
 
@@ -161,6 +166,22 @@ export function ClipPanel(p: Props) {
           </Notice>
         )}
         {p.making && !edit && <p className="muted" role="status">Making this clip's cuts from your full set…</p>}
+        {p.failed && (
+          <div className="notice error" role="alert">
+            <div className="grow stack-tight">
+              <p>{p.failed === "copy" ? "Couldn't make this clip's cuts." : "Couldn't re-cut this clip."}</p>
+              {p.failDetail && (
+                <details className="reason-why warn-more">
+                  <summary>Details</summary>
+                  <pre className="mono">{p.failDetail}</pre>
+                </details>
+              )}
+            </div>
+            <button type="button" className="btn" disabled={!!p.blocked || p.making || p.recutting} aria-describedby={blockedId} onClick={p.onRetry}>
+              Try again
+            </button>
+          </div>
+        )}
         {stale && (
           <div className="notice warning">
             <p className="grow">{STALE_TEXT}</p>

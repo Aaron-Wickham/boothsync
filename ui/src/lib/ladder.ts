@@ -380,8 +380,25 @@ export type LadderScope = "set" | "clip";
 /** A level the scope has: a clip's ladder has no song or section type, so those read as the whole clip. */
 export const inScope = (level: Level, scope: LadderScope): Level => (scope === "clip" && (level.kind === "song" || level.kind === "kind") ? SET : level);
 
-/** The ladder's words for the scope: "whole set" reads "whole clip" in a clip's ladder. */
-export const scopeWords = (text: string, scope: LadderScope) => (scope === "clip" ? text.replace(/Whole set/g, "Whole clip").replace(/whole set/g, "whole clip") : text);
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ALL_KINDS: PartKind[] = ["drop", "build", "groove", "calm", "mix"];
+
+/**
+ * The ladder's words for the scope. In a clip's ladder "whole set" reads "whole clip", and a value that comes
+ * from a section type or a song (its copied settings keep those, but its ladder has no such level) reads
+ * as from the whole clip: "· from all drops" / "· from Song 2" → "· from whole clip", "· All drops: 40" →
+ * "· Whole clip: 40".
+ */
+export function scopeWords(text: string, scope: LadderScope, a?: Data | null): string {
+  if (scope !== "clip") return text;
+  let out = text.replace(/Whole set/g, "Whole clip").replace(/whole set/g, "whole clip");
+  const names = [...ALL_KINDS.flatMap((k) => [kindName(k), `all ${kindPlural(k)}`]), ...(a?.songs ?? []).map((x, i) => songName(x, i))];
+  for (const n of names.sort((x, y) => y.length - x.length)) {
+    const e = escapeRe(n);
+    out = out.replace(new RegExp(`· from ${e}(?= ·|$)`, "g"), "· from whole clip").replace(new RegExp(`· ${e}: `, "g"), "· Whole clip: ");
+  }
+  return out;
+}
 
 /** "Whole set › All drops › Drop 2 › Cut 47" (a clip's: "Whole clip › Drop 2 › Cut 5"); each crumb moves the panel to its level. */
 export function crumbs(level: Level, a: Data, edit: Shots | null, scope: LadderScope = "set"): Crumb[] {

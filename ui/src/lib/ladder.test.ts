@@ -10,6 +10,7 @@ import {
   effectiveRate,
   MOTION_MAX,
   motionAt,
+  scopeWords,
   motionBeneath,
   motionMarks,
   motionZoom,
@@ -608,5 +609,21 @@ describe("Motion: review fixes", () => {
     expect(motionBeneath(SONG1, fx, DATA, null)).toEqual([]);
     expect(motionBeneath(SONG2, fx, DATA, null)).toEqual([{ label: "Drop 1", t: 120, kind: "section", value: ON(30) }]);
     expect(effectiveMotion(SONG1, fx, DATA, null)).toMatchObject({ setting: ON(50), source: "set", own: false });
+  });
+});
+
+describe("scopeWords: a clip's ladder", () => {
+  const a = { songs: [{ id: "s1", name: "", start: 0, end: 10 }, { id: "s2", name: "Closer", start: 10, end: 20 }], parts: [], drops: [] } as unknown as Pick<AnalysisData, "songs" | "parts" | "drops">;
+  it("reads a value from a section type or a song as from the whole clip", () => {
+    expect(scopeWords("Cut every 4 beats · from all drops", "clip", a)).toBe("Cut every 4 beats · from whole clip");
+    expect(scopeWords("Motion: zoom in 5% · from All drops", "clip", a)).toBe("Motion: zoom in 5% · from whole clip");
+    expect(scopeWords("Camera mix · from Song 1", "clip", a)).toBe("Camera mix · from whole clip");
+    expect(scopeWords("Cut every 8 beats · from Closer", "clip", a)).toBe("Cut every 8 beats · from whole clip");
+    expect(scopeWords("Motion off · from Whole set", "clip", a)).toBe("Motion off · from Whole clip");
+    expect(scopeWords("Custom for Drop 2 · All drops: 40 · ↺ Reset", "clip", a)).toBe("Custom for Drop 2 · Whole clip: 40 · ↺ Reset");
+    expect(scopeWords("Cut every 4 beats · from Drop 2", "clip", a)).toBe("Cut every 4 beats · from Drop 2");
+  });
+  it("leaves the set's words alone", () => {
+    expect(scopeWords("Cut every 4 beats · from all drops", "set", a)).toBe("Cut every 4 beats · from all drops");
   });
 });

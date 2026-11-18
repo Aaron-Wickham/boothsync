@@ -137,3 +137,15 @@ describe("useFraming", () => {
     expect(result.current.error?.code).toBe("unknown_camera");
   });
 });
+
+describe("useFraming while no clip is open", () => {
+  it("asks for nothing and ignores events until it is active, then reads the framing", async () => {
+    mocked.getFraming.mockResolvedValue(state());
+    const hook = renderHook(({ on }) => useFraming("p1", on), { initialProps: { on: false } });
+    await act(async () => void h.handler?.({ type: "project_changed", project_id: "p1" }));
+    expect(mocked.getFraming).not.toHaveBeenCalled();
+    hook.rerender({ on: true });
+    await waitFor(() => expect(hook.result.current.framing).toEqual(state().framing));
+    expect(mocked.getFraming).toHaveBeenCalledTimes(1);
+  });
+});
