@@ -236,7 +236,7 @@ export default function Timeline(props: Props) {
           </div>
         )}
         <div className="tl-head master-head strong" {...rowAttrs("music", rows?.music)}>
-          Master
+          Music
         </div>
         {edit && (
           <div className="tl-row" {...rowAttrs("cuts", rows?.cuts)}>
@@ -251,7 +251,14 @@ export default function Timeline(props: Props) {
         {lanes.length > 0 && (
           <div className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows?.cameras)}>
             {lanes.map((l) => (
-              <LaneHead key={l.camera.id} lane={l} projectId={projectId} selected={l.camera.id === selectedCam} chip={edit?.chips?.[l.camera.id] ?? null} />
+              <LaneHead
+                key={l.camera.id}
+                lane={l}
+                projectId={projectId}
+                selected={l.camera.id === selectedCam}
+                chip={edit?.chips?.[l.camera.id] ?? null}
+                compact={rows?.cameras.size === "line"}
+              />
             ))}
           </div>
         )}
@@ -325,6 +332,7 @@ export default function Timeline(props: Props) {
             {lanes.map((l) => (
               <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} color={edit?.chips?.[l.camera.id]?.color} />
             ))}
+            {songMap?.masterOverlay}
           </div>
         )}
         {phX >= 0 && phX <= widthPx && <div className="tl-playhead" style={{ left: `${phX}px` }} aria-hidden="true" />}

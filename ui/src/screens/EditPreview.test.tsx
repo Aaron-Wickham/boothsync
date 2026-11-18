@@ -525,7 +525,7 @@ describe("Program monitor", () => {
     first.unmount();
     renderScreen();
     await screen.findByRole("region", { name: "Cameras" });
-    expect(within(screen.getByRole("radiogroup", { name: "Video view" })).getByRole("radio", { name: "Cameras" })).toBeChecked();
+    expect(within(await screen.findByRole("radiogroup", { name: "Video view" })).getByRole("radio", { name: "Cameras" })).toBeChecked(); // the edit loads after the Cameras grid
   });
 
   it("works with storage that throws", async () => {

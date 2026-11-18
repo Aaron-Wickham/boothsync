@@ -85,6 +85,12 @@ const playheadAt = () => Number(screen.getByRole("slider", { name: "Playhead" })
 const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
+
+/** "Show suggested drops" and "Show beat warnings" are off by default (Phase 4a): turn both on. */
+const showMarks = () => {
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat warnings" }));
+};
 const dropAt = (t: number) => parts().querySelector(`.drop-flag:not(.possible)[data-t="${t}"]`);
 const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key: k, ...init });
 const selectDrop = async (name: RegExp) => {
@@ -233,6 +239,7 @@ describe("Song map editing: possible drops", () => {
     a.patchOverrides.mockReturnValue(res.promise);
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
     fireEvent.pointerUp(window, { clientX: 300, clientY: 4, pointerId: 1 });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }]));
@@ -245,6 +252,7 @@ describe("Song map editing: possible drops", () => {
   it("keyboard activation selects a possible drop (never promotes); Make it a drop in the panel promotes", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     const btn = within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." });
     btn.focus();
     fireEvent.click(btn); // keyboard activation: detail 0
@@ -260,6 +268,7 @@ describe("Song map editing: possible drops", () => {
     );
     renderScreen();
     await loaded();
+    showMarks();
     const possibles = parts().querySelectorAll(".drop-flag.possible");
     expect(possibles).toHaveLength(2); // both lines drawn (15 px apart)
     expect(parts().querySelectorAll(".drop-flag.possible .drop-head")).toHaveLength(0);
@@ -289,6 +298,7 @@ describe("Song map editing: keys", () => {
   it("D adds a drop at the playhead's nearest bar line; with a possible drop selected it promotes", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 2, / })); // playhead to 1000 s
     await waitFor(() => expect(playheadAt()).toBe(1000));
     key("d", { code: "KeyD" });
@@ -441,6 +451,7 @@ describe("Song map editing: side panel and menus", () => {
   it("bar start unsure stretch: Move beat 1 and Bar lines are right", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Bar start unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     expect(side()).toHaveTextContent("Move beat 1 in this stretch");
@@ -748,6 +759,7 @@ describe("Song map editing: fix round 1", () => {
   it("a press on the possible-drop head promotes on release inside it; dragging off cancels", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
     fireEvent.pointerUp(window, { clientX: 340, clientY: 4, pointerId: 1 });
     await new Promise((r) => setTimeout(r, 20));

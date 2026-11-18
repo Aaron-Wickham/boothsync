@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EngineEvent, Project, SyncResult } from "../api/types";
+import type { Edit, EditSettings, EngineEvent, Project, Shot, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { formatTimecode } from "../lib/timecode";
 import { MINUS } from "../lib/timeline";
@@ -17,8 +17,9 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
-import { api, subscribe } from "../api/client";
+import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
+import { resetBandsSupport } from "../lib/useMasterPeaks";
 
 const a = vi.mocked(api);
 let emit: (e: EngineEvent) => void = () => {};
@@ -59,20 +60,23 @@ function Where() {
   const l = useLocation();
   return <span data-testid="where">{l.pathname + l.search}</span>;
 }
-function renderScreen() {
+function renderScreen(path = "/p/p1/timeline") {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={[path]}>
       <App />
       <Where />
     </MemoryRouter>,
   );
 }
+/** The full camera lane heads show in Cuts; the other steps collapse them to one summary line. */
+const renderCuts = () => renderScreen("/p/p1/cuts");
 
 let play: ReturnType<typeof vi.spyOn>;
 let pause: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resetBandsSupport();
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -133,7 +137,7 @@ describe("Timeline: lanes", () => {
   });
 
   it("lists recordings it can't place in the lane head, with Set offset per recording that needs one", async () => {
-    renderScreen();
+    renderCuts();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(within(lane("Cam 3")).queryAllByRole("button", { name: /GX/ })).toHaveLength(0);
     expect(lane("Cam 3")).not.toHaveTextContent("not synced"); // never drawn over coverage
@@ -147,7 +151,7 @@ describe("Timeline: lanes", () => {
     p.cameras[2].recordings.push(rec("r5", { files: ["/Volumes/T7/012/GX020051.MP4"] }));
     a.getProject.mockResolvedValue(p);
     a.projectJobs.mockResolvedValue([job("j5", { kind: "sync", target: "r5", status: "running" })]);
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c3");
     expect(head).toHaveTextContent("2 not synced");
     expect(head).toHaveTextContent("GX020051 Syncing…");
@@ -156,14 +160,14 @@ describe("Timeline: lanes", () => {
 
   it("set by hand gets its badge and an ok-coloured edge", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: placed(100, { status: "manual" }) } }));
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c1");
     expect(within(head).getByText("Set by hand")).toHaveClass("badge", "ok");
     expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveClass("edge-ok");
   });
 
   it("puts label, role and the most urgent badge in each lane header", async () => {
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c2");
     expect(head).toHaveTextContent("Cam 2");
     expect(head).toHaveTextContent("DJ face");
@@ -179,7 +183,7 @@ describe("Timeline: lanes", () => {
         sync: { ...base.sync, r2: { ...base.sync.r2, status: "needs_review", reasons: [{ code: "low_agreement", short: "Weak match", detail: "Only 3 of 9 windows agree.", level: "warn" }] } },
       }),
     );
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c2");
     expect(head).toHaveTextContent("GX010044: Weak match");
     const block = within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs review: Weak match/ });
@@ -188,7 +192,7 @@ describe("Timeline: lanes", () => {
 
   it("shows a running badge while a camera's sync job runs", async () => {
     a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "running" })]);
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c1");
     expect(within(head).getByText("Running")).toHaveClass("badge", "running");
   });
@@ -237,6 +241,21 @@ describe("Timeline: master waveform", () => {
     await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
     await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "false"));
     expect(screen.queryByText(/Waveform unavailable/)).toBeNull();
+  });
+
+  it("an engine that refuses bands is remembered: later views ask for plain peaks only", async () => {
+    a.waveform.mockImplementation(async (...args: unknown[]) => {
+      if ((args[5] as { bands?: boolean } | undefined)?.bands) throw new ApiError(400, "bad_request", "bands");
+      return { peaks: [0, 1] };
+    });
+    renderScreen();
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
+    const banded = () => a.waveform.mock.calls.filter((c) => (c[5] as { bands?: boolean } | undefined)?.bands).length;
+    expect(banded()).toBe(1);
+    const calls = a.waveform.mock.calls.length;
+    fireEvent.keyDown(window, { key: "=", code: "Equal" });
+    await waitFor(() => expect(a.waveform.mock.calls.length).toBeGreaterThan(calls));
+    expect(banded()).toBe(1);
   });
 
   it("says when the waveform can't load at all and retries", async () => {
@@ -909,15 +928,51 @@ describe("Timeline: rows follow the step", () => {
     }
   });
 
-  it("dimmed and collapsed rows keep their content, names and focus", async () => {
+  it("the cameras' summary line keeps each camera's warning, the unsynced count with Set offset, and the blocks' names and focus", async () => {
     renderAt("/p/p1/drops");
     await screen.findByText("No cuts yet");
     expect(track("cameras")).toHaveAttribute("data-size", "line");
-    const block = within(lane("Cam 1")).getByRole("button", { name: /GX010021/ });
+    const block = within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 0:01:40.000 to 0:18:20.000, Synced" });
     block.focus();
     expect(block).toHaveFocus();
-    expect(screen.getByTestId("lane-head-c3")).toHaveTextContent("1 not synced: GX010051");
-    expect(screen.getByRole("link", { name: "Set offset for GX010051" })).toBeInTheDocument();
+    // the line variant of each head: the most urgent badge as a named glyph, "n not synced · Set offset"
+    const c2 = screen.getByTestId("lane-head-c2");
+    expect(c2).toHaveClass("compact");
+    expect(within(c2).getByRole("img", { name: "Cam 2: Needs review" })).toBeInTheDocument();
+    const c3 = screen.getByTestId("lane-head-c3");
+    expect(within(c3).getByRole("img", { name: "Cam 3: Needs offset" })).toBeInTheDocument();
+    expect(c3).toHaveTextContent("1 not synced · Set offset");
+    expect(within(c3).getByRole("link", { name: "Set offset for GX010051" })).toHaveAttribute("href", "/p/p1/sync?rec=r4");
+    expect(within(screen.getByTestId("lane-head-c1")).queryByRole("img")).toBeNull();
+  });
+
+  it("drop lines run through the camera rows, full and collapsed", async () => {
+    a.getAnalysis.mockResolvedValue(ready());
+    for (const step of ["drops", "cuts"]) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+      await waitFor(() => expect(track("cameras").querySelectorAll(":scope > .drop-line").length).toBeGreaterThan(0));
+      unmount();
+    }
+  });
+
+  it("an edit that fails to load says so with Retry on the Drops step, where the Cuts row is short", async () => {
+    a.getEdit.mockRejectedValue(new ApiError(500, "boom"));
+    renderAt("/p/p1/drops");
+    const head = await screen.findByTestId("edit-head");
+    await waitFor(() => expect(head).toHaveAttribute("data-error", "true"));
+    expect(head).toHaveTextContent("Couldn't load the edit.");
+    expect(within(head).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(track("cuts")).toHaveAttribute("data-size", "short");
+  });
+
+  it("shots without Motion say so in the Motion row", async () => {
+    const shot: Shot = { start: 100, end: 200, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
+    const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+    const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: [shot], stats: { alive: 50, shots: 1, median_shot_beats: 8, shares: [] }, notes: [] };
+    a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    renderAt("/p/p1/motion");
+    expect(await screen.findByText("No Motion on these shots")).toBeInTheDocument();
   });
 
   it("the Motion row sits under the Cuts row and says when there are no cuts", async () => {
@@ -980,6 +1035,8 @@ describe("Timeline: Undo and Redo on the transport", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Nothing to undo");
     expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Redo" })).toHaveAttribute("title", "Nothing to redo");
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAccessibleDescription("Nothing to undo");
+    expect(screen.getByRole("button", { name: "Redo" })).toHaveAccessibleDescription("Nothing to redo");
   });
 
   it("the Undo button does what ⌘Z does, and Redo what ⇧⌘Z does; the title says what", async () => {
@@ -1014,27 +1071,29 @@ describe("Timeline: Show toggles on the transport", () => {
   beforeEach(() => a.getAnalysis.mockResolvedValue(ready()));
   const parts = () => screen.getByTestId("parts-row");
 
-  it("Show suggested drops (n) shows and hides the possible drops", async () => {
+  it("Show suggested drops (n) is off at first; on, it draws the possible drops", async () => {
     renderScreen();
     const box = await screen.findByRole("checkbox", { name: "Show suggested drops (1)" });
-    expect(box).toBeChecked();
-    expect(parts().querySelector(".drop-flag.possible")).not.toBeNull();
-    fireEvent.click(box);
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(box).not.toBeChecked();
     expect(parts().querySelector(".drop-flag.possible")).toBeNull();
-    expect(within(parts()).getByRole("button", { name: /^Drop 1, Song 1/ })).toBeInTheDocument(); // drops stay
     fireEvent.click(box);
+    expect(box).toBeChecked();
     expect(parts().querySelector(".drop-flag.possible")).not.toBeNull();
+    expect(within(parts()).getByRole("button", { name: /^Drop 1, Song 1/ })).toBeInTheDocument(); // drops are always drawn
+    fireEvent.click(box);
+    expect(parts().querySelector(".drop-flag.possible")).toBeNull();
   });
 
-  it("Show beat warnings shows and hides the beat unsure and bar start unsure marks", async () => {
+  it("Show beat warnings is off at first; on, it draws the beat unsure and bar start unsure marks", async () => {
     renderScreen();
     const box = await screen.findByRole("checkbox", { name: "Show beat warnings" });
-    expect(box).toBeChecked();
-    expect(within(parts()).getByRole("button", { name: /^Beat unsure/ })).toBeInTheDocument();
-    fireEvent.click(box);
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(box).not.toBeChecked();
     expect(within(parts()).queryByRole("button", { name: /^Beat unsure/ })).toBeNull();
-    expect(within(parts()).queryByRole("button", { name: /^Bar start unsure/ })).toBeNull();
+    fireEvent.click(box);
+    expect(within(parts()).getByRole("button", { name: /^Beat unsure/ })).toBeInTheDocument();
+    expect(within(parts()).getByRole("button", { name: /^Bar start unsure/ })).toBeInTheDocument();
   });
 
   it("the toggles are there on every step", async () => {

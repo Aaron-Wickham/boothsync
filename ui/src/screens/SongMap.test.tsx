@@ -63,6 +63,12 @@ const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
 };
 
+/** "Show suggested drops" and "Show beat warnings" are off by default (Phase 4a): turn both on. */
+const showMarks = () => {
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat warnings" }));
+};
+
 describe("Song map: layout and drawing", () => {
   it("asks for the analysis on mount and draws songs with BPM", async () => {
     renderScreen();
@@ -94,6 +100,7 @@ describe("Song map: layout and drawing", () => {
   it("draws visible drops, flags the ones that need a check, and draws possible drops hollow", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     const d1 = within(parts()).getByRole("button", { name: "Drop 1, Song 1, bar 201, 0:06:50.000, kick and bass come back." });
     expect(d1).toHaveClass("drop-flag");
     expect(d1).not.toHaveClass("possible");
@@ -110,6 +117,7 @@ describe("Song map: layout and drawing", () => {
   it("marks beat unsure and bar start unsure stretches with a hatch / dotted line and a named chip", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     const unsure = within(parts()).getByRole("button", { name: "Beat unsure, 0:25:00.000 to 0:25:31.000." });
     expect(unsure).toHaveTextContent("Beat unsure");
     expect(unsure.closest(".grid-span")).toHaveClass("unsure");
@@ -147,6 +155,7 @@ describe("Song map: selection", () => {
   it("a click on a possible drop's dashed line (below its head) selects it", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 28, pointerId: 1, button: 0 });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
     expect(side()).toHaveTextContent("Only the kick comes back.");
@@ -185,6 +194,7 @@ describe("Song map: selection", () => {
   it("span chips select the stretch and explain it", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Beat unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Beat unsure"));
     expect(side()).toHaveTextContent("The beat couldn't be tracked here. The auto-cut holds the shot through this stretch instead of cutting.");

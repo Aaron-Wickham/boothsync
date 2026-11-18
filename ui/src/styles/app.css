@@ -716,12 +716,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clip-mark.current { background: var(--clip-mark-current); }
 
 /* ---- Rows per step (Phase 4a, lib/stepRows): every row stays; the step lights its own and sizes them ---- */
-/* dimmed rows keep content, focus and clicks; only their contrast drops (the menu in a head stays full strength) */
-.tl-tracks [data-lit="false"] { opacity: var(--row-dim-opacity); transition: opacity var(--t-fast); }
+/* dimmed rows keep content, focus and clicks; only their contents' contrast drops: drop lines (and the
+   playhead, outside the rows) stay full strength through every row, and the menu in a head stays too */
+.tl-tracks .tl-row[data-lit="false"] > * > :not(.drop-line),
+.tl-tracks [data-lit="false"]:not(.tl-row) > :not(.drop-line) { opacity: var(--row-dim-opacity); transition: opacity var(--t-fast); }
 .tl-heads [data-lit="false"] .tl-head :is(.strong, .muted, .lane-head-note, .badge, .cam-chip, .clamp) { opacity: var(--row-dim-opacity); }
 .tl-head.master-head[data-size="short"], .tl-master[data-size="short"] { height: var(--master-lane-short-h); }
 .tl-row[data-row="cuts"][data-size="short"] :is(.edit-head, .edit-lane) { height: var(--edit-lane-short-h); }
-.tl-row[data-row="cuts"][data-size="short"] .edit-head .lane-head-note { display: none; }
+/* short: the neutral "Saving… / Saved" line goes; an error (with its Retry) keeps the row tall */
+.tl-row[data-row="cuts"][data-size="short"] .edit-head:not([data-error]) .lane-head-note { display: none; }
+.timeline:has(.edit-head[data-error]) .tl-row[data-row="cuts"] :is(.edit-head, .edit-lane) { height: var(--edit-lane-h); }
 /* the Motion row: one wedge per shot, its height the zoom amount */
 .motion-head { height: var(--motion-lane-h); }
 .motion-lane { position: relative; height: var(--motion-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
@@ -733,11 +737,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .motion-lane .lane-note { font-size: var(--fs-xs); }
 /* the camera lanes outside Cuts: one summary line, each camera's chip and its coverage as a thin bar */
 .tl-cam-heads[data-size="line"] {
-  display: flex; align-items: center; gap: var(--sp-2); height: var(--cam-line-h); padding: 0 var(--sp-3); overflow: hidden;
+  display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 0 var(--sp-2); height: var(--cam-line-h); padding: 0 var(--sp-3); overflow: hidden;
 }
-.tl-cam-heads[data-size="line"] .lane-head { height: auto; padding: 0; border: 0; min-width: 0; flex: none; }
-.tl-cam-heads[data-size="line"] .lane-head-top { gap: var(--sp-1); font-size: var(--fs-xs); }
-.tl-cam-heads[data-size="line"] :is(.lane-head-note, .lane-head-top .muted, .badge) { display: none; }
+.lane-head.compact { flex-direction: row; align-items: center; gap: var(--sp-1); height: auto; padding: 0; border: 0; min-width: 0; flex: none; font-size: var(--fs-xs); line-height: 1.4; }
+.lane-head-unsynced { color: var(--text-muted); white-space: nowrap; }
+.tl-cams { position: relative; }
+.tl-cams > .drop-line { z-index: var(--z-2); }
 .tl-cams[data-size="line"] { display: flex; flex-direction: column; gap: 1px; height: var(--cam-line-h); padding: var(--sp-1) 0; box-sizing: border-box; }
 .tl-cams[data-size="line"] .tl-lane { flex: 1; height: auto; min-height: 1px; border-bottom: 0; }
 .tl-cams[data-size="line"] .block { top: 0; bottom: 0; padding: 0; border: 0; border-radius: 1px; background: var(--cam-color, var(--border-strong)); }

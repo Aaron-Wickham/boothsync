@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 /** The one undo history, as the transport shows it (the same functions ⌘Z / ⇧⌘Z call). */
 export interface TransportHistory {
   undoLabel: string | null;
@@ -9,14 +11,42 @@ export interface TransportHistory {
 /** ↶ Undo / ↷ Redo. The name stays "Undo" / "Redo"; the title says what, or why there is nothing. */
 export function HistoryButtons({ history }: { history: TransportHistory }) {
   const { undoLabel, redoLabel } = history;
+  const undoWhy = useId();
+  const redoWhy = useId();
   return (
     <div className="row transport-history">
-      <button type="button" className="btn ghost" aria-label="Undo" title={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"} disabled={!undoLabel} onClick={history.undo}>
+      <button
+        type="button"
+        className="btn ghost"
+        aria-label="Undo"
+        title={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"}
+        aria-describedby={undoLabel ? undefined : undoWhy}
+        disabled={!undoLabel}
+        onClick={history.undo}
+      >
         <span aria-hidden="true">↶</span> Undo
       </button>
-      <button type="button" className="btn ghost" aria-label="Redo" title={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"} disabled={!redoLabel} onClick={history.redo}>
+      {!undoLabel && (
+        <span id={undoWhy} className="sr-only">
+          Nothing to undo
+        </span>
+      )}
+      <button
+        type="button"
+        className="btn ghost"
+        aria-label="Redo"
+        title={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"}
+        aria-describedby={redoLabel ? undefined : redoWhy}
+        disabled={!redoLabel}
+        onClick={history.redo}
+      >
         <span aria-hidden="true">↷</span> Redo
       </button>
+      {!redoLabel && (
+        <span id={redoWhy} className="sr-only">
+          Nothing to redo
+        </span>
+      )}
     </div>
   );
 }

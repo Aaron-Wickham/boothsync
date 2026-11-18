@@ -968,8 +968,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     : null;
   // Show suggested drops / Show beat warnings (transport): what the Songs & sections row draws
-  const [showSuggested, setShowSuggested] = useState(true);
-  const [showWarnings, setShowWarnings] = useState(true);
+  // off by default (parent spec §5.3): the Maybe list is where suggested drops are checked
+  const [showSuggested, setShowSuggested] = useState(false);
+  const [showWarnings, setShowWarnings] = useState(false);
   const suggested = mapData ? mapData.drops.filter((d) => !d.visible).length : 0;
   const shows = { suggested, showSuggested, onSuggested: setShowSuggested, showWarnings, onWarnings: setShowWarnings };
 

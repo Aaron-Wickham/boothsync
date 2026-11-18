@@ -37,6 +37,7 @@ function MotionLane({ shots, view, widthPx, overlay }: Props) {
       ))}
       {overlay}
       {shots.length === 0 && <span className="lane-note">No cuts yet</span>}
+      {shots.length > 0 && !shots.some((s) => s.effects.some((e) => e.kind === "motion")) && <span className="lane-note">No Motion on these shots</span>}
     </div>
   );
 }
