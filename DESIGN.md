@@ -128,11 +128,11 @@ Camera identity only, never status. Colour comes from camera order, never from t
 |---|---|---|---|
 | `--wave-master` | `var(--text-muted)` | Master trace today (Sync review, timeline) | 7.84:1 |
 | `--wave-cam` | #B79CFF | Camera trace in the Sync review overlay | 8.27:1 on `--surface` |
-| `--wave-low` | #2F6BFF | Bass band (Phase 4 frequency-coloured master) | 4.48:1 |
-| `--wave-mid` | #FF9A3C | Mids band (Phase 4) | 9.53:1 |
-| `--wave-high` | #F2F2F0 | Highs band (Phase 4) | 17.96:1 |
+| `--wave-low` | #2F6BFF | Bass band of the master lane (Phase 4a) | 4.48:1 |
+| `--wave-mid` | #FF9A3C | Mids band | 9.53:1 |
+| `--wave-high` | #F2F2F0 | Highs band | 17.96:1 |
 
-The Sync review legend names both traces, so colour is never the only cue. Canvases read these tokens at draw time.
+The Sync review legend names both traces, so colour is never the only cue. Canvases read these tokens at draw time. The master lane draws the three bands stacked (the engine's `waveform` with `bands`, `useMasterPeaks`); if the engine can't send bands, or the request fails, it falls back to the one-colour `--wave-master` trace and asks for plain peaks for the rest of the session. The bass band has its DC offset removed, so silence draws flat.
 
 ### Marks, patterns and veils
 | Token | What it is | Role |
@@ -266,8 +266,8 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **ARIA**: `role="tablist"`, `role="tab"` with `aria-selected` and `aria-controls`; panels point back with `aria-labelledby`. The last choice can be remembered (`storageKey`).
 
 ### StepTrail (the app bar's step bar)
-- **Purpose**: the project's six steps with done ✓ and current: Import, Sync, Drops, Cuts, Motion, Clips (`projectSteps` in `lib/steps.ts`; ⌥1–6 go to them). Drops to Clips are four views of the Timeline screen, chosen by `?step=`.
-- **Done rules**: Import is done when Continue would be enabled. Sync is done when every usable recording (online, not failed: the set Import counts) is synced or set by hand and nothing needs a listen; with no usable recording it is not done. Drops, Cuts, Motion and Clips never show done (the shell does not load the analysis or the edit).
+- **Purpose**: the project's six steps with done ✓ and current: Import, Sync, Drops, Cuts, Motion, Clips (`projectSteps` in `lib/steps.ts`; ⌥1–6 go to them). Drops to Clips are four views of the Timeline screen, each its own route (`/p/:id/drops`, `cuts`, `motion`, `clips`); the old `/timeline?step=` redirects to the matching one (Drops if none).
+- **Done rules**: Import is done when Continue would be enabled. Sync is done when every usable recording (online, not failed: the set Import counts) is synced or set by hand and nothing needs a listen; with no usable recording it is not done. The Timeline reports the rest once it has loaded (`TimelineStatus`): Drops is done when every found drop is confirmed and no maybe is left, and carries the to-check count as a badge; Cuts and Motion are done once an edit exists; Clips never shows done.
 - **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓. An optional `badge` (the `Badge` primitive) follows the label: Sync carries its live attention count.
 - **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done"; `name` overrides the link's name ("Sync, 2 need attention").
 - The current step wins over done: the step you are on never shows ✓.
@@ -335,11 +335,17 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Panel**: `.panel` (`--surface`, `--border`, `--r-md`), a named `section`; `.panel-head` (40px, wraps) with its title and actions; `.panel-body` pads `--sp-3`.
 - **Disclosure**: a collapsible row for advanced controls ("Camera mix ›", "More ›"). `.disclosure-btn` at `--hit-min`, title, optional muted summary, › or ⌄; `aria-expanded` and `aria-controls`.
 
+### Transport (`Transport`, `TransportExtras`)
+- **Purpose**: play and seek, plus the history and what the song map draws. `--transport-h` 40px.
+- **Undo / Redo**: ↶ Undo and ↷ Redo buttons over the one history (song map, edit, clips), `⌘Z` / `⇧⌘Z`. The name stays "Undo" / "Redo"; the title says what ("Undo Not a drop"), or why there is nothing ("Nothing to undo").
+- **Show toggles**: "Show suggested drops (n)" and "Show beat warnings" are plain checkboxes (`.transport-check`), off by default.
+
 ### NextStepStrip
 - **Purpose**: the one sentence that says what to do next, with one primary action and an optional secondary one.
 - **Rule**: one sentence, one amber button. The same action may also sit in its card as a plain (secondary) button, never a second amber one.
 - **Look**: `.next-step` on `--surface`, `--r-md`. On Import it is sticky under the app bar.
 - **ARIA**: `role="region"` named "Next step".
+- **Per step**: Drops, Cuts, Motion and Clips each have their own strip on the Timeline (`.drops-strip`, `.step-strip`). Drops shows its counts ("Found: 3 of 5 confirmed · Maybe: 2 of 4 left to check · Missed any? Add your own."). Cuts and Motion lead with "Drops first: 2 to confirm, 1 maybe left" until Drops is done, with a "Go to Drops" link. The strip's one amber button gives way when the panel beside it shows its own (see One amber below).
 
 ### Tour
 - **Purpose**: first-run coach marks, 3–5 per screen.
@@ -373,9 +379,27 @@ Every menu, popover, dialog and tour registers as a layer while open.
 ## 9. Patterns
 ### The next step, one panel, the ladder
 - **NextStepStrip**: each step screen has exactly one, at the top: what to do now, one primary button. If an action is blocked, the strip says why and links to the fix. Steps guide; they never block.
-- **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows.
+- **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows. On the Timeline it is the step's panel: Drops, Cuts, Motion or Clips.
 - **The editing ladder** (Cuts and Motion, Phase 4): Whole set › This song › All sections of a kind › This section › From here to here › This cut. The most specific setting wins. Every setting says where its value comes from ("Cut every 8 beats · from whole set"). A level with its own setting gets the amber custom-setting dot.
 - **Disclosure for advanced controls**: fine tools fold under a Disclosure ("Fine-tune ›"), so the panel shows the main decision first.
+
+### Steps over one mounted timeline
+- Drops, Cuts, Motion and Clips are routes under one layout route (`TimelineLayout`). The timeline stays mounted when you change step, so the playhead, zoom, selection and playing audio carry over. A step changes the rows, the strip and the side panel, nothing else.
+- **Rows per step** (`lib/stepRows.ts`): every row (Sections, Music, Cuts, Motion, Cameras) is always there; a step lights its own and sizes each as tall, short or line. Dim content, not the container: a dimmed row keeps its content, focus and clicks, and only its contents drop to `--row-dim-opacity` 0.4. **Drop lines and the playhead always stay at full strength** through every row, and a head's menu stays too.
+- **Camera summary line**: outside Cuts the camera lanes collapse to one line (`--cam-line-h`): each camera's chip, with its coverage as a thin bar. A warning and "Set offset" stay on that line, so a camera that needs a look is never hidden by a step.
+- **Short rows**: the master and Cuts lanes shrink to `--master-lane-short-h` and `--edit-lane-short-h`; the neutral "Saving… / Saved" line goes, an error keeps the row tall.
+
+### Drops first
+- The Drops step is a walk, not a form: three tabs, **Found** (what SetCut found: hear it, then yes), **Maybe** (its unsure guesses, strongest first: make it a drop, or say it isn't one), **Missed one?** (skip through the set and add your own).
+- **Keys**: Y yes (confirm on Found, make it a drop on Maybe, add at the playhead on Missed one?), N not a drop (Maybe only), D adds at the playhead on Missed one? and on Maybe makes it a drop (= Y), `[` `]` previous / next drop, `⌥[` `⌥]` previous / next section, ‹ › in the panel the same. N on Found and D on Found are not taken.
+- **"Not a drop" is a song map edit, so Undo takes it back.** Nothing is deleted; the guess stays in the data, marked.
+- **Missed one? D always adds at the playhead**, never at a selected maybe: the tab opens with nothing selected for that reason. ◂ 8 bars / 8 bars ▸ skips the set.
+- **Done** = every found drop confirmed and no maybe left. Then the panel says "All found drops confirmed.", the step bar shows Drops ✓, and the Cuts and Motion strips stop leading with "Drops first". Until then the step bar carries the to-check count. Steps guide; they never block.
+- The engine decides what is possible: `dismiss_possible` on the effective song map, and `missed` moments (places a drop could be, skipping removed drops). The UI never works them out.
+
+### One amber across the panel and the strip
+- A step has one amber button on screen in total. `panelAmber` and `sidePrimary` in `TimelineScreen` decide: when the side panel shows its own primary (Make it a drop, Re-run analysis, Make the cut), the strip beside it has none and its action goes plain. When the strip has the amber, the panel's buttons are secondary.
+- A tour card's Next is the one accepted exception (see Tour).
 
 ### Listen, then accept (Sync)
 - **One amber that moves.** In the inspector the one amber button is whatever comes next: Accept as synced, then Next to review, or Try again for a failed sync, or These line up while lining up by hand. In the strip it is Sync all (nothing synced yet) or Continue to Drops (nothing left). The strip's primary and the inspector's never compete: a decision is amber in the inspector while Continue stays plain.
@@ -443,6 +467,14 @@ Phase 2 settled these:
 - **"Needs a listen"** on a recording that needs a look, in the step bar, on Projects home, Import and Sync. Only the Timeline keeps "Needs review" until Phase 4 (`statusLabel`; Import uses `importStatusLabel`, Sync `syncStatusLabel`).
 - **Confidence**: "{n}% sure" (for example "93% sure"). On Sync it is only under Details ("How sure").
 
+Phase 4a settled these (Drops, and the Timeline's steps):
+- **Drops tabs**: "Found", "Maybe", "Missed one?". The strip says "Found: 3 of 5 confirmed · Maybe: 2 of 4 left to check · Missed any? Add your own."; a maybe in the walk reads "Maybe 2 of 4" (answered ones count first).
+- **Drop status**: "Confirmed", "Needs a listen", "Found". Buttons: "Yes, it's right — next", "Yes, make it a drop — next", "Not a drop, remove it", "Go to Maybe". Done: "All found drops confirmed."
+- **Cuts and Motion strips** lead with "Drops first: 2 to confirm, 1 maybe left" (singular "1 maybe", plural "maybes") until Drops is done.
+- **Undo / Redo** keep those two names; the title carries the action ("Undo Not a drop") or "Nothing to undo".
+- **"Show suggested drops (n)"** and **"Show beat warnings"** on the transport.
+- Short errors on the Cuts row; a failure says what happened in a line, with "Try again".
+
 Phase 3 settled these (Sync):
 - **"Line up by hand"** for a recording with no offset (the badge, the button, the key M); it replaces "Needs offset" and "Set the offset" on this screen. A finished one stays "Set by hand".
 - **Where the camera starts**: "Starts 7.3 s before the master", "Starts 2.1 s after the master", "With the master" under 0.05 s, where it would round to "0.0 s" (`startsText`); in the sentence, "This camera starts …" with no trailing period (`startsSentence`).
@@ -484,7 +516,15 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 - Waveform: master `--wave-master` filled, camera a 1.5px `--wave-cam` line, an amber playhead while auditioning. Beats mode (the default view at every span) draws each trace's onset envelope; the legend says how to read it (bumps are kick-drum hits; in sync when the line peaks on the filled bumps). At 250 ms frames are 1px `--border` gridlines.
 - Engine: `POST /api/projects/{id}/sync/{rec}/unaccept` restores the pre-accept result (`PreAccept` on the sync result: status and accepted overlaps); 409 `not_undoable` when nothing was held. A nudge, a re-sync or a hand offset clears it.
 
-### Timeline
+### Timeline (Drops / Cuts / Motion / Clips)
+One screen with four steps, each its own route, over one mounted timeline (see Patterns). The step sets the strip, the lit rows and the side panel.
+- **Drops**: the Found / Maybe / Missed one? panel and walk (Drops first). Sections and Music rows lit and tall; Cuts and Motion short and dim; cameras on the summary line.
+- **Cuts**: today's controls (the ladder, Make the cut, shot menus) in the new frame, until 4b. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
+- **Motion**: today's Motion controls, until 4c. The Motion row is lit and tall; its wedges show the zoom amount.
+- **Clips**: the clip list, Jump to and ⋯, as before. `C` adds a clip from the panel; `⇧C` goes to Clips and back to the step you were on.
+- Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
+- Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (see tokens), `--row-dim-opacity` 0.4. The rest as below.
+
 - `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900.
 - `--transport-h` 40px: matches the app bar.
 - `--lane-head-w` 180px: fits "Cam 2 · DJ face" plus a full "Needs review" badge.
