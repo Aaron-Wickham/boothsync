@@ -220,7 +220,7 @@ describe("Edit panel: generate", () => {
     expect(await p.findByText("Couldn't generate the edit. Your last edit is unchanged.")).toBeInTheDocument();
     expect(p.getByText("Why: boom")).toBeInTheDocument();
     expect((await shotButtons()).length).toBe(5);
-    fireEvent.click(p.getByRole("button", { name: "Retry" }));
+    fireEvent.click(p.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(p.queryByText(/Couldn't generate/)).toBeNull());
   });
@@ -267,7 +267,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     a.getEdit.mockResolvedValue(mkView({ footage: { r1: "failed", r2: "no_proxy" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its shots count as usable. Retry from the jobs menu.")).toBeInTheDocument();
+    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its shots count as usable. Try again from the jobs list.")).toBeInTheDocument();
     expect(p.getByText("Cam 2 GX010044 has no proxy yet, so it isn't checked.")).toBeInTheDocument();
   });
 });

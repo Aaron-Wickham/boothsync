@@ -63,7 +63,7 @@ export default function Transport(p: Props) {
             <>
               {" "}
               <button type="button" className="btn ghost inline-btn" onClick={p.onRetryLoad}>
-                Retry
+                Try again
               </button>
             </>
           )}

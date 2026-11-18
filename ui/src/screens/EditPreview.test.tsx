@@ -346,45 +346,45 @@ describe("EDIT lane states", () => {
     expect(within(lane).getByText("The saved edit couldn't be read. Generate edit to make a new one.")).toBeInTheDocument();
   });
 
-  it("a failed load reads Couldn't load the edit. Retry in the head, and Retry asks the engine again", async () => {
+  it("a failed load reads Couldn't load the edit. Try again in the head, and Retry asks the engine again", async () => {
     renderScreen();
     const shots = await shotButtons();
     expect(shots).toHaveLength(5);
     a.getEdit.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     await act(async () => emit({ type: "reconnected" }));
     const head = screen.getByTestId("edit-head");
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't load the edit. Retry"));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't load the edit. Try again"));
     expect(head).not.toHaveTextContent("Not saved");
     a.getEdit.mockResolvedValue(mkView());
-    fireEvent.click(within(head).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(head).toHaveTextContent("Saved"));
   });
 
-  it("a change the engine refused reads Not saved. Retry; a failed re-roll reads Couldn't generate the edit. Retry", async () => {
+  it("a change the engine refused reads Not saved. Try again; a failed re-roll reads Couldn't generate the edit. Try again", async () => {
     renderScreen();
     await shotButtons();
     const head = screen.getByTestId("edit-head");
     a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     await press(75);
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
-    await waitFor(() => expect(head).toHaveTextContent("Not saved. Retry"));
+    await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
 
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Retry"));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
     expect(head).not.toHaveTextContent("Not saved");
     a.generateEdit.mockResolvedValueOnce(mkView());
-    fireEvent.click(within(head).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(head).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
     await waitFor(() => expect(head).toHaveTextContent("Saved"));
 
     // a failed re-roll followed by a failed save reads as the save, not the old generate
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
-    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Retry"));
+    await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
     a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });
-    await waitFor(() => expect(head).toHaveTextContent("Not saved. Retry"));
+    await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
     expect(head).not.toHaveTextContent("Couldn't generate");
   });
 

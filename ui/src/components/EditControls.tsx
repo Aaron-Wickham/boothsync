@@ -277,7 +277,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
     const rec = cam?.recordings.find((r) => r.id === recId);
     if (!cam || !rec) continue;
     const who = `${cam.label} ${labelText(recordingLabel(rec, cam, project))}`;
-    out.push(st === "failed" ? `Footage check failed for ${who}. Its shots count as usable. Retry from the jobs menu.` : `${who} has no proxy yet, so it isn't checked.`);
+    out.push(st === "failed" ? `Footage check failed for ${who}. Its shots count as usable. Try again from the jobs list.` : `${who} has no proxy yet, so it isn't checked.`);
   }
   return out;
 };
@@ -299,7 +299,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             <div className="notice error">
               <p className="grow">Couldn't load the edit.</p>
               <button type="button" className="btn" onClick={onRetryLoad}>
-                Retry
+                Try again
               </button>
             </div>
           )}
@@ -399,11 +399,11 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         {onCuts && a.genFail && (
           <div className="notice error stack-tight">
             <div className="grow">
-              <p>{edit ? "Couldn't generate the edit. Your last edit is unchanged." : "Couldn't generate the edit. Retry, or check the jobs menu."}</p>
+              <p>{edit ? "Couldn't generate the edit. Your last edit is unchanged." : "Couldn't generate the edit. Try again, or check the jobs list."}</p>
               {a.genFail.detail && <p className="muted">{`Why: ${a.genFail.detail}`}</p>}
             </div>
             <button type="button" className="btn" disabled={!!blocked} aria-describedby={bid} onClick={a.retryGenerate}>
-              Retry
+              Try again
             </button>
           </div>
         )}
@@ -538,7 +538,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                 {a.saveFail === "Retry" ? "Not saved. " : `Not saved. ${a.saveFail}`}
                 {a.saveFail === "Retry" && (
                   <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
-                    Retry
+                    Try again
                   </button>
                 )}
               </>

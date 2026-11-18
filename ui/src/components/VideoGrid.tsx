@@ -22,7 +22,7 @@ export interface VideoEvents {
 function proxySlate(b: CoverageBlock): string {
   if (b.offline) return "Offline. Connect the drive.";
   if (b.proxyJob === "running" || b.proxyJob === "queued") return "Proxy is still building. It will play when it's ready.";
-  if (b.proxyJob === "failed") return "Proxy failed. Retry from the jobs menu.";
+  if (b.proxyJob === "failed") return "Couldn't make the preview. Try again from the jobs list.";
   return "No proxy yet.";
 }
 

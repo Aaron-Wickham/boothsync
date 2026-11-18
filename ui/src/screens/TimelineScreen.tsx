@@ -1269,6 +1269,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           clearSelection={clearSelection}
           onSummary={openSummary}
           keyRef={dropsKey}
+          announce={map.announce}
         />
       )}
       {master !== "unset" && !(editSel && hasEdit) && showSongMapSide && (

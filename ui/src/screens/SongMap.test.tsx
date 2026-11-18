@@ -400,16 +400,16 @@ describe("Song map: analysis states", () => {
     expect(await within(await stripReady()).findByText(/Music analysis failed\./)).toBeInTheDocument();
     expect(head()).toHaveTextContent("Analysis failed");
     expect(side()).toHaveTextContent("RuntimeError: boom");
-    fireEvent.click(within(strip()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(strip()).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(1));
-    fireEvent.click(within(side()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(side()).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(2));
   });
 
   it("model unavailable and unreadable analysis copy", async () => {
     view({ status: "failed", code: "model_unavailable", detail: "ModelUnavailable: htdemucs" });
     const { unmount } = renderScreen();
-    expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then retry.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.")).toBeInTheDocument();
     unmount();
     view({ status: "failed", code: "unreadable_analysis", detail: "x" });
     renderScreen();
@@ -457,7 +457,7 @@ describe("Song map: refresh, re-run and announcements", () => {
     act(() => emit({ type: "job", job: job("a1", { kind: "analyze", status: "failed", error: "ModelUnavailable: x" }) }));
     await waitFor(() =>
       expect(screen.getByTestId("song-map-live")).toHaveTextContent(
-        "Music analysis failed: Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then retry.",
+        "Music analysis failed: Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.",
       ),
     );
   });
@@ -609,7 +609,7 @@ describe("Song map: fix round 1", () => {
     renderScreen();
     expect(await within(await stripReady()).findByText(/Couldn't load the song map\./)).toBeInTheDocument();
     expect(side()).toHaveTextContent("Couldn't load the song map.");
-    fireEvent.click(within(strip()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(strip()).getByRole("button", { name: "Try again" }));
     await loaded();
     expect(screen.queryByText(/Couldn't load the song map/)).toBeNull();
   });
@@ -625,7 +625,7 @@ describe("Song map: fix round 1", () => {
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     const item = screen.getByRole("menuitem", { name: "Re-run analysis…" });
     expect(item).toBeDisabled();
-    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with SetCut.command, then retry.");
+    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with SetCut.command, then try again.");
   });
 
   it("a disabled Re-run shows its reason in the lane-note and the panel", async () => {

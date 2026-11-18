@@ -607,6 +607,19 @@ describe("Drops panel: final review", () => {
     expect(playheadAt()).toBe(600);
   });
 
+  it("⌥] from Found or Missed one? starts at the strongest maybe, not the second", async () => {
+    a.getAnalysis.mockResolvedValue(answer((d) => {
+      d.drops.push(drop(1200, { visible: false, confidence: "high", kind: "full" }), drop(900, { visible: false, confidence: "medium" }), drop(300, { visible: false, confidence: "low", dismissed: true }));
+    }));
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Missed one\?/));
+    key("]", { code: "BracketRight", altKey: true });
+    await waitFor(() => expect(tab(/^Maybe/)).toHaveAttribute("aria-selected", "true"));
+    expect(panel()).toHaveTextContent("0:20:00"); // the strongest left (high), not the medium one at 15:00
+    expect(playheadAt()).toBe(1200);
+  });
+
   it("a dismissed drop selected on the timeline is the one shown: It's a drop after all makes it a confirmed drop", async () => {
     a.getAnalysis.mockResolvedValue(maybes());
     renderScreen();
@@ -662,6 +675,7 @@ describe("Drops panel: final review", () => {
     expect(panel()).toHaveTextContent("Reconnecting to the engine…");
     expect(btn(/▶ Hear it/)).toBeEnabled();
     key("y", { code: "KeyY" });
+    await waitFor(() => expect(screen.getByTestId("song-map-live")).toHaveTextContent("Reconnecting to the engine…"));
     fireEvent.click(tab(/^Maybe/));
     expect(btn("＋ Yes, make it a drop — next")).toBeDisabled();
     expect(btn("No, not a drop — next")).toBeDisabled();

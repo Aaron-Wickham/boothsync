@@ -212,7 +212,7 @@ describe("Add as clip", () => {
     const s = await selectDrop1();
     fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
     expect(await s.findByText(/Couldn't add the clip\./)).toBeInTheDocument();
-    fireEvent.click(s.getByRole("button", { name: "Retry" }));
+    fireEvent.click(s.getByRole("button", { name: "Try again" }));
     expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
     expect(a.patchClips).toHaveBeenCalledTimes(2);
   });
@@ -276,7 +276,7 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     expect(await tab.findByText("Couldn't load clips.")).toBeInTheDocument();
-    fireEvent.click(tab.getByRole("button", { name: "Retry" }));
+    fireEvent.click(tab.getByRole("button", { name: "Try again" }));
     expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1/ })).toBeInTheDocument();
   });
 

@@ -211,7 +211,7 @@ function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engi
             <>
               <span className="danger-text">Not saved. </span>
               <button type="button" className="btn ghost inline-btn danger-text" onClick={a.retrySave}>
-                Retry
+                Try again
               </button>
             </>
           )}
@@ -246,7 +246,7 @@ function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engi
           <p className="save-state danger-text">
             Not saved.{" "}
             <button type="button" className="btn ghost inline-btn danger-text" onClick={defaults.save}>
-              Retry
+              Try again
             </button>
           </p>
         )}

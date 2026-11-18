@@ -747,7 +747,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .lane-head-unsynced { color: var(--text-muted); white-space: nowrap; }
 .tl-cams { position: relative; }
 .tl-cams > .drop-line { z-index: var(--z-2); }
-.tl-cams[data-size="line"] { display: flex; flex-direction: column; gap: 1px; height: var(--cam-line-h); padding: var(--sp-1) 0; box-sizing: border-box; }
+.tl-cams[data-size="line"] { display: flex; flex-direction: column; gap: 1px; height: var(--cam-line-actual, var(--cam-line-h)); padding: var(--sp-1) 0; box-sizing: border-box; }
 .tl-cams[data-size="line"] .tl-lane { flex: 1; height: auto; min-height: 1px; border-bottom: 0; }
 .tl-cams[data-size="line"] .block { top: 0; bottom: 0; padding: 0; border: 0; border-radius: 1px; background: var(--cam-color, var(--border-strong)); }
 .tl-cams[data-size="line"] .block > * { display: none; }

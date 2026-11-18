@@ -67,7 +67,7 @@ export function SaveNote({ save, onRetry, sep }: { save: SaveState; onRetry: () 
     <span className="save-state danger-text">
       {`${dot}Not saved.`}{" "}
       <button type="button" className="btn ghost inline-btn danger-text" onClick={onRetry}>
-        Retry
+        Try again
       </button>
     </span>
   );

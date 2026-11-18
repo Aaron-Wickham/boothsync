@@ -44,7 +44,7 @@ export function ClipAction({ spec, ui }: { spec: ClipSpec; ui: ClipUi }) {
         <p id={`${uid}-f`} className="save-state danger-text" role="alert">
           {failed}{" "}
           <button type="button" className="btn ghost inline-btn danger-text" onClick={() => ui.add(spec)}>
-            Retry
+            Try again
           </button>
         </p>
       )}

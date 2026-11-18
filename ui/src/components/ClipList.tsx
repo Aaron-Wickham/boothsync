@@ -176,7 +176,7 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
       <div className="notice error">
         <p className="grow">Couldn't load clips.</p>
         <button type="button" className="btn" onClick={() => void hook.refetch()}>
-          Retry
+          Try again
         </button>
       </div>
     );
@@ -231,7 +231,7 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
               <p className="save-state danger-text" role="alert">
                 Not deleted.{" "}
                 <button type="button" className="btn ghost inline-btn danger-text" onClick={() => void del(c)}>
-                  Retry
+                  Try again
                 </button>
               </p>
             )}

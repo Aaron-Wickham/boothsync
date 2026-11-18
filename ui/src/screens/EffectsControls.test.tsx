@@ -216,7 +216,7 @@ describe("Effects section", () => {
     renderScreen();
     fireEvent.click(await sw("Flash"));
     await waitFor(() => expect(within(screen.getByTestId("fx-save")).getByText(/Not saved/)).toBeInTheDocument());
-    expect(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(await sw("Flash")).toHaveAttribute("aria-checked", "false");
   });
 
@@ -298,7 +298,7 @@ describe("Use these settings for new projects", () => {
     renderScreen();
     const e = await effects();
     fireEvent.click(e.getByRole("button", { name: "Use these settings for new projects" }));
-    const retry = await waitFor(() => e.getAllByRole("button", { name: "Retry" }).find((b) => b.closest(".save-state.danger-text"))!);
+    const retry = await waitFor(() => e.getAllByRole("button", { name: "Try again" }).find((b) => b.closest(".save-state.danger-text"))!);
     fireEvent.click(retry);
     await waitFor(() => expect(e.getByText("Saved for new projects.")).toBeInTheDocument());
   });

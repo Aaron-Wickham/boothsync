@@ -560,8 +560,8 @@ describe("Song map editing: failures and paused edits", () => {
     await loaded();
     await selectDrop(/^Drop 1, Song 1/);
     key("ArrowRight", { altKey: true });
-    const retry = await within(head()).findByRole("button", { name: "Retry" });
-    expect(head()).toHaveTextContent("Not saved. Retry");
+    const retry = await within(head()).findByRole("button", { name: "Try again" });
+    expect(head()).toHaveTextContent("Not saved. Try again");
     expect(retry.closest(".save-state")).toHaveClass("danger-text");
     expect(dropAt(410)).not.toBeNull();
     fireEvent.click(retry);
@@ -721,16 +721,16 @@ describe("Song map editing: fix round 1", () => {
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 
-  it("while a failed save is held, new edits are refused with Not saved. Retry", async () => {
+  it("while a failed save is held, new edits are refused with Not saved. Try again", async () => {
     a.patchOverrides.mockRejectedValueOnce(new ApiError(0, "network", "offline"));
     renderScreen();
     await loaded();
     await selectDrop(/^Drop 1, Song 1/);
     key("ArrowRight", { altKey: true });
-    await within(head()).findByRole("button", { name: "Retry" });
+    await within(head()).findByRole("button", { name: "Try again" });
     key("Backspace", { code: "Backspace" });
     // queued behind "Not saved." by the announcer's 1 s gap
-    await waitFor(() => expect(live()).toHaveTextContent("Not saved. Retry"), { timeout: 3000 });
+    await waitFor(() => expect(live()).toHaveTextContent("Not saved. Try again"), { timeout: 3000 });
     expect(a.patchOverrides).toHaveBeenCalledTimes(1);
   });
 

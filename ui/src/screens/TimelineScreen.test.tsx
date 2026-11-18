@@ -263,7 +263,7 @@ describe("Timeline: master waveform", () => {
   it("says when the waveform can't load at all and retries", async () => {
     a.waveform.mockRejectedValueOnce(new Error("boom")).mockRejectedValueOnce(new Error("boom")); // banded, then plain
     renderScreen();
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     expect(screen.getByText(/Waveform unavailable\./)).toBeInTheDocument();
     expect(a.waveform).toHaveBeenCalledTimes(2);
     fireEvent.click(retry);
@@ -487,7 +487,7 @@ describe("Timeline: transport and seeking", () => {
     });
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
     expect(screen.getByText("Couldn't load the master audio.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(load).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
   });
@@ -974,7 +974,7 @@ describe("Timeline: rows follow the step", () => {
     const head = await screen.findByTestId("edit-head");
     await waitFor(() => expect(head).toHaveAttribute("data-error", "true"));
     expect(head).toHaveTextContent("Couldn't load the edit.");
-    expect(within(head).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(head).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(track("cuts")).toHaveAttribute("data-size", "short");
   });
 

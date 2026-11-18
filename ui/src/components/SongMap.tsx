@@ -485,7 +485,7 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
             <>
               {" "}
               <button type="button" className="btn ghost inline-btn" disabled={!!blocked} onClick={action === "reload" ? onReload : onRerun}>
-                {action === "rerun" ? "Re-run analysis" : "Retry"}
+                {action === "rerun" ? "Re-run analysis" : "Try again"}
               </button>
               {blocked && <span className="muted">{` ${blocked}`}</span>}
             </>

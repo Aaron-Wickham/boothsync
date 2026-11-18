@@ -107,6 +107,8 @@ interface Props {
    * list, strongest first, like ‹ ›). True when handled.
    */
   keyRef: { current: ((e: KeyboardEvent) => boolean) | null };
+  /** speak through the song map's live region */
+  announce: (text: string) => void;
 }
 
 const songLabel = (a: AnalysisData, t: number) => {
@@ -293,6 +295,9 @@ function DropsPanel(props: Props) {
     if (!maybes.length) return;
     pickMaybe(maybes[dismissedSel ? (dir === 1 ? mi : nextIndex(maybes, mi, -1)) : nextIndex(maybes, mi, dir)]);
   };
+  const firstMaybe = (dir: 1 | -1) => {
+    if (maybes.length) pickMaybe(maybes[dir === 1 ? 0 : maybes.length - 1]);
+  };
   const yesMaybe = () => {
     if (!a || !maybe || locked) return;
     edit({ ...edits.promoteConfirmed(a, maybe), select: undefined });
@@ -310,8 +315,8 @@ function DropsPanel(props: Props) {
     const e = edits.addConfirmed(a, now());
     if (e) edit(e);
   };
-  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, stepMaybe, chooseTab, usable, locked, hasMaybe: !!maybe, selPossible: !!resolved && resolved.kind === "possible" });
-  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, stepMaybe, chooseTab, usable, locked, hasMaybe: !!maybe, selPossible: !!resolved && resolved.kind === "possible" };
+  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, stepMaybe, firstMaybe, chooseTab, announce: props.announce, usable, locked, hasMaybe: !!maybe, selPossible: !!resolved && resolved.kind === "possible" });
+  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, stepMaybe, firstMaybe, chooseTab, announce: props.announce, usable, locked, hasMaybe: !!maybe, selPossible: !!resolved && resolved.kind === "possible" };
   useEffect(() => {
     keyRef.current = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return false;
@@ -320,12 +325,21 @@ function DropsPanel(props: Props) {
       if (e.altKey) {
         if (e.code !== "BracketLeft" && e.code !== "BracketRight") return false;
         e.preventDefault();
-        if (k.tab !== "maybe") k.chooseTab("maybe");
-        k.stepMaybe(e.code === "BracketRight" ? 1 : -1);
+        if (k.tab !== "maybe") {
+          // coming from Found / Missed one?: ⌥] starts at the strongest maybe, ⌥[ at the weakest
+          k.chooseTab("maybe");
+          k.firstMaybe(e.code === "BracketRight" ? 1 : -1);
+        } else k.stepMaybe(e.code === "BracketRight" ? 1 : -1);
         return true;
       }
-      // engine lost: Y, N and D are left to the song map, which says why nothing changes
-      if (k.locked) return false;
+      // engine lost: Y, N and D change nothing, and say why
+      if (k.locked) {
+        const ours = e.code === "KeyY" || e.code === "KeyD" || (e.code === "KeyN" && k.tab === "maybe");
+        if (!ours) return false;
+        e.preventDefault();
+        if (!e.repeat) k.announce(DROPS_ENGINE_WAIT);
+        return true;
+      }
       let act: (() => void) | null = null;
       if (e.code === "KeyY") act = k.tab === "found" ? k.yesFound : k.tab === "maybe" ? k.yesMaybe : k.dropHere;
       else if (e.code === "KeyN" && k.tab === "maybe") act = k.noMaybe;

@@ -352,7 +352,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
               <span className="danger-text">
                 {failWords}
                 <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
-                  Retry
+                  Try again
                 </button>
               </span>
             ) : saving ? (

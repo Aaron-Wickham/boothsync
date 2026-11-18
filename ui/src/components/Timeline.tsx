@@ -165,6 +165,21 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
 export default function Timeline(props: Props) {
   const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows } = props;
   const tracks = useRef<HTMLDivElement>(null);
+  // The folded camera line may wrap in the head column; the tracks column follows its height so the
+  // coverage bars stay level with their chips (heads and tracks are separate columns).
+  const camHeads = useRef<HTMLDivElement>(null);
+  const hasLanes = lanes.length > 0;
+  const camTracks = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const head = camHeads.current;
+    const track = camTracks.current;
+    if (!head || !track || typeof ResizeObserver === "undefined") return;
+    const sync = () => track.style.setProperty("--cam-line-actual", `${head.getBoundingClientRect().height}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [hasLanes]);
   const size = useCanvasSize(tracks);
   const live = useRef(props);
   live.current = props;
@@ -249,7 +264,7 @@ export default function Timeline(props: Props) {
           </div>
         )}
         {lanes.length > 0 && (
-          <div className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows?.cameras)}>
+          <div ref={camHeads} className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows?.cameras)}>
             {lanes.map((l) => (
               <LaneHead
                 key={l.camera.id}
@@ -312,7 +327,7 @@ export default function Timeline(props: Props) {
             <span className="lane-note">
               Waveform unavailable.{" "}
               <button type="button" className="btn ghost inline-btn" onClick={peaks.retry}>
-                Retry
+                Try again
               </button>
             </span>
           )}
@@ -328,7 +343,7 @@ export default function Timeline(props: Props) {
           </div>
         )}
         {lanes.length > 0 && (
-          <div className="tl-row tl-cams" {...rowAttrs("cameras", rows?.cameras)}>
+          <div ref={camTracks} className="tl-row tl-cams" {...rowAttrs("cameras", rows?.cameras)}>
             {lanes.map((l) => (
               <Lane key={l.camera.id} lane={l} view={view} widthPx={widthPx} onSeek={onSeek} color={edit?.chips?.[l.camera.id]?.color} />
             ))}

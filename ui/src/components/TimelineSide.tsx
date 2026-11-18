@@ -335,7 +335,7 @@ function TimelineSide(props: Props) {
       <div className="notice error">
         <p className="grow">{COPY.loadFailed}</p>
         <button type="button" className="btn" onClick={onReload}>
-          Retry
+          Try again
         </button>
       </div>
     );
@@ -360,7 +360,7 @@ function TimelineSide(props: Props) {
             </details>
           )}
         </div>
-        {rerunBtn(state.failure.action === "retry" ? "Retry" : "Re-run analysis")}
+        {rerunBtn(state.failure.action === "retry" ? "Try again" : "Re-run analysis")}
       </div>
     );
   } else if (state.phase === "stale") {
