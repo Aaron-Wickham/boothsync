@@ -1,5 +1,6 @@
 /** The Cuts, Motion, Export and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
 import { useHelpTour } from "../lib/help";
+import { CLIPS_TOUR } from "../screens/clipsTour";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
 
 export type TourStepName = "cuts" | "motion" | "export" | "clips";
@@ -32,16 +33,10 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
       { target: ".export-go", title: "Export to Premiere", body: "Saves one file for Premiere with your cuts, Motion and fades. Your original files stay where they are." },
     ],
   },
-  clips: {
-    name: "Clips",
-    steps: [
-      { target: ".clips-panel", title: "Your clips", body: "The clips you've kept, in set order. Click one to jump to it." },
-      { target: ".clips-strip .next-step-text", title: "Add as clip", body: "Select a drop, a part or a range of cuts, then Add as clip, or press C." },
-    ],
-  },
+  clips: { name: "Clips", steps: CLIPS_TOUR },
 };
 
-/** Mount keyed by the step: `ready` holds while the tour's targets are on screen. */
+/** Mount keyed by the step: `ready` holds while the tour's targets are on screen (Clips: once a clip is open). */
 export function StepTour({ step, ready }: { step: TourStepName; ready: boolean }) {
   const t = STEP_TOURS[step];
   const tour = useTour(step, ready);

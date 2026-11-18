@@ -3,8 +3,9 @@
  * why the rest are left out, and when the step is done. The bank itself is `useClips`.
  */
 import { ApiError } from "../api/client";
-import type { Clip } from "../api/types";
+import type { Clip, ClipsExportResult } from "../api/types";
 import { plural } from "./editPanel";
+import type { ErrorWords } from "./exportPanel";
 
 /** m:ss, whole seconds floored (the engine's `mmss`, so a row reads as the export's reason does). */
 export function mmss(t: number): string {
@@ -17,9 +18,13 @@ export const clipLengthLine = (c: Clip) => (c.bars === null ? mmss(c.seconds) : 
 
 export type RowTone = "ok" | "warn" | "muted";
 
+/** "Too short: 0:11" / "Too long for a Reel: 1:24" (the engine's skip reason too); null for a clip of 15–60 s. */
+export const lengthWords = (c: Clip) => (c.in_range ? null : c.seconds < 15 ? `Too short: ${mmss(c.seconds)}` : `Too long for a Reel: ${mmss(c.seconds)}`);
+
 /** A row's state: its length first (a clip outside 15–60 s can't go), then a stale edit, then the export. */
 export function clipRowState(c: Clip): { text: string; tone: RowTone } {
-  if (!c.in_range) return { text: c.seconds < 15 ? `Too short: ${mmss(c.seconds)}` : `Too long for a Reel: ${mmss(c.seconds)}`, tone: "warn" };
+  const length = lengthWords(c);
+  if (length) return { text: length, tone: "warn" };
   if (c.stale) return { text: "Needs a fresh cut", tone: "warn" };
   if (c.export_state === "current") return { text: "Exported", tone: "ok" };
   if (c.export_state === "changed") return { text: "Changed since export", tone: "warn" };
@@ -34,6 +39,48 @@ export function leftOutLine(c: Clip): string | null {
   const why = !c.in_range ? (c.seconds < 15 ? "it's shorter than 15 s." : "it's longer than 60 s.") : c.stale ? "it needs a fresh cut first." : null;
   return why && `“${c.name}” is left out: ${why}`;
 }
+
+/** Why Export this clip is off (shown under it), null when it can go. `stale` is the clip's edit as last read. */
+export function exportThisWhy(c: Clip, stale: boolean): string | null {
+  return lengthWords(c) ?? (c.stale || stale ? "Re-cut it first: something in it changed." : null);
+}
+
+/** Under a disabled Export all clips (0). */
+export const NOTHING_TO_EXPORT = "No clip can go yet: the list says why.";
+
+/** A clip the engine left out of an export, in plain words: "“Song 1 · 0:12–1:36” is left out (Too long for a Reel: 1:24)." */
+export const skippedLine = (s: ClipsExportResult["skipped"][number]) => `“${s.name}” is left out (${s.reason}).`;
+
+/**
+ * True when the bank changed in a way an export result no longer describes: a clip added, removed or moved, renamed,
+ * its fade out or settings changed, or it became stale or "Changed since export". The export's own marks (Exported,
+ * `last_export`, an edit copied from the set) are not a change.
+ */
+export function clipsChangedSince(before: Clip[], after: Clip[]): boolean {
+  if (before.length !== after.length) return true;
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  return after.some((c, i) => {
+    const b = before[i];
+    return (
+      b.id !== c.id ||
+      b.start !== c.start ||
+      b.end !== c.end ||
+      b.name !== c.name ||
+      b.fade_out_s !== c.fade_out_s ||
+      (!b.stale && c.stale) ||
+      (b.export_state !== "changed" && c.export_state === "changed") ||
+      (b.edit_settings !== null && !same(b.edit_settings, c.edit_settings)) ||
+      (b.effect_settings !== null && !same(b.effect_settings, c.effect_settings))
+    );
+  });
+}
+
+/** The clip's fade out: 0 to 4 s in steps of 0.5. */
+export const FADE_OUT_MAX_S = 4;
+export const FADE_OUT_STEP_S = 0.5;
+/** Why the fade out's − or + stopped. */
+export const FADE_OUT_FLOOR = "No fade: the music runs to the end.";
+export const FADE_OUT_CEIL = "4 s at most.";
 
 /** Done (✓) once there is a clip and every clip has been exported since it last changed. */
 export const clipsStepDone = (clips: Clip[]) => clips.length > 0 && clips.every((c) => c.export_state === "current");
@@ -65,17 +112,17 @@ const EXPORT_WORDS: Record<string, string> = {
   master_offline: "The master audio is offline. Reconnect it, then export.",
 };
 
-/** A refused or failed clips export, in plain words. */
-export function clipsExportErrorText(e: unknown): string {
-  if (e instanceof ApiError) {
-    if (e.status === 0) return "Can't reach the engine. Try again once it's back.";
-    if (EXPORT_WORDS[e.code]) return EXPORT_WORDS[e.code];
-  }
-  return "Couldn't export. Try again.";
+/** A refused or failed clips export: the known refusals in plain words; anything else says to try again, with the engine's words for Details. */
+export function clipsExportErrorText(e: unknown): ErrorWords {
+  if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
+  if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
+  const known = EXPORT_WORDS[e.code];
+  return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
 
-/** What "Add a clip for every drop" did, said aloud. */
-export const addEveryDropText = (added: number) => (added === 0 ? "Every drop already has a clip." : `Added ${plural(added, "clip")}.`);
+/** What "Add a clip for every drop" did, said aloud (its answer's `added` list); null when the answer has no list. */
+export const addEveryDropText = (added: Clip["id"][] | string | null) =>
+  !Array.isArray(added) ? null : added.length === 0 ? "Every drop already has a clip." : `Added ${plural(added.length, "clip")}.`;
 
 /** The newest export among the clips (what Show in Finder opens once every clip is exported). */
 export function latestClipExport(clips: Clip[]): string | null {

@@ -95,7 +95,7 @@ let pause: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.setItem("setcut:tour:drops", "1"); // the Drops tour (it holds the keys while open) has its own tests in DropsPanel.test
-  seeStepTours(); // so do the Cuts, Motion and Clips tours: their tests are at the end of this file
+  seeStepTours(); // so do the Cuts, Motion and Clips tours: their tests are at the end of this file (Clips: ClipsExport.test)
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -1590,7 +1590,6 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   for (const [id, path, name, first, rest] of [
     ["cuts", "cuts", "Cuts", "The Cuts row", ["Where you are", "Section types", "A cut's length", "Re-roll"]],
     ["motion", "motion", "Motion", "The Motion row", ["Where you are", "Motion on or off, and how strong", "A cut's own Motion"]],
-    ["clips", "clips", "Clips", "Your clips", ["Add as clip"]],
     ["export", "export", "Export", "Where the video starts and ends", ["Room sound", "Export to Premiere"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {

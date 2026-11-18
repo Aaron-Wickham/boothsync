@@ -65,7 +65,7 @@ import { ENGINE_DOWN, partSpec, sameSpan, specFor } from "../lib/clipBank";
 import { useClipBank } from "../lib/useClipBank";
 import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
-import { clipsStepDone, clipsStrip as clipsStripWords, latestClipExport, type ClipsStripState } from "../lib/clipsStep";
+import { clipsStepDone, clipsStrip as clipsStripWords, exportableClips, latestClipExport, type ClipsStripState } from "../lib/clipsStep";
 import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
@@ -1502,18 +1502,27 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       : null;
   // the Clips strip never has an amber: the panel's Export all clips (or Add a clip for every drop) is the one
   const clipsOn = onClips && master !== "unset" && lanes.length > 0;
+  // after an export: the open clip is exported, or (no clip open) every clip that can go is
+  const openClipNow = openClipId ? clipsHook.clips.find((x) => x.id === openClipId) : undefined;
+  const clipsGo = exportableClips(clipsHook.clips);
+  const clipsExported = openClipId
+    ? openClipNow?.export_state === "current"
+      ? (openClipNow.last_export?.path ?? null)
+      : null
+    : clipsGo.length && clipsGo.every((x) => x.export_state === "current")
+      ? latestClipExport(clipsGo)
+      : null;
   const clipsState: ClipsStripState =
     ms.phase !== "loading" && !mapData
       ? { kind: "no-analysis" }
-      : openClipId
-        ? { kind: "open" }
-        : !clipsHook.clips.length
-          ? { kind: "empty" }
-          : clipsDone
-            ? { kind: "exported" }
+      : clipsExported
+        ? { kind: "exported" }
+        : openClipId
+          ? { kind: "open" }
+          : !clipsHook.clips.length
+            ? { kind: "empty" }
             : { kind: "list", count: clipsHook.clips.length };
   const clipsWords = clipsStripWords(clipsState);
-  const clipsExported = clipsState.kind === "exported" ? latestClipExport(clipsHook.clips) : null;
   const clipsStrip = clipsOn ? (
     <div className="step-strip clips-strip">
       <NextStepStrip
@@ -1536,6 +1545,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const clipsPanel = !clipsOn ? null : openClipId ? (
     <ClipPanel
       projectId={project.id}
+      hook={clipsHook}
+      quiet={!!sideAmber}
       clip={clipStep.clip}
       status={clipsHook.status}
       onRetryClips={() => void clipsHook.refetch()}
@@ -1696,7 +1707,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {exportStrip}
       {onDrops && <DropsTour ready={walkable} />}
       {step !== "drops" && (
-        <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : onExport ? !!exportPanel && exportView?.status === "ready" : hasEdit} />
+        <StepTour key={step} step={step} ready={onClips ? !!clipHandles && !!vertical.target && !!clipView?.edit : onExport ? !!exportPanel && exportView?.status === "ready" : hasEdit} />
       )}
 
       {master === "unset" && (

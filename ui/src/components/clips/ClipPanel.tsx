@@ -1,17 +1,30 @@
 /**
  * One clip open (/p/:id/clips/:clipId, spec §5.2, mockup P6ClipOpen): ‹ All clips, the clip's name and
  * "0:42 · 24 bars · drop at 0:03", its Length on the beat, and its own Cuts and Motion (the ladder, trimmed
- * for clips), and Framing. The fade out and Export this clip follow (a later task). Nothing here is amber:
- * the screen's one amber is Export this clip.
+ * for clips), and Framing; then the fade out, the amber Export this clip (off with its reason shown while the clip
+ * can't go) and a plain Export all clips (N), and what the export saved.
  */
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { AnalysisData, Clip, EditNote, EditView } from "../../api/types";
 import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
+import {
+  exportableClips,
+  exportThisWhy,
+  FADE_OUT_CEIL,
+  FADE_OUT_FLOOR,
+  FADE_OUT_MAX_S,
+  FADE_OUT_STEP_S,
+  NOTHING_TO_EXPORT,
+} from "../../lib/clipsStep";
 import { energyWord } from "../../lib/editPanel";
+import { secs } from "../../lib/exportPanel";
 import { effectiveMotion, effectiveRate, inScope, scopeWords, type Level } from "../../lib/ladder";
+import type { ClipsHook } from "../../lib/useClips";
+import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 import { Why } from "../EditControls";
+import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -22,6 +35,10 @@ export const STALE_TEXT = "Re-cut it first: something in it changed.";
 
 interface Props {
   projectId: string;
+  /** the clip bank: the fade out, and which clips Export all takes */
+  hook: ClipsHook;
+  /** another panel on screen holds the amber: Export this clip goes plain */
+  quiet?: boolean;
   clip: Clip | null;
   /** the clip bank's state: a failed read shows the list's notice, never "gone" */
   status: "loading" | "ready" | "failed";
@@ -95,9 +112,46 @@ const STEPS: { d: number; label: string; name: string }[] = [
   { d: BEATS_PER_BAR, label: "+ bar", name: "1 bar later" },
 ];
 
+/** "Fade out at the end": − value + in half seconds, 0 to 4 s, each a clips op (one undo step). */
+function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; blockedId?: string; off: boolean }) {
+  const uid = useId();
+  const [failed, setFailed] = useState(false);
+  const fade = clip.fade_out_s;
+  const floor = fade <= 1e-6;
+  const ceil = fade >= FADE_OUT_MAX_S - 1e-6;
+  const step = async (d: number) => {
+    setFailed(false);
+    const to = Math.min(FADE_OUT_MAX_S, Math.max(0, Math.round((fade + d) / FADE_OUT_STEP_S) * FADE_OUT_STEP_S));
+    if (!(await hook.setFadeOut(clip.id, to))) setFailed(true);
+  };
+  const why = (stopped: boolean, id: string) => [stopped ? id : null, blockedId].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="stack-tight clip-section clip-fade" role="group" aria-label="Fade out at the end">
+      <div className="row">
+        <span className="strong grow">Fade out at the end</span>
+        <button type="button" className="btn icon-btn export-step" aria-label="Half a second shorter" disabled={off || floor} aria-describedby={why(floor, `${uid}-floor`)} onClick={() => void step(-FADE_OUT_STEP_S)}>
+          −
+        </button>
+        <span className="mono export-value">{secs(fade)}</span>
+        <button type="button" className="btn icon-btn export-step" aria-label="Half a second longer" disabled={off || ceil} aria-describedby={why(ceil, `${uid}-ceil`)} onClick={() => void step(FADE_OUT_STEP_S)}>
+          +
+        </button>
+      </div>
+      {floor && <Why id={`${uid}-floor`}>{FADE_OUT_FLOOR}</Why>}
+      {ceil && <Why id={`${uid}-ceil`}>{FADE_OUT_CEIL}</Why>}
+      {failed && (
+        <p className="save-state danger-text" role="alert">
+          Couldn't change the fade out. Try again.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ClipPanel(p: Props) {
   const uid = useId();
   const [open, setOpen] = useState<"cuts" | "motion" | null>(null);
+  const exp = useClipsExport(p.projectId, p.hook);
   const { clip, view } = p;
   const back = (
     <Link className="next-step-link" to={`/p/${p.projectId}/clips`} aria-keyshortcuts="Escape">
@@ -125,6 +179,8 @@ export function ClipPanel(p: Props) {
     const notes: EditNote[] = edit?.notes.filter((n) => CLIP_NOTES.includes(n.code)) ?? [];
     const off = !!p.blocked || !edit;
     const blockedId = p.blocked ? `${uid}-blocked` : undefined;
+    const thisWhy = exportThisWhy(clip, stale);
+    const goes = exportableClips(p.hook.clips).length;
     const row = (edge: ClipEdge) => {
       const name = edge === "start" ? "Start" : "End";
       return (
@@ -214,6 +270,33 @@ export function ClipPanel(p: Props) {
           </div>
         )}
         {edit && p.framing}
+        <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
+        <div className="export-foot clips-foot clip-export stack-tight">
+          <ClipsExportOutcome projectId={p.projectId} exp={exp} />
+          {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}
+          <Button
+            variant={p.quiet ? "secondary" : "primary"}
+            size="lg"
+            className="export-go"
+            busy={exp.exporting === "some"}
+            busyLabel="Exporting…"
+            disabled={!!thisWhy || !!p.blocked || !!exp.exporting}
+            aria-describedby={[thisWhy ? `${uid}-this` : null, blockedId].filter(Boolean).join(" ") || undefined}
+            onClick={() => void exp.run([clip.id])}
+          >
+            Export this clip
+          </Button>
+          {!goes && <Why id={`${uid}-none`}>{NOTHING_TO_EXPORT}</Why>}
+          <Button
+            busy={exp.exporting === "all"}
+            busyLabel="Exporting…"
+            disabled={!goes || !!p.blocked || !!exp.exporting}
+            aria-describedby={[goes ? null : `${uid}-none`, blockedId].filter(Boolean).join(" ") || undefined}
+            onClick={() => void exp.run("all")}
+          >
+            {`Export all clips (${goes})`}
+          </Button>
+        </div>
       </>
     );
   }

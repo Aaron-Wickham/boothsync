@@ -130,8 +130,8 @@ describe("one clip open", () => {
     expect(screen.getByText("This clip’s Motion")).toBeInTheDocument();
     expect(within(await screen.findByTestId("clip-handles")).getByText("Drop at 0:04")).toBeInTheDocument();
     expect(await screen.findByText("End · 0:42 · 21 bars")).toBeInTheDocument();
-    // nothing in the clip panel is amber (Export this clip will be)
-    expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
+    // the clip panel's one amber is Export this clip
+    expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Export this clip"]);
   });
 
   it("makes the clip's first edit by copying the set's cuts, and says when they are fresh", async () => {
@@ -236,7 +236,8 @@ describe("one clip open", () => {
     c.generateEdit.mockResolvedValue(clipView());
     renderAt();
     const p = await panel();
-    expect(await p.findByText("Re-cut it first: something in it changed.")).toBeInTheDocument();
+    // said beside Re-cut this clip, and again under Export this clip, which waits for it
+    expect(await p.findAllByText("Re-cut it first: something in it changed.")).toHaveLength(2);
     fireEvent.click(p.getByRole("button", { name: "Re-cut this clip" }));
     await waitFor(() => expect(c.generateEdit).toHaveBeenCalledWith({}));
   });

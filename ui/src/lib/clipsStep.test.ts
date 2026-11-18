@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import type { Clip } from "../api/types";
 import {
+  addEveryDropText,
   clipLengthLine,
   clipRowState,
+  clipsChangedSince,
   clipsExportErrorText,
   clipsStepDone,
   clipsStrip,
   exportableClips,
+  exportThisWhy,
   leftOutLine,
   mmss,
+  skippedLine,
 } from "./clipsStep";
 
 const clip = (over: Partial<Clip> = {}): Clip => ({
@@ -87,12 +91,47 @@ describe("clipsStrip", () => {
 });
 
 describe("clipsExportErrorText", () => {
-  it("says the known refusals plainly and anything else to try again", () => {
-    expect(clipsExportErrorText(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each one is left out, and the list says why.");
-    expect(clipsExportErrorText(new ApiError(409, "master_offline", ""))).toBe("The master audio is offline. Reconnect it, then export.");
-    expect(clipsExportErrorText(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is synced yet. Sync one, then export.");
-    expect(clipsExportErrorText(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");
-    expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toBe("Can't reach the engine. Try again once it's back.");
-    expect(clipsExportErrorText(new Error("x"))).toBe("Couldn't export. Try again.");
+  it("says the known refusals plainly and anything else to try again, with the engine's words for Details", () => {
+    const text = (e: unknown) => clipsExportErrorText(e).text;
+    expect(text(new ApiError(409, "nothing_to_export", ""))).toBe("No clip can go yet: each one is left out, and the list says why.");
+    expect(text(new ApiError(409, "master_offline", ""))).toBe("The master audio is offline. Reconnect it, then export.");
+    expect(text(new ApiError(409, "no_synced_camera", ""))).toBe("No camera is synced yet. Sync one, then export.");
+    expect(text(new ApiError(409, "no_analysis", ""))).toBe("Wait for the music analysis to finish, then export.");
+    expect(clipsExportErrorText(new ApiError(0, "network", "down"))).toEqual({ text: "Can't reach the engine. Try again once it's back.", raw: null });
+    expect(clipsExportErrorText(new ApiError(500, "export_failed", "boom"))).toEqual({ text: "Couldn't export. Try again.", raw: "export_failed: boom" });
+    expect(clipsExportErrorText(new Error("x"))).toEqual({ text: "Couldn't export. Try again.", raw: "x" });
+  });
+});
+
+describe("addEveryDropText", () => {
+  it("says what was added, that every drop has one only for an empty list, and nothing without a list", () => {
+    expect(addEveryDropText(["a", "b"])).toBe("Added 2 clips.");
+    expect(addEveryDropText([])).toBe("Every drop already has a clip.");
+    expect(addEveryDropText(null)).toBeNull();
+    expect(addEveryDropText("a")).toBeNull();
+  });
+});
+
+describe("exportThisWhy and skippedLine", () => {
+  it("says why a clip can't be exported, length first", () => {
+    expect(exportThisWhy(clip(), false)).toBeNull();
+    expect(exportThisWhy(clip({ seconds: 84, in_range: false }), true)).toBe("Too long for a Reel: 1:24");
+    expect(exportThisWhy(clip({ seconds: 11.4, in_range: false }), false)).toBe("Too short: 0:11");
+    expect(exportThisWhy(clip({ stale: true }), false)).toBe("Re-cut it first: something in it changed.");
+    expect(exportThisWhy(clip(), true)).toBe("Re-cut it first: something in it changed.");
+    expect(skippedLine({ id: "x", name: "Song 1 · 0:12–1:36", reason: "Too long for a Reel: 1:24" })).toBe("“Song 1 · 0:12–1:36” is left out (Too long for a Reel: 1:24).");
+  });
+});
+
+describe("clipsChangedSince", () => {
+  it("ignores the export's own marks and catches a real change", () => {
+    const before = [clip(), clip({ id: "c2", export_state: "changed" })];
+    const marked = before.map((c) => ({ ...c, export_state: "current" as const, has_edit: true, edit_settings: c.edit_settings ?? { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] } }));
+    expect(clipsChangedSince(before, marked)).toBe(false);
+    expect(clipsChangedSince(marked, [marked[0], { ...marked[1], export_state: "changed" }])).toBe(true);
+    expect(clipsChangedSince(before, [before[0], { ...before[1], fade_out_s: 3 }])).toBe(true);
+    expect(clipsChangedSince(before, [before[0], { ...before[1], name: "Closing" }])).toBe(true);
+    expect(clipsChangedSince(before, [before[0], { ...before[1], stale: true }])).toBe(true);
+    expect(clipsChangedSince(before, [before[0]])).toBe(true);
   });
 });

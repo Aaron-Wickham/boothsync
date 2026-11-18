@@ -2,16 +2,12 @@
  * The Clips step's side panel with no clip open (spec §5.1): the list, "+ Add a clip for every drop", which clips
  * Export all leaves out and why, and the one amber button. With a clip open, `ClipPanel` stands in.
  */
-import { useState, type ReactNode } from "react";
-import { api } from "../../api/client";
-import type { ClipsExportResult } from "../../api/types";
-import { addEveryDropText, clipsExportErrorText, exportableClips, leftOutLine } from "../../lib/clipsStep";
-import { fileName } from "../../lib/exportPanel";
+import { useId, useState, type ReactNode } from "react";
+import { addEveryDropText, exportableClips, leftOutLine, NOTHING_TO_EXPORT } from "../../lib/clipsStep";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
-import { Notice } from "../../ui/Notice";
-import { useToast } from "../../ui/Toast";
-import { useRevealExport } from "../ExportPanel";
+import { Why } from "../EditControls";
+import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
 
 interface Props {
   projectId: string;
@@ -26,13 +22,10 @@ interface Props {
 }
 
 export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, children }: Props) {
-  const toast = useToast();
-  const reveal = useRevealExport(projectId);
+  const uid = useId();
+  const exp = useClipsExport(projectId, hook);
   const [adding, setAdding] = useState(false);
   const [addFailed, setAddFailed] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [result, setResult] = useState<ClipsExportResult | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
 
   const clips = hook.clips;
   const ready = hook.status === "ready";
@@ -41,38 +34,21 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
     const line = leftOutLine(c);
     return line ? [{ id: c.id, line }] : [];
   });
-  // the engine's own skips that the list above did not already name (it changed under the export)
-  const moreSkipped = result ? result.skipped.filter((s) => !leftOut.some((l) => l.id === s.id)) : [];
+  const blockedId = blocked ? `${uid}-blocked` : undefined;
+  const noneId = !goes.length ? `${uid}-none` : undefined;
 
   const addEvery = async () => {
-    if (blocked) return say(blocked);
     setAdding(true);
     setAddFailed(false);
     const ok = await hook.addEveryDrop();
     setAdding(false);
     if (!ok) return setAddFailed(true);
-    const added = hook.lastOutcome().added;
-    say(addEveryDropText(Array.isArray(added) ? added.length : 0));
-  };
-
-  const exportAll = async () => {
-    if (blocked) return say(blocked);
-    setExporting(true);
-    setFailed(null);
-    try {
-      const r = await api.exportClips(projectId, "all");
-      setResult(r);
-      toast(`Exported: ${fileName(r.path)}`);
-      void hook.refetch(); // each exported clip's state is now Exported
-    } catch (e) {
-      setFailed(clipsExportErrorText(e));
-    } finally {
-      setExporting(false);
-    }
+    const words = addEveryDropText(hook.lastOutcome().added);
+    if (words) say(words);
   };
 
   const addButton = (
-    <Button variant={clips.length || quiet ? "secondary" : "primary"} busy={adding} busyLabel="Adding…" disabled={!!blocked} onClick={() => void addEvery()}>
+    <Button variant={clips.length || quiet ? "secondary" : "primary"} busy={adding} busyLabel="Adding…" disabled={!!blocked} aria-describedby={blockedId} onClick={() => void addEvery()}>
       + Add a clip for every drop
     </Button>
   );
@@ -88,6 +64,7 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
       <div className="panel-body clips-body">
         <p className="muted clips-intro">Vertical Reels and TikToks, 15 to 60 s. Each has its own length, cuts and Motion: changing one never changes your full set.</p>
         {children}
+        {ready && blocked && <Why id={blockedId!}>{blocked}</Why>}
         {ready && (
           <div className="clips-add stack-tight">
             {addButton}
@@ -108,34 +85,18 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
                 ))}
               </ul>
             )}
-            {result && (
-              <div className="export-result stack-tight" role="status" aria-label="Export result">
-                <p className="row">
-                  <span className="ok-text" aria-hidden="true">
-                    ✓
-                  </span>
-                  <span>
-                    Saved <span className="mono">{fileName(result.path)}</span>
-                  </span>
-                </p>
-                <p className="muted">In Premiere: File › Import, then pick this file.</p>
-                {moreSkipped.map((s) => (
-                  <p key={s.id} className="muted">{`“${s.name}” is left out (${s.reason}).`}</p>
-                ))}
-                <div className="row">
-                  <Button size="sm" onClick={() => reveal(result.path)}>
-                    Show in Finder
-                  </Button>
-                </div>
-              </div>
-            )}
-            {result?.warnings.map((w) => (
-              <Notice key={w} tone="warning">
-                {w}
-              </Notice>
-            ))}
-            {failed && <Notice tone="error">{failed}</Notice>}
-            <Button variant={quiet ? "secondary" : "primary"} size="lg" className="export-go" busy={exporting} busyLabel="Exporting…" disabled={!goes.length || !!blocked} onClick={() => void exportAll()}>
+            <ClipsExportOutcome projectId={projectId} exp={exp} named={leftOut.map((l) => l.id)} />
+            {noneId && <Why id={noneId}>{NOTHING_TO_EXPORT}</Why>}
+            <Button
+              variant={quiet ? "secondary" : "primary"}
+              size="lg"
+              className="export-go"
+              busy={!!exp.exporting}
+              busyLabel="Exporting…"
+              disabled={!goes.length || !!blocked}
+              aria-describedby={[blockedId, noneId].filter(Boolean).join(" ") || undefined}
+              onClick={() => void exp.run("all")}
+            >
               {`Export all clips (${goes.length})`}
             </Button>
           </div>

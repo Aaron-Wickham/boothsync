@@ -41,7 +41,7 @@ import type { FadePreview } from "../lib/exportFades";
 export type { FadePreview };
 
 /** A failure: the plain line, and the engine's raw words under Details when the line doesn't say it all. */
-function ErrorLine({ words, className }: { words: ErrorWords; className: string }) {
+export function ErrorLine({ words, className }: { words: ErrorWords; className: string }) {
   return (
     <div className={className} role="alert">
       <div className="grow stack-tight">
