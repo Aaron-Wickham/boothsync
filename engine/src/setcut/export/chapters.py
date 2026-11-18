@@ -45,13 +45,17 @@ def chapter_list(project: Project, a: EffectiveAnalysis, settings: ExportSetting
     duration = b.frame(eff.end)
     total_s = duration * den // num
 
-    # (frame, title, song index, named), songs by start; a song before frame 0 starts at 0
+    # (frame, title, song index 0-based, named), songs by start. Songs starting at or before Start aren't in the video
+    # except the last of them, which opens it at 0:00.
     items: list[list] = []
-    for n, song in enumerate(sorted(a.songs, key=lambda x: x.start), start=1):
-        f = max(0, b.frame(song.start))
+    for i, song in enumerate(sorted(a.songs, key=lambda x: x.start)):
+        f = b.frame(song.start)
         if f >= duration:
             continue
-        items.append([f, song_title(song, n), n, bool(song.name)])
+        if f <= 0:
+            items.clear()
+            f = 0
+        items.append([f, song_title(song, i + 1), i, bool(song.name)])
     if items:
         items[0][0] = 0
 

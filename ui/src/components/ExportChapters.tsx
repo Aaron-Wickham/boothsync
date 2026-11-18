@@ -52,8 +52,8 @@ export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps)
         </Button>
       </div>
       <p className="muted help">For your YouTube description. Times count from the video's Start.</p>
-      {chapters.notes.map((n) => (
-        <p key={n} className="muted">
+      {chapters.notes.map((n, i) => (
+        <p key={i} className="muted">
           {n}
         </p>
       ))}

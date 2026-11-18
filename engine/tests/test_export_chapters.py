@@ -133,3 +133,25 @@ def test_song_at_or_after_the_end_is_left_out():
     c = _run(_project(), _analysis([100.0, 200.0, 300.0, 420.0, 500.0]))
     assert [ln.title for ln in c.lines] == ["Song 1", "Song 2", "Song 3"]
     assert c.notes == []
+
+
+def test_song_index_is_zero_based_in_the_effective_songs():
+    c = _run(_project(), _analysis([100.0, 200.0, 300.0]))
+    assert [ln.song_index for ln in c.lines] == [0, 1, 2]
+
+
+def test_folded_songs_keep_their_original_indexes():
+    c = _run(_project(), _analysis([100.0, 200.0, 300.0, 308.0]))
+    assert [ln.title for ln in c.lines] == ["Song 1", "Song 2", "Song 4"]
+    assert [ln.song_index for ln in c.lines] == [0, 1, 3]
+    c = _run(_project(), _analysis([85.0, 91.0, 200.0, 300.0]))
+    assert [ln.song_index for ln in c.lines] == [1, 2, 3]
+
+
+def test_several_songs_before_start_only_the_last_is_0_00():
+    # Start is 85: songs at 50 and 70 are not in the video; the one at 80 is the 0:00 chapter
+    c = _run(_project(), _analysis([50.0, 70.0, 80.0, 200.0, 300.0]), ExportSettings(lead_s=15))
+    assert [ln.title for ln in c.lines] == ["Song 3", "Song 4", "Song 5"]
+    assert [ln.song_index for ln in c.lines] == [2, 3, 4]
+    assert c.lines[0].time == "0:00"
+    assert c.notes == []
