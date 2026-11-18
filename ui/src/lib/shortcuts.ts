@@ -44,7 +44,7 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "Space", action: "Audition or stop" },
   { keys: "⌥← ⌥→", action: "Nudge 1 frame back or forward" },
   { keys: "⌥⇧← ⌥⇧→", action: "Nudge 10 ms back or forward" },
-  { keys: "⌥0", action: "Reset nudge" },
+  { keys: "⌥0", action: "Reset my moves" },
   { keys: "⇧↵", action: "Accept as synced (focus in the inspector)" },
   { keys: "M", action: "Set offset by hand" },
   { keys: "⌘↵", action: "Continue to Drops" },

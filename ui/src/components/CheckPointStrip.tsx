@@ -6,10 +6,11 @@ import { formatDuration } from "../lib/timecode";
 
 const MINUS = "−";
 
+/** "Spot at 2:10, 4.0 ms above the line, listened": the legend's words (on the line = agrees, faded = listened). */
 export function pointName(w: SyncWindow, residual: number, visited = false): string {
   const ms = residual * 1000;
-  const r = Math.abs(ms) < 0.05 ? "0.0" : `${ms < 0 ? MINUS : "+"}${Math.abs(ms).toFixed(1)}`;
-  return `Window at ${formatDuration(w.rec_t)}, residual ${r} ms${w.inlier ? "" : ", outlier"}${visited ? ", checked" : ""}`;
+  const where = Math.abs(ms) < 0.05 ? "on the line" : `${Math.abs(ms).toFixed(1)} ms ${ms > 0 ? "above" : "below"} the line`;
+  return `Spot at ${formatDuration(w.rec_t)}, ${where}${w.inlier ? "" : ", doesn't agree"}${visited ? ", listened" : ""}`;
 }
 
 const DOT = 6;

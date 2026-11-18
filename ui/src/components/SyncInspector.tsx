@@ -2,29 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { api } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
-import { describeError } from "../lib/errors";
+import { describeError, plainJobError } from "../lib/errors";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
-import { Segmented, type RadioOption } from "../ui/Segmented";
-import { checkedByUser, reasonText } from "../lib/reasons";
+import { checkedByUser, openWarn, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { statusClass, statusLabel } from "../lib/status";
+import { statusClass, syncStatusLabel } from "../lib/status";
 import { toMaster, toRecording } from "../lib/syncMap";
 import {
   auditionRanges,
   cameraRange,
   cycleZoom,
   defaultCheckPoint,
+  detailsRows,
   frameS as frameOf,
   frameTicks,
   jumpPoint,
+  movedText,
   nextOutlier,
   nudgeText,
   pointKey,
   queueBusy,
   residuals as residualsOf,
   rowStatus,
-  statsLine,
+  startsSentence,
   windowAround,
   ZOOMS,
   type NudgeQueueState,
@@ -32,13 +33,14 @@ import {
 } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
-import CheckPointStrip, { TimeBar } from "./CheckPointStrip";
 import ConfirmDialog from "./ConfirmDialog";
 import ManualOffset, { timeAndTc } from "./ManualOffset";
 import RecSuffix from "./RecSuffix";
 import ProxyFrame from "./ProxyFrame";
 import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
 import Waveform, { type PeakSpan } from "./Waveform";
+import SyncDetails from "./SyncDetails";
+import SyncFineTune, { ZOOM_LABEL } from "./SyncFineTune";
 
 const FALLBACK_WIDTH = 800;
 /** Debounce for refetching peaks and audition clips after a nudge, zoom or resize. */
@@ -46,15 +48,8 @@ const REFETCH_MS = 150;
 const MS10 = 0.01;
 /** PageUp/PageDown and [ ] step on the time bar (no check points): one engine window step. */
 const TIMEBAR_STEP_S = 30;
-const UNDO_MS = 8000;
 /** Full-band sample peak below this (-60 dBFS) is no audio; real GoPro gig audio on #012 never went below 0.015 in any 250 ms window. */
 const SILENT_PEAK = 1e-3;
-const ZOOM_LABEL: Record<Zoom, string> = { 4: "4 s", 1: "1 s", 0.25: "250 ms" };
-const MODE_OPTIONS: RadioOption<WaveMode>[] = [
-  { value: "beats", label: "Beats", title: "Beats (B)" },
-  { value: "waveform", label: "Waveform", title: "Waveform (B)" },
-];
-const ZOOM_OPTIONS: RadioOption<Zoom>[] = ZOOMS.map((z) => ({ value: z, label: ZOOM_LABEL[z] }));
 
 interface Props {
   project: Project;
@@ -72,12 +67,16 @@ interface Props {
   refetch: () => Promise<Project | null>;
   upsertJob: (job: Job) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  /** The next recording that needs a listen or lining up ("Camera · file"), for the Accepted notice. */
+  next: { id: string; label: string } | null;
+  onNext: (id: string) => void;
+  onContinue: () => void;
 }
 
 /**
  * Where Space means "audition": nothing focused, the table, the check-point strip, the waveform, and
  * the controls marked `data-space="audition"` (nudge, zoom, mark and step buttons, Audition, Loop).
- * Everywhere else (Retry, Undo, Re-run, Continue, dialogs, text fields) Space keeps its own meaning.
+ * Everywhere else (Try again, Undo, Sync again, Continue, dialogs, text fields) Space keeps its own meaning.
  */
 const spaceAuditions = (t: EventTarget | null) => {
   if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
@@ -367,12 +366,10 @@ export default function SyncInspector(props: Props) {
   const busyQueue = queueBusy(queue);
   const [accepting, setAccepting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** Accepted here; the notice also shows for any result whose last decision was an accept. */
   const [accepted, setAccepted] = useState(false);
-  useEffect(() => {
-    if (!accepted) return;
-    const t = setTimeout(() => setAccepted(false), UNDO_MS);
-    return () => clearTimeout(t);
-  }, [accepted]);
+  /** Undone here: "Back to Needs a listen." until the next accept. */
+  const [undone, setUndone] = useState(false);
   const canAccept = stored === "needs_review" && !locked && !accepting && !busyQueue;
   const acceptingRef = useRef(false);
   const accept = useCallback(async () => {
@@ -383,6 +380,7 @@ export default function SyncInspector(props: Props) {
     try {
       await api.acceptSync(project.id, rec.id);
       await refetch();
+      setUndone(false);
       setAccepted(true);
       say(`${camera.label} accepted as synced.`);
     } catch (e) {
@@ -392,6 +390,23 @@ export default function SyncInspector(props: Props) {
       setAccepting(false);
     }
   }, [canAccept, project.id, rec.id, refetch, say, camera.label]);
+
+  const [undoing, setUndoing] = useState(false);
+  const undo = async () => {
+    setUndoing(true);
+    setActionError(null);
+    try {
+      await api.unacceptSync(project.id, rec.id);
+      await refetch();
+      setAccepted(false);
+      setUndone(true);
+      say(`${camera.label} back to Needs a listen.`);
+    } catch (e) {
+      setActionError(describeError(e, "Couldn't undo the accept. Try again.", { plainOnly: true }));
+    } finally {
+      setUndoing(false);
+    }
+  };
 
   const [confirmRerun, setConfirmRerun] = useState(false);
   const [rerunning, setRerunning] = useState(false);
@@ -404,6 +419,7 @@ export default function SyncInspector(props: Props) {
       upsertJob(await api.resyncOne(project.id, rec.id));
       setConfirmRerun(false);
       setAccepted(false);
+      setUndone(false);
     } catch (e) {
       const msg = describeError(e, "Couldn't start the sync. Try again.");
       if (confirmRerun) setRerunError(msg);
@@ -496,13 +512,22 @@ export default function SyncInspector(props: Props) {
 
   // ---- render ----------------------------------------------------------------
   const effective = sync ? sync.offset_s + sync.nudge_s : 0;
-  const nudgeBtns: [number, string, string, string][] = [
-    [-MS10, "−10 ms", "back 10 ms", "⌥⇧←"],
-    [-frame, "−1 f", "back 1 frame", "⌥←"],
-    [frame, "+1 f", "forward 1 frame", "⌥→"],
-    [MS10, "+10 ms", "forward 10 ms", "⌥⇧→"],
+  // earlier = a negative nudge (the camera plays earlier on the master), later = positive
+  const moveBtns: [number, string, string, string][] = [
+    [-frame, "◀ 1 frame earlier", "1 frame earlier", "⌥←"],
+    [-MS10, "◀ a little", "a little earlier", "⌥⇧←"],
+    [MS10, "a little ▶", "a little later", "⌥⇧→"],
+    [frame, "1 frame later ▶", "1 frame later", "⌥→"],
   ];
   const showResultBody = hasResult || needsOffset;
+  const failedJob = syncJob?.status === "failed" ? syncJob : null;
+  const warnReason = openWarn(sync);
+  const acceptedView = stored === "ok" && (accepted || !!sync?.pre_accept);
+  const canUndo = !!sync?.pre_accept && !busyQueue && !locked;
+  const details: [string, string][] = [
+    ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${formatOffset(effective)}`] as [string, string]] : []),
+    ...(showResultBody ? [["Window", `${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`] as [string, string]] : []),
+  ];
 
   return (
     <section ref={sectionRef} className={`panel inspector${running ? " dim-result" : ""}`} aria-label={`Inspector, ${camera.label}`}>
@@ -519,64 +544,42 @@ export default function SyncInspector(props: Props) {
             </>
           )}
         </span>
-        <span className={`badge ${statusClass(status)}`}>{statusLabel(status)}</span>
+        <span className={`badge ${statusClass(status)}`}>{syncStatusLabel(status)}</span>
         {rec.offline && <span className="badge offline">Offline</span>}
       </div>
 
       <div className="panel-body stack">
-        {fitted && sync && <p className="mono muted stats-line">{statsLine(sync, rec.duration_s, fps)}</p>}
-        {sync && sync.reasons.length > 0 && (
-          <ul className="reasons plain" aria-label="Why this needs a look">
-            {checked && (
-              <li className="reason info">
-                <span className="reason-short">Checked by you</span>
-              </li>
-            )}
-            {orderedReasons.map((r, i) => {
-              // a decided result keeps its warnings on file, quietly
-              const warn = r.level === "warn" && !checked && stored !== "ok" && stored !== "manual";
-              const text = reasonText(r, project);
-              return (
-                <li key={`${r.code}:${i}`} className={`reason ${warn ? "warn" : "info"}`}>
-                  {warn ? (
-                    <>
-                      <span className="wi warn" aria-hidden="true">
-                        ▲
-                      </span>
-                      <span className="sr-only">Warning: </span>
-                    </>
-                  ) : (
-                    <span className="sr-only">Note: </span>
-                  )}
-                  <span className="reason-short">{text}</span>
-                  {r.detail && (
-                    <details className="reason-why">
-                      <summary aria-label={`Why: ${text}`}>Why?</summary>
-                      <p>{r.detail}</p>
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+        {stored === "needs_review" && !running && (
+          <p className="how-to">
+            {warnReason && <span className="how-to-reason">{`${reasonText(warnReason, project)}.`}</span>} Press Space to hear the master (left ear) and this camera (right ear). If they sound like one,
+            accept.
+          </p>
         )}
         {running && (
           <div className="notice" role="status">
             <span className="grow">
-              {hasResult ? "Sync is running for this recording. The last result is shown dimmed." : "Sync is running. Results appear here as each recording finishes."}
-              {etaMin != null && ` ~${etaMin} min left.`}
+              {hasResult ? "Syncing this recording. The last result is shown dimmed." : "Syncing. Results appear here as each recording finishes."}
+              {etaMin != null && ` About ${Math.max(1, Math.round(etaMin))} min left.`}
             </span>
           </div>
         )}
-        {syncJob?.status === "failed" && (
-          <div className="notice error" role="alert">
-            <span className="grow">{`Sync failed: ${syncJob.error?.split("\n")[0] ?? "no detail"}`}</span>
+        {failedJob && (
+          <div className="notice error sync-failed" role="alert">
+            <div className="grow">
+              <p>{plainJobError("sync", failedJob.error)}</p>
+              {failedJob.error && (
+                <details className="reason-why warn-more">
+                  <summary>Details</summary>
+                  <pre className="mono">{failedJob.error}</pre>
+                </details>
+              )}
+            </div>
             <button type="button" className="btn" disabled={readOnly || rerunning} onClick={() => void rerun()}>
-              {rerunning ? "Starting…" : "Re-run this recording"}
+              {rerunning ? "Starting…" : "Try again"}
             </button>
           </div>
         )}
-        {!running && stored === undefined && syncJob?.status !== "failed" && (
+        {!running && stored === undefined && !failedJob && (
           <div className="notice">
             <span className="grow">Not synced yet.</span>
             <button type="button" className="btn" disabled={readOnly || rerunning || !project.master_audio} onClick={() => void rerun()}>
@@ -596,51 +599,48 @@ export default function SyncInspector(props: Props) {
                 caption={showCamT ? `camera ${timeAndTc(camT, fps)}` : `master ${timeAndTc(masterT, fps)}`}
                 label={`${camera.label} frame`}
               />
-              {hasResult && sync && (
-                <div className="offset-readout">
-                  <span className="field-label">Offset</span>
-                  <span className="mono offset-value">{formatOffset(effective)}</span>
-                  <span className="mono muted">{nudgeText(sync.nudge_s, fps)}</span>
-                  <button type="button" className="btn ghost" title="Reset nudge (⌥0)" disabled={!canNudge || !hasNudge} onClick={resetNudge}>
-                    Reset nudge
-                  </button>
+            </div>
+            {hasResult && sync && <p className="starts-line">{startsSentence(effective)}</p>}
+
+            <div className="row audition">
+              <button type="button" className="btn sync-listen" data-space="audition" aria-pressed={playing} title="Space" disabled={!canAudition} onClick={toggleAudition}>
+                <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Stop" : "Play"}
+              </button>
+              {auditionReason ? <span className="muted">{auditionReason}</span> : <span className="muted">{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>}
+            </div>
+            {auditionError && (
+              <p className="field-error" role="alert">
+                {auditionError}
+              </p>
+            )}
+
+            {hasResult && sync && (
+              <div className="moves">
+                <div className="row nudge sync-nudge">
+                  {moveBtns.map(([d, text, words, key]) => (
+                    <button key={text} type="button" className="btn" data-space="audition" title={`${words} (${key})`} aria-label={`Move ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
+                      {text}
+                    </button>
+                  ))}
                 </div>
-              )}
-            </div>
-
-            <div>
-              <div className="row sub-row">
-                <h3 className="sub-head grow">Check points (offset residual vs time)</h3>
-                {windows.length > 0 && (
-                  <span className="row jump">
-                    {(["first", "middle", "last"] as const).map((w, i) => (
-                      <button key={w} type="button" className="btn ghost" title={w === "first" ? "⇧[" : w === "last" ? "⇧]" : undefined} onClick={() => selectPoint(jumpPoint(windows, w))}>
-                        {["Start", "Middle", "End"][i]}
-                      </button>
-                    ))}
-                  </span>
+                <p className="muted moved-line">{movedText(sync.nudge_s, fps)}</p>
+              </div>
+            )}
+            {queue?.error && (
+              <div className="notice error" role="alert">
+                <span className="grow">{`Move didn't save. ${queue.error}`}</span>
+                {queue.lost.length > 0 && (
+                  <button type="button" className="btn" disabled={readOnly} onClick={props.onRetryNudge}>
+                    Try again
+                  </button>
                 )}
+                <button type="button" className="btn ghost" onClick={props.onDismissNudge}>
+                  Dismiss
+                </button>
               </div>
-              {windows.length && sync ? (
-                <CheckPointStrip windows={windows} residuals={res} frameS={frame} durationS={rec.duration_s} selected={pointIdx} visited={visited} onSelect={selectPoint} />
-              ) : (
-                <TimeBar
-                  value={Math.max(0, mappedRecT)}
-                  durationS={rec.duration_s}
-                  label="Point in the recording"
-                  bigStep={TIMEBAR_STEP_S}
-                  onPick={(t) => setMasterT(sync && !needsOffset ? toMaster(sync, t) : t)}
-                />
-              )}
-              <p className="hint">[ ] step points · ⇧[ ⇧] first, last · Z zoom · B switch beats / waveform · Space audition</p>
-            </div>
+            )}
 
             <div>
-              <div className="row sub-row">
-                <p className="mono muted window-line grow">{`Window ${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`}</p>
-                <Segmented<WaveMode> label="Show" dataSpace="audition" options={MODE_OPTIONS} value={mode} onChange={pickMode} />
-                <Segmented<Zoom> label="Time span" dataSpace="audition" options={ZOOM_OPTIONS} value={zoom} onChange={setZoom} />
-              </div>
               {waveErrorText && (
                 <div className="notice error wave-error">
                   <span className="grow">{waveErrorText}</span>
@@ -653,7 +653,7 @@ export default function SyncInspector(props: Props) {
                       setRetryToken((n) => n + 1);
                     }}
                   >
-                    Retry
+                    Try again
                   </button>
                 </div>
               )}
@@ -678,70 +678,39 @@ export default function SyncInspector(props: Props) {
               </div>
             </div>
 
-            <div className="row audition">
-              <button type="button" className="btn sync-listen" data-space="audition" aria-label="Audition" aria-pressed={playing} disabled={!canAudition} onClick={toggleAudition}>
-                {playing ? "❚❚ Stop" : "▶ Audition"}
-              </button>
-              {auditionReason && <span className="muted">{auditionReason}</span>}
-              <span>{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>
-              <button type="button" className="btn ghost" data-space="audition" aria-pressed={loop} onClick={() => setLoop((l) => !l)}>
-                <span aria-hidden="true">⟲</span> Loop
-              </button>
-            </div>
-            {auditionError && (
-              <p className="field-error" role="alert">
-                {auditionError}
-              </p>
-            )}
-
-            {hasResult && (
-              <div className="row nudge sync-nudge">
-                <span className="field-label">Nudge</span>
-                {nudgeBtns.map(([d, text, words, key]) => (
-                  <button key={text} type="button" className="btn mono" data-space="audition" title={`${text} (${key})`} aria-label={`Nudge ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
-                    {text}
-                  </button>
-                ))}
-              </div>
-            )}
-            {queue?.error && (
-              <div className="notice error" role="alert">
-                <span className="grow">{`Nudge didn't save. ${queue.error}`}</span>
-                {queue.lost.length > 0 && (
-                  <button type="button" className="btn" disabled={readOnly} onClick={props.onRetryNudge}>
-                    Retry
+            {acceptedView && (
+              <div className="notice accepted" role="status">
+                <span className="grow">Accepted as synced.</span>
+                {canUndo && (
+                  <button type="button" className="btn" disabled={undoing} onClick={() => void undo()}>
+                    {undoing ? "Undoing…" : "Undo"}
                   </button>
                 )}
-                <button type="button" className="btn ghost" onClick={props.onDismissNudge}>
-                  Dismiss
-                </button>
+                {props.next ? (
+                  <button type="button" className="btn primary" onClick={() => props.onNext(props.next!.id)}>
+                    {`Next to review: ${props.next.label} ›`}
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={props.onContinue}>
+                    All checked. Continue to Drops
+                  </button>
+                )}
               </div>
             )}
-
-            {accepted && (
+            {undone && stored === "needs_review" && (
               <div className="notice" role="status">
-                <span className="grow">
-                  Accepted as synced. <span className="muted">Undo re-runs sync for this recording</span>
-                </span>
-                <button type="button" className="btn" disabled={readOnly || rerunning} onClick={() => void rerun()}>
-                  {rerunning ? "Starting…" : "Undo"}
-                </button>
+                <span className="grow">Back to Needs a listen.</span>
               </div>
             )}
 
-            <div className="row actions">
-              {stored === "needs_review" && (
-                <button type="button" className="btn sync-accept" title="Accept as synced (⇧↵)" disabled={!canAccept} onClick={() => void accept()}>
+            {stored === "needs_review" && (
+              <div className="row actions">
+                <button type="button" className="btn primary sync-accept" title="Accept as synced (⇧↵)" disabled={!canAccept} onClick={() => void accept()}>
                   {accepting ? "Accepting…" : "Accept as synced"}
                 </button>
-              )}
-              {stored === "needs_review" && busyQueue && <span className="muted hint">Waiting for the nudge to save</span>}
-              {!needsOffset && (
-                <button type="button" className="btn ghost" disabled={locked || rerunning || !project.master_audio} onClick={askRerun}>
-                  {rerunning ? "Starting…" : "Re-run this recording"}
-                </button>
-              )}
-            </div>
+                {busyQueue && <span className="muted hint">Waiting for your move to save</span>}
+              </div>
+            )}
             {actionError && (
               <p className="field-error" role="alert">
                 {actionError}
@@ -763,6 +732,27 @@ export default function SyncInspector(props: Props) {
               onSave={saveManual}
               inputRef={manualInput}
             />
+
+            <SyncFineTune
+              windows={sync ? windows : []}
+              residuals={res}
+              frameS={frame}
+              durationS={rec.duration_s}
+              pointIdx={pointIdx}
+              visited={visited}
+              onSelectPoint={selectPoint}
+              timeBar={{ value: Math.max(0, mappedRecT), bigStep: TIMEBAR_STEP_S, onPick: (t) => setMasterT(sync && !needsOffset ? toMaster(sync, t) : t) }}
+              mode={mode}
+              onMode={pickMode}
+              zoom={zoom}
+              onZoom={setZoom}
+              loop={loop}
+              onLoop={() => setLoop((l) => !l)}
+              canReset={canNudge && hasNudge}
+              onReset={resetNudge}
+              rerun={needsOffset ? null : { disabled: locked || rerunning || !project.master_audio, busy: rerunning, onClick: askRerun }}
+            />
+            <SyncDetails project={project} reasons={orderedReasons} checked={checked} decided={stored === "ok" || stored === "manual"} rows={details} />
           </>
         )}
       </div>
@@ -772,8 +762,8 @@ export default function SyncInspector(props: Props) {
 
       {confirmRerun && (
         <ConfirmDialog
-          title="Re-run sync for this recording?"
-          confirmLabel="Re-run sync"
+          title="Sync this recording again?"
+          confirmLabel="Sync again"
           busyLabel="Starting…"
           busy={rerunning}
           error={rerunError}
@@ -783,7 +773,7 @@ export default function SyncInspector(props: Props) {
             setRerunError(null);
           }}
         >
-          {`Re-run sync for ${camera.label} ${fileShort}? ${stored === "manual" ? "The offset set by hand" : `Its ${nudgeText(sync?.nudge_s ?? 0, fps)}`} will be replaced.`}
+          {`Sync ${camera.label} ${fileShort} again? ${stored === "manual" ? "The offset set by hand" : `Its ${nudgeText(sync?.nudge_s ?? 0, fps)}`} will be replaced.`}
         </ConfirmDialog>
       )}
     </section>

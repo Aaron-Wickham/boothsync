@@ -12,5 +12,5 @@ export const resetWaveMode = () => {
   chosen = null;
 };
 
-/** Beats at 1 s and 250 ms (a waveform of loud audio is noise there), the waveform at 4 s. */
-export const defaultWaveMode = (zoom: number): WaveMode => (zoom >= 4 ? "waveform" : "beats");
+/** Beats at every span: the kick-drum bumps read at a glance (a waveform of loud audio is noise). */
+export const defaultWaveMode = (_zoom: number): WaveMode => "beats";

@@ -12,7 +12,7 @@ import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { continueGateText, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
+import { continueGateText, nextToReview, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -120,8 +120,8 @@ export default function SyncReview() {
   });
   // what the soft gate lists: everything that needs you, plus never-synced recordings Sync all can't reach
   const gateRows = [...attentionRows, ...unsynced.filter((r) => !reachable(r))];
-  // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 and nothing blocks, the screen
-  // has no primary: the inspector's Accept becomes the amber one in Task 4.
+  // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 the strip has no primary:
+  // the inspector's Accept (or, after an accept, its "Next to review") is the amber one.
   const continueMode: "gate" | "blocked" | "go" = !step.enabled ? "blocked" : gateRows.length > 0 ? "gate" : "go";
   const anyResult = rows.some((r) => project.sync[r.recording.id]);
 
@@ -239,6 +239,9 @@ export default function SyncReview() {
   }, []);
 
   const sel = rows.find((r) => r.recording.id === selected);
+  const nextId = selected ? nextToReview(rows.map((r) => r.recording.id), selected, new Set(attentionRows.map((r) => r.recording.id))) : null;
+  const nextRow = nextId ? rows.find((r) => r.recording.id === nextId) : undefined;
+  const next = nextRow ? { id: nextRow.recording.id, label: `${nextRow.camera.label} · ${stemText(recordingLabel(nextRow.recording, nextRow.camera, project))}` } : null;
   const blockedReason = continueMode === "blocked" && step.reason ? step.reason : null;
   const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0;
   const syncAllButton = (
@@ -349,6 +352,9 @@ export default function SyncReview() {
               refetch={refetch}
               upsertJob={upsertJob}
               headingRef={headingRef}
+              next={next}
+              onNext={open}
+              onContinue={tryContinue}
             />
           )}
         </div>
