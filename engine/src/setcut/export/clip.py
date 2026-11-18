@@ -104,9 +104,15 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, p
             continue
         motion = motion_of(shot)
         framing = _framing(b.project, shot)
-        path = _follow(b, rec, framing.x, motion, fa, fb, people(rec.id)) if framing.mode == "follow" else None
+        paths: dict[tuple[int, int], list[tuple[float, float]] | None] = {}  # by picture size
         for p in pieces:
             m = rec.media[p.file]
+            path = None
+            if framing.mode == "follow":
+                size = (m.width, m.height)
+                if size not in paths:
+                    paths[size] = _follow(b, rec, framing.x, motion, fa, fb, people(rec.id), *size)
+                path = paths[size]
             item = video_item(p, media.recording(rec, p.file), fit(m.width, m.height) * 100, motion, fa, fb)
             _place(item, p, framing.x if path is None else path, motion, fa, fb)
             items.append(item)
@@ -114,9 +120,9 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, p
 
 
 def _follow(b: Builder, rec: Recording, start_x: float, motion: tuple[float, float] | None, fa: int, fb: int,
-            pa: PeopleAnalysis | None) -> list[tuple[float, float]] | None:
-    """(sequence frame, x) points of the window following the DJ from the cut's first frame to its last;
-    None without people data."""
+            pa: PeopleAnalysis | None, src_w: int, src_h: int) -> list[tuple[float, float]] | None:
+    """(sequence frame, x) points of the window following the DJ on a src_w x src_h picture, from the
+    cut's first frame to its last; None without people data."""
     if pa is None:
         return None
     sync = b.syncs[rec.id]
@@ -128,9 +134,8 @@ def _follow(b: Builder, rec: Recording, start_x: float, motion: tuple[float, flo
     def zooms(rec_t: float) -> float:
         return zoom_at(motion, fa, fb, min(max(frame_of(rec_t), fa), last))
 
-    m = rec.media[0]
     points = follow_path(pa.samples, pa.rate, to_recording(sync, b.time(fa)), to_recording(sync, b.time(last)),
-                         start_x, m.width, m.height, zooms)
+                         start_x, src_w, src_h, zooms)
     return [(frame_of(t), x) for t, x in points]
 
 

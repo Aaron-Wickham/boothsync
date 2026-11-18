@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from setcut.api import export as export_api
+from setcut.edit.people import PeopleAnalysis
 from setcut.edit.store import clip_edit_path, read_edit, save_edit
 
 from test_analysis_effective import bar_t
@@ -134,6 +136,7 @@ def test_export_clips_two_sequences_one_media_table(client, bank, clock):
     full = [f for f in root.iter("file") if len(f)]
     urls = [f.findtext("pathurl") for f in full]
     assert len(urls) == len(set(urls))  # each file written once
+    assert len({f.get("id") for f in full}) == len(full)  # under its own id
     assert any(u.endswith("r-loud.mp4") for u in urls)
     ids_by_url = {f.findtext("pathurl"): f.get("id") for f in full}
     used = {f.get("id") for f in root.iter("file")}
@@ -184,3 +187,27 @@ def test_clip_work_leaves_the_full_set_file_as_it_was(client, rig, clock):
     r = client.post(url(pid, "/premiere"))
     assert r.status_code == 200, r.text
     assert Path(r.json()["path"]).read_bytes() == before
+
+
+def test_people_are_read_once_per_request(client, bank, clock, monkeypatch):
+    pid, ids = bank
+    cams = {c["label"]: c["id"] for c in client.get(f"/api/projects/{pid}").json()["cameras"]}
+    client.patch(f"/api/projects/{pid}/framing", json={cams["GOPRO 1"]: {"mode": "follow"}})
+
+    def with_proxy(p):
+        rec = next(r for c in p.cameras for r in c.recordings if r.id == "r-loud")
+        rec.proxy_path = "/v/r-loud-proxy.mp4"
+
+    client.app.state.services.mutate(pid, with_proxy)
+    calls = []
+
+    def load(project_dir, rec_id, proxy):
+        calls.append(rec_id)
+        return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=0, samples=[])
+
+    monkeypatch.setattr(export_api, "load_people", load)
+    assert export(client, pid, [ids["drop"], ids["good"]]).status_code == 200  # both clips use GOPRO 1
+    assert calls.count("r-loud") == 1
+    calls.clear()
+    client.get(f"/api/projects/{pid}/clips")  # both exported: two fingerprints
+    assert calls.count("r-loud") == 1

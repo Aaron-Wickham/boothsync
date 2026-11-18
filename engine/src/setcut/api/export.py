@@ -344,6 +344,7 @@ def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, 
     """{clip id: export fingerprint} for each clip exported before whose edit is current (the list
     calls this: the others are "never" or "changed" without building a sequence)."""
     out: dict[str, str] = {}
+    people = people_of(project, es.svc.store.project_dir(pid))  # one read per recording for the whole list
     for cl in project.clips:
         if cl.last_export is None:
             continue
@@ -352,8 +353,7 @@ def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, 
         except ApiError:
             continue
         clip = next(x for x in c.project.clips if x.id == cl.id)
-        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people_of(c.project, c.project_dir),
-                                      channels=audio_channels)
+        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people, channels=audio_channels)
     return out
 
 
@@ -397,6 +397,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     seqs: list[ExportSequence] = []
     unframed: list[str] = []
     project = c.project
+    people = people_of(project, c.project_dir)  # one read per recording for the whole export
     for cid in order:
         cl = next(x for x in project.clips if x.id == cid)
         reason = _length_reason(cl.end - cl.start)
@@ -416,7 +417,6 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
             continue
         project = cc.project
         clip = next(x for x in project.clips if x.id == cid)
-        people = people_of(project, cc.project_dir)
         seqs.append(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels))
         exported.append(cid)
         unframed += [label for label in unfollowed_cameras(project, edit, clip, people) if label not in unframed]
