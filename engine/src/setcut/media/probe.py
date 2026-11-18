@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+import subprocess
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
@@ -135,3 +136,25 @@ def probe_file(path: Path) -> MediaInfo:
         is_gopro=is_gopro,
         variable_fps=variable,
     )
+
+
+_CHANNELS: dict[tuple[str, int], int] = {}
+
+
+def audio_channels(path: str | Path, default: int = 2) -> int:
+    """Channel count of the first audio stream (ffprobe), cached by path and modification time.
+    `default` when the file cannot be read or has no audio."""
+    p = Path(path)
+    try:
+        key = (str(p), p.stat().st_mtime_ns)
+    except OSError:
+        return default
+    if key not in _CHANNELS:
+        proc = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",
+             "-of", "csv=p=0", str(p)],
+            capture_output=True, text=True,
+        )
+        text = proc.stdout.strip().splitlines()
+        _CHANNELS[key] = int(text[0]) if proc.returncode == 0 and text and text[0].isdigit() else default
+    return _CHANNELS[key]

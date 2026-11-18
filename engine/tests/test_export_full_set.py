@@ -407,3 +407,14 @@ def test_partly_covered_cut_marks_its_gap():
     v1 = seq.video[0]
     assert v1[-1].end == f(250.0) < seq.duration
     assert [m.frame for m in seq.markers if m.name == "No footage here"] == [f(250.0)]
+
+
+def test_channels_parameter_sets_master_and_room_channel_counts():
+    p = _basic()
+    seq = full_set_sequence(p, [_shot(100.0, 400.0)], _analysis(), ExportSettings(), (0.0, 0.0),
+                            channels=lambda path: 1 if path.endswith("master.wav") else 2)
+    by_name = {m.path.rsplit("/", 1)[-1]: m for m in seq.media}
+    assert by_name["master.wav"].audio_channels == 1
+    assert by_name["a.mp4"].audio_channels == 2
+    default = _seq(p, [_shot(100.0, 400.0)])
+    assert {m.audio_channels for m in default.media if m.path.endswith("master.wav")} == {2}

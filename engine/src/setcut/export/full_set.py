@@ -112,6 +112,11 @@ def _room_id(project: Project, settings: ExportSettings, music_span: tuple[float
     return default_room_camera(project, music_span)
 
 
+def room_camera_for(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> str | None:
+    """The camera whose sound is the room sound: the chosen one if it has sound, else the default."""
+    return _room_id(project, settings, music_span)
+
+
 def limits(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> Limits:
     _check_span(settings, music_span)
     m0, m1 = music_span
@@ -283,6 +288,7 @@ def full_set_sequence(
     a: EffectiveAnalysis,
     settings: ExportSettings,
     room_gain_db: tuple[float, float] = (0.0, 0.0),
+    channels: Callable[[str], int] | None = None,
 ) -> ExportSequence:
     m0, m1 = a.music_span
     eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
@@ -293,6 +299,7 @@ def full_set_sequence(
     duration = b.frame(e)
     width, height = project.settings.width, project.settings.height
     plan = fade_plan(settings, a.music_span, eff.lead_s, eff.tail_s)
+    count = channels or (lambda _path: 2)
 
     media: dict[str, Media] = {}
 
@@ -301,13 +308,13 @@ def full_set_sequence(
         if m.path not in media:
             media[m.path] = Media(
                 id=f"file-{len(media) + 1}", path=m.path, duration=round(m.duration_s * b.fps),
-                width=m.width, height=m.height, audio_channels=2 if m.has_audio else 0,
+                width=m.width, height=m.height, audio_channels=count(m.path) if m.has_audio else 0,
             )
         return media[m.path].id
 
     video = _video_items(b, shots, s, e, width, height, media_id)
     _fade_picture(b, video, plan)
-    master = _master_item(b, project, plan, media)
+    master = _master_item(b, project, plan, media, count)
     room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id)
 
     return ExportSequence(
@@ -418,12 +425,14 @@ def _fade_picture(b: _Builder, items: list[ClipItem], plan: FadePlan) -> None:
             item.params.append(Param(name="opacity", value=100.0, keys=keys))
 
 
-def _master_item(b: _Builder, project: Project, plan: FadePlan, media: dict[str, Media]) -> ClipItem | None:
+def _master_item(
+    b: _Builder, project: Project, plan: FadePlan, media: dict[str, Media], count: Callable[[str], int]
+) -> ClipItem | None:
     info = project.master_audio
     if info is None:
         return None
     mid = media.setdefault(info.path, Media(
-        id=f"file-{len(media) + 1}", path=info.path, duration=round(info.duration_s * b.fps), audio_channels=2,
+        id=f"file-{len(media) + 1}", path=info.path, duration=round(info.duration_s * b.fps), audio_channels=count(info.path),
     ))
     start = max(0, b.frame(0.0))
     src_in = max(0, round(plan.start * b.fps))

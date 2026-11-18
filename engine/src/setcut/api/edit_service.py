@@ -181,6 +181,25 @@ class EditService:
         bars = list(stored.features) if stored is not None else []
         return Ctx(project, pdir, a, blocked, videos, recs, h, settings, bars, project.effect_settings)
 
+    def context(self, pid: str) -> Ctx:
+        """The project, its current analysis and the inputs hash, whatever the edit's state."""
+        return self._ctx(pid)
+
+    def current(self, pid: str) -> tuple[Edit, Ctx]:
+        """The edit as the view shows it (effects placed again when out of date), with its context.
+        409 no_analysis / no_synced_camera / no_edit / edit_stale otherwise."""
+        c = self._ctx(pid)
+        self._require_ready(c)
+        edit, _ = store.read_edit(c.project_dir)
+        if edit is None:
+            raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
+        if self._effects_stale(edit, c):
+            edit, c = self._replace_effects(pid, edit, c)
+        if edit is None or edit.inputs_hash != c.hash:
+            raise ApiError(409, {"error": "edit_stale",
+                                 "detail": "The edit is out of date. Update the edit, then export."})
+        return edit, c
+
     @staticmethod
     def _with_effects(edit: Edit, c: Ctx, *, keep_matching: bool = False) -> Edit:
         """The edit with its effects placed for the current song map and effect settings. Pure on the

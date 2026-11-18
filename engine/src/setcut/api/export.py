@@ -1,0 +1,351 @@
+"""Export routes: the Premiere (FCP7 XML) full-set export, its settings, a preview of the intro and
+outro sound and revealing the written file.
+
+Mutating routes (POST / PATCH) pass the app's Host and Origin guards (setcut.local_guard).
+`GET ""` answers `{status: ready|blocked, blocked_reason, settings, effective, limits, music,
+cameras, room_camera_id, last_export, done}`; PATCH /settings answers the same view.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from fastapi import APIRouter, Body, Depends, Query, Request
+from fastapi.responses import Response
+from pydantic import ValidationError
+
+from setcut.api.edit_service import Ctx, EditService
+from setcut.api.services import ApiError, Services, get_services
+from setcut.export.fades import fade_plan, master_gain, room_gain
+from setcut.export.full_set import (
+    default_room_camera, effective, full_set_sequence, limits, room_camera_for, room_cameras,
+)
+from setcut.export.loudness import room_gain_db, recording_window
+from setcut.export.xmeml import write_xmeml
+from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
+from setcut.media.ffmpeg import FFmpegError
+from setcut.media.probe import audio_channels
+from setcut.edit.footage import recording_spans
+from setcut.project.models import ExportSettings, LastExport, Project, Recording
+from setcut.sync.service import to_recording
+
+router = APIRouter(prefix="/api/projects/{project_id}/export")
+
+WINDOW_S = 5.0  # the stretch of intro / outro the room sound is matched over
+SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k != "last_export"]
+
+
+def get_edit_service(request: Request) -> EditService:
+    return request.app.state.edit
+
+
+def now() -> datetime:
+    """The clock for export file names and `last_export.at` (tests replace it)."""
+    return datetime.now()
+
+
+def run_reveal(path: Path) -> None:
+    """Show `path` selected in Finder (tests replace it: they must never open Finder)."""
+    subprocess.run(["open", "-R", str(path)], check=False)
+
+
+# ------------------------------------------------------------------ the sequence
+
+
+def _master_path(project: Project) -> Path:
+    info = project.master_audio
+    if info is None or project.master_offline or not Path(info.path).is_file():
+        raise ApiError(409, {"error": "master_offline",
+                             "detail": "The master audio file is offline. Reconnect it, then export."})
+    return Path(info.path)
+
+
+def _room_recording(project: Project, cam_id: str | None, t0: float, t1: float) -> Recording | None:
+    """The room camera's recording with sound that overlaps master [t0, t1] most."""
+    cam = next((c for c in project.cameras if c.id == cam_id), None)
+    if cam is None:
+        return None
+    spans = recording_spans(project)
+    best, best_len = None, 0.0
+    for rec in cam.recordings:
+        if rec.id not in spans or not any(m.has_audio for m in rec.media):
+            continue
+        lo, hi = spans[rec.id]
+        overlap = min(hi, t1) - max(lo, t0)
+        if overlap > best_len:
+            best, best_len = rec, overlap
+    return best
+
+
+_GAINS: dict[str, float] = {}
+
+
+def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float, t1: float) -> float:
+    rec = _room_recording(project, cam_id, t0, t1)
+    if rec is None:
+        return 0.0
+    paths = [str(master), rec.proxy_path or "", *rec.files]
+    stamps = []
+    for p in paths:
+        try:
+            stamps.append(Path(p).stat().st_mtime_ns if p else 0)
+        except OSError:
+            stamps.append(-1)
+    key = repr((paths, stamps, project.sync[rec.id].model_dump(mode="json"), t0, t1))
+    if key not in _GAINS:
+        try:
+            _GAINS[key] = room_gain_db(master, rec, project.sync[rec.id], t0, t1)
+        except (FFmpegError, ValueError):
+            _GAINS[key] = 0.0
+    return _GAINS[key]
+
+
+def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple[float, float]) -> tuple[float, float]:
+    cam = room_camera_for(project, settings, span)
+    m0, m1 = span
+    return (_matched_gain(project, master, cam, m0, m0 + WINDOW_S),
+            _matched_gain(project, master, cam, m1 - WINDOW_S, m1))
+
+
+def _too_short(exc: ValueError) -> ApiError:
+    return ApiError(409, {"error": "music_too_short", "detail": str(exc)})
+
+
+def _sequence(es: EditService, pid: str):
+    """(sequence, XML, context, effective) for the current edit and export settings."""
+    edit, c = es.current(pid)
+    master = _master_path(c.project)
+    settings = c.project.export_settings
+    assert c.a is not None
+    try:
+        eff = effective(settings, limits(c.project, settings, c.a.music_span), c.a.music_span)
+    except ValueError as exc:
+        raise _too_short(exc) from None
+    seq = full_set_sequence(c.project, edit.shots, c.a, settings, _gains(c.project, settings, master, c.a.music_span),
+                            channels=audio_channels)
+    return seq, write_xmeml([seq]), c, eff
+
+
+def _warnings(c: Ctx, seq, eff, settings: ExportSettings) -> list[str]:
+    project = c.project
+    out: list[str] = []
+    owner: dict[str, str] = {}
+    for cam in project.cameras:
+        for rec in cam.recordings:
+            for m in rec.media:
+                owner[m.path] = cam.label
+    seen: set[str] = set()
+    for m in seq.media:
+        label = owner.get(m.path)
+        if label is not None and label not in seen and not Path(m.path).is_file():
+            seen.add(label)
+            out.append(f"{label}'s files are offline: Premiere will ask you to find them.")
+    up: set[str] = set()
+    for m in seq.media:
+        label = owner.get(m.path)
+        if label and label not in up and m.width and m.height and (m.width < seq.width or m.height < seq.height):
+            up.add(label)
+            out.append(f"{label} is smaller than the sequence ({m.width}x{m.height} in {seq.width}x{seq.height}): "
+                       "Premiere will scale it up.")
+    if eff.lead_clamped:
+        out.append(f"The lead was shortened from {settings.lead_s} s to {eff.lead_s} s: "
+                   "the cameras do not reach further back.")
+    if eff.tail_clamped:
+        out.append(f"The tail was shortened from {settings.tail_s} s to {eff.tail_s} s: "
+                   "the cameras do not reach further on.")
+    return out
+
+
+# ------------------------------------------------------------------ view
+
+
+def _settings_json(s: ExportSettings) -> dict:
+    return s.model_dump(mode="json", exclude={"last_export"})
+
+
+def _view(es: EditService, pid: str) -> dict:
+    reason: str | None = None
+    try:
+        edit, c = es.current(pid)
+    except ApiError as exc:
+        reason, c = exc.body["error"], es.context(pid)
+    project, settings = c.project, c.project.export_settings
+    view: dict[str, Any] = {
+        "status": "blocked", "blocked_reason": reason, "settings": _settings_json(settings),
+        "effective": None, "limits": None, "music": None, "cameras": [], "room_camera_id": None,
+        "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
+        "done": False,
+    }
+    if c.a is None:
+        return view
+    span = c.a.music_span
+    view["music"] = list(span)
+    view["cameras"] = [rc.model_dump(mode="json") for rc in room_cameras(project, span)]
+    view["room_camera_id"] = room_camera_for(project, settings, span) or default_room_camera(project, span)
+    try:
+        lim = limits(project, settings, span)
+        view["limits"] = lim.model_dump(mode="json")
+        view["effective"] = effective(settings, lim, span).model_dump(mode="json")
+    except ValueError:
+        view["blocked_reason"] = reason or "music_too_short"
+        return view
+    if reason is None:
+        try:
+            _master_path(project)
+        except ApiError as exc:
+            view["blocked_reason"] = exc.body["error"]
+            return view
+        view["status"] = "ready"
+        if settings.last_export is not None:
+            _, xml, _, _ = _sequence(es, pid)
+            view["done"] = settings.last_export.fingerprint == hashlib.sha256(xml.encode()).hexdigest()
+    return view
+
+
+@router.get("")
+def get_export(project_id: str, es: EditService = Depends(get_edit_service)) -> dict:
+    return _view(es, project_id)
+
+
+@router.patch("/settings")
+def patch_settings(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit_service),
+                   svc: Services = Depends(get_services)) -> dict:
+    """Body: a partial ExportSettings (not `last_export`). 400 invalid_body; 400 no_sound for a
+    `room_camera_id` whose camera has no sound."""
+    svc.store.project_dir(project_id)  # 404 for unknown projects
+    if not isinstance(body, dict) or set(body) - set(SETTINGS_KEYS):
+        raise ApiError(400, {"error": "invalid_body",
+                             "detail": f"Send an object with any of: {', '.join(SETTINGS_KEYS)}."})
+
+    def apply(p: Project) -> None:
+        merged = p.export_settings.model_dump(mode="json") | body
+        try:
+            new = ExportSettings.model_validate(merged)
+        except ValidationError as exc:
+            err = exc.errors()[0]
+            where = ".".join(str(x) for x in err.get("loc", ()))
+            raise ApiError(400, {"error": "invalid_body", "detail": f"{where}: {err.get('msg')}"}) from None
+        if new.room_camera_id is not None:
+            cam = next((c for c in room_cameras(p, (0.0, 0.0)) if c.camera_id == new.room_camera_id), None)
+            if cam is None:
+                raise ApiError(400, {"error": "invalid_body", "detail": "room_camera_id: unknown camera"})
+            if not cam.has_sound:
+                raise ApiError(400, {"error": "no_sound",
+                                     "detail": f"{cam.label} has no sound, so it cannot be the room sound."})
+        p.export_settings = new
+
+    svc.mutate(project_id, apply)
+    return _view(es, project_id)
+
+
+# ------------------------------------------------------------------ write
+
+
+def _safe_name(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "SetCut"
+
+
+def _target(exports: Path, name: str, stamp: datetime) -> Path:
+    base = f"{_safe_name(name)} full set {stamp:%Y-%m-%d %H%M}"
+    path, n = exports / f"{base}.xml", 1
+    while path.exists():
+        n += 1
+        path = exports / f"{base} ({n}).xml"
+    return path
+
+
+@router.post("/premiere")
+def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
+                   svc: Services = Depends(get_services)) -> dict:
+    """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
+    no_synced_camera / master_offline / music_too_short. Answers `{path, warnings}`."""
+    svc.store.project_dir(project_id)
+    seq, xml, c, eff = _sequence(es, project_id)
+    exports = c.project_dir / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    stamp = now()
+    path = _target(exports, c.project.name, stamp)
+    path.write_text(xml, encoding="utf-8")
+    last = LastExport(path=str(path), at=stamp, fingerprint=hashlib.sha256(xml.encode()).hexdigest())
+
+    def store(p: Project) -> None:
+        p.export_settings = p.export_settings.model_copy(update={"last_export": last})
+
+    svc.mutate(project_id, store)
+    return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings)}
+
+
+# ------------------------------------------------------------------ preview
+
+
+@router.get("/preview")
+def preview(project_id: str, which: str = Query(pattern="^(intro|outro)$"),
+            es: EditService = Depends(get_edit_service)) -> Response:
+    """The intro or outro sound as it will play: the room sound (faded, level matched) plus the master
+    (crossfaded), 48 kHz mono WAV of at most 30 s. `X-Window-Start` is the clip's first sample in
+    master seconds."""
+    c = es.context(project_id)
+    if c.a is None:
+        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+    project, settings = c.project, c.project.export_settings
+    master = _master_path(project)
+    m0, m1 = c.a.music_span
+    try:
+        eff = effective(settings, limits(project, settings, c.a.music_span), c.a.music_span)
+    except ValueError as exc:
+        raise _too_short(exc) from None
+    plan = fade_plan(settings, c.a.music_span, eff.lead_s, eff.tail_s)
+    cam = room_camera_for(project, settings, c.a.music_span)
+    x = settings.crossfade_s
+    if which == "intro":
+        w0, w1 = plan.start, m0 + x + 2
+        w0 = max(w0, w1 - MAX_CLIP_S)
+        db = _matched_gain(project, master, cam, m0, m0 + WINDOW_S)
+    else:
+        w0, w1 = m1 - x - 2, plan.end
+        w1 = min(w1, w0 + MAX_CLIP_S)
+        db = _matched_gain(project, master, cam, m1 - WINDOW_S, m1)
+    n = int(round((w1 - w0) * CLIP_SR))
+    t = w0 + np.arange(n) / CLIP_SR
+    try:
+        mix = clip_samples(master, w0, w1, CLIP_SR) * master_gain(t, plan).astype(np.float32)
+        room = np.zeros(n, dtype=np.float32)
+        cam_obj = next((cm for cm in project.cameras if cm.id == cam), None)
+        spans = recording_spans(project)
+        for rec in (cam_obj.recordings if cam_obj else []):
+            if rec.id not in spans or not any(m.has_audio for m in rec.media):
+                continue
+            a, b = max(w0, spans[rec.id][0]), min(w1, spans[rec.id][1])
+            if b <= a:
+                continue
+            i0, i1 = int(round((a - w0) * CLIP_SR)), int(round((b - w0) * CLIP_SR))
+            part = recording_window(rec, to_recording(project.sync[rec.id], a), (i1 - i0) / CLIP_SR)
+            room[i0:i1] += part[: i1 - i0]
+        mix = mix + room * (room_gain(t, plan) * 10 ** (db / 20)).astype(np.float32)
+    except FFmpegError as exc:
+        raise ApiError(422, {"error": "audio_failed", "detail": exc.stderr_tail}) from None
+    return Response(to_wav(mix, CLIP_SR), media_type="audio/wav", headers={"X-Window-Start": f"{w0:.6f}"})
+
+
+# ------------------------------------------------------------------ reveal
+
+
+@router.post("/reveal")
+def reveal(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> Response:
+    """Body `{path}`: show a file of the project's `exports/` folder in Finder. 400 for any other path."""
+    exports = (svc.store.project_dir(project_id) / "exports").resolve()
+    raw = body.get("path") if isinstance(body, dict) else None
+    if not isinstance(raw, str) or not raw:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {path} of an exported file."})
+    path = Path(raw).resolve()
+    if not path.is_relative_to(exports) or path == exports:
+        raise ApiError(400, {"error": "outside_exports", "detail": "That file is not in this project's exports folder."})
+    if not path.exists():
+        raise ApiError(404, {"error": "not_found", "detail": "That file is gone."})
+    run_reveal(path)
+    return Response(status_code=204)

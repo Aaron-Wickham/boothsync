@@ -8,7 +8,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from setcut import paths
 from setcut.analysis import models
-from setcut.api import analysis, clips as clips_api, defaults as defaults_api, edit, jobs as jobs_api, media, projects, sync, system, ws
+from setcut.api import analysis, clips as clips_api, defaults as defaults_api, edit, export as export_api, jobs as jobs_api, media, projects, sync, system, ws
 from setcut.api.edit_service import EditService
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
@@ -80,6 +80,7 @@ def create_app(
     app.include_router(sync.router)
     app.include_router(analysis.router)
     app.include_router(edit.router)
+    app.include_router(export_api.router)
     app.include_router(clips_api.router)
     app.include_router(defaults_api.router)
     app.include_router(jobs_api.router)
