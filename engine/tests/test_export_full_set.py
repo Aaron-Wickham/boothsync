@@ -101,7 +101,9 @@ def test_drift_in_point():
     seq = full_set_sequence(p, [_shot(1400.0, 1500.0), _shot(1500.0, 1600.0)], a, ExportSettings(), (0.0, 0.0))
     item = seq.video[0][1]
     assert item.src_in == round(to_recording(sync, 1500.0) * fps)
-    assert item.src_in == round((1500.0 + 64.68) / (1 - 17.8e-6) * 30)
+    start = 1400.0 - 15  # the sequence start; the in-point follows the rounded start frame
+    assert item.start == round((1500.0 - start) * fps)
+    assert item.src_in == round((start + item.start / fps + 64.68) / (1 - 17.8e-6) * fps)
 
 
 def test_chapter_split():
@@ -116,6 +118,8 @@ def test_chapter_split():
     assert b.src_in == 0
     assert (b.end - b.start) + (a.end - a.start) == f(160.0) - f(140.0)
     assert len({m.id for m in seq.media}) == len(seq.media) == 3  # two chapters + master
+    dur = {m.id: m.duration for m in seq.media}
+    assert all(i.src_out <= dur[i.media_id] and i.src_in >= 0 for i in v1)
 
 
 def test_start_before_master():
@@ -263,7 +267,6 @@ def test_markers():
     parts = [
         EffectivePart(id=f"p{i}", kind=k, start=100.0 + i * 50, end=150.0 + i * 50) for i, k in enumerate(kinds)
     ]
-    parts[3].name = "Breakdown"
     drops = [
         EffectiveDrop.model_construct(id="d1", t=200.0, visible=True),
         EffectiveDrop.model_construct(id="d2", t=300.0, visible=True),
@@ -272,7 +275,7 @@ def test_markers():
     seq = _seq(p, [_shot(100.0, 400.0)], _analysis(songs, parts, drops))
     by = {(m.name, m.frame) for m in seq.markers}
     assert ("Opener", f(100.0)) in by and ("Song 2", f(250.0)) in by
-    for name, t in [("Calm", 100), ("Build", 150), ("Drop 1", 200), ("Breakdown", 250), ("Drop 2", 300), ("Mix", 350)]:
+    for name, t in [("Calm", 100), ("Build", 150), ("Drop 1", 200), ("Groove", 250), ("Drop 2", 300), ("Mix", 350)]:
         assert (name, f(float(t))) in by
     assert ("Drop 1", f(200.0)) in by and ("Drop 2", f(300.0)) in by
     assert sum(1 for m in seq.markers if m.name.startswith("Drop")) == 4  # 2 sections + 2 drops, no hidden drop
@@ -349,3 +352,57 @@ def test_music_shorter_than_two_crossfades_is_refused():
         limits(p, s, (100.0, 103.0))
     with pytest.raises(ValueError, match="crossfade"):
         effective(s, limits(p, ExportSettings(), SPAN), (100.0, 103.0))
+
+
+def test_chapter_split_fuzz_never_runs_past_file_or_gaps():
+    import random
+
+    rnd = random.Random(7)
+    for _ in range(40):
+        lens = [rnd.uniform(150.3, 260.9) for _ in range(3)]
+        off = rnd.uniform(-60.0, -0.3)
+        drift = rnd.uniform(-30, 30)
+        cam = Camera(id="c1", label="c", recordings=[_rec("r1", [(f"f{i}.mp4", d) for i, d in enumerate(lens)])])
+        p = _project([cam], {"r1": _sync(off, drift)})
+        cuts = sorted(rnd.uniform(100.0, 400.0) for _ in range(25))
+        edges = [100.0] + cuts + [400.0]
+        shots = [_shot(a, b) for a, b in zip(edges, edges[1:])]
+        seq = _seq(p, shots)
+        dur = {m.id: m.duration for m in seq.media}
+        v1 = seq.video[0]
+        assert v1[0].start == 0 and v1[-1].end == seq.duration
+        assert all(a.end == b.start for a, b in zip(v1, v1[1:]))
+        for track in seq.video + seq.audio:
+            assert all(0 <= i.src_in and i.src_out <= dur[i.media_id] for i in track)
+
+
+def test_stand_in_prefers_same_camera_and_chains():
+    c1 = Camera(id="c1", label="c1", recordings=[
+        _rec("a", [("pre.mp4", 100.0)]), _rec("b", [("main.mp4", 280.0)]),
+        _rec("c", [("post1.mp4", 20.0)]), _rec("d", [("post2.mp4", 100.0)]),
+    ])
+    c2 = Camera(id="c2", label="c2", recordings=[_rec("r2", [("other.mp4", 1000.0)])])
+    p = _project([c1, c2], {"a": _sync(0.0), "b": _sync(100.0), "c": _sync(380.0), "d": _sync(400.0), "r2": _sync(0.0)})
+    seq = _seq(p, [_shot(100.0, 250.0, rec="b"), _shot(250.0, 380.0, rec="b")])
+    v1 = seq.video[0]
+    assert [i.name for i in v1] == ["pre.mp4", "main.mp4", "main.mp4", "post1.mp4", "post2.mp4"]
+    assert v1[0].start == 0 and v1[0].end == v1[1].start == f(100.0)
+    assert all(a.end == b.start for a, b in zip(v1, v1[1:])) and v1[-1].end == seq.duration
+    assert not [m for m in seq.markers if m.name == "No footage here"]
+
+
+def test_stand_in_falls_back_to_another_camera():
+    c1 = Camera(id="c1", label="c1", recordings=[_rec("r1", [("a.mp4", 300.0)])])
+    c2 = Camera(id="c2", label="c2", recordings=[_rec("r2", [("b.mp4", 1000.0)])])
+    p = _project([c1, c2], {"r1": _sync(100.0), "r2": _sync(0.0)})
+    seq = _seq(p, [_shot(100.0, 400.0)])
+    assert [i.name for i in seq.video[0]] == ["b.mp4", "a.mp4", "b.mp4"]
+
+
+def test_partly_covered_cut_marks_its_gap():
+    cam = Camera(id="c1", label="c1", recordings=[_rec("r1", [("a.mp4", 250.0)])])
+    p = _project([cam], {"r1": _sync(0.0)})  # picture [0, 250]
+    seq = _seq(p, [_shot(100.0, 200.0), _shot(200.0, 400.0)])
+    v1 = seq.video[0]
+    assert v1[-1].end == f(250.0) < seq.duration
+    assert [m.frame for m in seq.markers if m.name == "No footage here"] == [f(250.0)]

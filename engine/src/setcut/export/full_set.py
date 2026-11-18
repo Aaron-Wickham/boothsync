@@ -154,6 +154,7 @@ class _Piece:
     start: int
     end: int
     src_in: int
+    src_out: int
 
 
 class _Builder:
@@ -196,8 +197,11 @@ class _Builder:
             t1, f1 = (tb, fb) if bm1 is None or bm1 >= tb else (bm1, min(fb, self.frame(bm1)))
             if t1 <= t0 or f1 <= f0:
                 continue
-            src_in = max(0, round((to_recording(sync, t0) - cum[i]) * self.fps))
-            out.append(_Piece(rec, i, f0, f1, src_in))
+            # the in-point comes from the rounded start frame, so picture and master share one frame grid
+            src_in = max(0, round((to_recording(sync, self.time(f0)) - cum[i]) * self.fps))
+            file_frames = round(rec.media[i].duration_s * self.fps)
+            src_in = min(src_in, max(0, file_frames - 1))
+            out.append(_Piece(rec, i, f0, f1, src_in, min(src_in + (f1 - f0), file_frames)))
         return out
 
     def camera_pieces(self, camera_id: str, ta: float, tb: float, need_sound: bool = False) -> list[_Piece]:
@@ -303,7 +307,7 @@ def full_set_sequence(
     return ExportSequence(
         name=f"{project.name} · full set", width=width, height=height, rate=rate, duration=duration,
         video=[video], audio=[[master] if master else [], room], media=list(media.values()),
-        markers=_markers(b, project, shots, a, s, e, duration),
+        markers=_markers(b, project, video, a, duration),
     )
 
 
@@ -323,13 +327,13 @@ def _video_items(
         rec = _shot_recording(b, shot)
         pieces = b.pieces(rec, ta, tb, fa, fb) if rec else []
         if n == 0 and pieces:
-            items += _lead_in(b, ta, pieces[0].start, media_id, width, height)
+            items += _lead_in(b, shot.camera_id, pieces[0].start, media_id, width, height)
         motion = _motion(shot)
         for p in pieces:
             fit = _fit(p.rec.media[p.file], width, height)
             items.append(_video_item(p, media_id(p.rec, p.file), fit, motion, fa, fb))
         if n == len(live) - 1 and pieces:
-            items += _tail_out(b, tb, pieces[-1].end, media_id, width, height)
+            items += _tail_out(b, shot.camera_id, pieces[-1].end, fb, media_id, width, height)
     return items
 
 
@@ -356,35 +360,48 @@ def _video_item(p: _Piece, mid: str, fit: float, motion: tuple[float, float] | N
         ])]
     return ClipItem(
         name=_name(m.path), media_id=mid, start=p.start, end=p.end, src_in=p.src_in,
-        src_out=p.src_in + (p.end - p.start), params=params,
+        src_out=p.src_out, params=params,
     )
 
 
-def _extra(b: _Builder, t0: float, t1: float, media_id, width, height) -> list[ClipItem]:
-    """A stand-in item for [t0, t1] on the camera whose recording covers t0 the longest."""
-    best = None
-    for cam in b.project.cameras:
-        for rec in cam.recordings:
-            if rec.id in b.spans and b.spans[rec.id][0] <= t0 + _EPS < b.spans[rec.id][1]:
-                if best is None or b.spans[rec.id][1] > b.spans[best.id][1]:
-                    best = rec
-    if best is None:
-        return []
-    out = []
-    for p in b.pieces(best, t0, t1, b.frame(t0), b.frame(t1)):
-        fit = _fit(best.media[p.file], width, height)
-        out.append(_video_item(p, media_id(best, p.file), fit, None, 0, 0))
+def _fill(b: _Builder, camera_id: str | None, f0: int, f1: int, media_id, width, height) -> list[ClipItem]:
+    """Stand-in items covering sequence frames [f0, f1]: the same camera's other recordings first, then
+    any camera, chained as each runs out. Where nothing has picture the stretch stays empty."""
+    out: list[ClipItem] = []
+    cursor = f0
+    while cursor < f1:
+        t = b.time(cursor)
+        live = [
+            r for c in b.project.cameras for r in c.recordings
+            if r.id in b.spans and r.media and b.spans[r.id][0] <= t + _EPS and b.frame(b.spans[r.id][1]) > cursor
+        ]
+        if not live:
+            ahead = [
+                b.frame(b.spans[r.id][0]) for c in b.project.cameras for r in c.recordings
+                if r.id in b.spans and r.media and cursor < b.frame(b.spans[r.id][0]) < f1
+            ]
+            if not ahead:
+                break
+            cursor = min(ahead)
+            continue
+        mine = [r for r in live if any(r in c.recordings for c in b.project.cameras if c.id == camera_id)]
+        rec = max(mine or live, key=lambda r: b.spans[r.id][1])
+        pieces = b.pieces(rec, t, b.time(f1), cursor, f1)
+        if not pieces:
+            break
+        for p in pieces:
+            out.append(_video_item(p, media_id(rec, p.file), _fit(rec.media[p.file], width, height), None, 0, 0))
+        cursor = pieces[-1].end
     return out
 
 
-def _lead_in(b: _Builder, s: float, first_start: int, media_id, width, height) -> list[ClipItem]:
-    """When the first cut's camera has no picture at S, another camera fills [S, its start]."""
-    return _extra(b, s, b.time(first_start), media_id, width, height) if first_start > 0 else []
+def _lead_in(b: _Builder, camera_id, first_start: int, media_id, width, height) -> list[ClipItem]:
+    """When the first cut's picture starts after S, other footage fills [S, its start]."""
+    return _fill(b, camera_id, 0, first_start, media_id, width, height) if first_start > 0 else []
 
 
-def _tail_out(b: _Builder, e: float, last_end: int, media_id, width, height) -> list[ClipItem]:
-    t = b.time(last_end)
-    return _extra(b, t, e, media_id, width, height) if e - t > _EPS and b.frame(e) > last_end else []
+def _tail_out(b: _Builder, camera_id, last_end: int, total: int, media_id, width, height) -> list[ClipItem]:
+    return _fill(b, camera_id, last_end, total, media_id, width, height) if total > last_end else []
 
 
 def _fade_picture(b: _Builder, items: list[ClipItem], plan: FadePlan) -> None:
@@ -433,7 +450,7 @@ def _room_items(
         for p in b.camera_pieces(cam_id, t0, t1, need_sound=True):
             item = ClipItem(
                 name=_name(p.rec.media[p.file].path), media_id=media_id(p.rec, p.file), start=p.start, end=p.end,
-                src_in=p.src_in, src_out=p.src_in + (p.end - p.start),
+                src_in=p.src_in, src_out=p.src_out,
             )
             keys = _zone_keys(b, item, zones, lambda t: room_gain(t, plan), scale)
             level = room_gain(b.time(item.start), plan) * scale
@@ -457,7 +474,7 @@ def _colour_comment(project: Project) -> str:
 
 
 def _markers(
-    b: _Builder, project: Project, shots: list[Shot], a: EffectiveAnalysis, s: float, e: float, duration: int
+    b: _Builder, project: Project, video: list[ClipItem], a: EffectiveAnalysis, duration: int
 ) -> list[Marker]:
     out = [Marker(frame=0, name="Colour", comment=_colour_comment(project))]
 
@@ -475,8 +492,12 @@ def _markers(
         add(part.start, part.name or (f"Drop {drops}" if part.kind == "drop" else _LABEL[part.kind]))
     for n, d in enumerate(sorted((d for d in a.drops if d.visible), key=lambda d: d.t), start=1):
         add(d.t, f"Drop {n}")
-    for shot in shots:
-        if shot.end > s and shot.start < e and _shot_recording(b, shot) is None:
-            add(max(shot.start, s), NO_FOOTAGE)
+    cursor = 0
+    for item in sorted(video, key=lambda i: i.start):
+        if item.start > cursor:
+            out.append(Marker(frame=cursor, name=NO_FOOTAGE))
+        cursor = max(cursor, item.end)
+    if cursor < duration:
+        out.append(Marker(frame=cursor, name=NO_FOOTAGE))
     out.sort(key=lambda m: m.frame)
     return out
