@@ -396,3 +396,156 @@ def test_motion_events_for_a_whole_set_fixture_are_unchanged():
     out = place_effects(shots_for(200, every=20), a, bars_for(200), fx(motion=ON))
     zs = [round(e.amount, 4) for s in out for e in s.effects if e.kind == "motion"]
     assert zs[:5] == [0.06, 0.051, 0.036, 0.03, 0.024]
+
+
+# ---------------------------------------------------------------- Phase 4c: the Motion ladder
+
+from setcut.edit.effects import motion_at  # noqa: E402
+from setcut.project.models import SongEffects  # noqa: E402
+
+
+def z_by_start(out):
+    return {round(s.start / P): (m[0].amount if m else None) for s, m in zip(out, mshots(out))}
+
+
+def S(intensity, on=True):
+    return EffectSetting(on=on, intensity=intensity)
+
+
+# two songs (0-100, 100-200); parts: drop 0-40, groove 40-100, drop 100-160, calm 160-200
+LADDER_PARTS = [("drop", 0, 40), ("groove", 40, 100), ("drop", 100, 160), ("calm", 160, 200)]
+
+
+def ladder():
+    return make(200, parts=LADDER_PARTS, songs=[(0, 100), (100, 200)])
+
+
+def test_review_focus_1_a_whole_set_only_project_places_the_same_zooms_with_empty_kinds_and_songs():
+    kinds = ["drop", "build", "groove", "mix", "calm"]
+    a = make(200, parts=[(k, i * 20, i * 20 + 20) for i, k in enumerate(kinds)], drops=[dict(beat=0)])
+    f = EffectSettings(motion=ON, kinds={}, songs=[])
+    out = place_effects(shots_for(200, every=20), a, bars_for(200), f)
+    zs = [round(e.amount, 4) for s in out for e in s.effects if e.kind == "motion"]
+    assert zs[:5] == [0.06, 0.051, 0.036, 0.03, 0.024]
+    assert EffectSettings().kinds == {} and EffectSettings().songs == []
+    sh = shots_for(200, every=20)[2]
+    assert motion_at(sh, f, a) == (ON, 0.6, "set")
+
+
+def test_review_focus_2_each_level_wins_over_the_ones_below():
+    a = ladder()
+    shots = shots_for(200, every=20)  # 0,20,...,180; midpoints 10,30,...,190
+    whole = S(50)
+    f = EffectSettings(motion=whole)
+    z = z_by_start(place_effects(shots, a, bars_for(200), f))
+    assert z[100] == pytest.approx(0.06) and z[40] == pytest.approx(0.036)  # whole set x factor
+
+    f = f.model_copy(update={"songs": [SongEffects(t=150 * P, motion=S(100))]})  # song 2 at 100
+    z = z_by_start(place_effects(shots, a, bars_for(200), f))
+    assert z[100] == pytest.approx(0.12) and z[160] == pytest.approx(0.12 * 0.4)  # song x factor
+    assert z[40] == pytest.approx(0.036)  # song 1 still the whole set
+
+    f = f.model_copy(update={"kinds": {"drop": S(25)}})  # all drops at 25: absolute
+    z = z_by_start(place_effects(shots, a, bars_for(200), f))
+    assert z[100] == pytest.approx(0.03) and z[0] == pytest.approx(0.03)
+    assert z[160] == pytest.approx(0.048)  # calm: the song still
+
+    f = f.model_copy(update={"parts": [PartEffects(t=110 * P, effects={"motion": S(75)})]})  # the second drop at 75
+    z = z_by_start(place_effects(shots, a, bars_for(200), f))
+    assert z[100] == pytest.approx(0.09) and z[0] == pytest.approx(0.03)
+
+    shots2 = list(shots)
+    shots2[6] = shots2[6].model_copy(update={"motion": S(10)})  # the cut at 120: its own Motion
+    z = z_by_start(place_effects(shots2, a, bars_for(200), f))
+    assert z[120] == pytest.approx(0.012) and z[100] == pytest.approx(0.09)
+    assert motion_at(shots2[6], f, a) == (S(10), 1.0, "cut")
+    assert motion_at(shots2[5], f, a) == (S(75), 1.0, "section")
+    assert motion_at(shots2[0], f, a) == (S(25), 1.0, "kind")
+    assert motion_at(shots2[8], f, a) == (S(100), 0.4, "song")
+    assert motion_at(shots2[2], f, a) == (S(50), 0.6, "set")
+
+    # reset by removing a level: each falls back to the next
+    shots2[6] = shots2[6].model_copy(update={"motion": None})
+    assert motion_at(shots2[6], f, a)[2] == "section"
+    f = f.model_copy(update={"parts": []})
+    assert motion_at(shots2[6], f, a)[2] == "kind"
+    f = f.model_copy(update={"kinds": {}})
+    assert motion_at(shots2[6], f, a) == (S(100), 1.0, "song")
+    f = f.model_copy(update={"songs": []})
+    assert motion_at(shots2[6], f, a) == (whole, 1.0, "set")
+
+
+def test_review_focus_2_on_off_follows_the_level_that_supplies_the_setting():
+    a = ladder()
+    shots = shots_for(200, every=20)
+    # a section switched off beats a kind switched on
+    f = EffectSettings(motion=ON, kinds={"drop": S(80)}, parts=[PartEffects(t=110 * P, effects={"motion": S(80, on=False)})])
+    z = z_by_start(place_effects(shots, a, bars_for(200), f))
+    assert z[100] is None and z[140] is None and z[0] == pytest.approx(0.096)
+    # a kind switched off beats a song and the whole set switched on
+    f = EffectSettings(motion=ON, kinds={"calm": S(50, on=False)}, songs=[SongEffects(t=1.0, motion=S(100))])
+    z = z_by_start(place_effects(shots, a, bars_for(200), f))
+    assert z[160] is None and z[0] == pytest.approx(0.12)
+    # a song switched off beats the whole set; a cut switched on beats them all
+    f = EffectSettings(motion=ON, songs=[SongEffects(t=1.0, motion=S(50, on=False))])
+    sh = list(shots)
+    sh[1] = sh[1].model_copy(update={"motion": S(50)})
+    z = z_by_start(place_effects(sh, a, bars_for(200), f))
+    assert z[0] is None and z[20] == pytest.approx(0.06) and z[100] == pytest.approx(0.06)
+    # a cut switched off beats a whole set switched on
+    sh[1] = sh[1].model_copy(update={"motion": S(50, on=False)})
+    z = z_by_start(place_effects(sh, a, bars_for(200), EffectSettings(motion=ON)))
+    assert z[20] is None and z[0] == pytest.approx(0.06)
+
+
+def test_a_section_override_is_absolute_now():
+    # a groove section at 50 gives 0.06, not 0.036 (saved section overrides outside drops get stronger)
+    a = make(200, parts=[("groove", 0, 200)])
+    f = EffectSettings(motion=ON, parts=[PartEffects(t=1.0, effects={"motion": S(50)})])
+    out = place_effects(shots_for(200), a, bars_for(200), f)
+    assert all(m[0].amount == pytest.approx(0.06) for m in mshots(out))
+    assert place_effects(shots_for(200), a, bars_for(200), EffectSettings(motion=ON))[0].effects[0].amount == pytest.approx(0.036)
+
+
+def test_a_song_outside_every_part_uses_the_outside_factor_and_a_kind_has_no_level_there():
+    a = make(200, parts=[("drop", 100, 200)])
+    f = EffectSettings(motion=ON, kinds={"drop": S(10)}, songs=[SongEffects(t=5.0, motion=S(100))])
+    sh = shots_for(200)[0]
+    assert motion_at(sh, f, a) == (S(100), 0.5, "song")
+    assert place_effects([sh], a, bars_for(200), f)[0].effects[0].amount == pytest.approx(0.06)
+
+
+def test_a_song_key_resolves_to_the_containing_song_and_one_in_no_song_is_ignored():
+    a = ladder()
+    f = EffectSettings(motion=ON, songs=[SongEffects(t=10_000.0, motion=S(100)), SongEffects(t=99 * P, motion=S(0, on=False))])
+    shots = shots_for(200, every=20)
+    assert motion_at(shots[4], f, a)[2] == "song" and motion_at(shots[5], f, a)[2] == "set"
+
+
+def test_kinds_are_part_kinds_only():
+    with pytest.raises(ValueError):
+        EffectSettings.model_validate({"kinds": {"chorus": {"on": True, "intensity": 50}}})
+    f = EffectSettings.model_validate({"kinds": {"build": {"on": False, "intensity": 30}},
+                                       "songs": [{"t": 3.0, "motion": {"on": True, "intensity": 70}}]})
+    assert f.kinds == {"build": S(30, on=False)} and f.songs == [SongEffects(t=3.0, motion=S(70))]
+
+
+def test_an_old_edit_without_shot_motion_loads_with_none():
+    e = Edit.model_validate({
+        "created_at": "2026-01-01T00:00:00Z", "seed": 1, "inputs_hash": "x", "settings": {},
+        "shots": [{"start": 0, "end": 1, "camera_id": "c", "recording_id": "r", "cut": "start"}],
+        "stats": {"alive": 0, "shots": 1, "median_shot_beats": 8, "shares": []}, "notes": [],
+    })
+    assert e.shots[0].motion is None
+
+
+def test_effects_hash_tracks_shot_motion_kinds_and_songs():
+    a = ladder()
+    bars, shots, f = bars_for(200), shots_for(200), EffectSettings(motion=ON)
+    h = effects_hash(a, bars, f, shots)
+    on = [shots[0].model_copy(update={"motion": S(50)}), *shots[1:]]
+    off = [shots[0].model_copy(update={"motion": S(50, on=False)}), *shots[1:]]
+    other = [shots[0].model_copy(update={"motion": S(55)}), *shots[1:]]
+    assert len({h, effects_hash(a, bars, f, on), effects_hash(a, bars, f, off), effects_hash(a, bars, f, other)}) == 4
+    assert h != effects_hash(a, bars, f.model_copy(update={"kinds": {"drop": S(50)}}), shots)
+    assert h != effects_hash(a, bars, f.model_copy(update={"songs": [SongEffects(t=1.0, motion=S(50))]}), shots)

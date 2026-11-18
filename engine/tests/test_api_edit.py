@@ -741,7 +741,7 @@ def test_an_untouched_2c_project_gets_the_new_defaults(client, rig):
     raw["effect_settings"] = {"punch_in": on, "push_in": on, "pulse": off, "flash": off, "stutter": off, "parts": []}
     path.write_text(json.dumps(raw))
     fx = client.app.state.store.load(pid).effect_settings
-    assert fx.model_dump() == {"motion": {"on": True, "intensity": 50}, "parts": []}
+    assert fx.model_dump() == {"motion": {"on": True, "intensity": 50}, "parts": [], "kinds": {}, "songs": []}
 
 
 # ------------------------------------------------------------------ shot ops and cut reasons (Phase 4b)
@@ -1094,3 +1094,105 @@ def test_a_saved_project_with_flash_settings_and_flash_events_opens_and_is_re_pl
     assert w["status"] == "ready" and cut_of(w) == cut_of(v)
     assert "flash" not in w["effects"] and [p["t"] for p in w["effects"]["parts"]] == [T33 + 1]
     assert not fx_events(w, "flash") and w["edit"]["effects_hash"] != "effects-v4-hash"
+
+
+# ---------------------------------------------------------------- Phase 4c: the Motion ladder
+
+def _mid(s):
+    return (s["start"] + s["end"]) / 2
+
+
+def test_set_motion_locks_the_cut_and_re_places_its_motion(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = next(k for k, s in enumerate(sh) if s["camera_id"] and not s["locked"] and k > 2)
+    before = sh[i]
+    r = ops(client, pid, {"op": "set_motion", "t": _mid(before), "motion": {"on": True, "intensity": 100}})
+    assert r.status_code == 200, r.text
+    n = shots(r.json())[i]
+    assert n["locked"] and n["motion"] == {"on": True, "intensity": 100}
+    assert [e["amount"] for e in n["effects"]] == [pytest.approx(0.12)]  # a cut's own Motion is absolute
+    assert (n["start"], n["end"], n["camera_id"]) == (before["start"], before["end"], before["camera_id"])
+    assert shots(client.get(url(pid)).json())[i] == n
+    off = shots(ops(client, pid, {"op": "set_motion", "t": _mid(before),
+                                  "motion": {"on": False, "intensity": 100}}).json())[i]
+    assert off["effects"] == [] and off["locked"]
+    cleared = shots(ops(client, pid, {"op": "set_motion", "t": _mid(before), "motion": None}).json())[i]
+    assert cleared["motion"] is None and cleared["locked"] and cleared["effects"]
+    assert cleared["effects"][0]["amount"] == pytest.approx(before["effects"][0]["amount"])
+
+
+def test_set_motion_survives_rerolls_and_restore_round_trips_it(client, rig):
+    pid, _ = rig
+    first = gen(client, pid)["edit"]
+    s = first["shots"][3]
+    mine = {"on": True, "intensity": 35}
+    after = ops(client, pid, {"op": "set_motion", "t": _mid(s), "motion": mine}).json()["edit"]
+
+    def kept(v):
+        return [(x["start"], x["end"], x["motion"]) for x in shots(v) if x["locked"]]
+
+    want = [(s["start"], s["end"], mine)]
+    assert kept(gen(client, pid, reroll="all")) == want
+    assert kept(gen(client, pid, keep_seed=True)) == want
+    assert kept(gen(client, pid, reroll={"start": s["start"] - 5, "end": s["end"] + 5})) == want
+    assert kept(client.patch(url(pid, "/settings"), json={"energy": 2}).json()) == want
+    undone = ops(client, pid, {"op": "restore", "edit": first}).json()
+    assert all(x["motion"] is None for x in shots(undone)) and not any(x["locked"] for x in shots(undone))
+    redone = ops(client, pid, {"op": "restore", "edit": after}).json()
+    assert shots(redone)[3]["motion"] == mine and shots(redone)[3]["locked"]
+
+
+def test_set_motion_refusals_are_all_or_nothing(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    before = client.get(url(pid)).json()["edit"]
+    good = {"op": "set_motion", "t": 1.0, "motion": {"on": False, "intensity": 50}}
+    r = ops(client, pid, good, {"op": "set_motion", "t": DUR + 50, "motion": None})
+    refused(r, 1, "There's no cut there.")
+    assert client.get(url(pid)).json()["edit"] == before
+    for bad in ({"op": "set_motion", "t": 1.0}, {"op": "set_motion", "t": 1.0, "motion": {"on": True, "intensity": 101}}):
+        r = ops(client, pid, bad)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op", bad
+    assert client.get(url(pid)).json()["edit"] == before
+
+
+def test_an_edit_saved_without_shot_motion_opens_with_none(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    path = edit_path(client.app.state.store.project_dir(pid))
+    doc = json.loads(path.read_text())
+    for s in doc["shots"]:
+        s.pop("motion", None)
+    path.write_text(json.dumps(doc))
+    v = client.get(url(pid)).json()
+    assert v["status"] == "ready" and all(s["motion"] is None for s in shots(v))
+
+
+def test_effect_kinds_and_songs_round_trip_replace_whole_and_re_place(client, rig):
+    pid, _ = rig
+    before = gen(client, pid)
+    assert before["effects"]["kinds"] == {} and before["effects"]["songs"] == []
+    v = patch_fx(client, pid, {"kinds": {"drop": {"on": True, "intensity": 100}, "groove": {"on": False, "intensity": 50}}}).json()
+    assert v["effects"]["kinds"] == {"drop": {"on": True, "intensity": 100}, "groove": {"on": False, "intensity": 50}}
+    assert v["effects"]["motion"] == before["effects"]["motion"] and cut_of(v) == cut_of(before)
+    assert v["edit"]["effects_hash"] != before["edit"]["effects_hash"]
+    v = patch_fx(client, pid, {"kinds": {"build": {"on": True, "intensity": 20}}}).json()
+    assert v["effects"]["kinds"] == {"build": {"on": True, "intensity": 20}}  # the dict is replaced
+    songs = [{"t": 1.0, "motion": {"on": False, "intensity": 50}}]
+    v = patch_fx(client, pid, {"kinds": {}, "songs": songs}).json()
+    assert v["effects"]["songs"] == songs and v["effects"]["kinds"] == {}
+    assert len(fx_events(v, "motion")) < len(fx_events(before, "motion"))  # the first song is off
+    v = patch_fx(client, pid, {"songs": []}).json()
+    assert v["effects"]["songs"] == [] and fx_events(v, "motion") == fx_events(before, "motion")
+    assert client.get(f"/api/projects/{pid}").json()["effect_settings"]["songs"] == []
+
+
+@pytest.mark.parametrize("bad", [{"kinds": {"chorus": {"on": True, "intensity": 50}}}, {"kinds": []},
+                                 {"songs": [{"t": 1.0}]}, {"songs": [{"t": 1.0, "motion": {"on": True, "intensity": 200}}]}])
+def test_invalid_kinds_or_songs_are_400_and_change_nothing(client, rig, bad):
+    pid, _ = rig
+    before = gen(client, pid)
+    r = patch_fx(client, pid, bad)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_body", r.text
+    assert client.get(url(pid)).json() == before

@@ -425,13 +425,24 @@ export interface PartEffects {
   effects: Partial<Record<EffectKind, EffectSetting>>;
 }
 
+/** Motion for one song. `t` is a time inside the song (the UI writes its midpoint), resolved to the containing song. */
+export interface SongEffects {
+  t: number;
+  motion: EffectSetting;
+}
+
+/** Motion's ladder, most specific first: a cut's own (Shot.motion), the section's (`parts`), the
+ *  part kind's (`kinds`), the song's (`songs`), the whole set's (`motion`). Cut, section and kind
+ *  are absolute; song and whole set are scaled by the part's factor (engine/src/setcut/edit/effects.py). */
 export interface EffectSettings {
   motion: EffectSetting;
   flash: EffectSetting;
   parts: PartEffects[];
+  kinds: Partial<Record<PartKind, EffectSetting>>;
+  songs: SongEffects[];
 }
 
-/** PATCH /edit/effects: any kinds; `parts` replaces the whole override list */
+/** PATCH /edit/effects: any kinds; `parts` and `songs` replace the whole list, `kinds` the whole dict */
 export type EffectSettingsPatch = Partial<EffectSettings>;
 
 /** engine/src/setcut/defaults.py ProjectDefaults (parts is always empty) */
@@ -504,6 +515,8 @@ export interface Shot {
   flags: ShotFlag[];
   /** beat-locked effect events on this shot, clipped to it (evaluated by lib/effects.ts) */
   effects: ShotEffect[];
+  /** this cut's own Motion (set_motion); null = from the settings. Absent on edits saved before Phase 4c. */
+  motion?: EffectSetting | null;
 }
 
 export interface CameraShare {
@@ -616,5 +629,7 @@ export type ShotOp =
   | { op: "split"; t: number }
   /** the shot at t absorbs the next one, keeping its camera */
   | { op: "merge_next"; t: number }
+  /** the shot at t gets its own Motion (null clears it); it is locked */
+  | { op: "set_motion"; t: number; motion: EffectSetting | null }
   /** undo / redo: put this edit's shots, settings and seed back */
   | { op: "restore"; edit: Edit };

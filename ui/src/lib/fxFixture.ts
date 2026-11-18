@@ -5,4 +5,6 @@ export const FX: EffectSettings = {
   motion: { on: true, intensity: 50 },
   flash: { on: true, intensity: 50 },
   parts: [],
+  kinds: {},
+  songs: [],
 };

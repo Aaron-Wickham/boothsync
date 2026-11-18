@@ -91,3 +91,12 @@ def test_from_project_refuses_a_foreign_origin_and_unknown_project(client):
     assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}
     assert not (app_dir() / "defaults.json").exists()
     assert client.post("/api/defaults/from-project/nope").status_code == 404
+
+
+def test_defaults_keep_whole_set_motion_only_never_kinds_or_songs():
+    from setcut.project.models import SongEffects
+    fx = EffectSettings(motion=EffectSetting(on=True, intensity=70), kinds={"drop": EffectSetting(on=False)},
+                        songs=[SongEffects(t=3.0, motion=EffectSetting(on=True, intensity=90))])
+    defaults.save_defaults(defaults.ProjectDefaults(energy=1, effects=fx))
+    d = defaults.load_defaults()
+    assert d.effects == EffectSettings(motion=EffectSetting(on=True, intensity=70))

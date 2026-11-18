@@ -1,7 +1,8 @@
 """What a new project starts from: Energy and effect settings, kept in `paths.app_dir()/defaults.json`.
 
 Part overrides and shot-size ratios belong to one song map and one set of cameras, so they never
-carry over: `parts` is always empty here. A missing or unreadable file is the built-ins, never an error.
+carry over: `parts` (and Motion's `songs` and `kinds`: only the whole set's Motion carries over) is
+always empty here. A missing or unreadable file is the built-ins, never an error.
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ class ProjectDefaults(BaseModel):
     @field_validator("effects")
     @classmethod
     def _no_part_overrides(cls, v: EffectSettings) -> EffectSettings:
-        return v.model_copy(update={"parts": []}) if v.parts else v
+        return v.model_copy(update={"parts": [], "kinds": {}, "songs": []}) if v.parts or v.kinds or v.songs else v
 
 
 def defaults_path():

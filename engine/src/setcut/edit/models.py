@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind
+from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting
 
 CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand"]  # hand: an edge the user placed
 RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cut's rate came from
@@ -41,6 +41,7 @@ class Shot(BaseModel):
     alive: float = 0.0  # time-weighted alive of the camera over the shot (0 for no_footage)
     flags: list[ShotFlag] = Field(default_factory=list)
     effects: list[ShotEffect] = Field(default_factory=list)
+    motion: EffectSetting | None = None  # this cut's own Motion (set_motion); None = from the settings
 
     @field_validator("effects", mode="before")
     @classmethod

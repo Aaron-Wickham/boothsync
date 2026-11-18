@@ -8,14 +8,17 @@ evaluates their shapes (ui/src/lib/effects.ts).
 - motion: every shot with a camera gets one event spanning the shot. Shots alternate in / out
   (in = 1 -> 1 + z, out = 1 + z -> 1), so both sides of a cut sit at about the same scale. The
   direction is anchored to the effect drops (`directions`): the shot starting at a drop is out (it
-  pulls back on the drop) and the shot before it is in. z = intensity / 100 * 0.12 * the factor of
-  the part holding the shot's midpoint.
+  pulls back on the drop) and the shot before it is in. z = intensity / 100 * 0.12, times the factor
+  of the part holding the shot's midpoint when the setting comes from the song or the whole set.
 
-A kind's setting comes from the part containing its anchor (`setting_at`).
+A shot's Motion comes from the most specific level that has one (`motion_at`): the cut's own, the
+section's, the part kind's (all three absolute), the song's, the whole set's (both x the part factor).
+On/off comes from the same level as the strength.
 """
 from __future__ import annotations
 
 import hashlib
+from typing import Literal
 
 import numpy as np
 
@@ -30,14 +33,45 @@ PART_FACTOR = {"drop": 1.0, "build": 0.85, "groove": 0.6, "mix": 0.5, "calm": 0.
 OUTSIDE_FACTOR = 0.5  # a shot whose midpoint is in no part
 
 
+MotionLevel = Literal["cut", "section", "kind", "song", "set"]
+
+
+def _part_override(fx: EffectSettings, a: EffectiveAnalysis, kind: EffectKind, part) -> EffectSetting | None:
+    for o in reversed(fx.parts):  # the last override of a part wins
+        if kind in o.effects and _containing(a.parts, o.t) is part:
+            return o.effects[kind]
+    return None
+
+
 def setting_at(fx: EffectSettings, a: EffectiveAnalysis, kind: EffectKind, t: float) -> EffectSetting:
     """The part override for the part containing `t`, else the project setting."""
-    part = next((p for p in a.parts if p.start - _EPS <= t < p.end - _EPS), None)
+    part = _containing(a.parts, t)
+    o = _part_override(fx, a, kind, part) if part is not None else None
+    return o if o is not None else getattr(fx, kind)
+
+
+def motion_at(shot: Shot, fx: EffectSettings, a: EffectiveAnalysis) -> tuple[EffectSetting, float, MotionLevel]:
+    """The Motion setting for `shot` (at its midpoint), the factor its strength is scaled by and the
+    level it came from. Cut, section and kind are absolute (factor 1); song and whole set take the
+    factor of the part holding the midpoint (OUTSIDE_FACTOR outside every part)."""
+    if shot.motion is not None:
+        return shot.motion, 1.0, "cut"
+    mid = (shot.start + shot.end) / 2
+    part = _containing(a.parts, mid)
     if part is not None:
-        for o in reversed(fx.parts):  # the last override of a part wins
-            if kind in o.effects and _containing(a.parts, o.t) is part:
-                return o.effects[kind]
-    return getattr(fx, kind)
+        o = _part_override(fx, a, "motion", part)
+        if o is not None:
+            return o, 1.0, "section"
+        if part.kind in fx.kinds:
+            return fx.kinds[part.kind], 1.0, "kind"
+    f = PART_FACTOR.get(part.kind, OUTSIDE_FACTOR) if part is not None else OUTSIDE_FACTOR
+    if fx.songs:
+        song = _containing(a.songs, mid)
+        if song is not None:
+            for o in reversed(fx.songs):  # the last setting of a song wins
+                if _containing(a.songs, o.t) is song:
+                    return o.motion, f, "song"
+    return fx.motion, f, "set"
 
 
 def _active(s: EffectSetting) -> bool:
@@ -55,15 +89,7 @@ class _Placer:
         self.out = [s.model_copy(update={"effects": []}, deep=True) for s in shots]
         self.starts = np.array([s.start for s in shots])
         self.ends = np.array([s.end for s in shots])
-        self.bt = np.array([b.t for b in a.grid.beats])
         self.drops = effect_drops(a)
-
-    def period(self, t: float) -> float:
-        bt = self.bt
-        if len(bt) < 2:
-            return 0.5
-        i = int(np.clip(np.searchsorted(bt, t), 1, len(bt) - 1))
-        return float(bt[i] - bt[i - 1])
 
     def shot_at(self, t: float) -> int | None:
         i = int(np.searchsorted(self.starts, t + _EPS, "right")) - 1
@@ -120,12 +146,9 @@ class _Placer:
         for i, shot in enumerate(self.out):
             if shot.camera_id is None:
                 continue
-            mid = (shot.start + shot.end) / 2
-            ms = setting_at(self.fx, self.a, "motion", mid)
+            ms, f, _ = motion_at(shot, self.fx, self.a)
             if not _active(ms):
                 continue
-            part = next((p for p in self.a.parts if p.start - _EPS <= mid < p.end - _EPS), None)
-            f = PART_FACTOR.get(part.kind, OUTSIDE_FACTOR) if part is not None else OUTSIDE_FACTOR
             z = ms.intensity / 100 * MOTION_MAX * f
             zoom_in = not dirs[i]
             self.add(i, "motion", shot.start, shot.end, ms, amount=z, scale_from=1.0 if zoom_in else 1 + z,
@@ -142,7 +165,8 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
 
 
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot]) -> str:
-    """sha256 over everything placement reads: drops, parts and grid, kick features, settings and, per shot, its edges and whether it has a camera."""
+    """sha256 over everything placement reads: drops, parts, song bounds and grid, kick features, settings and, per
+    shot, its edges, whether it has a camera and its own Motion (none, or on and strength)."""
     h = hashlib.sha256()
     h.update(b"effects-v5|")  # v5: Flash removed (v4: drop-anchored direction, camera-less shots hashed; v3: Motion replaces four effects), so edits placed before it re-place on next view
 
@@ -158,5 +182,7 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     feed(a.kick_cuts if a.kick_cuts is not None else [])
     feed([x for b in bars for x in (b.start, b.end, b.kick)])
     h.update(fx.model_dump_json().encode())
-    feed([x for s in shots for x in (s.start, s.end, s.camera_id is None)])
+    h.update(b"".join(f"{x.start!r}:{x.end!r};".encode() for x in a.songs))
+    feed([x for s in shots for x in (s.start, s.end, s.camera_id is None,
+                                     -1 if s.motion is None else s.motion.on, -1 if s.motion is None else s.motion.intensity)])
     return h.hexdigest()

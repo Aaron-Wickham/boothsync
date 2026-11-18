@@ -286,11 +286,25 @@ class PartEffects(BaseModel):
         return {k: x for k, x in v.items() if k in EFFECT_KINDS} if isinstance(v, dict) else v
 
 
+class SongEffects(BaseModel):
+    """Per-song Motion. `t` is a time inside the song, resolved to the containing song at read time,
+    like SongOverride's."""
+
+    t: float
+    motion: EffectSetting
+
+
 class EffectSettings(BaseModel):
-    """Unknown top-level keys (a saved flash, a 2c file's punch_in, pulse, ...) are ignored; a missing kind takes its default."""
+    """Unknown top-level keys (a saved flash, a 2c file's punch_in, pulse, ...) are ignored; a missing kind takes its default.
+
+    Motion's ladder, most specific first (setcut.edit.effects.motion_at): a cut's own (Shot.motion),
+    the section's (`parts`), the part kind's (`kinds`), the song's (`songs`), the whole set's
+    (`motion`). Cut, section and kind are absolute; song and whole set are scaled by the part's factor."""
 
     motion: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     parts: list[PartEffects] = Field(default_factory=list)
+    kinds: dict[PartKind, EffectSetting] = Field(default_factory=dict)
+    songs: list[SongEffects] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
