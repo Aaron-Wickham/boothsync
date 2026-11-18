@@ -65,8 +65,23 @@ def test_colour_frame_without_a_proxy_is_no_picture(client, rig):
 def test_clip_crowd_setting(client, rig):
     pid, loud, quiet = rig
     base = f"/api/projects/{pid}/clips"
-    assert client.get(base).json()["crowd"] == {"camera_id": None, "level": "off"}
-    assert client.patch(f"{base}/crowd", json={"level": "low", "camera_id": loud}).json() == {"camera_id": loud, "level": "low"}
-    assert client.get(base).json()["crowd"]["level"] == "low"
+    assert client.get(base).json()["crowd"] == {"camera_id": None, "level": "off", "custom_db": -15}
+    assert client.patch(f"{base}/crowd", json={"level": "low", "camera_id": loud}).json() == {"camera_id": loud, "level": "low", "custom_db": -15}
+    assert client.patch(f"{base}/crowd", json={"level": "custom", "custom_db": -22}).json()["custom_db"] == -22
+    assert client.patch(f"{base}/crowd", json={"custom_db": -31}).status_code == 400
+    assert client.get(base).json()["crowd"]["level"] == "custom"
     assert client.patch(f"{base}/crowd", json={"camera_id": quiet}).status_code == 400  # no sound
     assert client.patch(f"{base}/crowd", json={"level": "max"}).status_code == 400
+
+
+def test_custom_crowd_uses_the_sliders_db(client, rig, monkeypatch):
+    pid, *_ = rig
+    gen(client, pid)
+    monkeypatch.setattr(export_api, "_matched_gain", lambda *a, **k: 3.0)
+    v = client.patch(url(pid, "/settings"), json={"crowd_level": "custom", "crowd_custom_db": -21}).json()
+    assert v["settings"]["crowd_custom_db"] == -21
+    project = client.app.state.services.load(pid)
+    assert export_api.crowd_db(project, None, "c", "custom", (0.0, 240.0), custom_db=-21) == -18.0
+    assert export_api.crowd_db(project, None, "c", "medium", (0.0, 240.0), custom_db=-21) == -9.0
+    assert export_api.crowd_db(project, None, "c", "off", (0.0, 240.0), custom_db=-21) is None
+    assert client.patch(url(pid, "/settings"), json={"crowd_custom_db": 1}).status_code == 400

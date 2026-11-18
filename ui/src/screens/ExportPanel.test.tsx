@@ -3,7 +3,7 @@
  * Fade lengths, and the one amber Export button with its result. The engine is a small fake: the settings live
  * in `state`, and each answer clamps them the way the engine does (limits from the picture and the room camera).
  */
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapters, ChapterLine, ColourView, ExportSettings, ExportView, RoomCamera } from "../api/types";
@@ -31,7 +31,7 @@ const ALL_CAMS: RoomCamera[] = [
   { camera_id: "c2", label: "GOPRO 2", has_sound: true, lead_max_s: 9, tail_max_s: 30 },
   { camera_id: "c3", label: "Phone", has_sound: false, lead_max_s: 0, tail_max_s: 0 },
 ];
-const DEFAULTS: ExportSettings = { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 };
+const DEFAULTS: ExportSettings = { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 };
 const FILE = "/Volumes/T7/012/exports/SET 012 full set 2026-11-18 2140.xml";
 
 let CAMS: RoomCamera[] = ALL_CAMS;
@@ -598,5 +598,18 @@ describe("Export panel: matched camera colour", () => {
     expect(within(dlg).getByText("No picture from this camera here.")).toBeInTheDocument();
     fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("Export panel: the crowd's exact level", () => {
+  it("the slider sits on the preset's level, and a custom level reads as Custom with no preset picked", async () => {
+    await mount({ crowd_level: "medium" });
+    expect(within(panel()).getByRole("slider", { name: "Crowd under the music, exact level" })).toHaveValue("-12");
+    cleanup();
+    await mount({ crowd_level: "custom", crowd_custom_db: -21 });
+    expect(within(panel()).getByRole("slider", { name: "Crowd under the music, exact level" })).toHaveValue("-21");
+    expect(within(panel()).getByText("Custom · 21 dB under the master.")).toBeInTheDocument();
+    const levels = within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
+    expect(within(levels).queryByRole("radio", { checked: true })).toBeNull();
   });
 });

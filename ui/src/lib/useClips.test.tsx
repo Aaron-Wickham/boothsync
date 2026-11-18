@@ -294,26 +294,26 @@ function result_(clips: Clip[], added: ClipsResult["added"] = null, existing: st
 
 describe("useClips: the clips' crowd sound", () => {
   it("reads it with the clips, draws a change at once and keeps the engine's answer", async () => {
-    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "low" } });
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "low", custom_db: -15 } });
     const hook = renderHook(() => useClips("p1"));
     await waitFor(() => expect(hook.result.current.crowd.level).toBe("low"));
-    mocked.patchClipCrowd.mockResolvedValue({ camera_id: "c1", level: "high" });
+    mocked.patchClipCrowd.mockResolvedValue({ camera_id: "c1", level: "high", custom_db: -15 });
     await act(async () => {
       expect(await hook.result.current.setCrowd({ level: "high", camera_id: "c1" })).toBe(true);
     });
     expect(mocked.patchClipCrowd).toHaveBeenCalledWith("p1", { level: "high", camera_id: "c1" });
-    expect(hook.result.current.crowd).toEqual({ camera_id: "c1", level: "high" });
+    expect(hook.result.current.crowd).toEqual({ camera_id: "c1", level: "high", custom_db: -15 });
   });
 
   it("rolls back and keeps the error when the engine refuses", async () => {
-    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "off" } });
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "off", custom_db: -15 } });
     const hook = renderHook(() => useClips("p1"));
     await waitFor(() => expect(hook.result.current.status).toBe("ready"));
     mocked.patchClipCrowd.mockRejectedValue(new ApiError(400, "invalid_body", "Phone has no sound."));
     await act(async () => {
       expect(await hook.result.current.setCrowd({ camera_id: "c3" })).toBe(false);
     });
-    expect(hook.result.current.crowd).toEqual({ camera_id: null, level: "off" });
+    expect(hook.result.current.crowd).toEqual({ camera_id: null, level: "off", custom_db: -15 });
     expect(hook.result.current.error?.code).toBe("invalid_body");
   });
 });

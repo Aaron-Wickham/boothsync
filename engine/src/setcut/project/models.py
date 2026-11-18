@@ -365,9 +365,17 @@ class Clip(BaseModel):
         return v
 
 
-CrowdLevel = Literal["off", "low", "medium", "high"]
+CrowdLevel = Literal["off", "low", "medium", "high", "custom"]
 # dB under the master's loudness during the music
 CROWD_DB: dict[str, float] = {"low": -18.0, "medium": -12.0, "high": -6.0}
+CROWD_CUSTOM_MIN, CROWD_CUSTOM_MAX = -30, 0
+
+
+def crowd_offset(level: str, custom_db: int) -> float | None:
+    """dB under the master for a crowd level (custom: the slider's own value); None when off."""
+    if level == "off":
+        return None
+    return float(custom_db) if level == "custom" else CROWD_DB[level]
 
 
 class ExportSettings(BaseModel):
@@ -376,6 +384,7 @@ class ExportSettings(BaseModel):
     room_camera_id: str | None = None
     # the room camera's sound kept under the master during the music
     crowd_level: CrowdLevel = "off"
+    crowd_custom_db: int = Field(default=-15, ge=CROWD_CUSTOM_MIN, le=CROWD_CUSTOM_MAX)  # used when "custom"
     picture_fade_s: float = 1.0
     room_fade_s: float = 1.0
     crossfade_s: float = 2.0
@@ -394,6 +403,7 @@ class ClipCrowd(BaseModel):
 
     camera_id: str | None = None
     level: CrowdLevel = "off"
+    custom_db: int = Field(default=-15, ge=CROWD_CUSTOM_MIN, le=CROWD_CUSTOM_MAX)  # used when "custom"
 
 
 class ColourMatch(BaseModel):

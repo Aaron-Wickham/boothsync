@@ -18,6 +18,7 @@ The look follows the mockup row "Crowd sound and matched camera colour" on the D
 ### 2.1 Settings
 - **Full set.** A new field `ExportSettings.crowd_level` takes `"off" | "low" | "medium" | "high"` and defaults to `"off"`. The crowd camera is the room-sound camera (`room_camera_for`), so there is only one camera choice on the panel.
 - **Clips.** A new field `Project.clip_crowd: ClipCrowd(camera_id: str | None = None, level = "off")`. One setting covers every clip. With no `camera_id`, the clips use the full set's room camera.
+- **Exact level** (added on the user's ask): a slider from −30 to 0 dB in 1 dB steps under the presets. Moving it sets `crowd_level` / `level` to `"custom"` with `crowd_custom_db` / `custom_db`; a preset moves the slider to its own value.
 - **Levels**, relative to the master's loudness during the music:
   - Low: −18 dB;
   - Medium: −12 dB;
