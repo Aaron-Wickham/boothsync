@@ -1308,7 +1308,6 @@ describe("Import screen", () => {
 
     it("Help → Show the Import tour reopens it", async () => {
       localStorage.setItem("setcut:tour:import", "1");
-  localStorage.setItem("setcut:tour:sync", "1");
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
       expect(screen.queryByRole("dialog", { name: "Master audio" })).not.toBeInTheDocument();

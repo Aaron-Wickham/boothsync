@@ -12,7 +12,7 @@ import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { continueGateText, rerunConfirmText, rerunPlan, reviewOrder, summaryCounts, syncStrip } from "../lib/syncReview";
+import { continueGateText, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -103,16 +103,26 @@ export default function SyncReview() {
   }, [selected]);
 
   const attentionRows = rows.filter((r) => needsAttention(project.sync[r.recording.id], failed.has(r.recording.id)));
-  const counts = summaryCounts(project, jobs);
+  const statusOf = (r: SyncRow) => rowStatus(project.sync[r.recording.id], r.syncJob);
+  // never synced: reachable ones (what Sync all would sync, as rerunPlan) block Continue; the rest go through the soft gate
+  const reachable = (r: SyncRow) => !!project.master_audio && r.recording.media.length > 0 && !r.recording.offline;
+  const unsynced = rows.filter((r) => statusOf(r) === "pending");
+  const notSynced = unsynced.filter(reachable).length;
   const step = syncStrip({
     attention: attentionRows.length,
-    needsOffset: attentionRows.filter((r) => project.sync[r.recording.id]?.status === "manual_required").length,
-    running: counts.running,
-    notSynced: counts.pending,
+    needsOffset: attentionRows.filter((r) => statusOf(r) === "manual_required").length,
+    failed: attentionRows.filter((r) => statusOf(r) === "failed").length,
+    running: rows.filter((r) => statusOf(r) === "running").length,
+    notSynced,
+    unreachable: unsynced.length - notSynced,
+    noMaster: !project.master_audio,
     etaMin: stats.etaMin,
   });
-  // attention: a plain Continue behind the soft gate; running or never synced: disabled with the reason; all checked: the primary
-  const continueMode: "gate" | "blocked" | "go" = attentionRows.length > 0 ? "gate" : step.enabled ? "go" : "blocked";
+  // what the soft gate lists: everything that needs you, plus never-synced recordings Sync all can't reach
+  const gateRows = [...attentionRows, ...unsynced.filter((r) => !reachable(r))];
+  // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 and nothing blocks, the screen
+  // has no primary: the inspector's Accept becomes the amber one in Task 4.
+  const continueMode: "gate" | "blocked" | "go" = !step.enabled ? "blocked" : gateRows.length > 0 ? "gate" : "go";
   const anyResult = rows.some((r) => project.sync[r.recording.id]);
 
   // ---- re-run all ----
@@ -142,8 +152,8 @@ export default function SyncReview() {
         ? null // the button says "Sync running…"
         : plan.count === 0
           ? plan.manualKept > 0
-            ? "Nothing to re-run: every recording is set by hand."
-            : "Nothing to re-run: no recording is online with media."
+            ? "Nothing to sync: every recording is set by hand."
+            : "Nothing to sync: no recording is online with media."
           : null;
   const askRerun = () => {
     setRerunError(null);
@@ -230,6 +240,20 @@ export default function SyncReview() {
 
   const sel = rows.find((r) => r.recording.id === selected);
   const blockedReason = continueMode === "blocked" && step.reason ? step.reason : null;
+  const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0;
+  const syncAllButton = (
+    <button type="button" className="btn primary" disabled={syncAllDisabled} onClick={askRerun}>
+      {rerunBusy ? "Starting…" : "Sync all"}
+    </button>
+  );
+  const stripAction =
+    step.action === "sync" ? (
+      syncAllButton
+    ) : step.action === "master" ? (
+      <Link to={`/p/${project.id}/import`} className="next-step-link">
+        Go to Import
+      </Link>
+    ) : null;
   const continueButton = (
     <>
       {blockedReason && (
@@ -239,7 +263,7 @@ export default function SyncReview() {
       )}
       <button
         type="button"
-        className={continueMode === "go" ? "btn primary" : "btn"}
+        className={continueMode === "go" && step.action === "continue" ? "btn primary" : "btn"}
         disabled={continueMode === "blocked"}
         aria-describedby={blockedReason ? reasonId : undefined}
         onClick={tryContinue}
@@ -254,15 +278,17 @@ export default function SyncReview() {
       <div className="sync-head">
         <h1>Sync</h1>
         <div className="right">
-          {rerunReason && <span className="reason muted">{rerunReason}</span>}
-          <button type="button" className="btn ghost" disabled={readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0} onClick={askRerun}>
-            {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : anyResult ? "Sync all again…" : "Sync all"}
-          </button>
+          {anyResult && rerunReason && <span className="reason muted">{rerunReason}</span>}
+          {anyResult && (
+            <button type="button" className="btn ghost" disabled={syncAllDisabled} onClick={askRerun}>
+              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : "Sync all again…"}
+            </button>
+          )}
         </div>
       </div>
       {!noRecordings && (
         <div className="sync-strip">
-          <NextStepStrip title={step.title} action={continueButton}>
+          <NextStepStrip title={step.title} secondary={stripAction ? continueButton : undefined} action={stripAction ?? continueButton}>
             {step.body}
           </NextStepStrip>
         </div>
@@ -276,7 +302,7 @@ export default function SyncReview() {
           </button>
         </div>
       )}
-      {!project.master_audio && (
+      {noRecordings && !project.master_audio && (
         <div className="notice stack-gap" role="status">
           <span className="grow">Set the master audio on Import to sync.</span>
           <Link to={`/p/${project.id}/import`}>Go to Import</Link>
@@ -357,10 +383,10 @@ export default function SyncReview() {
           }}
           onCancel={() => {
             setGateOpen(false);
-            if (attentionRows[0]) open(attentionRows[0].recording.id);
+            if (gateRows[0]) open(gateRows[0].recording.id);
           }}
         >
-          {continueGateText(attentionRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)) })))}
+          {continueGateText(gateRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)) })))}
         </ConfirmDialog>
       )}
     </>

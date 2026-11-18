@@ -268,7 +268,7 @@ export function rerunPlan(project: Project): RerunPlan {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function rerunConfirmText(plan: RerunPlan): string {
-  const parts = [`Re-run sync for ${plural(plan.count, "recording", "recordings")}?`];
+  const parts = [`Sync ${plural(plan.count, "recording", "recordings")} again?`];
   if (plan.nudges) parts.push(`${plural(plan.nudges, "nudge", "nudges")} will be replaced.`);
   if (plan.manualKept) parts.push(`${plural(plan.manualKept, "offset set by hand is", "offsets set by hand are")} kept.`);
   return parts.join(" ");
@@ -360,42 +360,67 @@ export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [str
 }
 
 export interface StripInput {
+  /** needs a listen, lining up by hand, or a failed sync */
   attention: number;
   needsOffset: number;
+  /** of `attention`: the sync job failed */
+  failed: number;
   running: number;
+  /** never synced and reachable by Sync all (see rerunPlan) */
   notSynced: number;
+  /** never synced and out of reach (offline, no media): the soft gate, never a block */
+  unreachable: number;
+  noMaster: boolean;
   etaMin: number | null;
 }
 export interface StripState {
   title: string;
   body: string;
-  action: "continue" | null;
+  /** the strip's own action: "continue" (primary once enabled), "sync" (Sync all, primary), "master" (a link to Import), null (no primary) */
+  action: "continue" | "sync" | "master" | null;
+  /** Continue can be pressed (possibly through the soft gate) */
   enabled: boolean;
+  /** why Continue is disabled; "" when it is not */
   reason: string;
 }
 
-/** The Sync strip: attention first (the inspector owns the amber), then running, never-synced, all checked. */
+/**
+ * The Sync strip. No master first; then running or reachable-but-never-synced block Continue whatever
+ * else needs attention; attention (the inspector owns the amber), running, never-synced, out of reach, all checked.
+ */
 export function syncStrip(c: StripInput): StripState {
   const rec = (n: number) => plural(n, "recording", "recordings");
+  const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left.`;
+  if (c.noMaster) return { title: "Set the master audio first.", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
+  const reason = c.running > 0 ? "Waiting for sync" : c.notSynced > 0 ? `${rec(c.notSynced)} not synced yet.` : "";
   if (c.attention > 0) {
-    const listen = c.attention - c.needsOffset;
-    const title =
-      c.needsOffset > 0
-        ? `${rec(c.needsOffset)} ${c.needsOffset === 1 ? "needs" : "need"} lining up by hand${listen > 0 ? `, ${listen} ${listen === 1 ? "needs" : "need"} a listen` : ""}.`
-        : `${rec(c.attention)} ${c.attention === 1 ? "needs" : "need"} a listen.`;
-    return { title, body: "Play each one. If the master and the camera sound like one track, accept it.", action: null, enabled: false, reason: "" };
+    const listen = c.attention - c.needsOffset - c.failed;
+    const verb = (n: number, one: string, many: string) => (n === 1 ? one : many);
+    const parts: [number, string][] = [
+      [c.needsOffset, verb(c.needsOffset, "needs", "need") + " lining up by hand"],
+      [listen, verb(listen, "needs", "need") + " a listen"],
+      [c.failed, "couldn't sync"],
+    ];
+    const shown = parts.filter(([n]) => n > 0);
+    const title = shown.map(([n, words], i) => `${i === 0 ? rec(n) : n} ${words}`).join(", ") + ".";
+    const how =
+      c.failed > 0
+        ? "Play each one and accept it if it sounds right. For the ones that couldn't sync, press Try again."
+        : "Play each one. If the master and the camera sound like one track, accept it.";
+    const waiting = c.running > 0 ? ` Syncing ${rec(c.running)}…${eta ? ` ${eta}` : ""}` : c.notSynced > 0 ? ` ${rec(c.notSynced)} not synced yet.` : "";
+    return { title, body: how + waiting, action: null, enabled: !reason, reason };
   }
   if (c.running > 0) {
-    const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left. `;
-    return { title: `Syncing ${rec(c.running)}…`, body: `${eta}You can listen to the ones that are done.`, action: "continue", enabled: false, reason: "Waiting for sync" };
+    return { title: `Syncing ${rec(c.running)}…`, body: `${eta ? `${eta} ` : ""}You can listen to the ones that are done.`, action: "continue", enabled: false, reason };
   }
-  if (c.notSynced > 0) {
+  if (c.notSynced > 0) return { title: `${rec(c.notSynced)} not synced yet.`, body: "Sync all to start.", action: "sync", enabled: false, reason };
+  if (c.unreachable > 0) {
     return {
-      title: `${rec(c.notSynced)} not synced yet.`,
-      body: "Sync all to start.",
-      action: "continue",
-      enabled: false,
-      reason: `${rec(c.notSynced)} not synced yet. Sync all to start.`,
+      title: `${rec(c.unreachable)} can't sync.`,
+      body: `${c.unreachable === 1 ? "Its drive is offline or it has no files." : "Their drives are offline or they have no files."} Reconnect ${c.unreachable === 1 ? "it" : "them"} on Import, or continue without ${c.unreachable === 1 ? "it" : "them"}.`,
+      action: null,
+      enabled: true,
+      reason: "",
     };
   }
   return { title: "All checked: continue to Drops.", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
