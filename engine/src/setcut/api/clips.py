@@ -55,11 +55,11 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
 
 @router.patch("/crowd")
 def patch_crowd(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
-    """Body: a partial {camera_id, level}: the crowd sound every clip gets. 400 invalid_body (a camera
+    """Body: a partial {camera_id, level, custom_db}: the crowd sound every clip gets. 400 invalid_body (a camera
     without sound too). Answers the new setting."""
     svc.store.project_dir(project_id)
-    if not isinstance(body, dict) or set(body) - {"camera_id", "level"}:
-        raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with any of: camera_id, level."})
+    if not isinstance(body, dict) or set(body) - {"camera_id", "level", "custom_db"}:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with any of: camera_id, level, custom_db."})
     out: dict = {}
 
     def apply(p: Project) -> None:

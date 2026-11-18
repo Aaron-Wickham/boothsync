@@ -4,15 +4,14 @@
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import { clipCrowdPreviewUrl } from "../../api/client";
-import type { Camera, Clip, CrowdLevel } from "../../api/types";
+import type { Camera, Clip } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
 import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { MenuButton, type MenuItem } from "../../ui/Menu";
-import { Segmented } from "../../ui/Segmented";
 import CamChip from "../CamChip";
-import { CROWD_NOTES, CROWD_OPTIONS } from "../ExportPanel";
+import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
 
@@ -95,11 +94,11 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
           }
         />
       </div>
-      <Segmented<CrowdLevel>
+      <CrowdLevelControl
         label="Crowd sound"
-        options={CROWD_OPTIONS}
-        value={crowd.level}
-        onChange={(v) => void hook.setCrowd({ level: v })}
+        level={crowd.level}
+        customDb={crowd.custom_db}
+        onChange={(level, db) => void hook.setCrowd(db === undefined ? { level } : { level, custom_db: db })}
         disabled={off || noSound}
         describedBy={describedBy}
       />
@@ -108,7 +107,7 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
           {hearing ? "■ Stop" : "▶ Hear the crowd"}
         </Button>
         <span className="muted help" id={`${id}-note`}>
-          {crowd.level === "off" ? CROWD_NOTES.off : `${CROWD_NOTES[crowd.level]} Same in every clip.`}
+          {crowd.level === "off" ? crowdNote("off", crowd.custom_db) : `${crowdNote(crowd.level, crowd.custom_db)} Same in every clip.`}
         </span>
       </div>
       {hearError && (

@@ -67,7 +67,7 @@ def test_view_without_an_edit_is_blocked(client, rig):
     assert v["status"] == "blocked" and v["blocked_reason"] == "no_edit" and v["done"] is False
     assert v["music"] == [0.0, 240.0]
     assert v["room_camera_id"] == loud
-    assert v["settings"] == {"lead_s": 15, "tail_s": 15, "room_camera_id": None, "crowd_level": "off", "picture_fade_s": 1.0,
+    assert v["settings"] == {"lead_s": 15, "tail_s": 15, "room_camera_id": None, "crowd_level": "off", "crowd_custom_db": -15, "picture_fade_s": 1.0,
                              "room_fade_s": 1.0, "crossfade_s": 2.0}
     assert v["last_export"] is None
     assert {c["camera_id"]: c["has_sound"] for c in v["cameras"]} == {loud: True, rig[2]: False}

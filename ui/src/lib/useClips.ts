@@ -60,7 +60,7 @@ export interface ClipsHook {
   setCrowd: (patch: Partial<ClipCrowd>) => Promise<boolean>;
 }
 
-const NO_CROWD: ClipCrowd = { camera_id: null, level: "off" };
+const NO_CROWD: ClipCrowd = { camera_id: null, level: "off", custom_db: -15 };
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 

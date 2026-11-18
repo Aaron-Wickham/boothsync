@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportPreviewUrl } from "../api/client";
-import type { CrowdLevel, ExportResult, ExportSettings, ExportView, Project } from "../api/types";
+import type { ExportResult, ExportSettings, ExportView, Project } from "../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
@@ -33,13 +33,13 @@ import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
-import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import CamChip from "./CamChip";
 import { ExportChapters } from "./ExportChapters";
 import { ColourMatchSection } from "./ColourMatch";
+import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
 
 export type { FadePreview };
@@ -312,11 +312,11 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
         Crowd under the music
       </h4>
       <p className="muted help">Keeps a little of the room under your master the whole way through, so the set sounds live.</p>
-      <Segmented<CrowdLevel>
+      <CrowdLevelControl
         label="Crowd under the music"
-        options={CROWD_OPTIONS}
-        value={crowd}
-        onChange={(v) => void patch({ crowd_level: v })}
+        level={crowd}
+        customDb={view.settings.crowd_custom_db}
+        onChange={(level, db) => void patch(db === undefined ? { crowd_level: level } : { crowd_level: level, crowd_custom_db: db })}
         disabled={noSound}
         describedBy={noSound ? why : undefined}
       />
@@ -330,7 +330,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
           {hearing === "crowd" ? "■ Stop" : `▶ Hear the crowd${crowdWhere}`}
         </Button>
         <span className="muted help" id={`${why}-crowdnote`}>
-          {CROWD_NOTES[crowd]}
+          {crowdNote(crowd, view.settings.crowd_custom_db)}
         </span>
       </div>
       {hearError && (
@@ -341,21 +341,6 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
     </div>
   );
 }
-
-export const CROWD_OPTIONS: RadioOption<CrowdLevel>[] = [
-  { value: "off", label: "Off" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Medium" },
-  { value: "high", label: "High" },
-];
-
-/** What each level means, beside Hear it (engine CROWD_DB). */
-export const CROWD_NOTES: Record<CrowdLevel, string> = {
-  off: "Only the master during the music.",
-  low: "18 dB under the master.",
-  medium: "12 dB under the master.",
-  high: "6 dB under the master.",
-};
 
 const FADES: { key: keyof typeof FADE_DEFAULTS; label: string; term: string }[] = [
   { key: "picture_fade_s", label: "Picture fade", term: "Picture" },

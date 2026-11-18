@@ -37,7 +37,7 @@ from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import audio_channels
 from setcut.edit.footage import recording_spans
 from setcut.export.timeline import ExportSequence, Lumetri
-from setcut.project.models import CROWD_DB, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
+from setcut.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
 from setcut.sync.service import to_recording
 
 router = APIRouter(prefix="/api/projects/{project_id}/export")
@@ -136,16 +136,17 @@ CROWD_AT = (0.25, 0.5, 0.75)  # where in the music the crowd's gain is measured
 
 
 def crowd_db(project: Project, master: Path, cam: str | None, level: str, span: tuple[float, float],
-             unread: list[str] | None = None) -> float | None:
+             unread: list[str] | None = None, custom_db: int = -15) -> float | None:
     """The crowd's gain (dB) under the music: the camera matched to the master's loudness over three
     stretches of the music (the median), plus the level's offset, capped at Premiere's ceiling. None
     when the level is off or there is no camera."""
-    if level == "off" or cam is None:
+    offset = crowd_offset(level, custom_db)
+    if offset is None or cam is None:
         return None
     m0, m1 = span
     gains = [_matched_gain(project, master, cam, m0 + (m1 - m0) * f - WINDOW_S / 2, m0 + (m1 - m0) * f + WINDOW_S / 2,
                            unread) for f in CROWD_AT]
-    return min(MAX_DB, float(np.median(gains)) + CROWD_DB[level])
+    return min(MAX_DB, float(np.median(gains)) + offset)
 
 
 _COLOUR: dict[str, list[CameraMatch]] = {}
@@ -189,7 +190,7 @@ def clip_extras(project: Project, shots, span: tuple[float, float], master: Path
     """The crowd and colour every clip gets (the full set's shots pick the default colour reference)."""
     cc = project.clip_crowd
     cam = cc.camera_id or room_camera_for(project, project.export_settings, span)
-    db = crowd_db(project, master, cam, cc.level, span) if master is not None else None
+    db = crowd_db(project, master, cam, cc.level, span, custom_db=cc.custom_db) if master is not None else None
     return ClipExtras(crowd_camera_id=cam, crowd_db=db, colour=colour_lumetri(project, shots, span))
 
 
@@ -223,7 +224,7 @@ def _sequence(es: EditService, pid: str):
                             _gains(c.project, settings, master, span, unread, capped),
                             channels=audio_channels,
                             crowd_db=crowd_db(c.project, master, room_camera_for(c.project, settings, span),
-                                              settings.crowd_level, span, unread),
+                                              settings.crowd_level, span, unread, settings.crowd_custom_db),
                             colour=colour_lumetri(c.project, edit.shots, span))
     return seq, write_xmeml([seq]), c, eff, unread, capped
 
@@ -630,7 +631,7 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
                 raise ApiError(404, {"error": "unknown_clip", "detail": "That clip is no longer in the bank."})
             cc = project.clip_crowd
             cam = cc.camera_id or room_camera_for(project, settings, span)
-            db = crowd_db(project, master, cam, cc.level, span)
+            db = crowd_db(project, master, cam, cc.level, span, custom_db=cc.custom_db)
             w0, w1 = clip.start, min(clip.end, clip.start + MAX_CLIP_S)
             mix = clip_samples(master, w0, w1, CLIP_SR)
             if db is not None:
@@ -642,7 +643,7 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
             raise _too_short(exc) from None
         plan = fade_plan(settings, span, eff.lead_s, eff.tail_s)
         cam = room_camera_for(project, settings, span)
-        cdb = crowd_db(project, master, cam, settings.crowd_level, span)
+        cdb = crowd_db(project, master, cam, settings.crowd_level, span, custom_db=settings.crowd_custom_db)
         crowd = 10 ** (cdb / 20) if cdb is not None else 0.0
         x = settings.crossfade_s
         if which == "crowd":

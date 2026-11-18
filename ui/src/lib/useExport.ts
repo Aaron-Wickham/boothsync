@@ -49,6 +49,7 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   tail_s: "Change the tail",
   room_camera_id: "Change the room sound",
   crowd_level: "Change the crowd sound",
+  crowd_custom_db: "Change the crowd sound",
   picture_fade_s: "Change the picture fade",
   room_fade_s: "Change the room fade",
   crossfade_s: "Change the crossfade",

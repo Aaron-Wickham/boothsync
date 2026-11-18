@@ -21,7 +21,7 @@ const mount = () =>
   render(<ClipCrowdSection projectId="p1" clip={CLIP} cameras={CAMS} hook={{ crowd, setCrowd } as unknown as ClipsHook} roomCameraId="c2" off={false} player={player} />);
 
 beforeEach(() => {
-  crowd = { camera_id: null, level: "off" };
+  crowd = { camera_id: null, level: "off", custom_db: -15 };
   setCrowd = vi.fn().mockResolvedValue(true);
   player = fakePlayer();
 });
@@ -45,7 +45,7 @@ describe("Clip panel: crowd sound", () => {
   });
 
   it("Hear the crowd plays this clip's mix from the engine", async () => {
-    crowd = { camera_id: "c1", level: "high" };
+    crowd = { camera_id: "c1", level: "high", custom_db: -15 };
     mount();
     expect(screen.getByText("6 dB under the master. Same in every clip.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "▶ Hear the crowd" }));

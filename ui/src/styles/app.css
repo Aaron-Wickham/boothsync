@@ -952,6 +952,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* ---- Export: crowd under the music, matched camera colour (spec 2026-11-18-multicut-crowd-and-colour) ---- */
 .export-crowd-title { margin: var(--sp-3) 0 0; font-size: var(--fs-md); font-weight: 500; color: var(--text); }
 .export-room .segmented, .clip-crowd .segmented { width: 100%; }
+.crowd-slider { gap: var(--sp-2); }
+.crowd-slider .term { flex: none; font-size: var(--fs-sm); }
+.crowd-slider .slider { flex: 1; min-width: 0; }
+.crowd-db { flex: none; min-width: 48px; text-align: right; font-size: var(--fs-sm); }
 .export-room .segmented [role="radio"], .clip-crowd .segmented [role="radio"] { flex: 1; }
 .export-room .btn.sm, .clip-crowd .btn.sm { flex: none; white-space: nowrap; }
 .colour-cams { border: 1px solid var(--border); border-radius: var(--r-sm); }
