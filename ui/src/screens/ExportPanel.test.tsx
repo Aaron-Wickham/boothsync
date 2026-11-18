@@ -613,3 +613,49 @@ describe("Export panel: the crowd's exact level", () => {
     expect(within(levels).queryByRole("radio", { checked: true })).toBeNull();
   });
 });
+
+describe("Export panel: where the music starts and ends", () => {
+  it("shows the music's span; Change moves an edge to the master's start or the playhead, or back", async () => {
+    const set = vi.fn();
+    state = { ...DEFAULTS };
+    function WithMusic({ edited }: { edited: boolean }) {
+      const exp = useExport("p1");
+      return (
+        <ExportPanel
+          project={PROJECT}
+          exp={exp}
+          player={player}
+          music={{ duration: 2025, edited: { start: edited, end: false }, now: () => 5.4, set, off: null }}
+        />
+      );
+    }
+    const { unmount } = render(
+      <MemoryRouter>
+        <ToastProvider>
+          <WithMusic edited={false} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "Export to Premiere" });
+    expect(within(panel()).getByText("1:40 – 31:40")).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Change where the music starts or ends" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Starts at the master's start/ }));
+    expect(set).toHaveBeenLastCalledWith("start", 0);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Change where the music starts or ends" }));
+    expect(screen.getByRole("menuitem", { name: /Starts at the playhead 0:05/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Back to what MultiCut found/ })).toBeNull();
+    unmount();
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <WithMusic edited={true} />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "Export to Premiere" });
+    expect(within(panel()).getByText(/set by you/)).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Change where the music starts or ends" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Back to what MultiCut found/ }));
+    expect(set).toHaveBeenLastCalledWith("start", null);
+  });
+});

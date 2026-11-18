@@ -50,7 +50,7 @@ from setcut.analysis.grid import BEATS_PER_BAR, CONF_THRESHOLD, Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, GridStats, StoredAnalysis
 from setcut.analysis.structure import Drop, Song, parts as make_parts
 from setcut.project.models import (
-    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, NameOverride, SongCut,
+    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, MusicBound, NameOverride, SongCut,
 )
 
 MATCH_BEATS = 2.0  # an override names a drop within this many beats of it
@@ -438,6 +438,22 @@ def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop], songs: 
     return out
 
 
+MIN_MUSIC_S = 10.0  # the music lasts at least this long, however its edges are set
+
+
+def music_span_of(stored: StoredAnalysis, ov: AnalysisOverrides) -> tuple[float, float]:
+    """The music's [start, end]: the analysis', with the user's start / end (music_bounds) over it."""
+    m0, m1 = stored.music_span
+    for b in ov.music_bounds:
+        if b.edge == "start":
+            m0 = b.t
+        else:
+            m1 = b.t
+    m0 = min(max(0.0, m0), stored.duration_s)
+    m1 = min(max(0.0, m1), stored.duration_s)
+    return (m0, m1)
+
+
 def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> EffectiveAnalysis:
     flags = {k: [False] * len(getattr(ov, k)) for k in AnalysisOverrides.model_fields}
     # confirms first, on the analysed contested stretches: a later bar shift over a confirmed range
@@ -448,6 +464,9 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
     flags["bar_shifts"] = shift_orphans
     drops = _effective_drops(stored, ov, g, flags)
     songs = _effective_songs(stored, ov, g, flags)
+    span = music_span_of(stored, ov)
+    # the songs stay the analysis' own: the export stretches the first and last cuts to its start and end, and
+    # leaving the songs alone keeps every cut current (the edit's inputs don't include the music span)
     as_drops = [Drop(**{k: v for k, v in d.model_dump().items() if k in Drop.model_fields}) for d in drops]
     for d, e in zip(as_drops, drops):
         d.promoted = e.visible  # every shown drop makes parts
@@ -465,7 +484,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
                  for k in AnalysisOverrides.model_fields}
     return EffectiveAnalysis(
         stamp=stored.stamp, created_at=stored.created_at, duration_s=stored.duration_s,
-        music_span=stored.music_span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
+        music_span=span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
         energy=_energy(stored, g, shifted), mix=stored.mix, drops=drops, songs=songs, parts=parts,
         overrides=overrides, timings=stored.timings, kick_cuts=stored.kick_cuts,
         missed=_missed(stored, g, drops, songs,
@@ -544,6 +563,13 @@ class ConfirmDrop(_Op):
     t: float
 
 
+class SetMusicEdge(_Op):
+    """Where the music starts or ends (master seconds); t null = back to the analysis' own."""
+
+    op: Literal["set_music_start", "set_music_end"]
+    t: float | None = None
+
+
 class DismissPossible(_Op):
     """"Not a drop": mark a possible drop as dismissed (it stays a possible drop)."""
 
@@ -582,7 +608,7 @@ class Restore(_Op):
 
 Op = Annotated[
     Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset,
-          ConfirmBars, ConfirmDrop, DismissPossible, Restore],
+          ConfirmBars, ConfirmDrop, DismissPossible, SetMusicEdge, Restore],
     Field(discriminator="op"),
 ]
 
@@ -777,6 +803,15 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             raise ValueError(f"the drop at {_fmt(d.t)} is off the bar line; move it onto a bar line first")
         if not d.confirmed:  # a sure drop too: the Drops step confirms every found drop (Phase 4a)
             ov.drops_confirmed.append(DropRef(t=d.t))
+    elif isinstance(op, SetMusicEdge):
+        edge = "start" if op.op == "set_music_start" else "end"
+        ov.music_bounds = [b for b in ov.music_bounds if b.edge != edge]
+        if op.t is not None:
+            other = music_span_of(stored, ov)
+            m0, m1 = (op.t, other[1]) if edge == "start" else (other[0], op.t)
+            if m1 - m0 < MIN_MUSIC_S:
+                raise ValueError(f"the music must last at least {MIN_MUSIC_S:g} s (start {_fmt(m0)}, end {_fmt(m1)})")
+            ov.music_bounds.append(MusicBound(edge=edge, t=op.t))
     elif isinstance(op, DismissPossible):
         d = target_drop(op.t)
         if d.visible or d.anchor_t is None:

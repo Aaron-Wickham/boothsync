@@ -203,6 +203,13 @@ class BarRange(BaseModel):
     end: float
 
 
+class MusicBound(BaseModel):
+    """Where the user says the music starts or ends (master seconds), over the analysis' own."""
+
+    edge: Literal["start", "end"]
+    t: float
+
+
 class AnalysisOverrides(BaseModel):
     """User edits on top of the stored analysis (analysis.json). Keyed by time, never by the
     analysis' own ids, so they survive a re-analysis: at read time each is re-snapped to the
@@ -221,6 +228,8 @@ class AnalysisOverrides(BaseModel):
     drops_confirmed: list[DropRef] = Field(default_factory=list)  # a drop's time the user confirmed
     # possible drops the user said are "not a drop" (by their analysed time): still possible, marked
     drops_dismissed: list[DropRef] = Field(default_factory=list)
+    # the music's start / end set by the user (at most one of each): the export, fades and chapters follow
+    music_bounds: list[MusicBound] = Field(default_factory=list)
 
 
 CutRate = Literal[2, 4, 8, 16, 32]  # beats per shot

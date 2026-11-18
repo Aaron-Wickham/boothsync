@@ -328,7 +328,8 @@ export type OverrideKey =
   | "bar_shifts"
   | "bars_confirmed"
   | "drops_confirmed"
-  | "drops_dismissed";
+  | "drops_dismissed"
+  | "music_bounds";
 
 /** Every override list (the `restore` op's snapshot; `orphaned` flags may stay, the engine ignores them). */
 export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unknown>[]>>;
@@ -340,6 +341,7 @@ export type OverrideOp =
   | { op: "rename_song" | "rename_part"; t: number; name: string | null }
   | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
   | { op: "confirm_bars"; start: number; end: number }
+  | { op: "set_music_start" | "set_music_end"; t: number | null }
   | { op: "restore"; overrides: OverridesSnapshot };
 
 /** EffectiveAnalysis.model_dump(mode="json") */

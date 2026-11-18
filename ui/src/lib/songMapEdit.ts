@@ -219,6 +219,12 @@ export const edits = {
       target: to.t,
     };
   },
+  /** Where the music starts or ends (null: back to what the analysis found). The export, fades and chapters follow. */
+  setMusicEdge: (edge: "start" | "end", t: number | null): Edit => ({
+    ops: [{ op: edge === "start" ? "set_music_start" : "set_music_end", t }],
+    label: edge === "start" ? "Set where the music starts" : "Set where the music ends",
+    done: t === null ? `Music ${edge === "start" ? "start" : "end"} back to what MultiCut found.` : `The music now ${edge === "start" ? "starts" : "ends"} at ${fmtTime(t)}.`,
+  }),
   renameSong: (a: AnalysisData, index: number, name: string): Edit => {
     const s = a.songs[index];
     const n = cleanName(name);

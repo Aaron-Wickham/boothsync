@@ -34,3 +34,8 @@
 .drops-nav { flex-wrap: wrap; row-gap: 2px; }
 .drops-nav .drops-title { white-space: nowrap; font-size: var(--fs-md); }
 .drops-nav .drops-at { white-space: nowrap; }
+
+/* Export › Start and end: "Music 0:12 – 33:34 · Change ▾" */
+.export-music-span { gap: var(--sp-2); font-size: var(--fs-sm); }
+.export-music-span .term { min-width: 64px; }
+.export-music-span .menu { right: 0; left: auto; }
