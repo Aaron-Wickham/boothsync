@@ -469,7 +469,8 @@ describe("Drops strip and tour", () => {
     const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
     expect(go).toBeEnabled();
     expect(go).not.toHaveClass("primary");
-    expect(screen.getByRole("link", { name: "Drops, 4 to check" })).toBeInTheDocument();
+    // the step nav's count comes from the screen's status a render after the panel: wait for it, not read it
+    expect(await screen.findByRole("link", { name: "Drops, 4 to check" })).toBeInTheDocument();
     fireEvent.click(go);
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
   });

@@ -238,11 +238,15 @@ def test_35_minute_set_in_50_ms():
     bars, shots = bars_for(n), shots_for(n, every=4)
     f = fx(motion=ON, parts=[PartEffects(t=p[1] * P + 1, effects={"motion": ON}) for p in parts])
     place_effects(shots, a, bars, f)  # warm up
-    t0 = time.perf_counter()
-    out = place_effects(shots, a, bars, f)
-    dt = time.perf_counter() - t0
+    # This thread's own CPU time, best of 5: other work on the machine (a busy suite run) can't inflate it,
+    # while a slower algorithm still can't hide (it costs the same CPU every run). The bound is unchanged.
+    best = float("inf")
+    for _ in range(5):
+        t0 = time.thread_time()
+        out = place_effects(shots, a, bars, f)
+        best = min(best, time.thread_time() - t0)
     assert any(s.effects for s in out)
-    assert dt < 0.05, dt
+    assert best < 0.05, best
 
 
 def test_effects_hash_tracks_whether_a_shot_has_a_camera():

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 
-/** `.notice` (error adds `.error`). Warning and info share the quiet border. */
-export function Notice({ tone, children, action }: { tone: "info" | "warning" | "error"; children: ReactNode; action?: { label: string; onClick: () => void } }) {
+/** `.notice` (error adds `.error`). Warning and info share the quiet border. `id` names its words (a disabled control's aria-describedby). */
+export function Notice({ tone, children, action, id }: { tone: "info" | "warning" | "error"; children: ReactNode; action?: { label: string; onClick: () => void }; id?: string }) {
   return (
     <div className={`notice${tone === "error" ? " error" : tone === "warning" ? " warning" : ""}`}>
-      <p className="grow">{children}</p>
+      <p id={id} className="grow">
+        {children}
+      </p>
       {action && (
         <button type="button" className="btn" onClick={action.onClick}>
           {action.label}
