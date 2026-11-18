@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useLayer } from "../ui/layers";
 import type { ExportLimits } from "../api/types";
 import ExportHandles from "../components/ExportHandles";
 import type { FadePlan } from "../lib/exportFades";
@@ -9,15 +10,22 @@ const plan: FadePlan = { start: -14.6, end: 55.4, musicStart: 0.4, musicEnd: 40.
 const limits: ExportLimits = { lead_min: 1, lead_max: 20, tail_min: 1, tail_max: 16 };
 const view = { start: -30, end: 70 };
 
-function setup(over: { plan?: FadePlan; onChange?: (edge: "start" | "end", s: number) => void | Promise<unknown> } = {}) {
+function OpenLayer() {
+  useLayer(true, () => {});
+  return null;
+}
+
+function setup(over: { plan?: FadePlan; onChange?: (edge: "start" | "end", s: number) => void | Promise<unknown>; layer?: boolean; view?: { start: number; end: number } } = {}) {
   const onChange = vi.fn(over.onChange ?? (() => Promise.resolve()));
+  const onReveal = vi.fn();
   const parentDown = vi.fn();
   const r = render(
     <div onPointerDown={parentDown}>
-      <ExportHandles view={view} widthPx={1000} plan={over.plan ?? plan} limits={limits} onChange={onChange} />
+      <ExportHandles view={over.view ?? view} widthPx={1000} plan={over.plan ?? plan} limits={limits} onChange={onChange} onReveal={onReveal} />
+      {over.layer && <OpenLayer />}
     </div>,
   );
-  return { ...r, onChange, parentDown };
+  return { ...r, onChange, onReveal, parentDown };
 }
 const startHandle = () => screen.getByRole("button", { name: /^Start: / });
 const endHandle = () => screen.getByRole("button", { name: /^End: / });
@@ -52,8 +60,13 @@ describe("ExportHandles", () => {
     expect(px(cross[0], "left")).toBeCloseTo(304, 6);
     expect(px(cross[0], "width")).toBeCloseTo(20, 6);
     expect(px(cross[1], "left")).toBeCloseTo(684, 6);
-    expect(px(screen.getByText("Music starts").closest(".export-music"), "left")).toBeCloseTo(304, 6);
-    expect(px(screen.getByText("Music ends").closest(".export-music"), "left")).toBeCloseTo(704, 6);
+    expect(px(container.querySelectorAll(".export-music")[0], "left")).toBeCloseTo(304, 6);
+    expect(px(container.querySelectorAll(".export-music")[1], "left")).toBeCloseTo(704, 6);
+    // the words sit in the ruler, never over a song or section name
+    const starts = screen.getByText("Music starts");
+    expect(starts.closest(".export-flags")).not.toBeNull();
+    expect(px(starts, "left")).toBeCloseTo(304, 6);
+    expect(px(screen.getByText("Music ends"), "left")).toBeCloseTo(704, 6);
   });
 
   it("nothing greyed on a side whose handle is off screen; that handle isn't drawn", () => {
@@ -84,6 +97,22 @@ describe("ExportHandles", () => {
     for (let i = 0; i < 7; i++) fireEvent.keyDown(startHandle(), { key: "ArrowLeft" });
     expect(onChange.mock.calls.map((c) => c[1])).toEqual([16, 17, 18, 19, 20]);
     expect(startHandle()).toHaveAccessibleName("Start: 20 s before the music. Use arrow keys to move.");
+  });
+
+  it("a key that moves a handle past the view's edge asks to bring it into view", () => {
+    const { onReveal, onChange } = setup({ view: { start: -15, end: 85 } }); // S = -14.6 at 4 px
+    fireEvent.keyDown(startHandle(), { key: "ArrowRight" }); // in view: nothing to do
+    expect(onReveal).not.toHaveBeenCalled();
+    fireEvent.keyDown(startHandle(), { key: "ArrowLeft", shiftKey: true }); // 14 -> 19 s before: -18.6, off the left edge
+    expect(onChange).toHaveBeenLastCalledWith("start", 19);
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(onReveal.mock.lastCall![0]).toBeCloseTo(-18.6, 6);
+  });
+
+  it("with a menu or dialog open, a handle's keys do nothing", () => {
+    const { onChange } = setup({ layer: true });
+    fireEvent.keyDown(startHandle(), { key: "ArrowLeft" });
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("arrow keys on a handle stay on the handle (the timeline's frame step doesn't see them)", () => {

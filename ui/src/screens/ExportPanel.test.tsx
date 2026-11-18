@@ -72,21 +72,24 @@ const PROJECT = project({
 const fakePlayer = () => ({ prime: vi.fn(), start: vi.fn<AuditionPlayer["start"]>().mockResolvedValue(undefined), stop: vi.fn(), position: () => null, header: () => null, onEnded: vi.fn(), dispose: vi.fn() });
 let player: ReturnType<typeof fakePlayer>;
 const onPlay = vi.fn();
+const onHear = vi.fn();
+let previewing: "intro" | "outro" | null = null;
 
 function Harness() {
   const exp = useExport("p1");
-  return <ExportPanel project={PROJECT} exp={exp} onPlay={onPlay} player={player} />;
+  return <ExportPanel project={PROJECT} exp={exp} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
 }
+const tree = () => (
+  <MemoryRouter>
+    <ToastProvider>
+      <Harness />
+    </ToastProvider>
+  </MemoryRouter>
+);
 
 async function mount(s: Partial<ExportSettings> = {}) {
   state = { ...DEFAULTS, ...s };
-  const r = render(
-    <MemoryRouter>
-      <ToastProvider>
-        <Harness />
-      </ToastProvider>
-    </MemoryRouter>,
-  );
+  const r = render(tree());
   await screen.findByRole("heading", { name: "Export to Premiere" });
   return r;
 }
@@ -107,6 +110,7 @@ beforeEach(() => {
   });
   a.revealExport.mockResolvedValue(undefined);
   player = fakePlayer();
+  previewing = null;
 });
 
 describe("Export panel: start and end", () => {
@@ -191,6 +195,18 @@ describe("Export panel: room sound", () => {
     expect(player.start).toHaveBeenCalledWith({ masterUrl: api.audioUrl("p1", "r1", 40, 50), cameraUrl: null, loop: false });
     const stop = await within(panel()).findByRole("button", { name: "■ Stop" });
     fireEvent.click(stop);
+    expect(player.stop).toHaveBeenCalled();
+    expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
+  });
+
+  it("Hear it and the intro / outro never play at once: each stops the other", async () => {
+    const r = await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear it" }));
+    expect(onHear).toHaveBeenCalledTimes(1); // the screen stops a playing intro / outro
+    await within(panel()).findByRole("button", { name: "■ Stop" });
+    player.stop.mockClear();
+    previewing = "intro"; // ▶ Play the intro started
+    r.rerender(tree());
     expect(player.stop).toHaveBeenCalled();
     expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
   });

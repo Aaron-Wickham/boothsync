@@ -75,17 +75,21 @@ export function fadePlan(v: ExportView | null): FadePlan | null {
 
 export type Span = [number, number];
 
-/** Where each track rises or falls, for drawing. */
-export function fadeRamps(p: FadePlan): { picture: Span[]; room: Span[]; master: Span[] } {
-  const crossIn: Span = [p.musicStart, p.musicStart + p.cross];
-  const crossOut: Span = [p.musicEnd - p.cross, p.musicEnd];
+/**
+ * Where the picture and the master rise and fall, for drawing. The room sound's ramps sit on these
+ * (its rise and fall at the handles alongside the picture's, its crossfade with the master's), so
+ * they aren't drawn twice.
+ */
+export function fadeRamps(p: FadePlan): { picture: Span[]; master: Span[] } {
   return {
     picture: [
       [p.start, p.start + p.picture],
       [p.end - p.picture, p.end],
     ],
-    room: [[p.start, p.start + p.room], crossIn, crossOut, [p.end - p.room, p.end]],
-    master: [crossIn, crossOut],
+    master: [
+      [p.musicStart, p.musicStart + p.cross],
+      [p.musicEnd - p.cross, p.musicEnd],
+    ],
   };
 }
 

@@ -11,7 +11,8 @@ import { MotionPanel } from "../components/MotionPanel";
 import { ExportPanel, useRevealExport } from "../components/ExportPanel";
 import { blockedText } from "../lib/exportPanel";
 import ExportHandles from "../components/ExportHandles";
-import { fadePlan, previewView, type Edge, type FadePreview } from "../lib/exportFades";
+import { fadePlan, pictureOpacity, previewView, type Edge, type FadePreview } from "../lib/exportFades";
+import { exportShots } from "../lib/exportPicture";
 import { useFadePreview } from "../lib/useFadePreview";
 import { useToast } from "../ui/Toast";
 import { useLadderLevel } from "../lib/useLadderLevel";
@@ -327,9 +328,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     applyView(clampView({ start: k.t - span / 2, end: k.t + span / 2 }, k.extent));
   }, [applyView, setFollow]);
 
+  /** stops the Export step's intro / outro preview (set below, once the export view is known) */
+  const stopPreview = useRef<() => void>(() => {});
+
   // ---- seeking: anywhere in the extent (cameras run before and after the master) ----
   const seekTo = useCallback(
     (x: number) => {
+      stopPreview.current(); // a seek of his own ends a playing intro / outro (its next frame would undo it)
       controller.seek(x);
       const target = clock.currentTime; // clamped to the extent
       applyT(target);
@@ -341,9 +346,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   const scrubThrottle = useMemo(() => throttle((x: number) => controller.seekFollowers(x), SCRUB_THROTTLE_MS), [controller]);
   useEffect(() => () => scrubThrottle.cancel(), [scrubThrottle]);
-
-  /** stops the Export step's intro / outro preview (set below, once the export view is known) */
-  const stopPreview = useRef<() => void>(() => {});
 
   // ---- play / pause; the rAF loop runs only while playing ----
   const raf = useRef(0);
@@ -510,25 +512,22 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const v = exportHook.view;
     return v ? JSON.stringify([v.settings, v.effective, v.music, v.room_camera_id]) : "";
   }, [exportHook.view]);
-  const [pictureFade, setPictureFade] = useState<number | null>(null);
   const toast = useToast();
   const preview = useFadePreview({
     projectId: project.id,
     plan: exportPlan,
     version: exportVersion,
-    onFrame: (x, opacity) => {
+    // the picture's opacity follows from the playhead (below), so only the playhead moves here
+    onFrame: (x) => {
       clock.currentTime = x;
       applyT(clock.currentTime);
       scrubThrottle.call(clock.currentTime);
-      setPictureFade(opacity);
     },
     onStop: () => {
-      setPictureFade(null);
       scrubThrottle.cancel();
       seekTo(live.current.t); // the cameras land on the exact frame
     },
     onError: (which) => {
-      setPictureFade(null);
       toast(`Couldn't play the ${which}. Try again.`);
     },
   });
@@ -555,6 +554,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   const exportPatch = exportHook.patch;
   const moveHandle = useCallback((edge: Edge, s: number) => exportPatch(edge === "start" ? { lead_s: s } : { tail_s: s }), [exportPatch]);
+  /** a handle keyed off screen: centre the view on it, same span */
+  const revealHandle = useCallback(
+    (x: number) => {
+      const k = live.current;
+      const half = (k.view.end - k.view.start) / 2;
+      applyView(clampView({ start: x - half, end: x + half }, k.extent));
+    },
+    [applyView],
+  );
   /**
    * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
    * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–6 keys.
@@ -581,7 +589,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
 
   // the program: recomputed on every clock tick (t) and seek, never from video events
-  const programNow = hasEdit && videoView === "program" ? programState(shots, project, active, t) : null;
+  // on Export the program also shows what the export holds between a handle and the edit (lib/exportPicture)
+  const exportBlocks = useMemo(() => lanes.flatMap((l) => l.blocks), [lanes]);
+  const programShots = useMemo(
+    () => (step === "export" ? exportShots(shots, exportBlocks, exportPlan) : shots),
+    [step, shots, exportBlocks, exportPlan],
+  );
+  const programNow = hasEdit && videoView === "program" ? programState(programShots, project, active, t) : null;
   const programRef = useRef<ProgramState | null>(null);
   if (!sameProgram(programRef.current, programNow)) programRef.current = programNow;
   const program = programRef.current;
@@ -1352,10 +1366,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const onExport = step === "export";
   const exportView = exportHook.view;
   const exportOn = onExport && master !== "unset" && lanes.length > 0;
-  const exportPanel = exportOn ? <ExportPanel project={project} exp={exportHook} onPlay={playFades} playing={preview.playing} /> : null;
+  const exportPanel = exportOn ? <ExportPanel project={project} exp={exportHook} onPlay={playFades} playing={preview.playing} onHear={previewStop} /> : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =
-    exportOn && exportPlan && exportLimits ? <ExportHandles view={view} widthPx={widthPx} plan={exportPlan} limits={exportLimits} onChange={moveHandle} /> : undefined;
+    exportOn && exportPlan && exportLimits ? <ExportHandles view={view} widthPx={widthPx} plan={exportPlan} limits={exportLimits} onChange={moveHandle} onReveal={revealHandle} /> : undefined;
+  // the picture as Premiere fades it: in the Program view, and in either view while the preview plays
+  const fadeNow = onExport && exportPlan && (videoView === "program" || preview.playing) ? pictureOpacity(t, exportPlan) : 1;
+  const pictureFade = fadeNow < 1 - 1e-6 ? fadeNow : null;
   const exportViews =
     exportOn && exportPlan ? (
       <>
@@ -1466,7 +1483,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             chips={chips}
             fx={fx}
             effectsOff={effectsOff}
-            opacity={onExport ? pictureFade : null}
+            opacity={pictureFade}
           />
           {master !== "unset" && topPanel}
         </div>

@@ -98,7 +98,7 @@ describe("the plan and its ramps", () => {
     expect(fadePlan(null)).toBeNull();
   });
 
-  it("ramps: where picture, room and master rise and fall", () => {
+  it("ramps: where the picture and the master rise and fall", () => {
     const r = fadeRamps(plan);
     const same = (got: [number, number][], want: [number, number][]) => {
       expect(got).toHaveLength(want.length);
@@ -111,12 +111,7 @@ describe("the plan and its ramps", () => {
       [-14.6, -13.6],
       [1898.33, 1899.33],
     ]);
-    same(r.room, [
-      [-14.6, -13.6],
-      [0.4, 2.4],
-      [1882.33, 1884.33],
-      [1898.33, 1899.33],
-    ]);
+    expect(Object.keys(r).sort()).toEqual(["master", "picture"]); // the room's ramps sit on these: nothing more to draw
     same(r.master, [
       [0.4, 2.4],
       [1882.33, 1884.33],

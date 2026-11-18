@@ -95,6 +95,8 @@
   --hit-min: 24px;
   --selected-bg: color-mix(in oklab, var(--accent) 14%, var(--surface));
   --outside-master: color-mix(in srgb, var(--bg) 55%, transparent);
+  /* outside the Export step's Start and End handles: clearly darker than the camera pre-roll veil */
+  --outside-export: color-mix(in srgb, var(--bg) 88%, transparent);
   --transport-h: 40px;
   --lane-head-w: 180px;
   --ruler-h: 24px;

@@ -858,15 +858,20 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* Export step: the Start and End handles over every row under the ruler. Text-coloured, never amber
    (the playhead and the Export button are the amber); greyed outside them; the fades as soft ramps. */
 .export-handles { position: absolute; top: var(--ruler-h); right: 0; bottom: 0; left: 0; z-index: var(--z-5); pointer-events: none; }
-.export-outside { position: absolute; top: 0; bottom: 0; background: var(--scrim); }
+.export-outside { position: absolute; top: 0; bottom: 0; background: var(--outside-export); }
 .export-ramp { position: absolute; top: 0; bottom: 0; }
 .export-ramp.picture.in { background: linear-gradient(to right, var(--scrim), transparent); }
 .export-ramp.picture.out { background: linear-gradient(to left, var(--scrim), transparent); }
 .export-ramp.cross.in { background: linear-gradient(to right, transparent, color-mix(in oklab, var(--text) 10%, transparent)); }
 .export-ramp.cross.out { background: linear-gradient(to left, transparent, color-mix(in oklab, var(--text) 10%, transparent)); }
 .export-music { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in oklab, var(--st-ok) 70%, transparent); }
-.export-music-label { position: absolute; top: var(--sp-1); left: var(--sp-1); font-size: var(--fs-xs); color: var(--st-ok); white-space: nowrap; }
-.export-music.end .export-music-label { left: auto; right: var(--sp-1); }
+/* the music's words up in the ruler (the overlay starts under it), over the ticks, never on a song name */
+.export-flags { position: absolute; top: calc(-1 * var(--ruler-h)); right: 0; left: 0; height: var(--ruler-h); }
+.export-music-label {
+  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 var(--sp-1);
+  background: var(--surface); color: var(--st-ok); font-size: var(--fs-xs); white-space: nowrap;
+}
+.export-music-label.end { transform: translateX(-100%); }
 .export-edge { position: absolute; top: 0; bottom: 0; width: var(--drop-line); transform: translateX(-50%); background: var(--text); }
 .export-handle {
   position: absolute; top: var(--sp-5); left: 50%; transform: translateX(-50%); width: var(--sp-5); height: var(--btn-h-lg); padding: 0;

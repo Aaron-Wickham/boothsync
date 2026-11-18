@@ -1309,7 +1309,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     position.mockReturnValue(4);
     flush();
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(89, 6);
-    expect(Number(grid().style.getPropertyValue("--picture-opacity"))).toBe(1);
+    expect(grid()).not.toHaveClass("fading"); // past the 1 s fade: full picture
     // the view moved to show the start
     expect(document.querySelector(".export-edge.start")).toHaveStyle({ left: `${(10 / 45) * 1000}px` });
 
@@ -1336,6 +1336,82 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     expect(stop).toHaveBeenCalled();
     expect(within(panel).getByRole("button", { name: "▶ Play the outro" })).toBeInTheDocument();
+  });
+
+  it("Export: Hear it stops a playing intro (one sound at a time)", async () => {
+    getExport.mockResolvedValue(
+      exportView({ room_camera_id: "c2", cameras: [{ camera_id: "c2", label: "Cam 2", has_sound: true, lead_max_s: 50, tail_max_s: 50 }] }),
+    );
+    withEdit();
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
+    expect(within(panel).getByRole("button", { name: "■ Stop" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "▶ Hear it" }));
+    expect(within(panel).getByRole("button", { name: "▶ Play the intro" })).toBeInTheDocument();
+  });
+
+  it("Export: a handle keyed past the view's edge brings the view along; focus stays on it and the playhead doesn't move", async () => {
+    vi.spyOn(api, "patchExport").mockReturnValue(new Promise(() => {}));
+    withEdit();
+    renderScreen("/p/p1/export");
+    await screen.findByRole("button", { name: /^Start: / });
+    fireEvent.click(screen.getByRole("button", { name: "Show the start" })); // [75, 120]: S = 85
+    const t0 = Number(playhead().getAttribute("aria-valuenow"));
+    const handle = screen.getByRole("button", { name: /^Start: / });
+    handle.focus();
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft", shiftKey: true }); // 30 s before: 70
+    const now = screen.getByRole("button", { name: /^Start: / });
+    expect(now).toHaveAccessibleName("Start: 30 s before the music. Use arrow keys to move.");
+    expect(document.activeElement).toBe(now);
+    const left = Number.parseFloat((document.querySelector(".export-edge.start") as HTMLElement).style.left);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left).toBeLessThanOrEqual(TRACK_W);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(t0);
+  });
+
+  it("Export: before the first cut the monitor shows the picture the export holds there, faded like Premiere", async () => {
+    withEdit();
+    renderScreen("/p/p1/export");
+    await screen.findByRole("button", { name: /^Start: / });
+    const tracks = screen.getByTestId("tracks");
+    fireEvent.pointerDown(tracks, { clientX: 46, pointerId: 1 }); // 92 s: the edit starts at 100 on Cam 1, which has picture from 100
+    fireEvent.pointerUp(window, { clientX: 46, pointerId: 1 });
+    expect(screen.queryByText(/Outside the edit/)).toBeNull();
+    expect(screen.getByTestId("tile-c2")).toHaveClass("on-air"); // Cam 2 has picture there (50..550)
+    expect(document.querySelector(".video-grid")).not.toHaveClass("fading");
+    fireEvent.pointerDown(tracks, { clientX: 42.75, pointerId: 1 }); // 85.5 s: half a second into the 1 s picture fade
+    fireEvent.pointerUp(window, { clientX: 42.75, pointerId: 1 });
+    const grid = document.querySelector(".video-grid") as HTMLElement;
+    expect(grid).toHaveClass("fading");
+    expect(Number(grid.style.getPropertyValue("--picture-opacity"))).toBeCloseTo(Math.SQRT1_2, 3);
+    expect(screen.getByTestId("tile-c2")).toHaveClass("on-air");
+  });
+
+  it("Export: a seek while the intro plays stops it; the next frame doesn't move the playhead back", async () => {
+    let frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    const flush = () => {
+      const due = frames;
+      frames = [];
+      act(() => due.forEach((f) => f(0)));
+    };
+    vi.spyOn(audition, "header").mockReturnValue("85.000000");
+    vi.spyOn(audition, "position").mockReturnValue(1);
+    withEdit();
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
+    await act(async () => {});
+    flush();
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(86, 6);
+    fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight" });
+    expect(within(panel).getByRole("button", { name: "▶ Play the intro" })).toBeInTheDocument();
+    const after = Number(playhead().getAttribute("aria-valuenow"));
+    expect(after).toBeCloseTo(86 + FRAME, 2);
+    flush();
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(after);
   });
 
   it("Cuts: the edit controls without Effects; the strip leads with Drops first, then Watch Drop 1 plays from 2 bars before it", async () => {

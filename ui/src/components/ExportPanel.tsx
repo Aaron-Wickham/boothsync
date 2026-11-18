@@ -64,6 +64,8 @@ export interface ExportPanelProps {
   onPlay?: (which: FadePreview) => void;
   /** the preview playing now, if any: its button reads "■ Stop" */
   playing?: FadePreview | null;
+  /** Hear it is starting: stop a playing intro / outro (one sound at a time) */
+  onHear?: () => void;
   /** Hear it's player (tests pass a fake; jsdom has no Web Audio) */
   player?: AuditionPlayer;
 }
@@ -193,7 +195,18 @@ function Ends({ view, patch }: { view: ExportView; patch: ExportHook["patch"] })
   );
 }
 
-function RoomSound({ project, view, patch, player }: { project: Project; view: ExportView; patch: ExportHook["patch"]; player: AuditionPlayer }) {
+interface RoomSoundProps {
+  project: Project;
+  view: ExportView;
+  patch: ExportHook["patch"];
+  player: AuditionPlayer;
+  /** an intro / outro preview is playing: Hear it stops, one sound at a time */
+  previewing: boolean;
+  /** Hear it is starting: the screen stops a playing preview */
+  onHear: () => void;
+}
+
+function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSoundProps) {
   const why = useId();
   const room = roomCamera(view);
   const [hearing, setHearing] = useState(false);
@@ -211,6 +224,12 @@ function RoomSound({ project, view, patch, player }: { project: Project; view: E
       setHearing(false);
     };
   }, [player, roomId]);
+  // ▶ Play the intro / outro started: one sound at a time
+  useEffect(() => {
+    if (!previewing) return;
+    player.stop();
+    setHearing(false);
+  }, [previewing, player]);
 
   const hear = () => {
     if (hearing) {
@@ -220,6 +239,7 @@ function RoomSound({ project, view, patch, player }: { project: Project; view: E
     }
     if (!listen) return;
     player.prime();
+    onHear();
     setHearError(null);
     setHearing(true);
     player.start({ masterUrl: api.audioUrl(project.id, listen.recId, listen.start, listen.end), cameraUrl: null, loop: false }).catch(() => {
@@ -330,7 +350,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
-export function ExportPanel({ project, exp, onPlay = noop, playing = null, player: given }: ExportPanelProps) {
+export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHear = noop, player: given }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -394,7 +414,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, playe
     body = (
       <>
         <Ends view={view} patch={patch} />
-        <RoomSound project={project} view={view} patch={patch} player={player} />
+        <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} />
         <div className="export-section export-check stack-tight">
           <h3 className="side-sub">Check the fades</h3>
           <div className="row export-plays">
