@@ -22,6 +22,8 @@ export function Segmented<T extends string | number | boolean | null>({ label, o
     onChange(options[n].value);
     window.requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[n]?.focus());
   };
+  // no option matches ("Mixed"): the first one takes the tab stop, so the group is still reachable
+  const none = !options.some((o) => o.value === value);
   return (
     <div className={size === "sm" ? "segmented sm" : "segmented"} role="radiogroup" aria-label={label} aria-describedby={describedBy} ref={ref}>
       {options.map((o, i) => (
@@ -31,7 +33,7 @@ export function Segmented<T extends string | number | boolean | null>({ label, o
           role="radio"
           className="btn ghost"
           aria-checked={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
+          tabIndex={o.value === value || (none && i === 0) ? 0 : -1}
           title={o.title}
           aria-keyshortcuts={o.keyShortcuts}
           data-space={dataSpace}

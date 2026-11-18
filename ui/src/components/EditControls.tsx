@@ -259,6 +259,8 @@ export interface EditPanelProps {
   defaults: SaveDefaults;
   /** the step the panel is shown on: Cuts has the generator controls, Motion the Effects section */
   step: PanelStep;
+  /** Cuts with an edit: the editing ladder (CutsPanel) in place of Re-roll, Energy and the mix */
+  ladder?: (blockedId: string | undefined) => ReactNode;
 }
 
 export type PanelStep = "cuts" | "motion";
@@ -283,7 +285,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step, ladder }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
   const name = PANEL_NAME[step];
@@ -490,6 +492,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
               </p>
             )}
 
+            {ladder ? ladder(bid) : (
+            <>
             <div className="stack-tight">
               <div className="row wrap" data-tour="reroll">
                 {target && (
@@ -508,6 +512,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
             {energy}
             {!oneCamera && cams.length > 0 && mix}
+            </>
+            )}
 
             <div className="stats stack-tight">
               <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>

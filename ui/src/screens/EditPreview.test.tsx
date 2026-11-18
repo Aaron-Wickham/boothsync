@@ -370,6 +370,8 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
 
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
+    // a cut is selected: the Cuts panel shows that cut; Re-roll all is on the whole set
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
     await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
     expect(head).not.toHaveTextContent("Not saved");

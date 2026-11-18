@@ -79,6 +79,8 @@ interface Props {
   onDragActive: (on: boolean) => void;
   /** auto-pan during a drag, seconds */
   onPan: (dt: number) => void;
+  /** Cuts: the starts of cuts with their own setting (lib/ladder customMarks): an amber dot and ", has its own setting" */
+  marks?: number[];
 }
 
 /** What a shot looks like apart from where it is: computed when the edit, cameras or analysis change, not per frame. */
@@ -154,7 +156,8 @@ function firstEndingAfter(shots: Shot[], t: number): number {
  * playback (which only moves the playhead) does not render it.
  */
 const EditLane = memo(function EditLane(props: Props) {
-  const { shots, project, blocks, view, widthPx, masterDuration, selection, unsure, beatPeriod, note, overlay } = props;
+  const { shots, project, blocks, view, widthPx, masterDuration, selection, unsure, beatPeriod, note, overlay, marks } = props;
+  const marked = useMemo(() => new Set(marks ?? []), [marks]);
   const live = useRef(props);
   live.current = props;
   const prepared = useMemo(() => prepare(shots, project, blocks, unsure, beatPeriod), [shots, project, blocks, unsure, beatPeriod]);
@@ -236,6 +239,8 @@ const EditLane = memo(function EditLane(props: Props) {
         const w = right - left;
         const px = (a: number, b: number) => ({ left: `${timeToX(a, view, widthPx) - left}px`, width: `${timeToX(b, view, widthPx) - timeToX(a, view, widthPx)}px` });
         const isPicked = picked.has(s);
+        const own = marked.has(s.start);
+        const named = own ? `${name.slice(0, -1)}, has its own setting.` : name;
         return (
           <button
             key={`${s.start}-${s.end}`}
@@ -243,7 +248,7 @@ const EditLane = memo(function EditLane(props: Props) {
             className={`${cls}${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${w < TINY_PX ? " tiny" : ""}`}
             style={{ left: `${left}px`, width: `${w}px`, "--shot-color": l.color } as CSSProperties}
             tabIndex={s === stop ? 0 : -1}
-            aria-label={isPicked ? `${name.slice(0, -1)}, selected.` : name}
+            aria-label={isPicked ? `${named.slice(0, -1)}, selected.` : named}
             aria-current={isPicked && !inRange ? "true" : undefined}
             aria-pressed={isPicked && inRange ? true : undefined}
             onContextMenu={(e) => {
@@ -273,6 +278,7 @@ const EditLane = memo(function EditLane(props: Props) {
               </span>
             )}
             {s.locked && w >= CHIP_MIN_PX && <PadlockIcon />}
+            {own && <span className="custom-dot" aria-hidden="true" />}
           </button>
         );
       })}
