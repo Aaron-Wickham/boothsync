@@ -2,6 +2,7 @@
 
 import xml.etree.ElementTree as ET
 from decimal import Decimal
+from typing import NamedTuple
 from urllib.parse import quote
 
 from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Marker, Media, Param, Rate
@@ -52,14 +53,24 @@ def _file_audio_format(media_el: ET.Element, channels: int) -> None:
     _text(audio, "channelcount", channels)
 
 
-def _center(parent: ET.Element, tag: str, point: tuple[float, float], size: tuple[int, int]) -> None:
-    """FCP7 `center` is the offset from the frame centre as a fraction of the frame."""
+class _Ctx(NamedTuple):
+    item: ClipItem
+    media: Media
+
+
+def _center(parent: ET.Element, tag: str, point: tuple[float, float] | None, ctx: _Ctx) -> None:
+    """FCP7 `center`, as Premiere reads it: the offset from the frame centre as a fraction
+    of the source media's size (not the sequence's)."""
+    if point is None:
+        raise ValueError(f"clip {ctx.item.name!r}: position needs a point")
+    if not (ctx.media.width and ctx.media.height):
+        raise ValueError(f"clip {ctx.item.name!r}: position needs the media's width and height")
     el = ET.SubElement(parent, tag)
-    _text(el, "horiz", round(point[0] / size[0], 6))
-    _text(el, "vert", round(point[1] / size[1], 6))
+    _text(el, "horiz", round(point[0] / ctx.media.width, 6))
+    _text(el, "vert", round(point[1] / ctx.media.height, 6))
 
 
-def _param(effect: ET.Element, param: Param, to_source: int, size: tuple[int, int]) -> None:
+def _param(effect: ET.Element, param: Param, ctx: _Ctx) -> None:
     _, _, _, _, label, vmin, vmax = _EFFECTS[param.name]
     el = ET.SubElement(effect, "parameter", authoringApp="PremierePro")
     _text(el, "parameterid", "center" if param.name == "position" else param.name)
@@ -70,30 +81,29 @@ def _param(effect: ET.Element, param: Param, to_source: int, size: tuple[int, in
     is_point = param.name == "position"
     if not param.keys:
         if is_point:
-            _center(el, "value", param.point or (0.0, 0.0), size)
+            _center(el, "value", param.point, ctx)
         else:
             _text(el, "value", param.value)
         return
     for k in param.keys:
-        _keyframe(el, k, to_source, is_point, size)
+        _keyframe(el, k, is_point, ctx)
 
 
-def _keyframe(
-    parent: ET.Element, key: Keyframe, to_source: int, is_point: bool, size: tuple[int, int]
-) -> None:
+def _keyframe(parent: ET.Element, key: Keyframe, is_point: bool, ctx: _Ctx) -> None:
     """Premiere reads `when` in source-media frames, not sequence frames."""
     el = ET.SubElement(parent, "keyframe")
-    _text(el, "when", key.frame + to_source)
+    _text(el, "when", key.frame + ctx.item.src_in - ctx.item.start)
     if is_point:
-        _center(el, "value", key.point or (0.0, 0.0), size)
+        _center(el, "value", key.point, ctx)
     else:
         _text(el, "value", key.value)
 
 
-def _filters(item_el: ET.Element, params: list[Param], to_source: int, size: tuple[int, int]) -> None:
+def _filters(item_el: ET.Element, item: ClipItem, media: Media) -> None:
     """One filter per effect: scale and position share a single Basic Motion."""
+    ctx = _Ctx(item, media)
     groups: dict[str, list[Param]] = {}
-    for param in params:
+    for param in item.params:
         groups.setdefault(_EFFECTS[param.name][0], []).append(param)
     for group in groups.values():
         effect_id, name, category, media_type, *_ = _EFFECTS[group[0].name]
@@ -104,7 +114,7 @@ def _filters(item_el: ET.Element, params: list[Param], to_source: int, size: tup
         _text(effect, "effecttype", category)
         _text(effect, "mediatype", media_type)
         for param in group:
-            _param(effect, param, to_source, size)
+            _param(effect, param, ctx)
 
 
 def _pan_filter(item_el: ET.Element, pan: int) -> None:
@@ -144,7 +154,7 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
 def _clipitem(
     track: ET.Element, item: ClipItem, kind: str, media: dict[str, Media],
     rate: Rate, written: set[str], counter: list[int],
-    size: tuple[int, int], channel: int = 1, pan: int | None = None,
+    channel: int = 1, pan: int | None = None,
 ) -> None:
     if item.media_id not in media:
         raise ValueError(f"clip {item.name!r} uses unknown media id {item.media_id!r}")
@@ -165,7 +175,7 @@ def _clipitem(
         _text(st, "trackindex", channel)
     if pan is not None:
         _pan_filter(el, pan)
-    _filters(el, item.params, item.src_in - item.start, size)
+    _filters(el, item, source)
 
 
 def _marker(parent: ET.Element, marker: Marker) -> None:
@@ -193,7 +203,7 @@ def _audio_outputs(audio: ET.Element) -> None:
 
 def _audio_tracks(
     audio: ET.Element, items: list[ClipItem], media: dict[str, Media],
-    rate: Rate, written: set[str], counter: list[int], size: tuple[int, int],
+    rate: Rate, written: set[str], counter: list[int],
 ) -> None:
     """A model track becomes one xmeml track, or two (dual mono, panned hard L/R)
     when it holds stereo media: Premiere only takes the left channel of a stereo clip
@@ -202,7 +212,7 @@ def _audio_tracks(
     if not stereo:
         track = ET.SubElement(audio, "track")
         for item in items:
-            _clipitem(track, item, "audio", media, rate, written, counter, size)
+            _clipitem(track, item, "audio", media, rate, written, counter)
         return
     for channel, pan in ((1, -100), (2, 100)):
         track = ET.SubElement(audio, "track")
@@ -210,22 +220,21 @@ def _audio_tracks(
         for item in items:
             if item.media_id in media and media[item.media_id].audio_channels != 2:
                 if channel == 1:
-                    _clipitem(track, item, "audio", media, rate, written, counter, size)
+                    _clipitem(track, item, "audio", media, rate, written, counter)
             else:
-                _clipitem(track, item, "audio", media, rate, written, counter, size, channel, pan)
+                _clipitem(track, item, "audio", media, rate, written, counter, channel, pan)
 
 
 def _sequence(
     seq: ExportSequence, index: int, written: set[str], counter: list[int],
-    doc_ids: dict[tuple[int, str], str], doc_paths: dict[str, Media],
+    doc_ids: dict[tuple[int, str], str], doc_media: dict[str, Media],
 ) -> ET.Element:
     el = ET.Element("sequence", id=f"sequence-{index}")
     _text(el, "name", seq.name)
     _text(el, "duration", seq.duration)
     _rate(el, seq.rate)
     media_el = ET.SubElement(el, "media")
-    media = {m.id: doc_paths[doc_ids[index, m.id]] for m in seq.media}
-    size = (seq.width, seq.height)
+    media = {m.id: doc_media[doc_ids[index, m.id]] for m in seq.media}
 
     video = ET.SubElement(media_el, "video")
     fmt = ET.SubElement(ET.SubElement(video, "format"), "samplecharacteristics")
@@ -235,12 +244,12 @@ def _sequence(
     for items in seq.video:
         track = ET.SubElement(video, "track")
         for item in items:
-            _clipitem(track, item, "video", media, seq.rate, written, counter, size)
+            _clipitem(track, item, "video", media, seq.rate, written, counter)
 
     audio = ET.SubElement(media_el, "audio")
     _audio_outputs(audio)
     for items in seq.audio:
-        _audio_tracks(audio, items, media, seq.rate, written, counter, size)
+        _audio_tracks(audio, items, media, seq.rate, written, counter)
 
     for marker in seq.markers:
         _marker(el, marker)
@@ -249,7 +258,8 @@ def _sequence(
 
 def write_xmeml(sequences: list[ExportSequence]) -> str:
     """One `<sequence>` per item (inside a `<bin>` when more than one). Each file's full
-    element appears once per document; later uses are empty `<file id=.../>` references."""
+    element appears once per document; later uses are empty `<file id=.../>` references.
+    When one path appears in several sequences, the first Media's metadata wins."""
     root = ET.Element("xmeml", version="4")
     parent = root
     if len(sequences) > 1:

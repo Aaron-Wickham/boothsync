@@ -160,7 +160,7 @@ def test_negative_zero_is_written_as_zero():
 def _vertical(params: list[Param]) -> ExportSequence:
     return ExportSequence(
         name="V", width=1080, height=1920, rate=Rate(timebase=30, ntsc=True), duration=60,
-        media=[Media(id="file-1", path="/v/a.mp4", duration=600, width=3840, height=2160)],
+        media=[Media(id="file-1", path="/v/a.mp4", duration=600, width=5312, height=2988)],
         video=[[ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=100, src_out=160,
                          params=params)]],
     )
@@ -168,14 +168,14 @@ def _vertical(params: list[Param]) -> ExportSequence:
 
 def test_position_param_written_as_center():
     seq = _vertical([Param(name="scale", value=50.0),
-                     Param(name="position", value=0, point=(-120.0, 0.0))])
+                     Param(name="position", value=0, point=(-300.0, 0.0))])
     root = ET.fromstring(write_xmeml([seq]))
     effects = root.findall(".//clipitem/filter/effect")
     assert len(effects) == 1
     ids = [p.findtext("parameterid") for p in effects[0].findall("parameter")]
     assert ids == ["scale", "center"]
     center = effects[0].findall("parameter")[1]
-    assert center.findtext("value/horiz") == "-0.111111"
+    assert center.findtext("value/horiz") == "-0.056476"
     assert center.findtext("value/vert") == "0"
 
 
@@ -189,7 +189,7 @@ def test_scale_and_position_one_basic_motion():
 
 def test_position_keys():
     seq = _vertical([Param(name="position", value=0, keys=[
-        Keyframe(frame=0, point=(0.0, 0.0)), Keyframe(frame=59, point=(108.0, -192.0))])])
+        Keyframe(frame=0, point=(0.0, 0.0)), Keyframe(frame=59, point=(531.2, -298.8))])])
     root = ET.fromstring(write_xmeml([seq]))
     keys = root.findall(".//parameter/keyframe")
     assert [k.findtext("when") for k in keys] == ["100", "159"]
@@ -221,3 +221,15 @@ def test_media_ids_unique_across_sequences():
     for clip in root.iter("clipitem"):
         f = clip.find("file")
         assert by_id[f.get("id")].endswith("/" + clip.findtext("name") + ".mp4")
+
+
+def test_position_needs_media_size_and_point():
+    seq = _vertical([Param(name="position", value=0, point=(1.0, 1.0))])
+    seq.media[0] = seq.media[0].model_copy(update={"width": None, "height": None})
+    with pytest.raises(ValueError, match="'a'"):
+        write_xmeml([seq])
+    with pytest.raises(ValueError, match="'a'"):
+        write_xmeml([_vertical([Param(name="position", value=0)])])
+    bad_key = Param(name="position", value=0, keys=[Keyframe(frame=0)])
+    with pytest.raises(ValueError, match="'a'"):
+        write_xmeml([_vertical([bad_key])])
