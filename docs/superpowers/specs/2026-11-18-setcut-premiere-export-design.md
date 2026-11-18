@@ -90,14 +90,14 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 
 **Side panel** (top to bottom)
 1. **Start and end**: "Starts 15 s before the music · Ends 15 s after". Each with a number stepper in seconds and "↺ Back to 15 s" when changed. A one-line note when a handle stopped early: "No camera has picture before this."
-2. **Room sound**: "Room sound from: [GOPRO 1 ▾]". Each camera in the menu has a "Hear it" button (the existing audition player) so the user can compare mics. Cameras with no sound at the start or end are listed but disabled, with the reason.
+2. **Room sound**: "Room sound from: [GOPRO 1 ▾]". Each camera in the menu has a "Hear it" button (the existing audition player) so the user can compare mics. Each camera says how far before and after the music its sound reaches; a camera with no sound at all is disabled, with the reason. The start and end limits follow the chosen camera (§6.4).
 3. **Hear the intro / Hear the outro**: plays the first or last ~20 s with the fades as they'll be in Premiere: picture fading on the monitor, room and master mixed with the exact curves.
 4. **Fades ›** (folded): picture fade 1 s, room fade 1 s, crossfade 2 s; steppers in 0.5 s, with "↺ Defaults".
 5. **Export to Premiere** (amber, primary). Then: "Saved *SET 012 full set 2026-11-18 2140.xml* · [Show in Finder] · In Premiere: File › Import." Warnings, if any, listed under it in plain words ("GOPRO 2's files are offline: Premiere will ask you to find them").
 
 **Strip**: "Set where the video starts and ends, pick the room sound, then export." After export: "Exported. Open Premiere and choose File › Import." (Secondary: Show in Finder.)
 
-**Mockup**: added to the Claude Design canvas (https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz) before any UI code, for the user's OK.
+**Mockup**: on the Claude Design canvas (https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz), bottom row "Export to Premiere: the full set": the step ready to export (zoomed to the start, with the Start handle, the fade curves for picture, room sound and master, and the panel) and the step just after exporting.
 
 ## 6. The export (engine)
 
@@ -126,7 +126,8 @@ Times below are master times; S and E are the start and end handles; M0 and M1 a
 | Outro | 100 → 0% over [E−p, E] | silent → full over [M1−x, M1]; full until E−r; full → silent over [E−r, E] | full → silent over [M1−x, M1] |
 
 - The crossfade **starts at the music's first beat** and **ends at its last**, so the master is never faded down while it carries the music, and the room sound is never faded down before the master has taken over: no dip.
-- **One curve**: every fade uses the same equal-power shape, gain = sin(π/2 · u) rising and cos(π/2 · u) falling, where u runs 0→1 over the fade. In a crossfade the two sum to constant power, so the level stays even. The outro's curves are the intro's, played backwards. Picture opacity uses the same curve.
+- **One curve**: every fade uses the same shape, rising g(u) and falling g(1 − u), where u runs 0→1 over the fade; the outro's curves are the intro's played backwards, and picture opacity uses the same curve. The starting shape is equal-power, g(u) = sin(π/2 · u), which keeps the level even when the two sounds are unrelated. But the room mic hears the PA, and sync lines it up with the master, so near the music the two are partly the same sound, and equal-power can bump up by as much as 3 dB in the middle. So the builder measures the mixed level across both crossfades on #012 and picks between equal-power and the equal-gain S-curve g(u) = sin²(π/2 · u) (just as smooth, level for identical sounds), whichever stays flatter. The goal: the mixed level stays within 1 dB of a straight line from one side's level to the other's.
+- **Room loudness is matched to the master** at each handover: the engine measures both in the 5 s around M0 (and M1) and sets one gain on each A2 clip item so the room sound arrives at the master's loudness. Without this a GoPro mic can sit 10 dB away from the desk feed and the crossfade jumps. The gain is a plain clip level in Premiere, easy to change there; the preview mix uses the same gain.
 - Defaults are the user's (1 s, 1 s, 2 s). Each stays editable in the app and lands as keyframes in Premiere.
 - **Room sound clip items**: two on A2, one for the intro [S, M0+x] and one for the outro [M1−x, E], from the chosen camera's own files with drift-corrected in-points. Nothing on A2 between them.
 - **Master**: one clip item on A1 from the master's start to its end, at 100%; it simply sits later in the sequence when S is before the master begins (as on #012).
@@ -135,12 +136,14 @@ Times below are master times; S and E are the start and end handles; M0 and M1 a
 ### 6.4 Start and end limits
 - Defaults: S = M0 − 15 s, E = M1 + 15 s. Stored as whole seconds before the music and after it (`lead_s`, `tail_s`), so they survive a re-analysis that moves the music's start slightly.
 - S never goes before the first moment any camera has picture, nor before the room camera has sound; E likewise at the end. The panel says when a handle stopped early and why.
-- S is at least `max(p, r)` before M0, and E at least `max(p, r)` after M1, so a fade always fits before the music. With fades of 1 s that is 1 s.
-- 0 s is allowed only if the user drags there; then the fade from black and the room fade happen over the music's first second. (The panel warns: "The picture fades in over the music.")
+- The lead is at least `max(p, r)` (whole seconds, rounded up) and so is the tail, so the picture fade and the room's rise finish before the music and never overlap the crossfade. With 1 s fades the minimum is 1 s.
+- The fade steppers are capped the other way: a picture or room fade can't be longer than the lead or tail. So the fades never overlap and the table above always holds.
+- **The room camera comes first; the limits follow it.** The limits are: picture from any camera, and sound from the chosen room camera. Changing the room camera can move the limits; a handle beyond the new limit snaps to it, and the panel says so ("GOPRO 2's sound starts later: the start moved to 9 s before the music"). The room-camera menu shows, per camera, how far before and after the music its sound reaches. Only a camera with no sound at all is disabled.
 
 ### 6.5 Picture size and Motion
 - **Fit scale** per camera = the scale that fits the source in the sequence's frame (5312×2988 into 3840×2160 → 72.3%). 8:7 and 4:3 sources fill the width and are centre-cropped (§6.2 of the main spec). Sources smaller than the sequence get a scale above 100% and a warning.
-- **Motion**: each cut's Scale goes from `fit × scale_from` to `fit × scale_to` over the cut (e.g. 72.3% → 80.9% for a 12% zoom), as two keyframes at the cut's first and last frame. Easing as chosen in §4. A cut with no Motion gets one constant Scale and no keyframes.
+- **Motion**: each cut's Scale goes from `fit × scale_from` to `fit × scale_to` over the cut (e.g. 72.3% → 80.9% for a 12% zoom), as two keyframes at the cut's first and last frame, eased in and out if Premiere keeps easing on import (§7.1). If it doesn't, Motion stays at two keyframes per cut anyway: the zoom starts and ends at the same sizes as in the app, only its speed through the middle is even instead of easing. Hundreds of cuts with ten keyframes each would make Motion painful to edit, and in Premiere the user can select all keyframes and apply Ease In/Out in one go. A cut with no Motion gets one constant Scale and no keyframes.
+- **The stretched first and last cuts** (§6.3) keep their Motion, run over their full stretched length.
 
 ### 6.6 Markers and notes
 - **Songs**: a marker at each song start, named by the song's name ("Song 3" if unnamed).
@@ -193,7 +196,11 @@ On a **copy** of #012 (never the original), with the engine on port 8766 and `SE
 - **One curve for everything**: equal-power (sine) for sound and the same curve for picture.
 - **The edit's first and last cuts are stretched to the start and end**, on the same camera where it has picture.
 - **Each export is a new file**, never overwriting. Cost: old files pile up in `exports/`.
-- **Room camera defaults to the first camera with sound at both ends**; the user can change it.
+- **Room camera defaults to the first camera with sound at both ends**; the user can change it, and the start and end limits follow it.
+- **Room sound is matched in loudness to the master** at each handover, as one clip gain the user can change in Premiere.
+- **The crossfade curve is picked by measuring #012** (equal-power or the equal-gain S-curve, whichever stays flatter), so there is no dip and no bump.
+- **Fades never overlap**: the lead and tail are at least as long as the fades, and the fades at most as long as the lead and tail.
+- **Motion is two keyframes per cut** even if Premiere straightens the easing on import. Cost: the zoom's speed through the middle may be even rather than eased; Premiere's Ease In/Out fixes it for all cuts at once.
 - **"Hear the intro / outro" is included** so the fades can be judged in SetCut. Cost: one preview endpoint and a little player work.
 - **Cuts without footage export as black with a marker.**
 
