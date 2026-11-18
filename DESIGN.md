@@ -349,11 +349,11 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Amber**: while a tour card is open, its Next / Done is the one accepted second amber button, because the card is a temporary top layer, like a dialog's own primary. It leaves with the card.
 
 ### Sync inspector (`SyncInspector`, `SyncFineTune`, `SyncDetails`, `ManualOffset`, `ProxyFrame`)
-- **Purpose**: one panel to listen to a recording against the master and decide. Top to bottom: the proxy frame, the sentence ("This camera starts 7.3 s before the master."), Play, the nudge row, then one decision row. Fine-tune and Details are folded Disclosures below.
+- **Purpose**: one panel to listen to a recording against the master and decide. Top to bottom: the proxy frame, the sentence ("This camera starts 7.3 s before the master", no trailing period, `startsSentence`), Play, the nudge row, then one decision row. Fine-tune and Details are folded Disclosures below.
 - **Decision row**: one amber button that changes with the state: "Accept as synced", then "Next to review: {camera · file} ›" (or "All checked. Continue to Drops" as a plain button when nothing else needs a listen), "Try again" for a failed sync, "These line up" inside Line up by hand. Next to the amber button, "Undo" is plain.
 - **Fine-tune ›** folds the spots strip, span, Beats / Waveform, Loop, "Reset my moves", "Line up by hand" and "Sync this recording again…". **Details ›** folds the reasons (each with "Why?") and the numbers (`detailsRows`).
 - **Line up by hand** (`ManualOffset`): step the camera to one moment you can see, move the master to where you hear it, press "These line up". "Type an offset instead" is a Disclosure under it. For a camera with no sound it is the whole body.
-- **ProxyFrame**: the proxy paused at one time; a slate when outside the recording; dims while seeking; "Try again" reloads a failed proxy.
+- **ProxyFrame**: the proxy paused at one time; a slate when outside the recording ("No preview yet." before a proxy exists); dims while seeking; "Try again" reloads a failed proxy.
 - **Keys**: listed in `SYNC_SHORTCUTS`. A key whose control is hidden does nothing and says why (see Patterns).
 
 ### KeyHint
@@ -384,7 +384,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Undo accept is real.** "Undo" shows only while the engine still holds the state from before the accept (`pre_accept`), and puts the result back to "Needs a listen". Any later change (a nudge, a re-sync, a hand offset) clears it, so Undo is never shown for something it cannot undo. If it was cleared first, Undo says so and the button goes.
 - **Next to review.** After an accept, and on any synced row while others need you, the amber button jumps to the next recording that needs attention, wrapping round (`nextToReview`). With none left it becomes "All checked. Continue to Drops".
 - **A silent camera.** A camera with no sound opens straight in Line up by hand ("No sound on this camera"): mark the same moment on the camera and the master, then "These line up".
-- **Keys off while their control is hidden.** While Line up by hand is open, ⇧↵ (Accept) and the nudge keys (⌥← ⌥→ ⌥⇧← ⌥⇧→ ⌥0) do nothing, and say why aloud: "Go back to listening to accept." / "Nudges are off while lining up by hand." A key never acts on a control you cannot see. ⇧↵ also only works inside the inspector, so a stray press in the list accepts nothing.
+- **Keys off while their control is hidden.** While Line up by hand is open, ⇧↵ (Accept) and the nudge keys (⌥← ⌥→ ⌥⇧← ⌥⇧→ ⌥0) do nothing, and say why aloud: "Go back to listening to accept." (only on a camera with sound that does not have to be lined up; otherwise "Nothing to accept here.") / "Nudges are off while lining up by hand." A key never acts on a control you cannot see. ⇧↵ also only works inside the inspector, so a stray press in the list accepts nothing.
 
 ### Tour
 - 3–5 cards per screen, on the screen's first visit, skippable, re-openable from Help ("Show the Import tour", "Show the Sync tour" in the app bar's Help menu). Never blocks a click.
@@ -445,9 +445,9 @@ Phase 2 settled these:
 
 Phase 3 settled these (Sync):
 - **"Line up by hand"** for a recording with no offset (the badge, the button, the key M); it replaces "Needs offset" and "Set the offset" on this screen. A finished one stays "Set by hand".
-- **Where the camera starts**: "Starts 7.3 s before the master", "Starts 2.1 s after the master", "With the master" (`startsText`); in the sentence, "This camera starts …".
-- **Moves**: "Moved 2 frames later.", "Moved 1 frame earlier.", "Not moved yet." (`movedText`); under a frame, in milliseconds ("Moved 10 ms later.").
-- **"Spots"** for the places along the recording that were checked, never "windows" or "check points". "[ ] next or previous spot".
+- **Where the camera starts**: "Starts 7.3 s before the master", "Starts 2.1 s after the master", "With the master" under 0.05 s, where it would round to "0.0 s" (`startsText`); in the sentence, "This camera starts …" with no trailing period (`startsSentence`).
+- **Moves**: "Moved 2 frames later.", "Moved 1 frame earlier.", "Not moved yet." (`movedText`, also under 0.5 ms); under a frame, in milliseconds ("Moved 10 ms later."). A confirm that replaces moves says them in frames: "Your moves (2 frames later) will be replaced." (`movesPhrase`).
+- **"Spots"** for the places along the recording that were checked, never "windows" or "check points". "[ ] next or previous spot". The engine's "Check points disagree" reads "Spots along the recording disagree" (and "Short clip, few check points" reads "Short clip, few spots to check"), mapped in `reasonText`. Details calls the span being heard the "Listening span", not "Window". "In numbers" uses the unicode minus ("−0:01:04.680").
 - **Numbers live under Details** (How sure, drift, spots that agree). The main panel speaks in words and frames.
 - **"Try again"** for a failed sync or proxy and for a nudge that did not save; "Sync this recording again…" (confirmed) is the deliberate re-run.
 - A row's check line: "Sounds right", "Checked by you", "Lined up by you", "No sound on this camera", or the engine's first warning.
@@ -470,18 +470,18 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 - A NextStepStrip ("Pick up where you left off.": open the newest project, or New project beside it; "Your projects are offline." with New project when none can be opened) when there are projects; an EmptyState when there are none. One link per row: the project name is the link, with no second "Open" button.
 
 ### Sync
-- Layout: the app bar, then the NextStepStrip (below), then a split: a plain list of recordings on the left (`.sync-list`: camera and role, file, status badge, one check line), the inspector on the right. Attention rows sort first and stay put while you work, so a row never jumps under the cursor.
-- The strip: "{n} recordings need a listen, …" or "Syncing 3 recordings…" or "All checked: continue to Drops." One amber button: Sync all when nothing is synced, Continue to Drops when it can go, none while recordings still need you (the decision is amber in the inspector). When Continue waits, the reason sits beside it (`aria-describedby`). "Sync all again…" is a plain header button, confirmed when it would replace nudges. `syncStrip` in `lib/syncReview.ts` holds the wording and order.
-- Inspector: see Components, Sync inspector. The first-run tour (`screens/syncTour.ts`) points at the list, Listen, Nudge and Accept (`.sync-list`, `.sync-listen`, `.sync-nudge`, `.sync-accept`).
+- Layout: the app bar, then the NextStepStrip (below), then a split: a plain list of recordings on the left (`.sync-list`, a grid with the columns Camera · Recording · Status · Starts · Check: camera and role, file, status badge, where the camera starts, one check line), the inspector on the right. Attention rows sort first and stay put while you work, so a row never jumps under the cursor.
+- The strip: "{n} recordings need a listen, …" or "Syncing 3 recordings…" or "All checked: continue to Drops." One amber button: Sync all when nothing is synced, Continue to Drops when it can go (also when only recordings out of reach are left: it goes through the soft gate), none while recordings still need you (the decision is amber in the inspector). When Continue waits, the reason sits beside it (`aria-describedby`). "Sync all again…" is a plain header button, confirmed when it would replace moves; before any result it reads "Sync all", shown in the header when the strip does not already offer it (for example a failed sync beside never-synced ones). The soft gate is "Some recordings still need you", one line per recording with what it needs ("needs a listen", "needs lining up by hand", "couldn't sync", "can't sync: drive offline or no files"); "Go back" is the focused safe default, "Continue anyway" the other. `syncStrip` in `lib/syncReview.ts` holds the wording and order.
+- Inspector: see Components, Sync inspector. The first-run tour (`screens/syncTour.ts`) points at the list, Listen, Nudge and Accept (`.sync-list`, `.sync-listen`, `.sync-nudge`, `.sync-accept`). It opens on its own only once the selected row needs a listen, so its targets are on screen; Help → "Show the Sync tour" opens it any time.
 - `--sync-pane-min` 560px: the recordings list stays readable; it resizes from there (`.divider`, arrow keys in 16px steps).
 - `--inspector-min` 480px: never squeezed below its proxy frame width.
 - `--proxy-max-w` 480px: the proxy frame stops there so the waveform and nudge controls stay above the fold on a 1440×900 display.
 - `--strip-h` 72px: room for ±1 frame with ±½ frame gridlines in the spots strip (Fine-tune).
 - `--wave-h` 120px: two overlaid traces read at 1.5px.
-- `--nudge-btn-w` 56px: the four nudge buttons keep one width, so the row never reflows.
+- `--nudge-btn-w` 56px: a minimum width for the four nudge buttons ("◀ 1 frame earlier" is wider than "◀ a little", so they can differ), so a short label never shrinks to a sliver.
 - `--offset-input-w` 160px for `-H:MM:SS.mmm` plus a margin; `--time-input-w` 120px for `H:MM:SS.mmm`.
 - Spots strip: 6px dots, agreeing spots filled muted, ones that disagree hollow, the chosen spot an amber ring (it marks the playhead). Spots beyond ±1 frame are triangles at the edge, so a clamp never reads as exactly one frame. Visited spots dim.
-- Waveform: master `--wave-master` filled, camera a 1.5px `--wave-cam` line, an amber playhead while auditioning. Beats mode (default at 1 s and 250 ms) draws each trace's onset envelope; the legend says how to read it (bumps are kick-drum hits; in sync when the line peaks on the filled bumps). At 250 ms frames are 1px `--border` gridlines.
+- Waveform: master `--wave-master` filled, camera a 1.5px `--wave-cam` line, an amber playhead while auditioning. Beats mode (the default view at every span) draws each trace's onset envelope; the legend says how to read it (bumps are kick-drum hits; in sync when the line peaks on the filled bumps). At 250 ms frames are 1px `--border` gridlines.
 - Engine: `POST /api/projects/{id}/sync/{rec}/unaccept` restores the pre-accept result (`PreAccept` on the sync result: status and accepted overlaps); 409 `not_undoable` when nothing was held. A nudge, a re-sync or a hand offset clears it.
 
 ### Timeline
