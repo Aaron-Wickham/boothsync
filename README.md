@@ -1,6 +1,6 @@
-# SetCut
+# MultiCut
 
-SetCut is a local macOS app for editing multi-camera live-set recordings. You point it at a master audio recording and each camera's folder of clips; it chains split camera chapters, reads their metadata, builds lightweight proxies, and syncs every recording to the master audio so the cameras line up on a timeline. Everything runs on your machine: a Python (FastAPI) engine plus a React UI that the engine serves at http://127.0.0.1:8765.
+MultiCut is a local macOS app for editing multi-camera live-set recordings. You point it at a master audio recording and each camera's folder of clips; it chains split camera chapters, reads their metadata, builds lightweight proxies, and syncs every recording to the master audio so the cameras line up on a timeline. Everything runs on your machine: a Python (FastAPI) engine plus a React UI that the engine serves at http://127.0.0.1:8765.
 
 ## Requirements
 
@@ -19,13 +19,15 @@ Checks the tools above, installs engine and UI dependencies, and creates `~/.set
 
 ## Run
 
-Double-click `SetCut.command` in Finder (it opens Terminal and starts the engine), or run:
+Double-click `MultiCut.command` in Finder (it opens Terminal and starts the engine), or run:
 
 ```sh
 scripts/start.sh
 ```
 
-The launcher rebuilds the UI if its sources changed, starts the engine, and opens http://127.0.0.1:8765. If SetCut is already running it just opens the browser. Close the Terminal window or press Ctrl-C to stop it. Engine log: `~/.setcut/engine.log`.
+The launcher rebuilds the UI if its sources changed, starts the engine, and opens http://127.0.0.1:8765. If MultiCut is already running it just opens the browser. Close the Terminal window or press Ctrl-C to stop it. Engine log: `~/.setcut/engine.log`.
+
+MultiCut was called SetCut. Inside, it keeps that name so existing projects and settings carry on working: the data folder `~/.setcut`, the `SETCUT_*` environment variables, the Python package `setcut` and the UI's `setcut:` browser-storage keys.
 
 Environment: `SETCUT_PORT` (default 8765), `SETCUT_HOME` (default `~/.setcut`), `SETCUT_NO_OPEN=1` (do not open the browser).
 
@@ -56,7 +58,7 @@ cd ui && npx vitest run
 - `engine/` Python FastAPI engine (ingest, proxies, sync) and its tests
 - `ui/` React UI (built to `ui/dist`, served by the engine)
 - `scripts/` `setup.sh` and `start.sh`
-- `SetCut.command` Finder launcher
+- `MultiCut.command` Finder launcher
 - `DESIGN.md` visual design system
 - `docs/superpowers/specs/` design specs
 - `docs/superpowers/plans/` implementation plans

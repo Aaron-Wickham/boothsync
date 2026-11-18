@@ -65,9 +65,9 @@ export const DROPS_ENGINE_WAIT = "Reconnecting to the engine…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
-  { target: "#drops-tab-found", title: "Found", body: "The drops SetCut found. Hear each one and say yes, or move it a bar." },
-  { target: "#drops-tab-maybe", title: "Maybe", body: "SetCut's unsure guesses, strongest first. Make it a drop, or say it isn't one." },
-  { target: "#drops-tab-missed", title: "Missed one?", body: "Skip through the set and press D when a drop hits that SetCut didn't mark." },
+  { target: "#drops-tab-found", title: "Found", body: "The drops MultiCut found. Hear each one and say yes, or move it a bar." },
+  { target: "#drops-tab-maybe", title: "Maybe", body: "MultiCut's unsure guesses, strongest first. Make it a drop, or say it isn't one." },
+  { target: "#drops-tab-missed", title: "Missed one?", body: "Skip through the set and press D when a drop hits that MultiCut didn't mark." },
   { target: ".drops-strip", title: "When every drop is set", body: "Continue to Cuts. The cuts and Motion follow your drops." },
 ];
 
@@ -195,7 +195,7 @@ function Nav({ prev, next, title, of, at, onPrev, onNext }: { prev: string; next
 }
 
 /**
- * The Drops step's panel (Phase 4a): flip through the drops SetCut found (confirm each), its unsure
+ * The Drops step's panel (Phase 4a): flip through the drops MultiCut found (confirm each), its unsure
  * guesses (Maybe: make it a drop or not) and add the ones it missed. Every change is a song map
  * edit on the one undo history.
  */
@@ -515,7 +515,7 @@ function DropsPanel(props: Props) {
           onNext={() => stepMaybe(1)}
         />
         <div className="stack drops-card">
-          <p className="muted">SetCut heard a big change here but isn't sure it's a drop. Strongest first.</p>
+          <p className="muted">MultiCut heard a big change here but isn't sure it's a drop. Strongest first.</p>
           {hear(maybe.t)}
           <h4 className="drops-ask">Is this a drop?</h4>
           <Button variant="primary" size="lg" disabled={locked} onClick={yesMaybe}>
@@ -550,7 +550,7 @@ function DropsPanel(props: Props) {
     };
     body = (
       <div className="stack drops-card">
-        <h3 className="drops-title">Add a drop SetCut missed</h3>
+        <h3 className="drops-title">Add a drop MultiCut missed</h3>
         <p className="muted">Skip through the set and listen. When a drop hits, mark it. It snaps to the nearest bar.</p>
         {missed.length > 0 && (
           <div className="stack-tight">

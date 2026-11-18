@@ -56,7 +56,7 @@ def create_app(
         yield
         jobs.shutdown()
 
-    app = FastAPI(title="SetCut engine", lifespan=lifespan)
+    app = FastAPI(title="MultiCut engine", lifespan=lifespan)
     # Last added runs first: Host is checked before Origin (see setcut.local_guard).
     app.add_middleware(OriginGuard, origins=allowed_origins(engine_port()))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOCAL_HOSTS)

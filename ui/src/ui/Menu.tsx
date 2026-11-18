@@ -17,6 +17,8 @@ export type MenuItem = {
   icon?: ReactNode;
   /** The menu stays open after it runs (e.g. a result shown in its hint). */
   keep?: boolean;
+  /** A thin line above the item, starting a new group. */
+  divider?: boolean;
 };
 
 const ITEM = '[role="menuitem"]:not(:disabled)';
@@ -104,6 +106,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
     const hid = m.hint ? `${hintId}-${i}` : undefined;
     return (
       <Fragment key={`${m.label}-${i}`}>
+        {m.divider && i > 0 && <div role="separator" className="menu-sep" />}
         <button
           type="button"
           role="menuitem"

@@ -277,7 +277,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             ))}
           </select>
         </label>
-        <InfoTip label="Motion">How steady this camera is. SetCut uses it to judge shaky footage; it isn't the Motion effect.</InfoTip>
+        <InfoTip label="Motion">How steady this camera is. MultiCut uses it to judge shaky footage; it isn't the Motion effect.</InfoTip>
         <span className="grow muted">
           {recs.length ? (
             <>

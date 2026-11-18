@@ -290,7 +290,7 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
 
 
 def _safe_name(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "SetCut"
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "MultiCut"
 
 
 def _create(exports: Path, name: str, stamp: datetime, xml: str, what: str = "full set") -> Path:

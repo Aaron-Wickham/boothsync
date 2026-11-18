@@ -92,7 +92,7 @@ describe("dropsWalk", () => {
 
   it("the first reason chip: the unclear beat first, then the guessed timing; none once confirmed", () => {
     expect(unsureChip(drop(100, { beat_unsure: true, timed: false }))).toBe("Not sure: the beat is unclear just before it");
-    expect(unsureChip(drop(100, { timed: false }))).toBe("Not sure: SetCut's timing is a guess");
+    expect(unsureChip(drop(100, { timed: false }))).toBe("Not sure: MultiCut's timing is a guess");
     expect(unsureChip(drop(100))).toBeNull();
     expect(unsureChip(drop(100, { timed: false, confirmed: true }))).toBeNull();
   });

@@ -1,4 +1,4 @@
-"""A sequence description the XML writer can render. Knows nothing about SetCut projects.
+"""A sequence description the XML writer can render. Knows nothing about MultiCut projects.
 
 All times are integer frames at the sequence rate.
 """

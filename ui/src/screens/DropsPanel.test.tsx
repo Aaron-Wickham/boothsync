@@ -121,7 +121,7 @@ describe("Drops panel: Found", () => {
     fireEvent.click(btn("Next drop"));
     await waitFor(() => expect(panel()).toHaveTextContent("Drop 2 of 3"));
     expect(playheadAt()).toBe(810);
-    expect(panel()).toHaveTextContent("Not sure: SetCut's timing is a guess");
+    expect(panel()).toHaveTextContent("Not sure: MultiCut's timing is a guess");
     expect(screen.getByRole("button", { name: /^Drop 2, Song 1/ })).toHaveClass("selected");
     fireEvent.click(btn("Previous drop"));
     fireEvent.click(btn("Previous drop"));
@@ -225,7 +225,7 @@ describe("Drops panel: Maybe", () => {
     expect(panel()).toHaveTextContent("Maybe 2 of 3"); // one answered already: this is the 2nd
     expect(panel()).toHaveTextContent("0:20:00 · Song 2"); // high confidence first
     expect(playheadAt()).toBe(0); // showing a tab moves nothing
-    expect(panel()).toHaveTextContent("SetCut heard a big change here but isn't sure it's a drop. Strongest first.");
+    expect(panel()).toHaveTextContent("MultiCut heard a big change here but isn't sure it's a drop. Strongest first.");
     expect(panel()).toHaveTextContent("Is this a drop?");
     expect(btn(/▶ Hear it, from 2 bars before/)).toBeInTheDocument();
     expect(primaries()).toHaveLength(1);
@@ -328,7 +328,7 @@ describe("Drops panel: Missed one?", () => {
     renderScreen();
     await loaded();
     fireEvent.click(tab(/^Missed one\?/));
-    expect(panel()).toHaveTextContent("Add a drop SetCut missed");
+    expect(panel()).toHaveTextContent("Add a drop MultiCut missed");
     expect(panel()).toHaveTextContent("Skip through the set and listen. When a drop hits, mark it. It snaps to the nearest bar.");
     const list = within(panel()).getByRole("list", { name: "Where the bass gets big with no drop marked" });
     const rows = within(list).getAllByRole("button");

@@ -1,6 +1,6 @@
-# SetCut design system ("Booth")
+# MultiCut design system ("Booth")
 
-This file is the rulebook for how SetCut looks, moves and talks. When the code and this file disagree, fix one of them in the same change.
+This file is the rulebook for how MultiCut looks, moves and talks. When the code and this file disagree, fix one of them in the same change.
 
 | What | Where |
 |---|---|
@@ -16,7 +16,7 @@ This file is the rulebook for how SetCut looks, moves and talks. When the code a
 House rules:
 - Components take every colour, size, spacing, radius, layer and timing from a token. A new value is added to `tokens.css` and here, with its reason.
 - No hex, `rgb()` or named colour outside `tokens.css`.
-- Nothing is loaded from the network: no `http(s)://` in shipped CSS or HTML. SetCut works offline.
+- Nothing is loaded from the network: no `http(s)://` in shipped CSS or HTML. MultiCut works offline.
 
 ## 1. Character
 - **Booth**: a DJ booth at night. True black, one amber light, rounded corners, calm.
@@ -27,7 +27,7 @@ House rules:
 ## 2. Brand
 - **Mark**: the "Offset Cut": one frame, one cut, the right half drops a beat. A cut landing on the drop.
 - **Wordmark**: Inter Bold, outlined to paths (no font needed to show it).
-- **In the app**: the app bar shows the horizontal lockup (amber mark, `--text` wordmark) at 22px tall, about 65px wide. Component: `Logo` (`ui/src/ui/Logo.tsx`), accessible name "SetCut", colours from `--accent` and `--text`.
+- **In the app**: on Projects home the app bar shows the horizontal lockup (amber mark, `--text` wordmark) at 22px tall, about 75px wide; inside a project it shows the mark alone (20px, `variant="mark"`), a link home named "MultiCut, all projects". Component: `Logo` (`ui/src/ui/Logo.tsx`), accessible name "MultiCut", colours from `--accent` and `--text`.
 - **Files and rules**: `docs/brand/USAGE.md` (which file for which use, clear space, minimum sizes, don'ts). Browser icons and the manifest are in `ui/public/brand/`, linked from `ui/index.html`.
 
 ## 3. Colour
@@ -279,7 +279,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Menu (MenuButton and ContextMenu)
 - **Purpose**: a short list of actions. One implementation (`Menu.tsx`) for every ⋯ menu and the right-click menu.
-- **Look**: `.menu` on `--surface`, `--border-strong` edge, `--r-md`, `--shadow-pop`; items `.menu-item`; a ✓ column (`.menu-check`); muted `.menu-note` lines for hints ("Unlock it to re-roll."). Destructive items use `--danger` text (`.danger-text`), never a fill. `.menu.context-menu` sits at the pointer, kept inside the window.
+- **Look**: `.menu` on `--surface`, `--border-strong` edge, `--r-md`, `--shadow-pop`; items `.menu-item`; a ✓ column (`.menu-check`); an item's `divider` draws a thin `.menu-sep` line above it, starting a group; muted `.menu-note` lines for hints ("Unlock it to re-roll."). Destructive items use `--danger` text (`.danger-text`), never a fill. `.menu.context-menu` sits at the pointer, kept inside the window.
 - **Keyboard**: ↑ ↓ (wrap), Home, End, type-ahead by first letter, Enter/Space choose, Tab closes. Focus starts on the checked item, else the first enabled one.
 - **Submenus**: replace the list in place with "Back" first; labels are passed exactly as shown ("Camera ▸"); the menu adds no glyph.
 - **Closing**: Esc, a click outside, or a choice. Focus returns to the trigger (or to what had it before a right-click).
@@ -393,7 +393,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Short rows**: the master and Cuts lanes shrink to `--master-lane-short-h` and `--edit-lane-short-h`; the neutral "Saving… / Saved" line goes, an error keeps the row tall.
 
 ### Drops first
-- The Drops step is a walk, not a form: three tabs, **Found** (what SetCut found: hear it, then yes), **Maybe** (its unsure guesses, strongest first: make it a drop, or say it isn't one), **Missed one?** (skip through the set and add your own).
+- The Drops step is a walk, not a form: three tabs, **Found** (what MultiCut found: hear it, then yes), **Maybe** (its unsure guesses, strongest first: make it a drop, or say it isn't one), **Missed one?** (skip through the set and add your own).
 - **Keys**: Y yes (confirm on Found, make it a drop on Maybe, add at the playhead on Missed one?), N not a drop (Maybe only), D adds at the playhead (on Missed one? always) and on Maybe makes it a drop (= Y), `[` `]` previous / next drop, `⌥[` `⌥]` previous / next maybe (possible drop): on the Drops step they walk the Maybe list strongest first, never a dismissed one, like ‹ › on the Maybe tab, and switch to it. N on Found is not taken. The `?` sheet groups the Timeline's keys by step (the current step first), then "Everywhere on the timeline" (transport, zoom, undo, `⇧C`), then "Everywhere".
 - **A drop you add on the Drops step is one you heard**: Drop here, D and Y on Missed one? add it with its time confirmed, one PATCH and one undo step (like "Yes, make it a drop"), so Done stays done.
 - **A dismissed drop selected on the timeline** (under Show suggested drops) is the one shown, on Maybe, with "It's a drop after all" (make it a drop, confirmed). Answering the last maybe clears the selection, so no dismissed drop stays drawn.
@@ -463,7 +463,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Error**: a Notice that says what happened and what to do, with an action. Under a field: the field error.
 - **Failure line under a row**: a failed job shows one plain sentence ("Couldn't make the proxy: the disk is full. Free some space, then Try again.", from `plainJobError` in `lib/errors.ts`) with a "Details" disclosure holding the raw engine text in mono. The raw text is never the line itself.
 - **Skipped failed recordings**: a recording whose latest proxy job or latest sync job failed is skipped, and Import's counts line notes it as skipped; it does not block Continue or Sync ✓. The row keeps its failure line and "Try again".
-- **Remove recording**: the row's ⋯ menu item "Remove recording…" (danger text) opens a ConfirmDialog titled "Remove {name} from {camera}?" saying what happens ("SetCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."). Cancel is the safe default; the confirm is "Remove recording", busy "Removing…", and a failure shows in the dialog.
+- **Remove recording**: the row's ⋯ menu item "Remove recording…" (danger text) opens a ConfirmDialog titled "Remove {name} from {camera}?" saying what happens ("MultiCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."). Cancel is the safe default; the confirm is "Remove recording", busy "Removing…", and a failure shows in the dialog.
 - **Saving**: `.save-state` says Saving… / Saved / the rejection ("Not saved. Retry" in `--danger`).
 
 ### Reasons (why a recording needs a look)
@@ -477,7 +477,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 ## 10. Voice
 ### Rules (today)
 - Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name everywhere.
-- Errors say what happened and what to do; no apologies. "Can't reach the engine. Start it with SetCut.command, then try again."
+- Errors say what happened and what to do; no apologies. "Can't reach the engine. Start it with MultiCut.command, then try again."
 - Empty states invite the next step. "No projects yet. Create one to start syncing footage."
 - Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
 - Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
@@ -530,7 +530,8 @@ Phase 3 settled these (Sync):
 Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marked as a literal.
 
 ### App bar
-- App bar `--appbar-h` 40px: brand, project name, the step bar (StepTrail), the jobs button and the Help menu. Sticky.
+- App bar `--appbar-h` 40px: brand, project menu, the step bar (StepTrail), the jobs button and the Help menu. Sticky.
+- **Project menu** (`shell/ProjectMenu.tsx`): inside a project the brand is the mark alone, then the project's name as a ghost menu button (`.project-switch`, `--text` 600, ▾, cut with … past 280px; no "/" breadcrumb). Its menu: All projects · the open project (✓) and up to 5 others, newest first (an offline one disabled, "· drive not connected") · New project… (opens the dialog on Projects home via `/?new=1`). The list loads each time the menu opens. No amber: the step underline stays the bar's one amber.
 - The readiness bar is gone. The next step is a NextStepStrip, not a bar.
 
 ### Import

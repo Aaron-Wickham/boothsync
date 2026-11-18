@@ -39,7 +39,7 @@ describe("/_design showcase", () => {
     expect(screen.getAllByRole("slider").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("tab").length).toBeGreaterThan(1);
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("img", { name: /setcut/i }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("img", { name: /multicut/i }).length).toBeGreaterThanOrEqual(2);
   });
 
   it("lists tokens read from tokens.css", async () => {

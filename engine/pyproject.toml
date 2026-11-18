@@ -1,7 +1,7 @@
 [project]
 name = "setcut"
 version = "0.1.0"
-description = "SetCut engine: sync and auto-edit multi-cam DJ set footage"
+description = "MultiCut engine: sync and auto-edit multi-cam DJ set footage"
 requires-python = "==3.12.*"
 dependencies = [
     "fastapi",

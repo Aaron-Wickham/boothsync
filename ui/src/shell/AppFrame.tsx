@@ -12,6 +12,7 @@ import { useDocumentTitle } from "../lib/title";
 import type { ProjectState } from "../lib/useProject";
 import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
+import ProjectMenu from "./ProjectMenu";
 import { EngineLostNotice, LiveAnnouncer, OfflineNotice } from "./Notices";
 import ShortcutSheet from "./ShortcutSheet";
 import StepNav from "./StepNav";
@@ -86,22 +87,17 @@ export default function AppFrame({ projectId, state, children }: Props) {
   return (
     <>
       <header className="app-bar">
-        <Link to="/" className="brand">
-          <Logo />
-        </Link>
-        {projectId && (
+        {projectId ? (
           <>
-            <span className="sep" aria-hidden="true">
-              /
-            </span>
-            {project ? (
-              <span className="project-name" title={project.name}>
-                {project.name}
-              </span>
-            ) : (
-              <span className="skeleton name-skel" aria-hidden="true" />
-            )}
+            <Link to="/" className="brand brand-mark" aria-label="MultiCut, all projects" title="All projects">
+              <Logo variant="mark" height={20} />
+            </Link>
+            {project ? <ProjectMenu project={project} /> : <span className="skeleton name-skel" aria-hidden="true" />}
           </>
+        ) : (
+          <Link to="/" className="brand">
+            <Logo />
+          </Link>
         )}
         {projectId && project && <StepNav projectId={projectId} project={project} jobs={jobs} />}
         <div className="app-bar-right">

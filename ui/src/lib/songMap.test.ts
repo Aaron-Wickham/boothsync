@@ -315,7 +315,7 @@ describe("mapState", () => {
       failure: { text: "Music analysis failed.", detail: "boom", action: "retry" },
     });
     expect(st({ status: "failed", code: "model_unavailable", detail: "ModelUnavailable: x" }).failure).toEqual({
-      text: "Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.",
+      text: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
       detail: "ModelUnavailable: x",
       action: "retry",
     });

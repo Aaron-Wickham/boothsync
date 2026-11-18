@@ -140,7 +140,7 @@ describe("Song map: selection", () => {
     expect(side()).toHaveTextContent("0:06:50.000");
     expect(side()).toHaveTextContent("Kick and bass come back after 16 bars.");
     expect(side()).toHaveTextContent("Confidence: high.");
-    expect(side()).toHaveTextContent("Found by SetCut.");
+    expect(side()).toHaveTextContent("Found by MultiCut.");
   });
 
   it("the drop panel lists its flags as reasons, then its edit buttons", async () => {
@@ -202,7 +202,7 @@ describe("Song map: selection", () => {
     expect(side()).toHaveTextContent("The beat couldn't be tracked here. The auto-cut holds the cut through this stretch instead of cutting.");
     fireEvent.click(within(parts()).getByRole("button", { name: /^Bar start unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
-    expect(side()).toHaveTextContent("SetCut isn't sure which beat is beat 1 here.");
+    expect(side()).toHaveTextContent("MultiCut isn't sure which beat is beat 1 here.");
     expect(side()).toHaveTextContent("18 bars");
   });
 
@@ -409,7 +409,7 @@ describe("Song map: analysis states", () => {
   it("model unavailable and unreadable analysis copy", async () => {
     view({ status: "failed", code: "model_unavailable", detail: "ModelUnavailable: htdemucs" });
     const { unmount } = renderScreen();
-    expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.")).toBeInTheDocument();
     unmount();
     view({ status: "failed", code: "unreadable_analysis", detail: "x" });
     renderScreen();
@@ -457,7 +457,7 @@ describe("Song map: refresh, re-run and announcements", () => {
     act(() => emit({ type: "job", job: job("a1", { kind: "analyze", status: "failed", error: "ModelUnavailable: x" }) }));
     await waitFor(() =>
       expect(screen.getByTestId("song-map-live")).toHaveTextContent(
-        "Music analysis failed: Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.",
+        "Music analysis failed: Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
       ),
     );
   });
@@ -625,7 +625,7 @@ describe("Song map: fix round 1", () => {
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     const item = screen.getByRole("menuitem", { name: "Re-run analysis…" });
     expect(item).toBeDisabled();
-    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with SetCut.command, then try again.");
+    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with MultiCut.command, then try again.");
   });
 
   it("a disabled Re-run shows its reason in the lane-note and the panel", async () => {

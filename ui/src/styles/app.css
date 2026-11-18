@@ -124,8 +124,16 @@ a.btn:hover { text-decoration: none; }
 
 /* ---- App shell ---- */
 .app-bar { position: sticky; top: 0; z-index: var(--z-appbar); }
-.app-bar .sep { color: var(--text-muted); }
-.project-name { font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-bar:has(.brand-mark) { gap: var(--sp-1); padding-left: var(--sp-3); }
+/* in a project: the mark alone (home), then the project name as a menu */
+.brand-mark { justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); transition: background var(--t-fast); }
+.brand-mark:hover { background: var(--surface-2); }
+.project-switch { display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-2); font-weight: 600; }
+.project-switch[aria-expanded="true"] { background: var(--surface-3); }
+.project-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-menu .menu { min-width: 260px; }
+.project-menu .menu .menu-label { max-width: 320px; }
+.menu-sep { height: 1px; margin: var(--sp-1) var(--sp-1); background: var(--border); }
 /* the seven-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
 .app-bar .step-trail { align-self: stretch; align-items: stretch; flex-wrap: nowrap; gap: var(--sp-1); margin-left: var(--sp-3); }
 .app-bar .trail-step { padding: 0 var(--sp-2); font-weight: 500; transition: color var(--t-fast); }
