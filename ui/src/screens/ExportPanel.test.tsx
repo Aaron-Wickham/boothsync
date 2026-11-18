@@ -433,6 +433,17 @@ describe("Export panel: YouTube chapters", () => {
     await mountChapters();
     fireEvent.click(within(section()).getByRole("button", { name: "Copy" }));
     expect(await screen.findByText("Couldn't copy. Select the list and copy it.")).toBeInTheDocument();
+    const box = within(section()).getByRole("textbox", { name: "YouTube chapters text" }) as HTMLTextAreaElement;
+    expect(box.tagName).toBe("TEXTAREA");
+    expect(box).toHaveAttribute("readonly");
+    expect(box).toHaveValue(TEXT);
+    expect(box).toHaveFocus();
+    expect(box.selectionStart).toBe(0);
+    expect(box.selectionEnd).toBe(TEXT.length);
+    // a later Copy that works puts it away
+    writeText.mockResolvedValue(undefined);
+    fireEvent.click(within(section()).getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(within(section()).queryByRole("textbox", { name: "YouTube chapters text" })).toBeNull());
   });
 
   it("renaming a chapter runs the song map's rename", async () => {

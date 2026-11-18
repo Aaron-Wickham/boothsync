@@ -3,7 +3,7 @@
  * the engine's exact text on the clipboard; a name typed here is the song map's own rename (one Undo step), so the
  * list, the song map, the markers and the .txt all follow it. The list refetches with the export view.
  */
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Chapters } from "../api/types";
 import { Button } from "../ui/Button";
 import { useToast } from "../ui/Toast";
@@ -20,11 +20,27 @@ export interface ExportChaptersProps {
 export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps) {
   const toast = useToast();
   const why = useId();
+  // a refused Copy: the text in a read-only box, selected, so ⌘C works at once (until a Copy works)
+  const [byHand, setByHand] = useState(false);
+  const [refusals, setRefusals] = useState(0);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!refusals) return;
+    box.current?.focus();
+    box.current?.select();
+  }, [refusals]);
   const copy = () => {
     const write = navigator.clipboard?.writeText(chapters.text) ?? Promise.reject(new Error("no clipboard"));
     write.then(
-      () => toast("Chapters copied"),
-      () => toast("Couldn't copy. Select the list and copy it."),
+      () => {
+        setByHand(false);
+        toast("Chapters copied");
+      },
+      () => {
+        setByHand(true);
+        setRefusals((n) => n + 1);
+        toast("Couldn't copy. Select the list and copy it.");
+      },
     );
   };
   return (
@@ -58,6 +74,16 @@ export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps)
           </li>
         ))}
       </ol>
+      {byHand && (
+        <textarea
+          ref={box}
+          className="input mono export-chapters-text"
+          aria-label="YouTube chapters text"
+          readOnly
+          rows={chapters.text.split("\n").filter(Boolean).length}
+          value={chapters.text}
+        />
+      )}
       {off && (
         <p id={why} className="muted disabled-reason">
           {off}
