@@ -1,12 +1,11 @@
 /**
  * The Clips step's side panel with no clip open (spec §5.1): the list, "+ Add a clip for every drop", which clips
- * Export all leaves out and why, and the one amber button. With a clip open, `ClipOpenPanel` stands in.
+ * Export all leaves out and why, and the one amber button. With a clip open, `ClipPanel` stands in.
  */
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../../api/client";
-import type { Clip, ClipsExportResult } from "../../api/types";
-import { addEveryDropText, clipLengthLine, clipsExportErrorText, exportableClips, leftOutLine } from "../../lib/clipsStep";
+import type { ClipsExportResult } from "../../api/types";
+import { addEveryDropText, clipsExportErrorText, exportableClips, leftOutLine } from "../../lib/clipsStep";
 import { fileName } from "../../lib/exportPanel";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
@@ -140,31 +139,6 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
               {`Export all clips (${goes.length})`}
             </Button>
           </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-/** One clip open (/p/:id/clips/:clipId): its name and length, and the way back to the list. */
-export function ClipOpenPanel({ projectId, clip, loading }: { projectId: string; clip: Clip | null; loading: boolean }) {
-  return (
-    <section className="panel edit-panel clips-panel" aria-label="Clip">
-      <div className="panel-head">
-        <Link className="next-step-link" to={`/p/${projectId}/clips`}>
-          ‹ All clips
-        </Link>
-      </div>
-      <div className="panel-body stack-tight">
-        {clip ? (
-          <>
-            <h2 className="side-title" tabIndex={-1}>
-              {clip.name}
-            </h2>
-            <p className="muted mono-times">{clipLengthLine(clip)}</p>
-          </>
-        ) : (
-          !loading && <p className="muted">This clip is gone. It may have been deleted.</p>
         )}
       </div>
     </section>

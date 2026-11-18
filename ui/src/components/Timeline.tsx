@@ -71,7 +71,7 @@ interface Props {
    * The EDIT lane (Phase 2b): its head cell and its track row, between the master lane and the camera lanes;
    * `motion` is the Motion row under it.
    */
-  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; chips?: Record<string, CamChipInfo> } | null;
+  edit?: { head: ReactNode; lane: ReactNode; motion?: ReactNode; motionLabel?: string; chips?: Record<string, CamChipInfo> } | null;
   /** which rows the step lights, and their sizes (lib/stepRows); absent: every row lit at full size */
   rows?: StepRows;
   /** clip bookmarks along the top of the ruler (decorative; the Clips list is how you act on them) */
@@ -274,7 +274,7 @@ export default function Timeline(props: Props) {
         )}
         {edit?.motion && (
           <div className="tl-row" {...rowAttrs("motion", rows?.motion)}>
-            <MotionLaneHead />
+            <MotionLaneHead label={edit.motionLabel} />
           </div>
         )}
         {lanes.length > 0 && (

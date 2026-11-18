@@ -1,0 +1,140 @@
+/**
+ * One clip open (spec §5.2): the clip, its span (as its edit says, else as the bank says) on the beat
+ * grid, its first edit made by copying the set's cuts, the timeline zoomed to it, the handles' and
+ * Length buttons' moves (one `set_span` each, one undo step) and Re-cut this clip.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AnalysisData, Clip } from "../api/types";
+import { barsBetween, clipView, gridTimes, moveHandle, stopNote, type ClipEdge, type ClipSpanTimes, type Stopped } from "./clipHandles";
+import { beatPeriod } from "./songMap";
+import type { View } from "./timeline";
+import type { ClipsHook } from "./useClips";
+import type { EditHook } from "./useEdit";
+
+export const RECUT_LABEL = "Re-cut this clip";
+
+interface Args {
+  /** the open clip's id, null on the list */
+  clipId: string | null;
+  clips: ClipsHook;
+  /** the open clip's own edit */
+  edit: EditHook;
+  data: AnalysisData | null;
+  /** why the clip's edit can't change now (useEditActions.blocked) */
+  blocked: string | null;
+  speak: (text: string) => void;
+  /** show this view (the clip and two bars either side), once per clip opened */
+  zoomTo: (v: View) => void;
+}
+
+export interface ClipStep {
+  clip: Clip | null;
+  span: ClipSpanTimes | null;
+  bars: number | null;
+  beats: number[];
+  downbeats: number[];
+  /** visible drops, and the first one inside the clip */
+  drops: number[];
+  dropT: number | null;
+  /** its first edit is being made */
+  making: boolean;
+  recutting: boolean;
+  /** "A Reel is 60 s at most" after a handle stopped at a limit */
+  stop: string | null;
+  /** a span from a handle drag or a key: the stop note, then one `set_span` when it moved */
+  setSpan: (next: ClipSpanTimes, stopped: Stopped) => Promise<boolean>;
+  /** a Length button or `[` `]`: one beat or bar (±4) */
+  move: (edge: ClipEdge, dBeats: number) => Promise<boolean>;
+  recut: () => void;
+}
+
+const EPS = 1e-6;
+const same = (a: ClipSpanTimes, b: ClipSpanTimes) => Math.abs(a.start - b.start) < EPS && Math.abs(a.end - b.end) < EPS;
+
+export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo }: Args): ClipStep {
+  const clip = useMemo(() => (clipId ? (clips.clips.find((c) => c.id === clipId) ?? null) : null), [clipId, clips.clips]);
+  const view = edit.view;
+  const fromEdit = view?.clip && view.clip.id === clipId ? view.clip : null;
+  const start = fromEdit?.start ?? clip?.start ?? null;
+  const end = fromEdit?.end ?? clip?.end ?? null;
+  const span = useMemo(() => (start !== null && end !== null ? { start, end } : null), [start, end]);
+  const grid = data?.grid ?? null;
+  const { beats, downbeats } = useMemo(() => gridTimes(grid), [grid]);
+  const drops = useMemo(() => (data?.drops ?? []).filter((d) => d.visible).map((d) => d.t), [data]);
+  const dropT = span ? (drops.find((t) => t >= span.start - EPS && t < span.end) ?? null) : null;
+  const bars = span ? barsBetween(beats, span.start, span.end) : null;
+
+  const [stop, setStop] = useState<string | null>(null);
+  const [making, setMaking] = useState(false);
+  const [recutting, setRecutting] = useState(false);
+  useEffect(() => setStop(null), [clipId]);
+
+  // the first open of a clip without an edit makes it: the set's cuts copied over its span
+  const made = useRef(new Set<string>());
+  const noEdit = !!clipId && view?.status === "none" && !view.edit && !edit.error && !blocked;
+  const { generate } = edit;
+  useEffect(() => {
+    if (!noEdit || !clipId || made.current.has(clipId)) return;
+    made.current.add(clipId);
+    setMaking(true);
+    void generate({ copy: true }).finally(() => setMaking(false));
+  }, [noEdit, clipId, generate]);
+
+  // the timeline zooms to the clip once per open, as soon as its span is known
+  const zoomed = useRef<string | null>(null);
+  const zoomLive = useRef(zoomTo);
+  zoomLive.current = zoomTo;
+  useEffect(() => {
+    if (!clipId) {
+      zoomed.current = null;
+      return;
+    }
+    if (!span || zoomed.current === clipId) return;
+    zoomed.current = clipId;
+    zoomLive.current(clipView(span, beats, grid ? beatPeriod(grid) : 0.5));
+  }, [clipId, span, beats, grid]);
+
+  // keys pressed before the engine answers build on the span asked for, not the one drawn
+  const asked = useRef<ClipSpanTimes | null>(null);
+  const live = useRef({ span, beats, blocked, edit, clips, speak });
+  live.current = { span, beats, blocked, edit, clips, speak };
+
+  const setSpan = useCallback(async (next: ClipSpanTimes, stopped: Stopped) => {
+    const k = live.current;
+    setStop(stopNote(stopped));
+    const base = asked.current ?? k.span;
+    if (!base || same(next, base)) return false;
+    if (k.blocked) {
+      k.speak(k.blocked);
+      return false;
+    }
+    asked.current = next;
+    const ok = await k.edit.applyOps([{ op: "set_span", start: next.start, end: next.end }]);
+    if (same(asked.current ?? next, next)) asked.current = null;
+    if (ok) void live.current.clips.refetch(); // the bank's row shows the new length
+    else if (live.current.edit.refused?.reason) live.current.speak(live.current.edit.refused.reason);
+    return ok;
+  }, []);
+
+  const move = useCallback(
+    (edge: ClipEdge, dBeats: number) => {
+      const base = asked.current ?? live.current.span;
+      if (!base) return Promise.resolve(false);
+      const r = moveHandle(edge, base, live.current.beats, dBeats);
+      return setSpan({ start: r.start, end: r.end }, r.stopped);
+    },
+    [setSpan],
+  );
+
+  const recut = useCallback(() => {
+    const k = live.current;
+    if (k.blocked) return k.speak(k.blocked);
+    setRecutting(true);
+    void k.edit.generate({ label: RECUT_LABEL }).then((ok) => {
+      setRecutting(false);
+      if (ok) live.current.speak("Re-cut this clip.");
+    });
+  }, []);
+
+  return { clip, span, bars, beats, downbeats, drops, dropT, making, recutting, stop, setSpan, move, recut };
+}

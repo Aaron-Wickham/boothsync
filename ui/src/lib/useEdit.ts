@@ -122,11 +122,13 @@ function editCalls(projectId: string, clipId: string | null): EditCalls {
  * one at a time. Changes are drawn optimistically and rolled back (with `error`) when the engine
  * refuses or cannot be reached; a 409 also refetches.
  *
+ * `enabled` false: nothing is asked for and the view stays null (the screen's clip edit while no clip is open).
+ *
  * Undo / redo keep their own stacks of snapshots (the song map has its own; the screen merges the two
  * by `undoAt` / `redoAt`). A step is sent as a `restore` op. The first generate (no edit before) has
  * nothing to restore, so it is not an undo step; settings changed with no edit are not either.
  */
-export function useEdit(projectId: string, clipId: string | null = null): EditHook {
+export function useEdit(projectId: string, clipId: string | null = null, enabled = true): EditHook {
   const [view, setViewState] = useState<EditView | null>(null);
   const [failure, setFailure] = useState<{ error: ApiError; kind: "load" | "change" } | null>(null);
   const error = failure?.error ?? null;
@@ -146,6 +148,8 @@ export function useEdit(projectId: string, clipId: string | null = null): EditHo
   scopeRef.current = scope;
   const clipRef = useRef(clipId);
   clipRef.current = clipId;
+  const onRef = useRef(enabled);
+  onRef.current = enabled;
   /** the calls of the current edit */
   const calls = useCallback(() => editCalls(idRef.current, clipRef.current), []);
   const seq = useRef(0);
@@ -199,13 +203,14 @@ export function useEdit(projectId: string, clipId: string | null = null): EditHo
     setError(null);
     setStack({ undo: [], redo: [] });
     jobStates.current.clear();
-    void refetch();
+    if (enabled) void refetch();
     return () => {
       seq.current++;
     };
-  }, [projectId, clipId, refetch, setView, setStack, setError]);
+  }, [projectId, clipId, enabled, refetch, setView, setStack, setError]);
 
   useEngineEvents((e) => {
+    if (!onRef.current) return;
     if (e.type === "reconnected") void refetch();
     else if (e.type === "project_changed") {
       if (e.project_id === idRef.current) void refetch();

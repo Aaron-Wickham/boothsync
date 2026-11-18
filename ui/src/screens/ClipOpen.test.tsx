@@ -1,0 +1,285 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clip, Edit, EditNote, EditSettings, EditView, Shot, ShotOp } from "../api/types";
+import { FX } from "../lib/fxFixture";
+import { ready } from "../test/analysisFixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
+
+const clipCalls = { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn() };
+
+vi.mock("../api/client", async (orig) => {
+  const actual = await orig<typeof import("../api/client")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),
+      getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), saveDefaultsFromProject: vi.fn(),
+      getClips: vi.fn(), patchClips: vi.fn(), exportClips: vi.fn(), revealExport: vi.fn(), getFraming: vi.fn(), patchFraming: vi.fn(),
+      clipEdit: vi.fn(),
+    },
+    subscribe: vi.fn(() => () => {}),
+  };
+});
+
+import { api, ApiError } from "../api/client";
+import App from "../App";
+import { resetFxPreview } from "../lib/useProgramEffects";
+
+const a = vi.mocked(api);
+const c = clipCalls;
+
+const placed = (offset_s: number) => ({ ...sync("ok", 0.97), offset_s });
+const set012 = () =>
+  project({
+    master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 },
+    cameras: [
+      cam("Cam 1", [rec("r1", { files: ["/Volumes/CardA/GX010021.MP4"], duration_s: 2000 })], "c1"),
+      { ...cam("Cam 2", [rec("r2", { files: ["/Volumes/T7/012/GX010044.MP4"], duration_s: 2000 })], "c2"), role: "dj_face" },
+    ],
+    sync: { r1: placed(0), r2: placed(0) },
+  });
+
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
+  start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
+});
+const mkEdit = (shots: Shot[], notes: EditNote[] = []): Edit => ({
+  schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots,
+  stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: [] }, notes,
+});
+const SET_VIEW: EditView = {
+  status: "ready", edit: mkEdit([shot(10, 410, "c1"), shot(410, 600, "c2"), shot(600, 1990, "c1")]), settings, effects: FX, footage: {}, blocked_reason: null, warning: null,
+};
+/** the clip: 406–448 s around the fixture's drop at 410 (42 s, 21 bars at 120 BPM) */
+const SHOTS = [shot(406, 410, "c1", { part_id: "p2" }), shot(410, 430, "c2", { part_id: "p3", cut: "drop" }), shot(430, 448, "c1", { part_id: "p3" })];
+const span = (start: number, end: number) => ({ id: "c", start, end, seconds: end - start, in_range: end - start >= 15 && end - start <= 60 });
+const clipView = (shots: Shot[] = SHOTS, over: Partial<EditView> = {}, notes: EditNote[] = []): EditView => ({
+  status: "ready", edit: mkEdit(shots, notes), settings, effects: FX, footage: {}, blocked_reason: null, warning: null,
+  clip: span(shots[0].start, shots[shots.length - 1].end), ...over,
+});
+const NO_EDIT: EditView = { status: "none", edit: null, settings, effects: FX, footage: {}, blocked_reason: null, warning: null, clip: span(406, 448) };
+
+const clip = (over: Partial<Clip> = {}): Clip => ({
+  id: "c", start: 406, end: 448, name: "Song 1 · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Song 1",
+  drop_n: 1, bars: 21, drop_missing: false, drop_t: 410, created_at: "2026-01-01T00:00:00Z", seconds: 42, in_range: true, stale: false,
+  has_edit: true, export_state: "never", fade_out_s: 2, edit_settings: null, effect_settings: null, last_export: null, ...over,
+});
+
+function Where() {
+  const l = useLocation();
+  return <span data-testid="where">{l.pathname}</span>;
+}
+const renderAt = (path = "/p/p1/clips/c") =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+      <Where />
+    </MemoryRouter>,
+  );
+const panel = async () => within(await screen.findByRole("region", { name: "Clip" }));
+const handle = (edge: "Start" | "End") => screen.findByRole("button", { name: `${edge} of the clip. Arrow keys move it one beat, Shift one bar.` });
+const spanOps = () => c.patchShots.mock.calls.map(([ops]) => ops as ShotOp[]);
+const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { code, key: init.key ?? code, ...init });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  try {
+    localStorage.clear();
+  } catch {
+    /* none */
+  }
+  seeStepTours();
+  resetFxPreview();
+  a.getProject.mockResolvedValue(set012());
+  a.projectJobs.mockResolvedValue([]);
+  a.waveform.mockResolvedValue({ peaks: [0, 0] });
+  a.getAnalysis.mockResolvedValue(ready());
+  a.getEdit.mockResolvedValue(SET_VIEW);
+  a.getClips.mockResolvedValue({ clips: [clip()] });
+  a.getFraming.mockResolvedValue({ framing: {}, people: {} });
+  a.clipEdit.mockReturnValue(c);
+  c.getEdit.mockResolvedValue(clipView());
+  // set_span answers with the asked span, the last cut stretched or trimmed to it
+  c.patchShots.mockImplementation(async (ops: ShotOp[]) => {
+    const op = ops[0];
+    if (op.op === "set_span") {
+      const shots = [{ ...SHOTS[0], start: op.start }, SHOTS[1], { ...SHOTS[2], end: op.end }];
+      return clipView(shots);
+    }
+    if (op.op === "restore") return clipView(op.edit.shots);
+    return clipView();
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("one clip open", () => {
+  it("shows the clip's name, length and drop, its own rows, and the drop labelled where it lands", async () => {
+    renderAt();
+    const p = await panel();
+    expect(await p.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
+    expect(await p.findByText("0:42 · 21 bars · drop at 0:04")).toBeInTheDocument();
+    expect(a.clipEdit).toHaveBeenCalledWith("p1", "c");
+    expect(await screen.findByText("This clip’s cuts")).toBeInTheDocument();
+    expect(screen.getByText("This clip’s Motion")).toBeInTheDocument();
+    expect(within(await screen.findByTestId("clip-handles")).getByText("Drop at 0:04")).toBeInTheDocument();
+    expect(await screen.findByText("End · 0:42 · 21 bars")).toBeInTheDocument();
+    // nothing in the clip panel is amber (Export this clip will be)
+    expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
+  });
+
+  it("makes the clip's first edit by copying the set's cuts, and says when they are fresh", async () => {
+    c.getEdit.mockResolvedValue(NO_EDIT);
+    c.generateEdit.mockResolvedValue(clipView(SHOTS, {}, [{ code: "fresh_not_copied", text: "Your full set has no cuts here yet, so these cuts are fresh.", camera_id: null }]));
+    renderAt();
+    const p = await panel();
+    await waitFor(() => expect(c.generateEdit).toHaveBeenCalledWith({ copy: true }));
+    expect(c.generateEdit).toHaveBeenCalledTimes(1);
+    expect(await p.findByText("Your full set has no cuts here yet, so these cuts are fresh.")).toBeInTheDocument();
+  });
+
+  it("a focused handle moves one beat with ← →, a bar with ⇧, each one set_span", async () => {
+    renderAt();
+    const end = await handle("End");
+    await screen.findByText("This clip’s cuts");
+    fireEvent.keyDown(end, { key: "ArrowRight" });
+    await waitFor(() => expect(spanOps()).toEqual([[{ op: "set_span", start: 406, end: 448.5 }]]));
+    expect(await screen.findByText("0:42 · 21.25 bars · drop at 0:04")).toBeInTheDocument();
+    fireEvent.keyDown(await handle("Start"), { key: "ArrowLeft", shiftKey: true });
+    await waitFor(() => expect(spanOps()[1]).toEqual([{ op: "set_span", start: 404, end: 448.5 }]));
+  });
+
+  it("a handle stops at 60 s and at 15 s, and the panel says so", async () => {
+    c.getEdit.mockResolvedValue(clipView([shot(406, 430, "c1"), shot(430, 466, "c2")]));
+    a.getClips.mockResolvedValue({ clips: [clip({ end: 466, seconds: 60, bars: 30 })] });
+    renderAt();
+    const p = await panel();
+    fireEvent.keyDown(await handle("End"), { key: "ArrowRight" });
+    expect(await p.findByText("A Reel is 60 s at most")).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "Start 1 beat earlier" }));
+    await act(async () => {});
+    expect(c.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("[ and ] move the start and end handle a beat, ⇧ a bar", async () => {
+    renderAt();
+    await screen.findByText("This clip’s cuts");
+    await handle("End");
+    key("BracketLeft", { key: "[" });
+    await waitFor(() => expect(spanOps()[0]).toEqual([{ op: "set_span", start: 405.5, end: 448 }]));
+    key("BracketRight", { key: "}", shiftKey: true });
+    await waitFor(() => expect(spanOps()[1]).toEqual([{ op: "set_span", start: 405.5, end: 450 }]));
+  });
+
+  it("undo after a length change puts the span and the cuts back", async () => {
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "End 1 bar later" }));
+    expect(await p.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    key("KeyZ", { key: "z", metaKey: true });
+    await waitFor(() => expect(spanOps()).toHaveLength(2));
+    const [restore] = spanOps()[1];
+    expect(restore.op).toBe("restore");
+    expect(restore.op === "restore" && restore.edit.shots).toEqual(SHOTS);
+    expect(await p.findByText("0:42 · 21 bars · drop at 0:04")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Undid: Change the clip's length."));
+  });
+
+  it("a clip op does not ask for the set's edit again or change it", async () => {
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    const loads = a.getEdit.mock.calls.length;
+    fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
+    await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(a.getEdit.mock.calls.length).toBe(loads);
+    expect(a.patchShots).not.toHaveBeenCalled();
+    expect(a.generateEdit).not.toHaveBeenCalled();
+  });
+
+  it("its Cuts ladder starts at Whole clip and has no song or section type level", async () => {
+    renderAt();
+    const p = await panel();
+    const toggle = await p.findByRole("button", { name: /^Cuts ›/ });
+    expect(toggle).toHaveTextContent("every 8 beats · Normal · from whole clip");
+    fireEvent.click(toggle);
+    const crumbs = () => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
+    expect(crumbs()).toEqual(["Whole clip"]);
+    expect(p.queryByText("Section types")).toBeNull();
+    expect(p.getByText("How often it cuts, for the whole clip.")).toBeInTheDocument();
+    // one cut: Whole clip › its section › the cut, no "All drops" between
+    const lane = within(screen.getByRole("group", { name: "Edit" }));
+    fireEvent.click(lane.getAllByRole("button", { name: /^Cut 3, / })[0]);
+    await waitFor(() => expect(crumbs()[crumbs().length - 1]).toBe("Cut 3"));
+    expect(crumbs()[0]).toBe("Whole clip");
+    expect(crumbs()).not.toContain("All drops");
+  });
+
+  it("Esc goes back to the list when nothing is selected", async () => {
+    renderAt();
+    await panel();
+    await screen.findByText("This clip’s cuts");
+    key("Escape");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
+  });
+
+  it("a stale clip offers Re-cut this clip, which makes it again keeping its locks", async () => {
+    c.getEdit.mockResolvedValue(clipView(SHOTS, { status: "stale" }));
+    c.generateEdit.mockResolvedValue(clipView());
+    renderAt();
+    const p = await panel();
+    expect(await p.findByText("Re-cut it first: something in it changed.")).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "Re-cut this clip" }));
+    await waitFor(() => expect(c.generateEdit).toHaveBeenCalledWith({}));
+  });
+
+  it("a cut set by hand left outside the clip is said, with Undo", async () => {
+    c.patchShots.mockResolvedValue(clipView(SHOTS, {}, [{ code: "cut_dropped", text: "Cut 1 was set by hand and is now outside the clip. Undo to keep it.", camera_id: null }]));
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "Start 1 beat later" }));
+    expect(await p.findByText("Cut 1 was set by hand and is now outside the clip. Undo to keep it.")).toBeInTheDocument();
+  });
+});
+
+describe("a clip that can't be shown", () => {
+  it("the clip list couldn't be read: the list's notice with Try again, never 'gone'", async () => {
+    a.getClips.mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValue({ clips: [clip()] });
+    renderAt();
+    const p = await panel();
+    expect(await p.findByText("Couldn't load clips.")).toBeInTheDocument();
+    expect(p.queryByText(/This clip is gone/)).toBeNull();
+    fireEvent.click(p.getByRole("button", { name: "Try again" }));
+    expect(await p.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
+  });
+
+  it("the list is read and the clip isn't in it: gone", async () => {
+    a.getClips.mockResolvedValue({ clips: [] });
+    renderAt();
+    const p = await panel();
+    expect(await p.findByText("This clip is gone. It may have been deleted.")).toBeInTheDocument();
+  });
+});
+
+describe("the 15 s stop", () => {
+  it("a Length button that would make it shorter than 15 s stops and says so", async () => {
+    c.getEdit.mockResolvedValue(clipView([shot(406, 421, "c1")]));
+    a.getClips.mockResolvedValue({ clips: [clip({ end: 421, seconds: 15, bars: 7.5 })] });
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "End 1 beat earlier" }));
+    expect(await p.findByText("A Reel is at least 15 s")).toBeInTheDocument();
+    await act(async () => {});
+    expect(c.patchShots).not.toHaveBeenCalled();
+  });
+});

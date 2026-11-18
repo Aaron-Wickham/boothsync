@@ -21,9 +21,12 @@ const ROWS: Record<TimelineStep, StepRows> = {
   clips: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
 };
 
-/** Which rows a step lights and how tall each one is. Every row is always there: a step never hides one. */
-export function stepRows(step: TimelineStep): StepRows {
-  return ROWS[step];
+/** One clip open (spec §5.2): its own cuts tall, its Motion and the music short, the songs dimmed, the cameras one line. */
+const CLIP_OPEN: StepRows = { sections: look(false, "short"), music: look(true, "short"), cuts: look(true, "tall"), motion: look(true, "short"), cameras: look(false, "line") };
+
+/** Which rows a step lights and how tall each one is (Clips with a clip open: that clip's). Every row is always there: a step never hides one. */
+export function stepRows(step: TimelineStep, clipOpen = false): StepRows {
+  return step === "clips" && clipOpen ? CLIP_OPEN : ROWS[step];
 }
 
 /** The data attributes a row's head and track carry (app.css sizes and dims by them). */

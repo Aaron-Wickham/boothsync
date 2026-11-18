@@ -374,13 +374,24 @@ export function overridesBeneath(level: Level, s: EditSettings, a: Data, field: 
 
 // ---- crumbs -------------------------------------------------------------------------------------------
 
-/** "Whole set › All drops › Drop 2 › Cut 47"; each crumb moves the panel to its level. */
-export function crumbs(level: Level, a: Data, edit: Shots | null): Crumb[] {
-  const top: Crumb = { label: "Whole set", level: SET };
+/** Whose ladder it is: the full set's, or one clip's (Whole clip, a section, a range, a cut: no song or section type level). */
+export type LadderScope = "set" | "clip";
+
+/** A level the scope has: a clip's ladder has no song or section type, so those read as the whole clip. */
+export const inScope = (level: Level, scope: LadderScope): Level => (scope === "clip" && (level.kind === "song" || level.kind === "kind") ? SET : level);
+
+/** The ladder's words for the scope: "whole set" reads "whole clip" in a clip's ladder. */
+export const scopeWords = (text: string, scope: LadderScope) => (scope === "clip" ? text.replace(/Whole set/g, "Whole clip").replace(/whole set/g, "whole clip") : text);
+
+/** "Whole set › All drops › Drop 2 › Cut 47" (a clip's: "Whole clip › Drop 2 › Cut 5"); each crumb moves the panel to its level. */
+export function crumbs(level: Level, a: Data, edit: Shots | null, scope: LadderScope = "set"): Crumb[] {
+  const clip = scope === "clip";
+  const top: Crumb = { label: clip ? "Whole clip" : "Whole set", level: SET };
   const sectionPath = (p: EffectivePart): Crumb[] => [
-    { label: kindName(p.kind), level: { kind: "kind", part: p.kind } },
+    ...(clip ? [] : [{ label: kindName(p.kind), level: { kind: "kind", part: p.kind } as Level }]),
     { label: sectionName(p, a, true), level: { kind: "section", partId: p.id } },
   ];
+  if (clip && (level.kind === "kind" || level.kind === "song")) return [top];
   switch (level.kind) {
     case "set":
       return [top];

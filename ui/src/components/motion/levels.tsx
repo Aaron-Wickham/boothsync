@@ -14,7 +14,7 @@ import { shotsIn, type EditActions } from "../../lib/useEditActions";
 import type { SaveDefaults } from "../../lib/useSaveDefaults";
 import { Why } from "../EditControls";
 import { Asked, type Asker } from "../cuts/Ask";
-import { Refused, Source } from "../cuts/controls";
+import { Refused, Source, useLadderScope } from "../cuts/controls";
 import { Info, MotionControl, PreviewSwitch } from "./controls";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -99,8 +99,10 @@ export function SetLevel({ c, defaults, engineDown, noEdit }: { c: MotionCtx; de
   const uid = useId();
   const level: Level = { kind: "set" };
   const r = resultAt(c, level);
-  const kinds = c.edit ? KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k)) : [];
-  const stale = c.view.status === "stale" && !!c.edit;
+  // a clip's ladder has no section type level, and its settings are its own (not what new projects start from)
+  const clip = useLadderScope() === "clip";
+  const kinds = c.edit && !clip ? KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k)) : [];
+  const stale = c.view.status === "stale" && !!c.edit && !clip;
   return (
     <div className="stack cuts-level motion-level">
       <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
@@ -123,22 +125,24 @@ export function SetLevel({ c, defaults, engineDown, noEdit }: { c: MotionCtx; de
         </div>
       )}
       <PreviewSwitch actions={c.actions} />
-      <div className="stack-tight">
-        <button type="button" className="btn ghost" disabled={engineDown || defaults.state === "saving"} aria-describedby={`${uid}-defaults`} onClick={defaults.save}>
-          Use these settings for new projects
-        </button>
-        <p id={`${uid}-defaults`} className="muted help">
-          {defaults.state === "saved" ? "Saved for new projects." : "Saves Energy and effects. The camera mix stays with this project."}
-        </p>
-        {defaults.state === "failed" && (
-          <p className="save-state danger-text">
-            Not saved.{" "}
-            <button type="button" className="btn ghost inline-btn danger-text" onClick={defaults.save}>
-              Try again
-            </button>
+      {!clip && (
+        <div className="stack-tight">
+          <button type="button" className="btn ghost" disabled={engineDown || defaults.state === "saving"} aria-describedby={`${uid}-defaults`} onClick={defaults.save}>
+            Use these settings for new projects
+          </button>
+          <p id={`${uid}-defaults`} className="muted help">
+            {defaults.state === "saved" ? "Saved for new projects." : "Saves Energy and effects. The camera mix stays with this project."}
           </p>
-        )}
-      </div>
+          {defaults.state === "failed" && (
+            <p className="save-state danger-text">
+              Not saved.{" "}
+              <button type="button" className="btn ghost inline-btn danger-text" onClick={defaults.save}>
+                Try again
+              </button>
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

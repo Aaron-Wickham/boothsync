@@ -727,6 +727,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clips-note, .clips-left-out { font-size: var(--fs-xs); margin: 0; }
 .clips-left-out { padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .clips-foot .export-go { width: 100%; }
+/* one clip open: the Length rows and the Cuts › / Motion › lines (no amber here: Export this clip holds it) */
+.clip-section { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.clip-length-row { gap: var(--sp-1); }
+.clip-length-name { width: 36px; font-size: var(--fs-xs); }
+.clip-length-time { min-width: 52px; text-align: center; font-size: var(--fs-sm); }
+.clip-ladder-toggle { justify-content: flex-start; gap: var(--sp-2); padding-left: 0; height: auto; min-height: var(--ctl-h); flex-wrap: wrap; text-align: left; }
+/* the open clip's handles reuse the Export step's look; the drop inside says where it lands */
+.clip-drop-label { position: absolute; top: var(--sp-1); margin-left: var(--sp-1); font-size: var(--fs-xs); font-weight: 700; color: var(--text); white-space: nowrap; pointer-events: none; }
+.clip-chip.end { left: auto; right: 0; transform: none; }
+.clip-chip.start { left: 0; transform: none; }
 .clip-mark { position: absolute; top: 0; height: var(--clip-mark-h); background: var(--clip-mark); border-radius: var(--r-sm); border-left: 1px solid var(--bg); border-right: 1px solid var(--bg); box-sizing: border-box; pointer-events: none; }
 .clip-mark.current { background: var(--clip-mark-current); }
 
