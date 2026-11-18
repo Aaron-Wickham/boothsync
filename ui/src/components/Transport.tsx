@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { Fps } from "../api/types";
 import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
@@ -34,6 +34,8 @@ interface Props {
   history?: TransportHistory;
   /** Show suggested drops / Show beat warnings */
   shows?: ShowToggles;
+  /** step views beside Fit (Export: Show the start, Show the end) */
+  views?: ReactNode;
 }
 
 /** "29.97", "30", "23.976" */
@@ -99,6 +101,7 @@ export default function Transport(p: Props) {
         <button type="button" className="btn ghost" aria-label="Zoom in" disabled={!p.canZoom} onClick={() => p.onZoomStep(1)}>
           +
         </button>
+        {p.views}
         <button type="button" className="btn" disabled={!p.canZoom} onClick={p.onFit}>
           Fit
         </button>

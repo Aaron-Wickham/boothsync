@@ -36,8 +36,9 @@ import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import CamChip from "./CamChip";
+import type { FadePreview } from "../lib/exportFades";
 
-export type FadePreview = "intro" | "outro";
+export type { FadePreview };
 
 /** A failure: the plain line, and the engine's raw words under Details when the line doesn't say it all. */
 function ErrorLine({ words, className }: { words: ErrorWords; className: string }) {
@@ -59,7 +60,7 @@ function ErrorLine({ words, className }: { words: ErrorWords; className: string 
 export interface ExportPanelProps {
   project: Project;
   exp: ExportHook;
-  /** ▶ Play the intro / outro: the screen plays it with the fades (Task 8). */
+  /** ▶ Play the intro / outro: the screen plays the engine's mix and fades the picture with it (lib/useFadePreview). */
   onPlay?: (which: FadePreview) => void;
   /** the preview playing now, if any: its button reads "■ Stop" */
   playing?: FadePreview | null;

@@ -426,7 +426,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .block-name { display: flex; min-width: 0; overflow: hidden; }
 .block-stem { overflow: hidden; text-overflow: ellipsis; }
 .rec-suffix { flex: none; margin-left: var(--sp-1); }
-.tl-playhead { position: absolute; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); background: var(--accent); pointer-events: none; }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); background: var(--accent); pointer-events: none; z-index: var(--z-5); }
 .tl-playhead::before {
   content: ""; position: absolute; top: 0; left: 50%; width: var(--playhead-head); height: var(--playhead-head);
   transform: translateX(-50%); background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%);
@@ -850,4 +850,35 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .export-result .mono { overflow-wrap: anywhere; }
 .export-warnings { list-style: none; margin: 0; padding: 0; }
 .export-go { width: 100%; }
+/* a change the engine refused: laid out like the .reason lines it replaced, Details under the words */
+.export-error { display: flex; align-items: baseline; gap: var(--sp-1); flex-wrap: wrap; }
+.export-error p { margin: 0; }
+.export-error pre { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); color: var(--text-muted); }
+
+/* Export step: the Start and End handles over every row under the ruler. Text-coloured, never amber
+   (the playhead and the Export button are the amber); greyed outside them; the fades as soft ramps. */
+.export-handles { position: absolute; top: var(--ruler-h); right: 0; bottom: 0; left: 0; z-index: var(--z-5); pointer-events: none; }
+.export-outside { position: absolute; top: 0; bottom: 0; background: var(--scrim); }
+.export-ramp { position: absolute; top: 0; bottom: 0; }
+.export-ramp.picture.in { background: linear-gradient(to right, var(--scrim), transparent); }
+.export-ramp.picture.out { background: linear-gradient(to left, var(--scrim), transparent); }
+.export-ramp.cross.in { background: linear-gradient(to right, transparent, color-mix(in oklab, var(--text) 10%, transparent)); }
+.export-ramp.cross.out { background: linear-gradient(to left, transparent, color-mix(in oklab, var(--text) 10%, transparent)); }
+.export-music { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in oklab, var(--st-ok) 70%, transparent); }
+.export-music-label { position: absolute; top: var(--sp-1); left: var(--sp-1); font-size: var(--fs-xs); color: var(--st-ok); white-space: nowrap; }
+.export-music.end .export-music-label { left: auto; right: var(--sp-1); }
+.export-edge { position: absolute; top: 0; bottom: 0; width: var(--drop-line); transform: translateX(-50%); background: var(--text); }
+.export-handle {
+  position: absolute; top: var(--sp-5); left: 50%; transform: translateX(-50%); width: var(--sp-5); height: var(--btn-h-lg); padding: 0;
+  display: flex; align-items: center; justify-content: center; border: 1px solid var(--bg); border-radius: var(--r-sm);
+  background: var(--text); color: var(--bg); font: 700 var(--fs-sm) var(--font-ui); cursor: ew-resize; pointer-events: auto; touch-action: none;
+}
+.export-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.export-chip {
+  position: absolute; top: calc(var(--sp-5) + var(--btn-h-lg) + var(--sp-1)); left: 50%; transform: translateX(-50%);
+  padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-xs); white-space: nowrap;
+}
+.export-tour-mark { position: absolute; top: var(--sp-5); width: 1px; height: var(--btn-h-lg); }
+/* the picture fading from black while Play the intro / outro runs */
+.video-grid.fading .program-fx { opacity: var(--picture-opacity); }
 .ok-text { color: var(--st-ok); }

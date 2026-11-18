@@ -27,7 +27,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
   export: {
     name: "Export",
     steps: [
-      { target: ".export-ends", title: "Where the video starts and ends", body: "The video starts a little before the music and ends a little after it. Drag the handles on the timeline, or use \u2212 and + here." },
+      { target: ".export-tour-mark", title: "Where the video starts and ends", body: "The video starts a little before the music and ends a little after it. Drag the Start and End handles, or use \u2212 and + in the panel." },
       { target: ".export-room", title: "Room sound", body: "The camera mic you hear before the music starts and after it ends. Pick the one that sounds best; Hear it plays it." },
       { target: ".export-go", title: "Export to Premiere", body: "Saves one file for Premiere with your cuts, Motion and fades. Your original files stay where they are." },
     ],

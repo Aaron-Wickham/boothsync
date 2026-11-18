@@ -29,6 +29,7 @@ const player = vi.hoisted(() => ({
   start: vi.fn(async () => {}),
   stop: vi.fn(),
   position: vi.fn(() => null),
+  header: vi.fn(() => null),
   onEnded: vi.fn(),
   dispose: vi.fn(),
 }));

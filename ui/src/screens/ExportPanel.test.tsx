@@ -69,7 +69,7 @@ const PROJECT = project({
   sync: { r1: { ...sync("ok"), offset_s: 50 }, r2: { ...sync("ok"), offset_s: 95 }, r3: { ...sync("ok"), offset_s: 0 } },
 });
 
-const fakePlayer = () => ({ prime: vi.fn(), start: vi.fn<AuditionPlayer["start"]>().mockResolvedValue(undefined), stop: vi.fn(), position: () => null, onEnded: vi.fn(), dispose: vi.fn() });
+const fakePlayer = () => ({ prime: vi.fn(), start: vi.fn<AuditionPlayer["start"]>().mockResolvedValue(undefined), stop: vi.fn(), position: () => null, header: () => null, onEnded: vi.fn(), dispose: vi.fn() });
 let player: ReturnType<typeof fakePlayer>;
 const onPlay = vi.fn();
 

@@ -258,14 +258,17 @@ interface Props {
   fx?: ProgramFx;
   /** the Effects in preview switch is off while the edit has effects: the caption says so */
   effectsOff?: boolean;
+  /** the picture's opacity while the Export step plays its intro or outro (fading from black); null: full */
+  opacity?: number | null;
 }
 
 /** Every camera at once: 1–3 in a row, 4 as 2×2, 5 as 3 + 2. A tile can be maximised (button, double-click or ↵). */
-function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false }: Props) {
+function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selectedCam, maximised, onSelect, onToggleMax, events, mode = "cameras", program = null, chips, fx, effectsOff = false, opacity = null }: Props) {
   const isProgram = mode === "program";
   const max = !isProgram && maximised && lanes.some((l) => l.camera.id === maximised) ? maximised : null;
   const layout = gridLayout(max || isProgram ? 1 : lanes.length);
-  const style = { "--cols": layout.cols, "--rows": layout.rows } as CSSProperties;
+  const fading = opacity !== null;
+  const style = { "--cols": layout.cols, "--rows": layout.rows, ...(fading ? { "--picture-opacity": opacity } : {}) } as CSSProperties;
   const selectButtons = useRef(new Map<string, HTMLButtonElement>());
   const selectRef = useCallback((camId: string, el: HTMLButtonElement | null) => {
     if (el) selectButtons.current.set(camId, el);
@@ -280,7 +283,7 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
 
   let shown = 0;
   return (
-    <section className={`video-grid${isProgram ? " program" : ""}`} style={style} aria-label={isProgram ? "Program" : "Cameras"}>
+    <section className={`video-grid${isProgram ? " program" : ""}${fading ? " fading" : ""}`} style={style} aria-label={isProgram ? "Program" : "Cameras"}>
       {lanes.map((l) => {
         const hidden = max !== null && l.camera.id !== max;
         const cell = hidden || isProgram ? undefined : layout.cells[shown++];

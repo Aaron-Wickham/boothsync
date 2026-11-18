@@ -91,6 +91,26 @@ describe("audition player", () => {
     expect(ctx.sources[0].connections.map((x) => x[2])).toEqual([0, 1]);
   });
 
+  it("keeps the master clip's response headers (the export preview's X-Window-Start), cached clips too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        headers: new Headers(url.includes("intro") ? { "X-Window-Start": "-14.600000" } : {}),
+        arrayBuffer: async () => new ArrayBuffer(4000),
+      })),
+    );
+    const p = createAuditionPlayer();
+    expect(p.header("X-Window-Start")).toBeNull();
+    await p.start({ masterUrl: "/export/preview?which=intro", cameraUrl: null, loop: false });
+    expect(p.header("X-Window-Start")).toBe("-14.600000");
+    await p.start({ masterUrl: "/audio?source=master", cameraUrl: null, loop: false });
+    expect(p.header("X-Window-Start")).toBeNull();
+    await p.start({ masterUrl: "/export/preview?which=intro", cameraUrl: null, loop: false });
+    expect(p.header("X-Window-Start")).toBe("-14.600000");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("dispose closes the context", async () => {
     const p = createAuditionPlayer();
     await p.start({ masterUrl: "/audio?source=master", cameraUrl: null, loop: true });
