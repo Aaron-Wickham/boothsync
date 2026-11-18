@@ -773,11 +773,39 @@ export interface ExportView {
   room_camera_id: string | null;
   last_export: LastExport | null;
   done: boolean;
+  /** the YouTube chapter list (engine export/chapters.py); null unless ready, and may be null when ready */
+  chapters: Chapters | null;
+}
+
+/** One YouTube chapter: a song, at its frame in the exported sequence. */
+export interface ChapterLine {
+  frame: number;
+  /** whole seconds into the video (floored) */
+  seconds: number;
+  /** "M:SS" or "H:MM:SS" */
+  time: string;
+  /** the song's name, else "Song N" */
+  title: string;
+  /** 0-based index into the effective analysis's songs, sorted by start (edits.renameSong's index) */
+  song_index: number;
+  /** false: the song has no name of its own and `title` is "Song N" */
+  named: boolean;
+}
+
+export interface Chapters {
+  lines: ChapterLine[];
+  /** exactly what Copy puts on the clipboard and the .txt holds */
+  text: string;
+  /** enough chapters for YouTube to show them (3 or more) */
+  ok: boolean;
+  notes: string[];
 }
 
 export interface ExportResult {
   path: string;
   warnings: string[];
+  /** the YouTube chapters .txt written beside the XML, or null when it couldn't be */
+  chapters_path?: string | null;
 }
 
 /** POST /export/clips: one vertical sequence per exported clip, all in one file */

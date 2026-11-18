@@ -47,7 +47,7 @@ import TimelineSide, { sidePrimary } from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
-import { snapDownbeat } from "../lib/songMapEdit";
+import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
 import Transport, { type VideoView } from "../components/Transport";
@@ -66,7 +66,7 @@ import { useClipBank } from "../lib/useClipBank";
 import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
 import { clipsStepDone, clipsStrip as clipsStripWords, exportableClips, latestClipExport, type ClipsStripState } from "../lib/clipsStep";
-import { beatPeriod, type Selection } from "../lib/songMap";
+import { beatPeriod, COPY, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
@@ -1651,7 +1651,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const onExport = step === "export";
   const exportView = exportHook.view;
   const exportOn = onExport && master !== "unset" && lanes.length > 0;
-  const exportPanel = exportOn ? <ExportPanel project={project} exp={exportHook} onPlay={playFades} playing={preview.playing} onHear={previewStop} /> : null;
+  // a name typed in the YouTube chapters is the song map's rename (its Undo step); off for the song map's own reasons
+  const renameOff = readOnly ? ENGINE_DOWN : !map.ms.data || map.ms.readOnly ? PAUSED : map.ms.noBeats ? COPY.noBeats : null;
+  const renameSong = (index: number, name: string) => {
+    const data = map.ms.data;
+    if (data?.songs[index]) map.edit(edits.renameSong(data, index, name));
+  };
+  const exportPanel = exportOn ? (
+    <ExportPanel project={project} exp={exportHook} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} />
+  ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =
     exportOn && exportPlan && exportLimits ? <ExportHandles view={view} widthPx={widthPx} plan={exportPlan} limits={exportLimits} onChange={moveHandle} onReveal={revealHandle} /> : undefined;

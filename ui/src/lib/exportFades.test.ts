@@ -30,6 +30,7 @@ const view = (o: Partial<ExportView> = {}): ExportView => ({
   cameras: [],
   room_camera_id: null,
   last_export: null,
+  chapters: null,
   done: false,
   ...o,
 });

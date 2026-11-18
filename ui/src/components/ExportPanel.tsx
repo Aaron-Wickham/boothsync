@@ -13,6 +13,7 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   blockedText,
   changeErrorText,
+  chaptersPath,
   endsNotes,
   type ErrorWords,
   ENDS_DEFAULT_S,
@@ -36,6 +37,7 @@ import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import CamChip from "./CamChip";
+import { ExportChapters } from "./ExportChapters";
 import type { FadePreview } from "../lib/exportFades";
 
 export type { FadePreview };
@@ -68,6 +70,10 @@ export interface ExportPanelProps {
   onHear?: () => void;
   /** Hear it's player (tests pass a fake; jsdom has no Web Audio) */
   player?: AuditionPlayer;
+  /** a name typed in the YouTube chapters: the song map's rename of the song at this index */
+  onRenameSong?: (songIndex: number, name: string) => void;
+  /** why chapter names can't be changed now (the song map's own reason); null = they can */
+  renameOff?: string | null;
 }
 
 const noop = () => {};
@@ -350,7 +356,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
-export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHear = noop, player: given }: ExportPanelProps) {
+export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -410,7 +416,10 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
     );
   } else {
     const last = view.done ? view.last_export : null;
-    const warnings = last && result?.path === last.path ? result.warnings : [];
+    const mine = last && result?.path === last.path ? result : null;
+    const warnings = mine ? mine.warnings : [];
+    // the .txt's name comes from the XML's, so it shows after a reload too; this session's answer can say it wasn't written
+    const txt = last && view.chapters && mine?.chapters_path !== null ? fileName(chaptersPath(last.path)) : null;
     body = (
       <>
         <Ends view={view} patch={patch} />
@@ -427,6 +436,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
           </div>
           <Fades view={view} patch={patch} />
         </div>
+        {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} />}
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">
           {last && (
@@ -439,6 +449,11 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
                   Saved <span className="mono">{fileName(last.path)}</span>
                 </span>
               </p>
+              {txt && (
+                <p>
+                  and its YouTube chapters beside it (<span className="mono">{txt}</span>)
+                </p>
+              )}
               <p className="muted">In Premiere: File › Import, then pick this file.</p>
               <div className="row">
                 <Button size="sm" onClick={() => reveal(last.path)}>

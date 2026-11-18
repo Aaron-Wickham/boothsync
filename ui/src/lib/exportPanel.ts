@@ -18,6 +18,9 @@ export const secs = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} s`
 /** The file's name without its folders. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
+/** The YouTube chapters .txt the engine writes beside an exported XML (engine `chapters_name`). */
+export const chaptersPath = (xmlPath: string) => xmlPath.replace(/\.xml$/i, "") + " YouTube chapters.txt";
+
 /** A camera's menu line: how far its sound reaches around the music. */
 export const reachText = (c: RoomCamera) => `sound from ${secs(c.lead_max_s)} before to ${secs(c.tail_max_s)} after the music`;
 
