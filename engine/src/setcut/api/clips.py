@@ -75,16 +75,18 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
             clips, added, existing = apply_ops(p.clips, a, ops, duration)
         except InvalidOp as exc:
             raise ApiError(400, {"error": "invalid_op", "index": exc.index, "detail": exc.detail}) from None
-        pdir = svc.store.project_dir(project_id)
-        before, after = {c.id for c in p.clips}, {c.id for c in clips}
-        for cid in before - after:
-            edit_store.move_clip_edit_aside(pdir, cid)
-        for cid in after - before:
-            edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
+        before = {c.id for c in p.clips}
         p.clips = clips
-        return {"added": added, "existing": existing}
+        return {"added": added, "existing": existing, "before": before, "after": {c.id for c in clips}}
 
     result = svc.mutate(project_id, apply)
+    before, after = result.pop("before"), result.pop("after")
+    # the edit files move only once the bank is saved: a failed save leaves every edit where it was
+    pdir = svc.store.project_dir(project_id)
+    for cid in before - after:
+        edit_store.move_clip_edit_aside(pdir, cid)
+    for cid in after - before:
+        edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
     project = svc.load(project_id)
     views = clip_views(project.clips, _current(svc, project_id, project),
                        edit_states=es.clip_edit_states(project_id))

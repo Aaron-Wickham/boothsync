@@ -367,3 +367,23 @@ def test_a_refused_reroll_leaves_the_clip_settings_unset(client, clip):
     assert r.status_code == 409 and r.json()["error"] == "no_edit"
     c = project_clip(client, pid, cid)
     assert c["edit_settings"] is None and c["effect_settings"] is None
+
+
+def test_clip_list_states_ready_stale_and_unreadable(client, clip):
+    pid, _, cid = clip
+    states = client.app.state.edit.clip_edit_states
+    other = add_clip(client, pid, {"op": "add_span", "start": bar_t(60), "end": bar_t(70), "name": "B"})
+    assert states(pid) == {}  # no edit files yet
+    gen(client, pid, cid)
+    assert states(pid) == {cid: (True, False)}
+    ov = f"/api/projects/{pid}/analysis/overrides"
+    r = client.patch(ov, json={"ops": [{"op": "move_drop", "t": bar_t(33), "to": bar_t(35)}]})
+    assert r.status_code == 200, r.text
+    assert states(pid) == {cid: (True, True)}
+    path = clip_edit_path(pdir(client, pid), other)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("not json")
+    assert states(pid)[other] == (True, False)  # unreadable: it has an edit, not known stale
+    listed = {c["id"]: c for c in client.get(f"/api/projects/{pid}/clips").json()["clips"]}
+    assert (listed[cid]["has_edit"], listed[cid]["stale"]) == (True, True)
+    assert (listed[other]["has_edit"], listed[other]["stale"]) == (True, False)

@@ -233,3 +233,20 @@ def test_add_every_drop_and_fade_out_over_the_api(client, pid):
     assert v["fade_out_s"] == 0.5 and v["export_state"] == "never" and v["has_edit"] is False
     bad = patch(client, pid, {"op": "set_fade_out", "id": cid, "seconds": 4.5})
     assert bad.status_code == 400 and bad.json()["error"] == "invalid_op"
+
+
+def test_failed_save_leaves_the_edit_files_untouched(client, pid, monkeypatch):
+    from setcut.edit.store import clip_edit_path
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    pdir = client.app.state.services.store.project_dir(pid)
+    path = clip_edit_path(pdir, cid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}")
+
+    def boom(project):
+        raise OSError("drive unplugged")
+
+    monkeypatch.setattr(client.app.state.services.store, "save", boom)
+    r = patch(client, pid, {"op": "remove", "id": cid})
+    assert r.status_code == 404 and r.json()["error"] == "project_offline"
+    assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()

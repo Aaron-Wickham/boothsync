@@ -24,10 +24,10 @@ from setcut.edit import store
 from setcut.edit.clip_edit import clip_inputs_hash
 from setcut.edit.effects import effects_hash, place_effects
 from setcut.edit.footage import CamTrack, covers, footage_tracks, most_overlap, recording_spans
-from setcut.edit.generate import alive_over, generate, reroll_range, restat
+from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.edit.video import VideoAnalysis, load_video
-from setcut.project.models import EditSettings, EffectSetting, EffectSettings, Project
+from setcut.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
@@ -165,19 +165,13 @@ class EditService:
 
     # ------------------------------------------------------------ context
 
-    def _ctx(self, pid: str, clip: str | None = None) -> Ctx:
+    def _ctx(self, pid: str, clip: str | None = None, *, load_videos: bool = True) -> Ctx:
+        """`load_videos` False leaves `videos` empty (the caller loads what it hashes)."""
         svc = self.svc
         project = svc.load(pid)
         pdir = svc.store.project_dir(pid)
         cl = clip_ops.find_clip(project, clip) if clip is not None else None  # 404 unknown_clip
         recs = recording_spans(project)
-        settings = store.project_settings(project)
-        fx = project.effect_settings
-        if cl is not None:
-            if cl.edit_settings is not None:
-                settings = store.clean_settings(cl.edit_settings, [c.id for c in project.cameras])
-            if cl.effect_settings is not None:
-                fx = cl.effect_settings
         try:
             stored = svc.stored_analysis(pid)
         except ApiError:
@@ -187,31 +181,38 @@ class EditService:
         if stored is not None and master is not None and is_current(stored, master):
             a = effective_analysis(stored, project.analysis_overrides)
         videos: dict[str, VideoAnalysis | None] = {}
-        for cam in project.cameras:
-            for rec in cam.recordings:
-                if rec.id in recs:
-                    videos[rec.id] = (load_video(pdir, rec.id, Path(rec.proxy_path))
-                                      if rec.proxy_path else None)
+        if load_videos:
+            for cam in project.cameras:
+                for rec in cam.recordings:
+                    if rec.id in recs:
+                        videos[rec.id] = (load_video(pdir, rec.id, Path(rec.proxy_path))
+                                          if rec.proxy_path else None)
         blocked = "no_analysis" if a is None else ("no_synced_camera" if not recs else None)
         bars = list(stored.features) if stored is not None else []
-        c = Ctx(project, pdir, a, blocked, videos, recs, "", settings, bars, fx,
+        c = Ctx(project, pdir, a, blocked, videos, recs, "", store.project_settings(project),
+                bars, project.effect_settings,
                 span=(0.0, a.duration_s) if a is not None else (0.0, 0.0), clip_id=clip)
         if cl is not None:
-            return self._respan(c, (cl.start, cl.end))
+            return self._for_clip(c, cl)
         return replace(c, hash=store.inputs_hash(a, project, videos) if a is not None else "")
 
-    @staticmethod
-    def _respan(c: Ctx, span: tuple[float, float]) -> Ctx:
-        """A clip's context over `span`: its hash is of what that span touches."""
-        h = clip_inputs_hash(c.a, c.project, c.videos, span, c.settings) if c.a is not None else ""
-        return replace(c, span=span, hash=h)
+    def _for_clip(self, c: Ctx, cl: Clip) -> Ctx:
+        """`c` (the set's context) as the clip's: its own settings and effects, span and hash."""
+        settings, fx = c.settings, c.fx
+        if cl.edit_settings is not None:
+            settings = store.clean_settings(cl.edit_settings, [cam.id for cam in c.project.cameras])
+        if cl.effect_settings is not None:
+            fx = cl.effect_settings
+        return self._respan(replace(c, settings=settings, fx=fx), (cl.start, cl.end))
 
     def clip_edit_states(self, pid: str) -> dict[str, tuple[bool, bool]]:
         """{clip id: (has_edit, stale)} for every clip that has an edit file, for the clip list.
-        One context for all clips; reads and hashes only, never generates or saves."""
-        c = self._ctx(pid)
+        Reads and hashes only (never generates or saves), and loads video analyses only for the
+        recordings a clip's hash reads, once each however many clips share them."""
+        c = self._ctx(pid, load_videos=False)
         out: dict[str, tuple[bool, bool]] = {}
-        cams = [cam.id for cam in c.project.cameras]
+        videos: dict[str, VideoAnalysis | None] = {}
+        recs_by_id = {rec.id: rec for cam in c.project.cameras for rec in cam.recordings}
         for cl in c.project.clips:
             edit, unreadable = store.read_edit(c.project_dir, cl.id)
             if edit is None and not unreadable:
@@ -219,10 +220,19 @@ class EditService:
             if edit is None or c.a is None:
                 out[cl.id] = (True, False)
                 continue
-            settings = store.clean_settings(cl.edit_settings, cams) if cl.edit_settings is not None else c.settings
-            h = clip_inputs_hash(c.a, c.project, c.videos, (cl.start, cl.end), settings)
-            out[cl.id] = (True, edit.inputs_hash != h)
+            window = (cl.start - BeatGrid(c.a).period, cl.end + BeatGrid(c.a).period)  # as clip_inputs_hash
+            for rid, (lo, hi) in c.recs.items():
+                if rid not in videos and hi > window[0] and lo < window[1]:
+                    rec = recs_by_id[rid]
+                    videos[rid] = load_video(c.project_dir, rid, Path(rec.proxy_path)) if rec.proxy_path else None
+            out[cl.id] = (True, edit.inputs_hash != self._for_clip(replace(c, videos=videos), cl).hash)
         return out
+
+    @staticmethod
+    def _respan(c: Ctx, span: tuple[float, float]) -> Ctx:
+        """A clip's context over `span`: its hash is of what that span touches."""
+        h = clip_inputs_hash(c.a, c.project, c.videos, span, c.settings) if c.a is not None else ""
+        return replace(c, span=span, hash=h)
 
     def context(self, pid: str, clip: str | None = None) -> Ctx:
         """The project, its current analysis and the inputs hash, whatever the edit's state."""
