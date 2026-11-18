@@ -76,17 +76,19 @@ def set_aside(project_dir: Path) -> None:
 
 
 def clean_settings(s: EditSettings, camera_ids) -> EditSettings:
-    """Ratio entries for cameras that no longer exist are dropped (at read time, not on disk)."""
+    """Ratio entries for cameras that no longer exist are dropped (at read time, not on disk). An
+    override mix left empty is not set (the next level applies), and a kind override with nothing
+    set is dropped, so a reset leaves the settings (and the hash) as if it had never been set."""
     ids = set(camera_ids)
 
     def keep(r: dict[str, int] | None) -> dict[str, int] | None:
-        return None if r is None else {k: v for k, v in r.items() if k in ids}
+        return ({k: v for k, v in r.items() if k in ids} or None) if r is not None else None
 
+    kinds = {k: KindOverride(rate=o.rate, ramp=o.ramp, ratios=keep(o.ratios)) for k, o in s.kind_overrides.items()}
     return EditSettings(
-        energy=s.energy, ratios=keep(s.ratios) or {},
+        energy=s.energy, ratios={k: v for k, v in s.ratios.items() if k in ids},
         part_overrides=[PartOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.part_overrides],
-        kind_overrides={k: KindOverride(rate=o.rate, ramp=o.ramp, ratios=keep(o.ratios))
-                        for k, o in s.kind_overrides.items()},
+        kind_overrides={k: o for k, o in kinds.items() if (o.rate, o.ramp, o.ratios) != (None, None, None)},
         song_overrides=[SongOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.song_overrides])
 
 

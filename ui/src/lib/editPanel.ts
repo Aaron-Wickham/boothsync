@@ -37,6 +37,7 @@ const WHY: Record<CutKind, string> = {
   drop: "Drop",
   start: "Start of the set",
   lock: "Next to a locked shot",
+  hand: "You placed this cut",
 };
 export const whyCut = (cut: CutKind) => WHY[cut];
 

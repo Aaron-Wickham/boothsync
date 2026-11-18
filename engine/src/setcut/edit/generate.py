@@ -93,13 +93,13 @@ class MixTargets:
         self.part: dict[str, dict[str, float]] = {}
         for o in s.part_overrides:
             part = _containing(a.parts, o.t)
-            if part is not None and o.ratios is not None:
+            if part is not None and o.ratios:  # an empty mix is not set: the next level applies
                 self.part[part.id] = targets(o.ratios, camera_ids)
-        self.kind = {k: targets(o.ratios, camera_ids) for k, o in s.kind_overrides.items() if o.ratios is not None}
+        self.kind = {k: targets(o.ratios, camera_ids) for k, o in s.kind_overrides.items() if o.ratios}
         self.song: dict[str, dict[str, float]] = {}
         for o in s.song_overrides:
             song = _containing(a.songs, o.t)
-            if song is not None and o.ratios is not None:
+            if song is not None and o.ratios:
                 self.song[song.id] = targets(o.ratios, camera_ids)
         self.kind_of = {p.id: p.kind for p in a.parts}
 
@@ -230,6 +230,7 @@ class _Open:
     cut: CutKind
     part_id: str | None
     rate: int
+    level: str | None = None  # the level `rate` came from; None unless a beat cut placed the start
     flags: set = field(default_factory=set)
 
 
@@ -354,6 +355,7 @@ class _Gen:
         self.out.append(Shot(
             start=open_.start, end=end, camera_id=open_.cam, recording_id=open_.rid,
             part_id=open_.part_id, cut=open_.cut, alive=round(alive, 4),
+            rate=open_.rate if open_.level is not None else None, level=open_.level,
             flags=[f for f in order if f in flags]))
 
     # ---------------------------------------------------------------- walk
@@ -449,7 +451,9 @@ class _Gen:
                     self.close(open_, p)
                 if cam is not None and rid is None:
                     rid = cov.get(cam)
-                open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate)
+                placed = c is not None and kind == "beat"  # a forced, start or lock cut has no rate reason
+                open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate,
+                              level=c.level if placed else None)
                 if nf:
                     open_.flags.add("no_footage")
                 elif cam is not None and zero_only:

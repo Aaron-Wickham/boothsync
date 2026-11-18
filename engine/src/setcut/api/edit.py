@@ -82,7 +82,8 @@ def patch_shots(project_id: str, body: Any = Body(None), es: EditService = Depen
     try:
         return es.patch_shots(project_id, ops)
     except InvalidOp as exc:
-        raise ApiError(400, {"error": "invalid_op", "index": exc.index, "detail": exc.detail}) from None
+        raise ApiError(400, {"error": "invalid_op", "index": exc.index, "detail": exc.detail,
+                             "reason": exc.reason}) from None
 
 
 def _detail(exc: ValidationError) -> str:

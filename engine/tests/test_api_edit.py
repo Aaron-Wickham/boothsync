@@ -321,7 +321,7 @@ def test_invalid_ops_are_all_or_nothing_with_an_index(client, rig):
     ]:
         r = ops(client, pid, good, bad)
         assert r.status_code == 400, bad
-        assert r.json() == {"error": "invalid_op", "index": 1, "detail": detail}
+        assert r.json() == {"error": "invalid_op", "index": 1, "detail": detail, "reason": None}
         assert client.get(url(pid)).json()["edit"] == before  # the good op was not kept
     for body in ({"ops": [{"op": "nope"}]}, {"ops": "x"}, None, {"ops": [good, {"op": "set_camera", "t": "a"}]}):
         r = client.patch(url(pid, "/shots"), json=body)
@@ -751,3 +751,261 @@ def test_an_untouched_2c_project_gets_the_new_defaults(client, rig):
     path.write_text(json.dumps(raw))
     fx = client.app.state.store.load(pid).effect_settings
     assert fx.motion == fx.flash == EffectSetting(on=True, intensity=50)
+
+
+# ------------------------------------------------------------------ shot ops and cut reasons (Phase 4b)
+
+BP = 60 / 128  # the rig's beat: 512 beats from 0, the second song from beat 256 (120 s)
+NBEATS = 512
+BEATS = [round(k * BP, 4) for k in range(NBEATS)]  # as make_stored rounds them
+SONG2 = 256 * BP
+
+
+def nbeats(s):
+    """Grid beats in [start, end)."""
+    return sum(1 for b in BEATS if s["start"] - 1e-6 <= b < s["end"] - 1e-6)
+
+
+def contiguous(sh):
+    assert sh[0]["start"] == 0 and sh[-1]["end"] == pytest.approx(DUR)
+    assert all(a["end"] == b["start"] and a["end"] > a["start"] for a, b in zip(sh, sh[1:]))
+
+
+def on_beat(t):
+    return any(abs(t - b) < 1e-6 for b in BEATS)
+
+
+def pick(sh, lo=30, hi=100, min_beats=4):
+    """Index of a shot inside [lo, hi) s whose own and next shot have at least `min_beats` beats."""
+    return next(i for i, s in enumerate(sh[:-1]) if lo <= s["start"] and sh[i + 1]["end"] <= hi
+                and nbeats(s) >= min_beats and nbeats(sh[i + 1]) >= min_beats)
+
+
+def refused(r, index, reason):
+    assert r.status_code == 400, r.text
+    body = r.json()
+    assert body["error"] == "invalid_op" and body["index"] == index and body["reason"] == reason, body
+
+
+def test_set_length_moves_the_end_edge_to_a_beat_and_locks_both_neighbours(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = pick(sh)
+    s, nxt = sh[i], sh[i + 1]
+    n = nbeats(s)
+    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": n + 1}).json()
+    new = shots(v)
+    contiguous(new)
+    a, b = new[i], new[i + 1]
+    assert a["start"] == s["start"] and nbeats(a) == n + 1 and on_beat(a["end"])
+    assert b["end"] == nxt["end"] and nbeats(b) == nbeats(nxt) - 1
+    assert a["locked"] and b["locked"] and a["cut"] == s["cut"] and (a["rate"], a["level"]) == (s["rate"], s["level"])
+    assert (b["cut"], b["rate"], b["level"]) == ("hand", None, None)
+    assert b["camera_id"] == nxt["camera_id"] and len(new) == len(sh)
+    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1}).json()
+    assert nbeats(shots(v)[i]) == 1 and shots(v)[i + 1]["end"] == nxt["end"]
+    contiguous(shots(v))
+
+
+def _edge_at_song2(client, pid):
+    """Make sure a cut lands on the second song's start; the index of the shot that ends there."""
+    sh = shots(client.get(url(pid)).json())
+    k = next((i for i, s in enumerate(sh) if s["start"] < SONG2 - 1e-6 < SONG2 + 1e-6 < s["end"]), None)
+    if k is not None:
+        sh = shots(ops(client, pid, {"op": "split", "t": SONG2}).json())
+    return next(i for i, s in enumerate(sh) if abs(s["end"] - SONG2) < 1e-6)
+
+
+def test_set_length_refusals_say_why_and_change_nothing(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    i = _edge_at_song2(client, pid)
+    before = client.get(url(pid)).json()["edit"]
+    sh = before["shots"]
+    last = sh[-1]
+    refused(ops(client, pid, {"op": "set_length", "t": last["start"] + 0.01, "beats": 1}), 0, "That's the last cut.")
+    s = sh[i]
+    refused(ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": nbeats(s) + 1}),
+            0, "A cut can't cross into the next song.")
+    j = pick(sh)
+    a, b = sh[j], sh[j + 1]
+    refused(ops(client, pid, {"op": "set_length", "t": a["start"] + 0.01, "beats": nbeats(a) + nbeats(b)}),
+            0, "The next cut would be shorter than a beat.")
+    r = ops(client, pid, {"op": "set_length", "t": a["start"] + 0.01, "beats": 0})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+    assert client.get(url(pid)).json()["edit"] == before
+
+
+def test_shortening_onto_a_song_start_is_fine(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    i = _edge_at_song2(client, pid)
+    sh = shots(client.get(url(pid)).json())
+    s = sh[i + 1]  # the second song's first shot
+    if nbeats(s) < 2:
+        pytest.skip("first shot of the second song is a single beat")
+    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1})
+    assert v.status_code == 200 and shots(v.json())[i + 1]["end"] == pytest.approx(SONG2 + BP, abs=1e-3)
+
+
+def test_move_edge_snaps_to_the_nearest_beat_and_keeps_both_neighbours(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = pick(sh)
+    a, b = sh[i], sh[i + 1]
+    edge = b["start"]
+    v = ops(client, pid, {"op": "move_edge", "t": edge + 0.1, "to": edge + BP * 1.2}).json()
+    new = shots(v)
+    contiguous(new)
+    assert new[i + 1]["start"] == pytest.approx(edge + BP, abs=1e-3) and on_beat(new[i + 1]["start"])
+    assert new[i]["locked"] and new[i + 1]["locked"] and new[i + 1]["cut"] == "hand"
+    assert new[i + 1]["rate"] is None and new[i + 1]["level"] is None
+    assert new[i]["cut"] == a["cut"] and len(new) == len(sh)
+
+
+def test_move_edge_refusals(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    i = _edge_at_song2(client, pid)
+    before = client.get(url(pid)).json()["edit"]
+    sh = before["shots"]
+    refused(ops(client, pid, {"op": "move_edge", "t": SONG2, "to": SONG2 + BP}), 0, "A cut can't cross into the next song.")
+    refused(ops(client, pid, {"op": "move_edge", "t": SONG2, "to": SONG2 - BP}), 0, "A cut can't cross into the next song.")
+    j = pick(sh)
+    a, b = sh[j], sh[j + 1]
+    refused(ops(client, pid, {"op": "move_edge", "t": b["start"], "to": b["end"]}),
+            0, "The next cut would be shorter than a beat.")
+    refused(ops(client, pid, {"op": "move_edge", "t": b["start"], "to": a["start"]}),
+            0, "The cut before would be shorter than a beat.")
+    refused(ops(client, pid, {"op": "move_edge", "t": 0, "to": 3 * BP}), 0, "There's no cut there.")
+    refused(ops(client, pid, {"op": "move_edge", "t": DUR, "to": DUR - 3 * BP}), 0, "There's no cut there.")
+    mid = (a["start"] + a["end"]) / 2
+    if nbeats(a) >= 4:
+        refused(ops(client, pid, {"op": "move_edge", "t": mid, "to": mid + BP}), 0, "There's no cut there.")
+    last = sh[-1]
+    if nbeats(last) >= 2:
+        refused(ops(client, pid, {"op": "move_edge", "t": last["start"], "to": DUR - 0.1}), 0, "There's no beat there.")
+    assert client.get(url(pid)).json()["edit"] == before
+    assert i >= 0
+
+
+def test_split_makes_two_locked_halves_on_a_beat(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = pick(sh)
+    s = sh[i]
+    n = nbeats(s)
+    t = s["start"] + (n // 2) * BP + 0.1
+    v = ops(client, pid, {"op": "split", "t": t}).json()
+    new = shots(v)
+    contiguous(new)
+    a, b = new[i], new[i + 1]
+    assert len(new) == len(sh) + 1 and a["start"] == s["start"] and b["end"] == s["end"]
+    assert on_beat(b["start"]) and nbeats(a) == n // 2 and nbeats(b) == n - n // 2
+    assert a["locked"] and b["locked"] and a["cut"] == s["cut"]
+    assert (b["cut"], b["rate"], b["level"]) == ("hand", None, None)
+    assert a["camera_id"] == b["camera_id"] == s["camera_id"]
+    for x in new:  # effects were placed again for the new shots
+        assert all(x["start"] - 1e-6 <= e["start"] and e["end"] <= x["end"] + 1e-6 for e in x["effects"])
+
+
+def test_split_refusals(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = pick(sh)
+    s = sh[i]
+    ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1})
+    before = client.get(url(pid)).json()["edit"]
+    refused(ops(client, pid, {"op": "split", "t": s["start"] + 0.1}), 0, "Too short to split.")
+    nxt = before["shots"][i + 1]
+    refused(ops(client, pid, {"op": "split", "t": nxt["start"] + 0.05}), 0, "Too short to split.")  # its own start
+    refused(ops(client, pid, {"op": "split", "t": DUR - 0.5}), 0, "There's no beat there.")  # after the last beat
+    assert client.get(url(pid)).json()["edit"] == before
+
+
+def test_merge_next_absorbs_the_next_shot_and_keeps_its_camera(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = pick(sh)
+    a, b = sh[i], sh[i + 1]
+    new = shots(ops(client, pid, {"op": "merge_next", "t": a["start"] + 0.01}).json())
+    contiguous(new)
+    assert len(new) == len(sh) - 1
+    m = new[i]
+    assert (m["start"], m["end"], m["camera_id"], m["cut"]) == (a["start"], b["end"], a["camera_id"], a["cut"])
+    assert m["locked"] and new[i + 1] == {**sh[i + 2], "effects": new[i + 1]["effects"]}
+    before = client.get(url(pid)).json()["edit"]
+    refused(ops(client, pid, {"op": "merge_next", "t": DUR - 0.01}), 0, "That's the last cut.")
+    assert client.get(url(pid)).json()["edit"] == before
+
+
+def test_shot_ops_are_all_or_nothing_with_index_and_reason(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    before = client.get(url(pid)).json()["edit"]
+    i = pick(sh)
+    r = ops(client, pid, {"op": "split", "t": sh[i]["start"] + 2 * BP + 0.01},
+            {"op": "merge_next", "t": DUR - 0.01})
+    refused(r, 1, "That's the last cut.")
+    assert r.json()["detail"] == "That's the last cut."
+    assert client.get(url(pid)).json()["edit"] == before
+    r = ops(client, pid, {"op": "set_length", "t": 1.0, "beats": 1.5})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+
+
+def test_rerolls_keep_hand_edited_cuts(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    i = pick(sh)
+    s = sh[i]
+    new = shots(ops(client, pid, {"op": "split", "t": s["start"] + 2 * BP + 0.01}).json())
+    halves = [(x["start"], x["end"], x["camera_id"], x["cut"]) for x in new[i:i + 2]]
+
+    def kept(v):
+        return [(x["start"], x["end"], x["camera_id"], x["cut"]) for x in shots(v) if x["locked"]]
+
+    assert kept(gen(client, pid, reroll="all")) == halves
+    assert kept(gen(client, pid, reroll={"start": s["start"] - 10, "end": s["end"] + 10})) == halves
+    assert kept(gen(client, pid, keep_seed=True)) == halves
+
+
+def test_generated_cuts_carry_rate_and_level(client, rig):
+    pid, _ = rig
+    sh = shots(gen(client, pid))
+    beat = [x for x in sh if x["cut"] == "beat"]
+    assert beat and all(x["level"] == "set" and isinstance(x["rate"], int) for x in beat)
+    assert all(x["rate"] is None and x["level"] is None for x in sh if x["cut"] != "beat")
+    client.patch(url(pid, "/settings"), json={"song_overrides": [{"t": 10.0, "rate": 4}]})
+    sh = shots(client.get(url(pid)).json())
+    assert {(x["level"], x["rate"]) for x in sh if x["cut"] == "beat" and x["end"] < SONG2 - 20} == {("song", 4)}
+
+
+def test_an_edit_saved_before_cut_reasons_opens_ready_with_none(client, rig):
+    pid, _ = rig
+    gen(client, pid)
+    path = edit_path(client.app.state.store.project_dir(pid))
+    doc = json.loads(path.read_text())
+    for s in doc["shots"]:
+        s.pop("rate", None)
+        s.pop("level", None)
+    path.write_text(json.dumps(doc))
+    v = client.get(url(pid)).json()
+    assert v["status"] == "ready" and all(s["rate"] is None and s["level"] is None for s in shots(v))
+
+
+def test_empty_or_reset_overrides_do_not_change_the_hash(client, rig):
+    pid, cams = rig
+    h0 = gen(client, pid)["edit"]["inputs_hash"]
+    v = client.patch(url(pid, "/settings"), json={"kind_overrides": {"drop": {}, "calm": {"rate": None}}}).json()
+    assert v["settings"]["kind_overrides"] == {} and v["edit"]["inputs_hash"] == h0 and v["status"] == "ready"
+    v = client.patch(url(pid, "/settings"), json={"kind_overrides": {"drop": {"ratios": {"ghost": 100}}}}).json()
+    assert v["settings"]["kind_overrides"] == {} and v["edit"]["inputs_hash"] == h0
+    v = client.patch(url(pid, "/settings"), json={"kind_overrides": {}, "song_overrides": [{"t": 3.0, "ratios": {}}]}).json()
+    assert v["settings"]["song_overrides"] == [{"t": 3.0, "rate": None, "ratios": None}]
+
+
+def test_a_ramp_on_a_kind_that_is_not_a_build_is_invalid(client, rig):
+    pid, _ = rig
+    r = client.patch(url(pid, "/settings"), json={"kind_overrides": {"drop": {"ramp": [8, 2]}}})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_settings"
+    assert "build" in r.json()["detail"]

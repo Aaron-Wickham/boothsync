@@ -89,7 +89,8 @@ export function settingsLabel(patch: EditSettingsPatch): string {
 
 /**
  * The view as the engine will most likely answer a batch of ops, drawn until it does. A set_camera
- * shows the new camera at once (its recording and flags arrive with the answer).
+ * shows the new camera at once (its recording and flags arrive with the answer). Edge ops (set_length,
+ * move_edge, split, merge_next) snap to the engine's beat grid, so their shots arrive with the answer.
  */
 export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
   const edit = view.edit;
@@ -109,7 +110,7 @@ export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
           s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, camera_id: op.camera_id, locked: true } : s,
         ),
       };
-    } else {
+    } else if (op.op === "restore") {
       next = { ...next, shots: op.edit.shots, settings: op.edit.settings, seed: op.edit.seed };
     }
   }

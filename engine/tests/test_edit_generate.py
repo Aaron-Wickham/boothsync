@@ -675,3 +675,52 @@ def test_custom_role_ranks_like_other():
     assert [role_rank(r) for r in order] == sorted(role_rank(r) for r in order) == list(range(7))
     assert ROLE_ORDER == dict(zip(order, range(7)))
     assert role_rank("Behind the bar") == role_rank("other") == 6
+
+
+# ------------------------------------------------------------------ cut reasons (Phase 4b)
+
+
+def test_every_cut_knows_the_level_and_rate_that_placed_it():
+    a = make(800, parts=[("drop", 0, 200), ("drop", 200, 400), ("calm", 400, 600), ("groove", 600, 800)],
+             drops=[dict(beat=0), dict(beat=200)], songs=[(0, 600), (600, 800)])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    s = EditSettings(part_overrides=[PartOverride(t=250 * P, rate=4)],
+                     kind_overrides={"drop": KindOverride(rate=16)},
+                     song_overrides=[SongOverride(t=10 * P, rate=2)])
+    e = gen(a, tracks, recs, s)
+
+    def placed(lo, hi):
+        return [x for x in e.shots if lo * P <= x.start < hi * P and x.cut == "beat"]
+
+    assert {(x.level, x.rate) for x in placed(0, 200)} == {("kind", 16)}  # kind beats song
+    assert {(x.level, x.rate) for x in placed(200, 400)} == {("section", 4)}
+    assert {(x.level, x.rate) for x in placed(400, 600)} == {("song", 2)}  # calm has no kind rate
+    assert {(x.level, x.rate) for x in placed(600, 800)} == {("set", 8)}  # groove at Normal
+    for x in e.shots:
+        if x.cut != "beat":
+            assert x.rate is None and x.level is None, x
+    assert e.shots[0].cut == "start" and any(x.cut == "drop" for x in e.shots)
+
+
+def test_a_kind_ramp_is_kind_level_and_energy_keeps_the_set_level():
+    a = make(160, parts=[("build", 0, 64), ("drop", 64, 160)], drops=[dict(beat=64)])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    e = gen(a, tracks, recs, EditSettings(energy=2, kind_overrides={"build": KindOverride(ramp=(8, 4))}))
+    assert {x.level for x in e.shots if x.cut == "beat" and x.start < 64 * P} == {"kind"}
+    assert {(x.level, x.rate) for x in e.shots if x.cut == "beat" and x.start >= 64 * P} == {("set", 4)}
+
+
+def test_an_old_shot_has_no_rate_or_level():
+    old = Shot.model_validate({"start": 0, "end": 1, "camera_id": "a", "recording_id": "a-r", "cut": "beat"})
+    assert old.rate is None and old.level is None
+    assert Shot.model_validate({**old.model_dump(), "cut": "hand"}).cut == "hand"
+
+
+def test_an_empty_override_mix_is_not_set_and_the_next_level_applies():
+    a = make(200, parts=[("drop", 0, 100), ("calm", 100, 200)], songs=[(0, 200)])
+    s = EditSettings(ratios={"a": 90, "b": 10}, kind_overrides={"drop": KindOverride(ratios={})},
+                     song_overrides=[SongOverride(t=1.0, ratios={})],
+                     part_overrides=[PartOverride(t=150 * P, ratios={})])
+    m = MixTargets(a, s, ["a", "b"])
+    assert m.at("p1", 10 * P)["a"] == pytest.approx(0.9)
+    assert m.at("p2", 150 * P)["a"] == pytest.approx(0.9)

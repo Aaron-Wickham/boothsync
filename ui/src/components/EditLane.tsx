@@ -25,6 +25,7 @@ const CUT_WORDS: Record<Shot["cut"], string> = {
   kick: "cut on a kick, beat unsure",
   drop: "cut on a drop",
   lock: "cut next to a locked shot",
+  hand: "cut you placed",
 };
 
 type Span = [number, number];
