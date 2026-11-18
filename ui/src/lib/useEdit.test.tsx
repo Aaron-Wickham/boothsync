@@ -93,7 +93,7 @@ describe("useEdit actions", () => {
     expect(hook.result.current.saving).toBe(false);
     expect(hook.result.current.view?.edit).toEqual(after);
     expect(hook.result.current.canUndo).toBe(true);
-    expect(hook.result.current.undoLabel).toBe("Lock 1 shot");
+    expect(hook.result.current.undoLabel).toBe("Lock 1 cut");
     expect(hook.result.current.canRedo).toBe(false);
     expect(typeof hook.result.current.lastChangeAt).toBe("number");
   });
@@ -143,7 +143,7 @@ describe("useEdit actions", () => {
     expect(undoOps[0].edit.shots).toEqual(e0.shots);
     expect(undoOps[0].edit.seed).toBe(1);
     expect(undoOps[0].edit.settings).toEqual(e0.settings);
-    expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 shot", undoLabel: null });
+    expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 cut", undoLabel: null });
 
     mocked.patchShots.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.redo()));
@@ -178,7 +178,7 @@ describe("useEdit actions", () => {
     expect(hook.result.current.undoLabel).toBe("Re-roll all");
     mocked.generateEdit.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.generate({ reroll: { start: 0, end: 15 } })));
-    expect(hook.result.current.undoLabel).toBe("Re-roll 1 shot");
+    expect(hook.result.current.undoLabel).toBe("Re-roll 1 cut");
     mocked.generateEdit.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.generate({ keepSeed: true })));
     expect(mocked.generateEdit).toHaveBeenLastCalledWith("p1", { keep_seed: true });
@@ -292,7 +292,7 @@ describe("useEdit actions", () => {
     });
     expect(mocked.patchShots.mock.calls[2][1][0].edit.shots).toEqual(e1.shots);
     expect(mocked.patchShots.mock.calls[3][1][0].edit.shots).toEqual(e0.shots);
-    expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 shot" });
+    expect(hook.result.current).toMatchObject({ canUndo: false, canRedo: true, redoLabel: "Lock 1 cut" });
     // a third undo has nothing to restore and sends nothing
     await act(async () => void (await hook.result.current.undo()));
     expect(mocked.patchShots).toHaveBeenCalledTimes(4);
@@ -319,7 +319,7 @@ describe("useEdit actions", () => {
       await Promise.all([a, b]);
     });
     expect(mocked.patchShots.mock.calls[2][1][0].edit.shots).toEqual(e1.shots);
-    expect(hook.result.current).toMatchObject({ canUndo: true, undoLabel: "Lock 1 shot", canRedo: true, redoLabel: "Set camera" });
+    expect(hook.result.current).toMatchObject({ canUndo: true, undoLabel: "Lock 1 cut", canRedo: true, redoLabel: "Set camera" });
   });
 });
 

@@ -129,7 +129,7 @@ const inspector = () => screen.getByRole("region", { name: "Edit controls" });
 /** back up the ladder to the whole set */
 const wholeSet = () => fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
 const editLane = async () => screen.findByRole("group", { name: "Edit" });
-const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Shot / });
+const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const live = () => screen.getByTestId("tl-live");
 const press = async (x: number, opts: { shift?: boolean; to?: number } = {}) => {
   const lane = await editLane();
@@ -270,7 +270,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     a.getEdit.mockResolvedValue(mkView({ footage: { r1: "failed", r2: "no_proxy" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its cuts count as usable. Try again from the jobs list.")).toBeInTheDocument();
+    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its footage counts as usable. Try again from the jobs list.")).toBeInTheDocument();
     expect(p.getByText("Cam 2 GX010044 has no proxy yet, so it isn't checked.")).toBeInTheDocument();
   });
 });
@@ -510,9 +510,9 @@ describe("Context menu, ⋯ menu, Unlock all", () => {
     renderScreen();
     const shots = await shotButtons();
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
-    const menu = screen.getByRole("menu", { name: "Shot actions" });
-    for (const n of ["Lock shot", "Re-roll shot", "Camera ▸", "Play from 2 bars before"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Lock shot" }));
+    const menu = screen.getByRole("menu", { name: "Cut actions" });
+    for (const n of ["Lock cut", "Re-roll cut", "Camera ▸", "Play from 2 bars before"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Lock cut" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 100, end: 400 }]));
     fireEvent.contextMenu(shots[2], { clientX: 300, clientY: 40 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
@@ -791,7 +791,7 @@ describe("Keys and pending changes", () => {
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
     // the shared submenu puts Back first, then one entry per camera
-    const [back, ...items] = within(screen.getByRole("menu", { name: "Shot actions" })).getAllByRole("menuitem");
+    const [back, ...items] = within(screen.getByRole("menu", { name: "Cut actions" })).getAllByRole("menuitem");
     expect(back).toHaveAccessibleName("Back");
     expect(items).toHaveLength(3);
     for (const it of items) expect(it.querySelector(".cam-chip")).not.toBeNull();

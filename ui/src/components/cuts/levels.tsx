@@ -5,7 +5,7 @@ import { beneathQuestion, type Field } from "../../lib/cutsEdit";
 import { ENERGIES, equalPercent, kindDefault, plural, type Energy } from "../../lib/editPanel";
 import { effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
 import { kindWord, partSong, songName } from "../../lib/songMap";
-import { shotsIn, type EditActions } from "../../lib/useEditActions";
+import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
 import { Asked, type Asker } from "./Ask";
@@ -33,8 +33,6 @@ export interface LevelCtx {
   onLevel: (l: Level) => void;
 }
 
-/** the Cuts step says "cut" (the reason Re-roll gives elsewhere says "shot") */
-export const CUTS_ALL_LOCKED = "Every cut is locked. Unlock some to re-roll.";
 const KIND_ORDER: PartKind[] = ["drop", "build", "groove", "calm", "mix"];
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
@@ -44,7 +42,7 @@ const rateWords = (v: number) => `every ${v} beats`;
 /** The re-roll reason for a stretch: every cut in it locked, or none yet. */
 function rerollReason(shots: Shot[]): string | null {
   if (!shots.length) return "No cuts here yet.";
-  return shots.every((s) => s.locked) ? CUTS_ALL_LOCKED : null;
+  return shots.every((s) => s.locked) ? ALL_LOCKED : null;
 }
 const lockedNote = (shots: Shot[]) => {
   const k = shots.filter((s) => s.locked).length;
@@ -139,7 +137,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
         </div>
       )}
       <div className="stack-tight" data-tour="reroll">
-        <ReasonButton label="Re-roll all" reason={allLocked ? CUTS_ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        <ReasonButton label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
         {lockedNote(c.shots)}
       </div>
     </div>

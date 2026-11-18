@@ -93,17 +93,17 @@ describe("Menu", () => {
   it("a submenu item swaps the list and Back returns", async () => {
     const pick = vi.fn();
     await openMenu([
-      { label: "Lock shot", onSelect: vi.fn() },
+      { label: "Lock cut", onSelect: vi.fn() },
       { label: "Camera ▸", submenu: [{ label: "Cam 1", onSelect: pick, checked: true }, { label: "Cam 2", onSelect: pick }] },
     ]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
-    expect(screen.queryByRole("menuitem", { name: "Lock shot" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Lock cut" })).toBeNull();
     const back = screen.getAllByRole("menuitem")[0];
     expect(back).toHaveAccessibleName("Back");
     expect(back).toHaveFocus();
     expect(screen.getByRole("menuitem", { name: "Cam 1" })).toBeInTheDocument();
     await userEvent.click(back);
-    expect(screen.getByRole("menuitem", { name: "Lock shot" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Lock cut" })).toBeInTheDocument();
     // focus goes back to the item that opened the submenu
     expect(screen.getByRole("menuitem", { name: "Camera ▸" })).toHaveFocus();
     expect(screen.queryByRole("menuitem", { name: "Cam 1" })).toBeNull();

@@ -73,9 +73,9 @@ describe("shotGeometry", () => {
 describe("undo labels", () => {
   const shots = [shot(0, 10), shot(10, 20), shot(20, 30)];
   it("labels shot ops", () => {
-    expect(opsLabel([{ op: "lock", start: 0, end: 20 }], shots)).toBe("Lock 2 shots");
-    expect(opsLabel([{ op: "lock", start: 0, end: 10 }], shots)).toBe("Lock 1 shot");
-    expect(opsLabel([{ op: "unlock", start: 0, end: 30 }], shots)).toBe("Unlock 3 shots");
+    expect(opsLabel([{ op: "lock", start: 0, end: 20 }], shots)).toBe("Lock 2 cuts");
+    expect(opsLabel([{ op: "lock", start: 0, end: 10 }], shots)).toBe("Lock 1 cut");
+    expect(opsLabel([{ op: "unlock", start: 0, end: 30 }], shots)).toBe("Unlock 3 cuts");
     expect(opsLabel([{ op: "set_camera", t: 5, camera_id: "b" }], shots)).toBe("Set camera");
   });
   it("labels settings by what changed", () => {

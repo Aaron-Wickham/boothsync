@@ -177,7 +177,7 @@ def test_two_camera_target_out_of_reach_gets_a_note():
     assert shares(e)["a"] < 0.85  # the 3x hold cap stays: 90 % is out of reach
     notes = [n for n in e.notes if n.code == "ratio_unreachable"]
     assert [(n.camera_id, n.text) for n in notes] == [
-        ("a", "With two cameras, shots would get too long to go higher.")]
+        ("a", "With two cameras, cuts would get too long to go higher.")]
     for ratios in ({"a": 70, "b": 30}, {"a": 30, "b": 70}, {}):
         e = gen(a, tracks, recs, EditSettings(ratios=ratios))
         assert not [n for n in e.notes if n.code == "ratio_unreachable"], ratios

@@ -11,7 +11,6 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   autoRateText,
   clampPercent,
-  cutWords,
   clampTyped,
   ENERGIES,
   energyHelp,
@@ -274,7 +273,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
     const rec = cam?.recordings.find((r) => r.id === recId);
     if (!cam || !rec) continue;
     const who = `${cam.label} ${labelText(recordingLabel(rec, cam, project))}`;
-    out.push(st === "failed" ? `Footage check failed for ${who}. Its shots count as usable. Try again from the jobs list.` : `${who} has no proxy yet, so it isn't checked.`);
+    out.push(st === "failed" ? `Footage check failed for ${who}. Its footage counts as usable. Try again from the jobs list.` : `${who} has no proxy yet, so it isn't checked.`);
   }
   return out;
 };
@@ -330,7 +329,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const energyOff = oneCamera || !!blocked;
   const reasonIds = { all: `${uid}-all`, sel: `${uid}-sel`, gen: `${uid}-gen`, energy: `${uid}-energy`, blocked: `${uid}-blocked` };
   const bid = blocked ? reasonIds.blocked : undefined;
-  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)].map((t) => (onCuts ? cutWords(t) : t));
+  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)];
 
   const energy = (
     <div className="stack-tight">
@@ -456,7 +455,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                   <button type="button" className="btn primary" disabled={!!blocked || a.generating} aria-describedby={bid} onClick={a.updateEdit}>
                     Update edit
                   </button>
-                  <p className="muted">Locked shots stay.</p>
+                  <p className="muted">Locked cuts stay.</p>
                 </div>
               </div>
             )}
@@ -499,7 +498,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
               </div>
               {!blocked && allLocked && <Why id={reasonIds.all}>{ALL_LOCKED}</Why>}
               {target && targetLocked && !blocked && <Why id={reasonIds.sel}>{ALL_LOCKED}</Why>}
-              {lockedN > 0 && <p className="muted help">{`${lockedN} locked ${lockedN === 1 ? "shot stays" : "shots stay"}.`}</p>}
+              {lockedN > 0 && <p className="muted help">{`${lockedN} locked ${lockedN === 1 ? "cut stays" : "cuts stay"}.`}</p>}
             </div>
 
             {energy}
@@ -510,7 +509,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             <div className="stats stack-tight">
               <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>
               <p className="muted help">How much moves on screen, 0–100.</p>
-              <p className="muted">{`${plural(edit.stats.shots, onCuts ? "cut" : "shot")} · median ${edit.stats.median_shot_beats} beats`}</p>
+              <p className="muted">{`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats`}</p>
             </div>
           </>
         )}
@@ -555,13 +554,12 @@ export const EditPanel = memo(EditPanelImpl);
 
 // ---- Unlock all dialog --------------------------------------------------------------------------------
 
-/** `noun`: "cut" on the Cuts step, "shot" elsewhere. */
-export function UnlockDialog({ actions, noun = "shot" }: { actions: EditActions; noun?: "shot" | "cut" }) {
+export function UnlockDialog({ actions }: { actions: EditActions }) {
   const ask = actions.unlockAsk;
   if (!ask) return null;
   return (
-    <ConfirmDialog title={`Unlock all ${noun}s?`} confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
-      {`${plural(ask.k, `locked ${noun}`)} can then change on the next re-roll. You can undo this.`}
+    <ConfirmDialog title={`Unlock all cuts?`} confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
+      {`${plural(ask.k, `locked cut`)} can then change on the next re-roll. You can undo this.`}
     </ConfirmDialog>
   );
 }
@@ -591,7 +589,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
   const blocked = a.blocked;
   const inPart = shotsIn(shots, range);
   const allLocked = inPart.length > 0 && inPart.every((s) => s.locked);
-  const reroll = blocked ?? (allLocked ? ALL_LOCKED : inPart.length === 0 ? "No shots in this part yet." : null);
+  const reroll = blocked ?? (allLocked ? ALL_LOCKED : inPart.length === 0 ? "No cuts in this part yet." : null);
   const values = Object.fromEntries(cams.map((c) => [c.id, ov?.ratios?.[c.id] ?? projectMix[c.id] ?? 0]));
   const oneCam = cams.length < 2;
   const bid = blocked ? `${uid}-blocked` : undefined;

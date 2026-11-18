@@ -308,8 +308,8 @@ class EditService:
                 fixed.append(s)
             elif s.locked:
                 notes.append(EditNote(code="lock_dropped", text=(
-                    f"The locked shot at {_mmss(s.start)} lost its camera or footage, so it was unlocked "
-                    "and cut again. Lock the new shot if you want to keep it.")))
+                    f"The locked cut at {_mmss(s.start)} lost its camera or footage, so it was unlocked "
+                    "and cut again. Lock the new cut if you want to keep it.")))
         return fixed, notes
 
     def generate(self, pid: str, body: GenerateBody) -> dict:

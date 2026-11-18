@@ -42,7 +42,7 @@ export interface GenerateOptions {
   reroll?: EditRange | "all";
   /** several ranges re-rolled one after the other, one undo step ("Re-roll all drops") */
   rerolls?: EditRange[];
-  /** the undo label, when the default ("Re-roll 12 shots") isn't the words the panel used */
+  /** the undo label, when the default ("Re-roll 12 cuts") isn't the words the panel used */
   label?: string;
   /** Update edit: same seed */
   keepSeed?: boolean;

@@ -103,7 +103,7 @@ const withMotion = (shots: Shot[]): Shot[] => shots.map((s, i) => (s.camera_id ?
 const shotBoxes = async () => {
   const lane = await screen.findByRole("group", { name: "Edit" });
   return within(lane)
-    .getAllByRole("button", { name: /^Shot / })
+    .getAllByRole("button", { name: /^Cut \d+, / })
     .map((b) => `${(b as HTMLElement).style.left}/${(b as HTMLElement).style.width}`);
 };
 const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { code, key: init.key ?? code.replace(/^Key/, ""), ...init });
@@ -304,7 +304,7 @@ describe("Shot inspector: the effects line", () => {
     const lane = await screen.findByRole("group", { name: "Edit" });
     fireEvent.pointerDown(lane, { clientX: 250, pointerId: 1 }); // 500 s: the 410–700 shot
     fireEvent.pointerUp(window, { clientX: 250, pointerId: 1 });
-    return screen.findByRole("region", { name: "Shot details" });
+    return screen.findByRole("region", { name: "Cut details" });
   };
   const withMany = (dir: "in" | "out" = "in") => BASE.map((s) => (s.start === 410 ? { ...s, effects: [motionEv(410, 700, dir)] } : s));
 
@@ -343,7 +343,7 @@ describe("EDIT lane: shot names", () => {
     a.getEdit.mockResolvedValue(mkView(BASE.map((s) => (s.start === 410 ? { ...s, effects: [motionEv(410, 700, "out")] } : s))));
     renderScreen();
     await screen.findByRole("group", { name: "Edit" });
-    expect(screen.getByRole("button", { name: /^Shot 2,.*effects: motion \(zoom out\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Cut 2,.*effects: motion \(zoom out\)/ })).toBeInTheDocument();
   });
 });
 

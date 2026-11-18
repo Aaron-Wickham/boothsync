@@ -111,10 +111,10 @@ describe("Tabs details", () => {
 describe("navigation and guidance", () => {
   it("Ladder selects; current is aria-current", async () => {
     const fn = vi.fn();
-    render(<Ladder levels={[{ id: "a", label: "Auto" }, { id: "b", label: "Shots" }]} current="a" onSelect={fn} />);
+    render(<Ladder levels={[{ id: "a", label: "Auto" }, { id: "b", label: "Cuts" }]} current="a" onSelect={fn} />);
     expect(screen.getByRole("navigation", { name: "Editing level" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Auto" })).toHaveAttribute("aria-current", "true");
-    await userEvent.click(screen.getByRole("button", { name: "Shots" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cuts" }));
     expect(fn).toHaveBeenCalledWith("b");
   });
   it("StepTrail names done steps and marks the current page", () => {

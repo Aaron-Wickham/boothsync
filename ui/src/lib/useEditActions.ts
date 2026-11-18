@@ -10,8 +10,8 @@ import { clockWords, clampTyped, generateBlock, plural, withPartOverride, type A
 import type { EditHook, GenerateOptions } from "./useEdit";
 
 export const ENGINE_WAIT = "Reconnecting to the engine…";
-export const ALL_LOCKED = "Every shot is locked. Unlock some to re-roll.";
-export const NO_SELECTION_SAY = "Select shots to re-roll, or use Re-roll all.";
+export const ALL_LOCKED = "Every cut is locked. Unlock some to re-roll.";
+export const NO_SELECTION_SAY = "Select cuts to re-roll, or use Re-roll all.";
 
 const EPS = 1e-6;
 export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s) => s.end > r.start + EPS && s.start < r.end - EPS);
@@ -55,7 +55,7 @@ export interface EditActions {
   lock: (r: EditRange) => void;
   unlock: (r: EditRange) => void;
   setCamera: (shot: Shot, cameraId: string) => void;
-  /** open the "Unlock all shots?" dialog for a range */
+  /** open the "Unlock all cuts?" dialog for a range */
   askUnlock: (r: EditRange) => void;
   unlockAsk: { range: EditRange; k: number } | null;
   confirmUnlock: () => void;
@@ -205,18 +205,18 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     [run],
   );
 
-  const kept = (locked: number) => (locked > 0 ? ` ${plural(locked, "locked shot")} kept.` : "");
+  const kept = (locked: number) => (locked > 0 ? ` ${plural(locked, "locked cut")} kept.` : "");
   const generate = useCallback(
-    () => doGenerate({}, (v) => `Edit ready: ${plural(v?.edit?.shots.length ?? 0, "shot")}, Alive ${Math.round(v?.edit?.stats.alive ?? 0)}.`),
+    () => doGenerate({}, (v) => `Edit ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Alive ${Math.round(v?.edit?.stats.alive ?? 0)}.`),
     [doGenerate],
   );
-  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Edit updated: ${plural(v?.edit?.shots.length ?? 0, "shot")}, Alive ${Math.round(v?.edit?.stats.alive ?? 0)}.`), [doGenerate]);
+  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Edit updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Alive ${Math.round(v?.edit?.stats.alive ?? 0)}.`), [doGenerate]);
   const reroll = useCallback(
     (range: EditRange | "all") => {
       const all = live.current.shots;
       const inRange = range === "all" ? all : shotsIn(all, range);
       const locked = inRange.filter((s) => s.locked).length;
-      doGenerate({ reroll: range }, () => `Re-rolled ${plural(inRange.length - locked, "shot")}.${kept(locked)}`);
+      doGenerate({ reroll: range }, () => `Re-rolled ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
     },
     [doGenerate],
   );
@@ -235,7 +235,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       run(
         "Saving…",
         () => live.current.edit.applyOps([{ op: locking ? "lock" : "unlock", start: r.start, end: r.end }]),
-        () => `${locking ? "Locked" : "Unlocked"} ${plural(n, "shot")}.`,
+        () => `${locking ? "Locked" : "Unlocked"} ${plural(n, "cut")}.`,
       );
     },
     [run],
@@ -257,7 +257,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
         () => live.current.edit.applyOps([{ op: "set_camera", t: shot.start, camera_id: cameraId }]),
         () => {
           byHand(shot.start);
-          return `${cam?.label ?? "Camera"} on shot at ${clockWords(shot.start)}, locked.`;
+          return `${cam?.label ?? "Camera"} on cut at ${clockWords(shot.start)}, locked.`;
         },
       );
     },
@@ -267,7 +267,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const askUnlock = useCallback((r: EditRange) => {
     const k = shotsIn(live.current.shots, r).filter((s) => s.locked).length;
     if (k > 0) setUnlockAsk({ range: r, k });
-    else live.current.speak("No locked shots.");
+    else live.current.speak("No locked cuts.");
   }, []);
   const askRef = useRef(unlockAsk);
   askRef.current = unlockAsk;
@@ -367,7 +367,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const all = live.current.shots;
       const inRange = all.filter((s) => ranges.some((r) => s.end > r.start + EPS && s.start < r.end - EPS));
       const locked = inRange.filter((s) => s.locked).length;
-      doGenerate({ rerolls: ranges, label }, () => `Re-rolled ${plural(inRange.length - locked, "shot")}.${kept(locked)}`);
+      doGenerate({ rerolls: ranges, label }, () => `Re-rolled ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
     },
     [doGenerate],
   );

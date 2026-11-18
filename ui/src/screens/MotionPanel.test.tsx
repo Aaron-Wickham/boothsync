@@ -379,7 +379,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     expect(state.shots[2]).toMatchObject({ locked: true, motion: ON(25) });
     // the amber dot on the cut
     const lane = await editLane();
-    await waitFor(() => expect(within(lane).getByRole("button", { name: /^Shot 3,.*has its own setting/ })).toBeInTheDocument());
+    await waitFor(() => expect(within(lane).getByRole("button", { name: /^Cut 3,.*has its own setting/ })).toBeInTheDocument());
 
     // a re-roll keeps the locked cut and its Motion
     fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
@@ -473,7 +473,7 @@ describe("Motion panel: the timeline", () => {
     expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
     expect(row.getByRole("button", { name: /^Cut 3:.*, selected\.$/ })).toHaveAttribute("aria-current", "true");
     // the same cut is selected on the Cuts row
-    expect(within(await editLane()).getByRole("button", { name: /^Shot 3,.*selected/ })).toBeInTheDocument();
+    expect(within(await editLane()).getByRole("button", { name: /^Cut 3,.*selected/ })).toBeInTheDocument();
   });
 
   it("the Motion row follows a change at once: a strength change grows every wedge", async () => {

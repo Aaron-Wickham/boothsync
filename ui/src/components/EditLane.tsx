@@ -26,7 +26,7 @@ const CUT_WORDS: Record<Shot["cut"], string> = {
   beat: "cut on the beat",
   kick: "cut on a kick, beat unsure",
   drop: "cut on a drop",
-  lock: "cut next to a locked shot",
+  lock: "next to a locked cut",
   hand: "cut you placed",
 };
 
@@ -147,7 +147,7 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
       s.effects.length > 0 && `effects: ${effectLabels(s).join(", ").toLowerCase()}`,
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
-    const name = `Shot ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
+    const name = `Cut ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
     const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", l.reuse && "reuse", !l.camera && "no-camera"].filter(Boolean).join(" ");
     return { shot: s, index: i, l, gaps, held, name, cls };
   });
@@ -465,19 +465,17 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
-  /** what the status counts: "cut" on the Cuts step, "shot" elsewhere */
-  noun?: "shot" | "cut";
 }
 
 /** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, noun = "shot" }: HeadProps) {
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
   const loadFailed = !!error && (!view || errorKind === "load");
   const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${plural(edit.shots.length, noun)} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
+  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${plural(edit.shots.length, "cut")} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">
