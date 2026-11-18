@@ -6,13 +6,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Chapters, ChapterLine, ExportSettings, ExportView, RoomCamera } from "../api/types";
+import type { Chapters, ChapterLine, ColourView, ExportSettings, ExportView, RoomCamera } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {} }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, api: { ...real.api, getExport: vi.fn(), patchExport: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn() } };
+  return { ...real, api: { ...real.api, getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn() } };
 });
 
 import { api, ApiError } from "../api/client";
@@ -31,7 +31,7 @@ const ALL_CAMS: RoomCamera[] = [
   { camera_id: "c2", label: "GOPRO 2", has_sound: true, lead_max_s: 9, tail_max_s: 30 },
   { camera_id: "c3", label: "Phone", has_sound: false, lead_max_s: 0, tail_max_s: 0 },
 ];
-const DEFAULTS: ExportSettings = { lead_s: 15, tail_s: 15, room_camera_id: null, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 };
+const DEFAULTS: ExportSettings = { lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 };
 const FILE = "/Volumes/T7/012/exports/SET 012 full set 2026-11-18 2140.xml";
 
 let CAMS: RoomCamera[] = ALL_CAMS;
@@ -39,6 +39,7 @@ let state: ExportSettings;
 let exported: { path: string; at: string; fingerprint: string } | null;
 let blocked: ExportView["blocked_reason"];
 let chapters: Chapters | null;
+let colour: ColourView = { on: false, reference_id: "c1", cameras: [] };
 
 /** The engine's view of `s`: limits from the picture and the room camera's sound, lead and tail clamped to them. */
 function viewOf(s: ExportSettings): ExportView {
@@ -49,7 +50,7 @@ function viewOf(s: ExportSettings): ExportView {
   const lead = Math.min(Math.max(s.lead_s, limits.lead_min), limits.lead_max);
   const tail = Math.min(Math.max(s.tail_s, limits.tail_min), limits.tail_max);
   if (blocked)
-    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null };
+    return { status: "blocked", blocked_reason: blocked, settings: s, effective: null, limits: null, music: null, cameras: [], room_camera_id: null, last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] } };
   return {
     status: "ready",
     blocked_reason: null,
@@ -62,6 +63,8 @@ function viewOf(s: ExportSettings): ExportView {
     last_export: exported,
     done: !!exported,
     chapters,
+    crowd: { at: M0 + 30, drop_name: "Drop 1" },
+    colour,
   };
 }
 
@@ -105,6 +108,7 @@ beforeEach(() => {
   exported = null;
   blocked = null;
   chapters = null;
+  colour = { on: false, reference_id: "c1", cameras: [] };
   CAMS = ALL_CAMS;
   a.getExport.mockImplementation(async () => viewOf(state));
   a.patchExport.mockImplementation(async (_id, body) => {
@@ -527,5 +531,72 @@ describe("Export panel: YouTube chapters", () => {
     const amber = panel().querySelectorAll(".btn.primary");
     expect(amber).toHaveLength(1);
     expect(amber[0]).toHaveTextContent("Export to Premiere");
+  });
+});
+
+describe("Export panel: crowd under the music", () => {
+  it("is Off by default; a level is sent as crowd_level and Hear the crowd plays the engine's mix at the first drop", async () => {
+    await mount();
+    const levels = within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
+    expect(within(levels).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+    const hear = within(panel()).getByRole("button", { name: "▶ Hear the crowd at Drop 1" });
+    expect(hear).toBeDisabled();
+    expect(within(panel()).getByText("Only the master during the music.")).toBeInTheDocument();
+    fireEvent.click(within(levels).getByRole("radio", { name: "Medium" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_level: "medium" }));
+    await waitFor(() => expect(within(panel()).getByText("12 dB under the master.")).toBeInTheDocument());
+    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear the crowd at Drop 1" }));
+    await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false }));
+    expect(within(panel()).getByRole("button", { name: "■ Stop" })).toBeInTheDocument();
+  });
+});
+
+describe("Export panel: matched camera colour", () => {
+  const matched: ColourView = {
+    on: true,
+    reference_id: "c2",
+    cameras: [
+      { camera_id: "c1", status: "matched", line: "Cooler, a little brighter", lumetri: { temperature: -12, tint: 0, exposure: 0.15 } },
+      { camera_id: "c2", status: "reference", line: "The reference: unchanged", lumetri: null },
+      { camera_id: "c3", status: "log", line: "Not matched: set its LUT in Premiere first", lumetri: null },
+    ],
+  };
+
+  it("is off by default; switching it on asks the engine and lists each camera in words", async () => {
+    a.patchColour.mockImplementation(async () => {
+      colour = matched;
+      return viewOf(state);
+    });
+    await mount();
+    const sw = within(panel()).getByRole("switch", { name: "Match camera colour" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(within(panel()).queryByRole("list", { name: "Each camera" })).toBeNull();
+    fireEvent.click(sw);
+    await waitFor(() => expect(a.patchColour).toHaveBeenCalledWith("p1", { on: true }));
+    const list = await within(panel()).findByRole("list", { name: "Each camera" });
+    expect(within(list).getByText("Cooler, a little brighter")).toBeInTheDocument();
+    expect(within(list).getByText("Not matched: set its LUT in Premiere first")).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Match to: GOPRO 2" })).toBeInTheDocument();
+  });
+
+  it("Match to sends the reference; Compare cameras shows each camera at one moment, Before or Matched", async () => {
+    colour = matched;
+    a.patchColour.mockImplementation(async () => viewOf(state));
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Match to: GOPRO 2" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /GOPRO 1/ }));
+    await waitFor(() => expect(a.patchColour).toHaveBeenCalledWith("p1", { reference_id: "c1" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Compare cameras" }));
+    const dlg = screen.getByRole("dialog", { name: "Compare cameras" });
+    const img = within(dlg).getByRole("img", { name: "GOPRO 1, matched" });
+    expect(img.getAttribute("src")).toBe("/api/projects/p1/export/colour/frame?camera_id=c1&moment=8&matched=true");
+    fireEvent.click(within(dlg).getByRole("radio", { name: "Before" }));
+    expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=8&matched=false");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Later moment ›" }));
+    expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=9");
+    fireEvent.error(within(dlg).getByRole("img", { name: "Phone, as filmed" }));
+    expect(within(dlg).getByText("No picture from this camera here.")).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

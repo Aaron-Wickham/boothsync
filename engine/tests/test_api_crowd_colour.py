@@ -1,0 +1,72 @@
+"""Routes for crowd sound under the music and matched camera colour."""
+from __future__ import annotations
+
+from setcut.api import export as export_api
+from setcut.colour_match import CameraMatch
+from setcut.export.timeline import Lumetri
+
+from test_api import client, media  # noqa: F401
+from test_api_analysis import fake  # noqa: F401
+from test_api_edit import gen
+from test_api_export import _wav, rig, url  # noqa: F401
+
+
+def test_crowd_level_is_a_setting_off_by_default(client, rig):
+    pid, *_ = rig
+    gen(client, pid)
+    assert client.get(url(pid)).json()["settings"]["crowd_level"] == "off"
+    v = client.patch(url(pid, "/settings"), json={"crowd_level": "medium"}).json()
+    assert v["settings"]["crowd_level"] == "medium"
+    assert client.patch(url(pid, "/settings"), json={"crowd_level": "loud"}).status_code == 400
+
+
+def test_crowd_changes_the_xml_and_says_where_to_hear_it(client, rig, monkeypatch):
+    pid, *_ = rig
+    gen(client, pid)
+    monkeypatch.setattr(export_api, "_matched_gain", lambda *a, **k: 0.0)
+    off = export_api._sequence(client.app.state.edit, pid)[1]
+    v = client.get(url(pid)).json()
+    assert v["crowd"] is not None and "at" in v["crowd"]
+    client.patch(url(pid, "/settings"), json={"crowd_level": "high"})
+    r = client.get(url(pid, "/preview"), params={"which": "crowd"})
+    assert r.status_code == 200 and _wav(r)[2] == 12 * 48000
+    on = export_api._sequence(client.app.state.edit, pid)[1]
+    assert on != off and on.count("<clipitem") < off.count("<clipitem")  # one room item through the set
+
+
+def test_colour_is_off_by_default_and_switches_on(client, rig, monkeypatch):
+    pid, loud, quiet = rig
+    gen(client, pid)
+    v = client.get(url(pid)).json()
+    assert v["colour"]["on"] is False and v["colour"]["cameras"] == []
+    lum = Lumetri(temperature=-8.0, tint=0.0, exposure=0.15)
+    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans: [
+        CameraMatch(ref, "reference"), *[CameraMatch(c.id, "matched", lum) for c in p.cameras if c.id != ref]])
+    export_api._COLOUR.clear()
+    v = client.patch(url(pid, "/colour"), json={"on": True, "reference_id": quiet}).json()
+    cams = {c["camera_id"]: c for c in v["colour"]["cameras"]}
+    assert v["colour"]["on"] is True and v["colour"]["reference_id"] == quiet
+    assert cams[quiet]["status"] == "reference" and cams[loud]["line"] == "A little cooler, a little brighter"
+    xml = client.post(url(pid, "/premiere")).json()["path"]
+    with open(xml) as fh:
+        assert "<effectid>Lumetri</effectid>" in fh.read()
+    assert client.patch(url(pid, "/colour"), json={"reference_id": "nope"}).status_code == 400
+    assert client.patch(url(pid, "/colour"), json={"bright": 1}).status_code == 400
+
+
+def test_colour_frame_without_a_proxy_is_no_picture(client, rig):
+    pid, loud, _ = rig
+    gen(client, pid)
+    r = client.get(url(pid, "/colour/frame"), params={"camera_id": loud, "moment": 3})
+    assert r.status_code == 404 and r.json()["error"] == "no_picture"
+    assert client.get(url(pid, "/colour/frame"), params={"camera_id": loud, "moment": 16}).status_code in (400, 422)
+
+
+def test_clip_crowd_setting(client, rig):
+    pid, loud, quiet = rig
+    base = f"/api/projects/{pid}/clips"
+    assert client.get(base).json()["crowd"] == {"camera_id": None, "level": "off"}
+    assert client.patch(f"{base}/crowd", json={"level": "low", "camera_id": loud}).json() == {"camera_id": loud, "level": "low"}
+    assert client.get(base).json()["crowd"]["level"] == "low"
+    assert client.patch(f"{base}/crowd", json={"camera_id": quiet}).status_code == 400  # no sound
+    assert client.patch(f"{base}/crowd", json={"level": "max"}).status_code == 400

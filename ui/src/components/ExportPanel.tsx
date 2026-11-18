@@ -6,8 +6,8 @@
  */
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../api/client";
-import type { ExportResult, ExportSettings, ExportView, Project } from "../api/types";
+import { api, ApiError, exportPreviewUrl } from "../api/client";
+import type { CrowdLevel, ExportResult, ExportSettings, ExportView, Project } from "../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
@@ -33,11 +33,13 @@ import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
+import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import CamChip from "./CamChip";
 import { ExportChapters } from "./ExportChapters";
+import { ColourMatchSection } from "./ColourMatch";
 import type { FadePreview } from "../lib/exportFades";
 
 export type { FadePreview };
@@ -215,44 +217,50 @@ interface RoomSoundProps {
 function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSoundProps) {
   const why = useId();
   const room = roomCamera(view);
-  const [hearing, setHearing] = useState(false);
+  // what Hear it is playing: the room camera before the music, or the crowd under it
+  const [hearing, setHearingKind] = useState<"room" | "crowd" | null>(null);
   const [hearError, setHearError] = useState<string | null>(null);
   const listen = room && view.music ? roomListen(project, room.camera_id, view.music[0]) : null;
   const roomId = room?.camera_id ?? null;
 
   useEffect(() => {
-    player.onEnded(() => setHearing(false));
+    player.onEnded(() => setHearingKind(null));
   }, [player]);
   // another camera, or leaving the step: stop
   useEffect(() => {
     return () => {
       player.stop();
-      setHearing(false);
+      setHearingKind(null);
     };
   }, [player, roomId]);
   // ▶ Play the intro / outro started: one sound at a time
   useEffect(() => {
     if (!previewing) return;
     player.stop();
-    setHearing(false);
+    setHearingKind(null);
   }, [previewing, player]);
 
-  const hear = () => {
-    if (hearing) {
+  const play = (kind: "room" | "crowd", url: string) => {
+    const was = hearing;
+    if (was) {
       player.stop();
-      setHearing(false);
-      return;
+      setHearingKind(null);
+      if (was === kind) return;
     }
-    if (!listen) return;
     player.prime();
     onHear();
     setHearError(null);
-    setHearing(true);
-    player.start({ masterUrl: api.audioUrl(project.id, listen.recId, listen.start, listen.end), cameraUrl: null, loop: false }).catch(() => {
-      setHearing(false);
+    setHearingKind(kind);
+    player.start({ masterUrl: url, cameraUrl: null, loop: false }).catch(() => {
+      setHearingKind(null);
       setHearError("Couldn't play this. Check that the camera's drive is connected, then try again.");
     });
   };
+  const hear = () => {
+    if (hearing === "room" || listen) play("room", listen ? api.audioUrl(project.id, listen.recId, listen.start, listen.end) : "");
+  };
+  const crowd = view.settings.crowd_level;
+  const crowdWhere = view.crowd?.drop_name ? ` at ${view.crowd.drop_name}` : "";
 
   const chip = (id: string) => <CamChip n={cameraNumber(project.cameras, id)} color={cameraColor(project.cameras, id)} reuse={cameraReuses(project.cameras, id)} />;
   const items: MenuItem[] = view.cameras.map((c) => ({
@@ -291,8 +299,8 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
           disabled={noSound}
           describedBy={noSound ? why : undefined}
         />
-        <Button onClick={hear} disabled={!listen && !hearing} aria-describedby={noListen ? why : undefined}>
-          {hearing ? "■ Stop" : "▶ Hear it"}
+        <Button onClick={hear} disabled={!listen && hearing !== "room"} aria-describedby={noListen ? why : undefined}>
+          {hearing === "room" ? "■ Stop" : "▶ Hear it"}
         </Button>
       </div>
       {noListen && (
@@ -300,6 +308,31 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
           {noListen}
         </p>
       )}
+      <h4 className="export-crowd-title" id={`${why}-crowd`}>
+        Crowd under the music
+      </h4>
+      <p className="muted help">Keeps a little of the room under your master the whole way through, so the set sounds live.</p>
+      <Segmented<CrowdLevel>
+        label="Crowd under the music"
+        options={CROWD_OPTIONS}
+        value={crowd}
+        onChange={(v) => void patch({ crowd_level: v })}
+        disabled={noSound}
+        describedBy={noSound ? why : undefined}
+      />
+      <div className="row">
+        <Button
+          size="sm"
+          onClick={() => play("crowd", exportPreviewUrl(project.id, "crowd"))}
+          disabled={(crowd === "off" || noSound) && hearing !== "crowd"}
+          aria-describedby={crowd === "off" ? `${why}-crowdnote` : undefined}
+        >
+          {hearing === "crowd" ? "■ Stop" : `▶ Hear the crowd${crowdWhere}`}
+        </Button>
+        <span className="muted help" id={`${why}-crowdnote`}>
+          {CROWD_NOTES[crowd]}
+        </span>
+      </div>
       {hearError && (
         <p className="reason refused" role="alert">
           {hearError}
@@ -308,6 +341,21 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
     </div>
   );
 }
+
+export const CROWD_OPTIONS: RadioOption<CrowdLevel>[] = [
+  { value: "off", label: "Off" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+];
+
+/** What each level means, beside Hear it (engine CROWD_DB). */
+export const CROWD_NOTES: Record<CrowdLevel, string> = {
+  off: "Only the master during the music.",
+  low: "18 dB under the master.",
+  medium: "12 dB under the master.",
+  high: "6 dB under the master.",
+};
 
 const FADES: { key: keyof typeof FADE_DEFAULTS; label: string; term: string }[] = [
   { key: "picture_fade_s", label: "Picture fade", term: "Picture" },
@@ -436,6 +484,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
           </div>
           <Fades view={view} patch={patch} />
         </div>
+        <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
         {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} />}
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">

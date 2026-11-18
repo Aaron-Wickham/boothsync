@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import NamedTuple
 from urllib.parse import quote
 
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Marker, Media, Param, Rate
+from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate
 
 _HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
 
@@ -117,6 +117,30 @@ def _filters(item_el: ET.Element, item: ClipItem, media: Media) -> None:
             _param(effect, param, ctx)
 
 
+# Premiere's own XML form of a Lumetri Color (Premiere Pro 2026 imports these three; the value is
+# "-91445760000000000,<value>,0,0,0,0,0,0", a single key at the start of time). FCP7's colour filters
+# and plain values are dropped on import.
+_LUMETRI_PARAMS = (("7", "Temperature", -300, 300, "temperature"), ("8", "Tint", -300, 300, "tint"),
+                   ("11", "Exposure", -7, 7, "exposure"))
+
+
+def _lumetri_filter(item_el: ET.Element, lum: Lumetri) -> None:
+    effect = ET.SubElement(ET.SubElement(item_el, "filter"), "effect")
+    _text(effect, "name", "Lumetri Color")
+    _text(effect, "effectid", "Lumetri")
+    _text(effect, "effecttype", "filter")
+    _text(effect, "mediatype", "video")
+    _text(effect, "pproBypass", "false")
+    for pid, name, lo, hi, field in _LUMETRI_PARAMS:
+        p = ET.SubElement(effect, "parameter", authoringApp="PremierePro")
+        _text(p, "parameterid", pid)
+        _text(p, "name", name)
+        _text(p, "LowerBound", lo)
+        _text(p, "UpperBound", hi)
+        v = round(float(getattr(lum, field)), 2)
+        _text(p, "value", f"-91445760000000000,{_num(v)}{'' if '.' in _num(v) else '.'},0,0,0,0,0,0")
+
+
 def _pan_filter(item_el: ET.Element, pan: int) -> None:
     effect = ET.SubElement(ET.SubElement(item_el, "filter"), "effect")
     _text(effect, "name", "Audio Pan")
@@ -176,6 +200,8 @@ def _clipitem(
     if pan is not None:
         _pan_filter(el, pan)
     _filters(el, item, source)
+    if kind == "video" and item.lumetri is not None:
+        _lumetri_filter(el, item.lumetri)
 
 
 def _marker(parent: ET.Element, marker: Marker) -> None:

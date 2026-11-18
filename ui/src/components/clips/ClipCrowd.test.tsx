@@ -1,0 +1,56 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clip, ClipCrowd } from "../../api/types";
+import type { AuditionPlayer } from "../../lib/audition";
+import type { ClipsHook } from "../../lib/useClips";
+import { cam, media, rec } from "../../test/fixtures";
+import { ClipCrowdSection } from "./ClipCrowd";
+
+const CLIP = { id: "k1", name: "Drop 2", start: 100, end: 130 } as Clip;
+const CAMS = [
+  cam("GOPRO 1", [rec("r1")], "c1"),
+  cam("GOPRO 2", [rec("r2")], "c2"),
+  cam("Phone", [rec("r3", { media: [{ ...media("/v/r3.mp4"), has_audio: false }] })], "c3"),
+];
+const fakePlayer = () => ({ prime: vi.fn(), start: vi.fn<AuditionPlayer["start"]>().mockResolvedValue(undefined), stop: vi.fn(), position: () => null, header: () => null, onEnded: vi.fn(), dispose: vi.fn() });
+
+let crowd: ClipCrowd;
+let setCrowd: ReturnType<typeof vi.fn>;
+let player: ReturnType<typeof fakePlayer>;
+const mount = () =>
+  render(<ClipCrowdSection projectId="p1" clip={CLIP} cameras={CAMS} hook={{ crowd, setCrowd } as unknown as ClipsHook} roomCameraId="c2" off={false} player={player} />);
+
+beforeEach(() => {
+  crowd = { camera_id: null, level: "off" };
+  setCrowd = vi.fn().mockResolvedValue(true);
+  player = fakePlayer();
+});
+
+describe("Clip panel: crowd sound", () => {
+  it("starts Off on the full set's room camera; Hear the crowd waits for a level", () => {
+    mount();
+    expect(screen.getByRole("button", { name: "Crowd camera: GOPRO 2" })).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Crowd sound" })).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "▶ Hear the crowd" })).toBeDisabled();
+  });
+
+  it("a level and a camera go to the clips hook; a camera without sound can't be picked", () => {
+    mount();
+    fireEvent.click(screen.getByRole("radio", { name: "Low" }));
+    expect(setCrowd).toHaveBeenCalledWith({ level: "low" });
+    fireEvent.click(screen.getByRole("button", { name: "Crowd camera: GOPRO 2" }));
+    expect(screen.getByRole("menuitem", { name: /Phone/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("menuitem", { name: /GOPRO 1/ }));
+    expect(setCrowd).toHaveBeenCalledWith({ camera_id: "c1" });
+  });
+
+  it("Hear the crowd plays this clip's mix from the engine", async () => {
+    crowd = { camera_id: "c1", level: "high" };
+    mount();
+    expect(screen.getByText("6 dB under the master. Same in every clip.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "▶ Hear the crowd" }));
+    await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false }));
+    fireEvent.click(screen.getByRole("button", { name: "■ Stop" }));
+    expect(player.stop).toHaveBeenCalled();
+  });
+});

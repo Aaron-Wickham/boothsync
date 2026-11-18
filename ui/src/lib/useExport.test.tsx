@@ -15,11 +15,11 @@ import { useExport } from "./useExport";
 const mocked = api as unknown as Record<"getExport" | "patchExport" | "exportPremiere", ReturnType<typeof vi.fn>>;
 
 const settings = (o: Partial<ExportSettings> = {}): ExportSettings => ({
-  lead_s: 5, tail_s: 5, room_camera_id: "c1", picture_fade_s: 1, room_fade_s: 2, crossfade_s: 1, ...o,
+  lead_s: 5, tail_s: 5, room_camera_id: "c1", crowd_level: "off", picture_fade_s: 1, room_fade_s: 2, crossfade_s: 1, ...o,
 });
 const view = (s: ExportSettings, o: Partial<ExportView> = {}): ExportView => ({
   status: "ready", blocked_reason: null, settings: s, effective: null, limits: null, music: [10, 200], cameras: [], room_camera_id: s.room_camera_id,
-  last_export: null, done: false, chapters: null, ...o,
+  last_export: null, done: false, chapters: null, crowd: null, colour: { on: false, reference_id: null, cameras: [] }, ...o,
 });
 
 async function mount(initial: ExportView) {

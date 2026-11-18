@@ -23,7 +23,8 @@ from setcut.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
 from setcut.api.clip_edit_ops import find_clip
 from setcut.edit import store as edit_store
 from setcut.media.ffmpeg import FFmpegError
-from setcut.project.models import Project
+from setcut.export.common import has_sound
+from setcut.project.models import ClipCrowd, Project
 
 router = APIRouter(prefix="/api/projects/{project_id}/clips")
 
@@ -49,7 +50,36 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
                        fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
                        thumb_keys=thumb_keys(project, svc.store.project_dir(project_id)))
-    return {"clips": [v.model_dump(mode="json") for v in views]}
+    return {"clips": [v.model_dump(mode="json") for v in views], "crowd": project.clip_crowd.model_dump(mode="json")}
+
+
+@router.patch("/crowd")
+def patch_crowd(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
+    """Body: a partial {camera_id, level}: the crowd sound every clip gets. 400 invalid_body (a camera
+    without sound too). Answers the new setting."""
+    svc.store.project_dir(project_id)
+    if not isinstance(body, dict) or set(body) - {"camera_id", "level"}:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with any of: camera_id, level."})
+    out: dict = {}
+
+    def apply(p: Project) -> None:
+        try:
+            new = ClipCrowd.model_validate(p.clip_crowd.model_dump(mode="json") | body)
+        except ValidationError as exc:
+            err = exc.errors()[0]
+            raise ApiError(400, {"error": "invalid_body",
+                                 "detail": f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"}) from None
+        if new.camera_id is not None:
+            cam = next((c for c in p.cameras if c.id == new.camera_id), None)
+            if cam is None:
+                raise ApiError(400, {"error": "invalid_body", "detail": "camera_id: unknown camera"})
+            if not any(has_sound(r) for r in cam.recordings):
+                raise ApiError(400, {"error": "invalid_body", "detail": f"{cam.label} has no sound."})
+        p.clip_crowd = new
+        out.update(new.model_dump(mode="json"))
+
+    svc.mutate(project_id, apply)
+    return out
 
 
 _NO_PICTURE = {"error": "no_picture", "detail": "This clip has no picture to show yet."}

@@ -11,12 +11,15 @@ else its camera's):
   recording's own time), Scale sampled on the same frames when Motion zooms. A camera without people
   data is framed Fixed.
 Model audio track 0 is the master over the clip (the writer makes it A1/A2): up from silence over
-the first 2 frames, down to silence over the clip's fade out on the equal-power curve.
+the first 2 frames, down to silence over the clip's fade out on the equal-power curve. With the crowd
+on (`ClipExtras`), track 1 (A3/A4) is the crowd camera's sound at the crowd gain, on the same fades.
+With colour matching on, each camera's cuts carry its Lumetri.
 """
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from setcut.analysis.effective import EffectiveAnalysis
 from setcut.clips import clip_views
@@ -24,11 +27,11 @@ from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, follow_path, offset_px
 from setcut.edit.models import Edit, Shot
 from setcut.edit.people import PeopleAnalysis
 from setcut.export.common import (
-    Builder, MediaTable, Piece, colour_marker, gap_markers, item_name, merge_keys, motion_of, music_markers,
+    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, item_name, merge_keys, motion_of, music_markers,
     shot_recording, video_item, zoom_at,
 )
 from setcut.export.fades import fade_keys, rise
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Param, rate_of
+from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from setcut.export.xmeml import write_xmeml
 from setcut.project.models import Clip, Framing, Project, Recording, framing_for
 from setcut.sync.service import default_project_fps, to_master, to_recording
@@ -38,8 +41,18 @@ FADE_IN_FRAMES = 2
 People = Callable[[str], PeopleAnalysis | None]
 
 
+@dataclass(frozen=True)
+class ClipExtras:
+    """What the API measured for every clip: the crowd camera and its gain (dB; None = no crowd), and a
+    Lumetri per camera id (empty = no colour matching)."""
+
+    crowd_camera_id: str | None = None
+    crowd_db: float | None = None
+    colour: dict[str, Lumetri] = field(default_factory=dict)
+
+
 def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
-                  channels: Callable[[str], int] | None = None) -> ExportSequence:
+                  channels: Callable[[str], int] | None = None, extras: ClipExtras | None = None) -> ExportSequence:
     """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed)."""
     fps = project.settings.fps or default_project_fps(project)
     b = Builder(project, fps, clip.start)
@@ -47,11 +60,19 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
     media = MediaTable(b.fps, channels)
     video = _video_items(b, edit.shots, clip, media, people)
     master = _master_item(b, project, clip, duration, media)
+    audio = [[master] if master else []]
+    if extras is not None:
+        if extras.colour:
+            apply_colour(project, video, extras.colour)
+        if extras.crowd_db is not None and extras.crowd_camera_id and master is not None:
+            crowd = _crowd_items(b, clip, master, extras.crowd_camera_id, extras.crowd_db, media)
+            if crowd:
+                audio.append(crowd)
     markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration)]
     markers.sort(key=lambda m: m.frame)
     return ExportSequence(
         name=clip_views([clip], a)[0].name, width=WINDOW_W, height=WINDOW_H, rate=rate_of(fps),
-        duration=duration, video=[video], audio=[[master] if master else []], media=media.all(), markers=markers,
+        duration=duration, video=[video], audio=audio, media=media.all(), markers=markers,
     )
 
 
@@ -211,3 +232,35 @@ def _master_item(b: Builder, project: Project, clip: Clip, duration: int, media:
         keys += fade_keys(gain, t0, t1, lambda t: min(max(b.frame(t), 0), last))
     return ClipItem(name=item_name(info.path), media_id=mid.id, start=0, end=end, src_in=src_in, src_out=src_in + end,
                     params=[Param(name="level", value=1.0, keys=merge_keys(keys))])
+
+
+def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: float,
+                 media: MediaTable) -> list[ClipItem]:
+    """The crowd camera's sound over the clip at `db`, following the master's own level (its fade in and
+    fade out), so both end together."""
+    level = min(10 ** (db / 20), LEVEL_MAX)
+    keys = master.params[0].keys
+    out: list[ClipItem] = []
+    for p in b.camera_pieces(cam_id, clip.start, clip.end, need_sound=True):
+        item = ClipItem(name=item_name(p.rec.media[p.file].path), media_id=media.recording(p.rec, p.file),
+                        start=p.start, end=min(p.end, master.end), src_in=p.src_in,
+                        src_out=p.src_in + min(p.end, master.end) - p.start)
+        if item.end <= item.start:
+            continue
+        own = [Keyframe(frame=k.frame, value=k.value * level) for k in keys if item.start <= k.frame < item.end]
+        item.params.append(Param(name="level", value=_master_level_at(keys, item.start) * level, keys=own))
+        out.append(item)
+    return out
+
+
+def _master_level_at(keys: list[Keyframe], frame: int) -> float:
+    """The master's level at `frame`, read off its keys (linear between them)."""
+    if not keys:
+        return 1.0
+    if frame <= keys[0].frame:
+        return keys[0].value
+    for k0, k1 in zip(keys, keys[1:]):
+        if k0.frame <= frame <= k1.frame:
+            u = (frame - k0.frame) / max(1, k1.frame - k0.frame)
+            return k0.value + (k1.value - k0.value) * u
+    return keys[-1].value

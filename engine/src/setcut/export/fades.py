@@ -129,3 +129,14 @@ def fade_keys(
             continue
         keys.append(k)
     return keys
+
+
+def room_level(t: T, p: FadePlan, intro: float, outro: float, crowd: float = 0.0) -> T:
+    """The room track's linear level: the room sound at the intro's matched gain before M1 - x and the
+    outro's from there (room_gain), or the crowd under the music (crowd gain, rising and falling with
+    the master over the crossfades), whichever is louder. crowd 0 = the room sound alone."""
+    scalar = np.isscalar(t)
+    tt = t if scalar else np.asarray(t, dtype=float)
+    scale = np.where(np.asarray(tt) < p.music_end - p.cross, intro, outro)
+    out = np.maximum(room_gain(tt, p) * scale, master_gain(tt, p) * crowd)
+    return float(out) if scalar else out

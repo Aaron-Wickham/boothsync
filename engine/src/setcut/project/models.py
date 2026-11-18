@@ -365,10 +365,17 @@ class Clip(BaseModel):
         return v
 
 
+CrowdLevel = Literal["off", "low", "medium", "high"]
+# dB under the master's loudness during the music
+CROWD_DB: dict[str, float] = {"low": -18.0, "medium": -12.0, "high": -6.0}
+
+
 class ExportSettings(BaseModel):
     lead_s: int = Field(default=15, ge=0, le=600)
     tail_s: int = Field(default=15, ge=0, le=600)
     room_camera_id: str | None = None
+    # the room camera's sound kept under the master during the music
+    crowd_level: CrowdLevel = "off"
     picture_fade_s: float = 1.0
     room_fade_s: float = 1.0
     crossfade_s: float = 2.0
@@ -380,6 +387,21 @@ class ExportSettings(BaseModel):
         if not 0.5 <= v <= 10 or abs(v * 2 - round(v * 2)) > 1e-9:
             raise ValueError("a fade is 0.5 to 10 seconds, in steps of 0.5")
         return v
+
+
+class ClipCrowd(BaseModel):
+    """One crowd setting for every clip. No camera: the full set's room camera."""
+
+    camera_id: str | None = None
+    level: CrowdLevel = "off"
+
+
+class ColourMatch(BaseModel):
+    """Every camera arrives in Premiere at the reference camera's white balance and brightness (a
+    Lumetri Color per camera). No reference: the camera with the most picture in the full set's edit."""
+
+    on: bool = False
+    reference_id: str | None = None
 
 
 class Project(BaseModel):
@@ -401,6 +423,8 @@ class Project(BaseModel):
     export_settings: ExportSettings = Field(default_factory=ExportSettings)
     clips: list[Clip] = Field(default_factory=list)
     vertical_framing: dict[str, Framing] = Field(default_factory=dict)  # per camera id
+    clip_crowd: ClipCrowd = Field(default_factory=ClipCrowd)
+    colour_match: ColourMatch = Field(default_factory=ColourMatch)
 
 
 def framing_for(project: Project, camera_id: str) -> Framing:

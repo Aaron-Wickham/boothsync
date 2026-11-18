@@ -16,13 +16,13 @@ from setcut.analysis.effective import EffectiveAnalysis
 from setcut.edit.footage import recording_spans
 from setcut.edit.models import Shot
 from setcut.export.fades import (
-    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain,
+    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain, room_level,
 )
 from setcut.export.common import (
-    Builder, MediaTable, Piece, colour_marker, gap_markers, has_sound, item_name, merge_keys, motion_of, music_markers,
+    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, has_sound, item_name, merge_keys, motion_of, music_markers,
     shot_recording, video_item,
 )
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Marker, Param, rate_of
+from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param, rate_of
 from setcut.project.models import ExportSettings, MediaInfo, Project
 from setcut.sync.service import default_project_fps
 
@@ -175,7 +175,10 @@ def full_set_sequence(
     settings: ExportSettings,
     room_gain_db: tuple[float, float] = (0.0, 0.0),
     channels: Callable[[str], int] | None = None,
+    crowd_db: float | None = None,
+    colour: dict[str, Lumetri] | None = None,
 ) -> ExportSequence:
+    """`crowd_db`: the crowd's gain under the music (None: no crowd); `colour`: a Lumetri per camera id."""
     m0, m1 = a.music_span
     eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
     fps_obj = project.settings.fps or default_project_fps(project)
@@ -191,7 +194,9 @@ def full_set_sequence(
     video = _video_items(b, shots, s, e, width, height, media_id)
     _fade_picture(b, video, plan)
     master = _master_item(b, project, plan, media)
-    room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id)
+    room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id, crowd_db)
+    if colour:
+        apply_colour(project, video, colour)
 
     return ExportSequence(
         name=f"{project.name} · full set", width=width, height=height, rate=rate, duration=duration,
@@ -317,21 +322,28 @@ def _reach_fade_key(b: Builder, p: Piece, t0: float, t1: float, intro: bool) -> 
 
 def _room_items(
     b: Builder, project: Project, settings: ExportSettings, span: tuple[float, float], plan: FadePlan,
-    db: tuple[float, float], media_id,
+    db: tuple[float, float], media_id, crowd_db: float | None = None,
 ) -> list[ClipItem]:
+    """The room sound on A3/A4: an intro item [S, M0+x] and an outro item [M1-x, E]; with the crowd
+    on, the camera's sound over the whole of [S, E] at room_level (the louder of room and crowd)."""
     cam_id = room_camera_for(project, settings, span)
     if cam_id is None:
         return []
+    intro, outro = 10 ** (db[0] / 20), 10 ** (db[1] / 20)
+    crowd = 10 ** (crowd_db / 20) if crowd_db is not None else 0.0
+    if crowd > 0:
+        windows = [(True, False, (plan.start, plan.end))]
+    else:
+        windows = [(True, False, (plan.start, plan.music_start + plan.cross)),
+                   (False, True, (plan.music_end - plan.cross, plan.end))]
     out: list[ClipItem] = []
-    for intro, (t0, t1), gain_db in ((True, (plan.start, plan.music_start + plan.cross), db[0]),
-                                     (False, (plan.music_end - plan.cross, plan.end), db[1])):
-        scale = 10 ** (gain_db / 20)
+    for first, last, (t0, t1) in windows:
         pieces = b.camera_pieces(cam_id, t0, t1, need_sound=True)
         if not pieces:
             continue
         # sound that starts after S (or ends before E) rises from its own first moment (sinks to its last)
-        lo = b.time(pieces[0].start) if intro and pieces[0].start > b.frame(plan.start) else None
-        hi = b.time(pieces[-1].end) if not intro and pieces[-1].end < b.frame(plan.end) else None
+        lo = b.time(pieces[0].start) if first and pieces[0].start > b.frame(plan.start) else None
+        hi = b.time(pieces[-1].end) if (last or crowd > 0) and pieces[-1].end < b.frame(plan.end) else None
         zones = [
             (plan.start, plan.start + plan.room), (plan.music_start, plan.music_start + plan.cross),
             (plan.music_end - plan.cross, plan.music_end), (plan.end - plan.room, plan.end),
@@ -340,21 +352,44 @@ def _room_items(
             zones.append((lo, lo + plan.room))
         if hi is not None:
             zones.append((hi - plan.room, hi))
+        if crowd > 0:
+            # a gap in the camera's sound mid-set: each stretch rises from and sinks to its own edges
+            for p, q in zip(pieces, pieces[1:]):
+                if q.start > p.end:
+                    zones += [(b.time(p.end) - plan.room, b.time(p.end)), (b.time(q.start), b.time(q.start) + plan.room)]
 
         def gain(t: float, lo=lo, hi=hi) -> float:
-            return room_gain(t, plan) * edge_ramp(t, lo, hi, plan)
+            return min(room_level(t, plan, intro, outro, crowd) * edge_ramp(t, lo, hi, plan), LEVEL_MAX)
 
         for p in pieces:
-            _reach_fade_key(b, p, t0, t1, intro)
+            if crowd == 0:
+                _reach_fade_key(b, p, t0, t1, first)
             item = ClipItem(
                 name=item_name(p.rec.media[p.file].path), media_id=media_id(p.rec, p.file), start=p.start, end=p.end,
                 src_in=p.src_in, src_out=p.src_out,
             )
-            keys = _zone_keys(b, item, zones, gain, scale)
-            level = gain(b.time(item.start)) * scale
+            g = gain
+            if crowd > 0:
+                g = _with_gaps(gain, pieces, p, b, plan)
+            keys = _zone_keys(b, item, zones, g, 1.0)
+            level = g(b.time(item.start))
             item.params.append(Param(name="level", value=level, keys=keys))
             out.append(item)
     return out
+
+
+def _with_gaps(gain: Callable[[float], float], pieces, p, b: Builder, plan: FadePlan) -> Callable[[float], float]:
+    """`gain`, ramped down to silence before a gap after this piece and up from it after a gap before."""
+    i = pieces.index(p)
+    after = b.time(p.end) if i + 1 < len(pieces) and pieces[i + 1].start > p.end else None
+    before = b.time(p.start) if i > 0 and p.start > pieces[i - 1].end else None
+    if after is None and before is None:
+        return gain
+
+    def g(t: float) -> float:
+        return gain(t) * edge_ramp(t, before, after, plan)
+
+    return g
 
 
 # -- markers ------------------------------------------------------------------

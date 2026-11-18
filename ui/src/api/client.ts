@@ -16,6 +16,7 @@ import type {
   ExportSettings,
   ExportView,
   ClipsResult,
+  ClipCrowd,
   Clip,
   ProjectDefaults,
   EditView,
@@ -207,12 +208,16 @@ export const api = {
   saveDefaultsFromProject: (id: string) => request<ProjectDefaults>("POST", `/api/defaults/from-project/${seg(id)}`),
 
   /** The clip bank, sorted by start. */
-  getClips: (id: string) => request<{ clips: Clip[] }>("GET", `${base(id)}/clips`),
+  getClips: (id: string) => request<{ clips: Clip[]; crowd?: ClipCrowd }>("GET", `${base(id)}/clips`),
+  /** The crowd sound every clip gets. */
+  patchClipCrowd: (id: string, patch: Partial<ClipCrowd>) => request<ClipCrowd>("PATCH", `${base(id)}/clips/crowd`, patch),
   /** Clip ops, all or nothing. 400 invalid_op (with index), 409 no_analysis for add_drop / add_span. */
   patchClips: (id: string, ops: ClipOp[]) => request<ClipsResult>("PATCH", `${base(id)}/clips`, { ops }),
 
   /** The Premiere export: its settings, what they come to, and whether it can run. */
   getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`),
+  /** Matched camera colour: switch it, or choose the reference camera. Answers the export view. */
+  patchColour: (id: string, patch: { on?: boolean; reference_id?: string | null }) => request<ExportView>("PATCH", `${base(id)}/export/colour`, patch),
   /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */
   patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
   /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
@@ -241,7 +246,13 @@ export const api = {
 };
 
 /** The audio of the first or last seconds of the export (for a play button); the answer carries X-Window-Start. */
-export const exportPreviewUrl = (id: string, which: "intro" | "outro") => `${base(id)}/export/preview?which=${which}`;
+export const exportPreviewUrl = (id: string, which: "intro" | "outro" | "crowd") => `${base(id)}/export/preview?which=${which}`;
+/** A clip's first 30 s as master plus the clips' crowd sound. */
+export const clipCrowdPreviewUrl = (id: string, clipId: string) => `${base(id)}/export/preview?${new URLSearchParams({ which: "clip", clip_id: clipId })}`;
+/** A camera's picture at one of the 16 measured moments, as filmed or matched. */
+export const colourFrameUrl = (id: string, cameraId: string, moment: number, matched: boolean) =>
+  `${base(id)}/export/colour/frame?${new URLSearchParams({ camera_id: cameraId, moment: String(moment), matched: String(matched) })}`;
+export const COLOUR_MOMENTS = 16;
 
 export type { Fps };
 

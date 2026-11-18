@@ -726,10 +726,14 @@ export interface PeopleSamples {
 export type ExportBlockedReason = "no_analysis" | "no_synced_camera" | "no_edit" | "edit_stale" | "master_offline" | "music_too_short";
 
 /** The settings the Export panel edits (the engine's ExportSettings minus `last_export`). */
+/** How loud the room camera's crowd sits under the master during the music (engine CROWD_DB). */
+export type CrowdLevel = "off" | "low" | "medium" | "high";
+
 export interface ExportSettings {
   lead_s: number;
   tail_s: number;
   room_camera_id: string | null;
+  crowd_level: CrowdLevel;
   picture_fade_s: number;
   room_fade_s: number;
   crossfade_s: number;
@@ -775,6 +779,37 @@ export interface ExportView {
   done: boolean;
   /** the YouTube chapter list (engine export/chapters.py); null unless ready, and may be null when ready */
   chapters: Chapters | null;
+  /** where Hear it plays the crowd: the first drop (its name), else the middle of the music; null before analysis */
+  crowd: { at: number; drop_name: string | null } | null;
+  colour: ColourView;
+}
+
+/** A Lumetri Color's Basic Correction as written into the XML. */
+export interface Lumetri {
+  temperature: number;
+  tint: number;
+  exposure: number;
+}
+
+export interface ColourCamera {
+  camera_id: string;
+  status: "reference" | "matched" | "unchanged" | "log" | "too_little";
+  /** the camera's line in words ("Cooler, a little brighter") */
+  line: string;
+  lumetri: Lumetri | null;
+}
+
+/** Matched camera colour: the switch, the reference (chosen or the default) and, only when on, each camera. */
+export interface ColourView {
+  on: boolean;
+  reference_id: string | null;
+  cameras: ColourCamera[];
+}
+
+/** The crowd sound every clip gets; no camera = the full set's room camera. */
+export interface ClipCrowd {
+  camera_id: string | null;
+  level: CrowdLevel;
 }
 
 /** One YouTube chapter: a song, at its frame in the exported sequence. */

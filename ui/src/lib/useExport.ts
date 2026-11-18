@@ -36,6 +36,8 @@ export interface ExportHook {
   /** drop the redo steps (a change was made elsewhere: one history, one redo line) */
   clearRedo: () => void;
   refetch: () => Promise<void>;
+  /** Switch matched camera colour or choose its reference (no undo step). Resolves true when the engine took it. */
+  patchColour: (p: { on?: boolean; reference_id?: string | null }) => Promise<boolean>;
   /** Write the Premiere project, after any change still saving. Rejects with the ApiError (409 no_edit / edit_stale / ...); reads the view again once it is written. */
   exportNow: () => Promise<ExportResult>;
 }
@@ -46,6 +48,7 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   lead_s: "Change the lead",
   tail_s: "Change the tail",
   room_camera_id: "Change the room sound",
+  crowd_level: "Change the crowd sound",
   picture_fade_s: "Change the picture fade",
   room_fade_s: "Change the room fade",
   crossfade_s: "Change the crossfade",
@@ -238,6 +241,23 @@ export function useExport(projectId: string, active = true): ExportHook {
     return r;
   }, [enqueue, load]);
 
+  const patchColour = useCallback(
+    async (p: { on?: boolean; reference_id?: string | null }) => {
+      const id = idRef.current;
+      try {
+        const r = await enqueue((pid) => api.patchColour(pid, p));
+        if (id !== idRef.current) return false;
+        setView(r);
+        setError(null);
+        return true;
+      } catch (e) {
+        if (id === idRef.current) setError(asApiError(e));
+        return false;
+      }
+    },
+    [enqueue, setView],
+  );
+
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
@@ -249,7 +269,7 @@ export function useExport(projectId: string, active = true): ExportHook {
     [topUndo, topRedo],
   );
   return useMemo(
-    () => ({ view, error, status, saving: pending > 0, patch, undo, redo, canUndo: !!topUndo, canRedo: !!topRedo, tops, clearRedo, refetch, exportNow }),
-    [view, error, status, pending, patch, undo, redo, topUndo, topRedo, tops, clearRedo, refetch, exportNow],
+    () => ({ view, error, status, saving: pending > 0, patch, patchColour, undo, redo, canUndo: !!topUndo, canRedo: !!topRedo, tops, clearRedo, refetch, exportNow }),
+    [view, error, status, pending, patch, patchColour, undo, redo, topUndo, topRedo, tops, clearRedo, refetch, exportNow],
   );
 }

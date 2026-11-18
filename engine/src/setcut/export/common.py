@@ -14,7 +14,7 @@ from pathlib import PurePath
 from setcut.analysis.effective import EffectiveAnalysis
 from setcut.edit.footage import recording_spans
 from setcut.edit.models import Shot
-from setcut.export.timeline import ClipItem, Keyframe, Marker, Media, Param
+from setcut.export.timeline import ClipItem, Keyframe, Lumetri, Marker, Media, Param
 from setcut.project.models import Fps, MediaInfo, Project, Recording
 from setcut.sync.service import to_master, to_recording
 
@@ -206,8 +206,17 @@ def video_item(p: Piece, mid: str, fit: float, motion: tuple[float, float] | Non
         ])]
     return ClipItem(
         name=item_name(m.path), media_id=mid, start=p.start, end=p.end, src_in=p.src_in,
-        src_out=p.src_out, params=params,
+        src_out=p.src_out, params=params, rec_id=p.rec.id,
     )
+
+
+def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lumetri]) -> None:
+    """Each video item of a camera in `colour` (camera id -> Lumetri) gets that camera's Lumetri."""
+    owner = {r.id: c.id for c in project.cameras for r in c.recordings}
+    for item in video:
+        lum = colour.get(owner.get(item.rec_id or "", ""))
+        if lum is not None:
+            item.lumetri = lum
 
 
 # -- markers ------------------------------------------------------------------

@@ -1580,6 +1580,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     <ClipPanel
       projectId={project.id}
       hook={clipsHook}
+      cameras={project.cameras}
+      roomCameraId={exportHook.view?.room_camera_id ?? null}
       quiet={!!sideAmber}
       clip={clipStep.clip}
       status={clipsHook.status}

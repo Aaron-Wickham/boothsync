@@ -52,8 +52,18 @@ class Param(BaseModel):
     keys: list[Keyframe] = []
 
 
+class Lumetri(BaseModel):
+    """A Lumetri Color's Basic Correction, as Premiere imports it from XML: Temperature and Tint
+    (-300..300, the panel shows -100..100) and Exposure (stops, -7..7)."""
+
+    temperature: float = 0.0
+    tint: float = 0.0
+    exposure: float = 0.0
+
+
 class ClipItem(BaseModel):
-    """`end` is exclusive; `src_out - src_in == end - start`."""
+    """`end` is exclusive; `src_out - src_in == end - start`. `rec_id`: the recording a video item
+    shows (for per-camera colour); `lumetri`: its colour correction."""
 
     name: str
     media_id: str
@@ -62,6 +72,12 @@ class ClipItem(BaseModel):
     src_in: int
     src_out: int
     params: list[Param] = []
+    rec_id: str | None = None
+    lumetri: Lumetri | None = None
+
+
+# Premiere's clip Level goes no higher than this (+12 dB)
+LEVEL_MAX = 3.98109
 
 
 class Marker(BaseModel):
