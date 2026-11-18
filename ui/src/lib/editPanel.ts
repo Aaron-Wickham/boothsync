@@ -116,10 +116,10 @@ export const partOverrideAt = (list: PartOverride[], part: { start: number; end:
 
 /**
  * The override list with the part's override changed: `rate: null` or `ratios: null` clears that field,
- * and an override with neither is removed. A new one is keyed by the part's start (a time inside it).
+ * and an override with neither is removed. A new one is keyed by the part's midpoint (a time inside it that survives its start moving).
  */
 export function withPartOverride(list: PartOverride[], part: { start: number; end: number }, change: { rate?: PartRate | null; ratios?: Record<string, number> | null }): PartOverride[] {
-  const cur = partOverrideAt(list, part) ?? { t: part.start };
+  const cur = partOverrideAt(list, part) ?? { t: (part.start + part.end) / 2 };
   const next: PartOverride = { ...cur };
   if ("rate" in change) {
     if (change.rate == null) delete next.rate;

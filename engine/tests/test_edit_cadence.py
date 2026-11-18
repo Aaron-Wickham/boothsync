@@ -286,6 +286,15 @@ def test_build_kind_ramp_and_what_replaces_it():
     assert quarters(EditSettings(kind_overrides={"build": KindOverride(ratios={"a": 50})})) == (16, 8, 4, 2)
 
 
+def test_midpoint_keyed_song_override_survives_a_boundary_move():
+    over = EditSettings(song_overrides=[SongOverride(t=150 * P, rate=32)])
+    for boundary in (100, 110):
+        a = make(200, parts=[("drop", 0, 200)], songs=[(0, boundary), (boundary, 200)])
+        r = rate_per_beat(a, over)
+        assert set(r[boundary:200]) == {32}  # still song 2's
+        assert 32 not in set(r[0:boundary])
+
+
 def test_song_override_outside_every_song_is_ignored():
     a = make(100, parts=[("drop", 0, 100)], songs=[(0, 100)])
     s = EditSettings(song_overrides=[SongOverride(t=999.0, rate=2)])

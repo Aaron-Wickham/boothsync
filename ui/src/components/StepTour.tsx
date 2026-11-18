@@ -9,8 +9,8 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     name: "Cuts",
     steps: [
       { target: '.tl-heads [data-row="cuts"]', title: "The Cuts row", body: "Each block is a cut, on the beat. Click one to edit it." },
-      { target: ".cuts-head", title: "Where you are", body: "Whole set › song › kind › section › range › cut. Click a step to go back up. The most specific setting wins." },
-      { target: ".cuts-ladder", title: "Section types", body: "On the whole set, set one thing for every drop, build or calm part. Each setting says where it comes from." },
+      { target: ".cuts-head", title: "Where you are", body: "Whole set › song › section type › section › range › cut. Click any of these to go back up. The most specific setting wins." },
+      { target: ".cuts-ladder", title: "Section types", body: "On the whole set, set one thing for every drop, build or section of one type. Each setting says where it comes from." },
       { target: ".cuts-ladder", title: "A cut's length", body: "Select a cut, then use \u2212 1 beat or + 1 beat, or drag its edges. Changing a cut by hand locks it." },
       { target: '[data-tour="reroll"]', title: "Re-roll", body: "Don't like the cuts? Re-roll makes new ones. Locked cuts stay." },
     ],

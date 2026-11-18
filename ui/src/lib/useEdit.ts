@@ -79,6 +79,8 @@ export interface EditHook {
   redoAt: number | null;
   /** Time of the latest change that can be undone (= undoAt). */
   lastChangeAt: number | null;
+  /** counts the undo / redo steps taken (what was done by hand before them may not hold any more) */
+  restores: number;
   refetch: () => Promise<EditView | null>;
   /** drop the redo steps (a change was made in the song map: one history, one redo line) */
   clearRedo: () => void;
@@ -109,6 +111,7 @@ export function useEdit(projectId: string): EditHook {
   const setError = useCallback((e: ApiError | null, kind: "load" | "change" = "change") => setFailure(e ? { error: e, kind } : null), []);
   const [refused, setRefused] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(0);
+  const [restores, setRestores] = useState(0);
   const [stacks, setStacks] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
 
   const viewRef = useRef<EditView | null>(null);
@@ -378,6 +381,7 @@ export function useEdit(projectId: string): EditHook {
             const s = stackRef.current;
             const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev) : entry.snap };
             setStack({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
+            setRestores((n) => n + 1);
           },
         };
       });
@@ -412,9 +416,10 @@ export function useEdit(projectId: string): EditHook {
       undoAt: topUndo?.at ?? null,
       redoAt: topRedo?.at ?? null,
       lastChangeAt: topUndo?.at ?? null,
+      restores,
       refetch,
       clearRedo,
     }),
-    [view, error, failure, refused, pending, generate, setSettings, setEffects, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [view, error, failure, refused, pending, generate, setSettings, setEffects, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo],
   );
 }

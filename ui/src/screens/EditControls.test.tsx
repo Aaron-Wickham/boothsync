@@ -598,7 +598,7 @@ describe("Section level (was the part inspector additions)", () => {
     expect(within(group).getByRole("radio", { name: "Auto" })).toBeChecked();
     expect(s.getByText("Speed up into the drop: 16 → 2 beats · from whole set · Normal energy")).toBeInTheDocument();
     fireEvent.click(within(group).getByRole("radio", { name: "8" }));
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 300, rate: 8 }] }));
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, rate: 8 }] }));
   });
 
   it("Camera mix: Custom seeds the section's mix from the project mix; Re-roll this section", async () => {
@@ -608,7 +608,7 @@ describe("Section level (was the part inspector additions)", () => {
     const s = await selectBuild();
     expect(s.getByRole("radio", { name: "Project mix" })).toBeChecked();
     fireEvent.click(within(s.getByRole("radiogroup", { name: "Camera mix" })).getByRole("radio", { name: "Custom" }));
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 300, ratios: { c1: 50, c2: 50 } }] }));
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, ratios: { c1: 50, c2: 50 } }] }));
     fireEvent.click(s.getByRole("button", { name: "Re-roll this section" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 410 } }));
   });

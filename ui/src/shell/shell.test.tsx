@@ -465,7 +465,7 @@ describe("help menu", () => {
     expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
       "Cuts", "Drops", "Motion", "Clips", "Everywhere on the timeline", "Everywhere",
     ]);
-    expect(group(sheet, "Cuts").getByText("Re-roll the selected shot, range or part")).toBeInTheDocument();
+    expect(group(sheet, "Cuts").getByText("Re-roll the selected cut, range or part")).toBeInTheDocument();
     expect(group(sheet, "Motion").getByText("Effects in preview on or off")).toBeInTheDocument();
     expect(group(sheet, "Clips").getByText("In the Clips list: move, jump to, rename, delete")).toBeInTheDocument();
     const timeline = group(sheet, "Everywhere on the timeline");

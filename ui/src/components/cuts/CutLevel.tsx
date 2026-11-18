@@ -95,6 +95,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
             <span className="mono cut-beats">{plural(beats, "beat")}</span>
             <ReasonButton label="+ 1 beat" reason={null} blockedId={blockedId} onClick={() => a.setLength(s, beats + 1)} />
           </div>
+          <p className="muted help">Changing the length locks the cut.</p>
           <Refused reason={fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null} />
           <p className="muted help">Or drag its edges on the timeline. They snap to the beat.</p>
         </div>
@@ -132,7 +133,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
       </div>
 
       <div className="stack-tight">
-        <div className="row wrap">
+        <div className="row wrap" data-tour="reroll">
           <ReasonButton label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
           <ReasonButton label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
           <ReasonButton label="Re-roll" reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />

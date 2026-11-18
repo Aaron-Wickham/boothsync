@@ -52,11 +52,11 @@ export function reachReason(energy: number): string | null {
   return null;
 }
 
-/** The list with `item`'s override(s) merged into one, `field` set (or cleared for null); an empty override goes. */
+/** The list with `item`'s override(s) merged (a new one is keyed at the item's midpoint, so moving the item's start on the Drops step cannot hand it to the neighbour) into one, `field` set (or cleared for null); an empty override goes. */
 function withKeyed<T extends Keyed>(list: T[], item: Span, field: Field, value: PartRate | Ratios | null): T[] {
   const mine = list.filter((o) => within(o.t, item));
   const rest = list.filter((o) => !within(o.t, item));
-  const merged: Keyed = { t: mine[0]?.t ?? item.start };
+  const merged: Keyed = { t: mine[0]?.t ?? (item.start + item.end) / 2 };
   for (const o of mine) {
     if (o.rate != null) merged.rate = o.rate;
     if (o.ratios != null) merged.ratios = o.ratios;

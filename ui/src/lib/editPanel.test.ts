@@ -75,7 +75,7 @@ describe("part overrides are keyed by a time inside the part", () => {
     expect(partOverrideAt(list, part)).toEqual({ t: 305, rate: 4 });
     expect(withPartOverride(list, part, { rate: 16 })).toEqual([{ t: 305, rate: 16 }, { t: 500, rate: 8 }]);
     expect(withPartOverride(list, part, { rate: null })).toEqual([{ t: 500, rate: 8 }]);
-    expect(withPartOverride([], part, { rate: 2 })).toEqual([{ t: 300, rate: 2 }]);
+    expect(withPartOverride([], part, { rate: 2 })).toEqual([{ t: 355, rate: 2 }]);
     expect(withPartOverride([{ t: 305, rate: 4 }], part, { ratios: { c1: 50 } })).toEqual([{ t: 305, rate: 4, ratios: { c1: 50 } }]);
   });
 });

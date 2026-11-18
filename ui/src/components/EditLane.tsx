@@ -94,6 +94,8 @@ export interface EdgeDragProps {
   onMove: (edge: "start" | "end", t: number, to: number) => void;
   /** a dropped edge waiting for the engine's answer: its handle stays there */
   held?: { edge: "start" | "end"; to: number } | null;
+  /** a change is in flight: no new drag starts (as the ⌥ keys wait) */
+  busy?: boolean;
 }
 
 const EDGE_EPS = 1e-3;
@@ -267,6 +269,7 @@ const EditLane = memo(function EditLane(props: Props) {
     if (e.button !== 0 || !g) return;
     e.stopPropagation(); // not a range drag on the lane, nor a scrub
     e.preventDefault();
+    if (g.busy) return;
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId);
     } catch {

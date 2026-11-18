@@ -382,7 +382,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows. On the Timeline it is the step's panel: Drops, Cuts, Motion or Clips.
 - **The editing ladder** (Cuts and Motion, Phase 4): Whole set › This song › All sections of a kind › This section › From here to here › This cut. The most specific setting wins. Every setting says where its value comes from ("Cut every 8 beats · from whole set"). A level with its own setting gets the amber custom-setting dot.
 - **Precedence and sources**: a setting can live at the whole set, a song, a kind of section, one section, a range or one cut. Most specific wins: cut › section › kind › song › whole set. Every value shows where it comes from, and ↺ Reset on a level falls back to the next one.
-- **No silent overwrites**: changing a broader level while a narrower one has its own setting asks a literal question inline ("2 sections have their own mix. Keep theirs, or change them too?"). "Keep theirs" changes only the broader level; "Change them too" clears the narrower ones. Either is one undo step.
+- **No silent overwrites**: changing a broader level while a narrower one has its own setting asks a literal question inline ("2 sections have their own setting." with the buttons "Change them too" and "Keep theirs"). "Keep theirs" changes only the broader level; "Change them too" clears the narrower ones. Either is one undo step.
 - **Hand edits lock**: changing a cut's length, camera, split or merge locks it. Re-rolling (everything, a range or a part) never changes a locked cut and says how many stay.
 - **Disclosure for advanced controls**: fine tools fold under a Disclosure ("Fine-tune ›"), so the panel shows the main decision first.
 
@@ -418,11 +418,11 @@ Every menu, popover, dialog and tour registers as a layer while open.
 
 ### Cuts panel
 - One panel for the whole ladder: the selection picks the level, shown as the Ladder crumbs under "Editing". A crumb, or a row under Section types, moves the level until the selection changes. The panel's body is that level's own controls: Energy and camera mix, the kinds, a song or section, a range, a cut.
-- A cut's level has Length (− 1 beat, + 1 beat, or drag its edges on the Cuts row; edges snap to the beat), a camera choice, a lock, and why it cut on hover. Length and camera locks are said beside the control ("Choosing a camera locks the cut.").
+- A cut's level has Length (− 1 beat, + 1 beat, or drag its edges on the Cuts row; edges snap to the beat), a camera choice, a lock, and why it cut on hover. Length and camera locks are said beside the control ("Changing the length locks the cut.", "Choosing a camera locks the cut.").
 - Keys: `,` `.` previous or next cut, `⌥← ⌥→` move the selected cut's end one beat, `⇧L` lock, `⇧R` re-roll, `1`–`6` camera. All are in the `?` sheet.
 
 ### Plain refusals
-- The engine decides whether a cut can change and returns a reason when it cannot (the first or last cut of the set, a song boundary, a neighbour already at 1 beat, a locked or missing camera). The UI never works it out; it says the reason in plain words ("It's already 1 beat.") beside the control that was refused, disables nothing silently, and changes nothing. A disabled control keeps its reason in `aria-describedby`.
+- The engine decides whether a cut can change and returns a reason when it cannot: "That's the last cut.", "The next cut would be shorter than a beat.", "The cut before would be shorter than a beat.", "A cut can't cross into the next song.", "Too short to split.", "There's no beat there.", "There's no cut there.". The UI shows the engine's words beside the control that was refused. It also pre-checks a few cases itself and words them in the same plain voice ("It's already 1 beat.", "This is the last cut.", "Move the playhead inside this cut.", "Unlock it to re-roll.", and the Energy reach reasons), so the control is disabled with its reason shown, never silently. A refused change changes nothing. A disabled control keeps its reason in `aria-describedby`.
 
 ### Tour
 - 3–5 cards per screen, on the screen's first visit, skippable, re-openable from Help ("Show the Import tour", "Show the Sync tour" in the app bar's Help menu). Never blocks a click.

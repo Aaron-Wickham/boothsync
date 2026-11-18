@@ -753,6 +753,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const moveCutEdge = (start: number, dir: 1 | -1) => {
     const cut = shotAt(shots, start + 1e-6);
     if (!cut) return;
+    if (dir === 1 && cut === shots[shots.length - 1]) return editSpeak("That's the last cut.");
     let to: number | null = null;
     for (const b of mapData?.grid.beats ?? []) {
       if (dir === 1 && b.t > cut.end + 1e-3) {
@@ -1085,8 +1086,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
   const cutWhy = useMemo(() => (onCutsStep && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [onCutsStep, mapData]);
   const cutEdges = useMemo(
-    () => (onCutsStep && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge } : null),
-    [onCutsStep, mapData, actions.blocked, onCutEdge, heldEdge],
+    () => (onCutsStep && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge, busy: !!actions.busy } : null),
+    [onCutsStep, mapData, actions.blocked, onCutEdge, heldEdge, actions.busy],
   );
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane

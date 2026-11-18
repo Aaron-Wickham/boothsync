@@ -111,6 +111,10 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   const [opFail, setOpFail] = useState<{ op: CutOp; reason: string } | null>(null);
   const [opTick, setOpTick] = useState(0);
   const [handCuts, setHandCuts] = useState<number[]>([]);
+  // an undo or redo puts the edges back as they were, so what was done by hand before it is not known any more
+  useEffect(() => {
+    setHandCuts([]);
+  }, [edit.restores]);
   const byHand = useCallback((...ts: number[]) => setHandCuts((h) => [...h.filter((x) => !ts.some((t) => Math.abs(t - x) < 1e-6)), ...ts]), []);
   const [genFail, setGenFail] = useState<{ detail: string } | null>(null);
   const [saveFail, setSaveFail] = useState<string | null>(null);
