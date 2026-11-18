@@ -1,0 +1,482 @@
+"""The full-set export: the edit over the master audio as a neutral `ExportSequence`.
+
+Sequence time 0 is the start handle S; a master time t is frame round((t - S) * fps), and every
+cut edge is rounded once and shared by both neighbours. Source in-points come from the sync model
+(offset + nudge + drift), so drift only builds up inside one cut. Model audio track 0 is the master,
+track 1 the room sound; the writer turns each stereo track into a left/right pair.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import PurePath
+
+from pydantic import BaseModel
+
+from setcut.analysis.effective import EffectiveAnalysis
+from setcut.edit.footage import PLACED, recording_spans
+from setcut.edit.models import Shot
+from setcut.export.fades import FadePlan, fade_keys, fade_plan, master_gain, picture_opacity, room_gain
+from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Marker, Media, Param, rate_of
+from setcut.project.models import ExportSettings, Fps, MediaInfo, Project, Recording
+from setcut.sync.service import default_project_fps, to_master, to_recording
+
+NO_FOOTAGE = "No footage here"
+_EPS = 1e-9
+_LABEL = {"calm": "Calm", "build": "Build", "groove": "Groove", "mix": "Mix"}
+_COLOUR = {
+    "standard": "no LUT",
+    "gp_log": "GP-Log: apply GoPro's Log to Rec.709 LUT",
+    "hdr_hlg": "HDR: tone-map to Rec.709",
+    "hdr_pq": "HDR: tone-map to Rec.709",
+}
+
+
+# -- limits ------------------------------------------------------------------
+
+
+class RoomCamera(BaseModel):
+    camera_id: str
+    label: str
+    has_sound: bool
+    lead_max_s: int
+    tail_max_s: int
+
+
+class Limits(BaseModel):
+    lead_min: int
+    lead_max: int
+    tail_min: int
+    tail_max: int
+
+
+class Effective(BaseModel):
+    lead_s: int
+    tail_s: int
+    start: float
+    end: float
+    lead_clamped: bool
+    tail_clamped: bool
+
+
+def _check_span(settings: ExportSettings, music_span: tuple[float, float]) -> None:
+    m0, m1 = music_span
+    if m1 - settings.crossfade_s < m0 + settings.crossfade_s:
+        raise ValueError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
+
+
+def _has_sound(rec: Recording) -> bool:
+    return any(m.has_audio for m in rec.media)
+
+
+def _sound_reach(project: Project, camera_id: str) -> tuple[float, float] | None:
+    spans = recording_spans(project)
+    cam = next((c for c in project.cameras if c.id == camera_id), None)
+    reach = [spans[r.id] for r in (cam.recordings if cam else []) if r.id in spans and _has_sound(r)]
+    if not reach:
+        return None
+    return min(a for a, _ in reach), max(b for _, b in reach)
+
+
+def room_cameras(project: Project, music_span: tuple[float, float]) -> list[RoomCamera]:
+    m0, m1 = music_span
+    out = []
+    for cam in project.cameras:
+        reach = _sound_reach(project, cam.id)
+        if reach is None:
+            out.append(RoomCamera(camera_id=cam.id, label=cam.label, has_sound=False, lead_max_s=0, tail_max_s=0))
+        else:
+            out.append(RoomCamera(
+                camera_id=cam.id, label=cam.label, has_sound=True,
+                lead_max_s=max(0, math.floor(m0 - reach[0] + _EPS)),
+                tail_max_s=max(0, math.floor(reach[1] - m1 + _EPS)),
+            ))
+    return out
+
+
+def default_room_camera(project: Project, music_span: tuple[float, float]) -> str | None:
+    cams = [c for c in room_cameras(project, music_span) if c.has_sound]
+    for c in cams:
+        if c.lead_max_s >= 15 and c.tail_max_s >= 15:
+            return c.camera_id
+    return cams[0].camera_id if cams else None
+
+
+def _room_id(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> str | None:
+    cams = {c.camera_id: c for c in room_cameras(project, music_span)}
+    chosen = cams.get(settings.room_camera_id) if settings.room_camera_id else None
+    if chosen is not None and chosen.has_sound:
+        return chosen.camera_id
+    return default_room_camera(project, music_span)
+
+
+def limits(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> Limits:
+    _check_span(settings, music_span)
+    m0, m1 = music_span
+    lo = hi = math.ceil(max(settings.picture_fade_s, settings.room_fade_s) - _EPS)
+    spans = recording_spans(project)
+    starts = [a for a, _ in spans.values()]
+    ends = [b for _, b in spans.values()]
+    first = min(starts) if starts else m0
+    last = max(ends) if ends else m1
+    room = _room_id(project, settings, music_span)
+    reach = _sound_reach(project, room) if room else None
+    if reach:
+        first, last = max(first, reach[0]), min(last, reach[1])
+    return Limits(
+        lead_min=lo, tail_min=hi,
+        lead_max=max(lo, math.floor(m0 - first + _EPS)),
+        tail_max=max(hi, math.floor(last - m1 + _EPS)),
+    )
+
+
+def effective(settings: ExportSettings, lim: Limits, music_span: tuple[float, float]) -> Effective:
+    _check_span(settings, music_span)
+    lead = min(max(settings.lead_s, lim.lead_min), lim.lead_max)
+    tail = min(max(settings.tail_s, lim.tail_min), lim.tail_max)
+    return Effective(
+        lead_s=lead, tail_s=tail, start=music_span[0] - lead, end=music_span[1] + tail,
+        lead_clamped=lead != settings.lead_s, tail_clamped=tail != settings.tail_s,
+    )
+
+
+# -- placing a camera on the timeline -----------------------------------------
+
+
+@dataclass
+class _Piece:
+    """One clip item's worth of a camera: a file of a recording over sequence frames [start, end)."""
+
+    rec: Recording
+    file: int
+    start: int
+    end: int
+    src_in: int
+
+
+class _Builder:
+    def __init__(self, project: Project, fps: Fps, start: float):
+        self.project = project
+        self.fps = fps.value
+        self.s = start
+        self.spans = recording_spans(project)
+        self.syncs = project.sync
+
+    def frame(self, t: float) -> int:
+        return round((t - self.s) * self.fps)
+
+    def time(self, frame: int) -> float:
+        return self.s + frame / self.fps
+
+    def pieces(self, rec: Recording, ta: float, tb: float, fa: int, fb: int) -> list[_Piece]:
+        """The pieces covering master [ta, tb] (frames [fa, fb]) from `rec`, clipped to where it has
+        footage and split at chapter (file) boundaries. A boundary is rounded once, shared by both."""
+        if rec.id not in self.spans or not rec.media:
+            return []
+        lo, hi = self.spans[rec.id]
+        if ta < lo:
+            ta, fa = lo, max(fa, self.frame(lo))
+        if tb > hi:
+            tb, fb = hi, min(fb, self.frame(hi))
+        if fb <= fa or tb <= ta:
+            return []
+        sync = self.syncs[rec.id]
+        cum = [0.0]
+        for m in rec.media:
+            cum.append(cum[-1] + m.duration_s)
+        n = len(rec.media)
+        out: list[_Piece] = []
+        for i in range(n):
+            # file i holds recording time [cum[i], cum[i+1]]; the ends of the recording are not boundaries
+            bm0 = to_master(sync, cum[i]) if i > 0 else None
+            bm1 = to_master(sync, cum[i + 1]) if i < n - 1 else None
+            t0, f0 = (ta, fa) if bm0 is None or bm0 <= ta else (bm0, max(fa, self.frame(bm0)))
+            t1, f1 = (tb, fb) if bm1 is None or bm1 >= tb else (bm1, min(fb, self.frame(bm1)))
+            if t1 <= t0 or f1 <= f0:
+                continue
+            src_in = max(0, round((to_recording(sync, t0) - cum[i]) * self.fps))
+            out.append(_Piece(rec, i, f0, f1, src_in))
+        return out
+
+    def camera_pieces(self, camera_id: str, ta: float, tb: float, need_sound: bool = False) -> list[_Piece]:
+        """Pieces of a camera over [ta, tb], taking each of its placed recordings where it has footage."""
+        cam = next((c for c in self.project.cameras if c.id == camera_id), None)
+        if cam is None:
+            return []
+        out: list[_Piece] = []
+        recs = sorted((r for r in cam.recordings if r.id in self.spans), key=lambda r: self.spans[r.id][0])
+        for rec in recs:
+            if need_sound and not _has_sound(rec):
+                continue
+            lo, hi = self.spans[rec.id]
+            a, b = max(ta, lo), min(tb, hi)
+            if b <= a:
+                continue
+            for p in self.pieces(rec, a, b, self.frame(a), self.frame(b)):
+                if need_sound and not rec.media[p.file].has_audio:
+                    continue
+                out.append(p)
+        return out
+
+
+# -- items and their keys -----------------------------------------------------
+
+
+def _name(path: str) -> str:
+    return PurePath(path).name
+
+
+def _merge(keys: list[Keyframe]) -> list[Keyframe]:
+    """Strictly increasing frames; a later key replaces an earlier one on the same frame."""
+    out: list[Keyframe] = []
+    for k in keys:
+        if out and k.frame <= out[-1].frame:
+            out[-1] = k
+        else:
+            out.append(k)
+    return out
+
+
+def _zone_keys(
+    b: _Builder, item: ClipItem, zones: list[tuple[float, float]], fn: Callable[[float], float], scale: float
+) -> list[Keyframe]:
+    """Fade keys over the parts of `zones` this item overlaps, clamped into the item's frames."""
+    t0, t1 = b.time(item.start), b.time(item.end)
+    last = item.end - 1
+    keys: list[Keyframe] = []
+    for z0, z1 in zones:
+        w0, w1 = max(z0, t0), min(z1, t1)
+        if w1 - w0 < _EPS:
+            continue
+        keys += fade_keys(fn, w0, w1, lambda t: min(max(b.frame(t), item.start), last), scale)
+    return _merge(keys)
+
+
+def _fit(m: MediaInfo, width: int, height: int) -> float:
+    """The scale (%) at which the source fills the frame: wider sources lose the sides."""
+    return max(width / m.width, height / m.height) * 100.0
+
+
+def _motion(shot: Shot) -> tuple[float, float] | None:
+    for e in shot.effects:
+        if e.kind == "motion":
+            a, z = e.scale_from or 1.0, e.scale_to or 1.0
+            return (a, z) if abs(a - z) > 1e-9 else None
+    return None
+
+
+def full_set_sequence(
+    project: Project,
+    shots: list[Shot],
+    a: EffectiveAnalysis,
+    settings: ExportSettings,
+    room_gain_db: tuple[float, float] = (0.0, 0.0),
+) -> ExportSequence:
+    m0, m1 = a.music_span
+    eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
+    fps_obj = project.settings.fps or default_project_fps(project)
+    rate = rate_of(fps_obj)
+    s, e = eff.start, eff.end
+    b = _Builder(project, fps_obj, s)
+    duration = b.frame(e)
+    width, height = project.settings.width, project.settings.height
+    plan = fade_plan(settings, a.music_span, eff.lead_s, eff.tail_s)
+
+    media: dict[str, Media] = {}
+
+    def media_id(rec: Recording, i: int) -> str:
+        m = rec.media[i]
+        if m.path not in media:
+            media[m.path] = Media(
+                id=f"file-{len(media) + 1}", path=m.path, duration=round(m.duration_s * b.fps),
+                width=m.width, height=m.height, audio_channels=2 if m.has_audio else 0,
+            )
+        return media[m.path].id
+
+    video = _video_items(b, shots, s, e, width, height, media_id)
+    _fade_picture(b, video, plan)
+    master = _master_item(b, project, plan, media)
+    room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id)
+
+    return ExportSequence(
+        name=f"{project.name} · full set", width=width, height=height, rate=rate, duration=duration,
+        video=[video], audio=[[master] if master else [], room], media=list(media.values()),
+        markers=_markers(b, project, shots, a, s, e, duration),
+    )
+
+
+def _video_items(
+    b: _Builder, shots: list[Shot], s: float, e: float, width: int, height: int, media_id
+) -> list[ClipItem]:
+    live = sorted((x for x in shots if x.end > s and x.start < e), key=lambda x: x.start)
+    if not live:
+        return []
+    edges = [0] + [b.frame(x.start) for x in live[1:]] + [b.frame(e)]
+    items: list[ClipItem] = []
+    for n, shot in enumerate(live):
+        fa, fb = edges[n], edges[n + 1]
+        ta, tb = (s if n == 0 else shot.start), (e if n == len(live) - 1 else shot.end)
+        if fb <= fa:
+            continue
+        rec = _shot_recording(b, shot)
+        pieces = b.pieces(rec, ta, tb, fa, fb) if rec else []
+        if n == 0 and pieces:
+            items += _lead_in(b, ta, pieces[0].start, media_id, width, height)
+        motion = _motion(shot)
+        for p in pieces:
+            fit = _fit(p.rec.media[p.file], width, height)
+            items.append(_video_item(p, media_id(p.rec, p.file), fit, motion, fa, fb))
+        if n == len(live) - 1 and pieces:
+            items += _tail_out(b, tb, pieces[-1].end, media_id, width, height)
+    return items
+
+
+def _shot_recording(b: _Builder, shot: Shot) -> Recording | None:
+    if "no_footage" in shot.flags or shot.camera_id is None or shot.recording_id is None:
+        return None
+    cam = next((c for c in b.project.cameras if c.id == shot.camera_id), None)
+    return next((r for r in (cam.recordings if cam else []) if r.id == shot.recording_id), None)
+
+
+def _video_item(p: _Piece, mid: str, fit: float, motion: tuple[float, float] | None, fa: int, fb: int) -> ClipItem:
+    m = p.rec.media[p.file]
+    last = p.end - 1
+    if motion is None or last <= p.start:
+        params = [Param(name="scale", value=fit * (motion[0] if motion else 1.0))]
+    else:
+        span = max(1, fb - 1 - fa)
+
+        def at(frame: int) -> float:
+            return fit * (motion[0] + (motion[1] - motion[0]) * (frame - fa) / span)
+
+        params = [Param(name="scale", value=at(p.start), keys=[
+            Keyframe(frame=p.start, value=at(p.start)), Keyframe(frame=last, value=at(last)),
+        ])]
+    return ClipItem(
+        name=_name(m.path), media_id=mid, start=p.start, end=p.end, src_in=p.src_in,
+        src_out=p.src_in + (p.end - p.start), params=params,
+    )
+
+
+def _extra(b: _Builder, t0: float, t1: float, media_id, width, height) -> list[ClipItem]:
+    """A stand-in item for [t0, t1] on the camera whose recording covers t0 the longest."""
+    best = None
+    for cam in b.project.cameras:
+        for rec in cam.recordings:
+            if rec.id in b.spans and b.spans[rec.id][0] <= t0 + _EPS < b.spans[rec.id][1]:
+                if best is None or b.spans[rec.id][1] > b.spans[best.id][1]:
+                    best = rec
+    if best is None:
+        return []
+    out = []
+    for p in b.pieces(best, t0, t1, b.frame(t0), b.frame(t1)):
+        fit = _fit(best.media[p.file], width, height)
+        out.append(_video_item(p, media_id(best, p.file), fit, None, 0, 0))
+    return out
+
+
+def _lead_in(b: _Builder, s: float, first_start: int, media_id, width, height) -> list[ClipItem]:
+    """When the first cut's camera has no picture at S, another camera fills [S, its start]."""
+    return _extra(b, s, b.time(first_start), media_id, width, height) if first_start > 0 else []
+
+
+def _tail_out(b: _Builder, e: float, last_end: int, media_id, width, height) -> list[ClipItem]:
+    t = b.time(last_end)
+    return _extra(b, t, e, media_id, width, height) if e - t > _EPS and b.frame(e) > last_end else []
+
+
+def _fade_picture(b: _Builder, items: list[ClipItem], plan: FadePlan) -> None:
+    zones = [(plan.start, plan.start + plan.picture), (plan.end - plan.picture, plan.end)]
+    for item in items:
+        keys = _zone_keys(b, item, zones, lambda t: picture_opacity(t, plan), 100.0)
+        if keys:
+            item.params.append(Param(name="opacity", value=100.0, keys=keys))
+
+
+def _master_item(b: _Builder, project: Project, plan: FadePlan, media: dict[str, Media]) -> ClipItem | None:
+    info = project.master_audio
+    if info is None:
+        return None
+    mid = media.setdefault(info.path, Media(
+        id=f"file-{len(media) + 1}", path=info.path, duration=round(info.duration_s * b.fps), audio_channels=2,
+    ))
+    start = max(0, b.frame(0.0))
+    src_in = max(0, round(plan.start * b.fps))
+    end = min(b.frame(plan.end), start + mid.duration - src_in)
+    if end <= start:
+        return None
+    item = ClipItem(
+        name=_name(info.path), media_id=mid.id, start=start, end=end, src_in=src_in, src_out=src_in + end - start,
+    )
+    zones = [(plan.music_start, plan.music_start + plan.cross), (plan.music_end - plan.cross, plan.music_end)]
+    item.params.append(Param(name="level", value=1.0, keys=_zone_keys(b, item, zones, lambda t: master_gain(t, plan), 1.0)))
+    return item
+
+
+def _room_items(
+    b: _Builder, project: Project, settings: ExportSettings, span: tuple[float, float], plan: FadePlan,
+    db: tuple[float, float], media_id,
+) -> list[ClipItem]:
+    cam_id = _room_id(project, settings, span)
+    if cam_id is None:
+        return []
+    zones = [
+        (plan.start, plan.start + plan.room), (plan.music_start, plan.music_start + plan.cross),
+        (plan.music_end - plan.cross, plan.music_end), (plan.end - plan.room, plan.end),
+    ]
+    out: list[ClipItem] = []
+    for (t0, t1), gain_db in (((plan.start, plan.music_start + plan.cross), db[0]),
+                              ((plan.music_end - plan.cross, plan.end), db[1])):
+        scale = 10 ** (gain_db / 20)
+        for p in b.camera_pieces(cam_id, t0, t1, need_sound=True):
+            item = ClipItem(
+                name=_name(p.rec.media[p.file].path), media_id=media_id(p.rec, p.file), start=p.start, end=p.end,
+                src_in=p.src_in, src_out=p.src_in + (p.end - p.start),
+            )
+            keys = _zone_keys(b, item, zones, lambda t: room_gain(t, plan), scale)
+            level = room_gain(b.time(item.start), plan) * scale
+            item.params.append(Param(name="level", value=level, keys=keys))
+            out.append(item)
+    return out
+
+
+# -- markers ------------------------------------------------------------------
+
+
+def _colour_comment(project: Project) -> str:
+    lines = []
+    for cam in project.cameras:
+        if not cam.recordings or not cam.recordings[0].media:
+            continue
+        rec = cam.recordings[0]
+        profile = rec.color_override or rec.media[0].color_profile
+        lines.append(f"{cam.label}: {_COLOUR.get(profile, 'colour not known, check by eye')}")
+    return "\n".join(lines)
+
+
+def _markers(
+    b: _Builder, project: Project, shots: list[Shot], a: EffectiveAnalysis, s: float, e: float, duration: int
+) -> list[Marker]:
+    out = [Marker(frame=0, name="Colour", comment=_colour_comment(project))]
+
+    def add(t: float, name: str, comment: str = "") -> None:
+        fr = b.frame(t)
+        if 0 <= fr <= duration:
+            out.append(Marker(frame=fr, name=name, comment=comment))
+
+    for n, song in enumerate(sorted(a.songs, key=lambda x: x.start), start=1):
+        add(song.start, song.name or f"Song {n}")
+    drops = 0
+    for part in sorted(a.parts, key=lambda x: x.start):
+        if part.kind == "drop":
+            drops += 1
+        add(part.start, part.name or (f"Drop {drops}" if part.kind == "drop" else _LABEL[part.kind]))
+    for n, d in enumerate(sorted((d for d in a.drops if d.visible), key=lambda d: d.t), start=1):
+        add(d.t, f"Drop {n}")
+    for shot in shots:
+        if shot.end > s and shot.start < e and _shot_recording(b, shot) is None:
+            add(max(shot.start, s), NO_FOOTAGE)
+    out.sort(key=lambda m: m.frame)
+    return out

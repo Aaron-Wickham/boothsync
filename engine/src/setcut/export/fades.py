@@ -109,7 +109,7 @@ def fade_keys(
     for i, t in enumerate(times):
         k = Keyframe(frame=to_frame(t), value=scale * float(fn(t)))
         if keys and k.frame == keys[-1].frame:
-            if i == len(times) - 1 and len(keys) > 1:
+            if i == len(times) - 1:
                 keys[-1] = k
             continue
         keys.append(k)

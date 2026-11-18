@@ -97,3 +97,22 @@ def test_fade_keys_dedupes_same_frame():
     keys = fade_keys(lambda t: t, 0.0, 1.0, lambda t: round(t), scale=1.0)
     assert [k.frame for k in keys] == [0, 1]
     assert keys[-1].value == pytest.approx(1.0)
+
+
+def test_fade_keys_last_sample_always_kept():
+    # a single early sample sharing the last frame must not swallow the end value
+    keys = fade_keys(lambda t: t, 0.0, 0.05, lambda t: 0, scale=1.0)
+    assert [k.frame for k in keys] == [0]
+    assert keys[-1].value == pytest.approx(0.05)
+
+
+def test_unequal_fades_use_their_own_durations():
+    s = ExportSettings(picture_fade_s=2.0, room_fade_s=1.0, crossfade_s=3.0)
+    plan = fade_plan(s, (100.0, 400.0), 15, 15)
+    to_frame = lambda t: round(t * 10)
+    pic = fade_keys(lambda t: picture_opacity(t, plan), plan.start, plan.start + plan.picture, to_frame)
+    room = fade_keys(lambda t: room_gain(t, plan), plan.start, plan.start + plan.room, to_frame)
+    master = fade_keys(lambda t: master_gain(t, plan), plan.music_start, plan.music_start + plan.cross, to_frame)
+    assert (pic[-1].frame - pic[0].frame, pic[-1].value) == (20, pytest.approx(1.0))
+    assert (room[-1].frame - room[0].frame, room[-1].value) == (10, pytest.approx(1.0))
+    assert (master[-1].frame - master[0].frame, master[-1].value) == (30, pytest.approx(1.0))
