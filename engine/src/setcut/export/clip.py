@@ -62,8 +62,11 @@ def clip_fingerprint(project: Project, clip: Clip, edit: Edit, a: EffectiveAnaly
 
 
 def sequence_fingerprint(seq: ExportSequence) -> str:
-    """sha256 of the sequence written on its own."""
-    return hashlib.sha256(write_xmeml([seq]).encode()).hexdigest()
+    """sha256 of the sequence written on its own, every file with sound read as stereo: a file's channel
+    count is read from the file itself (2 when its drive is offline), so it stays out of the fingerprint
+    and an offline drive does not make a clip read "Changed since export"."""
+    media = [m.model_copy(update={"audio_channels": 2}) if m.audio_channels > 0 else m for m in seq.media]
+    return hashlib.sha256(write_xmeml([seq.model_copy(update={"media": media})]).encode()).hexdigest()
 
 
 def unfollowed_cameras(project: Project, edit: Edit, clip: Clip, people: People) -> list[str]:

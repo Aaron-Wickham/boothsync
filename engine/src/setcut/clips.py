@@ -290,6 +290,11 @@ def _check_restore(i: int, clips: list[Clip], duration: float | None) -> None:
             raise InvalidOp(i, f"clip {c.id}: use a name of 1 to {NAME_MAX} characters")
 
 
+def _check_room(i: int, cur: list[Clip], adding: int) -> None:
+    if len(cur) + adding > MAX_CLIPS:
+        raise InvalidOp(i, f"A set holds at most {MAX_CLIPS} clips. Remove some first.")
+
+
 def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duration: float | None,
               *, now: datetime | None = None) -> tuple[list[Clip], str | list[str] | None, str | None]:
     """(new clips, added id (a list of ids after add_every_drop), existing id). All or nothing: InvalidOp on the first op that cannot apply;
@@ -313,6 +318,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if dup is not None:
                 existing, added = dup.id, None
                 continue
+            _check_room(i, cur, 1)
             s, e = drop_clip_span(a, drop)
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
             cur.append(c)
@@ -330,6 +336,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if dup is not None:  # the same snapped ends are already in the bank
                 existing, added = dup.id, None
                 continue
+            _check_room(i, cur, 1)
             name = _clean_name(i, op.name) or range_name(a, s, e)[:NAME_MAX]
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=name, source="span", created_at=now)
             cur.append(c)
@@ -358,6 +365,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 at = _anchor(drop)
                 if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) <= DROP_MATCH_S for c in cur):
                     continue
+                _check_room(i, cur, 1)
                 s, e = drop_clip_span(a, drop)
                 c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
                 cur.append(c)
@@ -369,5 +377,9 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             cur = [c for c in cur if c.id != op.id]
         else:
             _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
-            cur = [c.model_copy() for c in op.clips]
+            now_by_id = {c.id: c for c in cur}
+            # the bank owns only a clip's name and fade out; a clip still in the bank keeps its span, settings
+            # and export state as its own edit left them. A clip coming back takes its snapshot whole.
+            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s})
+                   if c.id in now_by_id else c.model_copy() for c in op.clips]
     return cur, added, existing

@@ -199,6 +199,49 @@ def test_restore_keeps_each_clips_settings_and_export_state(a):
     assert unset.edit_settings is None and unset.effect_settings is None and unset.last_export is None
 
 
+def test_restore_keeps_a_present_clips_own_export_state(a):
+    from setcut.project.models import LastExport
+
+    before = [clip(bt(1), bt(9), id="bbbbbbbbbbbb", name="Old")]
+    snap = [c.model_dump(mode="json") for c in before]
+    renamed, _, _ = apply_ops(before, a, ops({"op": "rename", "id": "bbbbbbbbbbbb", "name": "New"}), a.duration_s)
+    exported = [renamed[0].model_copy(update={"last_export": LastExport(path="/x/a.xml", at=NOW, fingerprint="f" * 16)})]
+    (back,) = apply_ops(exported, a, ops({"op": "restore", "clips": snap}), a.duration_s)[0]
+    assert back.name == "Old" and back.last_export == exported[0].last_export
+
+
+def test_restore_keeps_a_present_clips_span_and_settings_from_its_edit(a):
+    from setcut.project.models import EditSettings, EffectSettings
+
+    old = clip(bt(1), bt(9), id="bbbbbbbbbbbb", name="Old", fade_out_s=1.0)
+    snap = [old.model_dump(mode="json")]
+    now = old.model_copy(update={"name": "New", "fade_out_s": 3.0, "start": bt(2), "end": bt(12),
+                                 "edit_settings": EditSettings(energy=2), "effect_settings": EffectSettings()})
+    (back,) = apply_ops([now], a, ops({"op": "restore", "clips": snap}), a.duration_s)[0]
+    assert (back.name, back.fade_out_s) == ("Old", 1.0)  # the bank's own fields come back
+    assert (back.start, back.end) == (bt(2), bt(12))  # the clip's own edit keeps its span and settings
+    assert back.edit_settings == now.edit_settings and back.effect_settings == now.effect_settings
+
+
+def test_restore_brings_a_removed_clip_back_whole(a):
+    from setcut.project.models import EditSettings, LastExport
+
+    gone = clip(bt(1), bt(9), id="bbbbbbbbbbbb", edit_settings=EditSettings(energy=2),
+                last_export=LastExport(path="/x/a.xml", at=NOW, fingerprint="f" * 16))
+    (back,) = apply_ops([], a, ops({"op": "restore", "clips": [gone.model_dump(mode="json")]}), a.duration_s)[0]
+    assert back == gone
+
+
+def test_adds_stop_at_the_clip_limit(a, monkeypatch):
+    monkeypatch.setattr(clips, "MAX_CLIPS", 1)
+    full = [clip(bt(100), bt(108), id="bbbbbbbbbbbb")]
+    for op in ({"op": "add_every_drop"}, {"op": "add_drop", "t": a.drops[0].t},
+               {"op": "add_span", "start": bt(1), "end": bt(9)}):
+        with pytest.raises(InvalidOp) as e:
+            apply_ops(full, a, ops(op), a.duration_s)
+        assert e.value.index == 0 and "at most 1 clips" in e.value.detail
+
+
 def test_restore_rejects_duplicates_and_bad_ranges(a):
     one = clip(bt(1), bt(9), id="bbbbbbbbbbbb").model_dump(mode="json")
     for bad in ([one, one], [{**one, "start": 5.0, "end": 5.0}], [{**one, "start": 9.0, "end": 3.0}],

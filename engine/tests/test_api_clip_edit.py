@@ -303,13 +303,19 @@ def test_a_stretched_shot_is_refitted_and_flagged_when_it_loses_picture(client, 
     assert out.part_id != "stale"
 
 
+def move_in_bank(client, pid, moved):
+    """Remove the clip, then bring it back moved: a restore keeps a present clip's own span, so a clip
+    moves in the bank only by coming back (its edit file comes back with it)."""
+    for op in ({"op": "remove", "id": moved["id"]}, {"op": "restore", "clips": [moved]}):
+        r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [op]})
+        assert r.status_code == 200, r.text
+
+
 def test_a_clip_moved_in_the_bank_is_stale_and_only_restore_or_set_span_apply(client, clip):
     pid, _, cid = clip
     gen(client, pid, cid)
     c = project_clip(client, pid, cid)
-    moved = {**c, "start": bar_t(32)}
-    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "restore", "clips": [moved]}]})
-    assert r.status_code == 200, r.text
+    move_in_bank(client, pid, {**c, "start": bar_t(32)})
     assert ok(client.get(url(pid, cid)))["status"] == "stale"
     r = ops(client, pid, cid, {"op": "split", "t": bar_t(40)})
     assert r.status_code == 409 and r.json()["error"] == "edit_stale"
@@ -353,8 +359,7 @@ def test_a_lock_left_outside_a_moved_clip_says_it_is_outside(client, clip):
     pid, _, cid = clip
     sh = gen(client, pid, cid)["edit"]["shots"]
     ok(ops(client, pid, cid, {"op": "lock", "start": sh[0]["start"], "end": sh[0]["end"]}))
-    moved = {**project_clip(client, pid, cid), "start": sh[0]["start"] + BEAT}
-    assert client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "restore", "clips": [moved]}]}).status_code == 200
+    move_in_bank(client, pid, {**project_clip(client, pid, cid), "start": sh[0]["start"] + BEAT})
     v = gen(client, pid, cid, keep_seed=True)
     assert codes(v, "lock_dropped") == []
     assert codes(v, "cut_dropped") == [{"code": "cut_dropped", "camera_id": None,

@@ -347,27 +347,35 @@ class Services:
             self._people_cache[(project_id, rec.id)] = (key, current)
         return current
 
-    def find_people(self, project_id: str, camera_id: str) -> list[Job]:
-        """Queue a people job for each recording of the camera that has a proxy, no current
-        boxes and no live job. 404 unknown_camera."""
+    @staticmethod
+    def has_proxy_file(rec: Recording) -> bool:
+        """Whether people can be found in the recording: its proxy file is there."""
+        return bool(rec.proxy_path) and Path(rec.proxy_path).is_file()
+
+    def find_people(self, project_id: str, camera_id: str) -> tuple[list[Job], list[str]]:
+        """(jobs, ids of recordings without a proxy file): a people job is queued for each
+        recording of the camera that has a proxy file, no current boxes and no live job.
+        404 unknown_camera."""
         project = self.load(project_id)
         cam = next((c for c in project.cameras if c.id == camera_id), None)
         if cam is None:
             raise ApiError(404, {"error": "unknown_camera", "camera_id": camera_id})
         out = []
+        no_proxy = [rec.id for rec in cam.recordings if not self.has_proxy_file(rec)]
         for rec in cam.recordings:
-            if not rec.proxy_path or not Path(rec.proxy_path).is_file() or self._people_current(project_id, rec):
+            if rec.id in no_proxy or self._people_current(project_id, rec):
                 continue
             with self._people_submit:
                 if any(j.kind == "people" and j.target == rec.id and j.status in ("queued", "running")
                        for j in self.jobs.list(project_id)):
                     continue
             out.append(self.submit_people(project_id, rec.id))
-        return out
+        return out, no_proxy
 
     def people_status(self, project: Project) -> dict[str, str]:
-        """Per camera: "running" (a job is live), "done" (every recording with a proxy has current
-        boxes), "failed" (a recording's newest job failed), else "none"."""
+        """Per camera: "running" (a job is live), "done" (every recording with a proxy file has
+        current boxes: the ones `find_people` can work on), "failed" (a recording's newest job
+        failed), else "none"."""
         newest: dict[str | None, str] = {}
         for j in self.jobs.list(project.id):
             if j.kind == "people":
@@ -375,7 +383,7 @@ class Services:
         out = {}
         for cam in project.cameras:
             ids = [r.id for r in cam.recordings]
-            with_proxy = [r for r in cam.recordings if r.proxy_path]
+            with_proxy = [r for r in cam.recordings if self.has_proxy_file(r)]
             if any(newest.get(i) in ("queued", "running") for i in ids):
                 out[cam.id] = "running"
             elif with_proxy and all(self._people_current(project.id, r) for r in with_proxy):

@@ -12,7 +12,7 @@ from setcut.analysis.grid import Grid
 from setcut.clips_framing import clamp_x, fit, offset_px
 from setcut.edit.models import Edit, EditStats, Shot, ShotEffect
 from setcut.edit.people import Box, PeopleAnalysis
-from setcut.export.clip import clip_fingerprint, clip_sequence
+from setcut.export.clip import clip_fingerprint, clip_sequence, sequence_fingerprint
 from setcut.export.fades import rise
 from setcut.export.full_set import full_set_sequence
 from setcut.export.xmeml import write_xmeml
@@ -243,3 +243,11 @@ def test_clip_fingerprint_is_the_sequence_files_hash():
     p = _cams()
     args = (p, _clip(), _edit([_shot(C0, C1)]), _a(), lambda _rid: None)
     assert clip_fingerprint(*args) == hashlib.sha256(write_xmeml([clip_sequence(*args)]).encode()).hexdigest()
+
+
+def test_clip_fingerprint_leaves_channel_counts_out():
+    p = _cams()
+    args = (p, _clip(), _edit([_shot(C0, C1)]), _a(), lambda _rid: None)
+    four = clip_sequence(*args, channels=lambda _path: 4)  # read from the file while its drive is online
+    assert any(m.audio_channels == 4 for m in four.media)
+    assert sequence_fingerprint(four) == clip_fingerprint(*args, channels=lambda _path: 2)  # offline fallback

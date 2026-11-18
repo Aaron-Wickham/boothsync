@@ -24,6 +24,7 @@ from setcut.api.edit_service import Ctx, EditService, GenerateBody
 from setcut.api.services import ApiError, Services, get_services
 from setcut.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
 from setcut.edit.people import PeopleAnalysis, load_people
+from setcut.edit.store import read_edit
 from setcut.export.clip import clip_fingerprint, clip_sequence, sequence_fingerprint, unfollowed_cameras
 from setcut.export.fades import edge_ramp, fade_plan, master_gain, room_gain
 from setcut.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras
@@ -353,7 +354,7 @@ def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, 
         except ApiError:
             continue
         clip = next(x for x in c.project.clips if x.id == cl.id)
-        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people, channels=audio_channels)
+        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people)  # channels are not in it
     return out
 
 
@@ -396,6 +397,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     skipped: list[dict] = []
     seqs: list[ExportSequence] = []
     unframed: list[str] = []
+    remade: list[str] = []  # clips whose saved edit would not read: made again, the old file kept aside
     project = c.project
     people = people_of(project, c.project_dir)  # one read per recording for the whole export
     for cid in order:
@@ -408,6 +410,8 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
                 if exc.body["error"] == "edit_stale":
                     reason = STALE
                 elif exc.body["error"] == "no_edit":
+                    if read_edit(c.project_dir, cid)[1]:
+                        remade.append(names[cid])
                     es.generate(project_id, GenerateBody.model_validate({"copy": True}), cid)
                     edit, cc = es.current(project_id, cid)
                 else:
@@ -437,6 +441,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     svc.mutate(project_id, store)
     warnings = _media_warnings(project, seqs)
     warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
+    warnings += [f"{name}'s saved cuts couldn't be read, so they were made again." for name in remade]
     return {"path": str(path), "exported": exported, "skipped": skipped, "warnings": warnings}
 
 

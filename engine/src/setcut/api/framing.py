@@ -65,8 +65,10 @@ def patch_framing(project_id: str, body: Any = Body(None), svc: Services = Depen
 @router.post("/framing/{camera_id}/find-people")
 def find_people(project_id: str, camera_id: str, svc: Services = Depends(get_services)) -> dict:
     """Queue a people job per recording of the camera (skipping ones already done or running).
-    Answers {jobs}. 404 unknown_camera (a path parameter)."""
-    return {"jobs": [j.model_dump(mode="json") for j in svc.find_people(project_id, camera_id)]}
+    Answers {jobs, no_proxy: [recording ids without a proxy file, framed Fixed]}. 404
+    unknown_camera (a path parameter)."""
+    jobs, no_proxy = svc.find_people(project_id, camera_id)
+    return {"jobs": [j.model_dump(mode="json") for j in jobs], "no_proxy": no_proxy}
 
 
 @router.get("/people/{rec_id}")

@@ -127,6 +127,23 @@ def test_find_people_queues_one_job_per_recording(client, tmp_path, fake_vision)
     assert _framing(client, pid)["people"][cam] == "done"
 
 
+def test_a_recording_without_a_proxy_file_does_not_hold_the_camera_back(client, tmp_path, fake_vision):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    clips = [make_video(tmp_path, n, seconds=1.0) for n in ("a.mp4", "b.mp4")]
+    import_and_wait_proxies(client, pid, cam, clips)
+    have, gone = all_recs(project(client, pid))
+    os.remove(gone["proxy_path"])  # find-people skips it, so the status must not wait for it
+    r = client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    assert [j["target"] for j in r.json()["jobs"]] == [have["id"]] and r.json()["no_proxy"] == [gone["id"]]
+    wait_for(lambda: _settled(client, pid), "people jobs")
+    assert _framing(client, pid)["people"][cam] == "done"
+    os.remove(have["proxy_path"])  # no proxy file at all: nothing to queue, and the answer says why
+    r = client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    assert r.json() == {"jobs": [], "no_proxy": [have["id"], gone["id"]]}
+    assert _framing(client, pid)["people"][cam] == "none"
+
+
 def test_find_people_failed_and_running(client, tmp_path, monkeypatch):
     import threading
 

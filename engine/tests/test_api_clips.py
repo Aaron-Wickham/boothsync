@@ -138,10 +138,13 @@ def test_restore_round_trips_each_clips_settings_and_export_state(client, pid):
     p = project(client, pid)
     own = {**view, "edit_settings": {**p["edit_settings"], "energy": 2}, "effect_settings": p["effect_settings"],
            "last_export": {"path": "/x/exports/a.xml", "at": "2026-01-01T00:00:00Z", "fingerprint": "f" * 16}}
+    # a clip coming back (absent now) takes its snapshot whole; a present one keeps its own settings
+    assert patch(client, pid, {"op": "remove", "id": cid}).status_code == 200
     assert patch(client, pid, {"op": "restore", "clips": [own]}).status_code == 200
     (before,) = clips(client, pid)  # the UI's undo snapshot is the view it read
     assert patch(client, pid, {"op": "rename", "id": cid, "name": "Peak"}).status_code == 200
     (back,) = patch(client, pid, {"op": "restore", "clips": [before]}).json()["clips"]
+    assert back["name"] == before["name"]
     for k in ("edit_settings", "effect_settings", "last_export", "fade_out_s"):
         assert back[k] == before[k], k
     assert back["edit_settings"]["energy"] == 2 and back["last_export"]["fingerprint"] == "f" * 16

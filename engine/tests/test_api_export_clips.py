@@ -146,6 +146,19 @@ def test_export_clips_two_sequences_one_media_table(client, bank, clock):
                    for f in seq.iter("file"))  # GOPRO 1's file in both
 
 
+def test_an_unreadable_clip_edit_is_made_again_with_a_warning(client, bank, clock):
+    pid, ids = bank
+    name = clip_list(client, pid)[ids["good"]]["name"]
+    make_edit(client, pid, ids["good"])
+    path = clip_edit_path(pdir(client, pid), ids["good"])
+    path.write_text("{not json", "utf-8")
+    body = export(client, pid, [ids["good"]]).json()
+    assert body["exported"] == [ids["good"]]
+    assert f"{name}'s saved cuts couldn't be read, so they were made again." in body["warnings"]
+    assert read_edit(pdir(client, pid), ids["good"])[0] is not None  # a fresh edit, the old file kept aside
+    assert path.with_name(f"{path.stem}.unreadable.json").read_text("utf-8") == "{not json"
+
+
 def test_nothing_to_export(client, bank):
     pid, ids = bank
     r = export(client, pid, [ids["long"], ids["stale"]])
