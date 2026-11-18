@@ -607,3 +607,16 @@ def test_missed_needs_the_bass_to_stay_up_4_bars():
 def test_missed_is_empty_without_stored_features():
     s = _bass_jump(105).model_copy(update={"features": []})
     assert effective_analysis(s, EMPTY).missed == []
+
+
+def test_missed_does_not_re_suggest_a_removed_drop(stored):
+    ov = apply(stored, EMPTY, {"op": "remove_drop", "t": bar_t(33)})
+    assert effective_analysis(stored, ov).missed == []  # the bar-33 bass jump was just rejected
+
+
+def test_missed_clearance_boundary_is_8_bars():
+    s = _bass_jump(105)
+    at8 = apply(s, EMPTY, {"op": "add_drop", "t": bar_t(113)})
+    assert effective_analysis(s, at8).missed == []
+    at9 = apply(s, EMPTY, {"op": "add_drop", "t": bar_t(114)})
+    assert [m.bar for m in effective_analysis(s, at9).missed] == [105]

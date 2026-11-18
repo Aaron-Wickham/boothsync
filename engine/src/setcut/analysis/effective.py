@@ -28,8 +28,8 @@ read, so overrides survive a re-analysis -- each is re-resolved against the grid
   drop there) clears the dismissal. Orphaned when no possible drop is there any more.
 - missed: downbeats where the low band (stored bar feature `low`, drums + bass below 150 Hz) comes
   back -- the 2-bar mean is >= MISSED_RISE x the mean of the previous 8 bars and stays there for
-  4 bars -- away from every drop and possible drop (> MISSED_CLEAR_BARS bars): drops the analysis
-  may have missed. Empty without stored features.
+  4 bars -- away from every drop and possible drop and every drop the user removed
+  (> MISSED_CLEAR_BARS bars): drops the analysis may have missed. Empty without stored features.
 An override whose target is gone (no drop there any more, no downbeat near, no beats in a shift
 range, ...) is kept and reported with `orphaned: true` in `overrides`; it simply has no effect.
 
@@ -397,10 +397,13 @@ def _containing(items, t: float):
     return next((x for x in items if x.start - _EPS <= t < x.end - _EPS), None)
 
 
-def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop],
-            songs: list[EffectiveSong]) -> list[MissedMoment]:
+def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop], songs: list[EffectiveSong],
+            removed: list[float]) -> list[MissedMoment]:
     """See the module docstring. Bars are the stored feature bars (analysed bar lines); each moment
-    takes the effective downbeat nearest its bar start for its time and bar number."""
+    takes the effective downbeat nearest its bar start for its time and bar number. The 2x rule is
+    a ratio of the mapped 0-1 `low` levels (dB mapped over the set), not of energy. `removed` are
+    the anchor times of analysed drops the user removed: no moment is offered near one either (the
+    user just rejected that spot)."""
     feats = stored.features
     downs = _downbeats(g)
     if len(feats) < MISSED_BEFORE_BARS + MISSED_HOLD_BARS or not downs:
@@ -418,10 +421,15 @@ def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop],
         if all(abs(i - j) > MISSED_BEFORE_BARS for j in events):
             events.append(i)
     down_t = np.array([b.t for b in downs])
+
+    def bar_near(t: float) -> int:
+        return downs[int(np.argmin(np.abs(down_t - t)))].bar
+
+    clear = [d.bar for d in drops] + [bar_near(t) for t in removed]
     out = []
     for i in events:
         db = downs[int(np.argmin(np.abs(down_t - feats[i].start)))]
-        if any(abs(db.bar - d.bar) <= MISSED_CLEAR_BARS for d in drops):
+        if any(abs(db.bar - b) <= MISSED_CLEAR_BARS for b in clear):
             continue
         song = _containing(songs, db.t)
         out.append(MissedMoment(t=db.t, bar=db.bar, song_id=song.id if song else None))
@@ -460,7 +468,8 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
         music_span=stored.music_span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
         energy=_energy(stored, g, shifted), mix=stored.mix, drops=drops, songs=songs, parts=parts,
         overrides=overrides, timings=stored.timings, kick_cuts=stored.kick_cuts,
-        missed=_missed(stored, g, drops, songs),
+        missed=_missed(stored, g, drops, songs,
+                       [e.t for e, o in zip(ov.drops_removed, flags["drops_removed"]) if not o]),
     )
 
 

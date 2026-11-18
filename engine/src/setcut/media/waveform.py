@@ -31,7 +31,8 @@ class _Bands:
         self.window = np.hanning(_FRAME).astype(np.float32)
         freqs = np.fft.rfftfreq(_FRAME, 1.0 / PEAK_SR)
         lo, hi = BAND_EDGES_HZ
-        self.masks = np.stack([freqs < lo, (freqs >= lo) & (freqs <= hi), freqs > hi]).astype(np.float64)
+        # low excludes the DC bin: a DC offset is not bass
+        self.masks = np.stack([(freqs > 0) & (freqs < lo), (freqs >= lo) & (freqs <= hi), freqs > hi]).astype(np.float64)
         self.scale = 2.0 / (_FRAME * float(np.sum(self.window ** 2)))  # one-sided Parseval: mean square
 
     def feed(self, chunk: np.ndarray, final: bool = False) -> None:
