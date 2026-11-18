@@ -381,6 +381,9 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **NextStepStrip**: each step screen has exactly one, at the top: what to do now, one primary button. If an action is blocked, the strip says why and links to the fix. Steps guide; they never block.
 - **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows. On the Timeline it is the step's panel: Drops, Cuts, Motion or Clips.
 - **The editing ladder** (Cuts and Motion, Phase 4): Whole set › This song › All sections of a kind › This section › From here to here › This cut. The most specific setting wins. Every setting says where its value comes from ("Cut every 8 beats · from whole set"). A level with its own setting gets the amber custom-setting dot.
+- **Precedence and sources**: a setting can live at the whole set, a song, a kind of section, one section, a range or one cut. Most specific wins: cut › section › kind › song › whole set. Every value shows where it comes from, and ↺ Reset on a level falls back to the next one.
+- **No silent overwrites**: changing a broader level while a narrower one has its own setting asks a literal question inline ("2 sections have their own setting." with the buttons "Change them too" and "Keep theirs"). "Keep theirs" changes only the broader level; "Change them too" clears the narrower ones. Either is one undo step.
+- **Hand edits lock**: changing a cut's length, camera, split or merge locks it. Re-rolling (everything, a range or a part) never changes a locked cut and says how many stay.
 - **Disclosure for advanced controls**: fine tools fold under a Disclosure ("Fine-tune ›"), so the panel shows the main decision first.
 
 ### Steps over one mounted timeline
@@ -412,6 +415,14 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Next to review.** After an accept, and on any synced row while others need you, the amber button jumps to the next recording that needs attention, wrapping round (`nextToReview`). With none left it becomes "All checked. Continue to Drops".
 - **A silent camera.** A camera with no sound opens straight in Line up by hand ("No sound on this camera"): mark the same moment on the camera and the master, then "These line up".
 - **Keys off while their control is hidden.** While Line up by hand is open, ⇧↵ (Accept) and the nudge keys (⌥← ⌥→ ⌥⇧← ⌥⇧→ ⌥0) do nothing, and say why aloud: "Go back to listening to accept." (only on a camera with sound that does not have to be lined up; otherwise "Nothing to accept here.") / "Nudges are off while lining up by hand." A key never acts on a control you cannot see. ⇧↵ also only works inside the inspector, so a stray press in the list accepts nothing.
+
+### Cuts panel
+- One panel for the whole ladder: the selection picks the level, shown as the Ladder crumbs under "Editing". A crumb, or a row under Section types, moves the level until the selection changes. The panel's body is that level's own controls: Energy and camera mix, the kinds, a song or section, a range, a cut.
+- A cut's level has Length (− 1 beat, + 1 beat, or drag its edges on the Cuts row; edges snap to the beat), a camera choice, a lock, and why it cut on hover. Length and camera locks are said beside the control ("Changing the length locks the cut.", "Choosing a camera locks the cut.").
+- Keys: `,` `.` previous or next cut, `⌥← ⌥→` move the selected cut's end one beat, `⇧L` lock, `⇧R` re-roll, `1`–`6` camera. All are in the `?` sheet.
+
+### Plain refusals
+- The engine decides whether a cut can change and returns a reason when it cannot: "That's the last cut.", "The next cut would be shorter than a beat.", "The cut before would be shorter than a beat.", "A cut can't cross into the next song.", "Too short to split.", "There's no beat there.", "There's no cut there.". The UI shows the engine's words beside the control that was refused. It also pre-checks a few cases itself and words them in the same plain voice ("It's already 1 beat.", "This is the last cut.", "Move the playhead inside this cut.", "Unlock it to re-roll.", and the Energy reach reasons), so the control is disabled with its reason shown, never silently. A refused change changes nothing. A disabled control keeps its reason in `aria-describedby`.
 
 ### Tour
 - 3–5 cards per screen, on the screen's first visit, skippable, re-openable from Help ("Show the Import tour", "Show the Sync tour" in the app bar's Help menu). Never blocks a click.
@@ -522,7 +533,7 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 ### Timeline (Drops / Cuts / Motion / Clips)
 One screen with four steps, each its own route, over one mounted timeline (see Patterns). The step sets the strip, the lit rows and the side panel.
 - **Drops**: the Found / Maybe / Missed one? panel and walk (Drops first). Sections and Music rows lit and tall; Cuts and Motion short and dim; cameras on the summary line.
-- **Cuts**: today's controls (Generate edit / Update edit, Energy, camera mix, shot menus) in the new frame; the ladder arrives in 4b. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
+- **Cuts**: the editing ladder (see Cuts panel): Energy, camera mix, Section types and per-cut Length and camera. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
 - **Motion**: today's Motion controls, until 4c. The Motion row is lit and tall; its wedges show the zoom amount.
 - **Clips**: the clip list, Jump to and ⋯, as before. `C` adds a clip from the panel; `⇧C` goes to Clips and back to the step you were on.
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.

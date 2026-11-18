@@ -1,6 +1,6 @@
 import { FX } from "./fxFixture";
 import { describe, expect, it } from "vitest";
-import type { Camera, Edit, Shot } from "../api/types";
+import type { AnalysisData, Camera, Edit, EditSettings, Shot } from "../api/types";
 import { applyOpsOptimistic, applySettingsOptimistic, cameraColor, cameraNumber, cameraReuses, opsLabel, settingsLabel, shotAt, shotGeometry } from "./edit";
 
 const shot = (start: number, end: number, camera_id: string | null = "a"): Shot => ({
@@ -83,12 +83,49 @@ describe("undo labels", () => {
     expect(settingsLabel({ ratios: { a: 50 } })).toBe("Change camera mix");
     expect(settingsLabel({ part_overrides: [] })).toBe("Change part cut rate");
   });
+  it("labels the cut ops by the cut's number", () => {
+    expect(opsLabel([{ op: "set_length", t: 12, beats: 4 }], shots)).toBe("Change Cut 2 length");
+    expect(opsLabel([{ op: "move_edge", t: 10, to: 11 }], shots)).toBe("Move a cut");
+    expect(opsLabel([{ op: "split", t: 25 }], shots)).toBe("Split Cut 3");
+    expect(opsLabel([{ op: "merge_next", t: 0 }], shots)).toBe("Merge Cut 1 with next");
+    expect(opsLabel([{ op: "split", t: 99 }], shots)).toBe("Split a cut");
+  });
+  describe("kind, song and section changes, named against the settings before", () => {
+    const data = {
+      songs: [
+        { id: "s1", start: 0, end: 100, bpm: 128, name: null },
+        { id: "s2", start: 100, end: 200, bpm: 128, name: null },
+      ],
+      parts: [
+        { id: "d1", kind: "drop", start: 20, end: 50, song_id: "s1", name: null },
+        { id: "g1", kind: "groove", start: 50, end: 100, song_id: "s1", name: null },
+        { id: "d2", kind: "drop", start: 120, end: 160, song_id: "s2", name: null },
+      ],
+    } as unknown as AnalysisData;
+    const before: EditSettings = { energy: 1, ratios: {}, part_overrides: [{ t: 30, rate: 4 }], kind_overrides: { build: { ramp: [8, 2] } }, song_overrides: [] };
+    const ctx = { settings: before, data };
+    it("names one kind, one song, one section or counts them", () => {
+      expect(settingsLabel({ kind_overrides: { build: { ramp: [8, 2] }, drop: { rate: 4 } } }, ctx)).toBe("Change all drops");
+      expect(settingsLabel({ kind_overrides: { drop: { rate: 4 } } }, ctx)).toBe("Change 2 section types");
+      expect(settingsLabel({ song_overrides: [{ t: 150, rate: 8 }] }, ctx)).toBe("Change Song 2");
+      expect(settingsLabel({ song_overrides: [{ t: 150, rate: 8 }, { t: 10, rate: 8 }] }, ctx)).toBe("Change 2 songs");
+      expect(settingsLabel({ part_overrides: [{ t: 30, rate: 4 }, { t: 130, rate: 2 }] }, ctx)).toBe("Change Drop 1 · Song 2");
+      expect(settingsLabel({ part_overrides: [{ t: 60, rate: 2 }, { t: 130, rate: 2 }] }, ctx)).toBe("Change 3 sections");
+    });
+    it("a broad change that clears the ones beneath reads as the broad one", () => {
+      expect(settingsLabel({ kind_overrides: { build: { ramp: [8, 2] }, drop: { rate: 16 } }, part_overrides: [] }, ctx)).toBe("Change all drops");
+    });
+    it("without the settings before, a plain label", () => {
+      expect(settingsLabel({ kind_overrides: {} })).toBe("Change section types");
+      expect(settingsLabel({ song_overrides: [] })).toBe("Change songs");
+    });
+  });
 });
 
 describe("optimistic ops", () => {
   const edit = (shots: Shot[]) =>
-    ({ schema_version: 1, created_at: "", seed: 1, inputs_hash: "h", settings: { energy: 1, ratios: {}, part_overrides: [] }, shots, stats: { alive: 0, shots: 0, median_shot_beats: 0, shares: [] }, notes: [] }) as Edit;
-  const v = (shots: Shot[]) => ({ status: "ready" as const, edit: edit(shots), settings: { energy: 1 as const, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    ({ schema_version: 1, created_at: "", seed: 1, inputs_hash: "h", settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, shots, stats: { alive: 0, shots: 0, median_shot_beats: 0, shares: [] }, notes: [] }) as Edit;
+  const v = (shots: Shot[]) => ({ status: "ready" as const, edit: edit(shots), settings: { energy: 1 as const, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
   it("lock / unlock touch every overlapping shot, set_camera the shot at t and locks it", () => {
     const base = v([shot(0, 10), shot(10, 20), shot(20, 30)]);
     const locked = applyOpsOptimistic(base, [{ op: "lock", start: 5, end: 10 }]);
@@ -97,6 +134,17 @@ describe("optimistic ops", () => {
     const cam = applyOpsOptimistic(base, [{ op: "set_camera", t: 10, camera_id: "x" }]);
     expect(cam.edit!.shots.map((s) => [s.camera_id, s.locked])).toEqual([["a", false], ["x", true], ["a", false]]);
     expect(base.edit!.shots[1].camera_id).toBe("a");
+  });
+  it("edge ops wait for the engine: the view stays as it is", () => {
+    const base = v([shot(0, 10), shot(10, 20)]);
+    for (const op of [
+      { op: "set_length", t: 5, beats: 4 },
+      { op: "move_edge", t: 10, to: 12 },
+      { op: "split", t: 5 },
+      { op: "merge_next", t: 5 },
+    ] as const) {
+      expect(applyOpsOptimistic(base, [op]).edit!.shots).toEqual(base.edit!.shots);
+    }
   });
   it("settings patches reach the view and the edit", () => {
     const next = applySettingsOptimistic(v([shot(0, 10)]), { energy: 2 });

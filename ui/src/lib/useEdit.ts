@@ -40,6 +40,10 @@ export interface HistoryEntry {
 export interface GenerateOptions {
   /** "all", or a range (widened to whole shots by the engine); omitted: generate / regenerate */
   reroll?: EditRange | "all";
+  /** several ranges re-rolled one after the other, one undo step ("Re-roll all drops") */
+  rerolls?: EditRange[];
+  /** the undo label, when the default ("Re-roll 12 shots") isn't the words the panel used */
+  label?: string;
   /** Update edit: same seed */
   keepSeed?: boolean;
 }
@@ -51,6 +55,8 @@ export interface EditHook {
   error: ApiError | null;
   /** what failed: asking for the edit ("load") or a change (generate, settings, shot ops, undo) */
   errorKind: "load" | "change" | null;
+  /** the engine refused the last shot op with a plain `reason`: nothing changed, nothing to retry (not in `error`) */
+  refused: ApiError | null;
   /** A request is in flight (or queued). */
   saving: boolean;
   /** Generate, re-roll or Update edit. Resolves true when the engine took it. */
@@ -73,6 +79,8 @@ export interface EditHook {
   redoAt: number | null;
   /** Time of the latest change that can be undone (= undoAt). */
   lastChangeAt: number | null;
+  /** counts the undo / redo steps taken (what was done by hand before them may not hold any more) */
+  restores: number;
   refetch: () => Promise<EditView | null>;
   /** drop the redo steps (a change was made in the song map: one history, one redo line) */
   clearRedo: () => void;
@@ -101,7 +109,9 @@ export function useEdit(projectId: string): EditHook {
   const [failure, setFailure] = useState<{ error: ApiError; kind: "load" | "change" } | null>(null);
   const error = failure?.error ?? null;
   const setError = useCallback((e: ApiError | null, kind: "load" | "change" = "change") => setFailure(e ? { error: e, kind } : null), []);
+  const [refused, setRefused] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(0);
+  const [restores, setRestores] = useState(0);
   const [stacks, setStacks] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
 
   const viewRef = useRef<EditView | null>(null);
@@ -202,6 +212,10 @@ export function useEdit(projectId: string): EditHook {
     onDone: (prev: EditView | null) => void;
     /** true when a failed `call` had already changed the engine (a multi-call step): the view must be read again */
     partial?: () => boolean;
+    /** a multi-call step that failed after a first call took: still one undo step back to before it */
+    recordPartial?: boolean;
+    /** a 400 with a plain `reason` is a refusal (shown by the control that sent it), not an error */
+    refusable?: boolean;
   }
 
   /**
@@ -218,6 +232,7 @@ export function useEdit(projectId: string): EditHook {
         const p = plan();
         if (!p) return false;
         const prev = viewRef.current;
+        setRefused(null);
         if (p.optimistic && prev) setView(p.optimistic(prev));
         try {
           const next = await p.call();
@@ -232,7 +247,12 @@ export function useEdit(projectId: string): EditHook {
           if (id !== idRef.current) return false;
           setView(prev);
           const err = asApiError(e);
+          if (p.refusable && err.status === 400 && err.reason) {
+            setRefused(err);
+            return false;
+          }
           setError(err);
+          if (p.recordPartial && p.partial?.()) p.onDone(prev);
           if (err.status === 409 || p.partial?.()) void load(true); // the view may be stale; keep the reason on screen
           return false;
         }
@@ -255,6 +275,7 @@ export function useEdit(projectId: string): EditHook {
       return mutate(() => ({
         call: () => api.patchShots(idRef.current, ops),
         optimistic: (v) => applyOpsOptimistic(v, ops),
+        refusable: true,
         onDone: (prev) => record(label ?? opsLabel(ops, prev?.edit?.shots ?? []), prev),
       }));
     },
@@ -288,18 +309,36 @@ export function useEdit(projectId: string): EditHook {
       const body: GenerateBody = {};
       if (opts.reroll) body.reroll = opts.reroll;
       if (opts.keepSeed) body.keep_seed = true;
+      const many = opts.rerolls;
+      let sent = 0;
       return mutate(() => ({
-        call: () => api.generateEdit(idRef.current, body),
+        // several ranges: one request each, in order; a failure after the first leaves the engine changed
+        call: many
+          ? async () => {
+              let v: EditView | null = null;
+              for (const r of many) {
+                v = await api.generateEdit(idRef.current, { reroll: r });
+                sent++;
+              }
+              return v!;
+            }
+          : () => api.generateEdit(idRef.current, body),
+        partial: () => sent > 0,
+        recordPartial: !!many,
         optimistic: null,
         onDone: (prev) => {
           const shots = prev?.edit?.shots ?? [];
-          const label = opts.keepSeed
+          const label = opts.label
+            ? opts.label
+            : opts.keepSeed
             ? UPDATE_LABEL
             : opts.reroll === "all"
               ? REROLL_ALL_LABEL
               : opts.reroll
                 ? rerollLabel(overlapping(shots, opts.reroll.start, opts.reroll.end))
-                : GENERATE_LABEL;
+                : many
+                  ? rerollLabel(many.reduce((n, r) => n + overlapping(shots, r.start, r.end), 0))
+                  : GENERATE_LABEL;
           record(label, prev);
         },
       }));
@@ -342,6 +381,7 @@ export function useEdit(projectId: string): EditHook {
             const s = stackRef.current;
             const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev) : entry.snap };
             setStack({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
+            setRestores((n) => n + 1);
           },
         };
       });
@@ -361,6 +401,7 @@ export function useEdit(projectId: string): EditHook {
       view,
       error,
       errorKind: failure?.kind ?? null,
+      refused,
       saving: pending > 0,
       generate,
       setSettings,
@@ -375,9 +416,10 @@ export function useEdit(projectId: string): EditHook {
       undoAt: topUndo?.at ?? null,
       redoAt: topRedo?.at ?? null,
       lastChangeAt: topUndo?.at ?? null,
+      restores,
       refetch,
       clearRedo,
     }),
-    [view, error, failure, pending, generate, setSettings, setEffects, applyOps, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [view, error, failure, refused, pending, generate, setSettings, setEffects, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo],
   );
 }

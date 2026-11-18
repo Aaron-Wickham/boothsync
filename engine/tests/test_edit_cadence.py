@@ -9,8 +9,10 @@ import numpy as np
 from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
 from setcut.analysis.grid import Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, GridStats
-from setcut.edit.cadence import BUILD_STEPS, candidates, rate_per_beat
-from setcut.project.models import EditSettings, PartOverride
+import pytest
+
+from setcut.edit.cadence import BUILD_STEPS, candidates, ramp_steps, rate_per_beat
+from setcut.project.models import EditSettings, KindOverride, PartOverride, SongOverride
 
 P = 60 / 140  # 140 BPM
 
@@ -207,6 +209,110 @@ def test_edit_settings_contract():
     assert s.energy == 1 and s.ratios == {} and s.part_overrides == []
     assert EditSettings(energy=2).energy == 2 and EditSettings(energy=0.5).energy == 0.5
     assert EditSettings().ratios is not EditSettings().ratios
+
+
+
+# ------------------------------------------------------------------ kind and song levels
+
+def test_ramp_steps_round_log2_toward_the_end():
+    assert ramp_steps(16, 2) == (16, 8, 4, 2) == BUILD_STEPS
+    assert ramp_steps(8, 2) == (8, 4, 4, 2)
+    assert ramp_steps(32, 8) == (32, 16, 16, 8)
+    assert ramp_steps(16, 8) == (16, 16, 8, 8)
+    assert ramp_steps(4, 4) == (4, 4, 4, 4)
+    assert ramp_steps(2, 16) == (2, 4, 8, 16)  # slows into the drop
+    assert ramp_steps(32, 2) == (32, 16, 4, 2)  # 5, 3.67, 2.33, 1
+
+
+def test_rate_precedence_section_kind_song_whole_set():
+    # two songs; drops in each; outside-part beats at the end of song 2
+    a = make(200, parts=[("drop", 0, 50), ("drop", 50, 100), ("drop", 100, 150)], songs=[(0, 100), (100, 200)])
+    s1, s2_part, s2_out = slice(0, 50), slice(100, 150), slice(150, 200)
+    every = EditSettings(kind_overrides={"drop": KindOverride(rate=4)},
+                         song_overrides=[SongOverride(t=120 * P, rate=32), SongOverride(t=10 * P, rate=2)],
+                         part_overrides=[PartOverride(t=60 * P, rate=16)])
+    r = rate_per_beat(a, every)
+    assert set(r[s1]) == {4}  # kind beats song
+    assert set(r[50:100]) == {16}  # section beats kind
+    assert set(r[s2_part]) == {4}  # kind beats song
+    assert set(r[s2_out]) == {32}  # outside a part: the song applies
+    # removing a level falls back to the next one
+    no_section = every.model_copy(update={"part_overrides": []})
+    assert set(rate_per_beat(a, no_section)[50:100]) == {4}
+    no_kind = every.model_copy(update={"kind_overrides": {}})
+    r = rate_per_beat(a, no_kind)
+    assert set(r[s1]) == {2} and set(r[s2_part]) == {32} and set(r[50:100]) == {16}
+    no_song = no_kind.model_copy(update={"song_overrides": []})
+    r = rate_per_beat(a, no_song)
+    assert set(r[s1]) == {8} and set(r[s2_out]) == {16}
+
+
+def test_kind_and_song_rates_scale_with_energy_but_section_does_not():
+    a = make(200, parts=[("drop", 0, 50), ("calm", 50, 100), ("groove", 100, 150)], songs=[(0, 100), (100, 200)])
+    s = EditSettings(energy=2, kind_overrides={"drop": KindOverride(rate=16)},
+                     song_overrides=[SongOverride(t=120 * P, rate=8)],
+                     part_overrides=[PartOverride(t=60 * P, rate=8)])
+    r = rate_per_beat(a, s)
+    assert set(r[0:50]) == {8} and set(r[50:100]) == {8} and set(r[100:200]) == {4}
+    s = s.model_copy(update={"energy": 0.5, "kind_overrides": {"drop": KindOverride(rate=32)}})
+    r = rate_per_beat(a, s)
+    assert set(r[0:50]) == {32}  # 64 clipped to MAX_BEATS
+    assert set(r[100:200]) == {16} and set(r[50:100]) == {8}
+    s = EditSettings(energy=2, kind_overrides={"drop": KindOverride(rate=2)})
+    assert set(rate_per_beat(a, s)[0:50]) == {2}  # 1 clipped to MIN_BEATS
+
+
+def test_build_kind_ramp_and_what_replaces_it():
+    a = make(80, parts=[("build", 0, 64), ("drop", 64, 80)], songs=[(0, 80)])
+
+    def quarters(s):
+        r = rate_per_beat(a, s)
+        return tuple(int(r[16 * q]) for q in range(4))
+
+    assert quarters(EditSettings()) == (16, 8, 4, 2)
+    ramp = {"build": KindOverride(ramp=(8, 2))}
+    assert quarters(EditSettings(kind_overrides=ramp)) == (8, 4, 4, 2)
+    assert quarters(EditSettings(energy=2, kind_overrides=ramp)) == (4, 2, 2, 2)
+    # a fixed kind rate replaces the ramp
+    assert quarters(EditSettings(kind_overrides={"build": KindOverride(rate=4, ramp=(8, 2))})) == (4, 4, 4, 4)
+    # a section rate replaces it (not scaled by Energy)
+    sec = [PartOverride(t=10 * P, rate=8)]
+    assert quarters(EditSettings(energy=2, kind_overrides=ramp, part_overrides=sec)) == (8, 8, 8, 8)
+    # a song rate replaces the default ramp, but not one set for all builds (kind beats song)
+    song = [SongOverride(t=10 * P, rate=16)]
+    assert quarters(EditSettings(song_overrides=song)) == (16, 16, 16, 16)
+    assert quarters(EditSettings(song_overrides=song, kind_overrides=ramp)) == (8, 4, 4, 2)
+    # ratios only for builds keep the default ramp
+    assert quarters(EditSettings(kind_overrides={"build": KindOverride(ratios={"a": 50})})) == (16, 8, 4, 2)
+
+
+def test_midpoint_keyed_song_override_survives_a_boundary_move():
+    over = EditSettings(song_overrides=[SongOverride(t=150 * P, rate=32)])
+    for boundary in (100, 110):
+        a = make(200, parts=[("drop", 0, 200)], songs=[(0, boundary), (boundary, 200)])
+        r = rate_per_beat(a, over)
+        assert set(r[boundary:200]) == {32}  # still song 2's
+        assert 32 not in set(r[0:boundary])
+
+
+def test_song_override_outside_every_song_is_ignored():
+    a = make(100, parts=[("drop", 0, 100)], songs=[(0, 100)])
+    s = EditSettings(song_overrides=[SongOverride(t=999.0, rate=2)])
+    assert set(rate_per_beat(a, s)) == {8}
+
+
+def test_kind_and_song_settings_contract():
+    s = EditSettings()
+    assert s.kind_overrides == {} and s.song_overrides == []
+    assert EditSettings().kind_overrides is not EditSettings().kind_overrides
+    ok = EditSettings.model_validate({"kind_overrides": {"build": {"ramp": [16, 4]}, "drop": {"rate": 4, "ratios": {"a": 10}}},
+                                      "song_overrides": [{"t": 3.0, "rate": 8}]})
+    assert ok.kind_overrides["build"].ramp == (16, 4) and ok.kind_overrides["drop"].rate == 4
+    for bad in ({"kind_overrides": {"outside": {"rate": 4}}}, {"kind_overrides": {"drop": {"rate": 3}}},
+                {"kind_overrides": {"build": {"ramp": [16, 3]}}}, {"kind_overrides": {"build": {"ramp": [16]}}},
+                {"song_overrides": [{"rate": 4}]}, {"song_overrides": [{"t": 1.0, "rate": 64}]}):
+        with pytest.raises(ValueError):
+            EditSettings.model_validate(bad)
 
 
 def test_35_minute_set_is_fast():

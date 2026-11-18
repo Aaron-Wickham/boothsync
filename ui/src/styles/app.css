@@ -635,6 +635,19 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .shot-held { background: var(--hatch-unsure); }
 .shot > .cam-chip, .shot > .shot-label, .shot > .shot-lock { position: relative; z-index: var(--z-2); } /* above the gap / held hatch overlays */
 .shot-range { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); border-radius: var(--r-sm); pointer-events: none; z-index: var(--z-2); }
+/* the Cuts row (Phase 4b): the selected cut's edge handles (accent, not a button), the drag readout, the focus tip */
+.cut-edge { position: absolute; top: 0; bottom: 0; width: var(--hit-min); transform: translateX(-50%); cursor: ew-resize; touch-action: none; z-index: var(--z-5); }
+.cut-edge::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); border-radius: var(--r-pill); background: var(--accent); }
+.cut-edge:hover::before, .cut-edge.dragging::before { width: 5px; }
+.edge-readout {
+  position: absolute; top: var(--shot-edge); transform: translateX(-50%); padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); pointer-events: none; z-index: var(--z-5);
+}
+.cut-tip {
+  position: fixed; transform: translateY(calc(-100% - var(--sp-1))); max-width: calc(8 * var(--sp-6)); padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-xs); color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  box-shadow: var(--shadow-pop); pointer-events: none; z-index: var(--z-popover);
+}
 
 /* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */
 .edit-panel { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
@@ -793,3 +806,32 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .drops-keys b { color: var(--text); }
 .drops-keys p { margin: 0; }
 .drops-summary { margin-top: var(--sp-1); padding-left: 0; }
+
+/* ---- Cuts panel: the editing ladder (Phase 4b) ---- */
+/* the current crumb is outlined, not filled: the strip's ▶ Watch Drop (or Generate / Update edit) stays the one amber */
+.cuts-ladder .ladder-pill[aria-current="true"] { background: transparent; border-color: var(--accent); color: var(--text); font-weight: 600; }
+.cuts-head .term { font-size: var(--fs-sm); }
+.cuts-level { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
+.cuts-level.part-controls { margin-top: 0; }
+.cuts-title { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.cuts-level .side-sub { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.cuts-level .source { gap: var(--sp-1); }
+.kind-list { display: flex; flex-direction: column; gap: 2px; }
+.kind-row { width: 100%; justify-content: flex-start; text-align: left; font-size: var(--fs-sm); }
+.ask { border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: var(--sp-2); background: var(--surface-2); }
+.refused { color: var(--text); font-size: var(--fs-sm); }
+.cut-beats { min-width: 64px; text-align: center; }
+.cam-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.cam-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: var(--btn-h-lg); padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.cam-tile:hover:not(:disabled) { background: var(--surface-2); }
+.cam-tile:disabled { opacity: 0.5; cursor: default; }
+.cam-tile[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-2); }
+.cam-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cam-tile-head { gap: var(--sp-1); min-width: 0; max-width: 100%; }
+.cam-tile-role { font-size: var(--fs-xs); }
+.locked-note { gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
+/* the custom dot: a song, section or cut with its own setting */
+.custom-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--accent); pointer-events: none; }

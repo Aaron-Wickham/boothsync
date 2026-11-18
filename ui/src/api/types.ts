@@ -391,7 +391,10 @@ export type AnalysisView = AnalysisJobState & {
 // ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
 // the view of engine/src/setcut/api/edit_service.py) ----
 
-export type CutKind = "start" | "beat" | "kick" | "drop" | "lock";
+/** hand: an edge the user placed (set length, move edge, split) */
+export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand";
+/** the settings level a cut's rate came from, most specific first */
+export type RateLevel = "section" | "kind" | "song" | "set";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
 
 export type EffectKind = "motion" | "flash";
@@ -492,6 +495,10 @@ export interface Shot {
   locked: boolean;
   part_id: string | null;
   cut: CutKind;
+  /** beats per shot that placed this shot's start; null for a forced / start / lock / hand cut and old edits */
+  rate?: number | null;
+  /** where `rate` came from; null whenever `rate` is */
+  level?: RateLevel | null;
   /** time-weighted alive of the camera over the shot, 0..1 (0 for no_footage) */
   alive: number;
   flags: ShotFlag[];
@@ -531,11 +538,31 @@ export interface PartOverride {
   ratios?: Record<string, number> | null;
 }
 
+/** "All drops" and the like: rate and ramp are scaled by Energy; a rate replaces a build's ramp */
+export interface KindOverride {
+  rate?: PartRate | null;
+  /** builds only: [first quarter, last quarter] beats per shot (default 16 -> 2) */
+  ramp?: [PartRate, PartRate] | null;
+  ratios?: Record<string, number> | null;
+}
+
+export interface SongOverride {
+  /** a time inside the song */
+  t: number;
+  rate?: PartRate | null;
+  ratios?: Record<string, number> | null;
+}
+
+/** Most specific wins: section (part_overrides) > kind > song > whole set. */
 export interface EditSettings {
   energy: 0.5 | 1 | 2;
   /** camera id -> shot-size target, percent */
   ratios: Record<string, number>;
   part_overrides: PartOverride[];
+  /** a PATCH replaces the whole map */
+  kind_overrides: Partial<Record<PartKind, KindOverride>>;
+  /** a PATCH replaces the whole list */
+  song_overrides: SongOverride[];
 }
 
 export type EditSettingsPatch = Partial<EditSettings>;
@@ -581,5 +608,13 @@ export type ShotOp =
   | { op: "lock"; start: number; end: number }
   | { op: "unlock"; start: number; end: number }
   | { op: "set_camera"; t: number; camera_id: string }
+  /** the shot at t gets exactly `beats` beats (>= 1); its end edge moves, the next shot absorbs it */
+  | { op: "set_length"; t: number; beats: number }
+  /** the cut edge within half a beat of t moves to the beat nearest `to` */
+  | { op: "move_edge"; t: number; to: number }
+  /** the shot at t splits at the beat nearest t */
+  | { op: "split"; t: number }
+  /** the shot at t absorbs the next one, keeping its camera */
+  | { op: "merge_next"; t: number }
   /** undo / redo: put this edit's shots, settings and seed back */
   | { op: "restore"; edit: Edit };

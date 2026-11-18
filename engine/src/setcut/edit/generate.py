@@ -83,6 +83,38 @@ def targets(ratios: dict[str, int], camera_ids: list[str]) -> dict[str, float]:
     return {c: (v / tot if tot > 0 else 0.0) for c, v in raw.items()}
 
 
+class MixTargets:
+    """The ratio targets in force at a time. Most specific wins: the section's (part override),
+    the part kind's, the containing song's, then the whole set's."""
+
+    def __init__(self, a: EffectiveAnalysis, s: EditSettings, camera_ids: list[str]):
+        self.a = a
+        self.whole = targets(s.ratios, camera_ids)
+        self.part: dict[str, dict[str, float]] = {}
+        for o in s.part_overrides:
+            part = _containing(a.parts, o.t)
+            if part is not None and o.ratios:  # an empty mix is not set: the next level applies
+                self.part[part.id] = targets(o.ratios, camera_ids)
+        self.kind = {k: targets(o.ratios, camera_ids) for k, o in s.kind_overrides.items() if o.ratios}
+        self.song: dict[str, dict[str, float]] = {}
+        for o in s.song_overrides:
+            song = _containing(a.songs, o.t)
+            if song is not None and o.ratios:
+                self.song[song.id] = targets(o.ratios, camera_ids)
+        self.kind_of = {p.id: p.kind for p in a.parts}
+
+    def at(self, part_id: str | None, t: float) -> dict[str, float]:
+        if part_id in self.part:
+            return self.part[part_id]
+        if self.kind_of.get(part_id) in self.kind:
+            return self.kind[self.kind_of[part_id]]
+        if self.song:
+            song = _containing(self.a.songs, t)
+            if song is not None and song.id in self.song:
+                return self.song[song.id]
+        return self.whole
+
+
 class _Beats:
     """Beat positions (fractional beat index) and nominal rate at any time."""
 
@@ -198,6 +230,7 @@ class _Open:
     cut: CutKind
     part_id: str | None
     rate: int
+    level: str | None = None  # the level `rate` came from; None unless the rate placed the start
     flags: set = field(default_factory=set)
 
 
@@ -212,12 +245,8 @@ class _Gen:
         self.rng = Generator(PCG64(seed))
         self.beats = _Beats(a, s)
         self.cands = candidates(a, s)
-        self.global_t = targets(s.ratios, self.ids)
-        self.part_t: dict[str, dict[str, float]] = {}
-        for o in s.part_overrides:
-            part = _containing(a.parts, o.t)
-            if part is not None and o.ratios is not None:
-                self.part_t[part.id] = targets(o.ratios, self.ids)
+        self.mix = MixTargets(a, s, self.ids)
+        self.global_t = self.mix.whole
         self.vis_t = np.sort([d.t for d in a.drops if d.visible])
         self.glob: dict[str, float] = {c: 0.0 for c in self.ids}
         self.glob_tot = 0.0
@@ -235,8 +264,8 @@ class _Gen:
     def stretch_of(self, t: float) -> int:
         return int(np.searchsorted(self.vis_t, t + _EPS, "right"))
 
-    def targets_at(self, part_id: str | None) -> dict[str, float]:
-        return self.part_t.get(part_id, self.global_t) if part_id else self.global_t
+    def targets_at(self, part_id: str | None, t: float) -> dict[str, float]:
+        return self.mix.at(part_id, t)
 
     def account(self, t0: float, t1: float, cam: str | None) -> None:
         if cam is None or cam not in self.glob or t1 <= t0:
@@ -326,6 +355,7 @@ class _Gen:
         self.out.append(Shot(
             start=open_.start, end=end, camera_id=open_.cam, recording_id=open_.rid,
             part_id=open_.part_id, cut=open_.cut, alive=round(alive, 4),
+            rate=open_.rate if open_.level is not None else None, level=open_.level,
             flags=[f for f in order if f in flags]))
 
     # ---------------------------------------------------------------- walk
@@ -362,7 +392,7 @@ class _Gen:
             forced = first or c.forced
             part = self.part_at(p)
             part_id = c.part_id if c is not None else (part.id if part else None)
-            targ = self.targets_at(part_id)
+            targ = self.targets_at(part_id, p)
             cov = {}
             for tr in self.tracks:
                 rid = covers(tr, p, q, self.recs)
@@ -421,7 +451,10 @@ class _Gen:
                     self.close(open_, p)
                 if cam is not None and rid is None:
                     rid = cov.get(cam)
-                open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate)
+                # a rate-placed cut (on a beat, or nudged onto a kick) keeps its reason; forced, start and lock don't
+                placed = c is not None and not c.forced and kind in ("beat", "kick")
+                open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate,
+                              level=c.level if placed else None)
                 if nf:
                     open_.flags.add("no_footage")
                 elif cam is not None and zero_only:

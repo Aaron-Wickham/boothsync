@@ -6,6 +6,14 @@ import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
 import MotionLane from "../components/MotionLane";
 import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
+import { CutsPanel } from "../components/CutsPanel";
+import { useCutsLevel } from "../components/cuts/useCutsLevel";
+import { customMarks, whyText } from "../lib/ladder";
+import { useAsk } from "../components/cuts/Ask";
+import { askResetMix } from "../components/cuts/levels";
+
+const NO_MAP = { songs: [], parts: [], drops: [] };
+
 import { PartEffects } from "../components/EffectsSection";
 import { ClipAction, clipAddable } from "../components/ClipAction";
 import { ClipList, ClipsPanel } from "../components/ClipList";
@@ -20,7 +28,7 @@ import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide, { sidePrimary } from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
-import { plural } from "../lib/editPanel";
+import { cutWords, plural } from "../lib/editPanel";
 import { snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -545,6 +553,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (map.selection) setEditSel(null);
   }, [map.selection]);
+
   // auto-follow is suspended for the whole drag and comes back on release; playback never pauses
   const followBeforeDrag = useRef<boolean | null>(null);
   const onDragActive = useCallback(
@@ -637,14 +646,44 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- one undo history over the song map, the edit and the clip bank, in time order (UX spec Ruling 7) ----
   const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
-  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak });
+  // the Cuts step says "cut" in every message (the edit's verbs and undo labels say "shot" elsewhere)
+  const onCutsStep = step === "cuts";
+  const editSpeak = useCallback((text: string) => speak(onCutsStep ? cutWords(text) : text), [speak, onCutsStep]);
+  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak: editSpeak, data: mapData });
+  // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
+  const opTick = actions.opTick;
+  const shotsNow = useRef(shots);
+  shotsNow.current = shots;
+  /** which end of the selected cut stays put through the next shot op: its end when its start edge was dragged */
+  const followEdge = useRef<"start" | "end">("start");
+  /** a dragged edge drawn where it was dropped until the engine answers */
+  const [heldEdge, setHeldEdge] = useState<{ edge: "start" | "end"; to: number } | null>(null);
+  useEffect(() => {
+    if (!opTick) return;
+    const by = followEdge.current;
+    followEdge.current = "start";
+    setHeldEdge(null);
+    setEditSel((sel) => {
+      if (sel?.kind !== "shot") return sel;
+      const at = shotAt(shotsNow.current, by === "end" ? sel.end - 1e-6 : sel.start + 1e-6);
+      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at) : sel;
+    });
+  }, [opTick]);
+  // a refused or failed op ticks nothing: the next op follows the cut's start again, and a held edge goes back
+  const opFailed = actions.opFail;
+  const saveFailed = actions.saveFail;
+  useEffect(() => {
+    if (!opFailed && !saveFailed) return;
+    followEdge.current = "start";
+    setHeldEdge(null);
+  }, [opFailed, saveFailed]);
   const tops = { mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
   const stepEdit = (dir: "undo" | "redo") => {
-    if (actions.blocked) return speak(actions.blocked);
+    if (actions.blocked) return editSpeak(actions.blocked);
     const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
-    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && editSpeak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
   const stepClips = (dir: "undo" | "redo") => {
     if (readOnly) return speak(ENGINE_DOWN);
@@ -696,9 +735,38 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     goClips(!onClips);
     setPendingFocus({ clips: !onClips });
   };
+  // the Cuts row's edges: a drag (either edge) or ⌥← ⌥→ (the end edge, one beat); the engine snaps, locks and may refuse
+  const { moveEdge } = actions;
+  const opState = useRef({ blocked: actions.blocked, busy: actions.busy });
+  opState.current = { blocked: actions.blocked, busy: actions.busy };
+  const onCutEdge = useCallback(
+    (edge: "start" | "end", from: number, to: number) => {
+      // blocked: moveEdge only says why; nothing will answer, so nothing is held or followed
+      if (!opState.current.blocked) {
+        followEdge.current = edge === "start" ? "end" : "start";
+        setHeldEdge({ edge, to });
+      }
+      moveEdge(from, to);
+    },
+    [moveEdge],
+  );
+  const moveCutEdge = (start: number, dir: 1 | -1) => {
+    const cut = shotAt(shots, start + 1e-6);
+    if (!cut) return;
+    if (dir === 1 && cut === shots[shots.length - 1]) return editSpeak("That's the last cut.");
+    let to: number | null = null;
+    for (const b of mapData?.grid.beats ?? []) {
+      if (dir === 1 && b.t > cut.end + 1e-3) {
+        to = b.t;
+        break;
+      }
+      if (dir === -1 && b.t < cut.end - 1e-3) to = b.t;
+    }
+    if (to !== null) onCutEdge("end", cut.end, to);
+  };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
+    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak: editSpeak, moveCutEdge: onCutsStep && hasEdit ? moveCutEdge : null,
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -731,6 +799,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       if (dropsKey.current?.(e)) return;
       // song map keys first: ⇧N, ⇧B, ⌥ arrows and ⌘Z come before the modifier returns below
       if (k.mapKey(e)) return;
+      // ⌥← ⌥→ (Cuts, a cut selected): move its end edge one beat
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && k.moveCutEdge && k.editSel?.kind === "shot") {
+        e.preventDefault();
+        // one at a time: a tap while an op is in flight would move an edge that is about to change
+        if (!e.repeat && !k.actions.busy) k.moveCutEdge(k.editSel.start, e.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const now = live.current.t;
       const fr = live.current.frame;
@@ -866,22 +941,74 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const wholeSetEnd = shots.length ? shots[shots.length - 1].end : null;
   const wholeSet: EditRange | null = wholeSetStart !== null && wholeSetEnd !== null ? { start: wholeSetStart, end: wholeSetEnd } : null;
   const noRatios = !editView || Object.keys(editView.settings.ratios).length === 0;
+  // one camera with footage: no mix control shows, so the menu doesn't offer to reset one
+  const oneCamera = !!editView?.edit?.notes.some((n) => n.code === "one_camera");
   const defaults = useSaveDefaults(project.id, speak);
   const visibleDrops = mapData ? mapData.drops.filter((d) => d.visible).length : null;
+  /** set below, once the Cuts panel's level and question exist */
+  const resetMix = useRef<() => void>(() => {});
   const editMenu = useMemo<MenuItem[]>(
     () => [
       { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
       { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
-      { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
-      { label: "Reset camera mix", edit: true, disabled: noRatios, run: () => actions.setRatios({}) },
+      { label: onCutsStep ? "Unlock all cuts…" : "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
+      { label: "Reset camera mix", edit: true, disabled: noRatios || oneCamera, run: () => resetMix.current() },
       { label: "Use these settings for new projects", disabled: readOnly, run: defaults.save },
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, actions, videoView, toggleView, defaults.save, readOnly],
+    [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, onCutsStep, actions, videoView, toggleView, defaults.save, readOnly],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
+  // ---- the Cuts panel's ladder: the level the selection (or a crumb) picks ----
+  const cuts = useCutsLevel(hasEdit ? editSel : null, map.selection, map.resolved, mapData ?? null, shots);
+  const asker = useAsk(JSON.stringify(cuts.level));
+  // the ⋯ menu's Reset camera mix: on Cuts it asks like the panel's Reset to equal (at the whole set)
+  resetMix.current = () => {
+    if (step !== "cuts" || !editView?.edit) return actions.setRatios({});
+    cuts.setLevel({ kind: "set" });
+    askResetMix(asker, editView.settings, mapData ?? NO_MAP, actions);
+  };
+  // clicking empty timeline (not a cut, a section or any other block) means the whole set (spec §5.2)
+  const { reset: resetLevel } = cuts;
+  const bgLive = useRef({ editSel, mapSel: map.selection });
+  bgLive.current = { editSel, mapSel: map.selection };
+  const onBackground = useCallback(() => {
+    if (bgLive.current.editSel) selectShots(null);
+    if (bgLive.current.mapSel) setSelection(null);
+    resetLevel();
+  }, [selectShots, setSelection, resetLevel]);
+  const playheadIn = !!editSel && editSel.kind === "shot" && t >= editSel.start && t < editSel.end;
+  const fxOffNow = !fxPreview.on;
+  // the amber custom dots: sections, songs and cuts with their own setting (Cuts only)
+  const marks = useMemo(() => (step === "cuts" && editView?.edit && mapData ? customMarks(editView.settings, editView.edit, mapData) : undefined), [step, editView, mapData]);
+  const cutMarks = useMemo(() => marks?.filter((m) => m.level === "cut").map((m) => m.t), [marks]);
+  const ladder = useMemo(
+    () =>
+      step === "cuts" && editView?.edit
+        ? (blockedId: string | undefined) => (
+            <CutsPanel
+              project={project}
+              view={editView}
+              data={mapData ?? null}
+              level={cuts.level}
+              onLevel={cuts.setLevel}
+              actions={actions}
+              coverage={coverage}
+              blocks={blocksByCamera}
+              grid={mapData?.grid ?? null}
+              asker={asker}
+              playheadIn={playheadIn}
+              now={now}
+              fxOff={fxOffNow}
+              clip={clipUi}
+              blockedId={blockedId}
+            />
+          )
+        : undefined,
+    [step, editView, project, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi],
+  );
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   // the panel beside the video follows the step: Cuts the generator controls, Motion the Effects section, Clips the clip list
   const editPanel = showPanel && (step === "cuts" || step === "motion") ? (
@@ -898,6 +1025,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       onRetryLoad={retryEdit}
       drops={visibleDrops}
       defaults={defaults}
+      ladder={ladder}
     />
   ) : null;
   const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot } | null>(null);
@@ -929,7 +1057,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSettings = editView?.settings;
   const allDrops = mapData?.drops;
   // a part's own controls follow the step too: Cut every and Cameras on Cuts, Effects here on Motion (both on Drops, as before)
-  const partCuts = step === "cuts" || step === "drops";
+  // (on Cuts a section's Cut every and Camera mix are the panel's Section level)
+  const partCuts = step === "drops";
   const partFx = step === "motion" || step === "drops";
   const partExtras = useMemo(
     () =>
@@ -954,11 +1083,17 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const beatS = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
   const dropLines = useMemo(() => <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />, [mapData, view, widthPx, ms.dim]);
   const editNote = editLaneNote(editView, edit.error);
+  // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
+  const cutWhy = useMemo(() => (onCutsStep && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [onCutsStep, mapData]);
+  const cutEdges = useMemo(
+    () => (onCutsStep && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge, busy: !!actions.busy } : null),
+    [onCutsStep, mapData, actions.blocked, onCutEdge, heldEdge, actions.busy],
+  );
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane
     ? {
         chips,
-        head: <EditLaneHead view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
+        head: <EditLaneHead noun={onCutsStep ? "cut" : "shot"} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -977,6 +1112,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             onSeek={seekTo}
             onDragActive={onDragActive}
             onPan={panView}
+            marks={cutMarks}
+            why={cutWhy}
+            edgeDrag={cutEdges}
           />
         ),
         motion: <MotionLane shots={shots} view={view} widthPx={widthPx} overlay={dropLines} />,
@@ -1038,7 +1176,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const watchK = found.length ? (nextI >= 0 ? nextI : 0) : -1;
   const watchDrop = watchK >= 0 ? found[watchK] : null;
   // the side panel below shows its own amber (Re-run analysis, Make it a drop): the strip then has none
-  const sideAmber = master !== "unset" && !(editSel && hasEdit) && showSongMapSide && sidePrimary(ms, map.analysisJob, map.resolved);
+  // the shot inspector beside the timeline (not on Cuts: a cut is a level of the Cuts panel there)
+  const shotSide = !!editSel && hasEdit && step !== "cuts";
+  const sideAmber = master !== "unset" && !shotSide && showSongMapSide && sidePrimary(ms, map.analysisJob, map.resolved);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
       ? `Drops first: ${progress.found - progress.confirmed} to confirm, ${progress.maybeLeft} ${progress.maybeLeft === 1 ? "maybe" : "maybes"} left`
@@ -1213,6 +1353,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onPan={pan}
         edit={editSlot}
         rows={stepRows(step)}
+        onBackground={step === "cuts" ? onBackground : undefined}
         clipMarks={master !== "unset" ? clipMarks : undefined}
         songMap={{
           head: (
@@ -1240,6 +1381,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               editor={mapUi.stripEditor}
               hidePossible={!showSuggested}
               hideWarnings={!showWarnings}
+              marks={marks}
             />
           ),
           masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
@@ -1247,10 +1389,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           gridDim: ms.dim,
         }}
       />
-      {master !== "unset" && editSel && hasEdit && editView && (
+      {master !== "unset" && shotSide && editSel && editView && (
         <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />
       )}
-      {master !== "unset" && !(editSel && hasEdit) && !showSongMapSide && (
+      {master !== "unset" && !shotSide && !showSongMapSide && (
         <DropsPanel
           projectId={project.id}
           state={ms}
@@ -1272,7 +1414,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           announce={map.announce}
         />
       )}
-      {master !== "unset" && !(editSel && hasEdit) && showSongMapSide && (
+      {master !== "unset" && !shotSide && showSongMapSide && (
         <TimelineSide
           onBack={onDrops ? backToDrops : undefined}
           state={ms}
@@ -1292,7 +1434,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         />
       )}
       {mapUi.dialog}
-      <UnlockDialog actions={actions} />
+      <UnlockDialog actions={actions} noun={onCutsStep ? "cut" : "shot"} />
       {shotMenu && (
         <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Shot actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
       )}

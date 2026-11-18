@@ -11,6 +11,7 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   autoRateText,
   clampPercent,
+  cutWords,
   clampTyped,
   ENERGIES,
   energyHelp,
@@ -259,6 +260,8 @@ export interface EditPanelProps {
   defaults: SaveDefaults;
   /** the step the panel is shown on: Cuts has the generator controls, Motion the Effects section */
   step: PanelStep;
+  /** Cuts with an edit: the editing ladder (CutsPanel) in place of Re-roll, Energy and the mix */
+  ladder?: (blockedId: string | undefined) => ReactNode;
 }
 
 export type PanelStep = "cuts" | "motion";
@@ -283,7 +286,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step, ladder }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
   const name = PANEL_NAME[step];
@@ -333,7 +336,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const energyOff = oneCamera || !!blocked;
   const reasonIds = { all: `${uid}-all`, sel: `${uid}-sel`, gen: `${uid}-gen`, energy: `${uid}-energy`, blocked: `${uid}-blocked` };
   const bid = blocked ? reasonIds.blocked : undefined;
-  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)];
+  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)].map((t) => (onCuts ? cutWords(t) : t));
 
   const energy = (
     <div className="stack-tight">
@@ -490,6 +493,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
               </p>
             )}
 
+            {ladder ? ladder(bid) : (
+            <>
             <div className="stack-tight">
               <div className="row wrap" data-tour="reroll">
                 {target && (
@@ -508,11 +513,13 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
             {energy}
             {!oneCamera && cams.length > 0 && mix}
+            </>
+            )}
 
             <div className="stats stack-tight">
               <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>
               <p className="muted help">How much moves on screen, 0–100.</p>
-              <p className="muted">{`${plural(edit.stats.shots, "shot")} · median ${edit.stats.median_shot_beats} beats`}</p>
+              <p className="muted">{`${plural(edit.stats.shots, onCuts ? "cut" : "shot")} · median ${edit.stats.median_shot_beats} beats`}</p>
             </div>
           </>
         )}
@@ -557,12 +564,13 @@ export const EditPanel = memo(EditPanelImpl);
 
 // ---- Unlock all dialog --------------------------------------------------------------------------------
 
-export function UnlockDialog({ actions }: { actions: EditActions }) {
+/** `noun`: "cut" on the Cuts step, "shot" elsewhere. */
+export function UnlockDialog({ actions, noun = "shot" }: { actions: EditActions; noun?: "shot" | "cut" }) {
   const ask = actions.unlockAsk;
   if (!ask) return null;
   return (
-    <ConfirmDialog title="Unlock all shots?" confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
-      {`${plural(ask.k, "locked shot")} can then change on the next re-roll. You can undo this.`}
+    <ConfirmDialog title={`Unlock all ${noun}s?`} confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
+      {`${plural(ask.k, `locked ${noun}`)} can then change on the next re-roll. You can undo this.`}
     </ConfirmDialog>
   );
 }

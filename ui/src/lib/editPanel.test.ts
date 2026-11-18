@@ -7,6 +7,9 @@ import {
   energyHelp,
   equalPercent,
   generateBlock,
+  kindDefault,
+  rampSteps,
+  scaleRate,
   mixReason,
   mixTotal,
   partOverrideAt,
@@ -61,6 +64,7 @@ describe("copy", () => {
     expect(whyCut("beat")).toBe("On the beat");
     expect(whyCut("kick")).toBe("On a kick (beat unsure)");
     expect(whyCut("lock")).toBe("Next to a locked shot");
+    expect(whyCut("hand")).toBe("You placed this cut");
   });
 });
 
@@ -71,18 +75,41 @@ describe("part overrides are keyed by a time inside the part", () => {
     expect(partOverrideAt(list, part)).toEqual({ t: 305, rate: 4 });
     expect(withPartOverride(list, part, { rate: 16 })).toEqual([{ t: 305, rate: 16 }, { t: 500, rate: 8 }]);
     expect(withPartOverride(list, part, { rate: null })).toEqual([{ t: 500, rate: 8 }]);
-    expect(withPartOverride([], part, { rate: 2 })).toEqual([{ t: 300, rate: 2 }]);
+    expect(withPartOverride([], part, { rate: 2 })).toEqual([{ t: 355, rate: 2 }]);
     expect(withPartOverride([{ t: 305, rate: 4 }], part, { ratios: { c1: 50 } })).toEqual([{ t: 305, rate: 4, ratios: { c1: 50 } }]);
   });
 });
 
 describe("generateBlock: why Generate edit is disabled", () => {
-  const v = (over: Partial<EditView>): EditView => ({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over });
+  const v = (over: Partial<EditView>): EditView => ({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over });
   it("names the analysis state, or sync", () => {
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "running", pct: 42 })).toEqual({ text: "Waiting for the music analysis (42%).", link: false });
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "queued", pct: null })?.text).toBe("Music analysis is queued.");
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "failed", pct: null })?.text).toBe("Fix the music analysis in the song map first.");
     expect(generateBlock(v({ blocked_reason: "no_synced_camera" }), { phase: "ready", pct: null })).toEqual({ text: "Sync at least one camera to generate an edit.", link: true });
     expect(generateBlock(v({ status: "none" }), { phase: "ready", pct: null })).toBeNull();
+  });
+});
+
+describe("the engine's ramp_steps, kind defaults and Energy", () => {
+  it("ramps a build's quarters in powers of two, ties toward the end", () => {
+    expect(rampSteps(16, 2)).toEqual([16, 8, 4, 2]);
+    expect(rampSteps(8, 2)).toEqual([8, 4, 4, 2]);
+    expect(rampSteps(2, 8)).toEqual([2, 4, 4, 8]);
+    expect(rampSteps(32, 2)).toEqual([32, 16, 4, 2]);
+    expect(rampSteps(8, 8)).toEqual([8, 8, 8, 8]);
+  });
+  it("scales kind, song and default rates by Energy, clipped 2–32", () => {
+    expect(scaleRate(8, 0.5)).toBe(16);
+    expect(scaleRate(8, 2)).toBe(4);
+    expect(scaleRate(2, 2)).toBe(2);
+    expect(scaleRate(32, 0.5)).toBe(32);
+  });
+  it("gives each kind's default, a build's as its ramp", () => {
+    expect(kindDefault("drop", 1)).toBe(8);
+    expect(kindDefault("calm", 2)).toBe(8);
+    expect(kindDefault("build", 1)).toEqual([16, 2]);
+    expect(kindDefault("build", 0.5)).toEqual([32, 4]);
+    expect(kindDefault("build", 2)).toEqual([8, 2]);
   });
 });

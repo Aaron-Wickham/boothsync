@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal, Union
 import numpy as np
 from pydantic import BaseModel, Field
 
-from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
+from setcut.analysis.effective import EffectiveAnalysis, _containing, effective_analysis
 from setcut.analysis.features import BarFeatures
 from setcut.analysis.store import is_current
 from setcut.api.services import ApiError, Services
@@ -34,9 +34,20 @@ GROUP_FLAGS = {"no_footage", "held_ratio", "only_footage"}
 
 
 class InvalidOp(Exception):
-    def __init__(self, index: int, detail: str):
+    """`reason`: a plain-words refusal the UI can show as it is (None for a malformed op)."""
+
+    def __init__(self, index: int, detail: str, reason: str | None = None):
         super().__init__(detail)
-        self.index, self.detail = index, detail
+        self.index, self.detail, self.reason = index, detail, reason
+
+
+LAST_CUT = "That's the last cut."
+NEXT_SHORT = "The next cut would be shorter than a beat."
+PREV_SHORT = "The cut before would be shorter than a beat."
+CROSS_SONG = "A cut can't cross into the next song."
+SPLIT_SHORT = "Too short to split."
+NO_BEAT = "There's no beat there."
+NO_CUT = "There's no cut there."
 
 
 class LockOp(BaseModel):
@@ -62,7 +73,34 @@ class RestoreOp(BaseModel):
     edit: Edit
 
 
-ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp], Field(discriminator="op")]
+class SetLengthOp(BaseModel):
+    """The shot at `t` gets exactly `beats` grid beats: its end edge moves, the next shot absorbs it."""
+    op: Literal["set_length"]
+    t: float
+    beats: int = Field(ge=1)
+
+
+class MoveEdgeOp(BaseModel):
+    """The cut edge within half a beat of `t` moves to the beat nearest `to`."""
+    op: Literal["move_edge"]
+    t: float
+    to: float
+
+
+class SplitOp(BaseModel):
+    """The shot at `t` splits at the beat nearest `t`."""
+    op: Literal["split"]
+    t: float
+
+
+class MergeNextOp(BaseModel):
+    """The shot at `t` absorbs the next one, keeping its own camera."""
+    op: Literal["merge_next"]
+    t: float
+
+
+ShotOp = Annotated[Union[LockOp, UnlockOp, SetCameraOp, RestoreOp, SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp],
+                   Field(discriminator="op")]
 
 
 class ShotOpsBody(BaseModel):
@@ -307,6 +345,10 @@ class EditService:
                     err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_settings", "detail": f"{where}: {err.get('msg')}"}) from None
+                for kind, o in p.edit_settings.kind_overrides.items():
+                    if o.ramp is not None and kind != "build":
+                        raise ApiError(400, {"error": "invalid_settings",
+                                             "detail": f"kind_overrides.{kind}.ramp: only a build has a ramp"})
 
             self.svc.mutate(pid, apply)
             c = self._ctx(pid)
@@ -385,6 +427,10 @@ class EditService:
             return cur.model_copy(update={"shots": shots})
         if isinstance(op, SetCameraOp):
             return self._set_camera(i, op, cur, c, tracks)
+        if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
+            out = _Edges(i, cur, c, tracks).apply(op)
+            _check_contiguous(out, c)
+            return out
         return self._restore(i, op.edit, c)
 
     def _set_camera(self, i: int, op: SetCameraOp, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
@@ -429,3 +475,163 @@ class EditService:
             if s.recording_id is not None and s.recording_id not in owned.get(s.camera_id, ()):
                 raise InvalidOp(i, f"shot {k}: recording does not belong to its camera")
         return e.model_copy(deep=True)
+
+
+def _check_contiguous(e: Edit, c: Ctx) -> None:
+    """An edge op must leave the edit contiguous from 0 to the set's end: a bug otherwise (500)."""
+    sh = e.shots
+    ok = bool(sh) and abs(sh[0].start) <= EPS and abs(sh[-1].end - c.a.duration_s) <= 1e-3 and all(
+        s.end > s.start for s in sh) and all(abs(x.end - y.start) <= EPS for x, y in zip(sh, sh[1:]))
+    if not ok:
+        raise RuntimeError("shot op left the edit non-contiguous")
+
+
+class _Edges:
+    """Hand edits of a shot's edges (set_length, move_edge, split, merge_next). Every edge lands on
+    a grid beat (any confidence: the user places it); a shot's length is the grid beats in
+    [start, end). Each op locks the shots whose start or end it changes; a moved or new edge is a
+    "hand" cut with no rate reason. The result stays contiguous from 0 to the set's end."""
+
+    def __init__(self, i: int, cur: Edit, c: Ctx, tracks: list[CamTrack]):
+        assert c.a is not None
+        self.i, self.cur, self.c = i, cur, c
+        self.by_cam = {t.camera_id: t for t in tracks}
+        self.bt = np.array([b.t for b in c.a.grid.beats], float)
+        # the songs after the first: an edge may sit on one, never pass over or leave one
+        self.song_starts = [s.start for s in c.a.songs[1:]]
+
+    def refuse(self, reason: str):
+        return InvalidOp(self.i, reason, reason)
+
+    # ---------------------------------------------------------------- beats
+
+    def first_beat(self, x: float) -> int:
+        """Index of the first grid beat at or after x."""
+        return int(np.searchsorted(self.bt, x - EPS, "left"))
+
+    def count(self, a: float, b: float) -> int:
+        """Grid beats in [a, b)."""
+        return max(0, self.first_beat(b) - self.first_beat(a))
+
+    def half_beat(self, k: int) -> float:
+        bt = self.bt
+        if len(bt) < 2:
+            return 0.25
+        lo, hi = max(0, k - 1), min(len(bt) - 1, k + 1)
+        return float(bt[hi] - bt[lo]) / (2 * (hi - lo))
+
+    def nearest_beat(self, x: float) -> float:
+        """The grid beat nearest x, refused when none is within half a beat."""
+        bt = self.bt
+        if not len(bt):
+            raise self.refuse(NO_BEAT)
+        k = int(np.clip(np.searchsorted(bt, x), 0, len(bt) - 1))
+        if k > 0 and abs(bt[k - 1] - x) <= abs(bt[k] - x):
+            k -= 1
+        if abs(bt[k] - x) > self.half_beat(k) + EPS:
+            raise self.refuse(NO_BEAT)
+        return float(bt[k])
+
+    def crosses_song(self, e0: float, e1: float) -> bool:
+        """Whether an edge moving from e0 to e1 passes over or leaves a song's start."""
+        lo, hi = min(e0, e1), max(e0, e1)
+        return any(lo - EPS <= x <= hi + EPS and abs(x - e1) > EPS for x in self.song_starts)
+
+    # ---------------------------------------------------------------- shots
+
+    def at(self, t: float) -> int:
+        shots = self.cur.shots
+        k = next((k for k, s in enumerate(shots) if s.start - EPS <= t < s.end - EPS), None)
+        if k is None and shots and abs(t - shots[-1].end) <= EPS:
+            k = len(shots) - 1
+        if k is None:
+            raise InvalidOp(self.i, "no shot at that time")
+        return k
+
+    def refit(self, s: Shot, start: float, end: float, **update) -> Shot:
+        """`s` over [start, end), locked: its camera's covering recording, alive and flags for the new span."""
+        c = self.c
+        flags = [f for f in s.flags if f not in GROUP_FLAGS and f != "held_unsure"]
+        rid, alive = s.recording_id, 0.0
+        track = self.by_cam.get(s.camera_id) if s.camera_id is not None else None
+        if track is None:  # no camera (black), or one with no footage track: no picture
+            flags = ["no_footage", *flags]
+        else:
+            rid = covers(track, start, end, c.recs)
+            if rid is None:
+                flags = ["no_footage", *flags]
+                mine = [r.id for cam in c.project.cameras if cam.id == s.camera_id for r in cam.recordings]
+                rid = most_overlap(mine, c.recs, start, end)
+            alive = alive_over(track, start, end) if rid is not None and "no_footage" not in flags else 0.0
+        if any(min(end, u1) - max(start, u0) > EPS for u0, u1 in c.a.grid.unsure):
+            flags.append("held_unsure")
+        return s.model_copy(update={"start": start, "end": end, "recording_id": rid, "alive": round(alive, 4),
+                                    "flags": flags, "locked": True, **update})
+
+    def hand(self, s: Shot, start: float, end: float) -> Shot:
+        """`s` with a new start edge the user placed."""
+        part = _containing(self.c.a.parts, start)
+        return self.refit(s, start, end, cut="hand", rate=None, level=None, part_id=part.id if part else None)
+
+    def done(self, shots: list[Shot]) -> Edit:
+        return self.cur.model_copy(update={"shots": shots})
+
+    def move(self, k: int, e1: float) -> Edit:
+        """The edge between shots k and k+1 moves to e1 (a grid beat)."""
+        shots = list(self.cur.shots)
+        left, right = shots[k], shots[k + 1]
+        if self.crosses_song(left.end, e1):
+            raise self.refuse(CROSS_SONG)
+        if e1 >= right.end - EPS or self.count(e1, right.end) < 1:
+            raise self.refuse(NEXT_SHORT)
+        if e1 <= left.start + EPS or self.count(left.start, e1) < 1:
+            raise self.refuse(PREV_SHORT)
+        if abs(e1 - left.end) <= EPS:
+            return self.cur
+        shots[k] = self.refit(left, left.start, e1)
+        shots[k + 1] = self.hand(right, e1, right.end)
+        return self.done(shots)
+
+    # ---------------------------------------------------------------- ops
+
+    def apply(self, op) -> Edit:
+        if isinstance(op, SetLengthOp):
+            k = self.at(op.t)
+            if k == len(self.cur.shots) - 1:
+                raise self.refuse(LAST_CUT)
+            s = self.cur.shots[k]
+            j = self.first_beat(s.start) + op.beats
+            if j >= len(self.bt):
+                nxt = self.cur.shots[k + 1]
+                if self.crosses_song(s.end, nxt.end):
+                    raise self.refuse(CROSS_SONG)
+                raise self.refuse(NEXT_SHORT)
+            return self.move(k, float(self.bt[j]))
+        if isinstance(op, MoveEdgeOp):
+            shots = self.cur.shots
+            edges = [(abs(shots[k + 1].start - op.t), k) for k in range(len(shots) - 1)]
+            near = min(edges, default=None)
+            kb = self.first_beat(op.t)
+            if near is None or near[0] > self.half_beat(min(kb, max(0, len(self.bt) - 1))) + EPS:
+                raise self.refuse(NO_CUT)
+            return self.move(near[1], self.nearest_beat(op.to))
+        if isinstance(op, SplitOp):
+            k = self.at(op.t)
+            s = self.cur.shots[k]
+            if self.count(s.start, s.end) < 2:
+                raise self.refuse(SPLIT_SHORT)
+            b = self.nearest_beat(op.t)
+            if b <= s.start + EPS or b >= s.end - EPS or self.count(s.start, b) < 1 or self.count(b, s.end) < 1:
+                raise self.refuse(NO_BEAT)  # the nearest beat is this shot's own edge
+            shots = list(self.cur.shots)
+            shots[k:k + 1] = [self.refit(s, s.start, b), self.hand(s, b, s.end)]
+            return self.done(shots)
+        k = self.at(op.t)  # merge_next
+        if k == len(self.cur.shots) - 1:
+            raise self.refuse(LAST_CUT)
+        shots = list(self.cur.shots)
+        s, nxt = shots[k], shots[k + 1]
+        if any(abs(x - nxt.start) <= EPS for x in self.song_starts):
+            raise self.refuse(CROSS_SONG)  # the edge it would remove is a song's start
+        shots[k:k + 2] = [self.refit(s, s.start, nxt.end)]
+        return self.done(shots)

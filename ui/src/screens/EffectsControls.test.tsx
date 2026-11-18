@@ -39,7 +39,7 @@ const set012 = () =>
     sync: { r1: placed(100), r2: placed(50) },
   });
 
-const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const ev = (kind: ShotEffect["kind"], start: number, over: Partial<ShotEffect> = {}): ShotEffect => ({
   kind, start, end: start + 2, amount: 0.5, scale_from: null, scale_to: null, decay_s: 2, ...over,
 });
@@ -351,13 +351,14 @@ describe("Part inspector: Effects here", () => {
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [] }));
   });
 
-  it("lives on Motion: on Cuts the part shows Cut every and no Effects here, and the panel has no Effects section", async () => {
+  it("lives on Motion: on Cuts the part's Cut every is in the Cuts panel, no Effects here, and the panel has no Effects section", async () => {
     renderScreen("/p/p1/cuts");
     const side = await selectPart(/^Calm, Song 1/);
-    expect(side.getByRole("radiogroup", { name: "Cut every" })).toBeInTheDocument();
     expect(side.queryByText("Effects here")).toBeNull();
     expect(screen.queryByTestId("effects")).toBeNull();
-    expect(within(screen.getByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" })).toBeInTheDocument();
+    const cuts = within(screen.getByRole("region", { name: "Edit controls" }));
+    expect(cuts.getByRole("radiogroup", { name: "Cut every" })).toBeInTheDocument();
+    expect(cuts.getByRole("button", { name: "Re-roll this section" })).toBeInTheDocument();
   });
 
   it("on Motion the part has Effects here and no Cut every", async () => {

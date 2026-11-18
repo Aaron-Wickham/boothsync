@@ -40,7 +40,7 @@ const set012 = () =>
     sync: { r1: placed(100), r2: placed(50) },
   });
 
-const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
@@ -197,10 +197,11 @@ describe("Add as clip", () => {
   it("a range of shots adds a span clip with the engine's time-range name; a single shot has none", async () => {
     a.patchClips.mockResolvedValue(result([clip("c3", { start: 100, end: 700, name: "Song 1 · 1:40–11:40", auto_name: false, source: "span", drop_t: null, drop_n: null, bars: 300 })], "c3"));
     renderScreen();
+    // on Cuts a cut and a range of cuts are levels of the Cuts panel ("Edit controls")
     await press(75);
-    expect(screen.getByRole("region", { name: "Shot details" })).not.toHaveTextContent("Add as clip");
+    expect(screen.getByRole("region", { name: "Edit controls" })).not.toHaveTextContent("Add as clip");
     await press(250, { shift: true });
-    const insp = within(await screen.findByRole("region", { name: "Shot details" }));
+    const insp = within(await screen.findByRole("region", { name: "Edit controls" }));
     fireEvent.click(await insp.findByRole("button", { name: "Add as clip" }));
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_span", start: 100, end: 700 }]));
     expect(await insp.findByText("In clips as Song 1 · 1:40–11:40.")).toBeInTheDocument();
@@ -238,7 +239,7 @@ describe("Add as clip", () => {
     renderScreen();
     await press(75);
     await press(250, { shift: true });
-    await screen.findByRole("region", { name: "Shot details" });
+    await within(await screen.findByRole("region", { name: "Edit controls" })).findByRole("heading", { name: /^Applies to/ });
     key("KeyC");
     key("KeyC");
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));

@@ -32,13 +32,16 @@ export class ApiError extends Error {
   status: number;
   code: string;
   detail: string;
+  /** a refusal in plain words the UI can show as it is (a shot op the engine won't do); absent otherwise */
+  reason?: string;
 
-  constructor(status: number, code: string, detail = "") {
+  constructor(status: number, code: string, detail = "", reason?: string) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    if (reason) this.reason = reason;
   }
 }
 
@@ -68,7 +71,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     const code = typeof data?.error === "string" ? data.error : `http_${res.status}`;
     // Engine errors carry `detail`, sometimes `path`; FastAPI validation errors carry a `detail` list.
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
-    throw new ApiError(res.status, code, detail);
+    throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined);
   }
   return (await res.json()) as T;
 }

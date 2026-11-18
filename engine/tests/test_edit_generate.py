@@ -10,15 +10,17 @@ from test_edit_cadence import P, make
 
 from setcut.edit.cadence import MIN_BEATS, candidates, rate_per_beat
 from setcut.edit.footage import covers, footage_tracks, recording_spans
-from setcut.edit.generate import ROLE_ORDER, generate, reroll_range, role_rank
+from setcut.edit.generate import ROLE_ORDER, MixTargets, generate, reroll_range, role_rank
 from setcut.edit.models import Edit, Shot
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import (
     Camera,
     EditSettings,
+    KindOverride,
     PartOverride,
     Project,
     Recording,
+    SongOverride,
     SyncResult,
 )
 
@@ -225,6 +227,47 @@ def test_per_part_ratios_replace_global_targets():
     assert share(0, mid, "a") > 0.6
     assert share(mid, a.duration_s, "a") < 0.4
     assert {c.camera_id: c.target for c in e.stats.shares} == pytest.approx({"a": 0.7, "b": 0.3})
+
+
+def test_mix_precedence_section_kind_song_whole_set():
+    a = make(200, parts=[("drop", 0, 50), ("drop", 50, 100), ("calm", 100, 150)], songs=[(0, 100), (100, 200)])
+    ids = ["a", "b"]
+    s = EditSettings(ratios={"a": 90, "b": 10},
+                     kind_overrides={"drop": KindOverride(ratios={"a": 20, "b": 80}), "calm": KindOverride(rate=4)},
+                     song_overrides=[SongOverride(t=120 * P, ratios={"a": 40, "b": 60}),
+                                     SongOverride(t=10 * P, ratios={"a": 70, "b": 30})],
+                     part_overrides=[PartOverride(t=60 * P, ratios={"a": 50, "b": 50})])
+
+    def at(s, beat):
+        part = next((p for p in a.parts if p.start <= beat * P < p.end), None)
+        return MixTargets(a, s, ids).at(part.id if part else None, beat * P)["a"]
+
+    assert at(s, 10) == pytest.approx(0.2)  # kind beats song
+    assert at(s, 60) == pytest.approx(0.5)  # section beats kind
+    assert at(s, 120) == pytest.approx(0.4)  # calm has only a rate: the song's mix
+    assert at(s, 170) == pytest.approx(0.4)  # outside a part: the song
+    no_kind = s.model_copy(update={"kind_overrides": {}})
+    assert at(no_kind, 10) == pytest.approx(0.7) and at(no_kind, 60) == pytest.approx(0.5)
+    no_song = no_kind.model_copy(update={"song_overrides": []})
+    assert at(no_song, 10) == pytest.approx(0.9) and at(no_song, 170) == pytest.approx(0.9)
+    # a song override in no song is ignored
+    lost = EditSettings(song_overrides=[SongOverride(t=999.0, ratios={"a": 0, "b": 100})])
+    assert at(lost, 10) == pytest.approx(0.5)
+
+
+def test_kind_ratios_steer_the_cut():
+    a = make(1600, parts=[("drop", 0, 800), ("calm", 800, 1600)], drops=[dict(beat=0)])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    s = EditSettings(ratios={"a": 70, "b": 30}, kind_overrides={"calm": KindOverride(ratios={"a": 30, "b": 70})})
+    e = gen(a, tracks, recs, s)
+    mid = 800 * P
+
+    def share(lo, hi, cam):
+        return sum(min(x.end, hi) - max(x.start, lo) for x in e.shots
+                   if x.camera_id == cam and x.end > lo and x.start < hi) / (hi - lo)
+
+    assert share(0, mid, "a") > 0.6
+    assert share(mid, a.duration_s, "a") < 0.4
 
 
 # ------------------------------------------------------------------ grid contract
@@ -632,3 +675,64 @@ def test_custom_role_ranks_like_other():
     assert [role_rank(r) for r in order] == sorted(role_rank(r) for r in order) == list(range(7))
     assert ROLE_ORDER == dict(zip(order, range(7)))
     assert role_rank("Behind the bar") == role_rank("other") == 6
+
+
+# ------------------------------------------------------------------ cut reasons (Phase 4b)
+
+
+def test_every_cut_knows_the_level_and_rate_that_placed_it():
+    a = make(800, parts=[("drop", 0, 200), ("drop", 200, 400), ("calm", 400, 600), ("groove", 600, 800)],
+             drops=[dict(beat=0), dict(beat=200)], songs=[(0, 600), (600, 800)])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    s = EditSettings(part_overrides=[PartOverride(t=250 * P, rate=4)],
+                     kind_overrides={"drop": KindOverride(rate=16)},
+                     song_overrides=[SongOverride(t=10 * P, rate=2)])
+    e = gen(a, tracks, recs, s)
+
+    def placed(lo, hi):
+        return [x for x in e.shots if lo * P <= x.start < hi * P and x.cut == "beat"]
+
+    assert {(x.level, x.rate) for x in placed(0, 200)} == {("kind", 16)}  # kind beats song
+    assert {(x.level, x.rate) for x in placed(200, 400)} == {("section", 4)}
+    assert {(x.level, x.rate) for x in placed(400, 600)} == {("song", 2)}  # calm has no kind rate
+    assert {(x.level, x.rate) for x in placed(600, 800)} == {("set", 8)}  # groove at Normal
+    for x in e.shots:
+        if x.cut not in ("beat", "kick"):
+            assert x.rate is None and x.level is None, x
+    assert e.shots[0].cut == "start" and any(x.cut == "drop" for x in e.shots)
+
+
+def test_a_kind_ramp_is_kind_level_and_energy_keeps_the_set_level():
+    a = make(160, parts=[("build", 0, 64), ("drop", 64, 160)], drops=[dict(beat=64)])
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    e = gen(a, tracks, recs, EditSettings(energy=2, kind_overrides={"build": KindOverride(ramp=(8, 4))}))
+    assert {x.level for x in e.shots if x.cut == "beat" and x.start < 64 * P} == {"kind"}
+    assert {(x.level, x.rate) for x in e.shots if x.cut == "beat" and x.start >= 64 * P} == {("set", 4)}
+
+
+def test_an_old_shot_has_no_rate_or_level():
+    old = Shot.model_validate({"start": 0, "end": 1, "camera_id": "a", "recording_id": "a-r", "cut": "beat"})
+    assert old.rate is None and old.level is None
+    assert Shot.model_validate({**old.model_dump(), "cut": "hand"}).cut == "hand"
+
+
+def test_an_empty_override_mix_is_not_set_and_the_next_level_applies():
+    a = make(200, parts=[("drop", 0, 100), ("calm", 100, 200)], songs=[(0, 200)])
+    s = EditSettings(ratios={"a": 90, "b": 10}, kind_overrides={"drop": KindOverride(ratios={})},
+                     song_overrides=[SongOverride(t=1.0, ratios={})],
+                     part_overrides=[PartOverride(t=150 * P, ratios={})])
+    m = MixTargets(a, s, ["a", "b"])
+    assert m.at("p1", 10 * P)["a"] == pytest.approx(0.9)
+    assert m.at("p2", 150 * P)["a"] == pytest.approx(0.9)
+
+
+def test_a_rate_cut_nudged_onto_a_kick_keeps_its_reason_and_a_forced_kick_has_none():
+    a = make(200, parts=[("drop", 0, 200)], drops=[dict(beat=0), dict(beat=96, confirmed=True)],
+             unsure=[(30, 50), (90, 100)], kicks=[40 * P + 0.05, 96 * P + 0.03],
+             )
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, EditSettings(kind_overrides={"drop": KindOverride(rate=8)}))
+    nudged = next(x for x in e.shots if x.start == pytest.approx(40 * P + 0.05))
+    assert (nudged.cut, nudged.rate, nudged.level) == ("kick", 8, "kind")
+    forced = next(x for x in e.shots if x.start == pytest.approx(96 * P + 0.03))
+    assert (forced.cut, forced.rate, forced.level) == ("kick", None, None)

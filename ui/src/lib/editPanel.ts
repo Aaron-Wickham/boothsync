@@ -13,9 +13,37 @@ export const energyWord = (e: number) => ENERGIES.find((x) => x.value === e)?.la
 
 const EDGE_BEATS = { min: 2, max: 32 };
 const clampBeats = (n: number) => Math.min(EDGE_BEATS.max, Math.max(EDGE_BEATS.min, Math.round(n)));
-/** The engine's rates at Normal (cadence.RATE) divided by Energy. */
-const KIND_RATE: Record<PartKind, number> = { drop: 8, groove: 8, build: 16, calm: 16, mix: 16 };
-const BUILD_STEPS = [16, 8, 4, 2];
+/** The engine's rates at Normal (cadence.RATE), divided by Energy. */
+export const KIND_RATE: Record<PartKind, number> = { drop: 8, groove: 8, build: 16, calm: 16, mix: 16 };
+/** Beats per shot outside any section, at Normal (cadence.RATE["outside"]). */
+export const OUTSIDE_RATE = 16;
+/** A build's default quarters, earliest first (cadence.BUILD_STEPS): the ramp 16 → 2. */
+export const BUILD_STEPS = [16, 8, 4, 2];
+export const BUILD_RAMP: [number, number] = [16, 2];
+
+/** A kind, song or default rate with Energy applied (rate / energy, rounded, clipped 2–32). A section rate is never scaled. */
+export const scaleRate = (rate: number, energy: number) => clampBeats(rate / energy);
+
+/**
+ * A build's four quarters from `start` to `end` beats per shot (cadence.ramp_steps): log2 of the rate
+ * interpolated linearly and rounded, a tie going toward `end`. 16 → 2: 16, 8, 4, 2; 8 → 2: 8, 4, 4, 2.
+ */
+export function rampSteps(start: number, end: number): [number, number, number, number] {
+  const a = Math.log2(start);
+  const b = Math.log2(end);
+  const out = [0, 1, 2, 3].map((q) => {
+    const x = a + ((b - a) * q) / 3;
+    const lo = Math.floor(x);
+    const hi = Math.ceil(x);
+    const e = Math.abs(x - lo - (hi - x)) < 1e-6 ? (b < a ? lo : hi) : Math.round(x);
+    return 2 ** e;
+  });
+  return out as [number, number, number, number];
+}
+
+/** A kind's default at that Energy: beats per shot, or a build's ramp [start, end]. */
+export const kindDefault = (kind: PartKind, energy: number): number | [number, number] =>
+  kind === "build" ? [scaleRate(BUILD_RAMP[0], energy), scaleRate(BUILD_RAMP[1], energy)] : scaleRate(KIND_RATE[kind], energy);
 
 /** "Drops cut every {n} beats.": the drop rate at that Energy (Calmer 16, Normal 8, Faster 4). */
 export const energyHelp = (e: number) => `Drops cut every ${clampBeats(KIND_RATE.drop / e)} beats.`;
@@ -37,6 +65,7 @@ const WHY: Record<CutKind, string> = {
   drop: "Drop",
   start: "Start of the set",
   lock: "Next to a locked shot",
+  hand: "You placed this cut",
 };
 export const whyCut = (cut: CutKind) => WHY[cut];
 
@@ -87,10 +116,10 @@ export const partOverrideAt = (list: PartOverride[], part: { start: number; end:
 
 /**
  * The override list with the part's override changed: `rate: null` or `ratios: null` clears that field,
- * and an override with neither is removed. A new one is keyed by the part's start (a time inside it).
+ * and an override with neither is removed. A new one is keyed by the part's midpoint (a time inside it that survives its start moving).
  */
 export function withPartOverride(list: PartOverride[], part: { start: number; end: number }, change: { rate?: PartRate | null; ratios?: Record<string, number> | null }): PartOverride[] {
-  const cur = partOverrideAt(list, part) ?? { t: part.start };
+  const cur = partOverrideAt(list, part) ?? { t: (part.start + part.end) / 2 };
   const next: PartOverride = { ...cur };
   if ("rate" in change) {
     if (change.rate == null) delete next.rate;
@@ -140,3 +169,6 @@ export function syncedCameras(project: Pick<Project, "cameras" | "sync">): Camer
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "0:22:41" (a time in a sentence) */
 export const clockWords = (t: number) => spanTime(t).replace(/\.\d+$/, "");
+
+/** "Locked 1 shot." → "Locked 1 cut.": the Cuts step's one word for a shot (messages, notes, undo labels said aloud) */
+export const cutWords = (text: string) => text.replace(/\b([Ss])hot(s?)\b/g, (_m, s: string, pl: string) => `${s === "S" ? "C" : "c"}ut${pl}`);

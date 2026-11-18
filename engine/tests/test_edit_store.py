@@ -10,7 +10,16 @@ from test_edit_cadence import make
 from setcut.edit import store
 from setcut.edit.models import CameraShare, Edit, EditStats, Shot
 from setcut.edit.video import VideoAnalysis
-from setcut.project.models import Camera, EditSettings, PartOverride, Project, Recording, SyncResult
+from setcut.project.models import (
+    Camera,
+    EditSettings,
+    KindOverride,
+    PartOverride,
+    Project,
+    Recording,
+    SongOverride,
+    SyncResult,
+)
 
 
 def an_edit(h="h") -> Edit:
@@ -93,3 +102,39 @@ def test_ratios_of_unknown_cameras_are_dropped_at_read_time():
     assert p.edit_settings.ratios == {"c1": 60, "gone": 40}  # stored as the user left it
     assert store.inputs_hash(make(10), p, {}) == store.inputs_hash(
         make(10), p.model_copy(update={"edit_settings": s}), {})
+
+
+# hashes computed before kind and song levels existed (Phase 4b): an edit saved then must not go stale
+OLD_HASH_DEFAULT = "6d6c1276776f894167aaa98da51d98a3bcdddc4724e62af25de1010224f8594a"
+OLD_HASH_SAVED = "cf0fbd5f34cd5947d918226816e30fccec1655daa68574d15c1bc8c2c63d35d5"
+OLD_SETTINGS = {"energy": 2, "ratios": {"c1": 60, "c2": 40},
+                "part_overrides": [{"t": 20.0, "rate": 4, "ratios": {"c1": 100}}, {"t": 30.0, "rate": None, "ratios": None}]}
+
+
+def test_old_settings_load_and_keep_their_inputs_hash():
+    a = make(100, parts=[("drop", 16, 80)], drops=[dict(beat=16)])
+    assert store.inputs_hash(a, project(), {}) == OLD_HASH_DEFAULT
+    p = project()
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
+    assert p.edit_settings.kind_overrides == {} and p.edit_settings.song_overrides == []
+    assert store.inputs_hash(a, p, {}) == OLD_HASH_SAVED
+    # an old project file (settings without the new keys) round-trips to the same hash
+    raw = json.loads(project().model_dump_json())
+    raw["edit_settings"] = OLD_SETTINGS
+    assert store.inputs_hash(a, Project.model_validate(raw), {}) == OLD_HASH_SAVED
+    # the new levels do move it
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"kind_overrides": {"drop": {"rate": 4}}})
+    assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"song_overrides": [{"t": 1.0, "rate": 4}]})
+    assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED
+
+
+def test_kind_and_song_ratios_of_unknown_cameras_are_dropped_at_read_time():
+    p = project()
+    p.edit_settings = EditSettings(
+        kind_overrides={"build": KindOverride(rate=4, ramp=(8, 2), ratios={"gone": 100, "c1": 20})},
+        song_overrides=[SongOverride(t=3.0, rate=8, ratios={"gone": 5, "c2": 10}), SongOverride(t=9.0, rate=2)])
+    s = store.project_settings(p)
+    assert s.kind_overrides == {"build": KindOverride(rate=4, ramp=(8, 2), ratios={"c1": 20})}
+    assert s.song_overrides == [SongOverride(t=3.0, rate=8, ratios={"c2": 10}), SongOverride(t=9.0, rate=2)]
+    assert p.edit_settings.kind_overrides["build"].ratios == {"gone": 100, "c1": 20}  # not on disk

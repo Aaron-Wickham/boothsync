@@ -57,7 +57,7 @@ const set012 = (over: Partial<Project> = {}) =>
     ...over,
   });
 
-const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const shot = (start: number, end: number, camera_id: string | null, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : camera_id === "c2" ? "r2" : null,
   locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
@@ -328,11 +328,11 @@ describe("EDIT lane states", () => {
     expect(shots[0]).toHaveAttribute("aria-current", "true");
   });
 
-  it("head: shots, Alive, locked and save state", async () => {
+  it("head: cuts (on the Cuts step), Alive, locked and save state", async () => {
     renderScreen();
     await editLane();
     const head = screen.getByTestId("edit-head");
-    expect(head).toHaveTextContent("5 shots · Alive 64");
+    expect(head).toHaveTextContent("5 cuts · Alive 64");
     expect(head).toHaveTextContent("1 locked");
     expect(head).toHaveTextContent("Saved");
   });
@@ -370,6 +370,8 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
 
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
+    // a cut is selected: the Cuts panel shows that cut; Re-roll all is on the whole set
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
     await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
     expect(head).not.toHaveTextContent("Not saved");

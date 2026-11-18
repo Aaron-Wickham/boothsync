@@ -26,6 +26,7 @@ import {
 } from "../lib/songMap";
 import { timeToX, xToTime, type View } from "../lib/timeline";
 import { describeError } from "../lib/errors";
+import type { CustomMark } from "../lib/ladder";
 import {
   boundaryDragTarget,
   DRAG_THRESHOLD_PX,
@@ -92,6 +93,8 @@ interface StripProps {
   hidePossible?: boolean;
   /** "Show beat warnings" is off: no Beat unsure / Bar start unsure marks */
   hideWarnings?: boolean;
+  /** Cuts: songs and sections with their own setting (lib/ladder customMarks): an amber dot and ", has its own setting" */
+  marks?: CustomMark[];
 }
 
 interface RowEdit {
@@ -126,7 +129,11 @@ function span(a: number, b: number, view: View, widthPx: number) {
 const selectedDrop = (sel: Resolved | null, d: EffectiveDrop) => (sel?.kind === "drop" || sel?.kind === "possible") && sel.drop === d;
 
 /** Songs row: one block per song, a boundary hit zone at each song start after the first. */
-function SongsRow({ data, view, widthPx, selection, onSelect, edit }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect">) {
+/** ", has its own setting" before the label's full stop when the item carries the custom dot */
+const ownSuffix = (label: string, own: boolean) => (own ? `${label.slice(0, -1)}, has its own setting.` : label);
+const hasMark = (marks: CustomMark[] | undefined, level: CustomMark["level"], t: number) => !!marks?.some((m) => m.level === level && Math.abs(m.t - t) < 1e-6);
+
+function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect" | "marks">) {
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || widthPx <= 0) return;
     const row = e.currentTarget;
@@ -182,6 +189,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit }: { data: An
         const bpm = songBpmText(data.grid, s);
         const shown = fitLabel(g.width, [bpm ? `${name} · ${bpm}` : name, name]);
         const current = selection?.kind === "song" && selection.song === s;
+        const own = hasMark(marks, "song", s.start);
         return [
           boundary,
           <button
@@ -190,13 +198,14 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit }: { data: An
             className={`song${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
             style={{ left: `${g.left}px`, width: `${g.width}px` }}
             title={`${name}${bpm ? ` · ${bpm}` : ""}`}
-            aria-label={`${name}${bpm ? `, ${bpm}` : ""}, ${fmtTime(s.start)} to ${fmtTime(s.end)}.`}
+            aria-label={ownSuffix(`${name}${bpm ? `, ${bpm}` : ""}, ${fmtTime(s.start)} to ${fmtTime(s.end)}.`, own)}
             aria-current={current || undefined}
             onClick={(e) => e.detail === 0 && onSelect({ kind: "song", t: s.start }, s.start)}
             onDoubleClick={() => edit.editor?.onRename({ kind: "song", t: s.start })}
           >
             {shown && <span className="song-name">{name}</span>}
             {shown && shown !== name && <span className="mono muted song-bpm">{` · ${bpm}`}</span>}
+            {own && <span className="custom-dot" aria-hidden="true" />}
           </button>,
         ];
       })}
@@ -205,7 +214,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit }: { data: An
 }
 
 /** Parts row: parts, grid spans, possible drops and drops in time order (stacked by z-index), bar numbers. */
-function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit, hidePossible, hideWarnings }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect" | "hidePossible" | "hideWarnings">) {
+function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit, hidePossible, hideWarnings, marks }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect" | "hidePossible" | "hideWarnings" | "marks">) {
   const markers = useMemo(
     () => data.drops.filter((d) => d.visible || !hidePossible).map((d) => ({ kind: d.visible ? ("drop" as const) : ("possible" as const), t: d.t, drop: d })),
     [data.drops, hidePossible],
@@ -293,6 +302,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
     const bars = barsIn(data.grid, p.start, p.end);
     const song = songOf(p);
     const current = inRange(p);
+    const own = hasMark(marks, "section", p.start);
     items.push({
       t: p.start,
       layer: 0,
@@ -304,11 +314,12 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
           style={{ left: `${g.left}px`, width: `${g.width}px` }}
           title={partLabel(p)}
           data-t={p.start}
-          aria-label={`${p.name ? `${p.name}, ` : ""}${kindWord(p.kind)}${song ? `, ${song}` : ""}${bars ? `, bars ${bars[0]} to ${bars[1]}` : ""}.`}
+          aria-label={ownSuffix(`${p.name ? `${p.name}, ` : ""}${kindWord(p.kind)}${song ? `, ${song}` : ""}${bars ? `, bars ${bars[0]} to ${bars[1]}` : ""}.`, own)}
           aria-current={current || undefined}
           onClick={(e) => e.detail === 0 && onSelect({ kind: "part", t: p.start }, p.start)}
         >
           {label && <span className="part-label">{label}</span>}
+          {own && <span className="custom-dot" aria-hidden="true" />}
         </button>
       ),
     });

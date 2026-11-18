@@ -2,7 +2,9 @@
  * The generated edit: pure helpers over the engine's shots (types in ../api/types, state in
  * ./useEdit). Shot geometry reuses the coverage block geometry.
  */
-import type { Camera, Edit, EditSettingsPatch, EditView, Shot, ShotOp } from "../api/types";
+import type { AnalysisData, Camera, Edit, EditSettings, EditSettingsPatch, EditView, PartKind, Shot, ShotOp } from "../api/types";
+import { kindName, sectionName } from "./ladder";
+import { songName } from "./songMap";
 import { blockGeometry, type View } from "./timeline";
 
 /** The shot playing at master time `t`: `start <= t < end`. Null before the first shot, at or after the end. */
@@ -75,13 +77,61 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   if (first.op === "lock") return `Lock ${shots_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "unlock") return `Unlock ${shots_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "set_camera") return "Set camera";
+  if (first.op === "move_edge") return "Move a cut";
+  if (first.op === "set_length" || first.op === "split" || first.op === "merge_next") {
+    const at = shotAt(shots, first.t);
+    const cut = at ? `Cut ${shots.indexOf(at) + 1}` : null;
+    if (first.op === "set_length") return cut ? `Change ${cut} length` : "Change a cut's length";
+    if (first.op === "split") return cut ? `Split ${cut}` : "Split a cut";
+    return cut ? `Merge ${cut} with next` : "Merge a cut with next";
+  }
   return "Change edit";
 }
 
-export function settingsLabel(patch: EditSettingsPatch): string {
+/** What a patch is changed against, to name the kind, song or section it touches. */
+export interface SettingsContext {
+  settings: EditSettings;
+  data: Pick<AnalysisData, "songs" | "parts" | "drops">;
+}
+
+type Keyed = { t: number; rate?: number | null; ratios?: Record<string, number> | null };
+const inside = <T extends { start: number; end: number }>(items: T[], t: number) => items.find((x) => t >= x.start - EPS && t < x.end - EPS);
+/** The items whose overrides differ between two lists (an override belongs to the item containing its t). */
+function changed<T extends { id: string; start: number; end: number }>(items: T[], a: Keyed[], b: Keyed[]): T[] {
+  const of = (list: Keyed[], x: T) => JSON.stringify(list.filter((o) => inside(items, o.t) === x).map((o) => [o.rate ?? null, o.ratios ?? null]));
+  return items.filter((x) => of(a, x) !== of(b, x));
+}
+
+/**
+ * The undo label of a settings patch, broadest change first: "Change Energy", "Change camera mix",
+ * "Change all drops", "Change Song 2", "Change 3 sections". Without `ctx` kind, song and section
+ * changes get a plain label.
+ */
+export function settingsLabel(patch: EditSettingsPatch, ctx?: SettingsContext): string {
   if (patch.energy !== undefined) return "Change Energy";
   if (patch.ratios !== undefined) return "Change camera mix";
-  if (patch.part_overrides !== undefined) return "Change part cut rate";
+  if (patch.kind_overrides !== undefined) {
+    if (!ctx) return "Change section types";
+    const before = ctx.settings.kind_overrides;
+    const after = patch.kind_overrides;
+    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])] as PartKind[];
+    const diff = keys.filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
+    if (diff.length === 1) return `Change ${kindName(diff[0]).toLowerCase()}`;
+    if (diff.length > 1) return `Change ${diff.length} section types`;
+  }
+  if (patch.song_overrides !== undefined) {
+    if (!ctx) return "Change songs";
+    const diff = changed(ctx.data.songs, ctx.settings.song_overrides, patch.song_overrides);
+    if (diff.length === 1) return `Change ${songName(diff[0], ctx.data.songs.indexOf(diff[0]))}`;
+    if (diff.length > 1) return `Change ${diff.length} songs`;
+  }
+  if (patch.part_overrides !== undefined) {
+    if (!ctx) return "Change part cut rate";
+    const diff = changed(ctx.data.parts, ctx.settings.part_overrides, patch.part_overrides);
+    if (diff.length === 1) return `Change ${sectionName(diff[0], ctx.data, true)}`;
+    if (diff.length > 1) return `Change ${diff.length} sections`;
+    return "Change part cut rate";
+  }
   return "Change settings";
 }
 
@@ -89,7 +139,8 @@ export function settingsLabel(patch: EditSettingsPatch): string {
 
 /**
  * The view as the engine will most likely answer a batch of ops, drawn until it does. A set_camera
- * shows the new camera at once (its recording and flags arrive with the answer).
+ * shows the new camera at once (its recording and flags arrive with the answer). Edge ops (set_length,
+ * move_edge, split, merge_next) snap to the engine's beat grid, so their shots arrive with the answer.
  */
 export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
   const edit = view.edit;
@@ -109,7 +160,7 @@ export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
           s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, camera_id: op.camera_id, locked: true } : s,
         ),
       };
-    } else {
+    } else if (op.op === "restore") {
       next = { ...next, shots: op.edit.shots, settings: op.edit.settings, seed: op.edit.seed };
     }
   }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { EditRange, EditSettingsPatch, EditView, EffectKind, EffectSetting, EffectSettingsPatch, PartEffects, PartRate, Project, Shot } from "../api/types";
+import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectKind, EffectSetting, EffectSettingsPatch, PartEffects, PartKind, PartRate, Project, Shot, ShotOp } from "../api/types";
+import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindChange, type SectionChange, type SongChange } from "./cutsEdit";
+import { settingsLabel } from "./edit";
+import { cutLabel } from "./ladder";
 import { FX_NAME, withPartFx } from "./effectsPanel";
 import { clockWords, clampTyped, generateBlock, plural, withPartOverride, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
@@ -11,6 +14,13 @@ export const NO_SELECTION_SAY = "Select shots to re-roll, or use Re-roll all.";
 
 const EPS = 1e-6;
 export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s) => s.end > r.start + EPS && s.start < r.end - EPS);
+
+/** A shot op the engine can refuse with a plain reason; the control that sent it shows the reason. */
+export type CutOp = "set_length" | "move_edge" | "split" | "merge_next";
+type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
+const NO_DATA: Data = { songs: [], parts: [], drops: [] };
+/** a time inside the shot (its start is also the previous shot's end) */
+const mid = (shot: Shot) => (shot.start + shot.end) / 2;
 
 /** What the panel, the inspectors, the menus and the keys all call. Every verb says what happened in the live region. */
 export interface EditActions {
@@ -47,8 +57,28 @@ export interface EditActions {
   unlockAsk: { range: EditRange; k: number } | null;
   confirmUnlock: () => void;
   cancelUnlock: () => void;
-  setEnergy: (e: Energy) => void;
-  setRatios: (r: Record<string, number>) => void;
+  /** `cover`: "Change them too" (also clears what the change would not reach); one request, one undo step */
+  setEnergy: (e: Energy, cover?: boolean) => void;
+  setRatios: (r: Record<string, number>, cover?: boolean) => void;
+  /** a kind's cut rate, build ramp or camera mix ("All drops") */
+  setKind: (kind: PartKind, change: KindChange, cover?: boolean) => void;
+  /** a song's cut rate or camera mix */
+  setSong: (songId: string, change: SongChange, cover?: boolean) => void;
+  /** written to every section the range covers (a section is a range of one) */
+  setRange: (range: EditRange, change: SectionChange) => void;
+  /** re-roll several ranges as one step ("Re-roll all drops") */
+  rerollMany: (ranges: EditRange[], label: string) => void;
+  /** shot ops: each locks the cuts it touches */
+  setLength: (shot: Shot, beats: number) => void;
+  moveEdge: (t: number, to: number) => void;
+  split: (shot: Shot, t: number) => void;
+  mergeNext: (shot: Shot) => void;
+  /** the last shot op the engine refused and its reason (cleared by the next action) */
+  opFail: { op: CutOp; reason: string } | null;
+  /** counts the shot ops the engine took (length, move, split, merge): the selection follows the cut after one */
+  opTick: number;
+  /** starts of the cuts changed by hand this session (length, split, merge, a moved edge, a camera): "Locked: set by hand" */
+  handCuts: number[];
   /** a part's cut rate and / or camera mix override (null clears it): part_overrides, keyed by a time inside the part */
   setPart: (part: EditRange, change: { rate?: PartRate | null; ratios?: Record<string, number> | null }) => void;
   /** the last request was an effects change: the Effects section shows its save state, the panel foot does not */
@@ -68,14 +98,24 @@ interface Args {
   /** the music analysis, for the reason when the engine says the edit is blocked */
   analysis: AnalysisBrief;
   speak: (text: string) => void;
+  /** the song map (kind, song and section changes are named and written against it) */
+  data?: Data | null;
 }
 
 const reasonOf = (e: ApiError | null) => (!e || e.status === 0 ? "Retry" : e.detail || "Try again.");
 
 /** The edit verbs: each runs one request on useEdit, then (once the new view has been drawn) announces the result. */
-export function useEditActions({ edit, project, shots, engineLost, analysis, speak }: Args): EditActions {
-  const live = useRef({ edit, shots, project, speak });
-  live.current = { edit, shots, project, speak };
+export function useEditActions({ edit, project, shots, engineLost, analysis, speak, data }: Args): EditActions {
+  const live = useRef({ edit, shots, project, speak, data: data ?? NO_DATA });
+  live.current = { edit, shots, project, speak, data: data ?? NO_DATA };
+  const [opFail, setOpFail] = useState<{ op: CutOp; reason: string } | null>(null);
+  const [opTick, setOpTick] = useState(0);
+  const [handCuts, setHandCuts] = useState<number[]>([]);
+  // an undo or redo puts the edges back as they were, so what was done by hand before it is not known any more
+  useEffect(() => {
+    setHandCuts([]);
+  }, [edit.restores]);
+  const byHand = useCallback((...ts: number[]) => setHandCuts((h) => [...h.filter((x) => !ts.some((t) => Math.abs(t - x) < 1e-6)), ...ts]), []);
   const [genFail, setGenFail] = useState<{ detail: string } | null>(null);
   const [saveFail, setSaveFail] = useState<string | null>(null);
   const [unlockAsk, setUnlockAsk] = useState<{ range: EditRange; k: number } | null>(null);
@@ -107,6 +147,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       setKind(what);
       setFxSave(false);
       setSaveFail(null);
+      setOpFail(null);
       if (!onFail) setGenFail(null); // a later save failure must not read as a failed generate
       setGenerating(gen);
       void send().then((done) => {
@@ -197,10 +238,13 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       run(
         "Saving…",
         () => live.current.edit.applyOps([{ op: "set_camera", t: shot.start, camera_id: cameraId }]),
-        () => `${cam?.label ?? "Camera"} on shot at ${clockWords(shot.start)}, locked.`,
+        () => {
+          byHand(shot.start);
+          return `${cam?.label ?? "Camera"} on shot at ${clockWords(shot.start)}, locked.`;
+        },
       );
     },
-    [run],
+    [run, byHand],
   );
 
   const askUnlock = useCallback((r: EditRange) => {
@@ -234,10 +278,95 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     (patch: EditSettingsPatch, ok: string, label?: string) => run("Updating…", () => live.current.edit.setSettings(patch, label), () => ok),
     [run],
   );
-  const setEnergy = useCallback((e: Energy) => settings({ energy: e }, "Energy changed."), [settings]);
-  const setRatios = useCallback(
-    (r: Record<string, number>) => settings({ ratios: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clampTyped(v)])) }, "Camera mix changed."),
+  /** a patch built against the settings now, named against them (the undo label: "Change all drops") */
+  const ladder = useCallback(
+    (build: (s: EditSettings, d: Data) => EditSettingsPatch, ok?: string) => {
+      const view = live.current.edit.view;
+      if (!view) return;
+      const d = live.current.data;
+      const patch = build(view.settings, d);
+      const label = settingsLabel(patch, { settings: view.settings, data: d });
+      settings(patch, ok ?? `${label.replace(/^Change /, "Changed ")}.`, label);
+    },
     [settings],
+  );
+  const clampMix = (r: Record<string, number>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clampTyped(v)]));
+  const setEnergy = useCallback((e: Energy, cover = false) => ladder((s, d) => energyPatch(s, d, e, cover), "Energy changed."), [ladder]);
+  const setRatios = useCallback((r: Record<string, number>, cover = false) => ladder((s, d) => setMixPatch(s, d, clampMix(r), cover), "Camera mix changed."), [ladder]);
+  const setKindV = useCallback<EditActions["setKind"]>(
+    (k, change, cover = false) => ladder((s, d) => kindPatch(s, d, k, change.ratios ? { ...change, ratios: clampMix(change.ratios) } : change, cover)),
+    [ladder],
+  );
+  const setSong = useCallback<EditActions["setSong"]>(
+    (id, change, cover = false) => ladder((s, d) => songPatch(s, d, id, change.ratios ? { ...change, ratios: clampMix(change.ratios) } : change, cover)),
+    [ladder],
+  );
+  const setRange = useCallback<EditActions["setRange"]>(
+    (r, change) => ladder((s, d) => rangePatch(s, d, r, change.ratios ? { ...change, ratios: clampMix(change.ratios) } : change)),
+    [ladder],
+  );
+  const rerollMany = useCallback<EditActions["rerollMany"]>(
+    (ranges, label) => {
+      if (!ranges.length) return;
+      const all = live.current.shots;
+      const inRange = all.filter((s) => ranges.some((r) => s.end > r.start + EPS && s.start < r.end - EPS));
+      const locked = inRange.filter((s) => s.locked).length;
+      doGenerate({ rerolls: ranges, label }, () => `Re-rolled ${plural(inRange.length - locked, "shot")}.${kept(locked)}`);
+    },
+    [doGenerate],
+  );
+
+  /** a shot op; a refusal's plain reason goes to the control that sent it (opFail), anything else is "Not saved" */
+  const opRun = useCallback(
+    (op: CutOp, ops: ShotOp[], ok: () => string, touched: (v: EditView | null) => number[]) =>
+      run(
+        "Saving…",
+        () => live.current.edit.applyOps(ops),
+        (v) => {
+          byHand(...touched(v));
+          setOpTick((n) => n + 1);
+          return ok();
+        },
+        (err) => {
+        const r = live.current.edit.refused;
+        if (r) {
+          setOpFail({ op, reason: r.reason ?? r.detail });
+          live.current.speak(r.reason ?? r.detail);
+        } else {
+          const why = reasonOf(err);
+          setSaveFail(why);
+          live.current.speak(`Not saved. ${why}`);
+        }
+      },
+      ),
+    [run, byHand],
+  );
+  /** the starts of the cuts in the answer that overlap [a, b] (what an op changed) */
+  const startsIn = (v: EditView | null, a: number, b: number) => (v?.edit?.shots ?? []).filter((x) => x.end > a + EPS && x.start < b - EPS).map((x) => x.start);
+  const setLength = useCallback<EditActions["setLength"]>(
+    (shot, beats) => {
+      const n = cutLabel(shot, { shots: live.current.shots });
+      opRun("set_length", [{ op: "set_length", t: mid(shot), beats }], () => `${n}: ${plural(beats, "beat")}, locked.`, (v) => startsIn(v, shot.start, shot.start + EPS * 10));
+    },
+    [opRun],
+  );
+  const moveEdge = useCallback<EditActions["moveEdge"]>(
+    (t, to) => opRun("move_edge", [{ op: "move_edge", t, to }], () => "Cut moved, locked.", (v) => startsIn(v, Math.min(t, to) - EPS * 10, Math.max(t, to) + EPS * 10)),
+    [opRun],
+  );
+  const split = useCallback<EditActions["split"]>(
+    (shot, t) => {
+      const n = cutLabel(shot, { shots: live.current.shots });
+      opRun("split", [{ op: "split", t }], () => `Split ${n} at ${clockWords(t)}. Both halves locked.`, (v) => startsIn(v, shot.start, shot.end));
+    },
+    [opRun],
+  );
+  const mergeNext = useCallback<EditActions["mergeNext"]>(
+    (shot) => {
+      const n = cutLabel(shot, { shots: live.current.shots });
+      opRun("merge_next", [{ op: "merge_next", t: mid(shot) }], () => `Merged ${n} with the next cut, locked.`, (v) => startsIn(v, shot.start, shot.start + EPS * 10));
+    },
+    [opRun],
   );
   const setPart = useCallback<EditActions["setPart"]>(
     (part, change) => {
@@ -281,7 +410,8 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
       toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, setEffect, setPartFx, say,
+      setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, setEffect, setPartFx, say],
+    [blocked, busy, generating, changed, genFail, saveFail, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, setEffect, setPartFx, say, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
   );
 }

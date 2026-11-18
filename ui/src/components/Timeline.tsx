@@ -37,6 +37,9 @@ export interface SongMapSlots {
   gridDim: boolean;
 }
 
+/** a press that moves less than this is a click, not a scrub */
+const CLICK_SLOP_PX = 4;
+
 interface Props {
   projectId: string;
   lanes: LaneInfo[];
@@ -57,6 +60,8 @@ interface Props {
   onScrub: (t: number, phase: "start" | "move" | "end") => void;
   /** ↵ on a coverage block. */
   onSeek: (t: number) => void;
+  /** a plain click (no drag) on the tracks' background, not on a cut, a section or any other block (Cuts: the whole set) */
+  onBackground?: () => void;
   /** Zoom (factor > 1 zooms in) around a time. */
   onZoomAt: (factor: number, anchorT: number) => void;
   /** Pan, seconds. */
@@ -222,13 +227,20 @@ export default function Timeline(props: Props) {
       return xToTime(x, p.view, p.widthPx);
     };
     live.current.onScrub(at(e.clientX), "start");
-    const move = (ev: PointerEvent) => live.current.onScrub(at(ev.clientX), "move");
+    const x0 = e.clientX;
+    const empty = !(e.target as Element).closest("button, a, [role='button'], .edit-lane");
+    let dragged = false;
+    const move = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - x0) > CLICK_SLOP_PX) dragged = true;
+      live.current.onScrub(at(ev.clientX), "move");
+    };
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if (el.hasPointerCapture?.(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
       live.current.onScrub(at(ev.clientX), "end");
+      if (empty && !dragged && ev.type === "pointerup" && Math.abs(ev.clientX - x0) <= CLICK_SLOP_PX) live.current.onBackground?.();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);

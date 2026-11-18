@@ -17,7 +17,7 @@ import { useEdit } from "./useEdit";
 
 const mocked = api as unknown as Record<"getEdit" | "generateEdit" | "patchEditSettings" | "patchShots" | "patchEffects", ReturnType<typeof vi.fn>>;
 
-const settings = (energy: 0.5 | 1 | 2 = 1): EditSettings => ({ energy, ratios: {}, part_overrides: [] });
+const settings = (energy: 0.5 | 1 | 2 = 1): EditSettings => ({ energy, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] });
 const shot = (start: number, end: number, camera_id = "a", locked = false): Shot => ({
   start, end, camera_id, recording_id: `${camera_id}-r`, locked, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [],
 });
