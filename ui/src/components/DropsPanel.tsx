@@ -45,11 +45,23 @@ function writeTab(projectId: string, v: DropsTab) {
 /** The map can be walked: an analysis with beats that is not out of date. */
 export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData } => !!s.data && !s.noBeats && !s.dim;
 
+/** An analysis with no drops and no maybes: nothing to go through, only Missed one?. */
+export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0 && p.maybe === 0;
+
+/** The Drops strip's title. */
+export const dropsStripTitle = (p: DropsProgress | null) =>
+  noDropsFound(p) ? "No drops found." : "First, set every drop. Then the cuts and Motion follow them.";
+
 /** The Drops strip's counts line. */
 export const dropsStripBody = (p: DropsProgress | null) =>
-  p
-    ? `Found: ${p.confirmed} of ${p.found} confirmed · Maybe: ${p.maybeLeft} of ${p.maybe} left to check · Missed any? Add your own.`
-    : "The drops show here once the music is analysed.";
+  !p
+    ? "The drops show here once the music is analysed."
+    : noDropsFound(p)
+      ? "Missed any? Add your own."
+      : `Found: ${p.confirmed} of ${p.found} confirmed · Maybe: ${p.maybeLeft} of ${p.maybe} left to check · Missed any? Add your own.`;
+
+/** Shown under the panel's actions while the engine is away (the map is read-only). */
+export const DROPS_ENGINE_WAIT = "Reconnecting to the engine…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
@@ -91,7 +103,8 @@ interface Props {
   onSummary: () => void;
   /**
    * The screen's key handler calls this first (after its own top-layer and typing checks): Y, N on
-   * Maybe, and D on Maybe (= Y) and on Missed one? (always at the playhead). True when handled.
+   * Maybe, D (on Maybe = Y; elsewhere a drop at the playhead, confirmed) and ⌥[ ⌥] (the Maybe
+   * list, strongest first, like ‹ ›). True when handled.
    */
   keyRef: { current: ((e: KeyboardEvent) => boolean) | null };
 }
@@ -187,6 +200,8 @@ function Nav({ prev, next, title, of, at, onPrev, onNext }: { prev: string; next
 function DropsPanel(props: Props) {
   const { projectId, state, resolved, select, edit, playFrom, seekTo, now, hereT, playing, onToggle, clearSelection, keyRef } = props;
   const usable = dropsUsable(state);
+  // engine lost: the map can't be changed; hearing and moving the playhead still work
+  const locked = state.readOnly;
   const a = usable ? state.data : null;
   const found = useMemo(() => (a ? foundList(a) : []), [a]);
   const maybes = useMemo(() => (a ? maybeList(a) : []), [a]);
@@ -224,8 +239,9 @@ function DropsPanel(props: Props) {
     if (selKind === "drop") {
       setFoundT(selT);
       if (tabRef.current === "maybe") chooseTab("found");
-    } else if (selKind === "possible" && !selDismissed) {
-      setMaybeT(selT);
+    } else if (selKind === "possible") {
+      // a dismissed one (clicked under Show suggested drops) is shown on Maybe with "It's a drop after all"
+      if (!selDismissed) setMaybeT(selT);
       if (tabRef.current === "found") chooseTab("maybe");
     }
   }, [selKind, selT, selDismissed, chooseTab]);
@@ -237,7 +253,9 @@ function DropsPanel(props: Props) {
   let mi = indexAt(maybes, selKind === "possible" ? selT : null);
   if (mi < 0) mi = indexAt(maybes, maybeT);
   if (mi < 0) mi = 0;
-  const maybe: EffectiveDrop | undefined = maybes[mi];
+  // a dismissed possible drop selected on the timeline is the one shown (not another maybe)
+  const dismissedSel = resolved?.kind === "possible" && resolved.drop.dismissed ? resolved.drop : null;
+  const maybe: EffectiveDrop | undefined = dismissedSel ?? maybes[mi];
 
   const pickFound = useCallback((d: EffectiveDrop) => {
     setFoundT(d.t);
@@ -256,44 +274,65 @@ function DropsPanel(props: Props) {
   const snap = a && cur?.off_downbeat ? edits.snapConfirm(a, cur) : null;
   const cantConfirm = !!cur?.off_downbeat && !snap;
   const yesFound = () => {
-    if (!a || !cur || cantConfirm) return;
+    if (!a || !cur || cantConfirm || locked) return;
     if (snap) edit(snap);
     else if (!cur.confirmed) edit({ ...edits.confirmDrop(a, cur), select: undefined }); // the walk picks what's selected next
     const next = nextUnconfirmed(found, fi);
     if (next >= 0) pickFound(found[next]);
   };
+  // the one after the shown one on the Maybe list; the last one answered clears the selection
+  // (a dismissed possible drop must not stay drawn when Show suggested drops is off)
   const nextMaybe = () => {
-    const n = maybes.length;
-    if (n > 1) pickMaybe(maybes[(mi + 1) % n]);
+    const rest = dismissedSel ? maybes : maybes.filter((_, i) => i !== mi);
+    if (!rest.length) clearSelection();
+    else if (!dismissedSel) pickMaybe(maybes[(mi + 1) % maybes.length]);
+    else pickMaybe(maybes[mi]);
+  };
+  // ‹ › on Maybe, and ⌥[ ⌥] anywhere on the Drops step: the Maybe list, strongest first
+  const stepMaybe = (dir: 1 | -1) => {
+    if (!maybes.length) return;
+    pickMaybe(maybes[dismissedSel ? (dir === 1 ? mi : nextIndex(maybes, mi, -1)) : nextIndex(maybes, mi, dir)]);
   };
   const yesMaybe = () => {
-    if (!a || !maybe) return;
+    if (!a || !maybe || locked) return;
     edit({ ...edits.promoteConfirmed(a, maybe), select: undefined });
-    nextMaybe();
+    if (dismissedSel) clearSelection();
+    else nextMaybe();
   };
   const noMaybe = () => {
-    if (!a || !maybe) return;
+    if (!a || !maybe || dismissedSel || locked) return;
     edit(edits.dismiss(a, maybe));
     nextMaybe();
   };
+  // on the Drops step a drop you add is one you heard: added with its time confirmed, one step
   const dropHere = () => {
-    if (!a) return;
-    const e = edits.addDrop(a, now());
+    if (!a || locked) return;
+    const e = edits.addConfirmed(a, now());
     if (e) edit(e);
   };
-  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, usable, hasMaybe: !!maybe });
-  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, usable, hasMaybe: !!maybe };
+  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, stepMaybe, chooseTab, usable, locked, hasMaybe: !!maybe, selPossible: !!resolved && resolved.kind === "possible" });
+  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, stepMaybe, chooseTab, usable, locked, hasMaybe: !!maybe, selPossible: !!resolved && resolved.kind === "possible" };
   useEffect(() => {
     keyRef.current = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return false;
       const k = keyActs.current;
       if (!k.usable) return false;
+      if (e.altKey) {
+        if (e.code !== "BracketLeft" && e.code !== "BracketRight") return false;
+        e.preventDefault();
+        if (k.tab !== "maybe") k.chooseTab("maybe");
+        k.stepMaybe(e.code === "BracketRight" ? 1 : -1);
+        return true;
+      }
+      // engine lost: Y, N and D are left to the song map, which says why nothing changes
+      if (k.locked) return false;
       let act: (() => void) | null = null;
       if (e.code === "KeyY") act = k.tab === "found" ? k.yesFound : k.tab === "maybe" ? k.yesMaybe : k.dropHere;
       else if (e.code === "KeyN" && k.tab === "maybe") act = k.noMaybe;
       else if (e.code === "KeyD" && k.tab === "maybe" && k.hasMaybe) act = k.yesMaybe;
-      else if (e.code === "KeyD" && k.tab === "missed") act = k.dropHere;
-      if (!act) return false; // N on Found / Missed one?, D on Found: not ours
+      // D on Missed one? always adds at the playhead; on Found a possible drop selected is the song map's (D makes it a drop)
+      else if (e.code === "KeyD" && (k.tab === "missed" || !k.selPossible)) act = k.dropHere;
+      if (!act) return false; // N on Found / Missed one?: not ours
       e.preventDefault();
       if (!e.repeat) act();
       return true;
@@ -322,6 +361,8 @@ function DropsPanel(props: Props) {
       ▶ Hear it, from 2 bars before <KeyHint keys="A" />
     </Button>
   );
+
+  const lockedNote = locked ? <p className="muted disabled-reason">{DROPS_ENGINE_WAIT}</p> : null;
 
   let body: ReactNode;
   let keys: ReactNode;
@@ -358,12 +399,13 @@ function DropsPanel(props: Props) {
               ) : cantConfirm ? (
                 <p className="muted">This drop is off the beat grid. Move it a bar earlier or later first.</p>
               ) : (
-                <Button variant="primary" size="lg" onClick={yesFound}>
+                <Button variant="primary" size="lg" disabled={locked} onClick={yesFound}>
                   ✓ Yes, it's right — next
                 </Button>
               )}
               <div className="row drops-pair">
                 <Button
+                  disabled={locked}
                   onClick={() => {
                     const to = stepDownbeat(a.grid, cur.t, -1);
                     if (to) edit(edits.moveDrop(a, cur, to));
@@ -372,6 +414,7 @@ function DropsPanel(props: Props) {
                   ◂ 1 bar earlier
                 </Button>
                 <Button
+                  disabled={locked}
                   onClick={() => {
                     const to = stepDownbeat(a.grid, cur.t, 1);
                     if (to) edit(edits.moveDrop(a, cur, to));
@@ -383,6 +426,7 @@ function DropsPanel(props: Props) {
               <Button
                 variant="ghost"
                 className="danger-text drops-remove"
+                disabled={locked}
                 onClick={() => {
                   edit(edits.removeDrop(a, cur));
                   const near = found[fi + 1] ?? found[fi - 1];
@@ -391,6 +435,7 @@ function DropsPanel(props: Props) {
               >
                 Not a drop, remove it
               </Button>
+              {lockedNote}
             </div>
           </>
         ) : (
@@ -428,7 +473,23 @@ function DropsPanel(props: Props) {
         <kbd>⌥[ ⌥]</kbd> flip through · <kbd>Y</kbd> make it a drop · <kbd>N</kbd> not a drop
       </>
     );
-    body = maybe ? (
+    body = dismissedSel ? (
+      <>
+        <div className="row drops-nav">
+          <h3 className="drops-title grow">Marked not a drop</h3>
+          <span className="mono muted drops-at">{where(a, dismissedSel.t)}</span>
+        </div>
+        <div className="stack drops-card">
+          <p className="muted">You said this one isn't a drop. Hear it again if you're not sure.</p>
+          {hear(dismissedSel.t)}
+          <Button variant="primary" size="lg" disabled={locked} onClick={yesMaybe}>
+            ＋ It's a drop after all
+          </Button>
+          {maybes.length > 0 && <Button onClick={() => pickMaybe(maybes[mi])}>Back to the maybes</Button>}
+          {lockedNote}
+        </div>
+      </>
+    ) : maybe ? (
       <>
         <Nav
           prev="Previous maybe"
@@ -436,18 +497,19 @@ function DropsPanel(props: Props) {
           title={`Maybe ${maybePosition(progress, mi)}`}
           of={progress.maybe}
           at={where(a, maybe.t)}
-          onPrev={() => pickMaybe(maybes[nextIndex(maybes, mi, -1)])}
-          onNext={() => pickMaybe(maybes[nextIndex(maybes, mi, 1)])}
+          onPrev={() => stepMaybe(-1)}
+          onNext={() => stepMaybe(1)}
         />
         <div className="stack drops-card">
           <p className="muted">SetCut heard a big change here but isn't sure it's a drop. Strongest first.</p>
           {hear(maybe.t)}
           <h4 className="drops-ask">Is this a drop?</h4>
-          <Button variant="primary" size="lg" onClick={yesMaybe}>
+          <Button variant="primary" size="lg" disabled={locked} onClick={yesMaybe}>
             ＋ Yes, make it a drop — next
           </Button>
-          <Button onClick={noMaybe}>No, not a drop — next</Button>
+          <Button disabled={locked} onClick={noMaybe}>No, not a drop — next</Button>
           <p className="muted help">“Not a drop” hides it from this list. You can still find it under Show suggested drops.</p>
+          {lockedNote}
         </div>
       </>
     ) : (
@@ -503,9 +565,10 @@ function DropsPanel(props: Props) {
           <Button onClick={onToggle}>{playing ? "❚❚ Pause" : "▶ Play"}</Button>
           <Button onClick={() => skip(1)}>8 bars ▸</Button>
         </div>
-        <Button variant={done ? "secondary" : "primary"} size="lg" onClick={dropHere}>
+        <Button variant={done ? "secondary" : "primary"} size="lg" disabled={locked} onClick={dropHere}>
           {`＋ Drop here (D)${hereT !== null ? ` · ${fmtShort(hereT)}` : ""}`}
         </Button>
+        {lockedNote}
         <p className="muted help">Or play the set from anywhere and press D the moment a drop hits.</p>
       </div>
     );
@@ -520,9 +583,9 @@ function DropsPanel(props: Props) {
           value={tab}
           onChange={(v) => chooseTab(v as DropsTab)}
           tabs={[
-            { id: "found", label: "Found", sub: `${progress.confirmed} of ${progress.found} confirmed` },
-            { id: "maybe", label: "Maybe", sub: `${progress.maybeLeft} of ${progress.maybe} left` },
-            { id: "missed", label: "Missed one?", sub: "add your own" },
+            { id: "found", label: "Found", sub: `${progress.confirmed} of ${progress.found} confirmed`, ariaLabel: `Found, ${progress.confirmed} of ${progress.found} confirmed` },
+            { id: "maybe", label: "Maybe", sub: `${progress.maybeLeft} of ${progress.maybe} left`, ariaLabel: `Maybe, ${progress.maybeLeft} of ${progress.maybe} left` },
+            { id: "missed", label: "Missed one?", sub: "add your own", ariaLabel: "Missed one?, add your own" },
           ]}
         />
       </div>

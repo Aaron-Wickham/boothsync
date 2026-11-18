@@ -141,6 +141,21 @@ export const edits = {
     if (!b) return null;
     return { ops: [{ op: "add_drop", t: b.t }], label: "Add drop", done: `Drop added at bar ${b.bar}.`, select: { kind: "drop", t: b.t }, target: b.t };
   },
+  /**
+   * Drops step: a drop added with its time confirmed, one PATCH and one undo step. Where the engine
+   * would bring back a removed drop or make a possible drop off the bar line a drop instead, the
+   * confirm is left out (the engine refuses it off the bar line).
+   */
+  addConfirmed: (a: AnalysisData, t: number): Edit | null => {
+    const e = edits.addDrop(a, t);
+    if (!e || e.target === undefined) return e;
+    const at = e.target;
+    const tol = MATCH_BEATS * beatPeriod(a.grid) + EPS;
+    const possible = a.drops.find((d) => !d.visible && Math.abs(d.t - at) <= tol);
+    const removed = (a.overrides?.drops_removed ?? []).some((r) => typeof r.t === "number" && Math.abs(r.t - at) <= tol);
+    if (possible?.off_downbeat || removed) return e;
+    return { ...e, ops: [...e.ops, { op: "confirm_drop", t: at }], done: `${e.done.slice(0, -1)}, confirmed.` };
+  },
   removeDrop: (a: AnalysisData, d: EffectiveDrop): Edit => ({
     ops: [{ op: "remove_drop", t: d.t }],
     label: `Remove ${dropLabel(a, d)}`,

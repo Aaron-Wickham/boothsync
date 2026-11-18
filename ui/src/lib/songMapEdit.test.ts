@@ -83,6 +83,16 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     expect(edits.confirmDrop(data, d(810)).ops).toEqual([{ op: "confirm_drop", t: 810 }]);
   });
 
+  it("Drops: a drop added with its time confirmed (one PATCH); no confirm where the engine would restore or promote off the bar", () => {
+    const add = edits.addConfirmed(data, 1300.7)!;
+    expect(add.ops).toEqual([{ op: "add_drop", t: 1300 }, { op: "confirm_drop", t: 1300 }]);
+    expect([add.label, add.done, add.select]).toEqual(["Add drop", "Drop added at bar 646, confirmed.", { kind: "drop", t: 1300 }]);
+    const offBar = analysisData({ drops: [...data.drops, { ...d(600), t: 1300.6, anchor_t: 1300.6, off_downbeat: true }] });
+    expect(edits.addConfirmed(offBar, 1300.7)!.ops).toEqual([{ op: "add_drop", t: 1300 }]);
+    const removed = analysisData({ overrides: { drops_removed: [{ t: 1300.4, orphaned: false }] } });
+    expect(edits.addConfirmed(removed, 1300.7)!.ops).toEqual([{ op: "add_drop", t: 1300 }]);
+  });
+
   it("Drops: not a drop (dismiss), and make it a drop with its time confirmed (one undo step)", () => {
     const dis = edits.dismiss(data, d(600));
     expect([dis.ops, dis.label, dis.done, dis.select, dis.optimistic]).toEqual([

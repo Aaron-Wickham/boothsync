@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,13 +55,17 @@ const setDrop = (d: AnalysisData, t: number, over: Partial<EffectiveDrop>) => {
 const allConfirmed = (d: AnalysisData) => d.drops.forEach((x) => x.visible && (x.confirmed = true));
 
 let play: ReturnType<typeof vi.spyOn>;
+let emit: (e: EngineEvent) => void = () => {};
 
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   localStorage.setItem("setcut:tour:drops", "1"); // the tour has its own tests below
   seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
-  vi.mocked(subscribe).mockImplementation((_cb: (e: EngineEvent) => void) => () => {});
+  vi.mocked(subscribe).mockImplementation((cb: (e: EngineEvent) => void) => {
+    emit = cb;
+    return () => {};
+  });
   a.getProject.mockResolvedValue(withMaster());
   a.projectJobs.mockResolvedValue([]);
   a.waveform.mockResolvedValue({ peaks: [0, 0] });
@@ -236,12 +240,14 @@ describe("Drops panel: Maybe", () => {
     const flags = screen.getByTestId("parts-row").querySelectorAll(".drop-flag.possible");
     expect([...flags].map((f) => (f as HTMLElement).dataset.t)).toEqual(["600"]);
     expect(flags[0]).toHaveClass("selected");
+    // on the Drops step ⌥[ ⌥] walk the Maybe list like ‹ ›: strongest first, never the dismissed one at 300
     key("[", { code: "BracketLeft", altKey: true });
-    await waitFor(() => expect(panel()).toHaveTextContent("Maybe 3 of 3")); // the possible drop before 600 is the dismissed one at 300: ⌥[ keeps its meaning
-    expect(playheadAt()).toBe(300);
-    key("]", { code: "BracketRight", altKey: true }); // in time order: 600, then 1200
-    await waitFor(() => expect(playheadAt()).toBe(600));
+    await waitFor(() => expect(panel()).toHaveTextContent("Maybe 2 of 3"));
+    expect(playheadAt()).toBe(1200);
     key("]", { code: "BracketRight", altKey: true });
+    await waitFor(() => expect(panel()).toHaveTextContent("Maybe 3 of 3"));
+    expect(playheadAt()).toBe(600);
+    key("]", { code: "BracketRight", altKey: true }); // wraps
     await waitFor(() => expect(panel()).toHaveTextContent("Maybe 2 of 3"));
     expect(playheadAt()).toBe(1200);
   });
@@ -343,7 +349,7 @@ describe("Drops panel: Missed one?", () => {
     expect(primaries()[0]).toBe(here);
     expect(here).toHaveTextContent("＋ Drop here (D) · 0:11:42");
     fireEvent.click(here);
-    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 702 }]));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 702 }, { op: "confirm_drop", t: 702 }]));
     expect(panel()).toHaveTextContent("Or play the set from anywhere and press D the moment a drop hits.");
     expect(panel()).toHaveTextContent("When every drop is set: Drops done: continue to Cuts in the bar above.");
   });
@@ -356,8 +362,8 @@ describe("Drops panel: Missed one?", () => {
     expect(panel()).not.toHaveTextContent("Where the bass gets big");
     for (const n of ["◂ 8 bars", "▶ Play", "8 bars ▸"]) expect(btn(n)).toBeInTheDocument();
     expect(btn(/^＋ Drop here \(D\)/)).toBeInTheDocument();
-    key("d", { code: "KeyD" }); // D is unchanged: adds at the playhead
-    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 10 }]));
+    key("d", { code: "KeyD" }); // D adds at the playhead (on the Drops step, confirmed)
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 10 }, { op: "confirm_drop", t: 10 }]));
   });
 
   it("Y on Missed one? adds a drop at the playhead too", async () => {
@@ -365,7 +371,7 @@ describe("Drops panel: Missed one?", () => {
     await loaded();
     fireEvent.click(tab(/^Missed one\?/));
     key("y", { code: "KeyY" });
-    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 10 }]));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 10 }, { op: "confirm_drop", t: 10 }]));
   });
 });
 
@@ -516,7 +522,7 @@ describe("Drops panel: fix round 1", () => {
     fireEvent.click(btn("8 bars ▸"));
     expect(playheadAt()).toBe(616);
     key("d", { code: "KeyD" });
-    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 616 }]));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 616 }, { op: "confirm_drop", t: 616 }]));
     expect(a.patchOverrides).toHaveBeenCalledTimes(1);
   });
 
@@ -580,5 +586,123 @@ describe("Drops panel: fix round 1", () => {
     expect(within(side).getByRole("list", { name: "To check" })).toBeInTheDocument();
     fireEvent.click(within(side).getByRole("button", { name: "Back to drops" }));
     expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+  });
+});
+
+describe("Drops panel: final review", () => {
+  const maybes = () =>
+    answer((d) => {
+      d.drops.push(drop(1200, { visible: false, confidence: "high", kind: "full" }), drop(300, { visible: false, confidence: "low", dismissed: true }));
+    });
+  const possibleFlags = () => [...screen.getByTestId("parts-row").querySelectorAll(".drop-flag.possible")].map((f) => (f as HTMLElement).dataset.t);
+
+  it("⌥] from Missed one? goes to the Maybe tab at the strongest maybe; ⌥[ wraps to the weakest", async () => {
+    a.getAnalysis.mockResolvedValue(maybes());
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Missed one\?/));
+    key("[", { code: "BracketLeft", altKey: true });
+    await waitFor(() => expect(tab(/^Maybe/)).toHaveAttribute("aria-selected", "true"));
+    expect(panel()).toHaveTextContent("Maybe 3 of 3");
+    expect(playheadAt()).toBe(600);
+  });
+
+  it("a dismissed drop selected on the timeline is the one shown: It's a drop after all makes it a confirmed drop", async () => {
+    a.getAnalysis.mockResolvedValue(maybes());
+    renderScreen();
+    await loaded();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
+    const flag = screen.getByTestId("parts-row").querySelector('.drop-flag.possible[data-t="300"]') as HTMLElement;
+    fireEvent.click(flag);
+    await waitFor(() => expect(panel()).toHaveTextContent("Marked not a drop"));
+    expect(tab(/^Maybe/)).toHaveAttribute("aria-selected", "true");
+    expect(panel()).toHaveTextContent("0:05:00");
+    expect(panel()).not.toHaveTextContent("Is this a drop?");
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toHaveTextContent("＋ It's a drop after all");
+    key("n", { code: "KeyN" }); // already not a drop: N does nothing here
+    fireEvent.click(primaries()[0]);
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 300 }, { op: "confirm_drop", t: 300 }]));
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+  });
+
+  it("adding a drop on the Drops step confirms it in the same PATCH: done stays done", async () => {
+    const doneMap = (d: AnalysisData) => (allConfirmed(d), setDrop(d, 600, { dismissed: true }));
+    a.getAnalysis.mockResolvedValue(answer(doneMap));
+    a.patchOverrides.mockResolvedValue(answer((d) => (doneMap(d), d.drops.push(drop(1300, { source: "user", confirmed: true })))));
+    renderScreen();
+    await loaded();
+    expect(within(strip()).getByRole("button", { name: "Drops done: continue to Cuts" })).toHaveClass("primary");
+    fireEvent.click(btn("8 bars ▸")); // 10 → 26
+    fireEvent.click(btn(/^＋ Drop here \(D\)/));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 26 }, { op: "confirm_drop", t: 26 }]));
+    await waitFor(() => expect(tab(/^Found/)).toHaveTextContent("4 of 4 confirmed"));
+    expect(within(strip()).getByRole("button", { name: "Drops done: continue to Cuts" })).toHaveClass("primary");
+    expect(a.patchOverrides).toHaveBeenCalledTimes(1);
+  });
+
+  it("D on Found adds a confirmed drop at the playhead too", async () => {
+    renderScreen();
+    await loaded();
+    key("d", { code: "KeyD" });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 10 }, { op: "confirm_drop", t: 10 }]));
+  });
+
+  it("the engine away: the panel's changes are disabled with the reason; hearing still works", async () => {
+    renderScreen();
+    await loaded();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => {
+      emit({ type: "disconnected" } as EngineEvent);
+      vi.advanceTimersByTime(3100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(btn("✓ Yes, it's right — next")).toBeDisabled());
+    for (const n of ["◂ 1 bar earlier", "1 bar later ▸", "Not a drop, remove it"]) expect(btn(n)).toBeDisabled();
+    expect(panel()).toHaveTextContent("Reconnecting to the engine…");
+    expect(btn(/▶ Hear it/)).toBeEnabled();
+    key("y", { code: "KeyY" });
+    fireEvent.click(tab(/^Maybe/));
+    expect(btn("＋ Yes, make it a drop — next")).toBeDisabled();
+    expect(btn("No, not a drop — next")).toBeDisabled();
+    fireEvent.click(tab(/^Missed one\?/));
+    expect(btn(/^＋ Drop here \(D\)/)).toBeDisabled();
+    expect(btn("8 bars ▸")).toBeEnabled();
+    expect(panel()).toHaveTextContent("Reconnecting to the engine…");
+    expect(a.patchOverrides).not.toHaveBeenCalled();
+  });
+
+  it("no drops and no maybes: the strip says No drops found. and Continue to Cuts is the amber", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ drops: [] }));
+    renderScreen();
+    await loaded();
+    expect(strip()).toHaveTextContent("No drops found.");
+    expect(strip()).toHaveTextContent("Missed any? Add your own.");
+    expect(strip()).not.toHaveTextContent("First, set every drop");
+    const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toBe(go);
+    expect(tab(/^Missed one\?/)).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("dismissing the last maybe clears the selection: no dismissed drop is drawn", async () => {
+    a.patchOverrides.mockResolvedValue(answer((d) => setDrop(d, 600, { dismissed: true })));
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    fireEvent.click(btn("Next maybe")); // selects the one possible drop at 600: it is drawn
+    await waitFor(() => expect(possibleFlags()).toEqual(["600"]));
+    fireEvent.click(btn("No, not a drop — next"));
+    await waitFor(() => expect(screen.getByTestId("song-map-head")).toHaveTextContent("Saved"));
+    expect(panel()).toHaveTextContent("No maybes left.");
+    expect(possibleFlags()).toEqual([]);
+  });
+
+  it("the tabs' accessible names read their counts", async () => {
+    renderScreen();
+    await loaded();
+    expect(within(panel()).getByRole("tab", { name: "Found, 0 of 3 confirmed" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("tab", { name: "Maybe, 1 of 1 left" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("tab", { name: "Missed one?, add your own" })).toBeInTheDocument();
   });
 });

@@ -18,7 +18,7 @@ import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide, { sidePrimary } from "../components/TimelineSide";
-import DropsPanel, { DropsTour, dropsStripBody, dropsUsable } from "../components/DropsPanel";
+import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
 import { snapDownbeat } from "../lib/songMapEdit";
@@ -1018,11 +1018,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const dropsStrip = onDrops ? (
     <div className="drops-strip">
       <NextStepStrip
-        title="First, set every drop. Then the cuts and Motion follow them."
+        title={dropsStripTitle(progress)}
         action={
           // steps never block: plain while anything is left, the amber once every drop is set
+          // (no drops and no maybes at all: nothing was set, so it stays "Continue to Cuts", in amber)
           <Button variant={progress?.done ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/cuts`)}>
-            {progress?.done ? "Drops done: continue to Cuts" : "Continue to Cuts"}
+            {progress?.done && !noDropsFound(progress) ? "Drops done: continue to Cuts" : "Continue to Cuts"}
           </Button>
         }
       >
