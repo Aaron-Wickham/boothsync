@@ -6,14 +6,14 @@ const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }))
 vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, api: { getClips: vi.fn(), patchClips: vi.fn() } };
+  return { ...real, api: { getClips: vi.fn(), patchClips: vi.fn(), patchClipCrowd: vi.fn() } };
 });
 import { api, ApiError } from "../api/client";
 import { undoSide } from "./history";
 import { useClips } from "./useClips";
 import { FX } from "./fxFixture";
 
-const mocked = api as unknown as Record<"getClips" | "patchClips", ReturnType<typeof vi.fn>>;
+const mocked = api as unknown as Record<"getClips" | "patchClips" | "patchClipCrowd", ReturnType<typeof vi.fn>>;
 
 const clip = (id: string, o: Partial<Clip> = {}): Clip => ({
   id, start: 10, end: 50, name: "Set · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Set",
@@ -291,3 +291,29 @@ describe("useClips lastAdded / lastExisting", () => {
 function result_(clips: Clip[], added: ClipsResult["added"] = null, existing: string | null = null): ClipsResult {
   return result(clips, added, existing);
 }
+
+describe("useClips: the clips' crowd sound", () => {
+  it("reads it with the clips, draws a change at once and keeps the engine's answer", async () => {
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "low" } });
+    const hook = renderHook(() => useClips("p1"));
+    await waitFor(() => expect(hook.result.current.crowd.level).toBe("low"));
+    mocked.patchClipCrowd.mockResolvedValue({ camera_id: "c1", level: "high" });
+    await act(async () => {
+      expect(await hook.result.current.setCrowd({ level: "high", camera_id: "c1" })).toBe(true);
+    });
+    expect(mocked.patchClipCrowd).toHaveBeenCalledWith("p1", { level: "high", camera_id: "c1" });
+    expect(hook.result.current.crowd).toEqual({ camera_id: "c1", level: "high" });
+  });
+
+  it("rolls back and keeps the error when the engine refuses", async () => {
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "off" } });
+    const hook = renderHook(() => useClips("p1"));
+    await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+    mocked.patchClipCrowd.mockRejectedValue(new ApiError(400, "invalid_body", "Phone has no sound."));
+    await act(async () => {
+      expect(await hook.result.current.setCrowd({ camera_id: "c3" })).toBe(false);
+    });
+    expect(hook.result.current.crowd).toEqual({ camera_id: null, level: "off" });
+    expect(hook.result.current.error?.code).toBe("invalid_body");
+  });
+});

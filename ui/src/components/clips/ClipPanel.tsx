@@ -6,7 +6,7 @@
  */
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { AnalysisData, Clip, EditNote, EditView } from "../../api/types";
+import type { AnalysisData, Camera, Clip, EditNote, EditView } from "../../api/types";
 import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
 import {
   exportableClips,
@@ -25,6 +25,7 @@ import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
+import { ClipCrowdSection } from "./ClipCrowd";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -73,6 +74,9 @@ interface Props {
   motion: ReactNode;
   /** the Framing section for the camera on screen (or the cut picked) */
   framing?: ReactNode;
+  /** the project's cameras and the full set's room camera, for the Crowd sound section */
+  cameras?: Camera[];
+  roomCameraId?: string | null;
 }
 
 /** where a ladder line says its value comes from, in the clip's words ("whole clip" for the set, a section type or a song) */
@@ -287,6 +291,9 @@ export function ClipPanel(p: Props) {
         )}
         {edit && p.framing}
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
+        {p.cameras && (
+          <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} />
+        )}
         <div className="export-foot clips-foot clip-export stack-tight">
           <ClipsExportOutcome projectId={p.projectId} exp={exp} />
           {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Clip, ClipOp, ClipRecord, ClipsResult } from "../api/types";
+import type { Clip, ClipCrowd, ClipOp, ClipRecord, ClipsResult } from "../api/types";
 import {
   ADD_CLIP_LABEL,
   ADD_EVERY_DROP_LABEL,
@@ -54,7 +54,13 @@ export interface ClipsHook {
   lastOutcome: () => { added: ClipsResult["added"]; existing: string | null; error: ApiError | null; clips: Clip[] };
   /** drop the redo steps (a change was made elsewhere: one history, one redo line) */
   clearRedo: () => void;
+  /** the crowd sound every clip gets */
+  crowd: ClipCrowd;
+  /** Change it (drawn at once, rolled back with `error` when the engine refuses; no undo step). */
+  setCrowd: (patch: Partial<ClipCrowd>) => Promise<boolean>;
 }
+
+const NO_CROWD: ClipCrowd = { camera_id: null, level: "off" };
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
@@ -66,6 +72,8 @@ const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, 
  */
 export function useClips(projectId: string): ClipsHook {
   const [clips, setClipsState] = useState<Clip[]>([]);
+  const [crowd, setCrowdState] = useState<ClipCrowd>(NO_CROWD);
+  const crowdRef = useRef<ClipCrowd>(NO_CROWD);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const outcome = useRef<{ added: ClipsResult["added"]; existing: string | null; error: ApiError | null }>({ added: null, existing: null, error: null });
@@ -105,6 +113,10 @@ export function useClips(projectId: string): ClipsHook {
               return;
             }
             setClips(r.clips);
+            if (r.crowd) {
+              crowdRef.current = r.crowd;
+              setCrowdState(r.crowd);
+            }
             setStatus("ready");
             if (!keepError) setError(null);
           },
@@ -269,6 +281,30 @@ export function useClips(projectId: string): ClipsHook {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
 
+  const setCrowd = useCallback(async (patch: Partial<ClipCrowd>) => {
+    const before = crowdRef.current;
+    const next = { ...before, ...patch };
+    crowdRef.current = next;
+    setCrowdState(next);
+    const id = idRef.current;
+    try {
+      const r = await api.patchClipCrowd(id, patch);
+      if (id === idRef.current) {
+        crowdRef.current = r;
+        setCrowdState(r);
+        setError(null);
+      }
+      return true;
+    } catch (e) {
+      if (id === idRef.current) {
+        crowdRef.current = before;
+        setCrowdState(before);
+        setError(asApiError(e));
+      }
+      return false;
+    }
+  }, []);
+
   const topUndo = stacks.undo[stacks.undo.length - 1];
   const topRedo = stacks.redo[stacks.redo.length - 1];
   return useMemo(
@@ -295,7 +331,9 @@ export function useClips(projectId: string): ClipsHook {
       status,
       lastOutcome,
       clearRedo,
+      crowd,
+      setCrowd,
     }),
-    [clips, error, status, lastOutcome, pending, add, rename, remove, addEveryDrop, setFadeOut, last, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [clips, error, status, lastOutcome, pending, add, rename, remove, addEveryDrop, setFadeOut, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
   );
 }
