@@ -544,7 +544,7 @@ describe("Cuts panel: review fixes", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset camera mix" }));
     expect(await p.findByText("Drop 1 · Song 1 has its own setting (80 / 20).")).toBeInTheDocument();
     expect(current(p)).toHaveTextContent("Whole set");
@@ -835,7 +835,7 @@ describe("Cuts step words and the one-camera menu", () => {
     await editLane();
     expect(screen.getByTestId("edit-head")).toHaveTextContent("7 cuts");
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unlock all cuts…" }));
     const dlg = screen.getByRole("dialog", { name: "Unlock all cuts?" });
     expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
@@ -859,7 +859,7 @@ describe("Cuts step words and the one-camera menu", () => {
     a.getEdit.mockResolvedValue(v);
     renderScreen();
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     expect(screen.getByRole("menuitem", { name: "Reset camera mix" })).toBeDisabled();
   });
 });

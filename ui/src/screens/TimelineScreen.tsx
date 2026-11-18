@@ -1886,6 +1886,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               saveState={mapUi.saveNote}
               menuItems={mapUi.headMenu.items}
               onMenuOpen={mapUi.headMenu.onOpen}
+              onCheckNext={map.checkNext}
             />
           ),
           strip: (

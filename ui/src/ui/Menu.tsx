@@ -217,6 +217,7 @@ export function MenuButton({ label, items, trigger, align = "end", triggerLabel,
         type="button"
         className={triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn")}
         aria-label={triggerLabel ?? (trigger ? label : undefined)}
+        title={trigger ? (triggerLabel ?? label) : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-describedby={describedBy}

@@ -573,6 +573,8 @@ export interface MapState {
   pct: number | null;
   /** flagged drops + bar start unsure stretches */
   toCheck: number;
+  /** what the to-check count is made of, in words ("1 drop off the beat and 6 stretches where the bar start is unsure") */
+  toCheckWhat: string;
   noBeats: boolean;
   failure?: { text: string; detail: string; action: "retry" | "rerun" };
   /** why Re-run is disabled (plain text), or null */
@@ -598,7 +600,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** Every analysis state of the Copy table and the States checklist, from the GET response. */
 export function mapState(v: AnalysisView | null, ctx: MapContext): MapState {
   const base: MapState = {
-    phase: "loading", data: null, head: "", note: null, dim: false, readOnly: ctx.engineLost, live: false, pct: null, toCheck: 0, noBeats: false,
+    phase: "loading", data: null, head: "", note: null, dim: false, readOnly: ctx.engineLost, live: false, pct: null, toCheck: 0, toCheckWhat: "", noBeats: false,
     rerunBlocked: ctx.engineLost ? COPY.engineLost : null, loadFailed: false,
   };
   if (!ctx.masterSet || v?.detail === "no_master") return { ...base, phase: "unset", note: { text: COPY.noMaster }, rerunBlocked: COPY.noMaster };
@@ -621,7 +623,14 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
   const data = hasData(v) ? (v as AnalysisData) : null;
   const s: MapState = { ...base, data, live, pct, rerunBlocked };
   if (data) {
-    s.toCheck = toCheck(data).length;
+    const items = toCheck(data);
+    s.toCheck = items.length;
+    const drops = items.filter((c) => c.kind === "drop").length;
+    const bars = items.length - drops;
+    s.toCheckWhat = [
+      drops ? `${plural(drops, "drop")} to look at` : "",
+      bars ? `${plural(bars, "stretch", "stretches")} where the bar start is unsure` : "",
+    ].filter(Boolean).join(" and ");
     s.noBeats = data.grid.beats.length === 0;
   }
 

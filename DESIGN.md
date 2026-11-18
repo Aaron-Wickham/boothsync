@@ -205,8 +205,8 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 ## 6. States
 | State | Look |
 |---|---|
-| Hover | One surface step up (`--surface` → `--surface-2`); secondary buttons go to `--surface-3`; primary mixes 12% `--text` into `--accent`. Never accent. |
-| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. |
+| Hover | One surface step up (`--surface` → `--surface-2`); secondary buttons go to `--surface-3`; primary mixes 12% `--text` into `--accent`. Timeline marks (sections, songs) brighten one step; a drop flag gets a faint `--text` wash; disclosures underline their title. Never accent. |
+| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. Inside a clipping row (cuts, blocks, Motion cuts, segmented buttons, row-head buttons) the outline sits inset (−2px) so it is never cut off. |
 | Active (pressed) | `translateY(1px)`; primary also darkens. |
 | Disabled | `--disabled-opacity` (45%), `cursor: not-allowed`, no hover change. The reason is shown as visible text nearby, never only in a tooltip. |
 | Busy | A button shows its busy label ("Replacing…"), is disabled and has `aria-busy`. |
@@ -351,7 +351,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Tour
 - **Purpose**: first-run coach marks, 3–5 per screen.
-- **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target; "1 of 3", title, one or two sentences; "Skip tour" and Next / Done.
+- **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target, and a `.tour-ring` (2px `--accent`, `--r-md`, a soft amber halo) round every element the step targets, so a row step rings the head and the track as one row. The ring is cut to any panel that scrolls, follows its target when it resizes, and jumps between steps (no slide); the card sits by the visible ring. "1 of 3", title, one or two sentences; "Skip tour", then Back (from step 2) and Next / Done. The target scrolls into view first.
 - **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`setcut:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
 - **ARIA**: `role="dialog"`, named by the step title.
 - **Amber**: while a tour card is open, its Next / Done is the one accepted second amber button, because the card is a temporary top layer, like a dialog's own primary. It leaves with the card.
@@ -371,6 +371,12 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Logo
 - See Brand. `variant` "lockup" (default) or "mark"; `height` 22 by default.
+
+### Scrolling and the trackpad
+- **No swipe-back.** The page never scrolls sideways: `html, body` have `overscroll-behavior-x: none`, and `useNoSwipeBack` (in `AppFrame`) drops a mostly-sideways wheel that nothing inside can scroll, so a two-finger swipe never becomes the browser's Back.
+- **The whole timeline takes sideways swipes** (heads, ruler and tracks): sideways pans, pinch or ⌘/⌥ + wheel zooms (over the heads, around the tracks' nearest edge), ⇧ + wheel pans. A mostly-vertical swipe with a little drift scrolls the page without the drift.
+- Scrolling panels (`.tl-side`, `.edit-panel`, dialog bodies, the jobs popover) have `overscroll-behavior: contain`, so reaching their end never scrolls the page under them.
+- Every icon-only control has a hover title as well as its aria-label: what it does and its key ("Play (Space)", "Zoom in (=)", a ⋯ menu's name).
 
 ### Layers and the keyboard (`ui/src/ui/layers.ts`)
 Every menu, popover, dialog and tour registers as a layer while open.
@@ -588,6 +594,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
 
 ### Song map
 - `--song-row-h` 24px (one label plus mono BPM); `--part-row-h` 32px (label over `--fs-xs` bar numbers). The map costs 56px.
+- The head's "{k} to check ›" is a button: it goes to the next thing to check (as ⇧N), and its title says what is waiting ("1 drop to look at and 6 stretches where the bar start is unsure").
 - `--side-w` 320px: fits two "One beat earlier/later" buttons and a time range, and leaves about 884px of track at 1440px.
 - `--side-min-h` 360px: the side panel's floor; with 1–2 cameras the timeline alone is too short for a drop's facts, reasons and buttons.
 - Parts are surface steps, no new hue: calm `--surface`, groove `--surface-2`, build a `--surface-2`→`--surface-3` gradient, drop `--surface-3` with its label in `--text` 600, mix `--surface-2` with a dashed outline.

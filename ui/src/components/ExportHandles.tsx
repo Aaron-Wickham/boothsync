@@ -146,6 +146,7 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
               type="button"
               className="export-handle"
               aria-label={handleLabel(edge, fromMusic[edge])}
+              title={edge === "start" ? "Drag to set where the video starts" : "Drag to set where the video ends"}
               onPointerDown={onDown(edge)}
               onKeyDown={onKey(edge)}
             >

@@ -824,10 +824,12 @@ interface HeadProps {
   menuItems?: UiMenuItem[];
   /** the ⋯ menu opened */
   onMenuOpen?: () => void;
+  /** "{k} to check" as a button: select and seek to the next one (⇧N) */
+  onCheckNext?: () => void;
 }
 
 /** Head cell beside the strip: title and ⋯ menu, analysis status, "{k} to check". */
-export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen }: HeadProps) {
+export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems, onMenuOpen, onCheckNext }: HeadProps) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -869,7 +871,14 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
         {state.head}
       </div>
       <div className="lane-head-note clamp">
-        {state.data && !state.dim && state.toCheck > 0 && `${state.toCheck} to check`}
+        {state.data && !state.dim && state.toCheck > 0 &&
+          (onCheckNext ? (
+            <button type="button" className="btn ghost inline-btn check-next" title={`${state.toCheckWhat}. Go to the next one (⇧N).`} onClick={onCheckNext}>
+              {`${state.toCheck} to check ›`}
+            </button>
+          ) : (
+            <span title={state.toCheckWhat}>{`${state.toCheck} to check`}</span>
+          ))}
         {saveState}
       </div>
       {confirming && (

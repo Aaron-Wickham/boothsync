@@ -1,5 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+/* no sideways rubber-band on the page, so a swipe never turns into Back (Chrome); vertical bounce stays */
+html, body { overscroll-behavior-x: none; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 400 var(--fs-md)/1.4 var(--font-ui);
@@ -150,7 +152,7 @@ a.btn:hover { text-decoration: none; }
 .jobs-btn.idle { color: var(--text-muted); }
 .popover {
   position: absolute; top: calc(100% + var(--sp-1)); right: var(--sp-4);
-  width: 360px; max-height: 70vh; overflow-y: auto; padding: var(--sp-3);
+  width: 360px; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-3);
   background: var(--surface); border: 1px solid var(--border-strong);
 }
 .popover h2 { font-size: var(--fs-md); margin-bottom: var(--sp-2); }
@@ -390,6 +392,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .transport .zoom { margin-left: auto; }
 .zoom-slider { accent-color: var(--text-muted); }
 .inline-btn { height: auto; padding: 0 var(--sp-1); font-size: inherit; color: var(--text); text-decoration: underline; }
+.inline-btn.check-next { padding: 0; color: var(--text-muted); }
+.inline-btn.check-next:hover:not(:disabled) { color: var(--text); background: none; }
 .timeline { display: grid; grid-template-columns: var(--lane-head-w) minmax(0, 1fr); overflow: hidden; user-select: none; }
 .tl-heads { border-right: 1px solid var(--border); min-width: 0; }
 .tl-head {
@@ -475,7 +479,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   --program-max-h: clamp(240px, calc(100dvh - 576px), 45dvh);
 }
 /* sized by the timeline (never under --side-min-h), scrolls inside itself */
-.tl-side { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.tl-side { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }
 .tl-side .panel-head { flex: none; }
 .tl-side .side-title { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
 .tl-side .panel-body p { margin: 0; }
@@ -672,7 +676,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 
 /* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */
-.edit-panel { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.edit-panel { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }
 .tl-top .edit-panel { align-self: stretch; } /* the row is as tall as the video; the panel scrolls inside it */
 .edit-panel .panel-head { flex: none; }
 .edit-panel .side-title { font-size: var(--fs-lg); font-weight: 600; }

@@ -367,7 +367,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           {name.title}
         </h2>
         {stale && <span className="badge review">Out of date</span>}
-        {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Edit actions" />}
+        {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Panel actions" />}
       </div>
       <div className="panel-body stack">
         {blocked && (edit || engineDown) && (

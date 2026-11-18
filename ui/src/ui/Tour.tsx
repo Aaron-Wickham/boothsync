@@ -1,6 +1,25 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLayer } from "./layers";
 
+type Box = { top: number; left: number; right: number; bottom: number };
+
+/** The part of `n` that can be seen: its box cut to every ancestor that scrolls, so the ring never spills past a panel. */
+function visibleRect(n: Element): Box | null {
+  const r = n.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  let { top, left, right, bottom } = r;
+  for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (!/(auto|scroll|hidden)/.test(cs.overflowY + cs.overflowX)) continue;
+    const c = p.getBoundingClientRect();
+    top = Math.max(top, c.top);
+    left = Math.max(left, c.left);
+    right = Math.min(right, c.right);
+    bottom = Math.min(bottom, c.bottom);
+  }
+  return bottom > top && right > left ? { top, left, right, bottom } : null;
+}
+
 export interface TourStep {
   target: string;
   title: string;
@@ -47,10 +66,11 @@ export function useTour(id: string, auto = true): { open: boolean; start: () => 
   return { open, start, close, focusOnOpen };
 }
 
-/** A card next to each step's target. No scrim: the page stays clickable. */
+/** A card next to each step's target, with an amber ring round the target so it's plain what the card is about. No scrim: the page stays clickable. */
 export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: { id: string; steps: TourStep[]; open?: boolean; onClose: () => void; focusOnOpen?: boolean }) {
   const [i, setI] = useState(0);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [ring, setRing] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const step = steps[i];
 
@@ -63,8 +83,22 @@ export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: {
 
   useLayoutEffect(() => {
     if (!open || !step) return;
+    // bring the target on screen first (no jump when it already is)
+    document.querySelector(step.target)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     const place = () => {
-      const t = document.querySelector(step.target)?.getBoundingClientRect();
+      const first = document.querySelector(step.target);
+      const firstBox = first ? visibleRect(first) : null;
+      // the ring wraps every match, so a row's head and its track ring as one row
+      const all = [...document.querySelectorAll(step.target)].map(visibleRect).filter((r): r is Box => r !== null);
+      if (all.length) {
+        const top = Math.min(...all.map((r) => r.top));
+        const left = Math.min(...all.map((r) => r.left));
+        const right = Math.max(...all.map((r) => r.right));
+        const bottom = Math.max(...all.map((r) => r.bottom));
+        setRing({ top: top - 4, left: left - 4, width: right - left + 8, height: bottom - top + 8 });
+      } else setRing(null);
+      // the card sits by the part of the first match you can see (its ring), not by a box cut off by its panel
+      const t = firstBox ? { ...firstBox, bottom: firstBox.bottom + 4, top: firstBox.top - 4 } : null;
       const c = card.current?.getBoundingClientRect();
       const w = c?.width ?? 280;
       const h = c?.height ?? 120;
@@ -78,9 +112,14 @@ export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: {
     place();
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
+    // the page stays clickable: when a target grows or shrinks (a cut selected, a panel opened), the ring follows
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
+    document.querySelectorAll(step.target).forEach((n) => ro?.observe(n));
+    if (ro) ro.observe(document.body);
     return () => {
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
+      ro?.disconnect();
     };
   }, [open, step, i]);
 
@@ -91,20 +130,30 @@ export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: {
   if (!open || !step) return null;
   const last = i === steps.length - 1;
   return (
-    <div ref={card} className="tour-card" role="dialog" aria-label={step.title} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : { visibility: "hidden" }}>
-      <p className="tour-count muted">
-        {i + 1} of {steps.length}
-      </p>
-      <h3 className="tour-title">{step.title}</h3>
-      <p className="tour-body">{step.body}</p>
-      <div className="tour-actions">
-        <button type="button" className="btn ghost" onClick={finish}>
-          Skip tour
-        </button>
-        <button type="button" className="btn primary" onClick={() => (last ? finish() : setI(i + 1))}>
-          {last ? "Done" : "Next"}
-        </button>
+    <>
+      {ring && pos && <div className="tour-ring" aria-hidden="true" style={{ top: `${ring.top}px`, left: `${ring.left}px`, width: `${ring.width}px`, height: `${ring.height}px` }} />}
+      <div ref={card} className="tour-card" role="dialog" aria-label={step.title} style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : { visibility: "hidden" }}>
+        <p className="tour-count muted">
+          {i + 1} of {steps.length}
+        </p>
+        <h3 className="tour-title">{step.title}</h3>
+        <p className="tour-body">{step.body}</p>
+        <div className="tour-actions">
+          <button type="button" className="btn ghost" onClick={finish}>
+            Skip tour
+          </button>
+          <span className="tour-nav">
+            {i > 0 && (
+              <button type="button" className="btn ghost" onClick={() => setI(i - 1)}>
+                Back
+              </button>
+            )}
+            <button type="button" className="btn primary" onClick={() => (last ? finish() : setI(i + 1))}>
+              {last ? "Done" : "Next"}
+            </button>
+          </span>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

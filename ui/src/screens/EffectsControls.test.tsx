@@ -250,7 +250,7 @@ describe("Use these settings for new projects", () => {
     await effects();
     const panel = screen.getByTestId("effects").closest(".edit-panel") as HTMLElement;
     const item = () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "Edit actions" }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Panel actions" }));
       const it = within(panel).getByRole("menuitem", { name: /Use these settings for new projects/ });
       return it;
     };

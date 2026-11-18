@@ -46,7 +46,7 @@ export default function Transport(p: Props) {
   const tcLabel = useId();
   return (
     <div className="transport">
-      <button type="button" className="btn play-btn" aria-label={p.playing ? "Pause" : "Play"} disabled={p.blocked !== null} onClick={p.onToggle}>
+      <button type="button" className="btn play-btn" aria-label={p.playing ? "Pause" : "Play"} title={p.playing ? "Pause (Space)" : "Play (Space)"} disabled={p.blocked !== null} onClick={p.onToggle}>
         <span aria-hidden="true">{p.playing ? "❚❚" : "▶"}</span>
       </button>
       <span id={tcLabel} className="sr-only">
@@ -84,7 +84,7 @@ export default function Transport(p: Props) {
             Follow
           </button>
         )}
-        <button type="button" className="btn ghost" aria-label="Zoom out" disabled={!p.canZoom} onClick={() => p.onZoomStep(-1)}>
+        <button type="button" className="btn ghost" aria-label="Zoom out" title="Zoom out (−)" disabled={!p.canZoom} onClick={() => p.onZoomStep(-1)}>
           −
         </button>
         <input
@@ -98,7 +98,7 @@ export default function Transport(p: Props) {
           disabled={!p.canZoom}
           onChange={(e) => p.onZoomPos(Number(e.target.value))}
         />
-        <button type="button" className="btn ghost" aria-label="Zoom in" disabled={!p.canZoom} onClick={() => p.onZoomStep(1)}>
+        <button type="button" className="btn ghost" aria-label="Zoom in" title="Zoom in (=)" disabled={!p.canZoom} onClick={() => p.onZoomStep(1)}>
           +
         </button>
         {p.views}

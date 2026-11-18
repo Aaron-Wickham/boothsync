@@ -382,7 +382,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     await waitFor(() => expect(within(lane).getByRole("button", { name: /^Cut 3,.*has its own setting/ })).toBeInTheDocument());
 
     // a re-roll keeps the locked cut and its Motion
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Re-roll all" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(p.getByText("Custom for Cut 3 · Whole set: 50")).toBeInTheDocument());
@@ -616,7 +616,7 @@ describe("Motion panel: review follow-ups", () => {
     await editLane();
     expect(screen.getByTestId("edit-head")).toHaveTextContent(/9 cuts/);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unlock all cuts…" }));
     expect(screen.getByRole("dialog", { name: "Unlock all cuts?" })).toBeInTheDocument();
   });

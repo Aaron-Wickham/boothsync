@@ -526,7 +526,7 @@ describe("Context menu, ⋯ menu, Unlock all", () => {
     a.patchShots.mockResolvedValue(withShots((s) => ({ ...s, locked: false })));
     renderScreen();
     const p = within(await panel());
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(p.getByRole("menuitem", { name: "Unlock all cuts…" }));
     const dlg = screen.getByRole("dialog", { name: "Unlock all cuts?" });
     expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
@@ -578,7 +578,7 @@ describe("Undo", () => {
     expect(a.patchOverrides.mock.calls[1][1][0]).toMatchObject({ op: "restore" });
     // the ⋯ menu names the step
     const p = within(await panel());
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     expect(p.getByRole("menuitem", { name: /^Redo / })).toBeInTheDocument();
   });
 });
@@ -780,7 +780,7 @@ describe("Keys and pending changes", () => {
     a.patchShots.mockResolvedValue(withShots((s) => ({ ...s, locked: false })));
     renderScreen();
     const p = within(await panel());
-    fireEvent.click(p.getByRole("button", { name: "Edit actions" }));
+    fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(p.getByRole("menuitem", { name: "Unlock all cuts…" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unlock all" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalled());
