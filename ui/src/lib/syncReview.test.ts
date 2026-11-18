@@ -9,7 +9,14 @@ import {
   driftText,
   frameS,
   nudgeQueue,
+  checkText,
+  detailsRows,
+  movedText,
+  nextToReview,
   nudgeText,
+  startsSentence,
+  startsText,
+  syncStrip,
   offsetFromMarks,
   optimistic,
   queueBusy,
@@ -330,5 +337,71 @@ describe("nudge queue release after a failure", () => {
     q = nudgeQueue(q, { type: "sent" });
     q = nudgeQueue(q, { type: "fail", error: "x" });
     expect(q.settling).toBe(true);
+  });
+});
+
+describe("plain words", () => {
+  const P = project({ cameras: [cam("Cam A", [rec("r1")])] });
+  const R = (status: SyncResult["status"], over: Partial<SyncResult> = {}): SyncResult => ({ ...sync(status), ...over });
+  const warn = { code: "low_agreement", short: "Low confidence", detail: "d", level: "warn" } as SyncResult["reasons"][number];
+  it("startsText", () => {
+    expect(startsText(0.0004)).toBe("With the master");
+    expect(startsText(-64.68)).toBe("1:04.7 before the master");
+    expect(startsText(7.25)).toBe("7.3 s after the master");
+    expect(startsText(-0.5)).toBe("0.5 s before the master");
+    expect(startsSentence(7.25)).toBe("This camera starts 7.3 s after the master");
+    expect(startsSentence(0)).toBe("This camera starts with the master");
+  });
+  it("checkText", () => {
+    expect(checkText(R("needs_review", { reasons: [warn] }), P.cameras[0].recordings[0], P)).toBe("Low confidence");
+    expect(checkText(R("ok"), undefined, P)).toBe("Sounds right");
+    expect(checkText(R("ok", { decision_rev: 1, reasons: [warn] }), undefined, P)).toBe("Checked by you");
+    expect(checkText(R("manual", { decision_rev: 1 }), undefined, P)).toBe("Lined up by you");
+    expect(checkText(R("pending"), undefined, P)).toBe("");
+    expect(checkText(undefined, undefined, P)).toBe("");
+    const silent = rec("r2", { media: [{ ...rec("x").media[0], has_audio: false }] });
+    expect(checkText(R("manual_required"), silent, P)).toBe("No sound on this camera");
+    expect(checkText(R("manual_required"), rec("r3"), P)).toBe("");
+  });
+  it("movedText", () => {
+    const f = 1001 / 30000;
+    expect(movedText(0, NTSC)).toBe("Not moved yet.");
+    expect(movedText(2 * f, NTSC)).toBe("Moved 2 frames later.");
+    expect(movedText(-f, NTSC)).toBe("Moved 1 frame earlier.");
+    expect(movedText(0.01, NTSC)).toBe("Moved 10 ms later.");
+    expect(movedText(-0.01, NTSC)).toBe("Moved 10 ms earlier.");
+  });
+  it("detailsRows", () => {
+    const s = R("ok", { confidence: 0.95, drift_ppm: 38.1, nudge_s: 0.01, offset_s: -1.5, windows: [{ rec_t: 0, offset_s: 0, score: 1, inlier: true }, { rec_t: 1, offset_s: 0, score: 1, inlier: false }] });
+    expect(detailsRows(s, 3000, NTSC)).toEqual([
+      ["How sure", "95%"],
+      ["Drift", "About 3 frames over the whole recording"],
+      ["Spots checked", "1 of 2"],
+      ["In numbers", "offset -0:00:01.500 · moved +10 ms · +38.1 ppm"],
+    ]);
+    expect(detailsRows(R("ok", { drift_ppm: 1 }), 100, NTSC)[1][1]).toBe("None worth noticing");
+    expect(detailsRows(R("ok", { drift_ppm: 6 }), 3000, NTSC)[1][1]).toBe("About 1 frame over the whole recording");
+  });
+  it("syncStrip", () => {
+    const z = { attention: 0, needsOffset: 0, running: 0, notSynced: 0, etaMin: null };
+    const body = "Play each one. If the master and the camera sound like one track, accept it.";
+    expect(syncStrip({ ...z, attention: 1 })).toEqual({ title: "1 recording needs a listen.", body, action: null, enabled: false, reason: "" });
+    expect(syncStrip({ ...z, attention: 3 }).title).toBe("3 recordings need a listen.");
+    expect(syncStrip({ ...z, attention: 3, needsOffset: 1 }).title).toBe("1 recording needs lining up by hand, 2 need a listen.");
+    expect(syncStrip({ ...z, attention: 1, needsOffset: 1 }).title).toBe("1 recording needs lining up by hand.");
+    expect(syncStrip({ ...z, attention: 2, needsOffset: 1, running: 4 }).action).toBeNull();
+    expect(syncStrip({ ...z, running: 2, etaMin: 3 })).toEqual({ title: "Syncing 2 recordings…", body: "About 3 min left. You can listen to the ones that are done.", action: "continue", enabled: false, reason: "Waiting for sync" });
+    expect(syncStrip({ ...z, running: 1, notSynced: 2 }).reason).toBe("Waiting for sync");
+    expect(syncStrip({ ...z, running: 1 }).title).toBe("Syncing 1 recording…");
+    const ns = syncStrip({ ...z, notSynced: 2 });
+    expect(ns).toMatchObject({ action: "continue", enabled: false, reason: "2 recordings not synced yet. Sync all to start." });
+    expect(syncStrip(z)).toEqual({ title: "All checked: continue to Drops.", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
+  });
+  it("nextToReview", () => {
+    const order = ["a", "b", "c", "d"];
+    expect(nextToReview(order, "a", new Set(["c", "d"]))).toBe("c");
+    expect(nextToReview(order, "d", new Set(["b", "d"]))).toBe("b");
+    expect(nextToReview(order, "b", new Set(["b"]))).toBeNull();
+    expect(nextToReview(order, "b", new Set())).toBeNull();
   });
 });

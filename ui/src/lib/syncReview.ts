@@ -1,6 +1,8 @@
-import type { Fps, Job, Project, SyncResult, SyncWindow } from "../api/types";
+import type { Fps, Job, Project, Recording, SyncResult, SyncWindow } from "../api/types";
 import { latestJob } from "./jobs";
+import { openWarn, reasonText } from "./reasons";
 import { attentionOrder, type DisplayStatus } from "./status";
+import { formatOffset } from "./timecode";
 import { toRecording } from "./syncMap";
 
 /** Length of the audition / overlay window, seconds of master time. */
@@ -294,5 +296,117 @@ export function nudgedText(nudgeS: number, fps: Fps): string | null {
 export function slateText(recT: number, durationS: number): string | null {
   if (recT < 0) return `Camera hadn't started yet (${(-recT).toFixed(1)} s before its first frame)`;
   if (recT > durationS) return `Camera had stopped (${(recT - durationS).toFixed(1)} s after its last frame)`;
+  return null;
+}
+
+// ---- plain words (Phase 3) -----------------------------------------------------
+// Nudge sign: master_t = offset_s + nudge_s + rec_t·k (engine apply_nudge adds to nudge_s; syncMap
+// `effective` folds it into the offset). A positive nudge therefore puts the camera's content later
+// on the master timeline: the camera plays later. Negative = earlier.
+
+/** "7.3 s" under a minute, "1:04.7" from a minute up; rounded to 0.1 s. */
+function tenths(abs: number): string {
+  const t = Math.round(abs * 10);
+  if (t < 600) return `${(t / 10).toFixed(1)} s`;
+  const m = Math.floor(t / 600);
+  const s = ((t % 600) / 10).toFixed(1).padStart(4, "0");
+  return `${m}:${s}`;
+}
+
+/** Where the camera starts against the master (offset_s < 0: the camera started first). */
+export function startsText(offsetS: number): string {
+  if (Math.abs(offsetS) < 0.0005) return "With the master";
+  return `${tenths(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the master`;
+}
+
+/** The inspector sentence. */
+export const startsSentence = (offsetS: number): string => `This camera starts ${startsText(offsetS).replace(/^With/, "with")}`;
+
+/** The one line a row shows under its name. */
+export function checkText(result: SyncResult | undefined, rec: Recording | undefined, project: Project): string {
+  if (!result) return "";
+  if (result.status === "manual_required" && rec?.media[0]?.has_audio === false) return "No sound on this camera";
+  const warn = openWarn(result);
+  if (warn) return reasonText(warn, project);
+  if (result.status === "ok") return result.decision_rev > 0 ? "Checked by you" : "Sounds right";
+  if (result.status === "manual") return "Lined up by you";
+  return "";
+}
+
+/** "Moved 2 frames later." Positive nudge = later (see the sign note above). */
+export function movedText(nudgeS: number, fps: Fps): string {
+  if (Math.abs(nudgeS) < 5e-7) return "Not moved yet.";
+  const dir = nudgeS > 0 ? "later" : "earlier";
+  const f = Math.abs(nudgeS) / frameS(fps);
+  if (Math.abs(f - Math.round(f)) < 1e-6) {
+    const n = Math.round(f);
+    return `Moved ${n} ${n === 1 ? "frame" : "frames"} ${dir}.`;
+  }
+  return `Moved ${Math.round(Math.abs(nudgeS) * 1000)} ms ${dir}.`;
+}
+
+/** The numbers behind a result, for the Details disclosure. */
+export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [string, string][] {
+  const f = Math.abs(driftFrames(sync.drift_ppm, durationS, fps));
+  const n = Math.round(f);
+  const drift = f < 0.5 ? "None worth noticing" : `About ${n} ${n === 1 ? "frame" : "frames"} over the whole recording`;
+  const inliers = sync.windows.filter((w) => w.inlier).length;
+  return [
+    ["How sure", `${Math.round(sync.confidence * 100)}%`],
+    ["Drift", drift],
+    ["Spots checked", `${inliers} of ${sync.windows.length}`],
+    ["In numbers", `offset ${formatOffset(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms · ${signed(sync.drift_ppm, 1)} ppm`],
+  ];
+}
+
+export interface StripInput {
+  attention: number;
+  needsOffset: number;
+  running: number;
+  notSynced: number;
+  etaMin: number | null;
+}
+export interface StripState {
+  title: string;
+  body: string;
+  action: "continue" | null;
+  enabled: boolean;
+  reason: string;
+}
+
+/** The Sync strip: attention first (the inspector owns the amber), then running, never-synced, all checked. */
+export function syncStrip(c: StripInput): StripState {
+  const rec = (n: number) => plural(n, "recording", "recordings");
+  if (c.attention > 0) {
+    const listen = c.attention - c.needsOffset;
+    const title =
+      c.needsOffset > 0
+        ? `${rec(c.needsOffset)} ${c.needsOffset === 1 ? "needs" : "need"} lining up by hand${listen > 0 ? `, ${listen} ${listen === 1 ? "needs" : "need"} a listen` : ""}.`
+        : `${rec(c.attention)} ${c.attention === 1 ? "needs" : "need"} a listen.`;
+    return { title, body: "Play each one. If the master and the camera sound like one track, accept it.", action: null, enabled: false, reason: "" };
+  }
+  if (c.running > 0) {
+    const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left. `;
+    return { title: `Syncing ${rec(c.running)}…`, body: `${eta}You can listen to the ones that are done.`, action: "continue", enabled: false, reason: "Waiting for sync" };
+  }
+  if (c.notSynced > 0) {
+    return {
+      title: `${rec(c.notSynced)} not synced yet.`,
+      body: "Sync all to start.",
+      action: "continue",
+      enabled: false,
+      reason: `${rec(c.notSynced)} not synced yet. Sync all to start.`,
+    };
+  }
+  return { title: "All checked: continue to Drops.", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
+}
+
+/** The next id after `current` (wrapping) that needs attention; null when no other one does. */
+export function nextToReview(order: string[], current: string, attention: Set<string>): string | null {
+  const at = order.indexOf(current);
+  for (let k = 1; k <= order.length; k++) {
+    const id = order[(at + k + order.length) % order.length];
+    if (id !== current && attention.has(id)) return id;
+  }
   return null;
 }

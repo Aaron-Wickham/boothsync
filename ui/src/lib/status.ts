@@ -27,6 +27,18 @@ const CLASSES: Record<DisplayStatus, string> = {
 export const statusLabel = (s: DisplayStatus): string => LABELS[s];
 /** Import's wording (Phase 2): "Needs a listen" for needs_review; Sync review and Timeline keep statusLabel until they are redesigned. */
 export const importStatusLabel = (s: DisplayStatus): string => (s === "needs_review" ? "Needs a listen" : LABELS[s]);
+/** Sync screen wording (Phase 3). */
+const SYNC_LABELS: Record<DisplayStatus, string> = {
+  ok: "Synced",
+  needs_review: "Needs a listen",
+  manual_required: "Line up by hand",
+  manual: "Set by hand",
+  pending: "Not synced",
+  offline: "Offline",
+  running: "Syncing…",
+  failed: "Sync failed",
+};
+export const syncStatusLabel = (s: DisplayStatus): string => SYNC_LABELS[s];
 /** The `.badge.<class>` colour for a status. */
 export const statusClass = (s: DisplayStatus): string => CLASSES[s];
 
