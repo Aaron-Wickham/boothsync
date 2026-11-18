@@ -1,6 +1,6 @@
 # SetCut: full-set Premiere export, with the intro/outro fades
 
-Date: 2026-11-18. Status: draft for the user's sign-off.
+Date: 2026-11-18. Status: builder check done, the user's two answers in; awaiting the user's sign-off.
 
 Builds on: `2026-11-16-setcut-design.md` §6.8 (fade preset) and §6.10 (export target 1), and `2026-11-17-setcut-redesign-design.md` (steps, Booth look, voice, `DESIGN.md`). Where this doc and §6.10 differ, this doc wins.
 
@@ -49,7 +49,7 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
    - **Colour**: not baked. Originals are linked; a marker says which LUT each camera needs.
 3. **Fades**, built in:
    - The user picks the room-sound camera (its mic). Room sound goes on **A2**, the master on A1.
-   - Start and end are adjustable. Default start: **15 s before the music starts**; default end: **15 s after the music ends**; both move in whole seconds. If no camera has picture that early or late, they stop at the first or last moment with picture.
+   - Start and end are adjustable. Default start: **15 s before the music starts**; default end: **15 s after the music ends** (counted from the music, not the master file: confirmed by the user); both move in whole seconds. If no camera has picture that early or late, they stop at the first or last moment with picture.
    - **Intro**: picture fades up from black while the room sound rises from silence; then the room sound crossfades into the master as the music starts.
    - **Outro**: the room sound rises and crossfades with the end of the master, then sinks to silence exactly as the picture fades to black. Sound and picture finish together.
    - **Shape**: one smooth curve; each fade the exact mirror of its partner; no level dip or jump. Defaults: picture fade 1 s, room fade 1 s, room↔master crossfade 2 s, all editable. All fades land in Premiere as keyframes.
@@ -174,7 +174,7 @@ Premiere Pro 2026 is installed on the user's Mac. Before building the full expor
 - whether eased keyframes survive (decides §4's curve approach);
 - how stereo master and stereo camera sound land on tracks (A1 and A2 as stereo tracks, or split L/R);
 - that the 72.3% scale, 29.97 timebase and marker comments come through.
-This uses computer control of Premiere on the user's Mac, so the builder asks the user first. If the user says no, the check happens by the user's own hand at the end instead, and §4's curve approach defaults to B.
+The user agreed (2026-11-18) to the builder controlling Premiere on their Mac for this, in a new scratch Premiere project, never one of theirs. The builder says when it starts.
 
 ### 7.2 Tests
 - Engine: pure tests for frame maths (shared edges, rounding), drift in-points, chapter splits, extension of the first/last cut, limits, every fade curve (mirror and constant-power checks), keyframes, markers, and `write_xmeml` against a small golden file. An XML schema-level check (well-formed, required elements present).
@@ -191,7 +191,7 @@ On a **copy** of #012 (never the original), with the engine on port 8766 and `SE
 
 ## 9. Calls made in this design (for the user to check)
 - **Export is its own step, between Motion and Clips.** Cost: a seventh step.
-- **Start and end are measured from the music**, not from the start of the master file: the user said "15 seconds from the start of the master audio", and on #012 the music starts 0.4 s into the file, so the two are nearly the same. With a master that has a long silent lead, "from the music" keeps 15 s of room before the first beat.
+- **Start and end are measured from the music**, not from the start of the master file (the user confirmed, 2026-11-18). On #012 the music starts 0.4 s into the file.
 - **The crossfade starts at the music's first beat** (intro) and **ends at its last beat** (outro), so the room sound stays full right up to the music and the master is never faded while it plays music. Cost: the first 2 s of music are partly room sound.
 - **One curve for everything**: equal-power (sine) for sound and the same curve for picture.
 - **The edit's first and last cuts are stretched to the start and end**, on the same camera where it has picture.
