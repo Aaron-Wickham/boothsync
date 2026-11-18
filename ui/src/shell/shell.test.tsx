@@ -572,6 +572,13 @@ describe("keyboard, title and announcements", () => {
     await waitFor(() => expect(document.title).toBe("1 failed · #012 Warehouse · SetCut"));
   });
 
+  it("a removed recording's failed job no longer counts in the tab title or the jobs button (2)", async () => {
+    projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "removed", status: "failed", error: "x" })]);
+    renderAt("/p/p1/timeline");
+    await waitFor(() => expect(document.title).toBe("Timeline · #012 Warehouse · SetCut"));
+    expect(screen.queryByRole("button", { name: /failed/ })).toBeNull();
+  });
+
   it("uses the screen name when idle", async () => {
     renderAt("/p/p1/timeline");
     await waitFor(() => expect(document.title).toBe("Timeline · #012 Warehouse · SetCut"));

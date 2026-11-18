@@ -1,5 +1,5 @@
 import type { Job, Project } from "../api/types";
-import { groupJobs, latestJob } from "./jobs";
+import { groupJobs, jobsForProject, latestJob } from "./jobs";
 
 export interface ReadinessReason {
   /** Why Continue is disabled; empty when nothing needs saying. */
@@ -39,8 +39,17 @@ export function isFailedRecording(rec: { id: string }, jobs: Job[]): boolean {
 
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+/** Jobs that move a recording towards Continue; analyze does not. */
+const PIPELINE: ReadonlySet<Job["kind"]> = new Set(["import", "proxy", "sync", "place", "video"]);
+
+/** Online recordings that have not failed: the set Continue and Sync ✓ wait on. */
+export function usableRecordings(project: Project, jobs: Job[]) {
+  return project.cameras.flatMap((c) => c.recordings).filter((r) => !r.offline && !isFailedRecording(r, jobs));
+}
+
 /** Readiness is derived from data only; it never has a loading state. */
-export function readiness(project: Project, jobs: Job[]): Readiness {
+export function readiness(project: Project, allJobs: Job[]): Readiness {
+  const jobs = jobsForProject(allJobs, project);
   const recs = project.cameras.flatMap((c) => c.recordings);
   const skipped = recs.filter((r) => r.offline && !r.proxy_path).length;
   const active = recs.filter((r) => !r.offline);
@@ -49,12 +58,14 @@ export function readiness(project: Project, jobs: Job[]): Readiness {
   const usable = active.filter((r) => !isFailedRecording(r, jobs));
   const status = (id: string) => project.sync[id]?.status ?? "pending";
 
-    const waitingProxy = usable.filter((r) => !r.proxy_path);
+  const waitingProxy = usable.filter((r) => !r.proxy_path);
   const waitingSync = usable.filter((r) => status(r.id) === "pending");
   const ready = project.master_audio !== null && usable.length > 0 && waitingProxy.length === 0 && waitingSync.length === 0;
-  const live = new Set(jobs.filter((j) => j.status === "queued" || j.status === "running").map((j) => j.target));
-  /** waiting on something that has no queued or running job: it will not move by itself */
-  const stuck = new Set([...waitingProxy, ...waitingSync].filter((r) => !live.has(r.id)).map((r) => r.id));
+  // A batch queues its syncs only once every proxy in it is done, so a recording waiting on a sync
+  // has no job of its own while others still build. Stuck means nothing in the pipeline is live.
+  const pipelineLive = jobs.some((j) => PIPELINE.has(j.kind) && (j.status === "queued" || j.status === "running"));
+  /** waiting on something while no import, proxy, sync, clock-check or footage-check job is live */
+  const stuck = new Set(pipelineLive ? [] : [...waitingProxy, ...waitingSync].map((r) => r.id));
 
   const none: ReadinessReason = { text: "", action: null, note: "" };
   let reason = none;
@@ -106,8 +117,9 @@ export interface NextStep {
   reason: string;
 }
 
-/** The one thing Import should offer next. Precedence: master, recordings, offline, all failed, stuck, waiting, ready. */
-export function nextStep(project: Project, jobs: Job[], etaMin: number | null): NextStep {
+/** The one thing Import should offer next. Precedence: master, recordings, offline, all failed, master offline, stuck, waiting, ready. */
+export function nextStep(project: Project, allJobs: Job[], etaMin: number | null): NextStep {
+  const jobs = jobsForProject(allJobs, project);
   const r = readiness(project, jobs);
   const recs = project.cameras.flatMap((c) => c.recordings);
   const online = recs.filter((x) => !x.offline);
@@ -129,6 +141,12 @@ export function nextStep(project: Project, jobs: Job[], etaMin: number | null): 
     return {
       ...base, action: "continue", enabled: false, secondary: { kind: "jobs" }, reason: "Every recording failed",
       title: "Every recording failed.", body: "Try them again from the jobs list, or remove them.",
+    };
+  }
+  if (project.master_offline && !r.ready) {
+    return {
+      ...base, action: "continue", enabled: false, reason: "The master audio is offline",
+      title: "Connect the drive with your master audio.", body: "Syncing waits until SetCut can read the master audio.",
     };
   }
   if (r.stuckIds.length > 0) {

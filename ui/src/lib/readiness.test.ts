@@ -155,6 +155,38 @@ describe("nextStep", () => {
     expect(s.title).toBe("Building proxies and syncing.");
   });
 
+  it("a batch with one proxy done and another still running is waiting, not stuck", () => {
+    // syncs are queued only once every proxy in the batch is done, so r1 has no job of its own yet
+    const p = project({ cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
+    const running = [job("p1", { kind: "proxy", target: "r1", status: "done" }), job("p2", { kind: "proxy", target: "r2", status: "running" })];
+    expect(readiness(p, running).stuckIds).toEqual([]);
+    expect(nextStep(p, running, null)).toMatchObject({ action: "continue", title: "Building proxies and syncing.", enabled: false });
+    // an import still running for another camera also counts; an analysis job does not
+    expect(readiness(p, [job("i", { kind: "import", target: "c1", status: "queued" })]).stuckIds).toEqual([]);
+    const idle = [job("p1", { kind: "proxy", target: "r1", status: "done" }), job("a", { kind: "analyze", target: "master", status: "running" })];
+    expect(readiness(p, idle).stuckIds.sort()).toEqual(["r1", "r2"]);
+    expect(nextStep(p, idle, null).action).toBe("restart");
+  });
+
+  it("master offline: says to connect its drive before stuck or waiting", () => {
+    const p = project({ master_offline: true, cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
+    const expected = {
+      title: "Connect the drive with your master audio.", body: "Syncing waits until SetCut can read the master audio.",
+      action: "continue", secondary: null, enabled: false, reason: "The master audio is offline",
+    };
+    expect(nextStep(p, [], null)).toEqual(expected);
+    expect(nextStep(p, [job("j", { kind: "proxy", target: "r2" })], null)).toEqual(expected);
+    // once everything is synced the master's drive is not in the way of Continue
+    const done2 = project({ master_offline: true, cameras: rs(rec("r1")), sync: { r1: sync("ok") } });
+    expect(nextStep(done2, [], null).enabled).toBe(true);
+  });
+
+  it("ignores a failed job of a removed recording", () => {
+    const p = project({ cameras: rs(rec("r1")), sync: { r1: sync("ok") } });
+    const r = readiness(p, [job("j", { kind: "proxy", target: "gone", status: "failed" })]);
+    expect(r).toMatchObject({ ready: true, failed: 0, failedSkipped: 0 });
+  });
+
   it("waiting, with eta and plurals", () => {
     const p = project({ cameras: rs(rec("r1", { proxy_path: null }), rec("r2", { proxy_path: null }), rec("r3", { proxy_path: null })) });
     const jobs = ["r1", "r2", "r3"].map((t) => job(`j${t}`, { kind: "proxy", target: t }));

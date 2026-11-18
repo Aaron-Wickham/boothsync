@@ -1,7 +1,7 @@
 import type { Job, Project } from "../api/types";
 import type { TrailStep } from "../ui/StepTrail";
-import { allSynced, attentionCount } from "./attention";
-import { readiness } from "./readiness";
+import { attentionCount } from "./attention";
+import { readiness, usableRecordings } from "./readiness";
 
 /** The steps that live on the Timeline screen, chosen by `?step=`. */
 export const TIMELINE_STEPS = ["drops", "cuts", "motion", "clips"] as const;
@@ -35,16 +35,19 @@ function currentStep(projectId: string, pathname: string, search: string): strin
 }
 
 /**
- * The six-step bar. Import is done when Continue would be enabled, Sync when every recording is
- * synced and nothing needs the user; Drops, Cuts, Motion and Clips never show done (the shell does
+ * The six-step bar. Import is done when Continue would be enabled, Sync when every usable (online,
+ * not failed) recording is synced and nothing needs the user; Drops, Cuts, Motion and Clips never show done (the shell does
  * not load the analysis or the edit). The step you are on is current, done or not.
  */
 export function projectSteps(projectId: string, project: Project, jobs: Job[], pathname: string, search: string): TrailStep[] {
   const current = currentStep(projectId, pathname, search);
   const attention = attentionCount(project, jobs);
+  // Sync is done over the recordings Import counts: an offline or failed one is skipped, not waited on.
+  const usable = usableRecordings(project, jobs);
+  const synced = usable.length > 0 && usable.every((r) => ["ok", "manual"].includes(project.sync[r.id]?.status ?? "pending"));
   const done: Record<string, boolean> = {
     import: readiness(project, jobs).ready,
-    sync: attention === 0 && allSynced(project),
+    sync: attention === 0 && synced,
   };
   return STEPS.map((s) => {
     const step: TrailStep = {

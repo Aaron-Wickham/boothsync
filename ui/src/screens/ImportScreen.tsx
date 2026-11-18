@@ -25,7 +25,7 @@ const openJobs = () => {
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
-  const stats = useJobStats(jobs);
+  const stats = useJobStats(jobs, project);
   const r = readiness(project, jobs);
   const step = nextStep(project, jobs, stats.etaMin);
   const reasonId = useId();

@@ -35,7 +35,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const check = useEngineCheck();
   const project = state?.project ?? null;
   const jobs = state?.jobs ?? NO_JOBS;
-  const stats = useJobStats(jobs);
+  const stats = useJobStats(jobs, project);
   const announcement = useAnnouncements(jobs, project);
   useDocumentTitle(pathname, project, jobs, stats, project ? attentionCount(project, jobs) : 0);
 

@@ -41,6 +41,26 @@ export function overallPct(jobs: Job[]): number {
   return Math.round(mean * 100);
 }
 
+const BY_RECORDING: ReadonlySet<JobKind> = new Set(["proxy", "sync", "video"]);
+const BY_CAMERA: ReadonlySet<JobKind> = new Set(["import", "place"]);
+
+/**
+ * The jobs that still belong to the project: proxy, sync and footage-check jobs whose recording is
+ * gone, and import and clock-check jobs whose camera is gone, are dropped. A removed recording's
+ * failed job would otherwise read "1 failed" for good.
+ */
+export function jobsForProject(jobs: Job[], project: Project | null): Job[] {
+  if (!project) return jobs;
+  const cams = new Set(project.cameras.map((c) => c.id));
+  const recs = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
+  const kept = jobs.filter((j) => {
+    if (BY_RECORDING.has(j.kind)) return j.target != null && recs.has(j.target);
+    if (BY_CAMERA.has(j.kind)) return j.target != null && cams.has(j.target);
+    return true;
+  });
+  return kept.length === jobs.length ? jobs : kept;
+}
+
 export interface JobGroups {
   running: Job[];
   queued: Job[];
@@ -101,7 +121,9 @@ export interface JobStats {
   groups: JobGroups;
 }
 
-export function useJobStats(jobs: Job[]): JobStats {
+/** Stats over the jobs that still belong to `project` (see jobsForProject). */
+export function useJobStats(allJobs: Job[], project: Project | null = null): JobStats {
+  const jobs = useMemo(() => jobsForProject(allJobs, project), [allJobs, project]);
   const samples = useRef<EtaSample[]>([]);
   const perJob = useRef(new Map<string, EtaSample[]>());
   const [etaMin, setEtaMin] = useState<number | null>(null);

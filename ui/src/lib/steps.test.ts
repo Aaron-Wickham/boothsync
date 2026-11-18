@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cam, project, rec, sync } from "../test/fixtures";
+import { cam, job, project, rec, sync } from "../test/fixtures";
 import { projectSteps, STEP_PATHS } from "./steps";
 
 const byId = (steps: ReturnType<typeof projectSteps>) => Object.fromEntries(steps.map((s) => [s.id, s]));
@@ -36,6 +36,19 @@ describe("projectSteps", () => {
     expect(s.sync.state).toBe("done");
     expect(s.drops.state).toBe("current");
     for (const id of ["cuts", "motion", "clips"]) expect(s[id].state).toBe("next");
+  });
+
+  it("Sync is done over usable recordings: an offline or failed-proxy one is skipped; none usable is not done", () => {
+    const p = project({
+      cameras: [cam("Cam 1", [rec("r1"), rec("r2", { offline: true, proxy_path: null }), rec("r3", { proxy_path: null })])],
+      sync: { r1: sync("ok") },
+    });
+    const failed = [job("j", { kind: "proxy", target: "r3", status: "failed" })];
+    expect(byId(projectSteps("x", p, failed, "/p/x/import", "")).sync.state).toBe("done");
+    expect(byId(projectSteps("x", p, [], "/p/x/import", "")).sync.state).toBe("next");
+    const none = project({ cameras: [cam("Cam 1", [rec("r1", { offline: true }), rec("r2", { proxy_path: null })])], sync: { r1: sync("ok") } });
+    const allFailed = [job("j", { kind: "proxy", target: "r2", status: "failed" })];
+    expect(byId(projectSteps("x", none, allFailed, "/p/x/import", "")).sync.state).toBe("next");
   });
 
   it("one needing a listen: Sync carries a review badge and names the count; not done", () => {

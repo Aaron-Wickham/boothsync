@@ -33,7 +33,7 @@ export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const stats = useJobStats(jobs);
+  const stats = useJobStats(jobs, project);
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
