@@ -304,6 +304,16 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
   );
 }
 
+/**
+ * The panel shows an amber of its own: Re-run analysis (cancelled, or stale with no job running) or Make it a drop
+ * (a possible drop selected). The strip above then holds its amber back (one per state).
+ */
+export function sidePrimary(state: MapState, job: Job | null, selection: Resolved | null): boolean {
+  if (state.loadFailed) return false;
+  if (state.phase === "idle" || (state.phase === "stale" && !(state.live && job))) return true;
+  return !!state.data && selection?.kind === "possible";
+}
+
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
   const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack } = props;

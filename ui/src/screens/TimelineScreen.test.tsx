@@ -1162,17 +1162,35 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(406, 0); // 2 bars of 2 s before 410
   });
 
-  it("Cuts with no edit: Generate edit is the one amber; the strip offers Make the cut, plain", async () => {
+  it("Cuts with no edit: Generate edit is the one amber and the strip points to it, with no button of its own", async () => {
     noEdit();
-    vi.spyOn(api, "generateEdit").mockReturnValue(new Promise(() => {}));
     renderScreen("/p/p1/cuts");
     const panel = await screen.findByRole("region", { name: "Edit controls" });
     expect(within(panel).getByRole("button", { name: "Generate edit" })).toHaveClass("primary");
-    const make = within(strip()).getByRole("button", { name: "Make the cut" });
-    expect(make).not.toHaveClass("primary");
+    expect(strip()).toHaveTextContent("No cuts yet. Generate edit in the panel, then watch a drop.");
+    expect(within(strip()).queryByRole("button")).toBeNull();
     expect(primaries()).toHaveLength(1);
-    fireEvent.click(make);
-    await waitFor(() => expect(api.generateEdit).toHaveBeenCalled());
+  });
+
+  it("Cuts while the edit loads, or when it fails to: no strip, the panel stands alone", async () => {
+    renderScreen("/p/p1/cuts"); // getEdit never answers
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
+  });
+
+  it("Watch Drop {k} follows the playhead: the next found drop at or after it, else Drop 1", async () => {
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    await within(await screen.findByRole("region", { name: "Next step" })).findByRole("button", { name: "▶ Watch Drop 1" });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" }); // 50, 100, 550 s
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(550, 0);
+    const watch = await within(strip()).findByRole("button", { name: "▶ Watch Drop 2" });
+    fireEvent.click(watch);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(806, 0); // 2 bars before 810
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    fireEvent.keyDown(window, { key: "End", code: "End" });
+    expect(await within(strip()).findByRole("button", { name: "▶ Watch Drop 1" })).toBeInTheDocument(); // past the last: wraps
   });
 
   it("with every drop set the strip has no Drops first line", async () => {
@@ -1200,6 +1218,13 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(0);
   });
 
+  it("Motion with a stale edit: a plain Go to Cuts to update the cut", async () => {
+    a.getEdit.mockResolvedValue({ status: "stale", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    renderScreen("/p/p1/motion");
+    expect(await within(await screen.findByRole("region", { name: "Next step" })).findByRole("link", { name: "Go to Cuts to update the cut" })).toHaveAttribute("href", "/p/p1/cuts");
+    expect(primaries()).toHaveLength(0);
+  });
+
   it("Motion with no edit: a plain Go to Cuts link", async () => {
     noEdit();
     renderScreen("/p/p1/motion");
@@ -1223,6 +1248,42 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(1);
     fireEvent.click(add);
     await waitFor(() => expect(api.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]));
+  });
+
+  it("Clips with a stale analysis: the side panel's Re-run analysis is the one amber, so Add as clip stays off the strip", async () => {
+    noEdit();
+    a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
+    renderScreen("/p/p1/clips");
+    await screen.findByRole("region", { name: "Clips" });
+    const side = await screen.findByRole("region", { name: "Song map details" });
+    await within(side).findByRole("button", { name: "Re-run analysis" });
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Song map details" })).getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument());
+    expect(within(strip()).queryByRole("button", { name: "＋ Add as clip" })).toBeNull();
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("the Clips panel's head counts the clips", async () => {
+    noEdit();
+    const c = (id: string, start: number) => ({
+      id, start, end: start + 48, name: `Clip ${id}`, auto_name: false, source: "span" as const, song_id: "s1", song_label: "Song 1",
+      drop_n: null, bars: 24, drop_missing: false, drop_t: null, created_at: "2026-01-01T00:00:00Z",
+    });
+    vi.spyOn(api, "getClips").mockResolvedValueOnce({ clips: [c("a", 100)] }).mockResolvedValue({ clips: [c("a", 100), c("b", 300)] });
+    const { unmount } = renderScreen("/p/p1/clips");
+    const panel = await screen.findByRole("region", { name: "Clips" });
+    expect(await within(panel).findByText("1 clip")).toBeInTheDocument();
+    unmount();
+    renderScreen("/p/p1/clips");
+    expect(await within(await screen.findByRole("region", { name: "Clips" })).findByText("2 clips")).toBeInTheDocument();
+  });
+
+  it("⇧C works while the edit is still loading", async () => {
+    renderScreen("/p/p1/cuts"); // getEdit never answers
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
   });
 
   it("the song map summary opened on Drops closes when the step changes", async () => {

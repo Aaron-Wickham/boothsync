@@ -17,7 +17,7 @@ import { programState, type ProgramState } from "../components/ProgramMonitor";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
-import TimelineSide from "../components/TimelineSide";
+import TimelineSide, { sidePrimary } from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsUsable } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
@@ -697,7 +697,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     setPendingFocus({ clips: !onClips });
   };
   const editKeys = {
-    hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0 && !!editView,
+    hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
@@ -1031,7 +1031,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     </div>
   ) : null;
   // ---- the Cuts, Motion and Clips strips (one amber per state: none while the panel shows its own) ----
-  const drops1 = walkable && mapData ? (foundList(mapData)[0] ?? null) : null;
+  // Watch Drop {k}: the next found drop at or after the playhead, else Drop 1 again
+  const found = walkable && mapData ? foundList(mapData) : [];
+  const nextI = found.findIndex((d) => d.t >= t - 1e-6);
+  const watchK = found.length ? (nextI >= 0 ? nextI : 0) : -1;
+  const watchDrop = watchK >= 0 ? found[watchK] : null;
+  // the side panel below shows its own amber (Re-run analysis, Make it a drop): the strip then has none
+  const sideAmber = master !== "unset" && !(editSel && hasEdit) && showSongMapSide && sidePrimary(ms, map.analysisJob, map.resolved);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
       ? `Drops first: ${progress.found - progress.confirmed} to confirm, ${progress.maybeLeft} ${progress.maybeLeft === 1 ? "maybe" : "maybes"} left`
@@ -1051,17 +1057,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the panel's own amber: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
   const cutsN = Math.max(0, shots.length - 1);
+  // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the amber
   const cutsStrip =
-    step === "cuts" && master !== "unset" && lanes.length > 0
+    step === "cuts" && master !== "unset" && lanes.length > 0 && editView
       ? stepLine(
-          !hasEdit ? "No cuts yet. Make the cut, then watch a drop." : `${plural(cutsN, "cut")} on the beat. Watch a drop; change what you don't like.`,
-          editView && !editView.edit ? (
-            <Button variant="secondary" disabled={!!actions.blocked || actions.generating} onClick={actions.generate}>
-              Make the cut
-            </Button>
-          ) : hasEdit && !panelAmber && drops1 && map.resolved?.kind !== "possible" ? (
-            <Button variant="primary" onClick={() => map.playFrom(drops1.t)}>
-              ▶ Watch Drop 1
+          !editView.edit ? "No cuts yet. Generate edit in the panel, then watch a drop." : `${plural(cutsN, "cut")} on the beat. Watch a drop; change what you don't like.`,
+          hasEdit && !panelAmber && !sideAmber && watchDrop ? (
+            <Button variant="primary" onClick={() => map.playFrom(watchDrop.t)}>
+              {`▶ Watch Drop ${watchK + 1}`}
             </Button>
           ) : undefined,
         )
@@ -1075,6 +1078,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
               Go to Cuts
             </Link>
+          ) : editView?.edit && editView.status === "stale" ? (
+            <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
+              Go to Cuts to update the cut
+            </Link>
           ) : null,
         )
       : null;
@@ -1082,7 +1089,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     onClips && master !== "unset" && lanes.length > 0
       ? stepLine(
           "Pick 15–60 s around a drop. Clips get their own edit later.",
-          clipAddable(clipSpec, clipUi) && map.resolved?.kind !== "possible" ? (
+          clipAddable(clipSpec, clipUi) && !sideAmber ? (
             <Button variant="primary" onClick={() => clipUi.add(clipSpec)}>
               ＋ Add as clip
             </Button>

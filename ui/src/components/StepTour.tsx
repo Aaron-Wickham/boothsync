@@ -24,7 +24,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     name: "Clips",
     steps: [
       { target: ".clips-panel", title: "Your clips", body: "The clips you've kept, in set order. Click one to jump to it." },
-      { target: ".clips-strip", title: "Add as clip", body: "Select a drop, a part or a range of shots, then Add as clip, or press C." },
+      { target: ".clips-strip .next-step-text", title: "Add as clip", body: "Select a drop, a part or a range of shots, then Add as clip, or press C." },
     ],
   },
 };
