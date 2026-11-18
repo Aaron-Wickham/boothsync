@@ -49,7 +49,7 @@ const set012 = (over: Partial<Project> = {}) =>
     ...over,
   });
 
-const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const shot = (start: number, end: number, camera_id: string | null, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : camera_id === "c2" ? "r2" : null,
   locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,

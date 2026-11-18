@@ -19,7 +19,7 @@ from setcut.edit.cadence import confirmed_matters
 from setcut.edit.footage import PLACED
 from setcut.edit.models import Edit
 from setcut.edit.video import VideoAnalysis
-from setcut.project.models import EditSettings, PartOverride, Project
+from setcut.project.models import EditSettings, KindOverride, PartOverride, Project, SongOverride
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,20 @@ def clean_settings(s: EditSettings, camera_ids) -> EditSettings:
 
     return EditSettings(
         energy=s.energy, ratios=keep(s.ratios) or {},
-        part_overrides=[PartOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.part_overrides])
+        part_overrides=[PartOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.part_overrides],
+        kind_overrides={k: KindOverride(rate=o.rate, ramp=o.ramp, ratios=keep(o.ratios))
+                        for k, o in s.kind_overrides.items()},
+        song_overrides=[SongOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.song_overrides])
+
+
+def _settings_doc(s: EditSettings) -> dict:
+    """Settings as hashed: the kind and song levels (Phase 4b) only when set, so an edit made
+    before they existed keeps its hash and does not go stale."""
+    doc = s.model_dump(mode="json")
+    for key in ("kind_overrides", "song_overrides"):
+        if not doc[key]:
+            del doc[key]
+    return doc
 
 
 def project_settings(project: Project) -> EditSettings:
@@ -119,6 +132,6 @@ def inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoA
         "unsure": a.grid.unsure,
         "cameras": [[c.id, c.role, c.motion] for c in project.cameras],
         "recordings": placed,
-        "settings": project_settings(project).model_dump(mode="json"),
+        "settings": _settings_doc(project_settings(project)),
     }
     return hashlib.sha256(json.dumps(doc, sort_keys=True, default=str).encode()).hexdigest()

@@ -87,8 +87,8 @@ describe("undo labels", () => {
 
 describe("optimistic ops", () => {
   const edit = (shots: Shot[]) =>
-    ({ schema_version: 1, created_at: "", seed: 1, inputs_hash: "h", settings: { energy: 1, ratios: {}, part_overrides: [] }, shots, stats: { alive: 0, shots: 0, median_shot_beats: 0, shares: [] }, notes: [] }) as Edit;
-  const v = (shots: Shot[]) => ({ status: "ready" as const, edit: edit(shots), settings: { energy: 1 as const, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    ({ schema_version: 1, created_at: "", seed: 1, inputs_hash: "h", settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, shots, stats: { alive: 0, shots: 0, median_shot_beats: 0, shares: [] }, notes: [] }) as Edit;
+  const v = (shots: Shot[]) => ({ status: "ready" as const, edit: edit(shots), settings: { energy: 1 as const, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
   it("lock / unlock touch every overlapping shot, set_camera the shot at t and locks it", () => {
     const base = v([shot(0, 10), shot(10, 20), shot(20, 30)]);
     const locked = applyOpsOptimistic(base, [{ op: "lock", start: 5, end: 10 }]);

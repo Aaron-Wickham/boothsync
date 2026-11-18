@@ -223,19 +223,45 @@ class AnalysisOverrides(BaseModel):
     drops_dismissed: list[DropRef] = Field(default_factory=list)
 
 
+CutRate = Literal[2, 4, 8, 16, 32]  # beats per shot
+PartKind = Literal["calm", "build", "drop", "groove", "mix"]  # time outside every part has no kind level
+
+
 class PartOverride(BaseModel):
-    """Per-part edit settings. `t` is a time inside the part, resolved to the containing part at
-    read time (as part names are), so it survives a re-analysis."""
+    """Per-part (section) edit settings. `t` is a time inside the part, resolved to the containing
+    part at read time (as part names are), so it survives a re-analysis."""
 
     t: float
-    rate: Literal[2, 4, 8, 16, 32] | None = None  # beats per shot; replaces the computed rate
+    rate: CutRate | None = None  # beats per shot; replaces the computed rate (Energy not applied)
     ratios: dict[str, int] | None = None  # replaces the global shot-size targets inside the part
 
 
+class KindOverride(BaseModel):
+    """Settings for every part of one kind ("All drops"). `rate` and the build `ramp` are scaled by
+    Energy; a `rate` replaces the ramp. `ramp` is read for builds only."""
+
+    rate: CutRate | None = None
+    ramp: tuple[CutRate, CutRate] | None = None  # (start, end): a build's first and last quarter
+    ratios: dict[str, int] | None = None
+
+
+class SongOverride(BaseModel):
+    """Per-song edit settings. `t` is a time inside the song, resolved to the containing song at
+    read time, like PartOverride's. `rate` is scaled by Energy."""
+
+    t: float
+    rate: CutRate | None = None
+    ratios: dict[str, int] | None = None
+
+
 class EditSettings(BaseModel):
+    """Most specific wins: section (part_overrides) > kind > song > whole set."""
+
     energy: Literal[0.5, 1, 2] = 1  # Calmer / Normal / Faster: divides the beats per shot
     ratios: dict[str, int] = Field(default_factory=dict)  # global shot-size targets
     part_overrides: list[PartOverride] = Field(default_factory=list)
+    kind_overrides: dict[PartKind, KindOverride] = Field(default_factory=dict)
+    song_overrides: list[SongOverride] = Field(default_factory=list)
 
 
 EffectKind = Literal["motion", "flash"]

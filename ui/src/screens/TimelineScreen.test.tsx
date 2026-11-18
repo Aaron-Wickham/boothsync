@@ -817,7 +817,7 @@ describe("Timeline: deep zoom and follow", () => {
 describe("Timeline: step from the step bar", () => {
   beforeEach(() => {
     // the panels beside the video: give them an (empty) edit and an empty clip list
-    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
     vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
   });
   const renderAt = (path: string) =>
@@ -911,7 +911,7 @@ describe("Timeline: step from the step bar", () => {
 
 describe("Timeline: rows follow the step", () => {
   beforeEach(() => {
-    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
     vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
   });
   const renderAt = (path: string) =>
@@ -980,7 +980,7 @@ describe("Timeline: rows follow the step", () => {
 
   it("shots without Motion say so in the Motion row", async () => {
     const shot: Shot = { start: 100, end: 200, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
-    const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+    const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
     const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: [shot], stats: { alive: 50, shots: 1, median_shot_beats: 8, shares: [] }, notes: [] };
     a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
     renderAt("/p/p1/motion");
@@ -1110,7 +1110,7 @@ describe("Timeline: Show toggles on the transport", () => {
   });
 
   it("the toggles are there on every step", async () => {
-    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
     vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
     for (const step of ["drops", "cuts", "motion", "clips"]) {
       const { unmount } = render(
@@ -1127,7 +1127,7 @@ describe("Timeline: Show toggles on the transport", () => {
 });
 
 describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
-  const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+  const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
   const shot = (start: number, end: number, camera_id: string): Shot => ({
     start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [],
   });

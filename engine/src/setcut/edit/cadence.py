@@ -10,6 +10,7 @@ powers of two, so candidate sets nest and stay on the drop's bar lines.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -69,29 +70,63 @@ def _periods(t: np.ndarray) -> np.ndarray:
     return np.append(d, d[-1])
 
 
+def ramp_steps(start: int, end: int) -> tuple[int, int, int, int]:
+    """A build's four quarters, earliest first, from `start` to `end` beats per shot: log2 of the
+    rate interpolated linearly across the quarters and rounded (a tie goes toward `end`), so every
+    step is a power of two and the first and last quarters are exactly `start` and `end`."""
+    a, b = math.log2(start), math.log2(end)
+    out = []
+    for q in range(4):
+        x = a + (b - a) * q / 3
+        lo, hi = math.floor(x), math.ceil(x)
+        if abs((x - lo) - (hi - x)) < _EPS:  # tie
+            e = lo if b < a else hi
+        else:
+            e = round(x)
+        out.append(2 ** int(e))
+    return tuple(out)
+
+
 def rate_per_beat(a: EffectiveAnalysis, s: EditSettings) -> np.ndarray:
-    """Beats per shot at every grid beat: part rate, Energy, clamp to [MIN_BEATS, MAX_BEATS]; a
-    per-part rate override replaces all of that."""
+    """Beats per shot at every grid beat. Most specific wins: a section (part override) rate as is;
+    else a kind rate, a kind build ramp, a song rate, then the per-kind default (a build's default
+    ramp), each of those scaled by Energy and clamped to [MIN_BEATS, MAX_BEATS]."""
     t = np.array([b.t for b in a.grid.beats])
     rate = np.full(len(t), float(RATE["outside"]))
+    sidx = _label(t, a.songs)
+    song_rate = np.full(len(t), np.nan)  # a song override's rate per beat, NaN = none
+    for o in s.song_overrides:
+        song = _containing(a.songs, o.t)
+        if song is not None and o.rate is not None:
+            song_rate[sidx == a.songs.index(song)] = o.rate
     pidx = _label(t, a.parts)
     for i, p in enumerate(a.parts):
         sel = np.flatnonzero(pidx == i)
         if not len(sel):
             continue
-        if p.kind == "build":
-            n = len(sel)
-            back = n - 1 - np.arange(n)  # beats before the drop
-            quarter = np.minimum(3 - (back * 4) // n, 3)  # 0 = earliest quarter
-            rate[sel] = np.array(BUILD_STEPS, float)[quarter]
+        ko = s.kind_overrides.get(p.kind)
+        if ko is not None and ko.rate is not None:
+            rate[sel] = ko.rate
+        elif p.kind == "build" and ko is not None and ko.ramp is not None:
+            rate[sel] = _ramp(len(sel), ramp_steps(*ko.ramp))
         else:
-            rate[sel] = RATE[p.kind]
+            rate[sel] = _ramp(len(sel), BUILD_STEPS) if p.kind == "build" else RATE[p.kind]
+            rate[sel] = np.where(np.isnan(song_rate[sel]), rate[sel], song_rate[sel])
+    outside = (pidx < 0) & ~np.isnan(song_rate)  # no part, so no kind: the song's rate
+    rate[outside] = song_rate[outside]
     rate = np.clip(np.rint(rate / s.energy), MIN_BEATS, MAX_BEATS)
     for o in s.part_overrides:
         part = _containing(a.parts, o.t)
         if part is not None and o.rate is not None:
             rate[pidx == a.parts.index(part)] = o.rate
     return rate.astype(int)
+
+
+def _ramp(n: int, steps) -> np.ndarray:
+    """Rates over a build's n beats, in quarters counted back from its end (the drop)."""
+    back = n - 1 - np.arange(n)  # beats before the drop
+    quarter = np.minimum(3 - (back * 4) // n, 3)  # 0 = earliest quarter
+    return np.array(steps, float)[quarter]
 
 
 def _anchors(a: EffectiveAnalysis, t, conf, bib, bar, drop_beats: np.ndarray) -> np.ndarray:

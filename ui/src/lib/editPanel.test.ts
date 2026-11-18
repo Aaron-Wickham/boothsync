@@ -77,7 +77,7 @@ describe("part overrides are keyed by a time inside the part", () => {
 });
 
 describe("generateBlock: why Generate edit is disabled", () => {
-  const v = (over: Partial<EditView>): EditView => ({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over });
+  const v = (over: Partial<EditView>): EditView => ({ status: "blocked", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over });
   it("names the analysis state, or sync", () => {
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "running", pct: 42 })).toEqual({ text: "Waiting for the music analysis (42%).", link: false });
     expect(generateBlock(v({ blocked_reason: "no_analysis" }), { phase: "queued", pct: null })?.text).toBe("Music analysis is queued.");

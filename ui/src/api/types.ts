@@ -531,11 +531,31 @@ export interface PartOverride {
   ratios?: Record<string, number> | null;
 }
 
+/** "All drops" and the like: rate and ramp are scaled by Energy; a rate replaces a build's ramp */
+export interface KindOverride {
+  rate?: PartRate | null;
+  /** builds only: [first quarter, last quarter] beats per shot (default 16 -> 2) */
+  ramp?: [PartRate, PartRate] | null;
+  ratios?: Record<string, number> | null;
+}
+
+export interface SongOverride {
+  /** a time inside the song */
+  t: number;
+  rate?: PartRate | null;
+  ratios?: Record<string, number> | null;
+}
+
+/** Most specific wins: section (part_overrides) > kind > song > whole set. */
 export interface EditSettings {
   energy: 0.5 | 1 | 2;
   /** camera id -> shot-size target, percent */
   ratios: Record<string, number>;
   part_overrides: PartOverride[];
+  /** a PATCH replaces the whole map */
+  kind_overrides: Partial<Record<PartKind, KindOverride>>;
+  /** a PATCH replaces the whole list */
+  song_overrides: SongOverride[];
 }
 
 export type EditSettingsPatch = Partial<EditSettings>;

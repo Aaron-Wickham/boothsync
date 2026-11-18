@@ -39,7 +39,7 @@ const set012 = () =>
     sync: { r1: placed(100), r2: placed(50) },
   });
 
-const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const ev = (kind: ShotEffect["kind"], start: number, over: Partial<ShotEffect> = {}): ShotEffect => ({
   kind, start, end: start + 2, amount: 0.5, scale_from: null, scale_to: null, decay_s: 2, ...over,
 });

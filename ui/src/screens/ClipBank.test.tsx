@@ -40,7 +40,7 @@ const set012 = () =>
     sync: { r1: placed(100), r2: placed(50) },
   });
 
-const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
 const shot = (start: number, end: number, camera_id: string, over: Partial<Shot> = {}): Shot => ({
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
