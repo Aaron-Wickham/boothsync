@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { AnalysisData, EffectiveDrop, EffectivePart } from "../api/types";
+import type { AnalysisData, EffectiveDrop, EffectivePart, PartKind } from "../api/types";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
 import { edits, stepDownbeat, boundaryDragTarget, type Edit } from "../lib/songMapEdit";
@@ -12,6 +12,8 @@ import { NameField, type NameFocus } from "./NameField";
 import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
 const SPLIT_BLOCKED = "Move the playhead into this song to split it.";
+const SPLIT_PART_BLOCKED = "Move the playhead into this section to split it.";
+const KINDS: PartKind[] = ["calm", "build", "drop", "groove", "mix"];
 const MOVE_HELP = "Use when the bar lines are a beat off from where the phrase starts.";
 
 /** What the song map's edit controls need. */
@@ -47,6 +49,8 @@ export interface MenuItem {
   submenu?: MenuItem[];
   /** why the item is disabled, as text under it */
   hint?: string;
+  /** the current choice (a ✓ before it) */
+  checked?: boolean;
 }
 
 // ---- head line 3 --------------------------------------------------------------------------------------
@@ -113,9 +117,18 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
       ];
     case "possible":
       return [{ label: "Make it a drop", edit: true, run: () => c.onEdit(edits.promote(a, item.drop)) }];
-    case "song":
+    case "song": {
+      const del = edits.deleteSong(a, item.index);
+      const deleteItem: MenuItem = {
+        label: "Delete song",
+        edit: true,
+        danger: true,
+        disabled: !del,
+        hint: "A set has at least one song.",
+        run: () => del && c.onEdit(del),
+      };
       if (at !== undefined)
-        return [{ label: "Split song here", edit: true, run: () => { const e = edits.splitSong(a, at); if (e) c.onEdit(e); } }];
+        return [{ label: "Split song here", edit: true, run: () => { const e = edits.splitSong(a, at); if (e) c.onEdit(e); } }, deleteItem];
       return [
         { label: "Rename", edit: true, run: () => c.onRename({ kind: "song", t: item.song.start }) },
         {
@@ -132,11 +145,13 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
           : item.index > 0
             ? [{ label: "Merge with previous", edit: true, run: () => c.onEdit(edits.merge(item.song.start)) }]
             : []),
+        deleteItem,
       ];
+    }
     case "boundary":
       return [{ label: "Merge songs", edit: true, run: () => c.onEdit(edits.merge(item.t)) }];
     case "part":
-      return [{ label: "Rename", edit: true, run: () => c.onRename({ kind: "part", t: item.part.start }) }, ...shift([item.part.start, item.part.end])];
+      return [...partMenu(item.part, c, at), ...shift([item.part.start, item.part.end])];
     case "range":
       return [
         ...shift([item.start, item.end]),
@@ -151,6 +166,43 @@ export function itemMenu(item: Resolved, c: EditCtx, at?: number): MenuItem[] {
   }
 }
 
+/** A section's verbs: Type ▸, Split here (at `at`, else the playhead), Rename, Delete section. */
+function partMenu(p: EffectivePart, c: EditCtx, at?: number): MenuItem[] {
+  const a = c.data;
+  const t = at ?? c.now();
+  const split = t > p.start && t < p.end ? edits.splitPart(a, p, t) : null;
+  const del = edits.deletePart(a, p);
+  return [
+    {
+      label: "Type ▸",
+      edit: true,
+      run: () => {}, // the submenu opens instead
+      submenu: KINDS.map((k) => ({
+        label: kindWord(k),
+        edit: true,
+        checked: k === p.kind,
+        run: () => k !== p.kind && c.onEdit(edits.setPartKind(p, k)),
+      })),
+    },
+    {
+      label: "Split here",
+      edit: true,
+      disabled: !split,
+      hint: at === undefined ? SPLIT_PART_BLOCKED : "No bar line inside this section here.",
+      run: () => split && c.onEdit(split),
+    },
+    { label: "Rename", edit: true, run: () => c.onRename({ kind: "part", t: p.start }) },
+    {
+      label: "Delete section",
+      edit: true,
+      danger: true,
+      disabled: !del,
+      hint: "A set has at least one section.",
+      run: () => del && c.onEdit(del),
+    },
+  ];
+}
+
 /** The primitive's items: an edit is disabled while the map is read-only; a hint shows only on a disabled item. */
 function toUi(items: MenuItem[], readOnly: boolean): UiMenuItem[] {
   return items.map((m) => ({
@@ -161,6 +213,7 @@ function toUi(items: MenuItem[], readOnly: boolean): UiMenuItem[] {
     danger: m.danger,
     icon: m.icon,
     submenu: m.submenu && toUi(m.submenu, readOnly),
+    checked: m.checked,
   }));
 }
 

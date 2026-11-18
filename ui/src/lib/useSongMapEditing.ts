@@ -19,7 +19,7 @@ import {
   type SelectFn,
   type Selection,
 } from "./songMap";
-import { boundaryDragTarget, edits, PHRASE_BARS, stepDownbeat, type Edit, type Optimistic } from "./songMapEdit";
+import { applyOptimistic, boundaryDragTarget, edits, PHRASE_BARS, stepDownbeat, type Edit, type Optimistic } from "./songMapEdit";
 import { useAnalysis } from "./useAnalysis";
 import { useSongMapEdits, type SongMapEdits } from "./useSongMapEdits";
 import type { Project } from "../api/types";
@@ -120,6 +120,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
         ...queue.display,
         songs: queue.display.songs.map((s) => (s.start === preview.from ? { ...s, start: preview.to } : s.end === preview.from ? { ...s, end: preview.to } : s)),
       };
+    if (preview.kind === "edge" || preview.kind === "music") return applyOptimistic(queue.display, [preview]);
     return queue.display;
   }, [queue.display, preview]);
   const ms = useMemo<MapState>(() => (display === base.data ? base : { ...base, data: display }), [base, display]);
@@ -127,7 +128,9 @@ export function useSongMapEditing(o: Options): SongMapEditing {
 
   // while dragging, the selected item is drawn at the preview's target: resolve it there
   const shown = useMemo<Selection | null>(() => {
-    if (!selection || !preview || preview.kind === "promote" || preview.kind === "dismiss") return selection;
+    if (!selection || !preview || preview.kind === "promote" || preview.kind === "dismiss" || preview.kind === "music") return selection;
+    // a section edge: a selected section that starts at it follows it
+    if (preview.kind === "edge") return selection.kind === "part" && Math.abs(selection.t - preview.from) < 1e-6 ? { ...selection, t: preview.to } : selection;
     const kind = preview.kind === "move" ? "drop" : "boundary";
     return selection.kind === kind && Math.abs(selection.t - preview.from) < 1e-6 ? { ...selection, t: preview.to } : selection;
   }, [selection, preview]);
@@ -290,6 +293,17 @@ export function useSongMapEditing(o: Options): SongMapEditing {
       if (e.key === "Backspace" || e.key === "Delete") {
         if (sel?.kind === "drop") return handled(() => k.edit(edits.removeDrop(a, sel.drop)));
         if (sel?.kind === "boundary") return handled(() => k.edit(edits.merge(sel.t)));
+        // a song joins the one before; a section joins the one before
+        if (sel?.kind === "song")
+          return handled(() => {
+            const ed = edits.deleteSong(a, sel.index);
+            if (ed) k.edit(ed);
+          });
+        if (sel?.kind === "part")
+          return handled(() => {
+            const ed = edits.deletePart(a, sel.part);
+            if (ed) k.edit(ed);
+          });
       }
       return false;
     },

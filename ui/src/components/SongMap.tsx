@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, GridBeat } from "../api/types";
 import {
   barNumbers,
@@ -9,6 +9,7 @@ import {
   dropAccessibleName,
   fitLabel,
   fmtTime,
+  HIT_PX,
   hiddenPossible,
   possibleHeadHidden,
   hitTest,
@@ -35,10 +36,16 @@ import {
   dropDragTarget,
   EDGE_PAN_PX,
   edits,
+  musicEdgeTarget,
+  partEdgeTarget,
+  partWord,
   PAUSED,
+  stepBeat,
+  stepDownbeat,
   type Edit,
   type Optimistic,
 } from "../lib/songMapEdit";
+import { topLayerOpen } from "../ui/layers";
 import ConfirmDialog from "./ConfirmDialog";
 import type { ClipUi } from "../lib/useClipBank";
 import { ContextMenu, itemMenu, type EditCtx, type MenuItem } from "./SongMapActions";
@@ -62,7 +69,8 @@ export interface StripEditor {
 }
 
 interface DragState {
-  kind: "drop" | "boundary";
+  /** edge: between two sections; music: where the music starts or ends */
+  kind: "drop" | "boundary" | "edge" | "music";
   originT: number;
   to: GridBeat;
 }
@@ -110,7 +118,8 @@ interface RowEdit {
 interface DragSpec {
   kind: DragState["kind"];
   originT: number;
-  target: (t: number) => GridBeat | null;
+  /** where the pointer at `t` lands; `anyBeat`: ⌥ is held (any beat, not only bar lines) */
+  target: (t: number, anyBeat: boolean) => GridBeat | null;
   commit: (to: GridBeat) => Edit;
   preview: (to: number) => Optimistic;
 }
@@ -126,6 +135,40 @@ function span(a: number, b: number, view: View, widthPx: number) {
   return { left, width: Math.max(0, right - left), clipL: x0 < 0, clipR: x1 > widthPx };
 }
 
+/** A grip's keys: ← → move it a bar, ⌥ ← → a beat (`step` gets the signed count and whether it is beats). */
+function gripKeys(step: (n: number, beats: boolean) => void) {
+  return (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || topLayerOpen()) return;
+    e.preventDefault();
+    e.stopPropagation(); // the timeline's own ← → step the playhead, ⌥ ← → move the selected drop
+    if (!e.repeat) step(e.key === "ArrowRight" ? 1 : -1, e.altKey);
+  };
+}
+
+/** The grid line `n` bars (beats) from `t`, or null past the grid. */
+const stepLine = (data: AnalysisData, t: number, n: number, beats: boolean) => (beats ? stepBeat(data.grid, t, n) : stepDownbeat(data.grid, t, n));
+
+/** A music edge's drag (the first song's left edge, the last song's right edge). */
+function musicSpec(data: AnalysisData, edge: "start" | "end"): DragSpec {
+  const from = edge === "start" ? data.music_span[0] : data.music_span[1];
+  return {
+    kind: "music",
+    originT: from,
+    target: (t, anyBeat) => musicEdgeTarget(data, edge, t, anyBeat),
+    commit: (to) => edits.moveMusicEdge(edge, to),
+    preview: (to) => ({ kind: "music", edge, to }),
+  };
+}
+
+/** Move a music edge from the keyboard: a bar (⌥ a beat) on the grid, the same in seconds off it. */
+function nudgeMusic(data: AnalysisData, edge: "start" | "end", n: number, beats: boolean, onEdit: (e: Edit) => void) {
+  const from = edge === "start" ? data.music_span[0] : data.music_span[1];
+  const line = stepLine(data, from, n, beats);
+  const to = musicEdgeTarget(data, edge, line ? line.t : from + n * (beats ? 1 : 4) * beatPeriod(data.grid), beats);
+  if (to && Math.abs(to.t - from) > 1e-6) onEdit(edits.moveMusicEdge(edge, to));
+}
+
 const selectedDrop = (sel: Resolved | null, d: EffectiveDrop) => (sel?.kind === "drop" || sel?.kind === "possible") && sel.drop === d;
 
 /** Songs row: one block per song, a boundary hit zone at each song start after the first. */
@@ -135,10 +178,21 @@ const hasMark = (marks: CustomMark[] | undefined, level: CustomMark["level"], t:
 
 function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect" | "marks">) {
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return; // a right-click opens the menu for what's under it: it never selects or drags
     if (e.button !== 0 || widthPx <= 0) return;
     const row = e.currentTarget;
     const x = e.clientX - row.getBoundingClientRect().left;
-    const index = data.songs.findIndex((s, i) => i > 0 && Math.abs(timeToX(s.start, view, widthPx) - x) <= 12);
+    // the music's start and end grips (editable only): before the song starts they sit on
+    const edge = edit.editable ? (["start", "end"] as const).find((m) => Math.abs(timeToX(data.music_span[m === "start" ? 0 : 1], view, widthPx) - x) <= HIT_PX) : undefined;
+    if (edge) {
+      e.preventDefault();
+      e.stopPropagation(); // a grip drags, never scrubs
+      const i = edge === "start" ? 0 : data.songs.length - 1;
+      if (data.songs[i]) onSelect({ kind: "song", t: data.songs[i].start }, null); // its song, with the grips
+      edit.startDrag(e, row, musicSpec(data, edge));
+      return;
+    }
+    const index = data.songs.findIndex((s, i) => i > 0 && Math.abs(timeToX(s.start, view, widthPx) - x) <= HIT_PX);
     if (index > 0) {
       const start = data.songs[index].start;
       e.preventDefault();
@@ -164,19 +218,45 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks }: { d
     if (i < 0) return;
     edit.openMenu(e, itemMenu({ kind: "song", song: data.songs[i], index: i }, edit.ctx, t));
   };
+  // a selected song shows grips on its two edges (the song boundaries, or the music's start / end)
+  const songOn = selection?.kind === "song" ? selection.index : -1;
+  const musicGrip = (m: "start" | "end") => {
+    const t = data.music_span[m === "start" ? 0 : 1];
+    if (!inView(t, t, view)) return null;
+    const left = `${timeToX(t, view, widthPx)}px`;
+    const words = m === "start" ? "Music starts" : "Music ends";
+    const on = songOn === (m === "start" ? 0 : data.songs.length - 1);
+    // read-only: the line stays, the grip goes
+    if (!edit.editable) return <span key={`m${m}`} className={`music-edge ${m}`} style={{ left }} aria-hidden="true" />;
+    return (
+      <button
+        key={`m${m}`}
+        type="button"
+        className={`music-edge ${m} grip${on ? " grip-on" : ""}`}
+        style={{ left }}
+        data-t={t}
+        title={`${words}. Drag to move; hold ⌥ to snap to any beat.`}
+        aria-label={`${words}, ${fmtTime(t)}. Drag to move.`}
+        aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight"
+        onKeyDown={edit.editor ? gripKeys((n, beats) => nudgeMusic(data, m, n, beats, edit.editor!.onEdit)) : undefined}
+      />
+    );
+  };
   return (
     <div className="tl-songs" data-testid="songs-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
-      {edit.drag?.kind === "boundary" && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
+      {(edit.drag?.kind === "boundary" || edit.drag?.kind === "music") && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
+      {musicGrip("start")}
       {data.songs.map((s, i) => {
         // in time order: the boundary at a song's start comes before the song (it sits above it by z-index)
         const bar = i > 0 ? barsIn(data.grid, s.start, s.end)?.[0] : undefined;
         const boundaryOn = selection?.kind === "boundary" && selection.index === i;
+        const gripOn = edit.editable && (songOn === i || songOn === i - 1);
         const boundary =
           i > 0 && inView(s.start, s.start, view) ? (
             <button
               key={`b${s.start}`}
               type="button"
-              className={`song-boundary${boundaryOn ? " selected" : ""}`}
+              className={`song-boundary${boundaryOn ? " selected" : ""}${gripOn ? " grip-on" : ""}`}
               style={{ left: `${timeToX(s.start, view, widthPx)}px` }}
               aria-label={`Song boundary between ${songName(data.songs[i - 1], i - 1)} and ${songName(s, i)}${bar ? `, bar ${bar}` : ""}.`}
               aria-current={boundaryOn || undefined}
@@ -209,6 +289,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks }: { d
           </button>,
         ];
       })}
+      {musicGrip("end")}
     </div>
   );
 }
@@ -224,7 +305,25 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
     return s ? songName(s.song, s.index) : "";
   };
 
+  // the edges between adjacent sections that take a grip: in view, and not under a drop's mark (a
+  // drop starts its drop section: drag the drop)
+  const edges = useMemo(() => data.parts.flatMap((p, i) => (i > 0 && Math.abs(data.parts[i - 1].end - p.start) < 1e-6 ? [{ index: i, t: p.start }] : [])), [data.parts]);
+  const gripEdges = edit.editable
+    ? edges.filter((g) => inView(g.t, g.t, view) && !markers.some((m) => Math.abs(timeToX(m.t, view, widthPx) - timeToX(g.t, view, widthPx)) <= HIT_PX))
+    : [];
+  const edgeSpec = (index: number): DragSpec => {
+    const from = data.parts[index].start;
+    return {
+      kind: "edge",
+      originT: from,
+      target: (t, anyBeat) => partEdgeTarget(data, index, t, anyBeat),
+      commit: (to) => edits.movePartEdge(data, index, to),
+      preview: (to) => ({ kind: "edge", from, to }),
+    };
+  };
+
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return; // a right-click opens the menu for what's under it: it never selects or drags
     if (e.button !== 0 || widthPx <= 0) return;
     const row = e.currentTarget;
     const box = row.getBoundingClientRect();
@@ -267,6 +366,19 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
         });
       return;
     }
+    // a section edge: drag it (a press without a drag selects the section under the pointer)
+    const g = gripEdges.reduce<{ index: number; t: number; d: number } | null>((best, q) => {
+      const d = Math.abs(timeToX(q.t, view, widthPx) - x);
+      return d <= HIT_PX && (!best || d < best.d) ? { ...q, d } : best;
+    }, null);
+    if (g) {
+      e.preventDefault();
+      e.stopPropagation(); // a grip drags, never scrubs
+      const at = xToTime(x, view, widthPx);
+      onSelect({ kind: "part", t: at }, null);
+      edit.startDrag(e, row, edgeSpec(g.index));
+      return;
+    }
     const chip = (e.target as Element).closest<HTMLElement>("[data-span]");
     const t = xToTime(x, view, widthPx);
     if (chip) {
@@ -283,11 +395,20 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
     if (!edit.ctx || widthPx <= 0) return;
     const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
     const m = hitTest(markers, x, view, widthPx);
-    const t = xToTime(x, view, widthPx);
-    const p = data.parts.find((q) => t >= q.start && t < q.end);
+    const tx = xToTime(x, view, widthPx);
+    // the section whose chip was right-clicked (a short one's chip can be wider than its time), else the one at the pointer
+    // (an edge grip may sit over a short chip: look under it too)
+    const under = typeof document.elementsFromPoint === "function" ? document.elementsFromPoint(e.clientX, e.clientY) : [];
+    const chip =
+      (e.target as HTMLElement).closest<HTMLElement>("button.part[data-t]") ??
+      (under.find((el) => el instanceof HTMLElement && el.matches("button.part[data-t]")) as HTMLElement | undefined) ??
+      null;
+    const byChip = chip ? data.parts.find((q) => q.start === Number(chip.dataset.t)) : undefined;
+    const p = byChip ?? data.parts.find((q) => tx >= q.start && tx < q.end);
+    const t = p ? Math.min(Math.max(tx, p.start), p.end) : tx;
     const item = m ? ({ kind: m.kind, drop: m.drop } as const) : p ? ({ kind: "part", part: p } as const) : null;
     if (!item) return;
-    edit.openMenu(e, itemMenu(item, edit.ctx));
+    edit.openMenu(e, itemMenu(item, edit.ctx, item.kind === "part" ? t : undefined));
   };
 
   const inRange = (p: AnalysisData["parts"][number]) =>
@@ -321,6 +442,32 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
           {label && <span className="part-label">{label}</span>}
           {own && <span className="custom-dot" aria-hidden="true" />}
         </button>
+      ),
+    });
+  }
+  for (const g of gripEdges) {
+    const left = data.parts[g.index - 1];
+    const right = data.parts[g.index];
+    const on = inRange(left) || inRange(right);
+    items.push({
+      t: g.t,
+      layer: -1, // between the two sections in tab order
+      node: (
+        <button
+          key={`e${g.index}`}
+          type="button"
+          className={`part-edge grip${on ? " grip-on" : ""}`}
+          style={{ left: `${timeToX(g.t, view, widthPx)}px` }}
+          data-t={g.t}
+          title="Drag to move this edge; hold ⌥ to snap to any beat."
+          aria-label={`Edge between ${partWord(left)} and ${partWord(right)}, ${fmtTime(g.t)}. Drag to move.`}
+          aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight"
+          onKeyDown={gripKeys((n, beats) => {
+            const line = stepLine(data, g.t, n, beats);
+            const to = line && partEdgeTarget(data, g.index, line.t, beats);
+            if (to && to.t === line.t) edit.editor?.onEdit(edits.movePartEdge(data, g.index, to));
+          })}
+        />
       ),
     });
   }
@@ -406,7 +553,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
   return (
     <div className="tl-parts" data-testid="parts-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
       {edit.drag && downbeatTicks(data.grid, view, widthPx).map((x) => <span key={`k${x}`} className="downbeat-tick" style={{ left: `${x}px` }} aria-hidden="true" />)}
-      {edit.drag?.kind === "drop" && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
+      {(edit.drag?.kind === "drop" || edit.drag?.kind === "edge") && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
       {barNumbers(data.grid, view, widthPx, chips).map((b) => (
         <span key={`n${b.bar}`} className="bar-num mono" style={{ left: `${b.x}px` }} aria-hidden="true">
           {b.bar}
@@ -482,6 +629,9 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
         </>
       )}
       <OutsideMaster view={view} widthPx={widthPx} masterDuration={masterDuration} />
+      {!drag && editable && data && props.selection?.kind === "song" && editor && (
+        <SongBar data={data} index={props.selection.index} view={view} widthPx={widthPx} editor={editor} />
+      )}
       {drag && readout && (
         <div className="popover drag-readout" role="status" style={{ left: `${timeToX(drag.to.t, view, widthPx)}px` }}>
           <span className="mono">{readout.line1}</span>
@@ -507,9 +657,56 @@ export const SongMapStrip = memo(function SongMapStrip(props: StripProps) {
   );
 });
 
+const SPLIT_HERE_BLOCKED = "Move the playhead into this song to split it there.";
+
+/** The selected song's floating bar, under the strip: Rename · Split here · Delete song. */
+function SongBar({ data, index, view, widthPx, editor }: { data: AnalysisData; index: number; view: View; widthPx: number; editor: StripEditor }) {
+  const s = data.songs[index];
+  if (!s || !inView(s.start, s.end, view)) return null;
+  const g = span(s.start, s.end, view, widthPx);
+  const inSong = editor.playheadSong === index;
+  const del = edits.deleteSong(data, index);
+  const name = songName(s, index);
+  return (
+    <div
+      className="popover song-bar"
+      role="toolbar"
+      aria-label={`${name} actions`}
+      style={{ left: `${g.left + g.width / 2}px` }}
+      onPointerDown={(e) => e.stopPropagation()} // a click here is not a scrub
+    >
+      <button type="button" className="btn ghost" onClick={() => editor.onRename({ kind: "song", t: s.start })}>
+        Rename
+      </button>
+      <button
+        type="button"
+        className="btn ghost"
+        disabled={!inSong}
+        title={inSong ? "Split this song at the playhead." : SPLIT_HERE_BLOCKED}
+        onClick={() => {
+          const e = edits.splitSong(data, editor.now());
+          if (e) editor.onEdit(e);
+        }}
+      >
+        Split here
+      </button>
+      <button
+        type="button"
+        className="btn ghost danger-text"
+        disabled={!del}
+        title={del ? `${name} joins ${index > 0 ? "the song before" : "the next song"}. You can undo this.` : "A set has at least one song."}
+        onClick={() => del && editor.onEdit(del)}
+      >
+        Delete song
+      </button>
+    </div>
+  );
+}
+
 /**
- * Press-and-drag of a drop or a song start: 4 px before it starts, snapped to downbeats, the view
- * pans near the track's edges (faster further out), `Esc` cancels, release sends one edit.
+ * Press-and-drag of a drop, a song start, a section edge or a music edge: 4 px before it starts,
+ * snapped to downbeats (sections and music: any beat while ⌥ is held), the view pans near the
+ * track's edges (faster further out), `Esc` cancels, release sends one edit.
  */
 function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, data: AnalysisData | null) {
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -523,13 +720,14 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
     const left = row.getBoundingClientRect().left;
     const x0 = e.clientX;
     let lastX = e.clientX;
+    let alt = e.altKey;
     let active = false;
     let target: GridBeat | null = null;
     let raf = 0;
     const compute = () => {
       const p = live.current;
       const x = Math.min(p.widthPx, Math.max(0, lastX - left));
-      const b = spec.target(xToTime(x, p.view, p.widthPx));
+      const b = spec.target(xToTime(x, p.view, p.widthPx), alt);
       if (b && b.t !== target?.t) {
         target = b;
         setDrag({ kind: spec.kind, originT: spec.originT, to: b });
@@ -554,6 +752,7 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
       if (raf) cancelAnimationFrame(raf);
       cleanup.current = null;
       if (!active) return;
@@ -565,6 +764,7 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
     };
     const move = (ev: PointerEvent) => {
       lastX = ev.clientX;
+      alt = ev.altKey;
       if (!active && Math.abs(ev.clientX - x0) > DRAG_THRESHOLD_PX) {
         active = true;
         live.current.editor?.onDragActive(true);
@@ -576,7 +776,13 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
     const up = () => finish(true);
     const cancel = () => finish(false);
     const key = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape" || !active) return;
+      // ⌥ pressed or let go mid-drag: snap again (any beat / bar lines)
+      if (ev.key === "Alt") {
+        alt = ev.type === "keydown";
+        if (active) compute();
+        return;
+      }
+      if (ev.type !== "keydown" || ev.key !== "Escape" || !active) return;
       ev.preventDefault();
       ev.stopImmediatePropagation(); // Esc cancels the drag; the selection stays
       finish(false);
@@ -585,6 +791,7 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
     cleanup.current = () => finish(false);
   }, []);
 

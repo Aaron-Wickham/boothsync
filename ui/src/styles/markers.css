@@ -1,0 +1,45 @@
+/* ---- Song map markers: grips to drag a section edge, a song's edges and where the music starts / ends ----
+   Grips are --hit-min wide hit boxes centred on the edge. Never amber: the playhead and the step's one
+   primary are. The music's start and end keep their --st-ok line (as on the Export step). */
+
+/* a section edge: invisible until hovered, focused or beside the selected section */
+.part-edge {
+  position: absolute; top: 0; bottom: 0; z-index: var(--z-1); width: var(--hit-min); transform: translateX(-50%); padding: 0;
+  background: transparent; border: 0; border-radius: 0; cursor: col-resize; touch-action: none;
+}
+.part-edge::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%);
+  background: var(--text-muted); opacity: 0; transition: opacity var(--t-fast);
+}
+/* the knob: a short pill at mid-height, so the edge reads as something to grab */
+.part-edge::before, .song-boundary.grip-on::before, .music-edge.grip::before {
+  content: ""; position: absolute; top: 50%; left: 50%; z-index: var(--z-1); width: var(--sp-1); height: var(--sp-3);
+  transform: translate(-50%, -50%); border-radius: var(--r-pill); background: var(--text-muted); opacity: 0; transition: opacity var(--t-fast);
+}
+.part-edge:hover::after, .part-edge:focus-visible::after, .part-edge.grip-on::after,
+.part-edge:hover::before, .part-edge:focus-visible::before, .part-edge.grip-on::before { opacity: 1; }
+.part-edge:hover::before, .part-edge:focus-visible::before { background: var(--text); }
+
+/* a selected song: grips on its edges (the song boundaries; the music's start / end for the first and last) */
+.song-boundary.grip-on::before { opacity: 1; background: var(--text); }
+.song-boundary.grip-on::after { width: 2px; background: var(--text-muted); }
+
+/* where the music starts and ends: a --st-ok line; editable, a grip */
+.music-edge {
+  position: absolute; top: 0; bottom: 0; z-index: var(--z-2); width: var(--hit-min); transform: translateX(-50%); padding: 0;
+  background: transparent; border: 0; border-radius: 0; pointer-events: none;
+}
+.music-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); background: var(--st-ok); }
+.music-edge.grip { pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.music-edge.grip::before { background: var(--st-ok); }
+.music-edge.grip:hover::before, .music-edge.grip:focus-visible::before, .music-edge.grip.grip-on::before { opacity: 1; }
+.music-edge.grip:hover::after, .music-edge.grip:focus-visible::after { width: 3px; }
+
+.part-edge:focus-visible, .music-edge:focus-visible { outline-offset: -2px; z-index: var(--z-3); }
+
+/* the selected song's floating bar, under the strip (where the drag readout shows while dragging) */
+.popover.song-bar {
+  top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-1)); right: auto; z-index: var(--z-menu); width: auto; max-height: none;
+  transform: translateX(-50%); display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-sm); white-space: nowrap;
+}
+.song-bar .btn { min-height: var(--hit-min); font-size: var(--fs-sm); }

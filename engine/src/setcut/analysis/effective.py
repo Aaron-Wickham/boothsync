@@ -16,6 +16,12 @@ read, so overrides survive a re-analysis -- each is re-resolved against the grid
   BPM per song is the median of the grid tempo inside it.
 - Parts are recomputed (`structure.parts`) from the stored bar features with the effective
   drops (visible, promoted or user-added drops make parts) and songs.
+- part_edits (sections) apply in list order on top of those parts, before names: move_edge (the
+  boundary within half a beat of `t` moves to `to`, clamped so both neighbours keep a bar), split
+  (at `t`; both pieces must last a bar), delete (the part containing `t` joins the part before; the
+  first joins the next) and set_kind. Parts stay contiguous; a part keeps its id through edits, a
+  split's right piece gets one from its start time, and a part whose span changed takes the song
+  holding its midpoint.
 - Names (song / part) apply to whatever song / part contains their time.
 - bars_confirmed: the user says the bar lines in [start, end) are right. The range is re-snapped
   to the nearest grid beats and subtracted from `contested` (no shift); a drop inside that was
@@ -50,7 +56,7 @@ from setcut.analysis.grid import BEATS_PER_BAR, CONF_THRESHOLD, Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, GridStats, StoredAnalysis
 from setcut.analysis.structure import Drop, Song, parts as make_parts
 from setcut.project.models import (
-    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, MusicBound, NameOverride, SongCut,
+    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, MusicBound, NameOverride, PartEdit, PartKind, SongCut,
 )
 
 MATCH_BEATS = 2.0  # an override names a drop within this many beats of it
@@ -249,6 +255,101 @@ def _snap_parts(parts: list, g: Grid, shifted) -> list:
     for i, p in enumerate(kept):
         p.id = f"p{i + 1}"
     return kept
+
+
+def _edge_near(parts: list, t: float, tol: float) -> int | None:
+    """Index j of the part whose start is the boundary (parts[j-1] | parts[j]) nearest t, within tol."""
+    near = [j for j in range(1, len(parts)) if abs(parts[j].start - t) <= tol + _EPS]
+    return min(near, key=lambda j: abs(parts[j].start - t)) if near else None
+
+
+def _edge_range(parts: list, j: int, bar_s: float) -> tuple[float, float]:
+    """Where the boundary before parts[j] may go: both neighbours keep at least one bar."""
+    return parts[j - 1].start + bar_s, parts[j].end - bar_s
+
+
+def _clamp_edge(g: Grid, to: float, lo: float, hi: float) -> float:
+    """`to` inside [lo, hi]; when clamped, the grid beat nearest the clamp inside the range (if any)."""
+    c = min(max(to, lo), hi)
+    if c != to:
+        inside = [b.t for b in g.beats if lo - _EPS <= b.t <= hi + _EPS]
+        if inside:
+            c = min(inside, key=lambda x: abs(x - c))
+    return c
+
+
+def _split_ok(p, t: float, bar_s: float) -> bool:
+    return t - p.start >= bar_s - _EPS and p.end - t >= bar_s - _EPS
+
+
+def _part_id(parts: list, t: float) -> str:
+    base = f"pt{int(round(t * 1000))}"  # from the start time (ms): stable across refetches
+    used = {p.id for p in parts}
+    pid, n = base, 1
+    while pid in used:
+        n += 1
+        pid = f"{base}_{n}"
+    return pid
+
+
+def _apply_part_edit(parts: list, e: PartEdit, g: Grid, bar_s: float, tol: float, changed: set) -> bool:
+    """Apply one section edit in place; False (orphaned, no effect) when its target is gone."""
+    if e.op == "move_edge":
+        j = _edge_near(parts, e.t, tol) if e.to is not None else None
+        if j is None:
+            return False
+        lo, hi = _edge_range(parts, j, bar_s)
+        if lo > hi + _EPS:
+            return False
+        to = _clamp_edge(g, e.to, lo, hi)
+        parts[j - 1].end = parts[j].start = to
+        changed.update((parts[j - 1].id, parts[j].id))
+        return True
+    p = _containing(parts, e.t)
+    if p is None:
+        return False
+    if e.op == "split":
+        if not _split_ok(p, e.t, bar_s):
+            return False
+        right = EffectivePart(id=_part_id(parts, e.t), kind=e.kind or p.kind, start=e.t, end=p.end, song_id=p.song_id)
+        p.end = e.t
+        parts.insert(parts.index(p) + 1, right)
+        changed.update((p.id, right.id))
+    elif e.op == "delete":
+        if len(parts) < 2:
+            return False
+        j = parts.index(p)
+        if j > 0:
+            parts[j - 1].end = p.end
+            changed.add(parts[j - 1].id)
+        else:
+            parts[1].start = p.start
+            changed.add(parts[1].id)
+        del parts[j]
+    elif e.op == "set_kind":
+        if e.kind is None:
+            return False
+        p.kind = e.kind
+    return True
+
+
+def apply_part_edits(parts: list, edits: list[PartEdit], g: Grid, songs: list, flags: list[bool]) -> list:
+    """`parts` with the section edits applied in order (see the module docstring); fills `flags`
+    (orphaned per edit). Without edits, `parts` itself."""
+    if not edits:
+        return parts
+    period = _period(g)
+    bar_s, tol = BEATS_PER_BAR * period, 0.5 * period
+    out = [p.model_copy() for p in parts]
+    changed: set[str] = set()
+    for i, e in enumerate(edits):
+        flags[i] = not _apply_part_edit(out, e, g, bar_s, tol, changed)
+    for p in out:  # a part whose span changed may now sit mostly in another song
+        if p.id in changed and songs:
+            song = _containing(songs, (p.start + p.end) / 2)
+            if song is not None:
+                p.song_id = song.id
+    return out
 
 
 def _energy(stored: StoredAnalysis, g: Grid, shifted) -> list[tuple[int, float]]:
@@ -475,6 +576,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
     parts = _snap_parts([EffectivePart(**p.model_dump()) for p in
                          make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix)],
                         g, shifted)
+    parts = apply_part_edits(parts, ov.part_edits, g, songs, flags["part_edits"])
     for i, n in enumerate(ov.names):
         target = _containing(songs if n.target == "song" else parts, n.t)
         flags["names"][i] = target is None
@@ -577,6 +679,35 @@ class DismissPossible(_Op):
     t: float
 
 
+class MovePartEdge(_Op):
+    """Move the section boundary at t (within half a beat) to `to`, clamped so both keep a bar."""
+
+    op: Literal["move_part_edge"]
+    t: float
+    to: float
+
+
+class SplitPart(_Op):
+    """Split the section containing t at t; the right piece takes `kind` (default: the same)."""
+
+    op: Literal["split_part"]
+    t: float
+    kind: PartKind | None = None
+
+
+class DeletePart(_Op):
+    """Remove the section containing t: it joins the one before (the first joins the next)."""
+
+    op: Literal["delete_part"]
+    t: float
+
+
+class SetPartKind(_Op):
+    op: Literal["set_part_kind"]
+    t: float
+    kind: PartKind
+
+
 def _finite(x) -> None:
     if isinstance(x, float) and not math.isfinite(x):
         raise ValueError("times must be finite numbers")
@@ -608,7 +739,8 @@ class Restore(_Op):
 
 Op = Annotated[
     Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset,
-          ConfirmBars, ConfirmDrop, DismissPossible, SetMusicEdge, Restore],
+          ConfirmBars, ConfirmDrop, DismissPossible, SetMusicEdge, MovePartEdge, SplitPart, DeletePart, SetPartKind,
+          Restore],
     Field(discriminator="op"),
 ]
 
@@ -640,8 +772,10 @@ def _restore(stored: StoredAnalysis, ov: AnalysisOverrides, snap: AnalysisOverri
     if len(entries) > MAX_RESTORE:
         raise ValueError(f"too many overrides to restore ({len(entries)} > {MAX_RESTORE})")
     for e in entries:
-        for k in ("t", "from_t", "to_t", "start", "end"):
+        for k in ("t", "to", "from_t", "to_t", "start", "end"):
             _check_time(stored, k, getattr(e, k, None))
+        if isinstance(e, PartEdit) and ((e.op == "move_edge" and e.to is None) or (e.op == "set_kind" and e.kind is None)):
+            raise ValueError(f"a {e.op} section edit needs {'to' if e.op == 'move_edge' else 'kind'}")
         if isinstance(e, (BarShift, BarRange)) and e.end <= e.start:
             raise ValueError("a bar range must have end > start")
         if isinstance(e, NameOverride):
@@ -818,6 +952,32 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             raise ValueError(f"the drop at {_fmt(d.t)} is not a possible drop")
         if not d.dismissed:
             ov.drops_dismissed.append(DropRef(t=d.anchor_t))
+    elif isinstance(op, MovePartEdge):
+        parts = eff.parts
+        j = _edge_near(parts, op.t, 0.5 * _period(g))
+        if j is None:
+            raise ValueError(f"no section edge near {_fmt(op.t)}")
+        lo, hi = _edge_range(parts, j, BEATS_PER_BAR * _period(g))
+        if lo > hi + _EPS:
+            raise ValueError("a section must last at least one bar")
+        to = round(_clamp_edge(g, op.to, lo, hi), 4)
+        if abs(to - parts[j].start) > _EPS:
+            ov.part_edits.append(PartEdit(op="move_edge", t=parts[j].start, to=to))
+    elif isinstance(op, (SplitPart, DeletePart, SetPartKind)):
+        p = _containing(eff.parts, op.t)
+        if p is None:
+            raise ValueError(f"no section at {_fmt(op.t)}")
+        mid = round((p.start + p.end) / 2, 4)
+        if isinstance(op, SplitPart):
+            if not _split_ok(p, op.t, BEATS_PER_BAR * _period(g)):
+                raise ValueError("a section must last at least one bar")
+            ov.part_edits.append(PartEdit(op="split", t=op.t, kind=op.kind))
+        elif isinstance(op, DeletePart):
+            if len(eff.parts) < 2:
+                raise ValueError("the only section can't be deleted")
+            ov.part_edits.append(PartEdit(op="delete", t=mid))
+        elif p.kind != op.kind:
+            ov.part_edits.append(PartEdit(op="set_kind", t=mid, kind=op.kind))
 
 
 def apply_ops(stored: StoredAnalysis, ov: AnalysisOverrides, ops: list) -> AnalysisOverrides:

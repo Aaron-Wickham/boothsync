@@ -329,7 +329,9 @@ export type OverrideKey =
   | "bars_confirmed"
   | "drops_confirmed"
   | "drops_dismissed"
-  | "music_bounds";
+  | "music_bounds"
+  /** section edits: {op: "move_edge" | "split" | "delete" | "set_kind", t, to?, kind?} */
+  | "part_edits";
 
 /** Every override list (the `restore` op's snapshot; `orphaned` flags may stay, the engine ignores them). */
 export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unknown>[]>>;
@@ -342,6 +344,12 @@ export type OverrideOp =
   | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
   | { op: "confirm_bars"; start: number; end: number }
   | { op: "set_music_start" | "set_music_end"; t: number | null }
+  /** t: the edge's current time (the right section's start) */
+  | { op: "move_part_edge"; t: number; to: number }
+  | { op: "split_part"; t: number; kind?: PartKind }
+  /** t: inside the section; it joins the one before */
+  | { op: "delete_part"; t: number }
+  | { op: "set_part_kind"; t: number; kind: PartKind }
   | { op: "restore"; overrides: OverridesSnapshot };
 
 /** EffectiveAnalysis.model_dump(mode="json") */

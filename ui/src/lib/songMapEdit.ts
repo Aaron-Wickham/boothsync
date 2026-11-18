@@ -4,8 +4,8 @@
  * docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md, "useAnalysis" and Copy). Display and
  * state helpers stay in ./songMap.
  */
-import type { AnalysisData, EffectiveDrop, EffectivePart, Grid, GridBeat, OverrideOp, OverridesSnapshot } from "../api/types";
-import { beatPeriod, downbeats, dropNumber, fmtTime, MATCH_BEATS, songName, type Selection } from "./songMap";
+import type { AnalysisData, EffectiveDrop, EffectivePart, Grid, GridBeat, OverrideOp, OverridesSnapshot, PartKind } from "../api/types";
+import { beatPeriod, downbeats, dropNumber, fmtTime, kindWord, MATCH_BEATS, songName, type Selection } from "./songMap";
 import type { View } from "./timeline";
 import { timeToX } from "./timeline";
 
@@ -25,6 +25,9 @@ export const PAUSED = "Edits are paused until the new analysis is ready.";
 
 // ---- snapping ---------------------------------------------------------------------------------------
 
+/** The engine's shortest music (MIN_MUSIC_S): the start and end stay at least this far apart. */
+export const MIN_MUSIC_S = 10;
+
 /** First index in sorted downbeats with t >= x. */
 function lowerBound(downs: GridBeat[], x: number): number {
   let lo = 0;
@@ -39,7 +42,16 @@ function lowerBound(downs: GridBeat[], x: number): number {
 
 /** The nearest downbeat to `t` that passes `ok`, searching outward; null if none. */
 function nearestDownbeat(g: Grid, t: number, ok: (b: GridBeat) => boolean = () => true): GridBeat | null {
-  const downs = downbeats(g);
+  return nearestIn(downbeats(g), t, ok);
+}
+
+/** The nearest grid line to `t` that passes `ok`: a downbeat, or any beat with `anyBeat` (⌥ held while dragging). */
+export function nearestLine(g: Grid, t: number, anyBeat: boolean, ok: (b: GridBeat) => boolean = () => true): GridBeat | null {
+  return anyBeat ? nearestIn(g.beats, t, ok) : nearestDownbeat(g, t, ok);
+}
+
+/** The nearest of the sorted `downs` to `t` that passes `ok`, searching outward; null if none. */
+function nearestIn(downs: GridBeat[], t: number, ok: (b: GridBeat) => boolean): GridBeat | null {
   if (!downs.length) return null;
   const i = lowerBound(downs, t);
   let l = i - 1;
@@ -73,6 +85,47 @@ export function boundaryDragTarget(a: AnalysisData, index: number, t: number): G
   return nearestDownbeat(a.grid, t, (b) => b.t > lo + EPS && b.t < hi - EPS);
 }
 
+/** The engine keeps every section at least a bar long (a move is clamped, a split refused). */
+const barS = (g: Grid) => 4 * beatPeriod(g);
+
+/**
+ * Where a dragged section edge lands: a bar line (any beat with `anyBeat`) inside the two sections
+ * it divides, each keeping at least a bar. `index`: the section that starts at the edge.
+ */
+export function partEdgeTarget(a: AnalysisData, index: number, t: number, anyBeat = false): GridBeat | null {
+  const lo = (a.parts[index - 1]?.start ?? -Infinity) + barS(a.grid);
+  const hi = (a.parts[index]?.end ?? Infinity) - barS(a.grid);
+  return nearestLine(a.grid, t, anyBeat, (b) => b.t >= lo - EPS && b.t <= hi + EPS);
+}
+
+/** A time off the beat grid (before the first beat or after the last): `bar` 0. */
+const freeTime = (t: number): GridBeat => ({ t: Math.round(t * 10) / 10, bar: 0, beat_in_bar: 0, confidence: 0 });
+
+/**
+ * Where a dragged music start or end lands: on a bar line (any beat with `anyBeat`) inside the beat
+ * grid; outside it (a quiet intro or outro has no beats) at the tenth of a second. Kept on the
+ * master and at least MIN_MUSIC_S from the other edge.
+ */
+export function musicEdgeTarget(a: AnalysisData, edge: "start" | "end", t: number, anyBeat = false): GridBeat | null {
+  const [m0, m1] = a.music_span;
+  const lo = edge === "start" ? 0 : m0 + MIN_MUSIC_S;
+  const hi = edge === "start" ? m1 - MIN_MUSIC_S : a.duration_s;
+  if (hi < lo) return null;
+  const x = Math.min(hi, Math.max(lo, t));
+  const beats = a.grid.beats;
+  const half = beatPeriod(a.grid) / 2;
+  if (!beats.length || x < beats[0].t - half || x > beats[beats.length - 1].t + half) return freeTime(x);
+  return nearestLine(a.grid, x, anyBeat, (b) => b.t >= lo - EPS && b.t <= hi + EPS) ?? freeTime(x);
+}
+
+/** The beat `n` beats from the one nearest `t` (negative: earlier), or null past the grid. */
+export function stepBeat(g: Grid, t: number, n: number): GridBeat | null {
+  const i = lowerBound(g.beats, t - EPS);
+  const near = [g.beats[i - 1], g.beats[i]].filter(Boolean).sort((x, y) => Math.abs(x.t - t) - Math.abs(y.t - t))[0];
+  if (!near) return null;
+  return g.beats[g.beats.indexOf(near) + n] ?? null;
+}
+
 /** The downbeat `bars` bars from the one nearest `t` (negative: earlier), or null past the grid. */
 export function stepDownbeat(g: Grid, t: number, bars: number): GridBeat | null {
   const downs = downbeats(g);
@@ -94,12 +147,20 @@ export function downbeatTicks(g: Grid, view: View, widthPx: number): number[] {
 
 const bars = (n: number) => `${n} ${n === 1 ? "bar" : "bars"}`;
 
-/** `<DragReadout>`: "Bar {n} · {H:MM:SS.mmm}" / "{k} bar(s) earlier|later" ("" when it has not moved). */
+/**
+ * `<DragReadout>`: "Bar {n} · {H:MM:SS.mmm}" ("Bar {n}, beat {b}" off the bar line; the time alone off
+ * the grid) / "{k} bar(s) earlier|later" ("" when it has not moved).
+ */
 export function dragReadout(g: Grid, fromT: number, to: GridBeat): { line1: string; line2: string } {
+  if (to.bar < 1) return { line1: fmtTime(to.t), line2: "" };
   const from = nearestDownbeat(g, fromT);
   const k = from ? to.bar - from.bar : 0;
-  return { line1: `Bar ${to.bar} · ${fmtTime(to.t)}`, line2: k === 0 ? "" : `${bars(Math.abs(k))} ${k < 0 ? "earlier" : "later"}` };
+  const at = to.beat_in_bar === 1 ? `Bar ${to.bar}` : `Bar ${to.bar}, beat ${to.beat_in_bar}`;
+  return { line1: `${at} · ${fmtTime(to.t)}`, line2: k === 0 ? "" : `${bars(Math.abs(k))} ${k < 0 ? "earlier" : "later"}` };
 }
+
+/** "bar 211" / "bar 211, beat 3" / "" (off the grid): where a grip landed, for the done line. */
+const lineWords = (to: GridBeat) => (to.bar < 1 ? "" : to.beat_in_bar === 1 ? `bar ${to.bar}, ` : `bar ${to.bar} beat ${to.beat_in_bar}, `);
 
 // ---- edits --------------------------------------------------------------------------------------------
 
@@ -108,7 +169,10 @@ export type Optimistic =
   | { kind: "move"; from: number; to: number }
   | { kind: "promote"; t: number }
   | { kind: "dismiss"; t: number }
-  | { kind: "boundary"; from: number; to: number };
+  | { kind: "boundary"; from: number; to: number }
+  /** a section edge: the section ending at `from` and the one starting there */
+  | { kind: "edge"; from: number; to: number }
+  | { kind: "music"; edge: "start" | "end"; to: number };
 
 export interface Edit {
   ops: OverrideOp[];
@@ -126,6 +190,8 @@ export interface Edit {
 const dropLabel = (a: AnalysisData, d: EffectiveDrop) => `Drop ${dropNumber(a, d)}`;
 const mid = (x: { start: number; end: number }) => Math.round(((x.start + x.end) / 2) * 1e4) / 1e4;
 const cleanName = (name: string) => name.trim() || null;
+/** A section's word: its name, else its kind ("Groove"). */
+export const partWord = (p: EffectivePart) => p.name || kindWord(p.kind);
 
 export const edits = {
   moveDrop: (a: AnalysisData, d: EffectiveDrop, to: GridBeat): Edit => ({
@@ -225,6 +291,72 @@ export const edits = {
     label: edge === "start" ? "Set where the music starts" : "Set where the music ends",
     done: t === null ? `Music ${edge === "start" ? "start" : "end"} back to what MultiCut found.` : `The music now ${edge === "start" ? "starts" : "ends"} at ${fmtTime(t)}.`,
   }),
+  /** Drag a music edge: on the grid line it landed on. */
+  moveMusicEdge: (edge: "start" | "end", to: GridBeat): Edit => ({
+    ...edits.setMusicEdge(edge, to.t),
+    done: `The music now ${edge === "start" ? "starts" : "ends"} at ${lineWords(to)}${fmtTime(to.t)}.`,
+    optimistic: { kind: "music", edge, to: to.t },
+    target: to.t,
+  }),
+  /** Delete a song: it joins the song before (the first song joins the next); null with one song. */
+  deleteSong: (a: AnalysisData, index: number): Edit | null => {
+    if (a.songs.length < 2 || !a.songs[index]) return null;
+    const s = a.songs[index];
+    const into = index > 0 ? index - 1 : 1;
+    return {
+      ops: [{ op: "merge_songs", t: index > 0 ? s.start : a.songs[1].start }],
+      label: `Delete ${songName(s, index)}`,
+      done: `${songName(s, index)} deleted. It joins ${songName(a.songs[into], into)}.`,
+      select: { kind: "song", t: a.songs[Math.min(into, index)].start },
+      target: s.start,
+    };
+  },
+  /** Drag the edge between two sections: `index` is the section that starts at it. */
+  movePartEdge: (a: AnalysisData, index: number, to: GridBeat): Edit => {
+    const left = a.parts[index - 1];
+    const right = a.parts[index];
+    return {
+      ops: [{ op: "move_part_edge", t: right.start, to: to.t }],
+      label: "Move section edge",
+      done: `Edge between ${partWord(left)} and ${partWord(right)} moved to ${lineWords(to)}${fmtTime(to.t)}.`,
+      select: { kind: "part", t: to.t },
+      optimistic: { kind: "edge", from: right.start, to: to.t },
+      target: to.t,
+    };
+  },
+  /** Split a section at the bar line nearest `t` inside it; null when there is none. */
+  splitPart: (a: AnalysisData, p: EffectivePart, t: number): Edit | null => {
+    const bar = barS(a.grid);
+    const b = nearestDownbeat(a.grid, t, (x) => x.t >= p.start + bar - EPS && x.t <= p.end - bar + EPS);
+    if (!b) return null;
+    return {
+      ops: [{ op: "split_part", t: b.t }],
+      label: `Split ${partWord(p)}`,
+      done: `${partWord(p)} split at bar ${b.bar}.`,
+      select: { kind: "part", t: b.t },
+      target: b.t,
+    };
+  },
+  /** Delete a section: it joins the one before (the first joins the next); null when it is the only one. */
+  deletePart: (a: AnalysisData, p: EffectivePart): Edit | null => {
+    const i = a.parts.indexOf(p);
+    if (a.parts.length < 2 || i < 0) return null;
+    const into = i > 0 ? a.parts[i - 1] : a.parts[1];
+    return {
+      ops: [{ op: "delete_part", t: mid(p) }],
+      label: `Delete ${partWord(p)}`,
+      done: `${partWord(p)} deleted. It joins ${partWord(into)}.`,
+      select: { kind: "part", t: into.start },
+      target: p.start,
+    };
+  },
+  setPartKind: (p: EffectivePart, kind: PartKind): Edit => ({
+    ops: [{ op: "set_part_kind", t: mid(p), kind }],
+    label: `Make ${partWord(p)} a ${kindWord(kind)}`,
+    done: `${partWord(p)} is now a ${kindWord(kind)}.`,
+    select: { kind: "part", t: p.start },
+    target: p.start,
+  }),
   renameSong: (a: AnalysisData, index: number, name: string): Edit => {
     const s = a.songs[index];
     const n = cleanName(name);
@@ -262,8 +394,12 @@ export function applyOptimistic(a: AnalysisData, list: Optimistic[]): AnalysisDa
   if (!list.length) return a;
   let drops = a.drops;
   let songs = a.songs;
+  let parts = a.parts;
+  let music = a.music_span;
   for (const o of list) {
-    if (o.kind === "move") drops = drops.map((d) => (Math.abs(d.t - o.from) <= EPS ? { ...d, t: o.to, moved: true } : d));
+    if (o.kind === "edge") parts = moveEdge(parts, o.from, o.to);
+    else if (o.kind === "music") music = o.edge === "start" ? [o.to, music[1]] : [music[0], o.to];
+    else if (o.kind === "move") drops = drops.map((d) => (Math.abs(d.t - o.from) <= EPS ? { ...d, t: o.to, moved: true } : d));
     else if (o.kind === "promote") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, visible: true, promoted: true } : d));
     else if (o.kind === "dismiss") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, dismissed: true } : d));
     else
@@ -274,7 +410,12 @@ export function applyOptimistic(a: AnalysisData, list: Optimistic[]): AnalysisDa
       });
   }
   if (drops !== a.drops) drops = [...drops].sort((x, y) => x.t - y.t);
-  return { ...a, drops, songs };
+  return { ...a, drops, songs, parts, music_span: music };
+}
+
+/** The sections with the edge at `from` moved to `to` (the one before ends there, the one after starts there). */
+export function moveEdge<P extends { start: number; end: number }>(parts: P[], from: number, to: number): P[] {
+  return parts.map((p) => (Math.abs(p.start - from) <= EPS ? { ...p, start: to } : Math.abs(p.end - from) <= EPS ? { ...p, end: to } : p));
 }
 
 // ---- rejections ---------------------------------------------------------------------------------------
