@@ -534,7 +534,7 @@ describe("Song map: shortcut sheet", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
     const sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveTextContent("Previous or next drop");
-    expect(sheet).toHaveTextContent("Previous or next possible drop");
+    expect(sheet).toHaveTextContent("Previous or next maybe (possible drop)"); // the grouped sheet (Phase 4a final review)
     expect(sheet).toHaveTextContent("Next thing to check");
     expect(sheet).toHaveTextContent("Play from 2 bars before the selected drop, boundary or stretch");
     expect(sheet).toHaveTextContent("Cancel a drag; otherwise clear the song map selection");
