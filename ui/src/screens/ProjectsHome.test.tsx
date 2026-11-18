@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { ApiError } from "../api/client";
 import type { Health, Project, ProjectSummary } from "../api/types";
 import { truncateMiddle } from "../lib/path";
@@ -131,12 +132,27 @@ describe("ProjectsHome list", () => {
     const badge = (n: string) => (screen.getByText(n).closest("li") as HTMLElement).querySelectorAll(".badge:not(.offline-flag)");
     const a = within(screen.getByText("A").closest("li")!);
     expect(a.getByText("1 needs offset")).toHaveClass("manual");
-    expect(a.getByText("1 needs review")).toHaveClass("review");
+    expect(a.getByText("1 needs a listen")).toHaveClass("review");
     expect(a.getByText("2 not synced")).toBeInTheDocument();
     expect(within(screen.getByText("B").closest("li")!).getByText("2 not synced")).toHaveClass("offline");
     expect(within(screen.getByText("C").closest("li")!).getByText("Synced")).toHaveClass("ok");
-    expect(within(screen.getByText("D").closest("li")!).getByText("1 needs review")).toHaveClass("review");
+    expect(within(screen.getByText("D").closest("li")!).getByText("1 needs a listen")).toHaveClass("review");
     expect(badge("E")).toHaveLength(0);
+  });
+
+  it("the path sits above the stretched row link (its tooltip shows); the name link has no underline at rest (18)", () => {
+    // a variable path: Vite rewrites a literal new URL(..., import.meta.url) into a served asset URL
+    const file = "../styles/app.css";
+    const css = readFileSync(new URL(file, import.meta.url), "utf8");
+    expect(css).toMatch(/\.rows\.projects \.path \{[^}]*position: relative;[^}]*z-index: var\(--z-1\);/);
+    expect(css).toMatch(/\.rows\.projects \.row-link \{[^}]*text-decoration: none;/);
+  });
+
+  it("says need a listen in the plural (5)", async () => {
+    listProjects.mockResolvedValue([summary({ name: "A", sync_summary: { ok: 0, review: 2, manual_required: 0, pending: 0 } })]);
+    renderHome();
+    expect(await screen.findByText("2 need a listen")).toHaveClass("badge", "review");
+    expect(screen.queryByText(/review/)).toBeNull();
   });
 
   it("shows 3 skeleton rows while loading", () => {
@@ -159,12 +175,12 @@ describe("ProjectsHome list", () => {
     expect(buttons[0]).toHaveClass("primary");
   });
 
-  it("shows an error with retry and the SetCut.command hint", async () => {
+  it("shows an error with Try again and the SetCut.command hint", async () => {
     listProjects.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     listProjects.mockResolvedValueOnce([summary({})]);
     renderHome();
     expect(await screen.findByRole("alert")).toHaveTextContent("Start it with SetCut.command");
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Warehouse set")).toBeInTheDocument();
   });
 
@@ -231,7 +247,9 @@ describe("ProjectsHome next step", () => {
     listProjects.mockResolvedValue([summary({ name: "Rooftop", offline: true, sync_summary: null })]);
     renderHome();
     const strip = await screen.findByRole("region", { name: "Next step" });
-    expect(strip).toHaveTextContent("Your projects are offline. Connect their drive to open them.");
+    expect(within(strip).getByText("Your projects are offline.")).toBeInTheDocument();
+    expect(within(strip).getByText("Connect their drive to open them, or start a new project.")).toBeInTheDocument();
+    expect(within(strip).queryByText("Pick up where you left off.")).toBeNull();
     expect(within(strip).getByRole("button", { name: "New project" })).toHaveClass("primary");
     expect(within(strip).queryByRole("link")).toBeNull();
   });

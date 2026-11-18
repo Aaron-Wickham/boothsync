@@ -26,9 +26,10 @@ function SyncBadge({ p }: { p: ProjectSummary }) {
   const s = p.sync_summary;
   if (!s) return null;
   const needs = (n: number) => (n === 1 ? "1 needs" : `${n} need`);
+  // "a listen", as Import and the step bar say it (Sync review keeps its wording until it is redesigned)
   const badges = [
     s.manual_required > 0 && <span key="o" className="badge manual">{needs(s.manual_required)} offset</span>,
-    s.review > 0 && <span key="r" className="badge review">{needs(s.review)} review</span>,
+    s.review > 0 && <span key="r" className="badge review">{needs(s.review)} a listen</span>,
     s.pending > 0 && <span key="p" className="badge offline">{s.pending} not synced</span>,
   ].filter(Boolean);
   if (badges.length) return <>{badges}</>;
@@ -37,6 +38,8 @@ function SyncBadge({ p }: { p: ProjectSummary }) {
 
 const needsListen = (p: ProjectSummary) => (p.sync_summary ? p.sync_summary.review + p.sync_summary.manual_required : 0);
 
+const PICK_UP = "Pick up where you left off.";
+
 /** The one next move on Projects home: open the newest project, or start one when it can't be opened. */
 function nextStep(projects: ProjectSummary[]) {
   const newest = projects[0];
@@ -44,12 +47,12 @@ function nextStep(projects: ProjectSummary[]) {
   if (!newest.offline) {
     const n = needsListen(newest);
     const listen = n > 0 ? ` ${n === 1 ? "1 recording needs" : `${n} recordings need`} a listen.` : "";
-    return { body: `${newest.name} is your newest project.${listen}`, open: newest, primaryIsOpen: true };
+    return { title: PICK_UP, body: `${newest.name} is your newest project.${listen}`, open: newest, primaryIsOpen: true };
   }
   if (online) {
-    return { body: `${newest.name} is offline. Connect its drive, or open ${online.name}.`, open: online, primaryIsOpen: false };
+    return { title: PICK_UP, body: `${newest.name} is offline. Connect its drive, or open ${online.name}.`, open: online, primaryIsOpen: false };
   }
-  return { body: "Your projects are offline. Connect their drive to open them.", open: null, primaryIsOpen: false };
+  return { title: "Your projects are offline.", body: "Connect their drive to open them, or start a new project.", open: null, primaryIsOpen: false };
 }
 
 export default function ProjectsHome() {
@@ -140,7 +143,7 @@ export default function ProjectsHome() {
 
       {step && (
         <NextStepStrip
-          title="Pick up where you left off."
+          title={step.title}
           action={step.primaryIsOpen ? (
             <Link className="btn primary" to={`/p/${step.open!.id}/import`}>
               Open {step.open!.name}
@@ -179,7 +182,7 @@ export default function ProjectsHome() {
             {load.error.status === 0 ? describeError(load.error, "") : `Couldn't load projects: ${describeError(load.error, "Try again.")}`}
           </span>
           <button className="btn" onClick={() => refresh()}>
-            Retry
+            Try again
           </button>
         </div>
       )}

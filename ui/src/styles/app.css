@@ -159,13 +159,14 @@ kbd { font: 500 var(--fs-sm) var(--font-mono); padding: 0 var(--sp-1); backgroun
 /* ---- Projects home ---- */
 .rows.projects > li { position: relative; }
 /* stretched link: the name link covers the whole row, so the row is one target */
-.rows.projects .row-link { color: var(--text); font-weight: 500; }
+.rows.projects .row-link { color: var(--text); font-weight: 500; text-decoration: none; }
+.rows.projects .row-link:hover, .rows.projects .row-link:focus-visible { text-decoration: underline; }
 .rows.projects .row-link::after { content: ""; position: absolute; inset: 0; }
 .rows.projects .row-link:focus-visible { outline: none; }
 .rows.projects > li:has(.row-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rows.projects > li:has(.row-link:hover), .rows.projects > li:has(.row-link:focus-visible) { background: var(--selected-bg); }
 .rows.projects > li.offline .name, .rows.projects > li.offline .path { color: var(--text-muted); }
-.rows.projects .path { width: 280px; flex: none; color: var(--text-muted); }
+.rows.projects .path { width: 280px; flex: none; color: var(--text-muted); position: relative; z-index: var(--z-1); } /* above the stretched link, so its title tooltip shows */
 .skeleton-row { height: var(--row-h); width: 100%; }
 .rows.sk > li { padding: 0; min-height: 0; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
