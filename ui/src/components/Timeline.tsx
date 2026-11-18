@@ -172,6 +172,7 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
 export default function Timeline(props: Props) {
   const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay } = props;
   const tracks = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   // The folded camera line may wrap in the head column; the tracks column follows its height so the
   // coverage bars stay level with their chips (heads and tracks are separate columns).
   const camHeads = useRef<HTMLDivElement>(null);
@@ -196,22 +197,32 @@ export default function Timeline(props: Props) {
   }, [size, onWidth]);
 
   // Zoom needs a modifier (pinch is ctrl + wheel on a trackpad), so a plain wheel still scrolls the page.
+  // The listener sits on the whole timeline (heads, ruler and tracks), and any sideways part of a swipe is taken here,
+  // so a two-finger swipe over the timeline pans it and never becomes the browser's Back gesture.
   useEffect(() => {
-    const el = tracks.current;
+    const el = root.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // a dialog or menu opened from the timeline (they render inside it) scrolls itself, never the timeline behind
+      if (e.target instanceof Element && e.target.closest(".overlay, .menu, .popover")) return;
       const p = live.current;
-      if (p.widthPx <= 0) return;
+      const box = tracks.current;
+      if (p.widthPx <= 0 || !box) return;
       const dx = wheelPixels(e.deltaX, e.deltaMode, p.widthPx);
       const dy = wheelPixels(e.deltaY, e.deltaMode, p.widthPx);
       const secPerPx = (p.view.end - p.view.start) / p.widthPx;
       if (e.ctrlKey || e.metaKey || e.altKey) {
         e.preventDefault();
-        const x = e.clientX - el.getBoundingClientRect().left;
+        // over the heads, zoom around the tracks' nearest edge
+        const x = Math.min(p.widthPx, Math.max(0, e.clientX - box.getBoundingClientRect().left));
         p.onZoomAt(Math.exp(-dy * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM)), xToTime(x, p.view, p.widthPx));
       } else if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
         e.preventDefault();
         p.onPan((e.shiftKey && !dx ? dy : dx) * secPerPx);
+      } else if (dx !== 0) {
+        // mostly vertical with a little sideways drift: scroll the page ourselves, without the drift
+        e.preventDefault();
+        window.scrollBy(0, dy);
       }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -256,7 +267,7 @@ export default function Timeline(props: Props) {
   const ariaT = playing ? Math.floor(t) : t;
 
   return (
-    <section className="timeline panel" aria-label="Timeline">
+    <section ref={root} className="timeline panel" aria-label="Timeline">
       <div className="tl-heads">
         <div className="tl-head ruler-head" />
         {songMap && (

@@ -27,6 +27,20 @@ afterEach(() => {
 });
 
 describe("Tour", () => {
+  it("rings the step's target and Back returns to the previous step", async () => {
+    const box = { x: 10, y: 20, top: 20, left: 10, width: 100, height: 30, bottom: 50, right: 110, toJSON: () => ({}) } as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(box);
+    const { container } = render(<Host />);
+    const ring = container.ownerDocument.querySelector<HTMLElement>(".tour-ring");
+    expect(ring).not.toBeNull();
+    expect(ring!.style.width).toBe("108px");
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+  });
+
   it("auto-opens when unseen, steps through, Skip marks seen and it stays closed on remount", async () => {
     const { unmount } = render(<Host />);
     expect(screen.getByText("1 of 2")).toBeInTheDocument();

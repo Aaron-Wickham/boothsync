@@ -367,7 +367,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           {name.title}
         </h2>
         {stale && <span className="badge review">Out of date</span>}
-        {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Edit actions" />}
+        {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Panel actions" />}
       </div>
       <div className="panel-body stack">
         {blocked && (edit || engineDown) && (
@@ -508,7 +508,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             )}
 
             <div className="stats stack-tight">
-              <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>
+              <p className="alive">{`Liveliness ${Math.round(edit.stats.alive)}`}</p>
               <p className="muted help">How much moves on screen, 0–100.</p>
               <p className="muted">{`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats`}</p>
             </div>

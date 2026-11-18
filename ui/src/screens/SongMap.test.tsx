@@ -101,6 +101,15 @@ describe("Song map: layout and drawing", () => {
     expect(head()).toHaveTextContent("3 to check");
   });
 
+  it("'to check' is a button that says what's waiting and goes to the next one, like ⇧N", async () => {
+    renderScreen();
+    await loaded();
+    const next = within(head()).getByRole("button", { name: "3 to check ›" });
+    expect(next.getAttribute("title")).toMatch(/^2 drops to look at and 1 stretch where the bar start is unsure\. Go to the next one/);
+    fireEvent.click(next);
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1"));
+  });
+
   it("draws parts with their kind words and an accessible name per part", async () => {
     renderScreen();
     await loaded();

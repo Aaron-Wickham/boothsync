@@ -610,6 +610,27 @@ describe("Timeline: transport and seeking", () => {
     expect(parseFloat(b.style.left)).toBeLessThan(left);
   });
 
+  it("a sideways swipe anywhere on the timeline pans it and is taken, so it never becomes the browser's Back", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Cam 1 lane" });
+    fireEvent.keyDown(window, { key: "=" });
+    const b = within(lane("Cam 1")).getByRole("button", { name: /GX010021/ });
+    const left = parseFloat(b.style.left);
+    // over the row heads, not the tracks
+    const head = screen.getByRole("region", { name: "Timeline" }).querySelector(".tl-heads")!;
+    const swipe = new WheelEvent("wheel", { deltaX: 120, deltaY: 4, bubbles: true, cancelable: true });
+    act(() => void head.dispatchEvent(swipe));
+    expect(swipe.defaultPrevented).toBe(true);
+    expect(parseFloat(b.style.left)).toBeLessThan(left);
+    // mostly vertical with a little drift: still taken (the page scrolls without the drift)
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const drift = new WheelEvent("wheel", { deltaX: 3, deltaY: 60, bubbles: true, cancelable: true });
+    act(() => void head.dispatchEvent(drift));
+    expect(drift.defaultPrevented).toBe(true);
+    expect(scroll).toHaveBeenCalledWith(0, 60);
+    scroll.mockRestore();
+  });
+
   it("T speaks the timecode", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
@@ -1455,7 +1476,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     const s = strip();
     expect(s).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
-    expect(s).toHaveTextContent("3 cuts on the beat. Watch a drop; change what you don't like.");
+    expect(s).toHaveTextContent("4 cuts on the beat. Watch a drop; change what you don't like.");
     expect(within(s).getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
     const watch = within(s).getByRole("button", { name: "▶ Watch Drop 1" });
     expect(watch).toHaveClass("primary");

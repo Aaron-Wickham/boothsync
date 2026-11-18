@@ -10,7 +10,7 @@ const MODE_OPTIONS: RadioOption<WaveMode>[] = [
   { value: "beats", label: "Beats", title: "Beats (B)" },
   { value: "waveform", label: "Waveform", title: "Waveform (B)" },
 ];
-const ZOOM_OPTIONS: RadioOption<Zoom>[] = ZOOMS.map((z) => ({ value: z, label: ZOOM_LABEL[z], title: "Z" }));
+const ZOOM_OPTIONS: RadioOption<Zoom>[] = ZOOMS.map((z) => ({ value: z, label: ZOOM_LABEL[z], title: `Listen to ${ZOOM_LABEL[z]} around the spot (Z switches)` }));
 
 interface Props {
   windows: SyncWindow[];

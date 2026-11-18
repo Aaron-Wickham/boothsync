@@ -159,7 +159,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--fs-lg` | 16px | Panel titles, tab labels, big readouts |
 | `--fs-xl` | 22px | Screen titles |
 
-- **Weights**: 400 body; 500 labels, buttons, names; 600 titles, the current step, active tab. 700 is bundled for the wordmark's family but not used in UI text.
+- **Weights**: 400 body; 500 labels, buttons, names; 600 titles, the current step, active tab. 700 is bundled for the wordmark's family but not used in UI text: `strong` and `b` render at 600.
 - **Line height**: 1.4 body, 1.2 titles.
 - Sentence case everywhere; no all-caps labels. Prose stays under 70ch.
 
@@ -176,7 +176,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--row-h` | 32px | List and table rows |
 | `--hit-min` | 24px | Smallest click target (icon buttons, tabs, disclosures, timeline marks) |
 | `--appbar-h` | 40px | App bar |
-| `--bar-h` | 44px | Kept from the old readiness bar: the sticky offset under the app bar for Sync review's table header |
+| `--bar-h` | 44px | Kept from the old readiness bar: the loading skeleton's bar height. (Sync's list now sticks under its strip, measured as `--sync-strip-h`, and scrolls itself; its header sticks at the list's top.) |
 | `--lane-h` | 40px | Timeline lane |
 
 **Layout**: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`: full width, `--sp-4` vertical and `--sp-5` horizontal padding.
@@ -205,8 +205,8 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 ## 6. States
 | State | Look |
 |---|---|
-| Hover | One surface step up (`--surface` → `--surface-2`); secondary buttons go to `--surface-3`; primary mixes 12% `--text` into `--accent`. Never accent. |
-| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. |
+| Hover | One surface step up (`--surface` → `--surface-2`); secondary buttons go to `--surface-3`; primary mixes 12% `--text` into `--accent`. Timeline marks (sections, songs) brighten one step; a drop flag gets a faint `--text` wash; disclosures underline their title. Never accent. |
+| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. Inside a clipping row (cuts, blocks, Motion cuts, segmented buttons, row-head buttons) the outline sits inset (−2px) so it is never cut off. |
 | Active (pressed) | `translateY(1px)`; primary also darkens. |
 | Disabled | `--disabled-opacity` (45%), `cursor: not-allowed`, no hover change. The reason is shown as visible text nearby, never only in a tooltip. |
 | Busy | A button shows its busy label ("Replacing…"), is disabled and has `aria-busy`. |
@@ -318,7 +318,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Badge
 - **Purpose**: a status, always as words. `.badge` plus `.ok`, `.review`, `.manual`, `.offline`, `.running`, `.failed` (see Status).
-- **Look**: `--fs-xs`, 500, `--r-sm`, 1px × 6px padding.
+- **Look**: `--fs-xs`, 500, `--r-sm`, 1px × `--sp-2` padding (on the 4px grid).
 
 ### Progress
 - **Purpose**: a job's progress (today's JobProgress uses it).
@@ -351,7 +351,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Tour
 - **Purpose**: first-run coach marks, 3–5 per screen.
-- **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target; "1 of 3", title, one or two sentences; "Skip tour" and Next / Done.
+- **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target, and a `.tour-ring` (2px `--accent`, `--r-md`, a soft amber halo) round every element the step targets, so a row step rings the head and the track as one row. The ring is cut to any panel that scrolls, follows its target when it resizes, and jumps between steps (no slide); the card sits by the visible ring. "1 of 3", title, one or two sentences; "Skip tour", then Back (from step 2) and Next / Done. The target scrolls into view first.
 - **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`setcut:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
 - **ARIA**: `role="dialog"`, named by the step title.
 - **Amber**: while a tour card is open, its Next / Done is the one accepted second amber button, because the card is a temporary top layer, like a dialog's own primary. It leaves with the card.
@@ -371,6 +371,12 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Logo
 - See Brand. `variant` "lockup" (default) or "mark"; `height` 22 by default.
+
+### Scrolling and the trackpad
+- **No swipe-back.** The page never scrolls sideways: `html, body` have `overscroll-behavior-x: none`, and `useNoSwipeBack` (in `AppFrame`) drops a mostly-sideways wheel that nothing inside can scroll, so a two-finger swipe never becomes the browser's Back.
+- **The whole timeline takes sideways swipes** (heads, ruler and tracks): sideways pans, pinch or ⌘/⌥ + wheel zooms (over the heads, around the tracks' nearest edge), ⇧ + wheel pans. A mostly-vertical swipe with a little drift scrolls the page without the drift.
+- Scrolling panels (`.tl-side`, `.edit-panel`, dialog bodies, the jobs popover) have `overscroll-behavior: contain`, so reaching their end never scrolls the page under them.
+- Every icon-only control has a hover title as well as its aria-label: what it does and its key ("Play (Space)", "Zoom in (=)", a ⋯ menu's name).
 
 ### Layers and the keyboard (`ui/src/ui/layers.ts`)
 Every menu, popover, dialog and tour registers as a layer while open.
@@ -488,7 +494,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - Empty states invite the next step. "No projects yet. Create one to start syncing footage."
 - Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
 - Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
-- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect name Motion; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
+- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Liveliness" (was "Alive"); effect name Motion; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
 
 ### New terms: apply from the phase that rebuilds each screen
 The UI copy does not change in Phase 1. Each change below lands with its screen's own redesign phase, together with its test updates.
@@ -496,8 +502,8 @@ The UI copy does not change in Phase 1. Each change below lands with its screen'
 | Today | From then on | Phase |
 |---|---|---|
 | "Needs review" | "Needs a listen" | 3 (Sync), done; the Timeline follows with 4 |
-| "Alive" | "Liveliness" | 4 |
-| "EDIT" lane / the edit | "Your cut" / "Cuts" | 4 |
+| "Alive" | "Liveliness" | 4, done |
+| "EDIT" lane / the edit | "Your cut" / "Cuts" | 4, done (the row reads "Cuts") |
 | "parts" (in UI copy) | "Sections" | 4 |
 | "Retry" and other retry wordings | "Try again" (one wording; done on Import and the shell) | each screen's phase |
 | Raw engine error text | A plain line, with "Details" for the raw text | each screen's phase |
@@ -576,7 +582,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
 - Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (a minimum; see tokens), `--row-dim-opacity` 0.6. The rest as below.
 
-- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900.
+- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900. On Drops, whose panel sits beside the timeline, the grid and the program cap at `clamp(200px, 100dvh − 576px, …)` (so it still fits 1280×800) instead, so that panel ends above the fold.
 - `--transport-h` 40px: matches the app bar; a minimum, since the transport wraps.
 - `--lane-head-w` 180px: fits "Cam 2 · DJ face" plus a full "Needs review" badge.
 - `--ruler-h` 24px: one row of `--fs-xs` mono tick labels over 6px ticks. Below 10 s of view: a gridline per frame and drop-frame `;FF` labels.
@@ -588,6 +594,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
 
 ### Song map
 - `--song-row-h` 24px (one label plus mono BPM); `--part-row-h` 32px (label over `--fs-xs` bar numbers). The map costs 56px.
+- The head's "{k} to check ›" is a button: it goes to the next thing to check (as ⇧N), and its title says what is waiting ("1 drop to look at and 6 stretches where the bar start is unsure").
 - `--side-w` 320px: fits two "One beat earlier/later" buttons and a time range, and leaves about 884px of track at 1440px.
 - `--side-min-h` 360px: the side panel's floor; with 1–2 cameras the timeline alone is too short for a drop's facts, reasons and buttons.
 - Parts are surface steps, no new hue: calm `--surface`, groove `--surface-2`, build a `--surface-2`→`--surface-3` gradient, drop `--surface-3` with its label in `--text` 600, mix `--surface-2` with a dashed outline.
@@ -601,7 +608,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
   - ⌫ / Delete removes the selected drop, song (joins the one before), section (joins the one before) or song boundary (merge).
 
 ### Edit lane (the cut)
-- `--edit-lane-h` 40px, `--program-max-h` 45dvh, `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
+- `--edit-lane-h` 40px, `--program-max-h` 45dvh (smaller on Drops, as the grid), `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
 - No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole cut. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
 - Drop lines run through the edit lane above the cuts.
 

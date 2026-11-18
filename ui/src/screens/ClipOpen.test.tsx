@@ -254,7 +254,7 @@ describe("one clip open", () => {
     expect(p.queryByText("Section types")).toBeNull();
     expect(p.getByText("How often it cuts, for the whole clip.")).toBeInTheDocument();
     // one cut: Whole clip › its section › the cut, no "All drops" between
-    const lane = within(screen.getByRole("group", { name: "Edit" }));
+    const lane = within(screen.getByRole("group", { name: "Cuts" }));
     fireEvent.click(lane.getAllByRole("button", { name: /^Cut 3, / })[0]);
     await waitFor(() => expect(crumbs()[crumbs().length - 1]).toBe("Cut 3"));
     expect(crumbs()[0]).toBe("Whole clip");
@@ -372,7 +372,7 @@ describe("review fixes", () => {
     await screen.findByText("This clip’s cuts");
     fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
     await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
-    const lane = await screen.findByRole("group", { name: "Edit" });
+    const lane = await screen.findByRole("group", { name: "Cuts" });
     fireEvent.pointerDown(lane, { clientX: 500, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 500, pointerId: 1 });
     key("KeyL", { key: "L", shiftKey: true });
@@ -400,7 +400,7 @@ describe("review fixes", () => {
     renderAt();
     const p = await panel();
     fireEvent.click(await p.findByRole("button", { name: /^Cuts ›/ }));
-    const lane = within(await screen.findByRole("group", { name: "Edit" }));
+    const lane = within(await screen.findByRole("group", { name: "Cuts" }));
     fireEvent.click(lane.getAllByRole("button", { name: /^Cut 2, / })[0]);
     const nav = () => within(p.getByRole("navigation", { name: "Editing level" }));
     await waitFor(() => expect(nav().getAllByRole("button")).toHaveLength(3));

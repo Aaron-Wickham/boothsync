@@ -207,10 +207,10 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   const kept = (locked: number) => (locked > 0 ? ` ${plural(locked, "locked cut")} kept.` : "");
   const generate = useCallback(
-    () => doGenerate({}, (v) => `Edit ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Alive ${Math.round(v?.edit?.stats.alive ?? 0)}.`),
+    () => doGenerate({}, (v) => `Edit ready: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Liveliness ${Math.round(v?.edit?.stats.alive ?? 0)}.`),
     [doGenerate],
   );
-  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Edit updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Alive ${Math.round(v?.edit?.stats.alive ?? 0)}.`), [doGenerate]);
+  const updateEdit = useCallback(() => doGenerate({ keepSeed: true }, (v) => `Edit updated: ${plural(v?.edit?.shots.length ?? 0, "cut")}, Liveliness ${Math.round(v?.edit?.stats.alive ?? 0)}.`), [doGenerate]);
   const reroll = useCallback(
     (range: EditRange | "all") => {
       const all = live.current.shots;

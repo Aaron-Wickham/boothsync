@@ -74,8 +74,8 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
     <div className="stack cuts-level cut-level">
       <div className="stack-tight">
         <h3 className="cuts-title">{cutLabel(s, c.view.edit!)}</h3>
-        <p className="mono">{`${fmtRange(s.start, s.end)}${beats ? ` · ${plural(beats, "beat")}` : ""}`}</p>
-        <p className="muted help">{`${(s.end - s.start).toFixed(2)} s · Alive ${Math.round(s.alive * 100)}`}</p>
+        <p className="mono">{fmtRange(s.start, s.end)}</p>
+        <p className="muted help">{`${beats ? `${plural(beats, "beat")} · ` : ""}${(s.end - s.start).toFixed(2)} s · Liveliness ${Math.round(s.alive * 100)}`}</p>
         <p>{`Why here: ${whyText(s, c.data)}`}</p>
       </div>
       {s.flags.length > 0 && (

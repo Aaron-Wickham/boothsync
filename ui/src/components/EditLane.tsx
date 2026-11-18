@@ -337,7 +337,7 @@ const EditLane = memo(function EditLane(props: Props) {
   const why = props.why;
 
   return (
-    <div ref={laneRef} className="edit-lane" role="group" aria-label="Edit" data-testid="edit-lane" onPointerDown={onPointerDown}>
+    <div ref={laneRef} className="edit-lane" role="group" aria-label="Cuts" data-testid="edit-lane" onPointerDown={onPointerDown}>
       {visible.map(({ shot: s, l, gaps, held, name, cls }) => {
         const g = shotGeometry(s, view, widthPx);
         const left = Math.max(0, g.left);
@@ -465,12 +465,12 @@ interface HeadProps {
   busy?: string | null;
   /** why edit verbs are refused (EditActions.blocked); shown when the engine says the edit is blocked */
   blocked?: string | null;
-  /** the row's name: "Edit", or "This clip’s cuts" with a clip open */
+  /** the row's name: "Cuts", or "This clip’s cuts" with a clip open */
   label?: string;
 }
 
-/** Head cell: "Edit", the state, "{k} locked" and the save state. */
-export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, label = "Edit" }: HeadProps) {
+/** Head cell: "Cuts", the state, "{k} locked" and the save state. */
+export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetry, onRetryGenerate, menu, busy, blocked, label = "Cuts" }: HeadProps) {
   const edit = view?.edit ?? null;
   const checking = view ? Object.values(view.footage).some((s) => s === "running" || s === "pending") : false;
   const locked = edit ? edit.shots.filter((s) => s.locked).length : 0;
@@ -486,7 +486,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
         {menu}
       </div>
       {(second || error) && (
-        <div className="lane-head-note clamp" title={edit ? `${plural(edit.shots.length, "cut")} · liveliness ${Math.round(edit.stats.alive)}` : undefined}>
+        <div className="lane-head-note clamp" title={edit ? `${plural(edit.shots.length, "cut")} · Liveliness ${Math.round(edit.stats.alive)}` : undefined}>
           <span>{second}</span>
           {edit && locked > 0 && ` · ${locked} locked`}
           {(error || saving) && (second ? " · " : "")}

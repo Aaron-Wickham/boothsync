@@ -1,5 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+/* no sideways rubber-band on the page, so a swipe never turns into Back (Chrome); vertical bounce stays */
+html, body { overscroll-behavior-x: none; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 400 var(--fs-md)/1.4 var(--font-ui);
@@ -8,6 +10,8 @@ body {
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 h1 { font-size: var(--fs-xl); font-weight: 600; }
 h2 { font-size: var(--fs-lg); font-weight: 600; }
+/* the system's heaviest UI weight is 600 (DESIGN §4): bold text never jumps to the browser's 700 */
+strong, b { font-weight: 600; }
 a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 a.btn, .brand { text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -67,7 +71,7 @@ a.btn, .brand { text-decoration: none; }
 .rows .meta { color: var(--text-muted); font-size: var(--fs-sm); }
 
 .badge {
-  display: inline-block; padding: 1px 6px; border-radius: var(--r-sm);
+  display: inline-block; padding: 1px var(--sp-2); border-radius: var(--r-sm);
   font-size: var(--fs-xs); font-weight: 500; line-height: 1.5; white-space: nowrap;
   color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--surface));
 }
@@ -102,7 +106,9 @@ a.btn, .brand { text-decoration: none; }
 }
 .dialog { width: min(440px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-4); box-shadow: var(--shadow-pop); }
 .dialog h2 { margin-bottom: var(--sp-3); }
-.dialog-actions { justify-content: flex-end; margin-top: var(--sp-4); }
+.dialog-actions { justify-content: flex-end; flex-wrap: wrap; row-gap: var(--sp-2); margin-top: var(--sp-4); }
+/* a disabled reason in the footer takes its own line above the buttons instead of squeezing beside them */
+.dialog-actions > .grow { flex: 1 1 100%; font-size: var(--fs-sm); }
 .field-label { font-size: var(--fs-sm); color: var(--text-muted); }
 .path { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path-preview { font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -128,7 +134,7 @@ a.btn:hover { text-decoration: none; }
 /* in a project: the mark alone (home), then the project name as a menu */
 .brand-mark { justify-content: center; width: 32px; height: 32px; border-radius: var(--r-sm); transition: background var(--t-fast); }
 .brand-mark:hover { background: var(--surface-2); }
-.project-switch { display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-2); font-weight: 600; }
+.project-switch { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h); padding: 0 var(--sp-2); font-weight: 600; }
 .project-switch[aria-expanded="true"] { background: var(--surface-3); }
 .project-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-menu .menu { min-width: 260px; }
@@ -142,9 +148,11 @@ a.btn:hover { text-decoration: none; }
 .app-bar-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
 .jobs-btn { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .jobs-btn .mini { width: 40px; }
+/* idle: a quiet ghost in the UI face; mono is only for the live % and minutes */
+.jobs-btn.idle { color: var(--text-muted); }
 .popover {
   position: absolute; top: calc(100% + var(--sp-1)); right: var(--sp-4);
-  width: 360px; max-height: 70vh; overflow-y: auto; padding: var(--sp-3);
+  width: 360px; max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-3);
   background: var(--surface); border: 1px solid var(--border-strong);
 }
 .popover h2 { font-size: var(--fs-md); margin-bottom: var(--sp-2); }
@@ -247,14 +255,19 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   display: grid; grid-template-columns: minmax(var(--sync-pane-min), auto) auto minmax(0, 1fr);
   align-items: start; gap: 0;
 }
-.sync-pane { min-width: var(--sync-pane-min); }
+/* the recordings list stays in view while the inspector beside it scrolls: it sticks under the strip and scrolls itself */
+.sync-pane {
+  --sync-top: calc(var(--appbar-h) + var(--sync-strip-h, 64px) + var(--sp-2));
+  min-width: var(--sync-pane-min); position: sticky; top: var(--sync-top);
+  max-height: calc(100dvh - var(--sync-top) - var(--sp-4)); overflow-y: auto; overscroll-behavior: contain;
+}
 .divider { width: var(--sp-3); align-self: stretch; cursor: col-resize; position: relative; }
 .divider::after { content: ""; position: absolute; inset: 0 calc(50% - 0.5px); background: var(--border); transition: background var(--t-fast); }
 .divider:hover::after { background: var(--text-muted); }
 .divider:focus-visible::after { background: var(--accent); }
 .sync-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .sync-table th {
-  position: sticky; top: calc(var(--appbar-h) + var(--bar-h)); z-index: var(--z-1); background: var(--surface);
+  position: sticky; top: 0; z-index: var(--z-1); background: var(--surface); /* sticks inside the scrolling list */
   text-align: left; font-size: var(--fs-sm); font-weight: 500; color: var(--text-muted);
   height: var(--row-h); padding: 0 var(--sp-3); border-bottom: 1px solid var(--border);
 }
@@ -384,6 +397,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .transport .zoom { margin-left: auto; }
 .zoom-slider { accent-color: var(--text-muted); }
 .inline-btn { height: auto; padding: 0 var(--sp-1); font-size: inherit; color: var(--text); text-decoration: underline; }
+.inline-btn.check-next { padding: 0; color: var(--text-muted); }
+.inline-btn.check-next:hover:not(:disabled) { color: var(--text); background: none; }
 .timeline { display: grid; grid-template-columns: var(--lane-head-w) minmax(0, 1fr); overflow: hidden; user-select: none; }
 .tl-heads { border-right: 1px solid var(--border); min-width: 0; }
 .tl-head {
@@ -448,7 +463,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .reason-line { display: block; font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: var(--reason-max-w); }
 .rec-cell .reason-line { display: inline; min-width: 0; }
 .reasons { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
-.reason { display: flex; align-items: baseline; gap: var(--sp-1); flex-wrap: wrap; }
+/* the glyph stays on the first line of its words; the words wrap beside it */
+.reason { display: flex; align-items: baseline; gap: var(--sp-1); }
+.reason > :last-child { min-width: 0; }
 .reason.info { color: var(--text-muted); }
 .reason-why summary { display: inline-block; padding: var(--sp-1) 0; min-height: var(--hit-min); box-sizing: border-box; cursor: pointer; color: var(--text-muted); font-size: var(--fs-xs); text-decoration: underline; }
 .reason-why summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -459,8 +476,15 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* ---- Song map (Phase 2a; spec docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md) ---- */
 .tl-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-rows: minmax(var(--side-min-h), auto); gap: var(--sp-2); align-items: stretch; }
 .tl-body.solo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+/* On Drops the step's panel sits beside the timeline, so the picture gives way and that panel ends above the fold:
+   576px is the chrome around it (app bar, strip, transport, a --side-min-h panel, gaps). Set per step, never per
+   selection, so selecting a cut never resizes the picture. */
+.tl-screen.tight {
+  --grid-max-h: clamp(200px, calc(100dvh - 576px), 55dvh);
+  --program-max-h: clamp(200px, calc(100dvh - 576px), 45dvh);
+}
 /* sized by the timeline (never under --side-min-h), scrolls inside itself */
-.tl-side { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.tl-side { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }
 .tl-side .panel-head { flex: none; }
 .tl-side .side-title { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
 .tl-side .panel-body p { margin: 0; }
@@ -657,7 +681,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 
 /* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */
-.edit-panel { contain: size; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.edit-panel { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }
 .tl-top .edit-panel { align-self: stretch; } /* the row is as tall as the video; the panel scrolls inside it */
 .edit-panel .panel-head { flex: none; }
 .edit-panel .side-title { font-size: var(--fs-lg); font-weight: 600; }
@@ -723,7 +747,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clip-skeleton { height: calc(2 * var(--row-h)); }
 .clip-line { align-items: center; }
 /* a 9:16 picture of the clip's first cut, over the colour of the camera on screen at its start (the stand-in) */
-.clip-thumb { flex: none; width: 27px; height: 48px; margin-left: var(--sp-2); border-radius: 4px; border: 1px solid var(--border-strong); overflow: hidden; background: color-mix(in oklab, var(--thumb-cam, var(--text-muted)) 28%, var(--surface-2)); }
+.clip-thumb { flex: none; width: 27px; height: 48px; margin-left: var(--sp-2); border-radius: var(--r-sm); border: 1px solid var(--border-strong); overflow: hidden; background: color-mix(in oklab, var(--thumb-cam, var(--text-muted)) 28%, var(--surface-2)); }
 .clip-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .clip-state { font-size: var(--fs-xs); line-height: var(--row-h); }
 .clip-state.ok { color: var(--st-ok); }
@@ -763,7 +787,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .framing-strip-window { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 2px solid var(--text); border-radius: var(--r-sm); }
 .phone-guide-toggle { gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
 /* the open clip's handles reuse the Export step's look; the drop inside says where it lands */
-.clip-drop-label { position: absolute; top: var(--sp-1); margin-left: var(--sp-1); font-size: var(--fs-xs); font-weight: 700; color: var(--text); white-space: nowrap; pointer-events: none; }
+.clip-drop-label { position: absolute; top: var(--sp-1); margin-left: var(--sp-1); font-size: var(--fs-xs); font-weight: 600; color: var(--text); white-space: nowrap; pointer-events: none; }
 .clip-chip.end { left: auto; right: 0; transform: none; }
 .clip-chip.start { left: 0; transform: none; }
 .clip-mark { position: absolute; top: 0; height: var(--clip-mark-h); background: var(--clip-mark); border-radius: var(--r-sm); border-left: 1px solid var(--bg); border-right: 1px solid var(--bg); box-sizing: border-box; pointer-events: none; }
@@ -827,7 +851,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); font-size: var(--fs-md); font-weight: 600;
 }
 .drops-panel .panel-tab[aria-selected="true"] { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 12%, var(--surface)); }
-.drops-panel .tab-sub { font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.drops-panel .tab-sub { font-size: var(--fs-xs); font-weight: 500; color: var(--text-muted); }
 .drops-nav { gap: var(--sp-2); }
 .drops-title { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
 .drops-title .muted { font-weight: 500; }
@@ -846,7 +870,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .drops-row:hover { background: var(--surface-2); }
 .drops-row[aria-current="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
 .drops-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.drops-n { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--r-sm); background: var(--surface-2); font-weight: 700; font-size: 11px; }
+.drops-n { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--r-sm); background: var(--surface-2); font-weight: 600; font-size: var(--fs-xs); }
 .drops-status.ok { color: var(--st-ok); }
 .drops-status.warn { color: var(--st-review); }
 .drops-keys { margin: 0; margin-top: auto; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
@@ -889,7 +913,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .export-section { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
 .export-section > * + * { margin-top: var(--sp-2); }
 .export-section .side-sub { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text); }
-.export-stepper .term { min-width: 64px; }
+.export-stepper .term { min-width: 48px; }
+.export-stepper .help { white-space: nowrap; }
+/* off its default, the reset joins the row: wrap it under rather than overflow the panel */
+.export-stepper > .row { flex-wrap: wrap; row-gap: var(--sp-1); }
+/* Fade lengths has no unit after the value, so its terms get room for "Crossfade" and its steppers line up */
+.export-fades .export-stepper .term { min-width: 72px; }
 .export-value { min-width: 48px; text-align: center; }
 .export-reset { margin-left: auto; color: var(--text-muted); }
 .export-room-menu { flex: 1; min-width: 0; }

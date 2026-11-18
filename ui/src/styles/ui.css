@@ -47,7 +47,7 @@
   border-radius: var(--r-md); box-shadow: var(--shadow-pop);
 }
 .dialog > h2, .dialog-actions { flex: none; }
-.dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
 /* Toast: bottom centre, above everything */
 .toast-region {
@@ -104,6 +104,13 @@
 .tour-title { margin-top: var(--sp-1); font-size: var(--fs-md); font-weight: 600; }
 .tour-body { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
 .tour-actions { display: flex; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
+.tour-nav { display: flex; gap: var(--sp-2); }
+/* the ring round the step's target: fixed like the card, under it, never catching the pointer */
+.tour-ring {
+  position: fixed; z-index: var(--z-popover); pointer-events: none;
+  border: 2px solid var(--accent); border-radius: var(--r-md);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 18%, transparent);
+}
 
 /* Design showcase (/_design, dev only) */
 .design-showcase { display: flex; flex-direction: column; gap: var(--sp-5); }
@@ -111,3 +118,18 @@
 .design-showcase .ds-section > h2 { margin: 0; }
 .design-showcase .ds-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
 .design-showcase .ds-swatch { display: inline-block; width: var(--sp-6); height: var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
+
+/* ---- Interaction states for the timeline's marks and quiet controls (DESIGN §6) ----
+   Every clickable thing answers the pointer: hover lifts it one step, a press nudges it, and keyboard focus draws
+   inside the mark, because the timeline's rows clip anything drawn outside them. */
+.song, .part, .drop-flag, .disclosure-btn { transition: filter var(--t-fast), background-color var(--t-fast), color var(--t-fast); }
+.song:not(.selected):hover, .part:not(.selected):hover { filter: brightness(1.35); color: var(--text); }
+.drop-flag:not(.selected):hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
+.disclosure-btn:hover .disclosure-title { text-decoration: underline; text-underline-offset: 2px; }
+.song:active, .part:active, .shot:active, .motion-cut:active, .cam-tile:active, .kind-row:active { transform: translateY(1px); }
+.shot:focus-visible, .block:focus-visible, .motion-cut:focus-visible { outline-offset: -2px; z-index: var(--z-3); }
+.segmented .btn:focus-visible, .tl-head .btn:focus-visible { outline-offset: -2px; }
+.export-handle:hover { background: color-mix(in oklab, var(--text) 85%, var(--bg)); }
+@media (prefers-reduced-motion: reduce) {
+  .song, .part, .drop-flag, .disclosure-btn { transition: none; }
+}

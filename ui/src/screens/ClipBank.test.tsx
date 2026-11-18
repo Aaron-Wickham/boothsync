@@ -100,7 +100,7 @@ afterEach(() => {
 const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { code, key: init.key ?? code.replace(/^Key|^Digit/, ""), ...init });
 const undoKey = (shift = false) => key("KeyZ", { key: "z", metaKey: true, shiftKey: shift });
 const live = () => screen.getByTestId("tl-live");
-const editLane = async () => screen.findByRole("group", { name: "Edit" });
+const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const press = async (x: number, opts: { shift?: boolean } = {}) => {
   const lane = await editLane();
   fireEvent.pointerDown(lane, { clientX: x, pointerId: 1, shiftKey: opts.shift });

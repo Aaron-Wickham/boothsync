@@ -150,11 +150,11 @@ function Stepper({
     <div className="export-stepper stack-tight" role="group" aria-label={label}>
       <div className="row">
         <span className="muted term">{term}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} less`} disabled={lessOff} aria-describedby={lessId} onClick={() => onStep(less)}>
+        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} less`} title={`${stepWords} less`} disabled={lessOff} aria-describedby={lessId} onClick={() => onStep(less)}>
           −
         </button>
         <span className="mono export-value">{secs(value)}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} more`} disabled={moreOff} aria-describedby={moreOff ? moreId : undefined} onClick={() => onStep(more)}>
+        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} more`} title={`${stepWords} more`} disabled={moreOff} aria-describedby={moreOff ? moreId : undefined} onClick={() => onStep(more)}>
           +
         </button>
         {unit && <span className="muted help">{unit}</span>}

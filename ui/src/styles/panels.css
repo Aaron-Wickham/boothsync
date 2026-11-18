@@ -37,5 +37,5 @@
 
 /* Export › Start and end: "Music 0:12 – 33:34 · Change ▾" */
 .export-music-span { gap: var(--sp-2); font-size: var(--fs-sm); }
-.export-music-span .term { min-width: 64px; }
+.export-music-span .term { min-width: 48px; }
 .export-music-span .menu { right: 0; left: auto; }

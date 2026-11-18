@@ -9,6 +9,7 @@ import { isTyping } from "../lib/shortcuts";
 import { HelpContext, type HelpContextValue, type HelpTour } from "../lib/help";
 import { STEP_PATHS } from "../lib/steps";
 import { useDocumentTitle } from "../lib/title";
+import { useNoSwipeBack } from "../lib/useNoSwipeBack";
 import type { ProjectState } from "../lib/useProject";
 import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
@@ -32,6 +33,7 @@ interface Props {
 export default function AppFrame({ projectId, state, children }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  useNoSwipeBack();
   const lost = useEngineLost();
   const check = useEngineCheck();
   const project = state?.project ?? null;

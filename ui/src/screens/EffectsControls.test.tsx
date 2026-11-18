@@ -101,14 +101,14 @@ const motionEv = (start: number, end: number, dir: "in" | "out" = "in"): ShotEff
 /** every shot carries a Motion event, alternating in and out, as the engine places them */
 const withMotion = (shots: Shot[]): Shot[] => shots.map((s, i) => (s.camera_id ? { ...s, effects: [motionEv(s.start, s.end, i % 2 === 0 ? "in" : "out"), ...s.effects] } : s));
 const shotBoxes = async () => {
-  const lane = await screen.findByRole("group", { name: "Edit" });
+  const lane = await screen.findByRole("group", { name: "Cuts" });
   return within(lane)
     .getAllByRole("button", { name: /^Cut \d+, / })
     .map((b) => `${(b as HTMLElement).style.left}/${(b as HTMLElement).style.width}`);
 };
 const key = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { code, key: init.key ?? code.replace(/^Key/, ""), ...init });
 const selectPart = async (kind: RegExp) => {
-  await screen.findByRole("group", { name: "Edit" });
+  await screen.findByRole("group", { name: "Cuts" });
   fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: kind }));
   return within(await screen.findByRole("region", { name: "Song map details" }));
 };
@@ -250,7 +250,7 @@ describe("Use these settings for new projects", () => {
     await effects();
     const panel = screen.getByTestId("effects").closest(".edit-panel") as HTMLElement;
     const item = () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "Edit actions" }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Panel actions" }));
       const it = within(panel).getByRole("menuitem", { name: /Use these settings for new projects/ });
       return it;
     };
@@ -301,7 +301,7 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
 // on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Clips here)
 describe("Shot inspector: the effects line", () => {
   const selectShot = async () => {
-    const lane = await screen.findByRole("group", { name: "Edit" });
+    const lane = await screen.findByRole("group", { name: "Cuts" });
     fireEvent.pointerDown(lane, { clientX: 250, pointerId: 1 }); // 500 s: the 410–700 shot
     fireEvent.pointerUp(window, { clientX: 250, pointerId: 1 });
     return screen.findByRole("region", { name: "Cut details" });
@@ -342,7 +342,7 @@ describe("EDIT lane: shot names", () => {
   it("the shot names carry Motion in words", async () => {
     a.getEdit.mockResolvedValue(mkView(BASE.map((s) => (s.start === 410 ? { ...s, effects: [motionEv(410, 700, "out")] } : s))));
     renderScreen();
-    await screen.findByRole("group", { name: "Edit" });
+    await screen.findByRole("group", { name: "Cuts" });
     expect(screen.getByRole("button", { name: /^Cut 2,.*effects: motion \(zoom out\)/ })).toBeInTheDocument();
   });
 });

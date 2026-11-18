@@ -262,7 +262,7 @@ describe("the step bar's Clips", () => {
     unmount();
     a.getClips.mockResolvedValue({ clips: [clip("a", 150, exported()), clip("b", 450, { export_state: "changed" })] });
     renderAt("/p/p1/cuts");
-    await screen.findByRole("group", { name: "Edit" });
+    await screen.findByRole("group", { name: "Cuts" });
     await waitFor(() => expect(a.getClips).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByRole("link", { name: "Clips" })).toBeInTheDocument();

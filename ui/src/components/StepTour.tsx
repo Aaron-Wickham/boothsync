@@ -9,7 +9,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
   cuts: {
     name: "Cuts",
     steps: [
-      { target: '.tl-heads [data-row="cuts"]', title: "The Cuts row", body: "Each block is a cut, on the beat. Click one to edit it." },
+      { target: '.tl-heads [data-row="cuts"], .tl-tracks [data-row="cuts"]', title: "The Cuts row", body: "Each block is a cut, on the beat. Click one to edit it." },
       { target: ".cuts-head", title: "Where you are", body: "Whole set › song › section type › section › range › cut. Click any of these to go back up. The most specific setting wins." },
       { target: ".cuts-ladder", title: "Section types", body: "On the whole set, set one thing for every drop, build or section of one type. Each setting says where it comes from." },
       { target: ".cuts-ladder", title: "A cut's length", body: "Select a cut, then use \u2212 1 beat or + 1 beat, or drag its edges. Changing a cut by hand locks it." },
@@ -19,7 +19,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
   motion: {
     name: "Motion",
     steps: [
-      { target: '.tl-heads [data-row="motion"]', title: "The Motion row", body: "Each cut zooms in or out. The taller the shape, the bigger the zoom. Click a cut to change its Motion." },
+      { target: '.tl-heads [data-row="motion"], .tl-tracks [data-row="motion"]', title: "The Motion row", body: "Each cut zooms in or out. The taller the shape, the bigger the zoom. Click a cut to change its Motion." },
       { target: ".motion-ladder .cuts-head", title: "Where you are", body: "Whole set › song › section type › section › range › cut. Click any of these to go back up. The most specific setting wins." },
       { target: '[data-testid="fx-motion"]', title: "Motion on or off, and how strong", body: "Switch Motion off, or slide it gentler or stronger, for whatever you're editing. The cuts stay as they are." },
       { target: ".motion-ladder", title: "A cut's own Motion", body: "Select a cut to give it its own Motion. That locks the cut, so a re-roll keeps it." },
