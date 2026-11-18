@@ -492,6 +492,29 @@ class Services:
                 if job.target == rec_id and job.status in ("queued", "running"):
                     self.jobs.cancel(job.id)
 
+    def remove_camera(self, project_id: str, cam_id: str) -> None:
+        """Remove a camera and its recordings from the project. Files stay on disk; jobs still
+        working on the camera or any of its recordings are cancelled (a running one's result is
+        dropped by its own checks)."""
+
+        def apply(p: Project) -> set[str]:
+            cam = find_camera(p, cam_id)
+            rec_ids = {r.id for r in cam.recordings}
+            for rid in rec_ids:
+                p.sync.pop(rid, None)
+            for res in p.sync.values():
+                for reason in res.reasons:
+                    if reason.ref_recording_id in rec_ids:
+                        reason.ref_recording_id = None
+            p.cameras.remove(cam)
+            return rec_ids
+
+        targets = self.mutate(project_id, apply) | {cam_id}
+        with self._proxy_submit:
+            for job in self.jobs.list(project_id):
+                if job.target in targets and job.status in ("queued", "running"):
+                    self.jobs.cancel(job.id)
+
     def process_recording(self, project_id: str, rec_id: str) -> list[Job]:
         """Queue whatever a recording is missing (its proxy, else its sync); [] when nothing is."""
         project = self.load(project_id)

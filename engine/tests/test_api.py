@@ -463,6 +463,39 @@ def test_delete_recording_while_proxy_runs(client, media):
     assert not _live(client, pid, rec["id"])
 
 
+def test_delete_camera_cancels_its_jobs(client, media):
+    # final review #1: the Remove camera dialog promises running jobs stop
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    other = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    wait_for(lambda: not _live(client, pid), "jobs idle")
+    rid = all_recs(project(client, pid))[0]["id"]
+    svc = client.app.state.services
+
+    def spin(progress):
+        while True:
+            progress(0.5, "working")
+            time.sleep(0.02)
+
+    on_rec = svc.jobs.submit("sync", pid, rid, spin)
+    on_cam = svc.jobs.submit("place", pid, cam, spin)
+    on_other = svc.jobs.submit("place", pid, other, spin)
+    try:
+        wait_for(lambda: svc.jobs.get(on_rec.id).status == "running", "job running")
+        assert client.delete(f"/api/projects/{pid}/cameras/{cam}").status_code == 200
+        wait_for(lambda: svc.jobs.get(on_rec.id).status == "cancelled", "recording job cancelled")
+        wait_for(lambda: svc.jobs.get(on_cam.id).status == "cancelled", "camera job cancelled")
+        assert svc.jobs.get(on_other.id).status in ("queued", "running")
+        p = project(client, pid)
+        assert [c["id"] for c in p["cameras"]] == [other]
+        assert rid not in p["sync"]
+    finally:
+        svc.jobs.cancel(on_other.id)
+    wait_for(lambda: not _live(client, pid), "jobs settled")
+
+
 def test_process_recording_requeues_missing_proxy(client, media):
     master, clip = media
     pid = new_project(client)

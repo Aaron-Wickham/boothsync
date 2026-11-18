@@ -138,13 +138,7 @@ def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services 
 
 @router.delete("/{project_id}/cameras/{cam_id}")
 def delete_camera(project_id: str, cam_id: str, svc: Services = Depends(get_services)) -> dict:
-    def delete(p: Project) -> None:
-        cam = find_camera(p, cam_id)
-        for rec in cam.recordings:
-            p.sync.pop(rec.id, None)
-        p.cameras.remove(cam)
-
-    svc.mutate(project_id, delete)
+    svc.remove_camera(project_id, cam_id)
     return {"ok": True}
 
 

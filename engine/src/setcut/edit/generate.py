@@ -48,11 +48,6 @@ TIE = 0.02
 VARY = 0.08  # seeded chance to hold one more candidate when only one other camera can be cut to
 PARTIAL_NEAR = 0.10  # a partial-picture pick prefers a camera off screen within 10 % of the best
 ROLE_ORDER = {"dj_face": 0, "crowd": 1, "booth": 2, "behind_dj": 3, "decks": 4, "wide": 5, "other": 6}
-
-
-def role_rank(role: str) -> int:
-    """Tie-break rank of a camera role; a custom role ranks like "other"."""
-    return ROLE_ORDER.get(role, ROLE_ORDER["other"])
 UNREACHABLE_TWO = 0.72  # with two cameras and the HOLD_MAX cap, targets above this may not be met
 UNREACHABLE_SHORT = 0.05  # ... and the note shows when the share falls this far short
 _EPS = 1e-6
@@ -63,6 +58,11 @@ NOTE_NO_FOOTAGE = "No camera has footage from {t0} to {t1}."
 NOTE_NO_CUT_POINT = "No beat to cut on while {camera} hands over: {t0}–{t1} has no picture."
 NOTE_UNREACHABLE = "With two cameras, shots would get too long to go higher."
 NOTE_ZERO_ONLY = "Set to 0 % but used where it is the only footage. Sync another camera there to replace it."
+
+
+def role_rank(role: str) -> int:
+    """Tie-break rank of a camera role; a custom role ranks like "other"."""
+    return ROLE_ORDER.get(role, ROLE_ORDER["other"])
 
 
 def _mmss(t: float) -> str:
