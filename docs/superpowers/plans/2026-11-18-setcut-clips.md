@@ -39,7 +39,7 @@
 
 **Files:**
 - Modify: `engine/src/setcut/export/timeline.py`, `engine/src/setcut/export/xmeml.py`
-- Test: `engine/tests/export/test_xmeml.py` (extend; find the existing writer tests and golden file there)
+- Test: `engine/tests/test_export_xmeml.py` (extend; it holds the golden-file test)
 
 **Interfaces:**
 - Produces:
@@ -55,13 +55,13 @@
   - The full-set golden file still matches (ids unchanged for a single sequence).
 
 - [ ] **Step 2: Run them to verify they fail**
-  Run: `cd engine && uv run pytest tests/export/test_xmeml.py -q`
+  Run: `cd engine && uv run pytest tests/test_export_xmeml.py -q`
   Expected: the new tests FAIL; existing pass.
 
 - [ ] **Step 3: Implement** the model fields and in `xmeml.py`: one `basic` filter per clip item gathering `scale` and `position`; `center` written from `point` as `(dx / width, dy / height)`; a document-level `{path: id}` map built in `write_xmeml` before writing, each sequence's media ids translated through `{(seq_index, local_id): doc_id}`.
 
 - [ ] **Step 4: Run the tests to verify they pass**
-  Run: `cd engine && uv run pytest tests/export -q` → PASS.
+  Run: `cd engine && uv run pytest tests -q -k export` → PASS.
 
 - [ ] **Step 5: Commit** `Export: Position (center) and media ids unique across sequences`
 
@@ -88,7 +88,7 @@
 
 **Files:**
 - Modify: `engine/src/setcut/project/models.py`, `engine/src/setcut/edit/models.py`, `engine/src/setcut/clips.py`, `engine/src/setcut/jobs/queue.py`
-- Test: `engine/tests/test_project_models.py` (or the existing models test file), `engine/tests/test_clips.py`
+- Test: `engine/tests/test_store.py` (project load defaults), `engine/tests/test_clips.py`
 
 **Interfaces:**
 - Produces:
@@ -113,7 +113,7 @@
 **Files:**
 - Modify: `engine/src/setcut/edit/store.py`, `engine/src/setcut/edit/generate.py`
 - Create: `engine/src/setcut/edit/clip_edit.py`
-- Test: `engine/tests/edit/test_clip_edit.py`
+- Test: `engine/tests/test_clip_edit.py`
 
 **Interfaces:**
 - Consumes: Task 3 models.
@@ -131,7 +131,7 @@
   - `test_clip_hash_ignores_outside`: moving a drop outside the span (± 1 beat) or changing sync of a recording not overlapping the span leaves the hash equal; moving a drop inside changes it.
   - `test_trim_or_extend`: shortening drops shots beyond the new end (locked included, returned in `dropped`), trims the crossing one.
   - `test_clip_edit_files_separate`: saving a clip edit never touches `edit/edit.json`; move aside / bring back round-trips.
-- [ ] **Step 2: Run, verify fail.** `cd engine && uv run pytest tests/edit/test_clip_edit.py -q`
+- [ ] **Step 2: Run, verify fail.** `cd engine && uv run pytest tests/test_clip_edit.py -q`
 - [ ] **Step 3: Implement.** For `generate(span=…)` the walk's start and end move to the span; the implementer picks the internal approach (placeholders or bounds), keeping the full-set path byte-identical (existing tests guard it).
 - [ ] **Step 4: Run all engine tests** → PASS.
 - [ ] **Step 5: Commit** `Clips: edit storage, span generation, copy from the set, per-clip hash`
@@ -144,7 +144,7 @@
 - Modify: `engine/src/setcut/api/edit_service.py`, `engine/src/setcut/api/edit.py`
 - Create: `engine/src/setcut/api/clip_edit.py` (router `/api/projects/{project_id}/clips/{clip_id}/edit`)
 - Modify: `engine/src/setcut/app.py` (include router)
-- Test: `engine/tests/api/test_clip_edit_api.py`
+- Test: `engine/tests/test_api_clip_edit.py`
 
 **Interfaces:**
 - Consumes: Tasks 3–4.
@@ -164,7 +164,7 @@
   - `test_set_framing_locks`.
   - `test_clip_stale_when_inside_changes` (move a drop inside → status `stale`; outside → `ready`).
   - `test_set_span_rejected_on_set`.
-- [ ] **Step 2: Run, verify fail.** `cd engine && uv run pytest tests/api/test_clip_edit_api.py -q`
+- [ ] **Step 2: Run, verify fail.** `cd engine && uv run pytest tests/test_api_clip_edit.py -q`
 - [ ] **Step 3: Implement.** Thread `clip` through; keep one lock per project. Copying the clip's settings into `Clip.edit_settings/effect_settings` happens on first make, through `svc.mutate`.
 - [ ] **Step 4: Run all engine tests** → PASS.
 - [ ] **Step 5: Commit** `Clips: each clip's own edit through the edit service`
@@ -175,7 +175,7 @@
 
 **Files:**
 - Modify: `engine/src/setcut/clips.py`, `engine/src/setcut/api/clips.py`
-- Test: `engine/tests/test_clips.py`, `engine/tests/api/test_clips_api.py`
+- Test: `engine/tests/test_clips.py`, `engine/tests/test_api_clips.py`
 
 **Interfaces:**
 - Consumes: Tasks 3–5.
@@ -196,7 +196,7 @@
 **Files:**
 - Create: `engine/src/setcut/edit/people.py` (job + storage), `engine/src/setcut/clips_framing.py` (pure maths), `engine/src/setcut/api/framing.py` (routes)
 - Modify: `engine/src/setcut/api/services.py` (queue the people job like `video`), `engine/src/setcut/app.py`
-- Test: `engine/tests/test_clips_framing.py`, `engine/tests/api/test_framing_api.py`, `engine/tests/edit/test_people.py`
+- Test: `engine/tests/test_clips_framing.py`, `engine/tests/test_api_framing.py`, `engine/tests/test_people.py`
 
 **Interfaces:**
 - Consumes: Task 2's Vision call shape; Task 3 models.
@@ -229,7 +229,7 @@
 **Files:**
 - Create: `engine/src/setcut/export/clip.py`
 - Modify: `engine/src/setcut/export/full_set.py` (move shared helpers it and `clip.py` both need — `_Builder`, `_Piece`, `_name`, `_merge`, markers' drop naming, the colour comment — to `engine/src/setcut/export/common.py`; full-set behaviour unchanged), `engine/src/setcut/api/export.py`, `engine/src/setcut/clips.py` (wire `export_state`)
-- Test: `engine/tests/export/test_clip_sequence.py`, `engine/tests/api/test_export_clips_api.py`
+- Test: `engine/tests/test_export_clip.py`, `engine/tests/test_api_export_clips.py`
 
 **Interfaces:**
 - Consumes: Tasks 1, 4, 5, 7.
