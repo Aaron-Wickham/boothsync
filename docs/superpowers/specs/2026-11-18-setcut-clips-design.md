@@ -231,7 +231,13 @@ As for the full set, the builder hand-writes a tiny XML from #012's real files: 
 - that several sequences in one file arrive as several sequences;
 - the Position (`center`) units and that the window lands where the app shows it;
 - 64.3% scale on a 1080×1920 sequence.
-Findings go into this doc as §8.4, like the export's §7.4.
+Findings: §8.1a.
+
+### 8.1a What the checks found (2026-11-18)
+- **Person detection** (Apple Vision from the engine's Python, on #012's proxies at 4 frames a second, 640 px wide): 1–2 s per minute of footage, so about 1–2 minutes per hour of footage per camera. People were found in every frame (4–6 per frame); the DJ is the widest upper body near the middle. The image is handed over as 32-bit RGBA and the request handler takes no options (`None`).
+- **Premiere import** (Premiere Pro 2026, scratch project, then trashed): several sequences in one file arrive as several 1080×1920 sequences in one bin, media linked; Scale and Position share one Motion effect; Position and Scale keys arrive.
+- **Position units**: FCP7 `center` counts in the *source file's* size, not the sequence's: `horiz = dx / media width`, `vert = dy / media height` (dx, dy the offset in sequence pixels).
+- **Zooming holds the window with keyed Position**: Premiere zooms around the picture's centre, so a zooming cut gets Position keys in step with its Scale keys. The anchor point is left alone.
 
 ### 8.2 Tests
 - Engine: copying the set's cuts into a new clip (trims at both ends, fallback to fresh when no current set edit), person picking and path smoothing (dead zone, max speed, hold, clamp, same person kept) on synthetic samples, the people job's file and staleness, clip span generation and beat snapping (15–60 s limits), length changes (trim, extend, locked cuts), independence (a clip op never changes the set's edit or another clip's, and the reverse), framing defaults and nudges, `clip_sequence` (sizes, fit, Position, shared edges, in-points, chapter splits, master fade keys, markers), the multi-sequence file against a small golden file, the export route's skipped clips.
