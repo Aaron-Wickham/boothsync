@@ -61,7 +61,9 @@ export function FramingSection({ target, chip, note, blocked, onMode, onStep, on
           <button type="button" className="btn" disabled={off} aria-describedby={blockedId} onClick={onFindPeople}>
             {target.people === "failed" ? "Try again" : findPeopleLabel(label, target.footageS)}
           </button>
-          <p className="muted help">{FALLBACK_NOTE}</p>
+          <p className="muted help" role={target.noProxy ? "status" : undefined}>
+            {target.noProxy ?? FALLBACK_NOTE}
+          </p>
         </div>
       );
   }

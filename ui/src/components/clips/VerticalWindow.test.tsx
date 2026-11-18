@@ -141,7 +141,7 @@ const shot = (start: number, end: number, over: Partial<Shot> = {}): Shot =>
 const SHOTS = [shot(100, 110), shot(110, 120)];
 
 function fakeFraming(framing: Record<string, Framing> = { c1: { mode: "fixed", x: 0.5 } }, people: FramingHook["people"] = { c1: "none" }): FramingHook {
-  return { framing, people, set: vi.fn().mockResolvedValue(true), findPeople: vi.fn().mockResolvedValue(true) } as unknown as FramingHook;
+  return { framing, people, noProxy: {}, set: vi.fn().mockResolvedValue(true), findPeople: vi.fn().mockResolvedValue(true) } as unknown as FramingHook;
 }
 
 function mount(level: Parameters<typeof useVerticalMonitor>[0]["level"], framing = fakeFraming(), t = 105) {
@@ -173,10 +173,74 @@ describe("useVerticalMonitor", () => {
   });
 
   it("Follow without people data is framed Fixed, and the panel offers to find people", async () => {
+    vi.mocked(api.peopleSamples).mockReset().mockRejectedValue(new ApiError(404, "no_people"));
     const { hook } = mount({ kind: "set" }, fakeFraming({ c1: { mode: "follow", x: 0.3 } }));
     expect(hook.result.current.target?.fallback).toBe(true);
     close(hook.result.current.monitor!.window.centre, 0.3);
-    expect(api.peopleSamples).not.toHaveBeenCalled();
+    // the recording's own data is asked for whatever the camera says (the export follows per recording)
+    await vi.waitFor(() => expect(api.peopleSamples).toHaveBeenCalledWith("p1", "r1"));
+    expect(hook.result.current.target?.fallback).toBe(true);
+    expect(hook.result.current.target?.noProxy).toBeNull();
+  });
+
+  it("follows a recording with its own people data while the camera's other recordings have none, as the export", async () => {
+    const samples: PeopleSamples = { rate: 4, samples: Array.from({ length: 600 * 4 }, () => [{ x: 0.7, w: 0.1, h: 0.4, conf: 0.9 }]) };
+    vi.mocked(api.peopleSamples).mockReset().mockResolvedValue(samples);
+    const { hook } = mount({ kind: "set" }, fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "none" }), 108);
+    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    expect(hook.result.current.target?.fallback).toBe(false);
+  });
+
+  it("a 404 frames that recording Fixed even when the camera reads done, and is asked again when the people state moves", async () => {
+    vi.mocked(api.peopleSamples).mockReset().mockRejectedValue(new ApiError(404, "no_people"));
+    const args = (f: FramingHook) => ({ projectId: "p1", on: true, project, clip: { start: 100, end: 120 }, fps: 30, shot: shotAt(108), t: 108, zoom: 1, clipShots: SHOTS, level: { kind: "set" } as const, framing: f, applyOps: vi.fn() });
+    const done = fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" });
+    const hook = renderHook((f: FramingHook) => useVerticalMonitor(args(f)), { initialProps: done });
+    await vi.waitFor(() => expect(hook.result.current.target?.fallback).toBe(true));
+    expect(hook.result.current.monitor!.followed).toBeNull();
+    const samples: PeopleSamples = { rate: 4, samples: Array.from({ length: 600 * 4 }, () => [{ x: 0.7, w: 0.1, h: 0.4, conf: 0.9 }]) };
+    vi.mocked(api.peopleSamples).mockResolvedValue(samples);
+    hook.rerender({ ...done, people: { c1: "running" } } as FramingHook);
+    hook.rerender({ ...done, people: { c1: "done" } } as FramingHook);
+    await vi.waitFor(() => expect(hook.result.current.target?.fallback).toBe(false));
+    expect(api.peopleSamples).toHaveBeenCalledTimes(3);
+  });
+
+  it("says when the recording has no proxy to look through", async () => {
+    vi.mocked(api.peopleSamples).mockReset().mockRejectedValue(new ApiError(404, "no_people"));
+    const f = { ...fakeFraming({ c1: { mode: "follow", x: 0.3 } }), noProxy: { c1: ["r1"] } } as FramingHook;
+    const { hook } = mount({ kind: "set" }, f);
+    expect(hook.result.current.target?.noProxy).toBe("GOPRO 1 has no proxy yet: framed fixed.");
+  });
+
+  it("sizes the window from the file at the playhead, as the export sizes each file", () => {
+    const two = {
+      ...project,
+      cameras: [{ ...project.cameras[0], recordings: [{ ...project.cameras[0].recordings[0], media: [{ width: W, height: H, duration_s: 6 * 60 }, { width: 2704, height: 2028, duration_s: 4 * 60 }] }] }],
+    } as unknown as Pick<Project, "cameras" | "sync">;
+    const at = (t: number) =>
+      renderHook(() =>
+        useVerticalMonitor({ projectId: "p1", on: true, project: two, clip: { start: 100, end: 120 }, fps: 30, shot: shot(100, 1000), t, zoom: 1, clipShots: SHOTS, level: { kind: "set" }, framing: fakeFraming(), applyOps: vi.fn() }),
+      ).result.current.monitor!.pic;
+    expect(at(105)).toEqual(pictureSpan(W, H)); // the first file: 5.3K 16:9
+    expect(at(500)).toEqual(pictureSpan(2704, 2028)); // the second: 2.7K 4:3
+    expect(at(500)).not.toEqual(at(105));
+  });
+
+  it("a follow path is made again when the recording's sync moves", async () => {
+    // the DJ is at 0.7 until 95 s of the recording, then at 0.3 (where the window starts)
+    const samples: PeopleSamples = { rate: 4, samples: Array.from({ length: 600 * 4 }, (_, i) => [{ x: i < 95 * 4 ? 0.7 : 0.3, w: 0.1, h: 0.4, conf: 0.9 }]) };
+    vi.mocked(api.peopleSamples).mockReset().mockResolvedValue(samples);
+    const framing = fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" });
+    const args = (p: typeof project) => ({ projectId: "p1", on: true, project: p, clip: { start: 100, end: 120 }, fps: 30, shot: shotAt(108), t: 108, zoom: 1, clipShots: SHOTS, level: { kind: "set" } as const, framing, applyOps: vi.fn() });
+    const hook = renderHook((p: typeof project) => useVerticalMonitor(args(p)), { initialProps: project });
+    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    close(hook.result.current.monitor!.window.x, 0.3);
+    const nudged = { ...project, sync: { r1: { offset_s: 0, drift_ppm: 0, nudge_s: 20 } } } as unknown as typeof project;
+    hook.rerender(nudged); // the cut now shows recording 80–90 s, where the DJ is at 0.7
+    const path = cutFollowPath({ shot: SHOTS[0], clip: { start: 100, end: 120 }, fps: 30, sync: nudged.sync.r1, people: samples, startX: 0.3, srcW: W, srcH: H });
+    expect(pathX(path, 88)).toBeGreaterThan(0.3);
+    close(hook.result.current.monitor!.window.x, pathX(path, 88));
   });
 
   it("Follow with people data draws the window along the path the export keys", async () => {

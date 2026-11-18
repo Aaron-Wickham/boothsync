@@ -28,12 +28,24 @@ interface Source {
   srcH: number;
 }
 
-/** The recording a shot shows and its picture size; null without one. */
-function sourceOf(project: Pick<Project, "cameras">, shot: Shot | null): Source | null {
+/** The file of a recording's chapters holding recording time `recT` (the last one past its end), as the export splits them. */
+export function fileAt<M extends { duration_s: number }>(media: M[], recT: number): M | undefined {
+  let end = 0;
+  for (const m of media) {
+    end += m.duration_s;
+    if (recT < end) return m;
+  }
+  return media[media.length - 1];
+}
+
+/** The recording a shot shows and the picture size of its file at master time `at` (the export sizes per file); null without one. */
+function sourceOf(project: Pick<Project, "cameras" | "sync">, shot: Shot | null, at: number): Source | null {
   if (!shot?.recording_id || !shot.camera_id) return null;
   const rec = project.cameras.find((c) => c.id === shot.camera_id)?.recordings.find((r) => r.id === shot.recording_id);
-  const m = rec?.media[0];
-  return rec && m && m.width > 0 && m.height > 0 ? { recId: rec.id, srcW: m.width, srcH: m.height } : null;
+  if (!rec) return null;
+  const sync = project.sync[rec.id];
+  const m = fileAt(rec.media, sync ? toRecording(sync, at) : 0);
+  return m && m.width > 0 && m.height > 0 ? { recId: rec.id, srcW: m.width, srcH: m.height } : null;
 }
 
 export interface MonitorView {
@@ -61,8 +73,10 @@ export interface FramingTarget {
   /** what the target is framed with (the cut's own, else the camera's) */
   framing: Framing;
   people: PeopleState;
-  /** Follow is set but there is no people data to follow with: it is framed Fixed */
+  /** Follow is set but there is no people data for this cut's recording to follow with: it is framed Fixed */
   fallback: boolean;
+  /** why it is framed Fixed, for this recording: no proxy to look through yet, or (null) not looked through yet */
+  noProxy: string | null;
   /** the window on the strip (fractions of the picture's width) */
   strip: { left: number; width: number };
 }
@@ -121,7 +135,8 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const { projectId, on, project, clip, fps, shot, t, zoom, clipShots, level, framing } = a;
   const cams = framing.framing;
 
-  // ---- people samples, per recording, read when a Follow shot needs them ----
+  // ---- people samples, per recording, read when a Follow shot needs them (as the export: each recording that
+  // has its own people data is followed, whatever the camera's other recordings have; a 404 frames that one Fixed) ----
   const [samples, setSamples] = useState<Samples>({});
   const asked = useRef(new Set<string>());
   useEffect(() => {
@@ -132,13 +147,17 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   // the target of the Framing section and of a drag: the cut picked, else the one on air, else the one at
   // the playhead, else (the playhead outside the clip) its first
   const targetShot = atCut ?? shot ?? (on ? (shotAt(clipShots, t + EPS) ?? clipShots[0] ?? null) : null);
-  const needs = [shot, targetShot].filter((s): s is Shot => !!s && framingOf(s, cams).mode === "follow" && framing.people[s.camera_id ?? ""] === "done");
+  const needs = [shot, targetShot].filter((s): s is Shot => !!s && framingOf(s, cams).mode === "follow");
   const needKey = needs.map((s) => s.recording_id).filter(Boolean).join("|");
+  // every move of the people state asks again, even back to a state seen before (none -> running -> done)
   const peopleKey = JSON.stringify(framing.people);
+  const gen = useRef({ key: peopleKey, n: 0 });
+  if (gen.current.key !== peopleKey) gen.current = { key: peopleKey, n: gen.current.n + 1 };
+  const peopleGen = gen.current.n;
   useEffect(() => {
     if (!on) return;
     for (const recId of needKey ? needKey.split("|") : []) {
-      const key = `${recId}:${peopleKey}`;
+      const key = `${recId}:${peopleGen}`;
       if (asked.current.has(key)) continue;
       asked.current.add(key);
       api.peopleSamples(projectId, recId).then(
@@ -149,7 +168,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
         },
       );
     }
-  }, [on, projectId, needKey, peopleKey]);
+  }, [on, projectId, needKey, peopleGen]);
 
   // ---- the window's x for a shot at a time (follow paths cached per cut) ----
   const paths = useRef({ samples, map: new Map<string, PathPoint[]>() });
@@ -159,9 +178,9 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const peopleFor = useCallback(
     (s: Shot): PeopleSamples | null => {
       const p = s.recording_id ? samples[s.recording_id] : undefined;
-      return p && p !== "missing" && framing.people[s.camera_id ?? ""] === "done" ? p : null;
+      return p && p !== "missing" ? p : null;
     },
-    [samples, framing.people],
+    [samples],
   );
 
   const xAt = useCallback(
@@ -172,7 +191,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       // while dragging, the window sits at the dragged x (no path per pointer move); the path follows on release
       const p = f.mode === "follow" && own === null ? peopleFor(s) : null;
       if (!p || !sync || !clip) return { x, follow: null, recT: 0 };
-      const key = `${s.start}|${s.end}|${src.recId}|${x}|${JSON.stringify(s.effects)}|${clip.start}|${clip.end}|${fps}`;
+      const key = [s.start, s.end, src.recId, src.srcW, src.srcH, sync.offset_s, sync.nudge_s, sync.drift_ppm, x, JSON.stringify(s.effects), clip.start, clip.end, fps].join("|");
       let path = paths.current.map.get(key);
       if (!path) {
         path = cutFollowPath({ shot: s, clip, fps, sync, people: p, startX: x, srcW: src.srcW, srcH: src.srcH });
@@ -193,7 +212,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const frame = useMemo<FrameFn | null>(() => {
     if (!on) return null;
     return (s, at, scale) => {
-      const src = sourceOf(project, s);
+      const src = sourceOf(project, s, at);
       if (!src) return null;
       const own = live.current.dragsOnAir ? live.current.dragging : null;
       const g = windowAt(xAt(s, at, src, own).x, scale, src.srcW, src.srcH);
@@ -206,13 +225,17 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   // ---- the target of the Framing section and of a drag ----
   const camId = targetShot?.camera_id ?? null;
   const cam = camId ? project.cameras.find((c) => c.id === camId) : null;
-  const targetSrc = sourceOf(project, targetShot);
+  // the target's picture: its file at the playhead, held inside the cut
+  const targetSrc = sourceOf(project, targetShot, targetShot ? Math.min(Math.max(t, targetShot.start), targetShot.end - EPS) : t);
 
   let target: FramingTarget | null = null;
   if (on && targetShot && cam) {
     const f = framingOf(targetShot, cams);
     const x = dragging ?? f.x;
     const people = framing.people[cam.id] ?? "none";
+    const recId = targetShot.recording_id;
+    const got = recId ? samples[recId] : "missing";
+    const bare = !!recId && (framing.noProxy[cam.id] ?? []).includes(recId);
     const half = targetSrc ? Math.min(0.5, (0.5 * WINDOW_W) / (targetSrc.srcW * fit(targetSrc.srcW, targetSrc.srcH))) : 0.5;
     const c = targetSrc ? clampX(x, targetSrc.srcW, targetSrc.srcH, 1) : 0.5;
     target = {
@@ -223,15 +246,21 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       cut: atCut ? { name: `Cut ${clipShots.indexOf(atCut) + 1}`, own: atCut.framing ?? null } : null,
       framing: { mode: f.mode, x },
       people,
-      // framed Fixed: nobody looked for yet, or none found (people data still loading draws Fixed for a moment, unsaid)
-      fallback: f.mode === "follow" && (people !== "done" || (targetShot.recording_id ? samples[targetShot.recording_id] === "missing" : true)),
+      // framed Fixed: this recording has no people data (people data still loading draws Fixed for a moment,
+      // unsaid once the camera is done)
+      fallback: f.mode === "follow" && (got === "missing" || (got === undefined && people !== "done")),
+      noProxy: bare
+        ? cam.recordings.length > 1
+          ? `This part of ${cam.label}'s footage has no proxy yet: framed fixed.`
+          : `${cam.label} has no proxy yet: framed fixed.`
+        : null,
       strip: { left: c - half, width: 2 * half },
     };
   }
 
   // ---- the monitor at the playhead ----
   let monitor: MonitorView | null = null;
-  const src = on ? sourceOf(project, shot) : null;
+  const src = on ? sourceOf(project, shot, t) : null;
   if (on && shot && src) {
     const own = dragsOnAir ? dragging : null;
     const r = xAt(shot, t, src, own);

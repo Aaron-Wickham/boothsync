@@ -192,6 +192,42 @@ describe("one clip open", () => {
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Undid: Change the clip's length."));
   });
 
+  it("a clip's change is still one ⌘Z away after the clip closes, sent through that clip's own routes", async () => {
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "End 1 bar later" }));
+    expect(await p.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value); // the clip's edit as the change left it
+    key("Escape");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
+    key("KeyZ", { key: "z", metaKey: true });
+    await waitFor(() => expect(spanOps()).toHaveLength(2));
+    const [restore] = spanOps()[1];
+    expect(restore.op === "restore" && restore.edit.shots).toEqual(SHOTS);
+    expect(a.clipEdit).toHaveBeenLastCalledWith("p1", "c");
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Undid: Change the clip's length in “Song 1 · Drop 1”."));
+  });
+
+  it("a clip's steps come back when it opens again", async () => {
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "End 1 bar later" }));
+    expect(await p.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value);
+    key("Escape");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Song 1 · Drop 1" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips\/c$/));
+    const back = await panel();
+    expect(await back.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    key("KeyZ", { key: "z", metaKey: true });
+    await waitFor(() => expect(spanOps()).toHaveLength(2));
+    expect(spanOps()[1][0].op).toBe("restore");
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Undid: Change the clip's length."));
+  });
+
   it("a clip op does not ask for the set's edit again or change it", async () => {
     renderAt();
     const p = await panel();
@@ -322,6 +358,25 @@ describe("review fixes", () => {
     fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
     expect(await p.findByText("There's no beat there.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("There's no beat there."));
+  });
+
+  it("a span that failed without a reason leaves no note for a later op's refusal", async () => {
+    c.patchShots
+      .mockRejectedValueOnce(new ApiError(500, "boom", "x"))
+      .mockRejectedValueOnce(new ApiError(400, "invalid_op", "", "Can't lock that cut."));
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
+    await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
+    const lane = await screen.findByRole("group", { name: "Edit" });
+    fireEvent.pointerDown(lane, { clientX: 500, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 500, pointerId: 1 });
+    key("KeyL", { key: "L", shiftKey: true });
+    await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(2));
+    expect(spanOps()[1][0].op).not.toBe("set_span");
+    await act(async () => {});
+    expect(p.queryByRole("status")?.textContent ?? "").not.toContain("Can't lock that cut.");
   });
 
   it("a held [ or ] moves once, not once per repeat", async () => {

@@ -315,6 +315,28 @@ describe("the list's export (carried review fixes)", () => {
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Every drop already has a clip."));
   });
 
+  it("with no drops in the set, says to find drops first and links to Drops", async () => {
+    a.getClips.mockResolvedValue({ clips: [] });
+    a.patchClips.mockResolvedValueOnce({ clips: [], added: [], existing: null });
+    renderAt("/p/p1/clips");
+    const l = await listPanel();
+    fireEvent.click(await l.findByRole("button", { name: "+ Add a clip for every drop" }));
+    expect(await l.findByText("No drops yet. Find drops first.", { exact: false })).toBeVisible();
+    expect(l.getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
+    expect(screen.getByTestId("tl-live")).not.toHaveTextContent("Every drop already has a clip.");
+  });
+
+  it("a no_analysis refusal says why, with no Try again", async () => {
+    a.getClips.mockResolvedValue({ clips: two });
+    a.patchClips.mockRejectedValueOnce(new ApiError(409, "no_analysis", "Wait for the music analysis to finish, then try again."));
+    renderAt("/p/p1/clips");
+    const l = await listPanel();
+    fireEvent.click(await l.findByRole("button", { name: "+ Add a clip for every drop" }));
+    const alert = await l.findByRole("alert");
+    expect(alert).toHaveTextContent("Wait for the music analysis to finish, then add the clips.");
+    expect(alert).not.toHaveTextContent("Try again");
+  });
+
   it("says nothing about drops when the answer has no list of added clips", async () => {
     a.getClips.mockResolvedValue({ clips: two });
     a.patchClips.mockResolvedValueOnce({ clips: two, added: null, existing: null });

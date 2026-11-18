@@ -1,7 +1,7 @@
 import { FX } from "./fxFixture";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Edit, EditSettings, EditView, EngineEvent, Shot } from "../api/types";
+import type { Edit, EditSettings, EditView, EngineEvent, Shot, ShotOp } from "../api/types";
 
 const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }));
 vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
@@ -538,15 +538,39 @@ describe("useEdit of a clip", () => {
     expect(hook.result.current.undoLabel).toBe("Change the clip's length");
   });
 
-  it("switching to another clip (or back to the set) starts again: new view, empty history", async () => {
+  it("switching to another clip (or back to the set) starts a new view; the first clip's steps are kept, not open", async () => {
     const hook = await mountClip(clipView(base()));
     await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
     expect(hook.result.current.canUndo).toBe(true);
+    const at = hook.result.current.undoAt;
     hook.rerender({ c: "def" });
     await waitFor(() => expect(calls.some((c) => c.url === "/api/projects/p1/clips/def/edit")).toBe(true));
     expect(hook.result.current.canUndo).toBe(false);
+    expect(hook.result.current.parked).toEqual([{ clipId: "abc", undoAt: at, redoAt: null, undoLabel: "Lock 1 cut", redoLabel: null }]);
     mocked.getEdit.mockResolvedValue(view(base()));
     hook.rerender({ c: null });
     await waitFor(() => expect(mocked.getEdit).toHaveBeenCalledWith("p1"));
+    expect(hook.result.current.parked.map((x) => x.clipId)).toEqual(["abc"]);
+    hook.rerender({ c: "abc" }); // open again: its steps are its own again
+    expect(hook.result.current.canUndo).toBe(true);
+    expect(hook.result.current.undoAt).toBe(at);
+    expect(hook.result.current.parked).toEqual([]);
+  });
+
+  it("a closed clip's step reads its edit and restores it through its own routes; a fresh change ends its redo", async () => {
+    const hook = await mountClip(clipView(base()));
+    answers[0] = clipView(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    hook.rerender({ c: null });
+    const n = calls.length;
+    let ok = false;
+    await act(async () => void (ok = await hook.result.current.stepParked("abc", "undo")));
+    expect(ok).toBe(true);
+    expect(calls.slice(n).map((c) => `${c.method} ${c.url}`)).toEqual(["GET /api/projects/p1/clips/abc/edit", "PATCH /api/projects/p1/clips/abc/edit/shots"]);
+    const restore = (calls[calls.length - 1].body as { ops: ShotOp[] }).ops[0];
+    expect(restore.op === "restore" && restore.edit.shots).toEqual(base().shots);
+    expect(hook.result.current.parked).toEqual([expect.objectContaining({ clipId: "abc", undoAt: null, redoLabel: "Lock 1 cut" })]);
+    act(() => hook.result.current.clearRedo()); // a fresh change elsewhere: one history, one redo line
+    expect(hook.result.current.parked).toEqual([]);
   });
 });

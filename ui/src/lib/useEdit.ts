@@ -90,8 +90,45 @@ export interface EditHook {
   /** counts the undo / redo steps taken (what was done by hand before them may not hold any more) */
   restores: number;
   refetch: () => Promise<EditView | null>;
-  /** drop the redo steps (a change was made in the song map: one history, one redo line) */
+  /** drop the redo steps, every clip's too (a change was made in the song map: one history, one redo line) */
   clearRedo: () => void;
+  /**
+   * A clip's edit: the undo / redo tops of the other clips' edits, kept while another clip (or none) is open, so
+   * the one history still reaches them. Empty for the set's edit.
+   */
+  parked: ParkedTops[];
+  /** Undo or redo a step of a clip that is not open, through that clip's own edit routes. */
+  stepParked: (clipId: string, dir: "undo" | "redo") => Promise<boolean>;
+}
+
+/** A closed clip's next undo / redo step. */
+export interface ParkedTops {
+  clipId: string;
+  undoAt: number | null;
+  redoAt: number | null;
+  undoLabel: string | null;
+  redoLabel: string | null;
+}
+
+type Stacks = { undo: HistoryEntry[]; redo: HistoryEntry[] };
+const NO_STACKS: Stacks = { undo: [], redo: [] };
+
+/**
+ * What an undo / redo step sends from `cur` (the edit as it is now): the effects patch when they moved, then the
+ * `restore` op when the cut moved (or nothing else did).
+ */
+function restorePlan(entry: HistoryEntry, cur: EditView) {
+  const { effects, ...cut } = entry.snap;
+  const op: ShotOp = { op: "restore", edit: { ...cur.edit!, ...cut } };
+  const effectsMoved = !sameEffects(effects, cur.effects);
+  const cutMoved = cutOf(entry.snap) !== cutOf(snapshotOf(cur));
+  return { op, effects, effectsMoved, cutMoved };
+}
+
+/** `s` with `entry` taken off its `from` stack and `moved` put on the other. */
+function moveEntry(s: Stacks, from: "undo" | "redo", entry: HistoryEntry, moved: HistoryEntry): Stacks {
+  const to = from === "undo" ? "redo" : "undo";
+  return { ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as Stacks;
 }
 
 const snapshotOf = (v: EditView): Snapshot => {
@@ -117,7 +154,7 @@ function editCalls(projectId: string, clipId: string | null): EditCalls {
 
 /**
  * The project's generated edit, or with `clipId` that clip's own edit (the clip edit routes: the same
- * behaviour, its own history, started afresh when the clip changes): fetched on mount, on
+ * behaviour, its own history, kept per clip while another clip or none is open: `parked`, `stepParked`): fetched on mount, on
  * `project_changed`, on reconnect and on every footage-check (video) job state change. Requests run
  * one at a time. Changes are drawn optimistically and rolled back (with `error`) when the engine
  * refuses or cannot be reached; a 409 also refetches.
@@ -136,7 +173,12 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   const [refused, setRefused] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(0);
   const [restores, setRestores] = useState(0);
-  const [stacks, setStacks] = useState<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] });
+  const [stacks, setStacks] = useState<Stacks>(NO_STACKS);
+  /** clip id -> its edit's stacks while it is not the open one (a clip's edit only) */
+  const parkedRef = useRef(new Map<string, Stacks>());
+  const [parkedVer, setParkedVer] = useState(0);
+  /** the edit the current stacks belong to */
+  const held = useRef<{ projectId: string; clipId: string | null }>({ projectId, clipId });
 
   const viewRef = useRef<EditView | null>(null);
   const stackRef = useRef(stacks);
@@ -164,9 +206,14 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     viewRef.current = v;
     setViewState(v);
   }, []);
-  const setStack = useCallback((s: { undo: HistoryEntry[]; redo: HistoryEntry[] }) => {
+  const setStack = useCallback((s: Stacks) => {
     stackRef.current = s;
     setStacks(s);
+  }, []);
+  const setParked = useCallback((clip: string, s: Stacks) => {
+    if (s.undo.length || s.redo.length) parkedRef.current.set(clip, s);
+    else parkedRef.current.delete(clip);
+    setParkedVer((n) => n + 1);
   }, []);
 
   const load = useCallback((keepError: boolean): Promise<EditView | null> => {
@@ -201,13 +248,26 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   useEffect(() => {
     setView(null);
     setError(null);
-    setStack({ undo: [], redo: [] });
+    // a clip's steps are kept when it closes (back to the list, another clip, another step) and come back when it opens
+    const was = held.current;
+    held.current = { projectId, clipId };
+    if (was.projectId !== projectId) {
+      parkedRef.current.clear();
+      setParkedVer((n) => n + 1);
+      setStack(NO_STACKS);
+    } else if (was.clipId !== clipId) {
+      if (was.clipId !== null) setParked(was.clipId, stackRef.current);
+      const back = clipId !== null ? parkedRef.current.get(clipId) : undefined;
+      if (clipId !== null) parkedRef.current.delete(clipId);
+      setParkedVer((n) => n + 1);
+      setStack(back ?? NO_STACKS);
+    }
     jobStates.current.clear();
     if (enabled) void refetch();
     return () => {
       seq.current++;
     };
-  }, [projectId, clipId, enabled, refetch, setView, setStack, setError]);
+  }, [projectId, clipId, enabled, refetch, setView, setStack, setError, setParked]);
 
   useEngineEvents((e) => {
     if (!onRef.current) return;
@@ -300,13 +360,18 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     [enqueue, load, setView, setError],
   );
 
+  const dropParkedRedo = useCallback(() => {
+    for (const [clip, st] of parkedRef.current) if (st.redo.length) setParked(clip, { undo: st.undo, redo: [] });
+  }, [setParked]);
+
   const record = useCallback(
     (label: string, prev: EditView | null) => {
       if (!prev?.edit) return;
       const entry: HistoryEntry = { label, at: Date.now(), snap: snapshotOf(prev) };
       setStack({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
+      dropParkedRedo(); // a fresh change ends every clip's redo line
     },
-    [setStack],
+    [setStack, dropParkedRedo],
   );
 
   const applyOps = useCallback(
@@ -422,17 +487,12 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   const step = useCallback(
     async (dir: "undo" | "redo") => {
       const from = dir;
-      const to = dir === "undo" ? "redo" : "undo";
       return mutate(() => {
         // resolved in this request's turn: the top of the stack as earlier requests left it
         const entry = stackRef.current[from][stackRef.current[from].length - 1];
-        const cur = viewRef.current?.edit;
-        if (!entry || !cur) return null;
-        const prevView = viewRef.current!;
-        const { effects, ...cut } = entry.snap;
-        const op: ShotOp = { op: "restore", edit: { ...cur, ...cut } };
-        const effectsMoved = !sameEffects(effects, prevView.effects);
-        const cutMoved = cutOf(entry.snap) !== cutOf(snapshotOf(prevView));
+        const prevView = viewRef.current;
+        if (!entry || !prevView?.edit) return null;
+        const { op, effects, effectsMoved, cutMoved } = restorePlan(entry, prevView);
         let engineMoved = false;
         return {
           partial: () => engineMoved,
@@ -451,9 +511,8 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
             return effectsMoved ? { ...w, effects } : w;
           },
           onDone: (prev) => {
-            const s = stackRef.current;
             const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev) : entry.snap };
-            setStack({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as typeof s);
+            setStack(moveEntry(stackRef.current, from, entry, moved));
             setRestores((n) => n + 1);
           },
         };
@@ -461,14 +520,53 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     },
     [mutate, setStack, calls],
   );
+
+  /** A closed clip's step: its edit is read as it is now, then the step is sent through its own routes. */
+  const stepParked = useCallback(
+    (clip: string, dir: "undo" | "redo"): Promise<boolean> => {
+      const pid = idRef.current;
+      return enqueue(async (): Promise<boolean> => {
+        const st = parkedRef.current.get(clip);
+        const entry = st?.[dir][st[dir].length - 1];
+        if (!entry || pid !== idRef.current || clip === clipRef.current) return false;
+        const c = editCalls(pid, clip);
+        try {
+          const cur = await c.getEdit();
+          if (!cur.edit) return false;
+          const { op, effects, effectsMoved, cutMoved } = restorePlan(entry, cur);
+          if (effectsMoved) await c.patchEffects(effects);
+          if (cutMoved || !effectsMoved) await c.patchShots([op]);
+          if (pid !== idRef.current) return false;
+          const now = parkedRef.current.get(clip);
+          if (now) setParked(clip, moveEntry(now, dir, entry, { ...entry, snap: snapshotOf(cur) }));
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    },
+    [enqueue, setParked],
+  );
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStack({ undo: stackRef.current.undo, redo: [] });
-  }, [setStack]);
+    dropParkedRedo();
+  }, [setStack, dropParkedRedo]);
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
 
   const topUndo = stacks.undo[stacks.undo.length - 1];
   const topRedo = stacks.redo[stacks.redo.length - 1];
+  const parked = useMemo<ParkedTops[]>(
+    () =>
+      [...parkedRef.current].map(([clip, st]) => {
+        const u = st.undo[st.undo.length - 1];
+        const r = st.redo[st.redo.length - 1];
+        return { clipId: clip, undoAt: u?.at ?? null, redoAt: r?.at ?? null, undoLabel: u?.label ?? null, redoLabel: r?.label ?? null };
+      }),
+    // parkedVer counts every change of the parked stacks
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [parkedVer],
+  );
   return useMemo(
     () => ({
       view,
@@ -493,7 +591,9 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       restores,
       refetch,
       clearRedo,
+      parked,
+      stepParked,
     }),
-    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo],
+    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo, parked, stepParked],
   );
 }

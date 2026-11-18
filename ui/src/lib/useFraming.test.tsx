@@ -130,6 +130,11 @@ describe("useFraming", () => {
     expect(mocked.findPeople).toHaveBeenCalledWith("p1", "c1");
     await waitFor(() => expect(result.current.people.c1).toBe("running"));
     expect(result.current.canUndo).toBe(false);
+    expect(result.current.noProxy).toEqual({ c1: [] });
+
+    mocked.findPeople.mockResolvedValueOnce({ jobs: [], no_proxy: ["r2"] });
+    await act(async () => void (await result.current.findPeople("c1")));
+    expect(result.current.noProxy).toEqual({ c1: ["r2"] }); // said in the Framing section: framed Fixed
 
     mocked.findPeople.mockRejectedValueOnce(new ApiError(404, "unknown_camera"));
     await act(async () => void (ok = await result.current.findPeople("zz")));

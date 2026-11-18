@@ -3,7 +3,8 @@
  * Export all leaves out and why, and the one amber button. With a clip open, `ClipPanel` stands in.
  */
 import { useId, useState, type ReactNode } from "react";
-import { addEveryDropText, exportableClips, leftOutLine, NOTHING_TO_EXPORT } from "../../lib/clipsStep";
+import { Link } from "react-router-dom";
+import { addEveryDropError, addEveryDropText, exportableClips, leftOutLine, NO_DROPS_YET, NOTHING_TO_EXPORT } from "../../lib/clipsStep";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { Why } from "../EditControls";
@@ -25,7 +26,8 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
   const uid = useId();
   const exp = useClipsExport(projectId, hook);
   const [adding, setAdding] = useState(false);
-  const [addFailed, setAddFailed] = useState(false);
+  /** the last "Add a clip for every drop" when it needs more than a spoken line: refused, or the set has no drops */
+  const [addNote, setAddNote] = useState<{ text: string; failed: boolean } | null>(null);
 
   const clips = hook.clips;
   const ready = hook.status === "ready";
@@ -39,11 +41,13 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
 
   const addEvery = async () => {
     setAdding(true);
-    setAddFailed(false);
+    setAddNote(null);
     const ok = await hook.addEveryDrop();
     setAdding(false);
-    if (!ok) return setAddFailed(true);
-    const words = addEveryDropText(hook.lastOutcome().added);
+    const out = hook.lastOutcome();
+    if (!ok) return setAddNote({ text: addEveryDropError(out.error), failed: true });
+    const words = addEveryDropText(out.added, out.clips);
+    if (words === NO_DROPS_YET) setAddNote({ text: words, failed: false });
     if (words) say(words);
   };
 
@@ -68,9 +72,17 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
         {ready && (
           <div className="clips-add stack-tight">
             {addButton}
-            {addFailed && (
+            {addNote?.failed && (
               <p className="save-state danger-text" role="alert">
-                Couldn't add the clips. Try again.
+                {addNote.text}
+              </p>
+            )}
+            {addNote && !addNote.failed && (
+              <p className="muted clips-note">
+                {addNote.text}{" "}
+                <Link className="next-step-link" to={`/p/${projectId}/drops`}>
+                  Go to Drops
+                </Link>
               </p>
             )}
           </div>

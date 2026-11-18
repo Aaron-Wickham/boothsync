@@ -18,7 +18,8 @@ export function toRecord(c: Clip): ClipRecord {
     source: c.source,
     drop_t: c.drop_t,
     created_at: c.created_at,
-    // stored on the clip: a restore must put them back as they were, or undo would reset them
+    // stored on the clip: a clip coming back (undo of a delete) takes them whole; one still in the bank keeps its own
+    // (the engine takes only the name and the fade out from a snapshot, so undo never rewinds a clip's edit or export)
     fade_out_s: c.fade_out_s,
     edit_settings: c.edit_settings,
     effect_settings: c.effect_settings,

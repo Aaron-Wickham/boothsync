@@ -27,6 +27,8 @@ export interface FramingHook {
   set: (cameraId: string, patch: Partial<Framing>, label?: string) => Promise<boolean>;
   /** Queue the people job for the camera's footage (the jobs list shows it); `people` reads "running" after. */
   findPeople: (cameraId: string) => Promise<boolean>;
+  /** camera id -> its recordings the last findPeople found without a proxy file (no people can be found there: framed Fixed) */
+  noProxy: Record<string, string[]>;
   undo: () => Promise<boolean>;
   redo: () => Promise<boolean>;
   canUndo: boolean;
@@ -63,6 +65,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [pending, setPending] = useState(0);
   const [stacks, setStacksState] = useState<Stacks>({ undo: [], redo: [] });
+  const [noProxy, setNoProxy] = useState<Record<string, string[]>>({});
 
   const stateRef = useRef<FramingState>(EMPTY);
   const stackRef = useRef(stacks);
@@ -118,6 +121,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
     setError(null);
     setStatus("loading");
     setStacks({ undo: [], redo: [] });
+    setNoProxy({});
     jobStates.current.clear();
     return () => {
       seq.current++;
@@ -204,8 +208,9 @@ export function useFraming(projectId: string, active = true): FramingHook {
     (cameraId: string) =>
       enqueue(async (id) => {
         try {
-          await api.findPeople(id, cameraId);
+          const r = await api.findPeople(id, cameraId);
           if (id !== idRef.current) return false;
+          setNoProxy((m) => ({ ...m, [cameraId]: r.no_proxy ?? [] }));
           setError(null);
           void load(true); // the camera now reads "running"
           return true;
@@ -252,6 +257,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
       saving: pending > 0,
       set,
       findPeople,
+      noProxy,
       undo,
       redo,
       canUndo: !!topUndo,
@@ -263,6 +269,6 @@ export function useFraming(projectId: string, active = true): FramingHook {
       refetch,
       clearRedo,
     }),
-    [state, error, status, pending, set, findPeople, undo, redo, topUndo, topRedo, refetch, clearRedo],
+    [state, error, status, pending, set, findPeople, noProxy, undo, redo, topUndo, topRedo, refetch, clearRedo],
   );
 }

@@ -12,6 +12,7 @@ const target = (over: Partial<FramingTarget> = {}): FramingTarget => ({
   framing: { mode: "fixed", x: 0.5 },
   people: "none",
   fallback: false,
+  noProxy: null,
   strip: { left: 0.34, width: 0.32 },
   ...over,
 });
@@ -42,6 +43,12 @@ describe("FramingSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find people in GOPRO 2's footage · about 40 s" }));
     expect(f.onFindPeople).toHaveBeenCalled();
     expect(screen.getByText(FALLBACK_NOTE)).toBeInTheDocument();
+  });
+
+  it("a recording without a proxy says so in place of the usual note", () => {
+    mount(target({ framing: { mode: "follow", x: 0.5 }, fallback: true, noProxy: "GOPRO 2 has no proxy yet: framed fixed." }));
+    expect(screen.getByRole("status")).toHaveTextContent("GOPRO 2 has no proxy yet: framed fixed.");
+    expect(screen.queryByText(FALLBACK_NOTE)).toBeNull();
   });
 
   it("the time it says comes from the camera's footage: 1 s a minute, up to the next 10 s, or the next minute", () => {

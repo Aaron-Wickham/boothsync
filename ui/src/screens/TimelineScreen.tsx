@@ -832,9 +832,18 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     followEdge.current = "start";
     setHeldEdge(null);
   }, [opFailed, saveFailed]);
+  // every clip's edit is one side of the history: the open one's steps and the closed ones' kept steps; undo takes
+  // the newest of their tops, redo the oldest
+  const bankIds = new Set(clipsHook.clips.map((c) => c.id));
+  const clipTops = [
+    ...(openClipId && clipOpen ? [{ clipId: openClipId, undoAt: clipEdit.undoAt, redoAt: clipEdit.redoAt, undoLabel: clipEdit.undoLabel, redoLabel: clipEdit.redoLabel }] : []),
+    ...clipEdit.parked.filter((p) => bankIds.has(p.clipId)),
+  ];
+  const ceUndoTop = clipTops.reduce<(typeof clipTops)[number] | null>((a, b) => (b.undoAt !== null && (a === null || b.undoAt > a.undoAt!) ? b : a), null);
+  const ceRedoTop = clipTops.reduce<(typeof clipTops)[number] | null>((a, b) => (b.redoAt !== null && (a === null || b.redoAt < a.redoAt!) ? b : a), null);
   const tops = {
     mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: setEdit.undoAt, editRedo: setEdit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt,
-    exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt, clipEditUndo: clipEdit.undoAt, clipEditRedo: clipEdit.redoAt,
+    exportUndo: exportHook.tops.undoAt, exportRedo: exportHook.tops.redoAt, clipEditUndo: ceUndoTop?.undoAt ?? null, clipEditRedo: ceRedoTop?.redoAt ?? null,
     framingUndo: clipOpen ? framing.undoAt : null, framingRedo: clipOpen ? framing.redoAt : null,
   };
   const uSide = undoSide(tops);
@@ -845,13 +854,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     void (dir === "undo" ? setEdit.undo() : setEdit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
   const stepClipEdit = (dir: "undo" | "redo") => {
-    if (clipActions.blocked) return speak(clipActions.blocked);
-    const label = dir === "undo" ? clipEdit.undoLabel : clipEdit.redoLabel;
-    void (dir === "undo" ? clipEdit.undo() : clipEdit.redo()).then((ok) => {
+    const top = dir === "undo" ? ceUndoTop : ceRedoTop;
+    if (!top) return;
+    const label = dir === "undo" ? top.undoLabel : top.redoLabel;
+    const said = (ok: boolean) => {
       if (!ok) return;
       speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`);
       void clipsHook.refetch(); // a restore can move the clip's span: the bank's row follows
-    });
+    };
+    if (top.clipId !== (clipOpen ? openClipId : null)) {
+      // a closed clip's step goes through that clip's own edit routes
+      if (readOnly) return speak(ENGINE_DOWN);
+      const name = clipsHook.clips.find((c) => c.id === top.clipId)?.name;
+      return void clipEdit.stepParked(top.clipId, dir).then((ok) => {
+        if (ok) {
+          speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}${name ? ` in “${name}”` : ""}.`);
+          return void clipsHook.refetch();
+        }
+        speak(`Couldn't ${dir} “${label ?? "the last change"}”${name ? ` in “${name}”` : ""}. Open the clip and try again.`);
+      });
+    }
+    if (clipActions.blocked) return speak(clipActions.blocked);
+    void (dir === "undo" ? clipEdit.undo() : clipEdit.redo()).then(said);
   };
   const stepFraming = (dir: "undo" | "redo") => {
     if (readOnly) return speak(ENGINE_DOWN);
@@ -875,7 +899,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     redo: () => rSide && steppers[rSide]("redo"),
   };
   const labels = {
-    edit: [setEdit.undoLabel, setEdit.redoLabel], clipEdit: [clipEdit.undoLabel, clipEdit.redoLabel], framing: [framing.undoLabel, framing.redoLabel],
+    edit: [setEdit.undoLabel, setEdit.redoLabel], clipEdit: [ceUndoTop?.undoLabel ?? null, ceRedoTop?.redoLabel ?? null], framing: [framing.undoLabel, framing.redoLabel],
     clips: [clipsHook.undoLabel, clipsHook.redoLabel], export: [exportHook.tops.undoLabel, exportHook.tops.redoLabel], map: [map.edits.undoLabel, map.edits.redoLabel],
   };
   const undoLabel = uSide ? labels[uSide][0] : null;
@@ -886,7 +910,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const seenMax = useRef(0);
   const { undoAt: mUndo, redoAt: mRedo } = map.edits;
   const { undoAt: eUndo, redoAt: eRedo, clearRedo: clearEditRedo } = setEdit;
-  const { undoAt: ceUndo, redoAt: ceRedo, clearRedo: clearClipEditRedo } = clipEdit;
+  const ceUndo = ceUndoTop?.undoAt ?? null;
+  const ceRedo = ceRedoTop?.redoAt ?? null;
+  const clearClipEditRedo = clipEdit.clearRedo;
   const fUndo = clipOpen ? framing.undoAt : null;
   const fRedo = clipOpen ? framing.redoAt : null;
   const clearFramingRedo = framing.clearRedo;

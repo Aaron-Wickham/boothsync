@@ -228,8 +228,9 @@ export const api = {
   getFraming: (id: string) => request<FramingState>("GET", `${base(id)}/framing`),
   /** Per camera, the fields to replace, all or nothing. 400 invalid_framing / unknown_camera. Answers as GET. */
   patchFraming: (id: string, patch: FramingPatch) => request<FramingState>("PATCH", `${base(id)}/framing`, patch),
-  /** Queue a people job for each of the camera's recordings not done or running. 404 unknown_camera. */
-  findPeople: (id: string, cameraId: string) => request<{ jobs: Job[] }>("POST", `${base(id)}/framing/${seg(cameraId)}/find-people`),
+  /** Queue a people job for each of the camera's recordings not done or running; `no_proxy`: the recordings without a proxy file (framed Fixed). 404 unknown_camera. */
+  findPeople: (id: string, cameraId: string) =>
+    request<{ jobs: Job[]; no_proxy: string[] }>("POST", `${base(id)}/framing/${seg(cameraId)}/find-people`),
   /** The people seen in a recording's proxy (what a Follow path is computed from). 404 no_people. */
   peopleSamples: (id: string, recId: string) => request<PeopleSamples>("GET", `${base(id)}/people/${seg(recId)}`),
 

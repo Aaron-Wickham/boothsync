@@ -71,6 +71,8 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo,
   const bars = span ? barsBetween(beats, span.start, span.end) : null;
 
   const [stop, setStop] = useState<string | null>(null);
+  /** counts failed set_span requests: each one's refusal reason is read after its render */
+  const [spanFailed, setSpanFailed] = useState(0);
   const [making, setMaking] = useState(false);
   const [recutting, setRecutting] = useState(false);
   const [failed, setFailed] = useState<"copy" | "recut" | null>(null);
@@ -96,16 +98,6 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo,
     made.current.add(clipId); // once per clip: a failure waits for Try again
     copy();
   }, [noEdit, clipId, copy]);
-
-  // the engine's reason for refusing a span arrives with the render after the op: say it and show it
-  const spanAsked = useRef(false);
-  const refused = edit.refused;
-  useEffect(() => {
-    if (!refused?.reason || !spanAsked.current) return;
-    spanAsked.current = false;
-    setStop(refused.reason);
-    live.current.speak(refused.reason);
-  }, [refused]);
 
   // the timeline zooms to the clip once per open, as soon as its span is known (and the screen brings the playhead in)
   const zoomed = useRef<string | null>(null);
@@ -139,15 +131,21 @@ export function useClipStep({ clipId, clips, edit, data, blocked, speak, zoomTo,
       return false;
     }
     asked.current = next;
-    spanAsked.current = true;
     const ok = await k.edit.applyOps([{ op: "set_span", start: next.start, end: next.end }]);
     if (same(asked.current ?? next, next)) asked.current = null;
-    if (ok) {
-      spanAsked.current = false;
-      void live.current.clips.refetch(); // the bank's row shows the new length
-    }
+    if (ok) void live.current.clips.refetch(); // the bank's row shows the new length
+    else setSpanFailed((n) => n + 1); // this op's refusal, if it was one, is read once its render lands
     return ok;
   }, []);
+
+  // the engine's reason for refusing a span arrives with the render after the op: say it and show it. Read
+  // once per failed set_span, so a failure that was no refusal leaves nothing behind for a later op's refusal.
+  useEffect(() => {
+    const reason = spanFailed ? live.current.edit.refused?.reason : null;
+    if (!reason) return;
+    setStop(reason);
+    live.current.speak(reason);
+  }, [spanFailed]);
 
   const move = useCallback(
     (edge: ClipEdge, dBeats: number) => {

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
 import type { Clip } from "../api/types";
 import {
+  addEveryDropError,
   addEveryDropText,
+  NO_DROPS_YET,
   clipLengthLine,
   clipRowState,
   clipsChangedSince,
@@ -105,10 +107,27 @@ describe("clipsExportErrorText", () => {
 
 describe("addEveryDropText", () => {
   it("says what was added, that every drop has one only for an empty list, and nothing without a list", () => {
-    expect(addEveryDropText(["a", "b"])).toBe("Added 2 clips.");
-    expect(addEveryDropText([])).toBe("Every drop already has a clip.");
-    expect(addEveryDropText(null)).toBeNull();
-    expect(addEveryDropText("a")).toBeNull();
+    expect(addEveryDropText(["a", "b"], [clip()])).toBe("Added 2 clips.");
+    expect(addEveryDropText([], [clip()])).toBe("Every drop already has a clip.");
+    expect(addEveryDropText(null, [clip()])).toBeNull();
+    expect(addEveryDropText("a", [clip()])).toBeNull();
+  });
+
+  it("says there are no drops yet when nothing was added and no clip sits on a drop", () => {
+    expect(addEveryDropText([], [])).toBe(NO_DROPS_YET);
+    expect(addEveryDropText([], [clip({ source: "span", drop_t: null }), clip({ drop_missing: true })])).toBe("No drops yet. Find drops first.");
+  });
+});
+
+describe("addEveryDropError", () => {
+  it("gives a plain reason where a retry can't help, Try again otherwise", () => {
+    expect(addEveryDropError(new ApiError(409, "no_analysis", "wait"))).toBe("Wait for the music analysis to finish, then add the clips.");
+    expect(addEveryDropError(new ApiError(400, "invalid_op", "A set holds at most 1000 clips. Remove some first."))).toBe(
+      "A set holds at most 1000 clips. Remove some first.",
+    );
+    expect(addEveryDropError(new ApiError(0, "network", "down"))).toBe("Can't reach the engine. Try again once it's back.");
+    expect(addEveryDropError(new ApiError(500, "boom", "x"))).toBe("Couldn't add the clips. Try again.");
+    expect(addEveryDropError(null)).toBe("Couldn't add the clips. Try again.");
   });
 });
 

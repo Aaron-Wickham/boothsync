@@ -120,9 +120,25 @@ export function clipsExportErrorText(e: unknown): ErrorWords {
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
 }
 
-/** What "Add a clip for every drop" did, said aloud (its answer's `added` list); null when the answer has no list. */
-export const addEveryDropText = (added: Clip["id"][] | string | null) =>
-  !Array.isArray(added) ? null : added.length === 0 ? "Every drop already has a clip." : `Added ${plural(added.length, "clip")}.`;
+export const NO_DROPS_YET = "No drops yet. Find drops first.";
+
+/**
+ * What "Add a clip for every drop" did, said aloud (its answer's `added` list); null when the answer has no list.
+ * `clips` is the bank after it: nothing added and no clip on a drop means the set has no drops yet.
+ */
+export function addEveryDropText(added: Clip["id"][] | string | null, clips: Clip[]): string | null {
+  if (!Array.isArray(added)) return null;
+  if (added.length) return `Added ${plural(added.length, "clip")}.`;
+  return clips.some((c) => c.source === "drop" && !c.drop_missing) ? "Every drop already has a clip." : NO_DROPS_YET;
+}
+
+/** Why "Add a clip for every drop" was refused: a plain reason where trying again can't help, else "Try again". */
+export function addEveryDropError(e: ApiError | null): string {
+  if (e?.code === "no_analysis") return "Wait for the music analysis to finish, then add the clips.";
+  if (e?.status === 0) return "Can't reach the engine. Try again once it's back.";
+  if (e?.code === "invalid_op" && e.detail) return e.detail; // the engine's plain reason (the bank is full)
+  return "Couldn't add the clips. Try again.";
+}
 
 /** The newest export among the clips (what Show in Finder opens once every clip is exported). */
 export function latestClipExport(clips: Clip[]): string | null {
