@@ -209,6 +209,8 @@ export function useEdit(projectId: string): EditHook {
     onDone: (prev: EditView | null) => void;
     /** true when a failed `call` had already changed the engine (a multi-call step): the view must be read again */
     partial?: () => boolean;
+    /** a multi-call step that failed after a first call took: still one undo step back to before it */
+    recordPartial?: boolean;
     /** a 400 with a plain `reason` is a refusal (shown by the control that sent it), not an error */
     refusable?: boolean;
   }
@@ -247,6 +249,7 @@ export function useEdit(projectId: string): EditHook {
             return false;
           }
           setError(err);
+          if (p.recordPartial && p.partial?.()) p.onDone(prev);
           if (err.status === 409 || p.partial?.()) void load(true); // the view may be stale; keep the reason on screen
           return false;
         }
@@ -318,6 +321,7 @@ export function useEdit(projectId: string): EditHook {
             }
           : () => api.generateEdit(idRef.current, body),
         partial: () => sent > 0,
+        recordPartial: !!many,
         optimistic: null,
         onDone: (prev) => {
           const shots = prev?.edit?.shots ?? [];

@@ -9,6 +9,11 @@ import ShotInspector from "../components/ShotInspector";
 import { CutsPanel } from "../components/CutsPanel";
 import { useCutsLevel } from "../components/cuts/useCutsLevel";
 import { customMarks } from "../lib/ladder";
+import { useAsk } from "../components/cuts/Ask";
+import { askResetMix } from "../components/cuts/levels";
+
+const NO_MAP = { songs: [], parts: [], drops: [] };
+
 import { PartEffects } from "../components/EffectsSection";
 import { ClipAction, clipAddable } from "../components/ClipAction";
 import { ClipList, ClipsPanel } from "../components/ClipList";
@@ -23,7 +28,7 @@ import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide, { sidePrimary } from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
-import { plural } from "../lib/editPanel";
+import { cutWords, plural } from "../lib/editPanel";
 import { snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -548,14 +553,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   useEffect(() => {
     if (map.selection) setEditSel(null);
   }, [map.selection]);
-  // a cut whose edges moved (length, split, merge) stays selected: the selection follows the shot at its start
-  useEffect(() => {
-    setEditSel((sel) => {
-      if (sel?.kind !== "shot") return sel;
-      const at = shotAt(shots, sel.start + 1e-6);
-      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at) : sel;
-    });
-  }, [shots]);
+
   // auto-follow is suspended for the whole drag and comes back on release; playback never pauses
   const followBeforeDrag = useRef<boolean | null>(null);
   const onDragActive = useCallback(
@@ -648,14 +646,29 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- one undo history over the song map, the edit and the clip bank, in time order (UX spec Ruling 7) ----
   const analysisBrief = useMemo(() => ({ phase: map.ms.phase, pct: map.ms.pct }), [map.ms.phase, map.ms.pct]);
-  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak, data: mapData });
+  // the Cuts step says "cut" in every message (the edit's verbs and undo labels say "shot" elsewhere)
+  const onCutsStep = step === "cuts";
+  const editSpeak = useCallback((text: string) => speak(onCutsStep ? cutWords(text) : text), [speak, onCutsStep]);
+  const actions = useEditActions({ edit, project, shots, engineLost: readOnly, analysis: analysisBrief, speak: editSpeak, data: mapData });
+  // a cut whose edges a shot op moved (length, split, merge, a moved edge) stays selected: the selection follows the cut at its start
+  const opTick = actions.opTick;
+  const shotsNow = useRef(shots);
+  shotsNow.current = shots;
+  useEffect(() => {
+    if (!opTick) return;
+    setEditSel((sel) => {
+      if (sel?.kind !== "shot") return sel;
+      const at = shotAt(shotsNow.current, sel.start + 1e-6);
+      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at) : sel;
+    });
+  }, [opTick]);
   const tops = { mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
   const stepEdit = (dir: "undo" | "redo") => {
-    if (actions.blocked) return speak(actions.blocked);
+    if (actions.blocked) return editSpeak(actions.blocked);
     const label = dir === "undo" ? edit.undoLabel : edit.redoLabel;
-    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && speak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
+    void (dir === "undo" ? edit.undo() : edit.redo()).then((ok) => ok && editSpeak(`${dir === "undo" ? "Undid" : "Redid"}: ${label}.`));
   };
   const stepClips = (dir: "undo" | "redo") => {
     if (readOnly) return speak(ENGINE_DOWN);
@@ -709,7 +722,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak,
+    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak: editSpeak,
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -879,13 +892,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const noRatios = !editView || Object.keys(editView.settings.ratios).length === 0;
   const defaults = useSaveDefaults(project.id, speak);
   const visibleDrops = mapData ? mapData.drops.filter((d) => d.visible).length : null;
+  /** set below, once the Cuts panel's level and question exist */
+  const resetMix = useRef<() => void>(() => {});
   const editMenu = useMemo<MenuItem[]>(
     () => [
       { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
       { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
       { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
       { label: "Unlock all shots…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
-      { label: "Reset camera mix", edit: true, disabled: noRatios, run: () => actions.setRatios({}) },
+      { label: "Reset camera mix", edit: true, disabled: noRatios, run: () => resetMix.current() },
       { label: "Use these settings for new projects", disabled: readOnly, run: defaults.save },
       { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
     ],
@@ -895,7 +910,22 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   // ---- the Cuts panel's ladder: the level the selection (or a crumb) picks ----
   const cuts = useCutsLevel(hasEdit ? editSel : null, map.selection, map.resolved, mapData ?? null, shots);
-  const beatLen = useMemo(() => (mapData?.grid ? beatPeriod(mapData.grid) : null), [mapData]);
+  const asker = useAsk(JSON.stringify(cuts.level));
+  // the ⋯ menu's Reset camera mix: on Cuts it asks like the panel's Reset to equal (at the whole set)
+  resetMix.current = () => {
+    if (step !== "cuts" || !editView?.edit) return actions.setRatios({});
+    cuts.setLevel({ kind: "set" });
+    askResetMix(asker, editView.settings, mapData ?? NO_MAP, actions);
+  };
+  // clicking empty timeline (not a cut, a section or any other block) means the whole set (spec §5.2)
+  const { reset: resetLevel } = cuts;
+  const bgLive = useRef({ editSel, mapSel: map.selection });
+  bgLive.current = { editSel, mapSel: map.selection };
+  const onBackground = useCallback(() => {
+    if (bgLive.current.editSel) selectShots(null);
+    if (bgLive.current.mapSel) setSelection(null);
+    resetLevel();
+  }, [selectShots, setSelection, resetLevel]);
   const playheadIn = !!editSel && editSel.kind === "shot" && t >= editSel.start && t < editSel.end;
   const fxOffNow = !fxPreview.on;
   // the amber custom dots: sections, songs and cuts with their own setting (Cuts only)
@@ -914,7 +944,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               actions={actions}
               coverage={coverage}
               blocks={blocksByCamera}
-              beatPeriod={beatLen}
+              grid={mapData?.grid ?? null}
+              asker={asker}
               playheadIn={playheadIn}
               now={now}
               fxOff={fxOffNow}
@@ -923,7 +954,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             />
           )
         : undefined,
-    [step, editView, project, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, beatLen, playheadIn, now, fxOffNow, clipUi],
+    [step, editView, project, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi],
   );
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   // the panel beside the video follows the step: Cuts the generator controls, Motion the Effects section, Clips the clip list
@@ -1261,6 +1292,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onPan={pan}
         edit={editSlot}
         rows={stepRows(step)}
+        onBackground={step === "cuts" ? onBackground : undefined}
         clipMarks={master !== "unset" ? clipMarks : undefined}
         songMap={{
           head: (

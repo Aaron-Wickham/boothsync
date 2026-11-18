@@ -5,7 +5,7 @@
  * specific values it would not reach are cleared (or, under a song, pinned to the song's value so the
  * other songs keep their kind setting). Without `cover` only the broad value is sent.
  */
-import type { AnalysisData, EditSettings, EditSettingsPatch, KindOverride, PartKind, PartRate } from "../api/types";
+import type { AnalysisData, EditSettings, EditSettingsPatch, Grid, KindOverride, PartKind, PartRate } from "../api/types";
 import { effectiveMix, effectiveRate, rangeTargets, type Beneath, type Level } from "./ladder";
 import { partSong } from "./songMap";
 
@@ -23,11 +23,33 @@ const empty = (o: Keyed) => o.rate == null && o.ratios == null;
 
 /**
  * The beats per cut the user picked at a kind or a song (shown with Energy applied) as the value to
- * store there (Energy divides it again): the nearest of 2…32.
+ * store there (Energy divides it again): the nearest of 2…32. Only picks `reachable` at that Energy are offered.
  */
 export function storedRate(v: number, energy: number): PartRate {
   const want = Math.log2(v * energy);
   return RATES.reduce((best, r) => (Math.abs(Math.log2(r) - want) < Math.abs(Math.log2(best) - want) ? r : best));
+}
+
+/** The grid beats in [start, end): a cut's length as the engine counts it (set_length moves the end to the beat `n` after the start). */
+export function gridBeats(grid: Pick<Grid, "beats">, start: number, end: number): number {
+  const eps = 1e-3;
+  return grid.beats.filter((b) => b.t >= start - eps && b.t < end - eps).length;
+}
+
+/**
+ * The beats per cut a kind or a song can reach at this Energy (its stored 2…32 divided by Energy):
+ * Faster 2–16, Normal 2–32, Calmer 4–32. A section's own rate is never scaled, so it reaches all.
+ */
+export function reachable(energy: number): { min: number; max: number } {
+  return { min: Math.max(2, 2 / energy), max: Math.min(32, 32 / energy) };
+}
+
+/** Why some Cut every options are off at a kind or a song (null at Normal energy). */
+export function reachReason(energy: number): string | null {
+  const r = reachable(energy);
+  if (r.max < 32) return `Faster energy tops out at every ${r.max} beats. Set Energy to Normal for 32.`;
+  if (r.min > 2) return `Calmer energy starts at every ${r.min} beats. Set Energy to Normal for 2.`;
+  return null;
 }
 
 /** The list with `item`'s override(s) merged into one, `field` set (or cleared for null); an empty override goes. */
@@ -139,16 +161,14 @@ export function songPatch(s: EditSettings, a: Data, songId: string, change: Song
   const stored = raw == null ? null : field === "rate" ? storedRate(raw as number, s.energy) : (raw as Ratios);
   const patch: EditSettingsPatch = { song_overrides: withKeyed(s.song_overrides, song, field, stored) };
   if (cover && raw != null) {
-    // this song's sections follow the song: their own values go, and a kind's value (which would win) is pinned here as the song's
+    // this song's sections lose their own value; a section type's value wins over a song's, so it goes
+    // too, in every song (the question's button says so)
     const inSong = a.parts.filter((p) => partSong(a as AnalysisData, p)?.song.id === songId);
-    let parts = clearIn(s.part_overrides, inSong, field);
-    const kindSet = (k: PartKind) => {
-      const ko = s.kind_overrides[k];
-      return !!ko && (field === "rate" ? ko.rate != null || ko.ramp != null : ko.ratios != null && Object.keys(ko.ratios).length > 0);
-    };
-    const pin = field === "rate" ? (storedRate(raw as number, 1) as PartRate) : (raw as Ratios);
-    for (const p of inSong) if (kindSet(p.kind)) parts = withKeyed(parts, p, field, pin);
-    patch.part_overrides = parts;
+    patch.part_overrides = clearIn(s.part_overrides, inSong, field);
+    const kinds = new Set(inSong.map((p) => p.kind));
+    const touched = Object.fromEntries(Object.entries(s.kind_overrides).filter(([k]) => kinds.has(k as PartKind)));
+    const kept = Object.fromEntries(Object.entries(s.kind_overrides).filter(([k]) => !kinds.has(k as PartKind)));
+    patch.kind_overrides = { ...kept, ...kindsWithout(touched, field) };
   }
   return patch;
 }
@@ -206,15 +226,23 @@ export interface Question {
   keep: string;
 }
 
-/** The inline question for settings a change would not reach (null: none, send at once). */
-export function beneathQuestion(beneath: Beneath[], s: EditSettings, a: Data, field: Field): Question | null {
+/**
+ * The inline question for settings a change would not reach (null: none, send at once). Under a song
+ * a section type's setting wins and is shared by every song: the question says so, and so does its button.
+ */
+export function beneathQuestion(beneath: Beneath[], s: EditSettings, a: Data, field: Field, at?: Level): Question | null {
   if (!beneath.length) return null;
+  const kindUnderSong = at?.kind === "song" && beneath.some((b) => b.kind === "kindOf");
   if (beneath.length === 1) {
     const b = beneath[0];
     const lv = beneathLevel(b, a);
     const value = lv ? ` (${valueText(lv, s, a, field)})` : "";
+    if (kindUnderSong)
+      return { text: `${b.label} has its own setting${value}, which wins over a song's setting.`, change: `Change ${b.label} too — every song`, keep: `Keep ${possessive(b.label)}` };
     return { text: `${b.label} has its own setting${value}.`, change: "Change it too", keep: `Keep ${possessive(b.label)}` };
   }
+  if (kindUnderSong)
+    return { text: `${beneath.length} settings below have their own setting. Section types win over a song's setting.`, change: "Change them too — section types in every song", keep: "Keep theirs" };
   const kinds = new Set(beneath.map((b) => b.kind));
   const noun = kinds.size > 1 ? "settings below" : kinds.has("song") ? "songs" : kinds.has("kindOf") ? "section types" : "sections";
   return { text: `${beneath.length} ${noun} have their own setting.`, change: "Change them too", keep: "Keep theirs" };

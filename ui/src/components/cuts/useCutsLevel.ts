@@ -53,11 +53,18 @@ function valid(l: Level, data: Data | null, shots: Shot[]): boolean {
   }
 }
 
+/** Selections compared by what they select, not by object: a new object for the same cut keeps the crumb. */
+const sameEdit = (a: EditSelection | null, b: EditSelection | null) =>
+  a === b || (!!a && !!b && a.kind === b.kind && Math.abs(a.start - b.start) < EPS && Math.abs(a.end - b.end) < EPS);
+const sameMap = (a: Selection | null, b: Selection | null) => a === b || (!!a && !!b && a.kind === b.kind && a.t === b.t && a.t2 === b.t2);
+
 export function useCutsLevel(editSel: EditSelection | null, mapSel: Selection | null, resolved: Resolved | null, data: Data | null, shots: Shot[]) {
   const [moved, setMoved] = useState<{ level: Level; e: EditSelection | null; m: Selection | null } | null>(null);
   const fromSel = useMemo(() => levelOf(editSel, resolved, data, shots), [editSel, resolved, data, shots]);
-  const want = moved && moved.e === editSel && moved.m === mapSel ? moved.level : fromSel;
+  const want = moved && sameEdit(moved.e, editSel) && sameMap(moved.m, mapSel) ? moved.level : fromSel;
   const level = useMemo(() => (valid(want, data, shots) ? want : SET), [want, data, shots]);
   const setLevel = useCallback((l: Level) => setMoved({ level: l, e: editSel, m: mapSel }), [editSel, mapSel]);
-  return { level, setLevel };
+  /** clicking empty timeline: the whole set, whatever a crumb said */
+  const reset = useCallback(() => setMoved((m) => (m === null ? m : null)), []);
+  return { level, setLevel, reset };
 }

@@ -2,10 +2,10 @@
 import { useId, type ReactNode } from "react";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot } from "../../api/types";
 import { beneathQuestion, type Field } from "../../lib/cutsEdit";
-import { ENERGIES, kindDefault, plural, type Energy } from "../../lib/editPanel";
+import { ENERGIES, equalPercent, kindDefault, plural, type Energy } from "../../lib/editPanel";
 import { effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
 import { kindWord, partSong, songName } from "../../lib/songMap";
-import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
+import { shotsIn, type EditActions } from "../../lib/useEditActions";
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
 import { Asked, type Asker } from "./Ask";
@@ -33,6 +33,8 @@ export interface LevelCtx {
   onLevel: (l: Level) => void;
 }
 
+/** the Cuts step says "cut" (the reason Re-roll gives elsewhere says "shot") */
+export const CUTS_ALL_LOCKED = "Every cut is locked. Unlock some to re-roll.";
 const KIND_ORDER: PartKind[] = ["drop", "build", "groove", "calm", "mix"];
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
@@ -42,7 +44,7 @@ const rateWords = (v: number) => `every ${v} beats`;
 /** The re-roll reason for a stretch: every cut in it locked, or none yet. */
 function rerollReason(shots: Shot[]): string | null {
   if (!shots.length) return "No cuts here yet.";
-  return shots.every((s) => s.locked) ? ALL_LOCKED : null;
+  return shots.every((s) => s.locked) ? CUTS_ALL_LOCKED : null;
 }
 const lockedNote = (shots: Shot[]) => {
   const k = shots.filter((s) => s.locked).length;
@@ -55,10 +57,17 @@ const seedMix = (r: Ratios | "mixed", fallback: Ratios) => (r !== "mixed" && Obj
 /** Ask before a change that more specific settings would not follow; send it as is when nothing is beneath. */
 function askAt(c: LevelCtx, id: string, level: Level, field: Field, value: unknown, preview: string, send: (cover: boolean) => void, only?: (b: ReturnType<typeof overridesBeneath>[number]) => boolean) {
   const beneath = overridesBeneath(level, c.settings, c.data, field).filter((b) => (only ? only(b) : true));
-  c.asker.ask({ id, value, preview, question: beneathQuestion(beneath, c.settings, c.data, field), send });
+  c.asker.ask({ id, value, preview, question: beneathQuestion(beneath, c.settings, c.data, field, level), send });
 }
 
 // ---- whole set ----------------------------------------------------------------------------------------
+
+/** The ⋯ menu's "Reset camera mix" on Cuts: the same question as the panel's Reset to equal, asked at the whole set. */
+export function askResetMix(asker: Asker, settings: EditSettings, data: Data, actions: EditActions) {
+  const set: Level = { kind: "set" };
+  const beneath = overridesBeneath(set, settings, data, "ratios");
+  asker.ask({ id: "mix", level: JSON.stringify(set), value: {}, preview: "Equal mix", question: beneathQuestion(beneath, settings, data, "ratios", set), send: (cover) => actions.setRatios({}, cover) });
+}
 
 export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: LevelCtx; shares?: Parameters<typeof MixEditor>[0]["shares"]; notes?: Parameters<typeof MixEditor>[0]["notes"]; coverage: Record<string, number>; energyWhyId: string }) {
   const { settings: s, actions: a, asker, blockedId } = c;
@@ -68,7 +77,11 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   const kinds = KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k));
   const level: Level = { kind: "set" };
   const energy = asker.shown<number>("energy", s.energy);
-  const mixValues = asker.shown<Ratios>("mix", c.mix.values);
+  // a pending {} is the equal mix: the rows show the equal share
+  const pendingMix = asker.pending?.id === "mix" ? (asker.pending.value as Ratios) : null;
+  const evenMix = Object.fromEntries(c.cams.map((m) => [m.id, equalPercent(c.cams.length)]));
+  const mixValues = pendingMix ? (Object.keys(pendingMix).length ? pendingMix : evenMix) : c.mix.values;
+  const mixEqual = pendingMix ? !Object.keys(pendingMix).length : c.mix.equal;
   const sendMix = (v: Ratios) => askAt(c, "mix", level, "ratios", v, Object.keys(v).length ? mixWords(v) : "Equal mix", (cover) => a.setRatios(v, cover));
   return (
     <div className="stack cuts-level">
@@ -95,7 +108,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
             idBase={uid}
             cams={c.cams}
             values={mixValues}
-            equal={c.mix.equal && asker.pending?.id !== "mix"}
+            equal={mixEqual}
             shares={shares}
             notes={notes}
             coverage={coverage}
@@ -126,7 +139,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
         </div>
       )}
       <div className="stack-tight" data-tour="reroll">
-        <ReasonButton label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        <ReasonButton label="Re-roll all" reason={allLocked ? CUTS_ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
         {lockedNote(c.shots)}
       </div>
     </div>
@@ -174,11 +187,11 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
           <h3 className="side-sub">Speed up into the drop</h3>
           <div className="row wrap">
             <span className="muted term">Start</span>
-            <RateRow label="Start" value={ramp[0]} onPick={(v) => v != null && pickRamp(0, v)} disabled={!!blockedId} describedBy={blockedId} />
+            <RateRow label="Start" value={ramp[0]} onPick={(v) => v != null && pickRamp(0, v)} disabled={!!blockedId} describedBy={blockedId} energy={s.energy} />
           </div>
           <div className="row wrap">
             <span className="muted term">End</span>
-            <RateRow label="End" value={ramp[1]} onPick={(v) => v != null && pickRamp(1, v)} disabled={!!blockedId} describedBy={blockedId} />
+            <RateRow label="End" value={ramp[1]} onPick={(v) => v != null && pickRamp(1, v)} disabled={!!blockedId} describedBy={blockedId} energy={s.energy} />
           </div>
           <Source text={rate.text} note={rate.note} onReset={reset} disabled={!!blockedId} describedBy={blockedId} />
         </Asked>
@@ -190,6 +203,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
             onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v }, cover))}
             disabled={!!blockedId}
             describedBy={blockedId}
+            energy={s.energy}
           />
           <Source text={rate.text} note={rate.note} onReset={reset} disabled={!!blockedId} describedBy={blockedId} />
         </Asked>
@@ -246,6 +260,7 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
           onPick={(v) => (v == null ? a.setSong(songId, { rate: null }) : askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setSong(songId, { rate: v }, cover)))}
           disabled={!!blockedId}
           describedBy={blockedId}
+          energy={s.energy}
         />
         <Source text={rate.text} note={rate.note} onReset={() => a.setSong(songId, { rate: null })} disabled={!!blockedId} describedBy={blockedId} />
       </Asked>

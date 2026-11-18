@@ -4,8 +4,8 @@
  * controls panel (EditPanel) on the Cuts step, below Generate / Update edit and the footage notes.
  * The selection picks the level; a crumb or a Section types row moves it until the selection changes.
  */
-import { memo, useEffect, useId, useMemo } from "react";
-import type { AnalysisData, EditView, Project, Shot } from "../api/types";
+import { memo, useId, useMemo } from "react";
+import type { AnalysisData, EditView, Grid, Project, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
 import { crumbs, type Level } from "../lib/ladder";
 import type { CoverageBlock } from "../lib/timeline";
@@ -15,7 +15,7 @@ import type { EditActions } from "../lib/useEditActions";
 import { Ladder } from "../ui/Ladder";
 import { ClipAction } from "./ClipAction";
 import { projectMix } from "./EditControls";
-import { useAsk } from "./cuts/Ask";
+import type { Asker } from "./cuts/Ask";
 import { CutLevel } from "./cuts/CutLevel";
 import { KindLevel, RangeLevel, SectionLevel, SetLevel, SongLevel, type LevelCtx } from "./cuts/levels";
 
@@ -32,7 +32,10 @@ export interface CutsPanelProps {
   /** camera id -> fraction of the set with footage */
   coverage: Record<string, number>;
   blocks: Record<string, CoverageBlock[]>;
-  beatPeriod: number | null;
+  /** the beat grid: a cut's length counts its beats */
+  grid: Grid | null;
+  /** the pending overwrite question (held by the screen: the ⋯ menu's Reset camera mix asks it too) */
+  asker: Asker;
   /** the playhead is inside the selected cut (changes only when it crosses an edge) */
   playheadIn: boolean;
   now: () => number;
@@ -43,12 +46,9 @@ export interface CutsPanelProps {
   blockedId?: string;
 }
 
-function CutsPanelImpl({ project, view, data, level, onLevel, actions, coverage, blocks, beatPeriod, playheadIn, now, fxOff, clip, blockedId }: CutsPanelProps) {
+function CutsPanelImpl({ project, view, data, level, onLevel, actions, coverage, blocks, grid, asker, playheadIn, now, fxOff, clip, blockedId }: CutsPanelProps) {
   const uid = useId();
-  const asker = useAsk();
   const levelKey = JSON.stringify(level);
-  const { cancel } = asker;
-  useEffect(() => cancel(), [levelKey, cancel]); // a question belongs to the level it was asked on
   const edit = view.edit;
   const shots: Shot[] = useMemo(() => edit?.shots ?? [], [edit]);
   const d = data ?? NO_DATA;
@@ -78,7 +78,7 @@ function CutsPanelImpl({ project, view, data, level, onLevel, actions, coverage,
       body = <RangeLevel c={ctx} range={{ start: Math.min(level.start, level.end), end: Math.max(level.start, level.end) }} extra={clip && <ClipAction spec={rangeSpec(level.start, level.end)} ui={clip} />} />;
       break;
     case "cut":
-      body = cut ? <CutLevel c={ctx} shot={cut} blocks={blocks} beatPeriod={beatPeriod} playheadIn={playheadIn} now={now} fxOff={fxOff} /> : null;
+      body = cut ? <CutLevel c={ctx} shot={cut} blocks={blocks} grid={grid} playheadIn={playheadIn} now={now} fxOff={fxOff} /> : null;
       break;
   }
   return (

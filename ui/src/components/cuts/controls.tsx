@@ -1,5 +1,6 @@
 /** The pieces every level of the Cuts panel shares: Cut every, the source line, Project mix / Custom, a button with its reason. */
 import { useId, type ReactNode } from "react";
+import { reachable, reachReason } from "../../lib/cutsEdit";
 import { PART_RATES } from "../../lib/editPanel";
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
@@ -26,13 +27,25 @@ export function Source({ text, note, onReset, disabled, describedBy }: { text: s
   );
 }
 
-/** "Cut every" 2 / 4 / 8 / 16 / 32, with Auto first where a level can follow the one above. */
-export function RateRow({ label = "Cut every", auto, value, onPick, disabled, describedBy }: { label?: string; auto?: boolean; value: RatePick; onPick: (v: RatePick) => void; disabled?: boolean; describedBy?: string }) {
-  const options = [...(auto ? [{ value: null as RatePick, label: "Auto" }] : []), ...PART_RATES.map((r) => ({ value: r as RatePick, label: String(r) }))];
+/**
+ * "Cut every" 2 / 4 / 8 / 16 / 32, with Auto first where a level can follow the one above. `energy`:
+ * a kind's or a song's rate, scaled by Energy: the values it can't reach are off, and the reason shows.
+ */
+export function RateRow({ label = "Cut every", auto, value, onPick, disabled, describedBy, energy }: { label?: string; auto?: boolean; value: RatePick; onPick: (v: RatePick) => void; disabled?: boolean; describedBy?: string; energy?: number }) {
+  const id = useId();
+  const reach = energy === undefined ? null : reachable(energy);
+  const why = energy === undefined ? null : reachReason(energy);
+  const options = [
+    ...(auto ? [{ value: null as RatePick, label: "Auto" }] : []),
+    ...PART_RATES.map((r) => ({ value: r as RatePick, label: String(r), disabled: !!reach && (r < reach.min || r > reach.max) })),
+  ];
   return (
-    <div className="row wrap">
-      <Segmented<RatePick> label={label} options={options} value={value} onChange={onPick} disabled={disabled} describedBy={describedBy} />
-      <span className="muted">beats</span>
+    <div className="stack-tight">
+      <div className="row wrap">
+        <Segmented<RatePick> label={label} options={options} value={value} onChange={onPick} disabled={disabled} describedBy={[describedBy, why && !disabled ? `${id}-reach` : null].filter(Boolean).join(" ") || undefined} />
+        <span className="muted">beats</span>
+      </div>
+      {why && !disabled && <Why id={`${id}-reach`}>{why}</Why>}
     </div>
   );
 }

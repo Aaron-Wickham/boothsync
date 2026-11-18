@@ -183,7 +183,7 @@ describe("Edit panel: generate", () => {
     await act(async () => res.resolve(mkView()));
     expect(await p.findByRole("button", { name: "Re-roll all" })).toBeEnabled();
     expect(p.queryByRole("button", { name: "Generate edit" })).toBeNull();
-    await waitFor(() => expect(live()).toHaveTextContent("Edit ready: 5 shots, Alive 64."));
+    await waitFor(() => expect(live()).toHaveTextContent("Edit ready: 5 cuts, Alive 64."));
   });
 
   it("is disabled with its reason as text while there is no analysis or no synced camera", async () => {
@@ -270,7 +270,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     a.getEdit.mockResolvedValue(mkView({ footage: { r1: "failed", r2: "no_proxy" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its shots count as usable. Try again from the jobs list.")).toBeInTheDocument();
+    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its cuts count as usable. Try again from the jobs list.")).toBeInTheDocument();
     expect(p.getByText("Cam 2 GX010044 has no proxy yet, so it isn't checked.")).toBeInTheDocument();
   });
 });
@@ -366,12 +366,12 @@ describe("Shot inspector, lock and re-roll", () => {
     await press(75);
     lockKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 100, end: 400 }]));
-    await waitFor(() => expect(live()).toHaveTextContent("Locked 1 shot."));
+    await waitFor(() => expect(live()).toHaveTextContent("Locked 1 cut."));
     wholeSet();
     expect(await p.findByText("2 locked cuts stay.")).toBeInTheDocument();
     fireEvent.click(p.getByRole("button", { name: "Re-roll all" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: "all" }));
-    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 3 shots. 2 locked shots kept."));
+    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 3 cuts. 2 locked cuts kept."));
     const shots = await shotButtons();
     expect(shots[0]).toHaveAccessibleName(/Cam 1 Wide.*locked/);
     expect(shots[2]).toHaveAccessibleName(/Cam 2 DJ face/);
@@ -383,7 +383,7 @@ describe("Shot inspector, lock and re-roll", () => {
     await press(225); // the locked shot
     const s = within(inspector());
     expect(s.getByRole("button", { name: "Unlock" })).toHaveAttribute("aria-pressed", "true");
-    expect(s.getByText("Locked: set by hand")).toBeInTheDocument();
+    expect(s.getByText("Locked")).toBeInTheDocument(); // locked, not changed by hand
     lockKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "unlock", start: 400, end: 500 }]));
   });
@@ -397,7 +397,7 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(s.getByText("1 locked cut stays.")).toBeInTheDocument();
     fireEvent.click(s.getByRole("button", { name: "Re-roll this range" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 100, end: 500 } }));
-    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 1 shot. 1 locked shot kept."));
+    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 1 cut. 1 locked cut kept."));
   });
 
   it("⇧R re-rolls the selection; with nothing selected it says what to do", async () => {
@@ -405,7 +405,7 @@ describe("Shot inspector, lock and re-roll", () => {
     renderScreen();
     await shotButtons();
     rerollKey();
-    expect(live()).toHaveTextContent("Select shots to re-roll, or use Re-roll all.");
+    expect(live()).toHaveTextContent("Select cuts to re-roll, or use Re-roll all.");
     expect(a.generateEdit).not.toHaveBeenCalled();
     await press(75);
     rerollKey();
@@ -420,7 +420,7 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(s.getByRole("button", { name: /^Cam 3/ })).toBeInTheDocument(); // every camera is a tile
     fireEvent.click(s.getByRole("button", { name: /^Cam 2/ }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_camera", t: 100, camera_id: "c2" }]));
-    await waitFor(() => expect(live()).toHaveTextContent("Cam 2 on shot at 0:01:40, locked."));
+    await waitFor(() => expect(live()).toHaveTextContent("Cam 2 on cut at 0:01:40, locked."));
     expect((await shotButtons())[0]).toHaveAccessibleName(/Cam 2 DJ face.*locked/);
   });
 
@@ -451,8 +451,8 @@ describe("Shot inspector, lock and re-roll", () => {
     const p = within(await panel());
     const all = p.getByRole("button", { name: "Re-roll all" });
     expect(all).toBeDisabled();
-    expect(p.getByText("Every shot is locked. Unlock some to re-roll.")).toBeInTheDocument();
-    expect(document.getElementById(all.getAttribute("aria-describedby") ?? "")).toHaveTextContent("Every shot is locked");
+    expect(p.getByText("Every cut is locked. Unlock some to re-roll.")).toBeInTheDocument();
+    expect(document.getElementById(all.getAttribute("aria-describedby") ?? "")).toHaveTextContent("Every cut is locked");
     await press(75);
     const s = within(inspector());
     expect(s.getByRole("button", { name: "Re-roll" })).toBeDisabled();
@@ -541,13 +541,13 @@ describe("Undo", () => {
     await press(75);
     lockKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(live()).toHaveTextContent("Locked 1 shot."));
+    await waitFor(() => expect(live()).toHaveTextContent("Locked 1 cut."));
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
     const restore = a.patchShots.mock.calls[1][1][0] as { op: string; edit: Edit };
     expect(restore.op).toBe("restore");
     expect(restore.edit.shots[0].locked).toBe(false);
-    await waitFor(() => expect(live()).toHaveTextContent("Undid: Lock 1 shot."));
+    await waitFor(() => expect(live()).toHaveTextContent("Undid: Lock 1 cut."));
     undoKey(true);
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
     expect((a.patchShots.mock.calls[2][1][0] as { edit: Edit }).edit.shots[0].locked).toBe(true);

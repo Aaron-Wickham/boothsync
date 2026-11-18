@@ -1,6 +1,7 @@
 /** One cut (spec §5.2): length, camera, split, merge, lock, re-roll. Every hand change locks the cut. */
 import { useId, type ReactNode } from "react";
-import type { Shot } from "../../api/types";
+import type { Grid, Shot } from "../../api/types";
+import { gridBeats } from "../../lib/cutsEdit";
 import { cameraColor, cameraReuses } from "../../lib/edit";
 import { effectLabels } from "../../lib/effects";
 import { clockWords, placedBlocks, plural } from "../../lib/editPanel";
@@ -33,7 +34,8 @@ export interface CutProps {
   shot: Shot;
   /** camera id -> coverage blocks */
   blocks: Record<string, CoverageBlock[]>;
-  beatPeriod: number | null;
+  /** the beat grid (null: no analysis, no length controls) */
+  grid: Grid | null;
   /** the playhead is inside this cut (Split at playhead) and where it is */
   playheadIn: boolean;
   now: () => number;
@@ -54,18 +56,20 @@ function noFootageWords(s: Shot, c: LevelCtx, blocks: CutProps["blocks"]): strin
   return `No camera has footage from ${clockWords(from)} to ${clockWords(to)}. The program shows a slate there.`;
 }
 
-export function CutLevel({ c, shot: s, blocks, beatPeriod, playheadIn, now, fxOff }: CutProps) {
+export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: CutProps) {
   const uid = useId();
   const { actions: a, blockedId, project } = c;
   const shots = c.shots;
   const i = shots.indexOf(s);
   const last = i === shots.length - 1;
-  const beats = beatPeriod ? Math.max(1, Math.round((s.end - s.start) / beatPeriod)) : null;
+  const beats = grid && grid.beats.length ? gridBeats(grid, s.start, s.end) : null;
   const range = { start: s.start, end: s.end };
   const l = shotLabel(s, project);
   const rec = l.camera?.recordings.find((r) => r.id === s.recording_id);
   const fx = effectLabels(s);
   const fail = a.opFail;
+  // changed by hand (length, split, merge, a moved edge, a camera), not just locked: an edge it placed, or one done this session
+  const byHand = a.handCuts.some((t) => Math.abs(t - s.start) < 1e-6) || s.cut === "hand" || shots[i + 1]?.cut === "hand";
   return (
     <div className="stack cuts-level cut-level">
       <div className="stack-tight">
@@ -147,7 +151,7 @@ export function CutLevel({ c, shot: s, blocks, beatPeriod, playheadIn, now, fxOf
                 <rect x="5" y="11" width="14" height="10" rx="2" />
                 <path d="M8 11V7a4 4 0 0 1 8 0v4" />
               </svg>
-              Locked: set by hand
+              {byHand ? "Locked: set by hand" : "Locked"}
             </span>
           )}
         </div>

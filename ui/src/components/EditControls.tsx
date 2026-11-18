@@ -11,6 +11,7 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   autoRateText,
   clampPercent,
+  cutWords,
   clampTyped,
   ENERGIES,
   energyHelp,
@@ -335,7 +336,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const energyOff = oneCamera || !!blocked;
   const reasonIds = { all: `${uid}-all`, sel: `${uid}-sel`, gen: `${uid}-gen`, energy: `${uid}-energy`, blocked: `${uid}-blocked` };
   const bid = blocked ? reasonIds.blocked : undefined;
-  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)];
+  const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)].map((t) => (onCuts ? cutWords(t) : t));
 
   const energy = (
     <div className="stack-tight">
@@ -518,7 +519,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             <div className="stats stack-tight">
               <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>
               <p className="muted help">How much moves on screen, 0–100.</p>
-              <p className="muted">{`${plural(edit.stats.shots, "shot")} · median ${edit.stats.median_shot_beats} beats`}</p>
+              <p className="muted">{`${plural(edit.stats.shots, onCuts ? "cut" : "shot")} · median ${edit.stats.median_shot_beats} beats`}</p>
             </div>
           </>
         )}

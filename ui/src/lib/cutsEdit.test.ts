@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnalysisData, EditSettings, EffectiveDrop, EffectivePart, EffectiveSong, PartKind } from "../api/types";
-import { beneathQuestion, energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, storedRate } from "./cutsEdit";
+import { beneathQuestion, energyPatch, kindPatch, rangePatch, reachable, reachReason, setMixPatch, songPatch, storedRate } from "./cutsEdit";
 import { effectiveMix, effectiveRate, overridesBeneath } from "./ladder";
 
 const song = (id: string, start: number, end: number): EffectiveSong => ({ id, start, end, bpm: 128, name: null });
@@ -21,13 +21,20 @@ const DATA = {
 const settings = (over: Partial<EditSettings> = {}): EditSettings => ({ energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [], ...over });
 const apply = (s: EditSettings, p: Partial<EditSettings>): EditSettings => ({ ...s, ...p });
 
-describe("storedRate", () => {
-  it("undoes Energy so the kind shows the beats picked; out of range clamps", () => {
+describe("storedRate and what Energy can reach", () => {
+  it("undoes Energy so the kind shows the beats picked", () => {
     expect(storedRate(8, 1)).toBe(8);
     expect(storedRate(4, 2)).toBe(8);
     expect(storedRate(8, 0.5)).toBe(4);
-    expect(storedRate(32, 2)).toBe(32);
-    expect(storedRate(2, 0.5)).toBe(2);
+  });
+
+  it("Faster reaches 2–16, Calmer 4–32, each with the reason the panel shows", () => {
+    expect(reachable(2)).toEqual({ min: 2, max: 16 });
+    expect(reachable(0.5)).toEqual({ min: 4, max: 32 });
+    expect(reachable(1)).toEqual({ min: 2, max: 32 });
+    expect(reachReason(2)).toBe("Faster energy tops out at every 16 beats. Set Energy to Normal for 32.");
+    expect(reachReason(0.5)).toBe("Calmer energy starts at every 4 beats. Set Energy to Normal for 2.");
+    expect(reachReason(1)).toBeNull();
   });
 });
 
@@ -58,16 +65,18 @@ describe("kind patches", () => {
 });
 
 describe("song patches", () => {
-  it("sets a song's rate; Change them too clears its sections and pins its kinds' sections", () => {
-    const s = settings({ kind_overrides: { drop: { rate: 4 } }, part_overrides: [{ t: 100, rate: 2 }, { t: 20, rate: 2 }] });
+  it("sets a song's rate; Change them too clears its sections and the section types in it, in every song", () => {
+    const s = settings({ kind_overrides: { drop: { rate: 4, ratios: { a: 1 } }, calm: { rate: 32 } }, part_overrides: [{ t: 100, rate: 2 }, { t: 20, rate: 2 }] });
     const keep = songPatch(s, DATA, "s2", { rate: 16 }, false);
     expect(keep).toEqual({ song_overrides: [{ t: 100, rate: 16 }] });
-    const cover = apply(s, songPatch(s, DATA, "s2", { rate: 16 }, true));
-    // Song 2's build loses its own rate, its drop is pinned to the song's value; Song 1 is untouched
+    const p = songPatch(s, DATA, "s2", { rate: 16 }, true);
+    // no pins: the drop kind's rate goes (its mix stays), calm isn't in Song 2; Song 2's build loses its own rate
+    expect(p.kind_overrides).toEqual({ drop: { ratios: { a: 1 } }, calm: { rate: 32 } });
+    expect(p.part_overrides).toEqual([{ t: 20, rate: 2 }]);
+    const cover = apply(s, p);
     expect(effectiveRate({ kind: "section", partId: "b2" }, cover, DATA).beats).toBe(16);
     expect(effectiveRate({ kind: "section", partId: "d2" }, cover, DATA).beats).toBe(16);
     expect(effectiveRate({ kind: "section", partId: "d1" }, cover, DATA).beats).toBe(2);
-    expect(cover.kind_overrides).toEqual({ drop: { rate: 4 } });
   });
 
   it("Auto clears the song's rate", () => {
@@ -111,9 +120,10 @@ describe("beneathQuestion", () => {
     expect(many).toEqual({ text: "2 sections have their own setting.", change: "Change them too", keep: "Keep theirs" });
   });
 
-  it("a kind beneath a song, and a mix value", () => {
+  it("a kind beneath a song says it wins and that changing it changes every song", () => {
     const s = settings({ kind_overrides: { drop: { ratios: { a: 60, b: 40 } } } });
-    const q = beneathQuestion(overridesBeneath({ kind: "song", songId: "s1" }, s, DATA, "ratios"), s, DATA, "ratios");
-    expect(q).toEqual({ text: "All drops has its own setting (60 / 40).", change: "Change it too", keep: "Keep All drops'" });
+    const at = { kind: "song" as const, songId: "s1" };
+    const q = beneathQuestion(overridesBeneath(at, s, DATA, "ratios"), s, DATA, "ratios", at);
+    expect(q).toEqual({ text: "All drops has its own setting (60 / 40), which wins over a song's setting.", change: "Change All drops too — every song", keep: "Keep All drops'" });
   });
 });

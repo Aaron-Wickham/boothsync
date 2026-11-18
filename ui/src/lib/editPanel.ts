@@ -169,3 +169,6 @@ export function syncedCameras(project: Pick<Project, "cameras" | "sync">): Camer
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "0:22:41" (a time in a sentence) */
 export const clockWords = (t: number) => spanTime(t).replace(/\.\d+$/, "");
+
+/** "Locked 1 shot." → "Locked 1 cut.": the Cuts step's one word for a shot (messages, notes, undo labels said aloud) */
+export const cutWords = (text: string) => text.replace(/\b([Ss])hot(s?)\b/g, (_m, s: string, pl: string) => `${s === "S" ? "C" : "c"}ut${pl}`);
