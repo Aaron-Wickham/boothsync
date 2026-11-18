@@ -22,8 +22,10 @@ NAME_MAX = 80
 MAX_OPS = 100
 MAX_CLIPS = 1000
 DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
-BEFORE_BEATS = 32  # a drop clip runs 8 bars before the drop ...
+BEFORE_BEATS = 8  # a drop clip runs 2 bars before the drop ...
 AFTER_BEATS = 64  # ... to 16 bars after it
+CLIP_MIN_S = 15.0  # a clip's edit is 15 to 60 seconds long
+CLIP_MAX_S = 60.0
 SNAP_BEATS = 4  # a span end snaps to a downbeat at most this many beats away
 SNAP_CONFIDENCE = 0.5
 MIN_BEATS = 4  # a clip is at least one bar
@@ -112,7 +114,7 @@ def range_name(a: EffectiveAnalysis | None, start: float, end: float) -> str:
 # ------------------------------------------------------------------ spans
 
 def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, float]:
-    """8 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
+    """2 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
     beats = a.grid.beats
     if not beats:
         return max(0.0, drop.t), min(a.duration_s, drop.t)

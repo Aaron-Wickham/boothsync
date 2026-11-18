@@ -176,3 +176,16 @@ def test_create_never_overwrites_a_project(store, tmp_path):
 def test_create_with_an_unusable_name_uses_the_id(store):
     p = store.create("..")
     assert store.project_dir(p.id) == store.root / p.id
+
+
+def test_old_project_json_loads_with_clip_defaults(store):
+    p = store.create("Gig")
+    f = store.project_dir(p.id) / "project.json"
+    data = json.loads(f.read_text())
+    data.pop("vertical_framing", None)
+    data["clips"] = [{"id": "a" * 12, "start": 0, "end": 20, "source": "span", "created_at": "2026-01-01T00:00:00Z"}]
+    f.write_text(json.dumps(data))
+    loaded = store.load(p.id)
+    c = loaded.clips[0]
+    assert loaded.vertical_framing == {}
+    assert (c.edit_settings, c.effect_settings, c.last_export, c.fade_out_s) == (None, None, None, 2.0)

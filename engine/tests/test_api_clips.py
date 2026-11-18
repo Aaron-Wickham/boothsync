@@ -57,7 +57,7 @@ def test_add_drop_is_one_click_and_saved(client, pid):
     assert body["added"] == c["id"] and body["existing"] is None
     assert (c["name"], c["auto_name"], c["source"], c["song_label"], c["drop_n"]) == (
         "Song 1 · Drop 1", True, "drop", "Song 1", 1)
-    assert c["bars"] == 24.0 and c["start"] == pytest.approx(t - 8 * 4 * 60 / 128, abs=1e-3)
+    assert c["bars"] == 18.0 and c["start"] == pytest.approx(t - 8 * 60 / 128, abs=1e-3)
     assert clips(client, pid) == body["clips"]
     assert [x["id"] for x in project(client, pid)["clips"]] == [c["id"]]
 

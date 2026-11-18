@@ -10,8 +10,10 @@ from setcut.analysis.features import BarFeatures
 from setcut.analysis.grid import Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
 from setcut.analysis.structure import Drop, Song, parts
+from setcut import clips
 from setcut.clips import InvalidOp, OpsBody, TooShort, apply_ops, clip_views, drop_clip_span, snap_span
-from setcut.project.models import AnalysisOverrides, Clip, DropRef, NameOverride
+from setcut.edit.models import Shot
+from setcut.project.models import AnalysisOverrides, Clip, DropRef, Framing, NameOverride, Project, framing_for
 
 BPM = 140.0
 P = 60 / BPM
@@ -62,10 +64,10 @@ def clip(start, end, **kw):
     return Clip(id=kw.pop("id", "aaaaaaaaaaaa"), start=start, end=end, created_at=NOW, **kw)
 
 
-def test_drop_span_is_8_bars_before_and_16_after(a):
+def test_drop_span_is_8_beats_before_and_16_bars_after(a):
     d = a.drops[0]
     s, e = drop_clip_span(a, d)
-    assert s == pytest.approx(d.t - 8 * BAR, abs=1e-3)
+    assert s == pytest.approx(d.t - 8 * P, abs=1e-3)
     assert e == pytest.approx(d.t + 16 * BAR, abs=1e-3)
 
 
@@ -201,7 +203,7 @@ def test_views_resolve_song_drop_and_bars(a):
     assert (v1.id, v1.name, v1.auto_name, v1.song_id, v1.song_label, v1.drop_n) == (
         "aaaaaaaaaaaa", "Song 1 · Drop 1", True, "s1", "Song 1", 1)
     assert v2.name == "Song 2 · Drop 1" and v2.song_id == "s2" and v2.drop_n == 1
-    assert v1.bars == 24.0 and not v1.drop_missing
+    assert v1.bars == 18.0 and not v1.drop_missing
 
 
 def test_renaming_a_song_renames_its_auto_clips():
@@ -248,3 +250,31 @@ def test_clip_view_carries_drop_t_and_created_at_for_restore():
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     (v,) = clip_views([Clip(id="a" * 12, start=1.0, end=9.0, name=None, source="drop", drop_t=5.0, created_at=now)], None)
     assert v.drop_t == 5.0 and v.created_at == now and v.drop_missing
+
+
+def test_clip_new_fields_default_and_fade_out_validates():
+    c = clip(0.0, 20.0)
+    assert (c.edit_settings, c.effect_settings, c.last_export, c.fade_out_s) == (None, None, None, 2.0)
+    assert clip(0.0, 20.0, fade_out_s=4.0).fade_out_s == 4.0
+    for bad in (4.5, 0.75, -0.5):
+        with pytest.raises(ValueError):
+            clip(0.0, 20.0, fade_out_s=bad)
+
+
+def test_framing_bounds_and_project_default():
+    assert Framing().mode == "fixed" and Framing().x == 0.5
+    with pytest.raises(ValueError):
+        Framing(x=1.2)
+    p = Project(id="p", name="n", created_at=NOW, vertical_framing={"c1": Framing(mode="follow", x=0.2)})
+    assert framing_for(p, "c1").mode == "follow"
+    assert framing_for(p, "other") == Framing()
+
+
+def test_shot_without_framing_loads():
+    s = Shot.model_validate({"start": 0, "end": 2, "camera_id": "c1", "recording_id": "r1", "cut": "start"})
+    assert s.framing is None
+    assert Shot.model_validate({**s.model_dump(), "framing": {"x": 0.3}}).framing == Framing(x=0.3)
+
+
+def test_clip_span_constants():
+    assert (clips.CLIP_MIN_S, clips.CLIP_MAX_S, clips.BEFORE_BEATS) == (15.0, 60.0, 8)
