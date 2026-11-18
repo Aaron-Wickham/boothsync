@@ -7,14 +7,14 @@ import MotionLane from "../components/MotionLane";
 import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
 import { CutsPanel } from "../components/CutsPanel";
-import { useCutsLevel } from "../components/cuts/useCutsLevel";
-import { customMarks, whyText } from "../lib/ladder";
+import { MotionPanel } from "../components/MotionPanel";
+import { useLadderLevel } from "../lib/useLadderLevel";
+import { customMarks, motionMarks, whyText } from "../lib/ladder";
 import { useAsk } from "../components/cuts/Ask";
 import { askResetMix } from "../components/cuts/levels";
 
 const NO_MAP = { songs: [], parts: [], drops: [] };
 
-import { PartEffects } from "../components/EffectsSection";
 import { ClipAction, clipAddable } from "../components/ClipAction";
 import { ClipList, ClipsPanel } from "../components/ClipList";
 import { StepTour } from "../components/StepTour";
@@ -959,9 +959,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, onCutsStep, actions, videoView, toggleView, defaults.save, readOnly],
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
-  // ---- the Cuts panel's ladder: the level the selection (or a crumb) picks ----
-  const cuts = useCutsLevel(hasEdit ? editSel : null, map.selection, map.resolved, mapData ?? null, shots);
+  // ---- the Cuts and Motion panels' ladder: the level the selection (or a crumb) picks, one for both steps ----
+  const cuts = useLadderLevel(hasEdit ? editSel : null, map.selection, map.resolved, mapData ?? null, shots);
   const asker = useAsk(JSON.stringify(cuts.level));
+  // a question belongs to the step it was asked on too: another step drops it
+  const { cancel: cancelAsk } = asker;
+  useEffect(() => cancelAsk(), [step, cancelAsk]);
   // the ⋯ menu's Reset camera mix: on Cuts it asks like the panel's Reset to equal (at the whole set)
   resetMix.current = () => {
     if (step !== "cuts" || !editView?.edit) return actions.setRatios({});
@@ -979,12 +982,36 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, [selectShots, setSelection, resetLevel]);
   const playheadIn = !!editSel && editSel.kind === "shot" && t >= editSel.start && t < editSel.end;
   const fxOffNow = !fxPreview.on;
-  // the amber custom dots: sections, songs and cuts with their own setting (Cuts only)
-  const marks = useMemo(() => (step === "cuts" && editView?.edit && mapData ? customMarks(editView.settings, editView.edit, mapData) : undefined), [step, editView, mapData]);
+  // the amber custom dots: sections, songs and cuts with their own setting (Cuts: cut rate and mix; Motion: Motion)
+  const marks = useMemo(
+    () =>
+      editView?.edit && mapData
+        ? step === "cuts"
+          ? customMarks(editView.settings, editView.edit, mapData)
+          : step === "motion"
+            ? motionMarks(editView.effects, editView.edit, mapData)
+            : undefined
+        : undefined,
+    [step, editView, mapData],
+  );
   const cutMarks = useMemo(() => marks?.filter((m) => m.level === "cut").map((m) => m.t), [marks]);
   const ladder = useMemo(
     () =>
-      step === "cuts" && editView?.edit
+      step === "motion" && editView
+        ? (blockedId: string | undefined, engineDown: boolean) => (
+            <MotionPanel
+              view={editView}
+              data={mapData ?? null}
+              level={cuts.level}
+              onLevel={cuts.setLevel}
+              actions={actions}
+              asker={asker}
+              defaults={defaults}
+              engineDown={engineDown}
+              blockedId={blockedId}
+            />
+          )
+        : step === "cuts" && editView?.edit
         ? (blockedId: string | undefined) => (
             <CutsPanel
               project={project}
@@ -1005,10 +1032,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             />
           )
         : undefined,
-    [step, editView, project, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi],
+    [step, editView, project, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi, defaults],
   );
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
-  // the panel beside the video follows the step: Cuts the generator controls, Motion the Effects section, Clips the clip list
+  // the panel beside the video follows the step: Cuts the generator controls, Motion the Motion ladder, Clips the clip list
   const editPanel = showPanel && (step === "cuts" || step === "motion") ? (
     <EditPanel
       step={step}
@@ -1021,7 +1048,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       target={editView?.edit ? target : null}
       menu={editMenu}
       onRetryLoad={retryEdit}
-      defaults={defaults}
       ladder={ladder}
     />
   ) : null;
@@ -1052,10 +1078,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   const projectMixNow = useMemo(() => projectMix(project, editView), [project, editView]);
   const editSettings = editView?.settings;
-  // a part's own controls follow the step too: Cut every and Cameras on Cuts, Effects here on Motion (both on Drops, as before)
-  // (on Cuts a section's Cut every and Camera mix are the panel's Section level)
+  // a part's own Cut every and Cameras show on Drops; on Cuts and Motion a section is a level of the panel
   const partCuts = step === "drops";
-  const partFx = step === "motion" || step === "drops";
   const partExtras = useMemo(
     () =>
       (editView && editSettings) || mapData
@@ -1063,16 +1087,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             // keyed by the part: a pending change flushes into its own part, never the next one
             <Fragment key={part.start}>
               {editView && editSettings && (
-                <>
-                  {hasEdit && partCuts && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />}
-                  {partFx && <PartEffects part={part} view={editView} actions={actions} />}
-                </>
+                hasEdit && partCuts && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />
               )}
               {mapData && <ClipAction spec={partSpec(mapData, part)} ui={clipUi} />}
             </Fragment>
           )
         : undefined,
-    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, mapData, clipUi, partCuts, partFx],
+    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, mapData, clipUi, partCuts],
   );
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
@@ -1172,8 +1193,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const watchK = found.length ? (nextI >= 0 ? nextI : 0) : -1;
   const watchDrop = watchK >= 0 ? found[watchK] : null;
   // the side panel below shows its own amber (Re-run analysis, Make it a drop): the strip then has none
-  // the shot inspector beside the timeline (not on Cuts: a cut is a level of the Cuts panel there)
-  const shotSide = !!editSel && hasEdit && step !== "cuts";
+  // the shot inspector beside the timeline (not on Cuts or Motion: a cut is a level of the panel there)
+  const shotSide = !!editSel && hasEdit && step !== "cuts" && step !== "motion";
   const sideAmber = master !== "unset" && !shotSide && showSongMapSide && sidePrimary(ms, map.analysisJob, map.resolved);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
@@ -1349,7 +1370,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onPan={pan}
         edit={editSlot}
         rows={stepRows(step)}
-        onBackground={step === "cuts" ? onBackground : undefined}
+        onBackground={step === "cuts" || step === "motion" ? onBackground : undefined}
         clipMarks={master !== "unset" ? clipMarks : undefined}
         songMap={{
           head: (

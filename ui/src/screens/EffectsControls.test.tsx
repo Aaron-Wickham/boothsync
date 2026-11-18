@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EffectSettings, EngineEvent, Shot, ShotEffect } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { TIMELINE_SHORTCUTS } from "../lib/shortcuts";
-import { analysisData, drop, part, ready } from "../test/analysisFixtures";
+import { ready } from "../test/analysisFixtures";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
@@ -58,7 +58,7 @@ const mkView = (shots: Shot[] = BASE, effects: EffectSettings = FX, over: Partia
   status: "ready", edit: mkEdit(shots), settings, effects, footage: {}, blocked_reason: null, warning: null, ...over,
 });
 
-/** Motion: the Motion section lives on the Motion step's panel, "Motion here" in its part inspector (Phase 4a). */
+/** Motion: the Motion step's panel; its whole set level holds what the Motion section held (Phase 4c: the ladder, MotionPanel.test). */
 function renderScreen(path = "/p/p1/motion") {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -114,24 +114,23 @@ const selectPart = async (kind: RegExp) => {
 };
 
 describe("Motion section", () => {
-  it("lists Motion on every shot, with no place counts", async () => {
+  it("the whole set shows Motion, its strength and the zoom line, then Show in preview", async () => {
     a.getEdit.mockResolvedValue(mkView(withMotion(BASE)));
     renderScreen();
     const e = await effects();
-    expect(e.getAllByRole("switch").map((s) => s.textContent)).toEqual(["Show in preview", "Motion"]);
-    expect(e.getAllByRole("listitem").filter((li) => li.classList.contains("fx-row"))).toHaveLength(1);
-    expect(e.getByText("Every shot")).toBeInTheDocument();
-    expect(e.getByText("Bigger on drops, gentler in calm parts.")).toBeInTheDocument();
+    expect(e.getAllByRole("switch").map((s) => s.textContent)).toEqual(["Motion", "Show in preview"]);
+    expect(e.getAllByTestId("fx-motion")).toHaveLength(1);
+    expect(e.getByText("Zoom in up to 6% on drops")).toBeInTheDocument();
     expect(await sw("Motion")).toHaveAttribute("aria-checked", "true");
     expect(e.getByRole("slider", { name: "Motion strength" })).toBeEnabled();
   });
 
-  it("an off Motion keeps its place line and disables its slider", async () => {
+  it("an off Motion says so and disables its slider", async () => {
     a.getEdit.mockResolvedValue(mkView(BASE, MOTION_OFF));
     renderScreen();
     const e = await effects();
     expect(await sw("Motion")).toHaveAttribute("aria-checked", "false");
-    expect(e.getByText("Every shot")).toBeInTheDocument();
+    expect(e.getByText("Motion off")).toBeInTheDocument();
     expect(e.getByRole("slider", { name: "Motion strength" })).toBeDisabled();
   });
 
@@ -278,50 +277,8 @@ describe("Use these settings for new projects", () => {
   });
 });
 
-describe("Part inspector: Motion here", () => {
-  const MF = { motion: FX.motion };
-  it("a drop part is Project by default with one summary line, and Custom seeds Motion from the project", async () => {
-    a.patchEffects.mockResolvedValue(mkView(BASE, { ...FX, parts: [{ t: 410, effects: MF }] }));
-    renderScreen();
-    const side = await selectPart(/^Drop, Song 1/);
-    expect(side.getByText("Motion here")).toBeInTheDocument();
-    expect(side.getByRole("radio", { name: "Project" })).toBeChecked();
-    expect(side.getByText("Motion 50")).toBeInTheDocument();
-    fireEvent.click(within(side.getByRole("radiogroup", { name: "Motion here" })).getByRole("radio", { name: "Custom" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 410, effects: { motion: { on: true, intensity: 50 } } }] });
-    const rows = await screen.findByTestId("part-fx");
-    expect(within(rows).getByRole("switch", { name: "Motion" })).toHaveAttribute("aria-checked", "true");
-    expect(within(rows).getAllByRole("switch")).toHaveLength(1);
-  });
-
-  it("the part's Custom Motion off changes only that part: the project's Motion stays on", async () => {
-    const custom: EffectSettings = { ...FX, parts: [{ t: 410, effects: MF }] };
-    a.getEdit.mockResolvedValue(mkView(withMotion(BASE), custom));
-    const off = { ...custom, parts: [{ t: 410, effects: { motion: { on: false, intensity: 50 } } }] };
-    a.patchEffects.mockResolvedValue(mkView(withMotion(BASE), off));
-    renderScreen();
-    await selectPart(/^Drop, Song 1/);
-    const rows = within(await screen.findByTestId("part-fx"));
-    fireEvent.click(rows.getByRole("switch", { name: "Motion" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
-    const sent = a.patchEffects.mock.calls[0][1];
-    expect(Object.keys(sent)).toEqual(["parts"]); // the project's Motion is not touched
-    expect(sent.parts).toEqual(off.parts);
-    expect(await sw("Motion")).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("back to Project drops the override", async () => {
-    const custom: EffectSettings = { ...FX, parts: [{ t: 410, effects: MF }] };
-    a.getEdit.mockResolvedValue(mkView(BASE, custom));
-    a.patchEffects.mockResolvedValue(mkView());
-    renderScreen();
-    const side = await selectPart(/^Drop, Song 1/);
-    fireEvent.click(side.getByRole("radio", { name: "Project" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [] }));
-  });
-
-  it("lives on Motion: on Cuts the part's Cut every is in the Cuts panel, no Motion here, and the panel has no Motion section", async () => {
+describe("Part inspector: no Motion of its own (Motion is set on the Motion step's panel)", () => {
+  it("on Cuts the part's Cut every is in the Cuts panel, and the panel has no Motion", async () => {
     renderScreen("/p/p1/cuts");
     const side = await selectPart(/^Calm, Song 1/);
     expect(side.queryByText("Motion here")).toBeNull();
@@ -331,43 +288,17 @@ describe("Part inspector: Motion here", () => {
     expect(cuts.getByRole("button", { name: "Re-roll this section" })).toBeInTheDocument();
   });
 
-  it("on Motion the part has Motion here and no Cut every", async () => {
+  it("on Motion the part has neither Motion here nor Cut every: the section is a level of the panel", async () => {
     renderScreen();
     const side = await selectPart(/^Calm, Song 1/);
-    expect(side.getByText("Motion here")).toBeInTheDocument();
+    expect(side.queryByText("Motion here")).toBeNull();
     expect(side.queryByRole("radiogroup", { name: "Cut every" })).toBeNull();
-  });
-
-  it("a calm part can have its own Motion", async () => {
-    a.getAnalysis.mockResolvedValue(ready({ ...analysisData(), parts: [part("p1", "calm", 10, 400), part("p2", "drop", 410, 900)], drops: [drop(410, { id: "d1" })] }));
-    a.patchEffects.mockResolvedValue(mkView());
-    renderScreen();
-    const side = await selectPart(/^Calm, Song 1/);
-    expect(side.getByText("Motion here")).toBeInTheDocument();
-    expect(side.getByText("Motion 50")).toBeInTheDocument();
-    fireEvent.click(within(side.getByRole("radiogroup", { name: "Motion here" })).getByRole("radio", { name: "Custom" }));
-    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [{ t: 10, effects: { motion: { on: true, intensity: 50 } } }] }));
-  });
-
-  it("a build and a Groove part show Motion, with no reason about drops", async () => {
-    renderScreen();
-    let side = await selectPart(/^Build, Song 1/);
-    expect(side.getByText("Motion 50")).toBeInTheDocument();
-    expect(side.queryByText(/lead into a drop/)).toBeNull();
-    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Groove, Song 1/ }));
-    side = within(await screen.findByRole("region", { name: "Song map details" }));
-    await waitFor(() => expect(side.getByText("Motion here")).toBeInTheDocument());
-    expect(side.getByText("Motion 50")).toBeInTheDocument();
-  });
-
-  it("with no edit yet it says to generate one", async () => {
-    a.getEdit.mockResolvedValue(mkView(BASE, FX, { status: "none", edit: null }));
-    renderScreen();
-    const side = await selectPart(/^Drop, Song 1/);
-    expect(side.getByText("Generate an edit to use Motion.")).toBeInTheDocument();
+    const p = within(screen.getByRole("region", { name: "Motion controls" }));
+    expect(within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true })).toHaveTextContent("Calm 1 · Song 1");
   });
 });
 
+// on Cuts and Motion a cut is a level of the panel; the shot inspector shows on the other steps (Clips here)
 describe("Shot inspector: the effects line", () => {
   const selectShot = async () => {
     const lane = await screen.findByRole("group", { name: "Edit" });
@@ -379,7 +310,7 @@ describe("Shot inspector: the effects line", () => {
 
   it("names Motion with its direction", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen();
+    renderScreen("/p/p1/clips");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in)");
     expect(within(side).getByTestId("shot-effects")).not.toHaveTextContent("off in preview");
@@ -387,7 +318,7 @@ describe("Shot inspector: the effects line", () => {
 
   it("says off in preview when the preview switch is off", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany()));
-    renderScreen();
+    renderScreen("/p/p1/clips");
     await selectShot();
     key("KeyE", { key: "E", shiftKey: true });
     await waitFor(() => expect(screen.getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom in) · off in preview"));
@@ -395,13 +326,13 @@ describe("Shot inspector: the effects line", () => {
 
   it("says zoom out for an out shot", async () => {
     a.getEdit.mockResolvedValue(mkView(withMany("out")));
-    renderScreen();
+    renderScreen("/p/p1/clips");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: Motion (zoom out)");
   });
 
   it("None for a shot without effects", async () => {
-    renderScreen();
+    renderScreen("/p/p1/clips");
     const side = await selectShot();
     expect(within(side).getByTestId("shot-effects")).toHaveTextContent("Effects: None");
   });

@@ -65,6 +65,11 @@ export interface EditHook {
   setSettings: (patch: EditSettingsPatch, label?: string) => Promise<boolean>;
   /** Save effect settings (any kinds; `parts` replaces the list). The cut is untouched; the engine places the effects again. */
   setEffects: (patch: EffectSettingsPatch, label?: string) => Promise<boolean>;
+  /**
+   * Effect settings and shot ops together, one undo step (Motion's "Change them too": the patch, then
+   * the cuts' `set_motion` clears). Either may be empty; undo puts both back.
+   */
+  setEffectsAndOps: (patch: EffectSettingsPatch, ops: ShotOp[], label: string) => Promise<boolean>;
   /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
   applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
   undo: () => Promise<boolean>;
@@ -304,6 +309,31 @@ export function useEdit(projectId: string): EditHook {
     [mutate, record],
   );
 
+  const setEffectsAndOps = useCallback(
+    async (patch: EffectSettingsPatch, ops: ShotOp[], label: string) => {
+      const both = Object.keys(patch).length > 0 && ops.length > 0;
+      let took = false;
+      return mutate(() => ({
+        // the settings first, then the cuts: a failure after the first leaves the engine changed (still one step back)
+        call: async () => {
+          let v: EditView | null = null;
+          if (Object.keys(patch).length) {
+            v = await api.patchEffects(idRef.current, patch);
+            took = true;
+          }
+          if (ops.length) v = await api.patchShots(idRef.current, ops);
+          return v!;
+        },
+        partial: () => both && took,
+        recordPartial: true,
+        refusable: !both,
+        optimistic: (v) => applyOpsOptimistic({ ...v, effects: { ...v.effects, ...patch } }, ops),
+        onDone: (prev) => record(label, prev),
+      }));
+    },
+    [mutate, record],
+  );
+
   const generate = useCallback(
     async (opts: GenerateOptions = {}) => {
       const body: GenerateBody = {};
@@ -406,6 +436,7 @@ export function useEdit(projectId: string): EditHook {
       generate,
       setSettings,
       setEffects,
+      setEffectsAndOps,
       applyOps,
       undo,
       redo,
@@ -420,6 +451,6 @@ export function useEdit(projectId: string): EditHook {
       refetch,
       clearRedo,
     }),
-    [view, error, failure, refused, pending, generate, setSettings, setEffects, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo],
+    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo],
   );
 }

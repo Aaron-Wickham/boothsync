@@ -1,15 +1,15 @@
 /**
- * Which ladder level the Cuts panel shows. The selection decides: nothing → whole set, a section →
- * that section, a song → that song, one cut → that cut, several cuts or sections → a range (a drop
+ * Which ladder level the Cuts and Motion panels show (one level for both steps). The selection
+ * decides: nothing → whole set, a section → that section, a song → that song, one cut → that cut, several cuts or sections → a range (a drop
  * flag → the section it starts). A crumb or a Section types row moves the panel to another level
  * until the selection changes.
  */
 import { useCallback, useMemo, useState } from "react";
-import type { AnalysisData, Shot } from "../../api/types";
-import { shotAt } from "../../lib/edit";
-import type { EditSelection } from "../../lib/editSelection";
-import type { Level } from "../../lib/ladder";
-import type { Resolved, Selection } from "../../lib/songMap";
+import type { AnalysisData, Shot } from "../api/types";
+import { shotAt } from "./edit";
+import type { EditSelection } from "./editSelection";
+import type { Level } from "./ladder";
+import type { Resolved, Selection } from "./songMap";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 const SET: Level = { kind: "set" };
@@ -58,7 +58,7 @@ const sameEdit = (a: EditSelection | null, b: EditSelection | null) =>
   a === b || (!!a && !!b && a.kind === b.kind && Math.abs(a.start - b.start) < EPS && Math.abs(a.end - b.end) < EPS);
 const sameMap = (a: Selection | null, b: Selection | null) => a === b || (!!a && !!b && a.kind === b.kind && a.t === b.t && a.t2 === b.t2);
 
-export function useCutsLevel(editSel: EditSelection | null, mapSel: Selection | null, resolved: Resolved | null, data: Data | null, shots: Shot[]) {
+export function useLadderLevel(editSel: EditSelection | null, mapSel: Selection | null, resolved: Resolved | null, data: Data | null, shots: Shot[]) {
   const [moved, setMoved] = useState<{ level: Level; e: EditSelection | null; m: Selection | null } | null>(null);
   const fromSel = useMemo(() => levelOf(editSel, resolved, data, shots), [editSel, resolved, data, shots]);
   const want = moved && sameEdit(moved.e, editSel) && sameMap(moved.m, mapSel) ? moved.level : fromSel;

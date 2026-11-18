@@ -77,6 +77,11 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   if (first.op === "lock") return `Lock ${shots_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "unlock") return `Unlock ${shots_(overlapping(shots, first.start, first.end))}`;
   if (first.op === "set_camera") return "Set camera";
+  if (first.op === "set_motion") {
+    if (ops.length > 1) return `Change Motion for ${ops.length} cuts`;
+    const at = shotAt(shots, first.t);
+    return at ? `Change Motion for Cut ${shots.indexOf(at) + 1}` : "Change a cut's Motion";
+  }
   if (first.op === "move_edge") return "Move a cut";
   if (first.op === "set_length" || first.op === "split" || first.op === "merge_next") {
     const at = shotAt(shots, first.t);
@@ -160,6 +165,8 @@ export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
           s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, camera_id: op.camera_id, locked: true } : s,
         ),
       };
+    } else if (op.op === "set_motion") {
+      next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, motion: op.motion, locked: true } : s)) };
     } else if (op.op === "restore") {
       next = { ...next, shots: op.edit.shots, settings: op.edit.settings, seed: op.edit.seed };
     }
