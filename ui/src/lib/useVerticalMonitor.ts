@@ -65,8 +65,22 @@ export interface FramingTarget {
   strip: { left: number; width: number };
 }
 
+/** a framing request that failed, in plain words, with the engine's words under Details */
+export interface FramingProblem {
+  text: string;
+  detail: string | null;
+  /** null for a refusal: the same request would be refused again */
+  retry: (() => void) | null;
+}
+
+export const CHANGE_FAILED = "Couldn't change the framing.";
+export const FIND_FAILED = "Couldn't start finding people.";
+export const LOAD_FAILED = "Couldn't load the framing.";
+
 export interface VerticalMonitor {
   frame: FrameFn | null;
+  /** the last framing request failed (cleared by the next success) */
+  problem: FramingProblem | null;
   monitor: MonitorView | null;
   target: FramingTarget | null;
   /** a drag in progress (drawn at once, sent on release), or null to drop it */
@@ -153,12 +167,14 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       const f = framingOf(s, cams);
       const x = own ?? f.x;
       const sync = project.sync[src.recId];
-      const p = f.mode === "follow" ? peopleFor(s) : null;
+      // while dragging, the window sits at the dragged x (no path per pointer move); the path follows on release
+      const p = f.mode === "follow" && own === null ? peopleFor(s) : null;
       if (!p || !sync || !clip) return { x, follow: null, recT: 0 };
       const key = `${s.start}|${s.end}|${src.recId}|${x}|${JSON.stringify(s.effects)}|${clip.start}|${clip.end}|${fps}`;
       let path = paths.current.map.get(key);
       if (!path) {
         path = cutFollowPath({ shot: s, clip, fps, sync, people: p, startX: x, srcW: src.srcW, srcH: src.srcH });
+        if (paths.current.map.size >= 64) paths.current.map.clear();
         paths.current.map.set(key, path);
       }
       const recT = toRecording(sync, at);
@@ -245,6 +261,17 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const live2 = useRef({ atCut, camId, target, targetSrc, applyOps: a.applyOps, framing });
   live2.current = { atCut, camId, target, targetSrc, applyOps: a.applyOps, framing };
 
+  const [lastAsk, setAsked] = useState<{ kind: "change" | "find"; again: () => Promise<boolean> } | null>(null);
+  const err = framing.error;
+  let problem: FramingProblem | null = null;
+  if (on && err) {
+    const passing = err.status === 0 || err.status >= 500; // the engine away or failing: worth another go
+    const detail = err.reason || err.detail || err.code || null;
+    if (lastAsk?.kind === "find") problem = { text: FIND_FAILED, detail, retry: () => void lastAsk.again() };
+    else if (lastAsk?.kind === "change") problem = { text: CHANGE_FAILED, detail, retry: passing ? () => void lastAsk.again() : null };
+    else problem = { text: LOAD_FAILED, detail, retry: () => void framing.refetch() };
+  }
+
   const send = useCallback((patch: Partial<Framing> | null): Promise<boolean> => {
     const k = live2.current;
     if (!k.target || !k.camId) return Promise.resolve(false);
@@ -253,7 +280,10 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       return k.applyOps([{ op: "set_framing", t: k.atCut.start, framing }], patch === null ? CUT_FRAMING_BACK_LABEL : CUT_FRAMING_LABEL);
     }
     if (patch === null) return Promise.resolve(false);
-    return k.framing.set(k.camId, patch);
+    const camId = k.camId;
+    const go = () => k.framing.set(camId, patch);
+    setAsked({ kind: "change", again: go });
+    return go();
   }, []);
 
   const preview = useCallback((x: number | null) => setDragging(x), []);
@@ -277,7 +307,11 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const back = useCallback(() => send(null), [send]);
   const findPeople = useCallback(() => {
     const k = live2.current;
-    return k.camId ? k.framing.findPeople(k.camId) : Promise.resolve(false);
+    if (!k.camId) return Promise.resolve(false);
+    const camId = k.camId;
+    const go = () => k.framing.findPeople(camId);
+    setAsked({ kind: "find", again: go });
+    return go();
   }, []);
   const xAfterDrag = useCallback((fromX: number, dx: number) => {
     const k = live2.current;
@@ -287,5 +321,5 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     return dragX(fromX + dx / pic.width, s.srcW, s.srcH);
   }, []);
 
-  return { frame, monitor, target, preview, setX, setMode, step, back, findPeople, xAfterDrag };
+  return { frame, problem, monitor, target, preview, setX, setMode, step, back, findPeople, xAfterDrag };
 }

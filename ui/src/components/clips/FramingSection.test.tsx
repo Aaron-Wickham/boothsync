@@ -69,4 +69,24 @@ describe("FramingSection", () => {
     expect(screen.getByRole("button", { name: "Move the window left" })).toBeDisabled();
     expect(screen.getByText("The engine isn't running.")).toBeInTheDocument();
   });
+
+  it("says a failed request plainly, with Details and Try again", () => {
+    const retry = vi.fn();
+    render(
+      <FramingSection target={target()} chip={null} note="" blocked={null} onMode={vi.fn()} onStep={vi.fn()} onBack={vi.fn()} onFindPeople={vi.fn()} problem={{ text: "Couldn't start finding people.", detail: "queue full", retry }} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't start finding people.");
+    expect(screen.getByText("Details")).toBeInTheDocument();
+    expect(screen.getByText("queue full")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("a refusal has no Try again", () => {
+    render(
+      <FramingSection target={target()} chip={null} note="" blocked={null} onMode={vi.fn()} onStep={vi.fn()} onBack={vi.fn()} onFindPeople={vi.fn()} problem={{ text: "Couldn't change the framing.", detail: null, retry: null }} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't change the framing.");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 });

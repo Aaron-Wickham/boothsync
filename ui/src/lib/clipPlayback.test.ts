@@ -17,10 +17,12 @@ describe("clipMasterGain", () => {
     expect(clipMasterGain(115, clip, F)).toBe(1);
   });
 
-  it("falls on the equal-power curve over the fade out", () => {
-    expect(clipMasterGain(128, clip, F)).toBe(1);
-    expect(clipMasterGain(129, clip, F)).toBeCloseTo(riseCurve(0.5, "equal_power"), 9);
-    expect(clipMasterGain(129, clip, F)).toBeCloseTo(Math.SQRT1_2, 9);
+  it("falls on the equal-power curve over the fade out, silent on the last frame as the export keys it", () => {
+    expect(clipMasterGain(128 - F, clip, F)).toBe(1);
+    expect(clipMasterGain(129 - F, clip, F)).toBeCloseTo(riseCurve(0.5, "equal_power"), 9);
+    expect(clipMasterGain(129 - F, clip, F)).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(clipMasterGain(130 - F, clip, F)).toBeCloseTo(0, 9);
+    expect(clipMasterGain(130 - F / 2, clip, F)).toBe(0);
     expect(clipMasterGain(130, clip, F)).toBe(0);
   });
 
@@ -36,5 +38,12 @@ describe("loopTime", () => {
     expect(loopTime(129.9, clip)).toBeNull();
     expect(loopTime(130, clip)).toBe(100);
     expect(loopTime(131.2, clip)).toBe(100);
+  });
+
+  it("brings a playhead sought before the start back to it, not a hair's rounding", () => {
+    expect(loopTime(90, clip)).toBe(100);
+    expect(loopTime(99.9, clip)).toBe(100);
+    expect(loopTime(100 - 1e-6, clip)).toBeNull();
+    expect(loopTime(100, clip)).toBeNull();
   });
 });

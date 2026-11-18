@@ -375,4 +375,28 @@ describe("review fixes", () => {
     key("KeyF", { key: "f" });
     expect(box).toBeChecked();
   });
+
+  it("a refused framing change snaps back and says so", async () => {
+    renderAt();
+    const p = await panel();
+    const framing = within(await p.findByRole("group", { name: "Framing" }));
+    a.patchFraming.mockRejectedValue(new ApiError(409, "refused", "", "Cam 1 is not in this project."));
+    fireEvent.click(framing.getByRole("button", { name: "Move the window right" }));
+    expect(await framing.findByRole("alert")).toHaveTextContent("Couldn't change the framing.");
+    expect(framing.getByText("Cam 1 is not in this project.")).toBeInTheDocument();
+  });
+
+  it("turns the monitor vertical (Program) while a clip is open, and gives the cameras back after", async () => {
+    localStorage.setItem("setcut:view:p1", "cameras");
+    renderAt();
+    await panel();
+    expect(await screen.findByRole("region", { name: "Program" })).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: /Program|view/i })).toBeNull();
+    key("KeyP", { key: "p" });
+    expect(screen.getByRole("region", { name: "Program" })).toBeInTheDocument();
+    key("Escape");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
+    expect(await screen.findByRole("region", { name: "Cameras" })).toBeInTheDocument();
+    expect(localStorage.getItem("setcut:view:p1")).toBe("cameras");
+  });
 });

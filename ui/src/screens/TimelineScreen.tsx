@@ -194,6 +194,8 @@ function release(el: HTMLMediaElement) {
   el.load();
 }
 
+/** P with a clip open: the monitor stays vertical */
+export const CLIP_VIEW_NOTE = "With a clip open the monitor shows what Premiere gets. Go back to All clips to see every camera.";
 /** the Framing section's note while the monitor shows no picture to drag */
 const FRAMING_HINT = "Drag the picture, or use ◀ ▶. Set once per camera; nudge single cuts from the cut.";
 
@@ -619,7 +621,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const [pref, setPref] = useState<{ id: string; v: VideoView | null }>(() => ({ id: project.id, v: readViewPref(project.id) }));
   if (pref.id !== project.id) setPref({ id: project.id, v: readViewPref(project.id) }); // another project: read its choice once
   const stored = pref.id === project.id ? pref.v : null;
-  const videoView: VideoView = hasEdit ? (stored ?? "program") : "cameras";
+  // a clip open turns the monitor vertical (Program, what Premiere gets); the stored choice comes back when it closes
+  const videoView: VideoView = hasEdit ? (clipOpen ? "program" : (stored ?? "program")) : "cameras";
   useEffect(() => {
     // the first edit switches to Program, once; after that the choice is the user's
     // (a late effect never overwrites a choice made meanwhile: re-check storage and the latest state)
@@ -905,7 +908,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const tStart = editSel ? editSel.start : sel?.kind === "part" ? sel.part.start : sel?.kind === "range" ? sel.start : null;
   const tEnd = editSel ? editSel.end : sel?.kind === "part" ? sel.part.end : sel?.kind === "range" ? sel.end : null;
   const target = useMemo<EditRange | null>(() => (tStart !== null && tEnd !== null ? { start: tStart, end: tEnd } : null), [tStart, tEnd]);
-  const toggleView = useCallback(() => setVideoView(videoView === "program" ? "cameras" : "program"), [setVideoView, videoView]);
+  const toggleView = useCallback(
+    () => (clipOpen ? speak(CLIP_VIEW_NOTE) : setVideoView(videoView === "program" ? "cameras" : "program")),
+    [setVideoView, videoView, clipOpen, speak],
+  );
   // ⇧E: Effects in preview (app-wide, not undoable)
   const toggleFx = () => {
     const next = !fxPreview.on;
@@ -1163,7 +1169,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       { label: "Unlock all cuts…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios || oneCamera, run: () => resetMix.current() },
       ...(clipOpen ? [] : [{ label: "Use these settings for new projects", disabled: readOnly, run: defaults.save }]),
-      { label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView },
+      ...(clipOpen ? [] : [{ label: videoView === "program" ? "Show Cameras" : "Show Program", run: toggleView }]),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [history, shots.length, lockedN, wholeSetStart, wholeSetEnd, noRatios, oneCamera, actions, videoView, toggleView, defaults.save, readOnly, clipOpen],
@@ -1561,6 +1567,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             onStep={(d) => void vertical.step(d)}
             onBack={() => void vertical.back()}
             onFindPeople={() => void vertical.findPeople()}
+            problem={vertical.problem}
           />
         )
       }
@@ -1770,7 +1777,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         onFit={fit}
         canZoom={canZoom}
         onFollow={following ? null : followNow}
-        viewMode={hasEdit ? { value: videoView, onChange: setVideoView } : null}
+        viewMode={hasEdit && !clipOpen ? { value: videoView, onChange: setVideoView } : null}
         history={history}
         shows={shows}
         views={clipOpen ? clipViews : exportViews}

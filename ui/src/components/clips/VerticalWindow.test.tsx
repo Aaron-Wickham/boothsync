@@ -4,7 +4,7 @@ import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
 import { clampX, fit } from "../../lib/framing";
 import { ProgramFx } from "../../lib/useProgramEffects";
 import type { FramingHook } from "../../lib/useFraming";
-import { CUT_FRAMING_LABEL, NOBODY_TEXT, useVerticalMonitor, type MonitorView } from "../../lib/useVerticalMonitor";
+import { CHANGE_FAILED, CUT_FRAMING_LABEL, FIND_FAILED, NOBODY_TEXT, useVerticalMonitor, type MonitorView } from "../../lib/useVerticalMonitor";
 import { cutFollowPath, pathX, pictureSpan, pictureToTile, stepX, windowAt } from "../../lib/verticalWindow";
 import { PREMIERE_CHIP, VerticalWindow } from "./VerticalWindow";
 
@@ -12,7 +12,7 @@ vi.mock("../../api/client", async (orig) => {
   const real = await orig<typeof import("../../api/client")>();
   return { ...real, api: { peopleSamples: vi.fn() } };
 });
-import { api } from "../../api/client";
+import { api, ApiError } from "../../api/client";
 
 const W = 5312;
 const H = 2988; // GoPro 5.3K 16:9, as framing.test.ts
@@ -189,5 +189,36 @@ describe("useVerticalMonitor", () => {
     close(hook.result.current.monitor!.window.x, pathX(path, 108));
     expect(pathX(path, 108)).toBeGreaterThan(0.3); // on its way to the DJ at 0.7
     expect(hook.result.current.monitor!.followed).not.toBeNull();
+  });
+
+  it("a Follow drag draws the window at the dragged x, and follows again from there on release", async () => {
+    const samples: PeopleSamples = { rate: 4, samples: Array.from({ length: 600 * 4 }, () => [{ x: 0.7, w: 0.1, h: 0.4, conf: 0.9 }]) };
+    vi.mocked(api.peopleSamples).mockResolvedValue(samples);
+    const { hook } = mount({ kind: "set" }, fakeFraming({ c1: { mode: "follow", x: 0.3 } }, { c1: "done" }), 108);
+    await vi.waitFor(() => expect(hook.result.current.monitor?.followed).not.toBeNull());
+    act(() => hook.result.current.preview(0.45));
+    close(hook.result.current.monitor!.window.x, 0.45); // no path per pointer move
+    expect(hook.result.current.monitor!.followed).toBeNull();
+    close(hook.result.current.target!.framing.x, 0.45);
+  });
+
+  it("a refused or failed framing request is said, with the engine's words and Try again where it helps", async () => {
+    const framing = fakeFraming();
+    const applyOps = vi.fn().mockResolvedValue(true);
+    const args = (f: FramingHook) => ({ projectId: "p1", on: true, project, clip: { start: 100, end: 120 }, fps: 30, shot: shotAt(105), t: 105, zoom: 1, clipShots: SHOTS, level: { kind: "set" } as const, framing: f, applyOps });
+    const hook = renderHook((f: FramingHook) => useVerticalMonitor(args(f)), { initialProps: framing });
+    expect(hook.result.current.problem).toBeNull();
+    await act(() => hook.result.current.setX(0.3));
+    hook.rerender({ ...framing, error: new ApiError(409, "refused", "", "That camera is gone.") } as FramingHook);
+    expect(hook.result.current.problem).toMatchObject({ text: CHANGE_FAILED, detail: "That camera is gone.", retry: null });
+    hook.rerender({ ...framing, error: new ApiError(0, "network", "offline") } as FramingHook);
+    act(() => hook.result.current.problem!.retry!());
+    expect(framing.set).toHaveBeenCalledTimes(2);
+    expect(framing.set).toHaveBeenLastCalledWith("c1", { x: 0.3 });
+    await act(() => hook.result.current.findPeople());
+    hook.rerender({ ...framing, error: new ApiError(500, "job_failed", "queue full") } as FramingHook);
+    expect(hook.result.current.problem).toMatchObject({ text: FIND_FAILED, detail: "queue full" });
+    act(() => hook.result.current.problem!.retry!());
+    expect(framing.findPeople).toHaveBeenCalledTimes(2);
   });
 });

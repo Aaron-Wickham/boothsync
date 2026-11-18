@@ -7,7 +7,7 @@
  */
 import { useId } from "react";
 import type { Framing } from "../../api/types";
-import type { FramingTarget } from "../../lib/useVerticalMonitor";
+import type { FramingProblem, FramingTarget } from "../../lib/useVerticalMonitor";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import CamChip from "../CamChip";
 import type { CamChipInfo } from "../Lane";
@@ -32,9 +32,11 @@ interface Props {
   onStep: (dir: -1 | 1) => void;
   onBack: () => void;
   onFindPeople: () => void;
+  /** the last framing request failed */
+  problem?: FramingProblem | null;
 }
 
-export function FramingSection({ target, chip, note, blocked, onMode, onStep, onBack, onFindPeople }: Props) {
+export function FramingSection({ target, chip, note, blocked, onMode, onStep, onBack, onFindPeople, problem = null }: Props) {
   const uid = useId();
   const blockedId = blocked ? `${uid}-blocked` : undefined;
   const label = target.cameraLabel;
@@ -79,6 +81,24 @@ export function FramingSection({ target, chip, note, blocked, onMode, onStep, on
         </div>
       )}
       {blocked && <Why id={blockedId!}>{blocked}</Why>}
+      {problem && (
+        <div className="notice error" role="alert">
+          <div className="grow stack-tight">
+            <p>{problem.text}</p>
+            {problem.detail && (
+              <details className="reason-why warn-more">
+                <summary>Details</summary>
+                <pre className="mono">{problem.detail}</pre>
+              </details>
+            )}
+          </div>
+          {problem.retry && (
+            <button type="button" className="btn" disabled={off} aria-describedby={blockedId} onClick={problem.retry}>
+              Try again
+            </button>
+          )}
+        </div>
+      )}
       <Segmented label={target.cut ? "This cut's framing mode" : "Framing mode"} options={MODES} value={target.framing.mode} onChange={onMode} disabled={off} describedBy={blockedId} />
       <div className="row framing-slider">
         <button type="button" className="btn sm" aria-label="Move the window left" disabled={off} aria-describedby={blockedId} onClick={() => onStep(-1)}>
