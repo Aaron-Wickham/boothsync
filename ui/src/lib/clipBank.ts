@@ -86,8 +86,6 @@ export function clipLength(c: Clip, a: AnalysisData | null): string {
   return `${c.bars} bars`;
 }
 
-export const clipFacts = (c: Clip, a: AnalysisData | null) => `${clipSong(c, a)} · ${clipLength(c, a)} · ${hms(c.start)}–${hms(c.end)}`;
-
 /** The row button's accessible name. */
 export const clipLabel = (c: Clip, a: AnalysisData | null) =>
   `${c.name}, ${clipSong(c, a)}, ${clipLength(c, a)}, ${hms(c.start)} to ${hms(c.end)}${c.drop_missing ? ", its drop is gone from the song map" : ""}`;

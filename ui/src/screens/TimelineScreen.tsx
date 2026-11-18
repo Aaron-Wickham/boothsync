@@ -23,8 +23,9 @@ import { askResetMix } from "../components/cuts/levels";
 
 const NO_MAP = { songs: [], parts: [], drops: [] };
 
-import { ClipAction, clipAddable } from "../components/ClipAction";
-import { ClipList, ClipsPanel } from "../components/ClipList";
+import { ClipAction } from "../components/ClipAction";
+import { ClipList } from "../components/ClipList";
+import { ClipOpenPanel, ClipsListPanel } from "../components/clips/ClipsListPanel";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
@@ -55,13 +56,14 @@ import { ENGINE_DOWN, partSpec, sameSpan, specFor } from "../lib/clipBank";
 import { useClipBank } from "../lib/useClipBank";
 import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
+import { clipsStepDone, clipsStrip as clipsStripWords, latestClipExport, type ClipsStripState } from "../lib/clipsStep";
 import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping } from "../lib/shortcuts";
 import { useSetTimelineStatus } from "../lib/timelineStatus";
-import type { TimelineStep } from "../lib/timelineStep";
+import { useOpenClipId, type TimelineStep } from "../lib/timelineStep";
 import { stepRows } from "../lib/stepRows";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
@@ -666,6 +668,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // ---- the clip bank: the list, Add as clip, the Clips step (UX spec e, f, g) ----
   const clipsHook = useClips(project.id);
   const onClips = step === "clips";
+  const openClipId = useOpenClipId();
+  // the step bar ticks Clips once every clip is exported since it last changed (unknown until the bank is read)
+  const clipsDone = clipsHook.status === "ready" ? clipsStepDone(clipsHook.clips) : undefined;
+  useEffect(() => {
+    if (clipsDone !== undefined) setStatus({ clipsDone });
+  }, [clipsDone, setStatus]);
   const navigate = useNavigate();
   const revealExport = useRevealExport(project.id);
   /** the last of Drops / Cuts / Motion shown: where ⇧C from Clips goes back to (never Export: it edits nothing) */
@@ -1029,9 +1037,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     () => clipsHook.clips.map((c) => ({ id: c.id, start: c.start, end: c.end, current: isCurrentClip(c) })),
     [clipsHook.clips, isCurrentClip],
   );
+  const openClip = useCallback((c: Clip) => navigate(`/p/${project.id}/clips/${encodeURIComponent(c.id)}`), [navigate, project.id]);
+  // a stand-in for the clip's first frame until there is a frame to show: the colour of the set's camera at its start
+  const clipThumb = useCallback((c: Clip) => cameraColor(project.cameras, shotAt(shots, c.start)?.camera_id ?? null), [project.cameras, shots]);
   const clipList = useMemo(
-    () => <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} say={speak} focusReq={clipFocus} />,
-    [clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, speak, clipFocus],
+    () => (
+      <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} onOpen={openClip} thumbColor={clipThumb} say={speak} focusReq={clipFocus} />
+    ),
+    [clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, openClip, clipThumb, speak, clipFocus],
   );
 
   // ---- the generator controls, the shot menu and the inspector ----
@@ -1357,18 +1370,45 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           ) : null,
         )
       : null;
-  const clipsStrip =
-    onClips && master !== "unset" && lanes.length > 0
-      ? stepLine(
-          "Pick 15–60 s around a drop. Clips get their own edit later.",
-          clipAddable(clipSpec, clipUi) && !sideAmber ? (
-            <Button variant="primary" onClick={() => clipUi.add(clipSpec)}>
-              ＋ Add as clip
-            </Button>
-          ) : undefined,
-        )
-      : null;
-  const clipsPanel = onClips && master !== "unset" && lanes.length > 0 ? <ClipsPanel count={clipsHook.clips.length}>{clipList}</ClipsPanel> : null;
+  // the Clips strip never has an amber: the panel's Export all clips (or Add a clip for every drop) is the one
+  const clipsOn = onClips && master !== "unset" && lanes.length > 0;
+  const clipsState: ClipsStripState =
+    ms.phase !== "loading" && !mapData
+      ? { kind: "no-analysis" }
+      : openClipId
+        ? { kind: "open" }
+        : !clipsHook.clips.length
+          ? { kind: "empty" }
+          : clipsDone
+            ? { kind: "exported" }
+            : { kind: "list", count: clipsHook.clips.length };
+  const clipsWords = clipsStripWords(clipsState);
+  const clipsExported = clipsState.kind === "exported" ? latestClipExport(clipsHook.clips) : null;
+  const clipsStrip = clipsOn ? (
+    <div className="step-strip clips-strip">
+      <NextStepStrip
+        title={clipsWords.title}
+        secondary={
+          clipsWords.link ? (
+            <Link className="next-step-link" to={`/p/${project.id}/drops`}>
+              Go to Drops
+            </Link>
+          ) : clipsExported ? (
+            <Button onClick={() => revealExport(clipsExported)}>Show in Finder</Button>
+          ) : undefined
+        }
+      >
+        {clipsWords.body}
+      </NextStepStrip>
+    </div>
+  ) : null;
+  const clipsPanel = !clipsOn ? null : openClipId ? (
+    <ClipOpenPanel projectId={project.id} clip={clipsHook.clips.find((c) => c.id === openClipId) ?? null} loading={clipsHook.status === "loading"} />
+  ) : (
+    <ClipsListPanel projectId={project.id} hook={clipsHook} blocked={clipUi.blocked} say={speak} quiet={!!sideAmber}>
+      {clipList}
+    </ClipsListPanel>
+  );
   // ---- the Export step: the panel has the one amber (Export to Premiere); the strip says what to do, plainly ----
   const onExport = step === "export";
   const exportView = exportHook.view;

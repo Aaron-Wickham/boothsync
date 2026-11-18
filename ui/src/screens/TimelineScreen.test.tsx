@@ -1517,24 +1517,28 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(0);
   });
 
-  it("Clips: the clip list, no tabs; Add as clip is the strip's amber only while something addable is selected", async () => {
+  // Clips spec §5: the strip only says what to do; the panel holds the one amber (Add a clip for every drop with no clips,
+  // Export all clips once there are some). Add as clip stays in the song map panel and on C.
+  it("Clips: the clip list, no tabs; the strip has no button and the panel's Add a clip for every drop is the amber", async () => {
     noEdit();
-    vi.spyOn(api, "patchClips").mockResolvedValue({ clips: [], added: null, existing: null });
+    vi.spyOn(api, "patchClips").mockResolvedValue({ clips: [], added: [], existing: null });
     renderScreen("/p/p1/clips");
     const panel = await screen.findByRole("region", { name: "Clips" });
     expect(await within(panel).findByText(/^No clips yet\./)).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).toBeNull();
-    expect(strip()).toHaveTextContent("Pick 15–60 s around a drop. Clips get their own edit later.");
+    expect(strip()).toHaveTextContent("Make a clip for each drop, or drag across the timeline and press C.");
     expect(within(strip()).queryByRole("button")).toBeNull();
-    fireEvent.click(within(await screen.findByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
-    const add = await within(strip()).findByRole("button", { name: "＋ Add as clip" });
+    const add = within(panel).getByRole("button", { name: "+ Add a clip for every drop" });
     expect(add).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
+    fireEvent.click(within(await screen.findByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    expect(within(strip()).queryByRole("button")).toBeNull(); // selecting a drop adds no strip button
+    expect(primaries()).toHaveLength(1);
     fireEvent.click(add);
-    await waitFor(() => expect(api.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]));
+    await waitFor(() => expect(api.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]));
   });
 
-  it("Clips with a stale analysis: the side panel's Re-run analysis is the one amber, so Add as clip stays off the strip", async () => {
+  it("Clips with a stale analysis: the side panel's Re-run analysis is the one amber, so the Clips panel's goes plain", async () => {
     noEdit();
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
     renderScreen("/p/p1/clips");
@@ -1543,7 +1547,8 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await within(side).findByRole("button", { name: "Re-run analysis" });
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Song map details" })).getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument());
-    expect(within(strip()).queryByRole("button", { name: "＋ Add as clip" })).toBeNull();
+    expect(within(strip()).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "+ Add a clip for every drop" })).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 

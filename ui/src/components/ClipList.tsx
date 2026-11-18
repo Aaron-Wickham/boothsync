@@ -1,13 +1,15 @@
 /**
- * The clip bank (Phase 2c UX spec): "Add as clip" wherever a drop, part or range is shown, and the Clips step's list
- * beside the video. Rendering clips is Phase 4; nothing here touches the edit.
+ * The clip bank (Phase 2c UX spec, Clips spec §5.1): the Clips step's list beside the video, one row per vertical
+ * clip with its length, a thumbnail, its state and Open. The panel around it is `clips/ClipsListPanel`.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { AnalysisData, Clip } from "../api/types";
-import { clipFacts, clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
+import { clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
 import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
+import { clipLengthLine, clipRowState } from "../lib/clipsStep";
 import type { ClipUi } from "../lib/useClipBank";
 import type { ClipsHook } from "../lib/useClips";
+import { Button } from "../ui/Button";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
 // ---- the Clips list ---------------------------------------------------------------------------------------
@@ -19,6 +21,10 @@ interface ListProps {
   isCurrent: (c: Clip) => boolean;
   onJump: (c: Clip) => void;
   onPlay: (c: Clip) => void;
+  /** open the clip (/p/:id/clips/:clipId) */
+  onOpen: (c: Clip) => void;
+  /** the thumbnail's colour: the camera on screen at the clip's start */
+  thumbColor: (c: Clip) => string;
   say: (text: string) => void;
   /** the row to focus when `token` changes (Show in clips, ⇧C) */
   focusReq: { id: string | null; token: number };
@@ -95,7 +101,7 @@ function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoNa
 }
 
 /** The rows, newest-looking last: sorted by start. Keys on the list: ↑ ↓ move, ↵ jumps (the button), R renames, ⌫ deletes. */
-export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focusReq }: ListProps) {
+export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, onOpen, thumbColor, say, focusReq }: ListProps) {
   const rows = [...hook.clips].sort(byStart);
   const root = useRef<HTMLDivElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
@@ -183,13 +189,14 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
   if (!rows.length)
     return (
       <p ref={empty} tabIndex={-1} className="muted clip-empty">
-        No clips yet. Select a drop and choose Add as clip, or press C. Clips are kept for social posts later.
+        No clips yet. Add a clip for every drop below, or select a drop and press C.
       </p>
     );
   return (
     <div ref={root} role="list" className="clip-list" aria-label="Clips" onKeyDown={onKeyDown}>
       {rows.map((c) => {
         const cur = isCurrent(c);
+        const state = clipRowState(c);
         const menu: MenuItem[] = [
           { label: "Jump to", run: () => onJump(c) },
           { label: "Play from start", run: () => onPlay(c) },
@@ -197,8 +204,9 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
           { label: "Delete", edit: true, danger: true, run: () => void del(c) },
         ];
         return (
-          <div key={c.id} role="listitem" className={`clip-row${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
+          <div key={c.id} role="listitem" aria-label={c.name} className={`clip-row${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
             <div className="clip-line">
+              <span className="clip-thumb" data-testid="clip-thumb" aria-hidden="true" style={{ "--thumb-cam": thumbColor(c) } as CSSProperties} />
               {renaming === c.id ? (
                 <RenameField
                   clip={c}
@@ -211,10 +219,16 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
                   }}
                 />
               ) : (
-                <button type="button" className="clip-main" aria-label={clipLabel(c, data)} onClick={() => onJump(c)} onDoubleClick={() => startRename(c)}>
+                <button type="button" className="clip-main" aria-label={`${clipLabel(c, data)}, ${state.text}`} onClick={() => onJump(c)} onDoubleClick={() => startRename(c)}>
                   <span className="clip-name clamp">{c.name}</span>
-                  <span className="clip-facts muted mono-times">{clipFacts(c, data)}</span>
+                  <span className="clip-facts muted mono-times">{clipLengthLine(c)}</span>
+                  <span className={`clip-state ${state.tone}`}>{state.text}</span>
                 </button>
+              )}
+              {renaming !== c.id && (
+                <Button size="sm" className="clip-open" aria-label={`Open ${c.name}`} onClick={() => onOpen(c)}>
+                  Open
+                </Button>
               )}
               <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label={`Actions for ${c.name}`} />
             </div>
@@ -239,20 +253,5 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
         );
       })}
     </div>
-  );
-}
-
-/** The Clips step's panel: the clip list beside the video. */
-export function ClipsPanel({ count, children }: { count: number; children: ReactNode }) {
-  return (
-    <section className="panel edit-panel clips-panel" aria-label="Clips">
-      <div className="panel-head">
-        <h2 className="grow side-title" tabIndex={-1}>
-          Clips
-        </h2>
-        {count > 0 && <span className="muted mono">{count === 1 ? "1 clip" : `${count} clips`}</span>}
-      </div>
-      <div className="panel-body">{children}</div>
-    </section>
   );
 }

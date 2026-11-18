@@ -8,10 +8,17 @@ export const STEP_NAMES: Record<TimelineStep, string> = { drops: "Drops", cuts: 
 
 const isStep = (v: string | null | undefined): v is TimelineStep => (TIMELINE_STEPS as readonly string[]).includes(v ?? "");
 
-/** The Timeline step of a /p/:id/<step> path, null on any other path. */
+/** The Timeline step of a /p/:id/<step> path (or /p/:id/clips/:clipId, one clip open), null on any other path. */
 export function stepOfPath(pathname: string): TimelineStep | null {
+  if (clipOfPath(pathname) !== null) return "clips";
   const m = /^\/p\/[^/]+\/([^/]+)\/?$/.exec(pathname);
   return m && isStep(m[1]) ? m[1] : null;
+}
+
+/** The open clip's id on /p/:id/clips/:clipId, null on any other path. */
+export function clipOfPath(pathname: string): string | null {
+  const m = /^\/p\/[^/]+\/clips\/([^/]+)\/?$/.exec(pathname);
+  return m ? decodeURIComponent(m[1]) : null;
 }
 
 /** The step an old `/timeline?step=` link names, null when it names none. */
@@ -20,7 +27,12 @@ export function stepOfSearch(search: string): TimelineStep | null {
   return isStep(v) ? v : null;
 }
 
-/** The step of the current route (Drops off the four step routes). */
+/** The step of the current route (Drops off the step routes). */
 export function useTimelineStep(): TimelineStep {
   return stepOfPath(useLocation().pathname) ?? "drops";
+}
+
+/** The clip open on the Clips step (/p/:id/clips/:clipId), null on the list and every other route. */
+export function useOpenClipId(): string | null {
+  return clipOfPath(useLocation().pathname);
 }

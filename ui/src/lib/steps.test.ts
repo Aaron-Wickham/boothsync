@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 import { projectSteps, STEP_PATHS } from "./steps";
-import { stepOfPath, stepOfSearch } from "./timelineStep";
+import { clipOfPath, stepOfPath, stepOfSearch } from "./timelineStep";
 
 const byId = (steps: ReturnType<typeof projectSteps>) => Object.fromEntries(steps.map((s) => [s.id, s]));
 
@@ -92,9 +92,11 @@ describe("projectSteps", () => {
     expect(byId(projectSteps("x", project(), [], "/p/x/drops", { dropsProgress: { done: true, todo: 0 } })).drops.state).toBe("current");
   });
 
-  it("Cuts and Motion are done once an edit exists; Clips never is", () => {
+  it("Cuts and Motion are done once an edit exists; Clips only once every clip is exported", () => {
     const yes = byId(projectSteps("x", project(), [], "/p/x/import", { hasEdit: true }));
     expect([yes.cuts.state, yes.motion.state, yes.clips.state]).toEqual(["done", "done", "next"]);
+    expect(byId(projectSteps("x", project(), [], "/p/x/import", { clipsDone: true })).clips.state).toBe("done");
+    expect(byId(projectSteps("x", project(), [], "/p/x/clips/c1", { clipsDone: true })).clips.state).toBe("current");
     const no = byId(projectSteps("x", project(), [], "/p/x/import", { hasEdit: false }));
     expect([no.cuts.state, no.motion.state]).toEqual(["next", "next"]);
   });
@@ -117,6 +119,10 @@ describe("timeline steps", () => {
   it("names the step of a path, null off the four routes", () => {
     expect(stepOfPath("/p/x/drops")).toBe("drops");
     expect(stepOfPath("/p/x/clips")).toBe("clips");
+    expect(stepOfPath("/p/x/clips/c1")).toBe("clips"); // one clip open
+    expect(clipOfPath("/p/x/clips/c1")).toBe("c1");
+    expect(clipOfPath("/p/x/clips")).toBeNull();
+    expect(stepOfPath("/p/x/cuts/c1")).toBeNull();
     expect(stepOfPath("/p/x/export")).toBe("export");
     expect(stepOfPath("/p/x/cuts/")).toBe("cuts");
     expect(stepOfPath("/p/x/timeline")).toBeNull();

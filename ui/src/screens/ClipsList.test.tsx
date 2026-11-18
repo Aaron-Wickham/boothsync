@@ -1,0 +1,238 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Clip, ClipsResult, Edit, EditSettings, EditView, Shot } from "../api/types";
+import { FX } from "../lib/fxFixture";
+import { ready } from "../test/analysisFixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
+
+vi.mock("../api/client", async (orig) => {
+  const actual = await orig<typeof import("../api/client")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn(),
+      getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), saveDefaultsFromProject: vi.fn(),
+      getClips: vi.fn(), patchClips: vi.fn(), exportClips: vi.fn(), revealExport: vi.fn(),
+    },
+    subscribe: vi.fn(() => () => {}),
+  };
+});
+
+import { api, ApiError } from "../api/client";
+import App from "../App";
+import { resetFxPreview } from "../lib/useProgramEffects";
+
+const a = vi.mocked(api);
+
+const placed = (offset_s: number) => ({ ...sync("ok", 0.97), offset_s });
+const set012 = () =>
+  project({
+    master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 },
+    cameras: [
+      cam("Cam 1", [rec("r1", { files: ["/Volumes/CardA/GX010021.MP4"], duration_s: 1500 })], "c1"),
+      { ...cam("Cam 2", [rec("r2", { files: ["/Volumes/T7/012/GX010044.MP4"], duration_s: 1500 })], "c2"), role: "dj_face" },
+    ],
+    sync: { r1: placed(100), r2: placed(50) },
+  });
+
+const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+const shot = (start: number, end: number, camera_id: string): Shot => ({
+  start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [],
+});
+const mkEdit = (shots: Shot[]): Edit => ({
+  schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots,
+  stats: { alive: 64, shots: shots.length, median_shot_beats: 8, shares: [] }, notes: [],
+});
+const mkView = (): EditView => ({
+  status: "ready", edit: mkEdit([shot(100, 410, "c1"), shot(410, 700, "c2"), shot(700, 1300, "c1")]), settings, effects: FX, footage: {}, blocked_reason: null, warning: null,
+});
+
+const clip = (id: string, start: number, over: Partial<Clip> = {}): Clip => ({
+  id, start, end: start + 42, name: `Clip ${id}`, auto_name: false, source: "span", song_id: "s1", song_label: "Song 1",
+  drop_n: null, bars: 24, drop_missing: false, drop_t: null, created_at: "2026-01-01T00:00:00Z", seconds: 42, in_range: true, stale: false,
+  has_edit: false, export_state: "never", fade_out_s: 2, edit_settings: null, effect_settings: null, last_export: null, ...over,
+});
+const exported = (over: Partial<Clip> = {}): Partial<Clip> => ({
+  export_state: "current", last_export: { path: "/x/exports/SET 012 · Clips 2026-11-18 2140.xml", at: "2026-11-18T21:40:00Z", fingerprint: "f" }, ...over,
+});
+const result = (clips: Clip[], added: ClipsResult["added"] = null): ClipsResult => ({ clips, added, existing: null });
+
+function Where() {
+  const l = useLocation();
+  return <span data-testid="where">{l.pathname}</span>;
+}
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+      <Where />
+    </MemoryRouter>,
+  );
+}
+const panel = async () => within(await screen.findByRole("region", { name: "Clips" }));
+const row = (name: string) => screen.getByRole("listitem", { name });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  try {
+    localStorage.clear();
+  } catch {
+    /* none */
+  }
+  seeStepTours();
+  resetFxPreview();
+  a.getProject.mockResolvedValue(set012());
+  a.projectJobs.mockResolvedValue([]);
+  a.waveform.mockResolvedValue({ peaks: [0, 0] });
+  a.getAnalysis.mockResolvedValue(ready());
+  a.getEdit.mockResolvedValue(mkView());
+  a.getClips.mockResolvedValue({ clips: [] });
+  a.revealExport.mockResolvedValue(undefined);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const ALL = [
+  clip("a", 150, exported()),
+  clip("b", 450, { export_state: "changed" }),
+  clip("c", 600),
+  clip("d", 800, { stale: true, has_edit: true }),
+  clip("e", 900, { seconds: 11.2, end: 911.2, in_range: false, bars: 6 }),
+  clip("f", 1000, { name: "Song 1 · 0:12–1:36", seconds: 84, end: 1084, in_range: false, bars: 44 }),
+];
+
+describe("the Clips list", () => {
+  it("each row has its name, its length, a vertical thumbnail and its state", async () => {
+    a.getClips.mockResolvedValue({ clips: ALL });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    await p.findByText("Clip a");
+    const want: [string, string][] = [
+      ["Clip a", "Exported"],
+      ["Clip b", "Changed since export"],
+      ["Clip c", "Not exported yet"],
+      ["Clip d", "Needs a fresh cut"],
+      ["Clip e", "Too short: 0:11"],
+      ["Song 1 · 0:12–1:36", "Too long for a Reel: 1:24"],
+    ];
+    for (const [name, state] of want) {
+      const r = within(row(name));
+      expect(r.getByText(state)).toBeInTheDocument();
+      expect(r.getByTestId("clip-thumb")).toBeInTheDocument();
+    }
+    expect(within(row("Clip a")).getByText("0:42 · 24 bars")).toBeInTheDocument();
+    expect(within(row("Song 1 · 0:12–1:36")).getByText("1:24 · 44 bars")).toBeInTheDocument();
+    // the thumbnail wears the colour of the camera on screen at the clip's start (Cam 1 at 150 s, Cam 2 at 450 s)
+    expect(within(row("Clip a")).getByTestId("clip-thumb").style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");
+    expect(within(row("Clip b")).getByTestId("clip-thumb").style.getPropertyValue("--thumb-cam")).toBe("var(--cam-2)");
+  });
+
+  it("Export all counts only the clips that can go, says which are left out and why, and exports them", async () => {
+    a.getClips.mockResolvedValue({ clips: ALL });
+    a.exportClips.mockResolvedValue({
+      path: "/x/exports/SET 012 · Clips 2026-11-18 2140.xml", exported: ["a", "b", "c"],
+      skipped: [{ id: "d", name: "Clip d", reason: "Re-cut it first: something in it changed" }], warnings: [],
+    });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    const go = await p.findByRole("button", { name: "Export all clips (3)" });
+    expect(go).toHaveClass("primary");
+    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(1); // one amber
+    expect(p.getByText("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.")).toBeInTheDocument();
+    expect(p.getByText("“Clip e” is left out: it's shorter than 15 s.")).toBeInTheDocument();
+    expect(p.getByText("“Clip d” is left out: it needs a fresh cut first.")).toBeInTheDocument();
+    fireEvent.click(go);
+    await waitFor(() => expect(a.exportClips).toHaveBeenCalledWith("p1", "all"));
+    const res = within(await p.findByRole("status", { name: "Export result" }));
+    expect(res.getByText("SET 012 · Clips 2026-11-18 2140.xml")).toBeInTheDocument();
+    expect(res.queryByText(/Clip d/)).toBeNull(); // already named in the left-out list: not said twice
+    fireEvent.click(res.getByRole("button", { name: "Show in Finder" }));
+    expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Clips 2026-11-18 2140.xml");
+  });
+
+  it("a refused export says why in plain words", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
+    a.exportClips.mockRejectedValue(new ApiError(409, "master_offline", ""));
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: "Export all clips (1)" }));
+    expect(await p.findByText("The master audio is offline. Reconnect it, then export.")).toBeInTheDocument();
+  });
+
+  it("with no clip that can go, Export all is off", async () => {
+    a.getClips.mockResolvedValue({ clips: [ALL[5]] });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    expect(await p.findByRole("button", { name: "Export all clips (0)" })).toBeDisabled();
+  });
+
+  it("+ Add a clip for every drop sends one op and says what it added", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
+    a.patchClips.mockResolvedValue(result([clip("c", 600), clip("n1", 394), clip("n2", 1000)], ["n1", "n2"]));
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    fireEvent.click(await p.findByRole("button", { name: "+ Add a clip for every drop" }));
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Added 2 clips."));
+    expect(await p.findByText("Clip n2")).toBeInTheDocument();
+  });
+
+  it("with no clips, adding one for every drop is the amber button", async () => {
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    expect(await p.findByRole("button", { name: "+ Add a clip for every drop" })).toHaveClass("primary");
+    expect(p.queryByRole("button", { name: /^Export all clips/ })).toBeNull();
+    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Make a clip for each drop, or drag across the timeline and press C.");
+  });
+
+  it("Open goes to /p/:id/clips/:clipId, still the Clips step", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    fireEvent.click(await within(await p.findByRole("listitem", { name: "Clip c" })).findByRole("button", { name: "Open Clip c" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/c"));
+    expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Set the length on the beat, frame each camera, then export.");
+    fireEvent.click(await screen.findByRole("link", { name: "‹ All clips" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
+  });
+
+  it("the strip counts the clips and points at Open", async () => {
+    a.getClips.mockResolvedValue({ clips: ALL });
+    renderAt("/p/p1/clips");
+    await panel();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("6 clips. Open one to set its length, cuts and framing, then export."));
+  });
+
+  it("once every clip is exported the strip says so and offers Show in Finder", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("a", 150, exported())] });
+    renderAt("/p/p1/clips");
+    await panel();
+    const strip = within(await screen.findByRole("region", { name: "Next step" }));
+    expect(await strip.findByText("Exported. Open Premiere and choose File › Import.")).toBeInTheDocument();
+    fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
+    expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Clips 2026-11-18 2140.xml");
+  });
+});
+
+describe("the step bar's Clips", () => {
+  it("shows ✓ only when every clip is exported and current", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("a", 150, exported()), clip("b", 450, exported())] });
+    const { unmount } = renderAt("/p/p1/cuts");
+    expect(await screen.findByRole("link", { name: "Clips, done" })).toBeInTheDocument();
+    unmount();
+    a.getClips.mockResolvedValue({ clips: [clip("a", 150, exported()), clip("b", 450, { export_state: "changed" })] });
+    renderAt("/p/p1/cuts");
+    await screen.findByRole("group", { name: "Edit" });
+    await waitFor(() => expect(a.getClips).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByRole("link", { name: "Clips" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Clips, done" })).toBeNull();
+  });
+});
