@@ -1,6 +1,6 @@
 # SetCut: YouTube chapters for the full set
 
-Date: 2026-11-18. Status: draft, waiting for the user's approval.
+Date: 2026-11-18. Status: approved by the user (2026-11-18: chapters "A" = one per song; names "your pick" = editable in the list).
 
 Builds on: `2026-11-16-setcut-design.md` §6.10 (export target 3, "YouTube chapters / tracklist text from track boundaries") and `2026-11-18-setcut-premiere-export-design.md` (the Export step, its start and end handles, the sequence's frame grid). Voice, one-amber-per-screen and the Booth look: `DESIGN.md`.
 
@@ -42,7 +42,7 @@ The user renders the full set from Premiere and uploads it to YouTube. In the vi
 
 ### 5.1 What a chapter is
 
-**Open: the user's question** (see §8). Draft below assumes one chapter per song, named as the song map names it.
+**One chapter per song** (the user's choice). Where the song map has the whole set as one song (#012 today), the user splits it into songs on the song map first; §5.3 says so.
 
 - Source: `a.songs` of the effective analysis (the song map after the user's splits, merges and names), in time order.
 - Title: the song's name (`song.name`), else `Song N`, exactly the Premiere marker's name (`music_markers` in `engine/src/setcut/export/common.py`). One rule, used by both.
@@ -69,6 +69,7 @@ A section "YouTube chapters" after "Check the fades", before the export button (
 - **Copy** (secondary button; the panel's amber stays Export to Premiere). On click, the text goes to the clipboard and a toast says "Chapters copied". If the clipboard is refused, the toast says "Couldn't copy. Select the list and copy it." and the list is selectable text.
 - A one-line hint under the title: "For your YouTube description. Times count from the video's Start."
 - The notes from §5.3, quiet (`muted`), above the list.
+- **Names are editable here** (the user's choice): beside each time, the title is a text field showing the song's name, with `Song N` as its placeholder when it has none. Saving (blur or ↵; Esc puts back the saved name) sends the song map's own rename (`edits.renameSong` → `rename_song` override, the same edit the song map's Name field runs), so the name is the song's everywhere: song map, Premiere markers, clip names, the next export. It is one step on the app's shared Undo / Redo. Blank = back to `Song N`. Each field's accessible name is "Chapter at 4:52 name". While the engine is away or the edit queue is read-only, the fields are disabled with the panel's existing reason. The copied text and the `.txt` use the saved names.
 - The list follows changes live (moving Start changes every time), from the same GET `/export` view the panel already refetches.
 - Keyboard: Copy is a normal button in tab order; no new shortcut.
 
@@ -82,7 +83,7 @@ A section "YouTube chapters" after "Check the fades", before the export button (
 
 ### 5.6 Engine shape
 
-- New `engine/src/setcut/export/chapters.py`: `chapters(project, a, settings) -> Chapters` (pure, no files): `lines: list[{frame, seconds, title}]`, `text: str`, `ok: bool`, `notes: list[str]`. Unit-tested on its own (rounding, 0:00, folding, an hour+ set, a Start after the first song, 29.97 vs 25 fps).
+- New `engine/src/setcut/export/chapters.py`: `chapters(project, a, settings) -> Chapters` (pure, no files): `lines: list[{frame, seconds, time, title, song_t}]` (`song_t`: a time inside the song, for the rename op; `time`: the `M:SS` text), `text: str`, `ok: bool`, `notes: list[str]`. Unit-tested on its own (rounding, 0:00, folding, an hour+ set, a Start after the first song, 29.97 vs 25 fps).
 - `music_markers` and `chapters` share one `song_title(song, n)` helper in `common.py`.
 - GET `/export`: `chapters` in the view when status is `ready` (null otherwise).
 - UI types: `ExportView.chapters`, `ExportResult.chapters_path`.
@@ -98,10 +99,10 @@ A section "YouTube chapters" after "Check the fades", before the export button (
 - On a copy of #012 (never the original): the list in the panel, Copy, the `.txt` beside the XML.
 - In Premiere Pro 2026 (scratch project, trashed after): each chapter's time lands on its song marker (within the second rounded down).
 
-## 8. Open for the user
+## 8. Settled with the user
 
-1. What is a chapter (§5.1)? #012's song map has one song for the whole 31 minutes, so one-per-song gives one chapter until songs are split on the song map.
-2. Renaming from the chapters list (typing a name there that saves as the song's name everywhere) or only on the song map.
+1. A chapter is a song (option A). Splitting songs stays on the song map.
+2. Names can be typed in the chapters list and save as the song's name everywhere.
 
 ## 9. Left to the builder
 
