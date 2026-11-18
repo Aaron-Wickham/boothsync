@@ -697,7 +697,7 @@ def test_every_cut_knows_the_level_and_rate_that_placed_it():
     assert {(x.level, x.rate) for x in placed(400, 600)} == {("song", 2)}  # calm has no kind rate
     assert {(x.level, x.rate) for x in placed(600, 800)} == {("set", 8)}  # groove at Normal
     for x in e.shots:
-        if x.cut != "beat":
+        if x.cut not in ("beat", "kick"):
             assert x.rate is None and x.level is None, x
     assert e.shots[0].cut == "start" and any(x.cut == "drop" for x in e.shots)
 
@@ -724,3 +724,15 @@ def test_an_empty_override_mix_is_not_set_and_the_next_level_applies():
     m = MixTargets(a, s, ["a", "b"])
     assert m.at("p1", 10 * P)["a"] == pytest.approx(0.9)
     assert m.at("p2", 150 * P)["a"] == pytest.approx(0.9)
+
+
+def test_a_rate_cut_nudged_onto_a_kick_keeps_its_reason_and_a_forced_kick_has_none():
+    a = make(200, parts=[("drop", 0, 200)], drops=[dict(beat=0), dict(beat=96, confirmed=True)],
+             unsure=[(30, 50), (90, 100)], kicks=[40 * P + 0.05, 96 * P + 0.03],
+             )
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
+    e = gen(a, tracks, recs, EditSettings(kind_overrides={"drop": KindOverride(rate=8)}))
+    nudged = next(x for x in e.shots if x.start == pytest.approx(40 * P + 0.05))
+    assert (nudged.cut, nudged.rate, nudged.level) == ("kick", 8, "kind")
+    forced = next(x for x in e.shots if x.start == pytest.approx(96 * P + 0.03))
+    assert (forced.cut, forced.rate, forced.level) == ("kick", None, None)

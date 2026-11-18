@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal, Union
 import numpy as np
 from pydantic import BaseModel, Field
 
-from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
+from setcut.analysis.effective import EffectiveAnalysis, _containing, effective_analysis
 from setcut.analysis.features import BarFeatures
 from setcut.analysis.store import is_current
 from setcut.api.services import ApiError, Services
@@ -345,6 +345,10 @@ class EditService:
                     err = getattr(exc, "errors", lambda: [{"loc": (), "msg": str(exc)}])()[0]
                     where = ".".join(str(x) for x in err.get("loc", ()))
                     raise ApiError(400, {"error": "invalid_settings", "detail": f"{where}: {err.get('msg')}"}) from None
+                for kind, o in p.edit_settings.kind_overrides.items():
+                    if o.ramp is not None and kind != "build":
+                        raise ApiError(400, {"error": "invalid_settings",
+                                             "detail": f"kind_overrides.{kind}.ramp: only a build has a ramp"})
 
             self.svc.mutate(pid, apply)
             c = self._ctx(pid)
@@ -424,7 +428,9 @@ class EditService:
         if isinstance(op, SetCameraOp):
             return self._set_camera(i, op, cur, c, tracks)
         if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
-            return _Edges(i, cur, c, tracks).apply(op)
+            out = _Edges(i, cur, c, tracks).apply(op)
+            _check_contiguous(out, c)
+            return out
         return self._restore(i, op.edit, c)
 
     def _set_camera(self, i: int, op: SetCameraOp, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
@@ -469,6 +475,15 @@ class EditService:
             if s.recording_id is not None and s.recording_id not in owned.get(s.camera_id, ()):
                 raise InvalidOp(i, f"shot {k}: recording does not belong to its camera")
         return e.model_copy(deep=True)
+
+
+def _check_contiguous(e: Edit, c: Ctx) -> None:
+    """An edge op must leave the edit contiguous from 0 to the set's end: a bug otherwise (500)."""
+    sh = e.shots
+    ok = bool(sh) and abs(sh[0].start) <= EPS and abs(sh[-1].end - c.a.duration_s) <= 1e-3 and all(
+        s.end > s.start for s in sh) and all(abs(x.end - y.start) <= EPS for x, y in zip(sh, sh[1:]))
+    if not ok:
+        raise RuntimeError("shot op left the edit non-contiguous")
 
 
 class _Edges:
@@ -555,7 +570,8 @@ class _Edges:
 
     def hand(self, s: Shot, start: float, end: float) -> Shot:
         """`s` with a new start edge the user placed."""
-        return self.refit(s, start, end, cut="hand", rate=None, level=None)
+        part = _containing(self.c.a.parts, start)
+        return self.refit(s, start, end, cut="hand", rate=None, level=None, part_id=part.id if part else None)
 
     def done(self, shots: list[Shot]) -> Edit:
         return self.cur.model_copy(update={"shots": shots})
@@ -606,7 +622,7 @@ class _Edges:
                 raise self.refuse(SPLIT_SHORT)
             b = self.nearest_beat(op.t)
             if b <= s.start + EPS or b >= s.end - EPS or self.count(s.start, b) < 1 or self.count(b, s.end) < 1:
-                raise self.refuse(SPLIT_SHORT)
+                raise self.refuse(NO_BEAT)  # the nearest beat is this shot's own edge
             shots = list(self.cur.shots)
             shots[k:k + 1] = [self.refit(s, s.start, b), self.hand(s, b, s.end)]
             return self.done(shots)
@@ -615,5 +631,7 @@ class _Edges:
             raise self.refuse(LAST_CUT)
         shots = list(self.cur.shots)
         s, nxt = shots[k], shots[k + 1]
+        if any(abs(x - nxt.start) <= EPS for x in self.song_starts):
+            raise self.refuse(CROSS_SONG)  # the edge it would remove is a song's start
         shots[k:k + 2] = [self.refit(s, s.start, nxt.end)]
         return self.done(shots)

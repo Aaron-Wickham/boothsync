@@ -263,13 +263,6 @@ class EditSettings(BaseModel):
     kind_overrides: dict[PartKind, KindOverride] = Field(default_factory=dict)
     song_overrides: list[SongOverride] = Field(default_factory=list)
 
-    @model_validator(mode="after")
-    def _ramp_only_on_builds(self):
-        for kind, o in self.kind_overrides.items():
-            if o.ramp is not None and kind != "build":
-                raise ValueError(f"kind_overrides.{kind}: only a build has a ramp")
-        return self
-
 
 EffectKind = Literal["motion", "flash"]
 EFFECT_KINDS = ("motion", "flash")  # a 2c file may carry punch_in / pulse / stutter / push_in: dropped on load

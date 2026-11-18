@@ -34,8 +34,9 @@ class Shot(BaseModel):
     locked: bool = False
     part_id: str | None = None
     cut: CutKind
-    # the beats per shot that placed this shot's start and the level it came from; None for a
-    # forced, start, lock or hand cut, and for every shot of an edit saved before Phase 4b
+    # the beats per shot that placed this shot's start (a beat cut, or one nudged onto a kick) and
+    # the level it came from; None for a forced, start, lock or hand cut, and for every shot of an
+    # edit saved before Phase 4b
     rate: int | None = None
     level: RateLevel | None = None
     alive: float = 0.0  # time-weighted alive of the camera over the shot (0 for no_footage)

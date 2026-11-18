@@ -230,7 +230,7 @@ class _Open:
     cut: CutKind
     part_id: str | None
     rate: int
-    level: str | None = None  # the level `rate` came from; None unless a beat cut placed the start
+    level: str | None = None  # the level `rate` came from; None unless the rate placed the start
     flags: set = field(default_factory=set)
 
 
@@ -451,7 +451,8 @@ class _Gen:
                     self.close(open_, p)
                 if cam is not None and rid is None:
                     rid = cov.get(cam)
-                placed = c is not None and kind == "beat"  # a forced, start or lock cut has no rate reason
+                # a rate-placed cut (on a beat, or nudged onto a kick) keeps its reason; forced, start and lock don't
+                placed = c is not None and not c.forced and kind in ("beat", "kick")
                 open_ = _Open(start=p, cam=cam, rid=rid, cut=kind, part_id=part_id, rate=rate,
                               level=c.level if placed else None)
                 if nf:
