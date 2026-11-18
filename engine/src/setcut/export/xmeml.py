@@ -1,6 +1,7 @@
 """FCP7 XML (xmeml v4) writer, as Premiere Pro's File > Import reads it."""
 
 import xml.etree.ElementTree as ET
+from decimal import Decimal
 from urllib.parse import quote
 
 from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Marker, Media, Param, Rate
@@ -15,9 +16,17 @@ _EFFECTS = {
 }
 
 
+def _num(value: object) -> str:
+    """Plain decimal text: no scientific notation, no trailing zeros (1.0 -> 1)."""
+    if isinstance(value, float):
+        text = format(Decimal(repr(value)), "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+    return str(value)
+
+
 def _text(parent: ET.Element, tag: str, value: object) -> ET.Element:
     el = ET.SubElement(parent, tag)
-    el.text = str(value)
+    el.text = _num(value)
     return el
 
 
@@ -31,19 +40,8 @@ def _rate(parent: ET.Element, rate: Rate) -> None:
     _text(el, "ntsc", _bool(rate.ntsc))
 
 
-def _keyframe_interpolation(key: ET.Element, key_ease: bool) -> None:
-    """Smooth (eased) keyframes use FCP7's FCPCurve; others stay linear (no element)."""
-    if key_ease:
-        _text(ET.SubElement(key, "interpolation"), "name", "FCPCurve")
-
-
-def _marker_color(marker_el: ET.Element, color: str | None) -> None:
-    if color:
-        _text(marker_el, "color", color)
-
-
-def _stereo_layout(media_el: ET.Element, channels: int) -> None:
-    """Audio file media: channel count only; one clip item carries all channels."""
+def _file_audio_format(media_el: ET.Element, channels: int) -> None:
+    """The audio half of a file's media: format and channel count."""
     audio = ET.SubElement(media_el, "audio")
     sc = ET.SubElement(audio, "samplecharacteristics")
     _text(sc, "depth", 16)
@@ -51,7 +49,7 @@ def _stereo_layout(media_el: ET.Element, channels: int) -> None:
     _text(audio, "channelcount", channels)
 
 
-def _param(effect: ET.Element, param: Param) -> None:
+def _param(effect: ET.Element, param: Param, to_source: int) -> None:
     _, _, _, _, label, vmin, vmax = _EFFECTS[param.name]
     el = ET.SubElement(effect, "parameter", authoringApp="PremierePro")
     _text(el, "parameterid", param.name)
@@ -62,17 +60,17 @@ def _param(effect: ET.Element, param: Param) -> None:
         _text(el, "value", param.value)
         return
     for k in param.keys:
-        _keyframe(el, k)
+        _keyframe(el, k, to_source)
 
 
-def _keyframe(parent: ET.Element, key: Keyframe) -> None:
+def _keyframe(parent: ET.Element, key: Keyframe, to_source: int) -> None:
+    """Premiere reads `when` in source-media frames, not sequence frames."""
     el = ET.SubElement(parent, "keyframe")
-    _text(el, "when", key.frame)
+    _text(el, "when", key.frame + to_source)
     _text(el, "value", key.value)
-    _keyframe_interpolation(el, key.ease)
 
 
-def _filter(item_el: ET.Element, param: Param) -> None:
+def _filter(item_el: ET.Element, param: Param, to_source: int) -> None:
     effect_id, name, category, media_type, *_ = _EFFECTS[param.name]
     effect = ET.SubElement(ET.SubElement(item_el, "filter"), "effect")
     _text(effect, "name", name)
@@ -80,7 +78,22 @@ def _filter(item_el: ET.Element, param: Param) -> None:
     _text(effect, "effectcategory", category)
     _text(effect, "effecttype", category)
     _text(effect, "mediatype", media_type)
-    _param(effect, param)
+    _param(effect, param, to_source)
+
+
+def _pan_filter(item_el: ET.Element, pan: int) -> None:
+    effect = ET.SubElement(ET.SubElement(item_el, "filter"), "effect")
+    _text(effect, "name", "Audio Pan")
+    _text(effect, "effectid", "audiopan")
+    _text(effect, "effectcategory", "audiopan")
+    _text(effect, "effecttype", "audiopan")
+    _text(effect, "mediatype", "audio")
+    el = ET.SubElement(effect, "parameter", authoringApp="PremierePro")
+    _text(el, "parameterid", "pan")
+    _text(el, "name", "pan")
+    _text(el, "valuemin", -100)
+    _text(el, "valuemax", 100)
+    _text(el, "value", pan)
 
 
 def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> None:
@@ -99,13 +112,16 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
         _text(sc, "width", media.width)
         _text(sc, "height", media.height)
     if media.audio_channels > 0:
-        _stereo_layout(media_el, media.audio_channels)
+        _file_audio_format(media_el, media.audio_channels)
 
 
 def _clipitem(
     track: ET.Element, item: ClipItem, kind: str, media: dict[str, Media],
     rate: Rate, written: set[str], counter: list[int],
+    channel: int = 1, pan: int | None = None,
 ) -> None:
+    if item.media_id not in media:
+        raise ValueError(f"clip {item.name!r} uses unknown media id {item.media_id!r}")
     counter[0] += 1
     el = ET.SubElement(track, "clipitem", id=f"clipitem-{counter[0]}")
     source = media[item.media_id]
@@ -120,9 +136,11 @@ def _clipitem(
     if kind == "audio":
         st = ET.SubElement(el, "sourcetrack")
         _text(st, "mediatype", "audio")
-        _text(st, "trackindex", 1)
+        _text(st, "trackindex", channel)
+    if pan is not None:
+        _pan_filter(el, pan)
     for param in item.params:
-        _filter(el, param)
+        _filter(el, param, item.src_in - item.start)
 
 
 def _marker(parent: ET.Element, marker: Marker) -> None:
@@ -131,7 +149,45 @@ def _marker(parent: ET.Element, marker: Marker) -> None:
     _text(el, "comment", marker.comment)
     _text(el, "in", marker.frame)
     _text(el, "out", -1)
-    _marker_color(el, marker.color)
+
+
+def _audio_outputs(audio: ET.Element) -> None:
+    """Two mono output groups (left, right), written before the tracks."""
+    _text(audio, "numOutputChannels", 2)
+    fmt = ET.SubElement(ET.SubElement(audio, "format"), "samplecharacteristics")
+    _text(fmt, "depth", 16)
+    _text(fmt, "samplerate", 48000)
+    outputs = ET.SubElement(audio, "outputs")
+    for index in (1, 2):
+        group = ET.SubElement(outputs, "group")
+        _text(group, "index", index)
+        _text(group, "numchannels", 1)
+        _text(group, "downmix", 0)
+        _text(ET.SubElement(group, "channel"), "index", index)
+
+
+def _audio_tracks(
+    audio: ET.Element, items: list[ClipItem], media: dict[str, Media],
+    rate: Rate, written: set[str], counter: list[int],
+) -> None:
+    """A model track becomes one xmeml track, or two (dual mono, panned hard L/R)
+    when it holds stereo media: Premiere only takes the left channel of a stereo clip
+    on one track. Stereo items go on both tracks; mono items only on the first."""
+    stereo = any(media[i.media_id].audio_channels == 2 for i in items if i.media_id in media)
+    if not stereo:
+        track = ET.SubElement(audio, "track")
+        for item in items:
+            _clipitem(track, item, "audio", media, rate, written, counter)
+        return
+    for channel, pan in ((1, -100), (2, 100)):
+        track = ET.SubElement(audio, "track")
+        _text(track, "outputchannelindex", channel)
+        for item in items:
+            if item.media_id in media and media[item.media_id].audio_channels != 2:
+                if channel == 1:
+                    _clipitem(track, item, "audio", media, rate, written, counter)
+            else:
+                _clipitem(track, item, "audio", media, rate, written, counter, channel, pan)
 
 
 def _sequence(
@@ -155,10 +211,9 @@ def _sequence(
             _clipitem(track, item, "video", media, seq.rate, written, counter)
 
     audio = ET.SubElement(media_el, "audio")
+    _audio_outputs(audio)
     for items in seq.audio:
-        track = ET.SubElement(audio, "track")
-        for item in items:
-            _clipitem(track, item, "audio", media, seq.rate, written, counter)
+        _audio_tracks(audio, items, media, seq.rate, written, counter)
 
     for marker in seq.markers:
         _marker(el, marker)

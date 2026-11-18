@@ -113,9 +113,6 @@
                   <keyframe>
                     <when>59</when>
                     <value>80.98</value>
-                    <interpolation>
-                      <name>FCPCurve</name>
-                    </interpolation>
                   </keyframe>
                 </parameter>
               </effect>
@@ -124,7 +121,33 @@
         </track>
       </video>
       <audio>
+        <numOutputChannels>2</numOutputChannels>
+        <format>
+          <samplecharacteristics>
+            <depth>16</depth>
+            <samplerate>48000</samplerate>
+          </samplecharacteristics>
+        </format>
+        <outputs>
+          <group>
+            <index>1</index>
+            <numchannels>1</numchannels>
+            <downmix>0</downmix>
+            <channel>
+              <index>1</index>
+            </channel>
+          </group>
+          <group>
+            <index>2</index>
+            <numchannels>1</numchannels>
+            <downmix>0</downmix>
+            <channel>
+              <index>2</index>
+            </channel>
+          </group>
+        </outputs>
         <track>
+          <outputchannelindex>1</outputchannelindex>
           <clipitem id="clipitem-3">
             <name>set</name>
             <duration>7200</duration>
@@ -160,6 +183,22 @@
             </sourcetrack>
             <filter>
               <effect>
+                <name>Audio Pan</name>
+                <effectid>audiopan</effectid>
+                <effectcategory>audiopan</effectcategory>
+                <effecttype>audiopan</effecttype>
+                <mediatype>audio</mediatype>
+                <parameter authoringApp="PremierePro">
+                  <parameterid>pan</parameterid>
+                  <name>pan</name>
+                  <valuemin>-100</valuemin>
+                  <valuemax>100</valuemax>
+                  <value>-100</value>
+                </parameter>
+              </effect>
+            </filter>
+            <filter>
+              <effect>
                 <name>Audio Levels</name>
                 <effectid>audiolevels</effectid>
                 <effectcategory>audiolevels</effectcategory>
@@ -172,11 +211,70 @@
                   <valuemax>3.98109</valuemax>
                   <keyframe>
                     <when>0</when>
-                    <value>0.0</value>
+                    <value>0</value>
                   </keyframe>
                   <keyframe>
                     <when>30</when>
-                    <value>1.0</value>
+                    <value>1</value>
+                  </keyframe>
+                </parameter>
+              </effect>
+            </filter>
+          </clipitem>
+        </track>
+        <track>
+          <outputchannelindex>2</outputchannelindex>
+          <clipitem id="clipitem-4">
+            <name>set</name>
+            <duration>7200</duration>
+            <rate>
+              <timebase>30</timebase>
+              <ntsc>TRUE</ntsc>
+            </rate>
+            <start>0</start>
+            <end>120</end>
+            <in>0</in>
+            <out>120</out>
+            <file id="file-3" />
+            <sourcetrack>
+              <mediatype>audio</mediatype>
+              <trackindex>2</trackindex>
+            </sourcetrack>
+            <filter>
+              <effect>
+                <name>Audio Pan</name>
+                <effectid>audiopan</effectid>
+                <effectcategory>audiopan</effectcategory>
+                <effecttype>audiopan</effecttype>
+                <mediatype>audio</mediatype>
+                <parameter authoringApp="PremierePro">
+                  <parameterid>pan</parameterid>
+                  <name>pan</name>
+                  <valuemin>-100</valuemin>
+                  <valuemax>100</valuemax>
+                  <value>100</value>
+                </parameter>
+              </effect>
+            </filter>
+            <filter>
+              <effect>
+                <name>Audio Levels</name>
+                <effectid>audiolevels</effectid>
+                <effectcategory>audiolevels</effectcategory>
+                <effecttype>audiolevels</effecttype>
+                <mediatype>audio</mediatype>
+                <parameter authoringApp="PremierePro">
+                  <parameterid>level</parameterid>
+                  <name>Level</name>
+                  <valuemin>0</valuemin>
+                  <valuemax>3.98109</valuemax>
+                  <keyframe>
+                    <when>0</when>
+                    <value>0</value>
+                  </keyframe>
+                  <keyframe>
+                    <when>30</when>
+                    <value>1</value>
                   </keyframe>
                 </parameter>
               </effect>

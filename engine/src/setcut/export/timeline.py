@@ -35,7 +35,6 @@ class Media(BaseModel):
 class Keyframe(BaseModel):
     frame: int
     value: float
-    ease: bool = False
 
 
 class Param(BaseModel):
@@ -62,7 +61,6 @@ class Marker(BaseModel):
     frame: int
     name: str
     comment: str = ""
-    color: str | None = None
 
 
 class ExportSequence(BaseModel):
