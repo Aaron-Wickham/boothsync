@@ -1298,7 +1298,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   });
 
   for (const [id, path, name, first, rest] of [
-    ["cuts", "cuts", "Cuts", "The Cuts row", ["Re-roll", "The camera mix"]],
+    ["cuts", "cuts", "Cuts", "The Cuts row", ["Where you are", "Section types", "A cut's length", "Re-roll"]],
     ["motion", "motion", "Motion", "The Motion row", ["Motion on or off, and how strong"]],
     ["clips", "clips", "Clips", "Your clips", ["Add as clip"]],
   ] as const) {

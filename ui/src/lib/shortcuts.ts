@@ -99,6 +99,7 @@ export const CUTS_SHORTCUTS: Shortcut[] = [
   { keys: "⇧R", action: "Re-roll the selected shot, range or part" },
   { keys: "1–6", action: "Put that camera on the shot at the playhead (locks it)" },
   { keys: "⌥← ⌥→", action: "Move the selected cut's end one beat (locks it)" },
+  { keys: "A", action: "Play from the selected cut's start" },
 ];
 
 export const MOTION_SHORTCUTS: Shortcut[] = [{ keys: "⇧E", action: "Effects in preview on or off" }];
