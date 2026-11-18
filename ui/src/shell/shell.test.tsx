@@ -500,7 +500,7 @@ describe("notices", () => {
     act(() => vi.advanceTimersByTime(2999));
     expect(screen.queryByRole("alert")).toBeNull();
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with SetCut.command, then retry.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with SetCut.command, then try again.");
     // last known data stays on screen
     expect(screen.getByText("#012 Warehouse")).toBeInTheDocument();
     const before = getProject.mock.calls.length;

@@ -91,6 +91,20 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const settle = useRef<((v: void | "keep") => void) | null>(null);
   const [fmt, setFmt] = useState<{ width?: number; height?: number; fps?: Fps }>({});
   const [fmtError, setFmtError] = useState<string | null>(null);
+  /** With a master set, the replacement path field is folded behind "Paste a path…" (like the camera cards). */
+  const [pathOpen, setPathOpen] = useState(false);
+  const pasteRef = useRef<HTMLButtonElement>(null);
+  const refocusPaste = useRef(false);
+  useEffect(() => {
+    if (!pathOpen && refocusPaste.current) {
+      refocusPaste.current = false;
+      pasteRef.current?.focus();
+    }
+  }, [pathOpen]);
+  const foldPath = () => {
+    refocusPaste.current = true;
+    setPathOpen(false);
+  };
 
   /**
    * Set the master; then queue sync for recordings that have a proxy and no sync (and no sync job already).
@@ -272,7 +286,28 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
             {pickError}
           </p>
         )}
-        <PathInput label={master ? "Path to a replacement master" : "Path to the master audio"} placeholder="/Volumes/… paste a path to the master audio" disabled={readOnly || applying} onSubmit={requestMaster} />
+        {master && !pathOpen ? (
+          <div>
+            <button ref={pasteRef} type="button" className="btn ghost" disabled={readOnly} onClick={() => setPathOpen(true)}>
+              Paste a path…
+            </button>
+          </div>
+        ) : (
+          <PathInput
+            label={master ? "Path to a replacement master" : "Path to the master audio"}
+            placeholder="/Volumes/… paste a path to the master audio"
+            disabled={readOnly || applying}
+            autoFocus={pathOpen}
+            onCancel={master ? foldPath : undefined}
+            onSubmit={async (p) => {
+              const hadMaster = master !== null;
+              const res = await requestMaster(p);
+              // replaced: fold the field away; backed out of the dialog: leave it open with the text
+              if (hadMaster && res !== "keep") foldPath();
+              return res;
+            }}
+          />
+        )}
       </div>
       <Disclosure title="Project format" summary={`${resLabel(width, height)}${fps ? ` · ${fpsLabel(fps)} fps` : ""}`}>
         <div className="row format-row">

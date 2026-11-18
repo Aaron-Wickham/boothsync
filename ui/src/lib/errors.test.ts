@@ -5,7 +5,7 @@ import { describeError, plainJobError } from "./errors";
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x")).toBe(
-      "Can't reach the engine. Start it with SetCut.command, then retry.",
+      "Can't reach the engine. Start it with SetCut.command, then try again.",
     );
   });
   it("maps known codes to plain copy", () => {
@@ -21,6 +21,16 @@ describe("describeError", () => {
     expect(describeError(new ApiError(500, "boom", "disk full"), "x")).toBe("disk full");
     expect(describeError(new ApiError(500, "http_500", ""), "Couldn't create the project.")).toBe("Couldn't create the project.");
     expect(describeError(new TypeError("Failed to fetch"), "Couldn't do it.")).toBe("Couldn't do it.");
+  });
+  it("plainOnly: an unknown code shows the fallback, never the engine detail; known codes and a lost engine still win", () => {
+    const plain = { plainOnly: true };
+    expect(describeError(new ApiError(500, "boom", "Traceback: disk full"), "Couldn't remove the recording. Try again.", plain)).toBe(
+      "Couldn't remove the recording. Try again.",
+    );
+    expect(describeError(new ApiError(404, "project_offline", ""), "x", plain)).toBe("Project folder is offline. Connect its drive, then try again.");
+    expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x", plain)).toBe(
+      "Can't reach the engine. Start it with SetCut.command, then try again.",
+    );
   });
 });
 

@@ -52,6 +52,12 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const roleSelectRef = useRef<HTMLSelectElement>(null);
   const refocusRole = useRef(false);
   const pasteRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  /** After a recording is removed its row is gone: focus this camera's ⋯ button. */
+  const focusActions = () => {
+    const name = `Actions for ${view.label}`;
+    [...(cardRef.current?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])].find((b) => b.getAttribute("aria-label") === name)?.focus();
+  };
   const refocusPaste = useRef(false);
 
   const [picking, setPicking] = useState<PickKind | null>(null);
@@ -185,7 +191,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   );
 
   return (
-    <section className="panel cam-card" aria-labelledby={labelId}>
+    <section ref={cardRef} className="panel cam-card" aria-labelledby={labelId}>
       <div className="panel-head">
         {editing ? (
           <input
@@ -350,10 +356,10 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             )}
           </div>
         )}
-                {recs.length > 0 && (
+        {recs.length > 0 && (
           <ul className="rows recs">
             {recs.map((r) => (
-              <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} />
+              <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} onRemoved={focusActions} />
             ))}
           </ul>
         )}

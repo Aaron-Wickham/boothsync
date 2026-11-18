@@ -88,9 +88,12 @@ export default function ImportScreen() {
       else {
         const rec = recs.find((x) => x.id === ids[i]);
         const name = rec?.files[0] ? baseName(rec.files[0]) : "a recording";
-        errors.add(`Couldn't start ${name}. ${describeError(res.reason, "Try again.")}`);
+        errors.add(`Couldn't start ${name}. ${describeError(res.reason, "Try again.", { plainOnly: true })}`);
       }
     });
+    if (results.every((res) => res.status === "fulfilled" && res.value.length === 0)) {
+      errors.add("Nothing to start: SetCut has what it needs for these recordings.");
+    }
     setStartErrors([...errors]);
     try {
       await refetch();
@@ -215,7 +218,7 @@ export default function ImportScreen() {
       <div className="stack-lg">
         <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
         {noCameras ? (
-          <div className="panel panel-body empty">
+          <div className="panel panel-body empty import-empty">
             <p>No cameras yet. Add one for each GoPro you filmed with.</p>
             {addButton}
           </div>

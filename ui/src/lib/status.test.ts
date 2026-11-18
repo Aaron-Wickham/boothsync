@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncResult } from "../api/types";
-import { attentionOrder, needsAttention, statusClass, statusLabel } from "./status";
+import { attentionOrder, importStatusLabel, needsAttention, statusClass, statusLabel } from "./status";
 
 const res = (status: SyncResult["status"], confidence = 0.9): SyncResult => ({
   offset_s: 0, drift_ppm: 0, confidence, status, windows: [], nudge_s: 0, reasons: [], decision_rev: 0, accepted_overlaps: [],
@@ -16,6 +16,12 @@ describe("status labels and classes", () => {
     expect(statusLabel("offline")).toBe("Offline");
     expect(statusLabel("running")).toBe("Running");
     expect(statusLabel("failed")).toBe("Failed");
+  });
+  it("Import says Needs a listen; everything else reads as statusLabel", () => {
+    expect(importStatusLabel("needs_review")).toBe("Needs a listen");
+    for (const st of ["ok", "manual_required", "manual", "pending", "offline", "running", "failed"] as const) {
+      expect(importStatusLabel(st)).toBe(statusLabel(st));
+    }
   });
   it("maps to badge colour classes", () => {
     expect(statusClass("ok")).toBe("ok");

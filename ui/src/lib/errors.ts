@@ -1,6 +1,6 @@
 import { ApiError } from "../api/client";
 
-export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with SetCut.command, then retry.";
+export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with SetCut.command, then try again.";
 
 const KNOWN: Record<string, string> = {
   folder_exists: "That folder already has a SetCut project. Choose another.",
@@ -9,12 +9,16 @@ const KNOWN: Record<string, string> = {
   not_retryable: "That job can't be retried.",
 };
 
-/** Plain-language message for an error: never a raw code or exception text. `fallback` names the failed action. */
-export function describeError(e: unknown, fallback: string): string {
+/**
+ * Plain-language message for an error: never a raw code. `fallback` names the failed action.
+ * An unknown code shows the engine's detail, unless `plainOnly` (the screen has no Details
+ * disclosure to put raw engine text in), when it shows the fallback.
+ */
+export function describeError(e: unknown, fallback: string, opts: { plainOnly?: boolean } = {}): string {
   if (!(e instanceof ApiError)) return fallback;
   if (e.status === 0) return ENGINE_LOST_COPY;
   if (KNOWN[e.code]) return KNOWN[e.code];
-  return e.detail || fallback;
+  return (!opts.plainOnly && e.detail) || fallback;
 }
 
 const JOB_ERRORS: Array<[string[], string]> = [

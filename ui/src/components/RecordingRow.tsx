@@ -6,7 +6,7 @@ import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
-import { statusClass, statusLabel } from "../lib/status";
+import { importStatusLabel, statusClass } from "../lib/status";
 import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
@@ -23,6 +23,8 @@ interface Props {
   onChanged: () => Promise<unknown>;
   upsertJob: (job: Job) => void;
   onCheckLut: () => void;
+  /** The recording is gone: put focus somewhere that still exists (its camera's actions button). */
+  onRemoved?: () => void;
 }
 
 const PREFIX = { error: "Error: ", warn: "Warning: ", info: "Note: " } as const;
@@ -33,7 +35,7 @@ const COLOR_CHOICES: Array<{ label: string; profile: ColorProfile | null }> = [
   { label: "Let SetCut decide", profile: null },
 ];
 
-export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, upsertJob, onCheckLut }: Props) {
+export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, upsertJob, onCheckLut, onRemoved }: Props) {
   const [colorBusy, setColorBusy] = useState(false);
   const [colorError, setColorError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -78,18 +80,33 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     setRemoveError(null);
     try {
       await api.deleteRecording(project.id, rec.id);
-      await onChanged();
     } catch (e) {
-      setRemoveError(describeError(e, "Couldn't remove the recording. Try again."));
+      setRemoveError(describeError(e, "Couldn't remove the recording. Try again.", { plainOnly: true }));
       setRemoveBusy(false);
+      return;
     }
+    // removed: the dialog's work is done even if the refetch below fails
+    setRemoving(false);
+    setRemoveBusy(false);
+    try {
+      await onChanged();
+    } catch {
+      /* the jobs stream and the next refetch catch up */
+    }
+    onRemoved?.();
   }
 
   /** A failed job's cell: what failed and Try again. Why it failed is a full-width line under the row. */
   const failure = (job: Job, badge: string, note?: string) => (
     <>
       <span className="badge failed">{badge}</span>
-      <button type="button" className="btn ghost" disabled={readOnly} onClick={() => void retry(job)}>
+      <button
+        type="button"
+        className="btn ghost"
+        disabled={readOnly}
+        aria-label={`Try again: ${job.kind === "sync" ? "sync" : "proxy"} for ${stem}`}
+        onClick={() => void retry(job)}
+      >
         Try again
       </button>
       {note && <span className="muted clamp">{note}</span>}
@@ -134,7 +151,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         {!failed && shown === "pending" && failedJobs.length > 0 ? (
           <span className="muted">Skipped</span>
         ) : (
-          !(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{statusLabel(shown)}</span>
+          !(failed && shown === "pending") && <span className={`badge ${statusClass(shown)}`}>{importStatusLabel(shown)}</span>
         )}
         {placedByClock(res) && (
           <span className="muted" role="img" aria-label="Note: placed using camera clock">
@@ -226,7 +243,8 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
               )}
               {w.action === "change-color" && (
                 <MenuButton
-                  label="Change"
+                  label={`Change colour for ${stem}`}
+                  trigger="Change"
                   align="start"
                   disabled={readOnly || colorBusy}
                   triggerClass="btn ghost"
