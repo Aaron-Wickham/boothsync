@@ -153,7 +153,7 @@ A 16:9 picture shown 9:16 keeps a window about a third of its width. Where that 
 - All existing shot ops (lock, unlock, set camera, set length, move edge, split, merge, set Motion, restore) and settings patches work on a clip's edit exactly as on the set's. Plus `set_frame_x` on a cut.
 - **Changing the clip's length**: shortening trims the edit (the cut crossing the new edge is shortened; cuts beyond are dropped). Lengthening generates new cuts only in the added time, keeping every existing cut fixed. Locked cuts are never moved; a locked cut beyond a shortened edge is dropped with an undo step, and the panel says so ("Cut 12 was set by hand and is now outside the clip. Undo to keep it.").
 - **Limits are checked on edit and on export, not on creation.** Making a clip stays as today everywhere (`C`, "Add as clip" on Drops and Cuts, `add_drop` / `add_span`), so the Drops and Cuts steps don't change. A clip shorter than 15 s or longer than 60 s is a normal state in the list ("Too short: 0:11" / "Too long for a Reel: 1:24"), and can't be exported until its length is fixed. Editing the length (`set_span`, the handles) snaps to **beats** and won't leave 15–60 s, except that a clip already outside the range can move toward it.
-- The default span of a new drop clip follows the user's answer to Q1 (§10). It changes `drop_clip_span`, so "Add as clip" on Drops and Cuts makes the same shape.
+- **A new drop clip starts 2 bars (8 beats) before the drop and runs 16 bars after it** (the user's answer to Q1, 2026-11-18: the drop hits around 3 s in, hook first). That is 18 bars: about 34 s at 128 BPM, 25 s at 174, 43 s at 100, inside 15–60 s. It changes `drop_clip_span` (`BEFORE_BEATS` 32 → 8), so "Add as clip" on Drops and Cuts makes the same shape. Clips already in the bank keep their spans.
 
 ### 6.3 Motion
 - Placed by the existing `place_effects` over the clip's own shots, with the clip's `effect_settings`, so drops still zoom harder than the rest.
@@ -230,7 +230,7 @@ On a **copy** of #012 with `SETCUT_HOME` in a scratch folder: add a clip for eve
 - **Deleting a clip keeps its edit file aside**, so undo brings the clip back with its cuts.
 
 ## 10. The user's questions (to be answered before approval)
-- **Q1. Where should the drop land in a new clip?** (a) Early: about 2 bars of build, so the drop hits around 3 s in, the hook-first shape the original design described; (b) as the clip bank does today: 8 bars of build first, so the drop lands about 15 s in. Either way the length is editable afterwards.
+- **Q1. Where should the drop land in a new clip?** Answered 2026-11-18: **(a), early.** (a) Early: about 2 bars of build, so the drop hits around 3 s in, the hook-first shape the original design described; (b) as the clip bank does today: 8 bars of build first, so the drop lands about 15 s in. Either way the length is editable afterwards.
 - **Q2. A new clip's cuts:** (a) start fresh, cut faster than the full set (about twice as often); (b) start as a copy of the full set's cuts at that spot, then independent.
 - **Q3. Framing:** set by hand once per camera with a nudge per cut (this doc), and automatic follow-the-DJ later, or is automatic framing needed now?
 
