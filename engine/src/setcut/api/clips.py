@@ -14,6 +14,7 @@ from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
 from setcut.analysis.store import is_current
 from setcut.api.edit import get_edit_service
 from setcut.api.edit_service import EditService
+from setcut.api.export import clip_fingerprints
 from setcut.api.services import ApiError, Services, get_services
 from setcut.clips import InvalidOp, OpsBody, apply_ops, clip_views, needs_analysis
 from setcut.edit import store as edit_store
@@ -39,8 +40,9 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
               es: EditService = Depends(get_edit_service)) -> dict:
     project = svc.load(project_id)
     a = _current(svc, project_id, project)
-    # reads and hashes only: no edit is generated here. Task 8 passes the real export fingerprints.
-    views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id))
+    # no edit is generated here; a sequence is built only for a clip exported before
+    views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
+                       fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None)
     return {"clips": [v.model_dump(mode="json") for v in views]}
 
 

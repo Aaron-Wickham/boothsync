@@ -242,7 +242,7 @@ class EditService:
         """The edit as the view shows it (effects placed again when out of date), with its context.
         409 no_analysis / no_synced_camera / no_edit / edit_stale otherwise."""
         c = self._ctx(pid, clip)
-        self._require_ready(c)
+        self.require_ready(c)
         edit, _ = store.read_edit(c.project_dir, c.clip_id)
         if edit is None:
             raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
@@ -270,7 +270,7 @@ class EditService:
         return footage_tracks(c.project, c.videos, np.array([b.t for b in c.a.grid.beats], float))
 
     @staticmethod
-    def _require_ready(c: Ctx) -> None:
+    def require_ready(c: Ctx) -> None:
         if c.blocked == "no_analysis":
             raise ApiError(409, {"error": "no_analysis",
                                  "detail": "Wait for the music analysis to finish, then try again."})
@@ -408,7 +408,7 @@ class EditService:
             raise ApiError(400, {"error": "invalid_body", "detail": "copy: only a clip's edit is copied from the set"})
         with self._lock(pid):
             c = self._ctx(pid, clip)
-            self._require_ready(c)
+            self.require_ready(c)
             prev, unreadable = store.read_edit(c.project_dir, c.clip_id)
             window = body.reroll if isinstance(body.reroll, Range) else None
             if window is not None:
@@ -509,7 +509,7 @@ class EditService:
                     raise ApiError(409, {"error": "edit_unreadable",
                                          "detail": "The saved edit couldn't be read. Generate edit to make a new one."})
                 raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first."})
-            self._require_ready(c)
+            self.require_ready(c)
             if c.clip_id is not None and not clip_ops.same_span(clip_ops.edit_span(edit), c.span) and not all(
                     isinstance(op, (RestoreOp, SetSpanOp)) for op in ops):
                 raise ApiError(409, {"error": "edit_stale",

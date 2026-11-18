@@ -1,5 +1,5 @@
 """Export routes: the Premiere (FCP7 XML) full-set export, its settings, a preview of the intro and
-outro sound and revealing the written file.
+outro sound, the vertical clips export and revealing the written file.
 
 Mutating routes (POST / PATCH) pass the app's Host and Origin guards (setcut.local_guard).
 `GET ""` answers `{status: ready|blocked, blocked_reason, settings, effective, limits, music,
@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 import subprocess
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,11 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import ValidationError
 
-from setcut.api.edit_service import Ctx, EditService
+from setcut.api.edit_service import Ctx, EditService, GenerateBody
 from setcut.api.services import ApiError, Services, get_services
+from setcut.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
+from setcut.edit.people import PeopleAnalysis, load_people
+from setcut.export.clip import clip_fingerprint, clip_sequence, sequence_fingerprint, unfollowed_cameras
 from setcut.export.fades import edge_ramp, fade_plan, master_gain, room_gain
 from setcut.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras
 from setcut.export.loudness import MAX_DB, recording_window, room_gain_db
@@ -29,6 +33,7 @@ from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import audio_channels
 from setcut.edit.footage import recording_spans
+from setcut.export.timeline import ExportSequence
 from setcut.project.models import ExportSettings, LastExport, Project, Recording
 from setcut.sync.service import to_recording
 
@@ -147,8 +152,8 @@ def _sequence(es: EditService, pid: str):
     return seq, write_xmeml([seq]), c, eff, unread, capped
 
 
-def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str]) -> list[str]:
-    project = c.project
+def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
+    """A camera whose files are offline, and one smaller than a sequence (scaled up), once each."""
     out: list[str] = []
     owner: dict[str, str] = {}
     for cam in project.cameras:
@@ -156,18 +161,25 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], cap
             for m in rec.media:
                 owner[m.path] = cam.label
     seen: set[str] = set()
-    for m in seq.media:
-        label = owner.get(m.path)
-        if label is not None and label not in seen and not Path(m.path).is_file():
-            seen.add(label)
-            out.append(f"{label}'s files are offline: Premiere will ask you to find them.")
+    for seq in seqs:
+        for m in seq.media:
+            label = owner.get(m.path)
+            if label is not None and label not in seen and not Path(m.path).is_file():
+                seen.add(label)
+                out.append(f"{label}'s files are offline: Premiere will ask you to find them.")
     up: set[str] = set()
-    for m in seq.media:
-        label = owner.get(m.path)
-        if label and label not in up and m.width and m.height and (m.width < seq.width or m.height < seq.height):
-            up.add(label)
-            out.append(f"{label} is smaller than the sequence ({m.width}x{m.height} in {seq.width}x{seq.height}): "
-                       "Premiere will scale it up.")
+    for seq in seqs:
+        for m in seq.media:
+            label = owner.get(m.path)
+            if label and label not in up and m.width and m.height and (m.width < seq.width or m.height < seq.height):
+                up.add(label)
+                out.append(f"{label} is smaller than the sequence ({m.width}x{m.height} in {seq.width}x{seq.height}): "
+                           "Premiere will scale it up.")
+    return out
+
+
+def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str]) -> list[str]:
+    out = _media_warnings(c.project, [seq])
     out += [f"{label}'s sound could not be read, so its level was not matched." for label in unread]
     out += [f"{label}'s sound is much quieter than the master, so it stays a little quieter in Premiere."
             for label in capped]
@@ -274,9 +286,10 @@ def _safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "SetCut"
 
 
-def _create(exports: Path, name: str, stamp: datetime, xml: str) -> Path:
-    """Write `xml` to a new file, never over an existing one: the first free " (n)" name is used."""
-    base = f"{_safe_name(name)} full set {stamp:%Y-%m-%d %H%M}"
+def _create(exports: Path, name: str, stamp: datetime, xml: str, what: str = "full set") -> Path:
+    """Write `xml` to `<name> <what> <stamp>.xml`, never over an existing file: the first free " (n)"
+    name is used. `what` is already safe for a file name."""
+    base = f"{_safe_name(name)} {what} {stamp:%Y-%m-%d %H%M}"
     n = 1
     while True:
         path = exports / (f"{base}.xml" if n == 1 else f"{base} ({n}).xml")
@@ -306,6 +319,125 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
 
     svc.mutate(project_id, store)
     return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings, unread, capped)}
+
+
+# ------------------------------------------------------------------ clips
+
+STALE = "Re-cut it first: something in it changed"
+
+
+def people_of(project: Project, project_dir: Path) -> Callable[[str], PeopleAnalysis | None]:
+    """A recording's people data by id (None without), each read once."""
+    recs = {r.id: r for cam in project.cameras for r in cam.recordings}
+    cache: dict[str, PeopleAnalysis | None] = {}
+
+    def get(rec_id: str) -> PeopleAnalysis | None:
+        if rec_id not in cache:
+            rec = recs.get(rec_id)
+            cache[rec_id] = load_people(project_dir, rec_id, Path(rec.proxy_path)) if rec and rec.proxy_path else None
+        return cache[rec_id]
+
+    return get
+
+
+def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, str]:
+    """{clip id: export fingerprint} for each clip exported before whose edit is current (the list
+    calls this: the others are "never" or "changed" without building a sequence)."""
+    out: dict[str, str] = {}
+    for cl in project.clips:
+        if cl.last_export is None:
+            continue
+        try:
+            edit, c = es.current(pid, cl.id)
+        except ApiError:
+            continue
+        clip = next(x for x in c.project.clips if x.id == cl.id)
+        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people_of(c.project, c.project_dir),
+                                      channels=audio_channels)
+    return out
+
+
+def _clip_ids(body: Any) -> list[str] | str:
+    ids = body.get("ids") if isinstance(body, dict) and set(body) == {"ids"} else None
+    if ids == "all" or (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+        return ids
+    raise ApiError(400, {"error": "invalid_body", "detail": 'Send {ids: [clip id, ...]} or {ids: "all"}.'})
+
+
+def _length_reason(seconds: float) -> str | None:
+    if seconds < CLIP_MIN_S - 1e-6:
+        return f"Too short: {mmss(seconds)}"
+    if seconds > CLIP_MAX_S + 1e-6:
+        return f"Too long for a Reel: {mmss(seconds)}"
+    return None
+
+
+@router.post("/clips")
+def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit_service),
+                svc: Services = Depends(get_services)) -> dict:
+    """Body {ids: [clip id] | "all"}: one vertical (1080 x 1920) sequence per clip, all in one file in
+    `<project folder>/exports/`. A clip outside 15 to 60 s or whose edit is stale is skipped with a
+    reason; one without an edit gets one copied from the set first. Answers {path, exported, skipped:
+    [{id, name, reason}], warnings} and sets each exported clip's `last_export`. 400 invalid_body;
+    404 unknown_clip; 409 no_analysis / no_synced_camera / master_offline / nothing_to_export."""
+    svc.store.project_dir(project_id)  # 404 for unknown projects
+    wanted = _clip_ids(body)
+    c = es.context(project_id)
+    es.require_ready(c)
+    _master_path(c.project)
+    names = {v.id: v.name for v in clip_views(c.project.clips, c.a)}  # in the bank's order
+    if wanted != "all":
+        missing = next((i for i in wanted if i not in names), None)
+        if missing is not None:
+            raise ApiError(404, {"error": "unknown_clip", "id": missing,
+                                 "detail": "That clip is no longer in the bank."})
+    order = [i for i in names if wanted == "all" or i in wanted]
+    exported: list[str] = []
+    skipped: list[dict] = []
+    seqs: list[ExportSequence] = []
+    unframed: list[str] = []
+    project = c.project
+    for cid in order:
+        cl = next(x for x in project.clips if x.id == cid)
+        reason = _length_reason(cl.end - cl.start)
+        if reason is None:
+            try:
+                edit, cc = es.current(project_id, cid)
+            except ApiError as exc:
+                if exc.body["error"] == "edit_stale":
+                    reason = STALE
+                elif exc.body["error"] == "no_edit":
+                    es.generate(project_id, GenerateBody.model_validate({"copy": True}), cid)
+                    edit, cc = es.current(project_id, cid)
+                else:
+                    raise
+        if reason is not None:
+            skipped.append({"id": cid, "name": names[cid], "reason": reason})
+            continue
+        project = cc.project
+        clip = next(x for x in project.clips if x.id == cid)
+        people = people_of(project, cc.project_dir)
+        seqs.append(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels))
+        exported.append(cid)
+        unframed += [label for label in unfollowed_cameras(project, edit, clip, people) if label not in unframed]
+    if not seqs:
+        raise ApiError(409, {"error": "nothing_to_export", "skipped": skipped,
+                             "detail": "None of these clips can be exported yet."})
+    exports = c.project_dir / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    stamp = now()
+    what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
+    path = _create(exports, project.name, stamp, write_xmeml(seqs), what)
+    lasts = {cid: LastExport(path=str(path), at=stamp, fingerprint=sequence_fingerprint(seq))
+             for cid, seq in zip(exported, seqs)}
+
+    def store(p: Project) -> None:
+        p.clips = [x.model_copy(update={"last_export": lasts[x.id]}) if x.id in lasts else x for x in p.clips]
+
+    svc.mutate(project_id, store)
+    warnings = _media_warnings(project, seqs)
+    warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
+    return {"path": str(path), "exported": exported, "skipped": skipped, "warnings": warnings}
 
 
 # ------------------------------------------------------------------ preview
