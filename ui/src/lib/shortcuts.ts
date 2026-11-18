@@ -1,3 +1,5 @@
+import { STEP_NAMES, stepOfPath } from "./timelineStep";
+
 export interface Shortcut {
   keys: string;
   action: string;
@@ -81,7 +83,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "P", action: "Program or Cameras (once there is an edit)" },
   { keys: "⇧E", action: "Effects in preview on or off" },
   { keys: "C", action: "Add a clip from the selected drop, part, map range or shot range" },
-  { keys: "⇧C", action: "Show the Clips tab, or back to the Edit tab" },
+  { keys: "⇧C", action: "Go to Clips, or back to the step you were on" },
   { keys: "↑ ↓ ↵ R ⌫", action: "In the Clips list: move, jump to, rename, delete" },
   { keys: ", .", action: "Previous or next cut: go there and select that shot" },
   { keys: "⇧, ⇧.", action: "Extend the shot selection one shot back or forward" },
@@ -92,16 +94,21 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
 ];
 
 export interface ShortcutGroup {
-  title: "This screen" | "Everywhere";
+  /** "This screen", a Timeline step's name ("Drops"), or "Everywhere". */
+  title: string;
   items: Shortcut[];
 }
 
-/** The keys of the screen at `pathname` (left out when it has none), then the ones that work everywhere; project keys only under /p/. */
+/**
+ * The keys of the screen at `pathname` (left out when it has none; on a Timeline step headed with the step's name), then the
+ * ones that work everywhere; project keys only under /p/.
+ */
 export function shortcutGroups(pathname: string): ShortcutGroup[] {
+  const step = stepOfPath(pathname);
   const own =
-    pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : pathname.endsWith("/timeline") ? TIMELINE_SHORTCUTS : [];
+    pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : step ? TIMELINE_SHORTCUTS : [];
   const everywhere = pathname.startsWith("/p/") ? [...PROJECT_SHORTCUTS, ...APP_SHORTCUTS] : APP_SHORTCUTS;
-  const groups: ShortcutGroup[] = own.length ? [{ title: "This screen", items: own }] : [];
+  const groups: ShortcutGroup[] = own.length ? [{ title: step ? STEP_NAMES[step] : "This screen", items: own }] : [];
   return [...groups, { title: "Everywhere", items: everywhere }];
 }
 

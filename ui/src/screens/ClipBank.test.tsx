@@ -277,15 +277,15 @@ describe("Clips tab", () => {
     expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1/ })).toBeInTheDocument();
   });
 
-  it("the chosen tab is remembered per project, and ⇧C flips between Edit and Clips", async () => {
+  it("the chosen tab is the step in the address, and ⇧C flips between Edit and Clips", async () => {
     renderScreen();
     await editLane();
     key("KeyC", { key: "C", shiftKey: true });
     expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
-    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("clips");
+    await waitFor(() => expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page"));
     key("KeyC", { key: "C", shiftKey: true });
     expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
-    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("edit");
+    await waitFor(() => expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page"));
   });
 
   it("← → move between the two tabs", async () => {

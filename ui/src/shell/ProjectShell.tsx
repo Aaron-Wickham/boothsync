@@ -4,6 +4,8 @@ import ImportSkeleton from "../components/ImportSkeleton";
 import SyncSkeleton from "../components/SyncSkeleton";
 import TimelineSkeleton from "../components/TimelineSkeleton";
 import { useEngineLost } from "../lib/engine";
+import { TimelineStatusProvider } from "../lib/timelineStatus";
+import { stepOfPath } from "../lib/timelineStep";
 import { describeError } from "../lib/errors";
 import { ProjectContext, useProject } from "../lib/useProject";
 import AppFrame from "./AppFrame";
@@ -16,7 +18,7 @@ export default function ProjectShell() {
   const { pathname } = useLocation();
   const onImport = pathname.endsWith("/import");
   const onSync = pathname.endsWith("/sync");
-  const onTimeline = pathname.endsWith("/timeline");
+  const onTimeline = stepOfPath(pathname) !== null;
   const { project } = state;
 
   let body;
@@ -67,9 +69,11 @@ export default function ProjectShell() {
   }
 
   return (
-    <AppFrame projectId={id} state={state}>
-      {body}
-    </AppFrame>
+    <TimelineStatusProvider projectId={id}>
+      <AppFrame projectId={id} state={state}>
+        {body}
+      </AppFrame>
+    </TimelineStatusProvider>
   );
 }
 

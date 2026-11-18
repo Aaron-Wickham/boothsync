@@ -775,59 +775,74 @@ describe("Timeline: step from the step bar", () => {
       </MemoryRouter>,
     );
 
-  it("opening ?step=clips shows the Clips tab selected", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline?step=clips");
-    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+  it("each step route renders the Timeline; /clips shows the Clips tab, the other three the Edit tab", async () => {
+    for (const [step, tab] of [["drops", "Edit"], ["cuts", "Edit"], ["motion", "Edit"], ["clips", "Clips"]]) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      expect(await screen.findByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("group", { name: "Cam 1 lane" })).toBeInTheDocument();
+      unmount();
+    }
   });
 
-  it("?step=drops shows the Edit tab; no ?step= leaves the remembered tab", async () => {
-    localStorage.setItem("setcut:edit-tab:p1", "clips");
-    const { unmount } = renderAt("/p/p1/timeline?step=drops");
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+  it("an old ?step=clips link opens the Clips tab; /timeline opens Drops on the Edit tab", async () => {
+    const { unmount } = renderAt("/p/p1/timeline?step=clips");
+    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
     unmount();
-    localStorage.setItem("setcut:edit-tab:p1", "clips");
     renderAt("/p/p1/timeline");
-    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
-    localStorage.removeItem("setcut:edit-tab:p1");
+    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
-  it("⇧C back to Edit writes ?step=drops (Drops current); ⌥6 then shows Clips again", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline?step=clips");
+  it("switching steps keeps the same screen: the edit is loaded once and the playhead stays", async () => {
+    renderAt("/p/p1/drops");
+    await screen.findByRole("tab", { name: "Edit" });
+    fireEvent.keyDown(window, { key: "End" });
+    const audio = masterAudio();
+    expect(audio.currentTime).toBeCloseTo(2000);
+    const loads = a.getEdit.mock.calls.length;
+    for (const name of ["Cuts", "Motion", "Clips", "Drops"]) {
+      fireEvent.click(screen.getByRole("link", { name }));
+      await waitFor(() => expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page"));
+    }
+    fireEvent.keyDown(window, { code: "Digit5", key: "∞", altKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/motion"));
+    expect(a.getEdit.mock.calls.length).toBe(loads);
+    expect(masterAudio()).toBe(audio);
+    expect(audio.currentTime).toBeCloseTo(2000);
+  });
+
+  it("⇧C from Clips goes back to the last other step (Drops by default); ⌥6 then shows Clips again", async () => {
+    renderAt("/p/p1/clips");
     expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
     expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops"));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops"));
     expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page");
     fireEvent.keyDown(window, { code: "Digit6", key: "º", altKey: true });
     await waitFor(() => expect(screen.getByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=clips");
-    localStorage.removeItem("setcut:edit-tab:p1");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
   });
 
-  it("clicking the Clips tab writes ?step=clips; the Cuts step link then shows Edit", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline?step=cuts");
+  it("clicking the Clips tab goes to /clips; the Edit tab goes back to the step you were on", async () => {
+    renderAt("/p/p1/cuts");
     fireEvent.click(await screen.findByRole("tab", { name: "Clips" }));
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=clips"));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
     expect(screen.getByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("link", { name: "Cuts" }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=cuts");
-    // Edit by click keeps a Timeline step that already names the Edit tab
-    fireEvent.click(screen.getByRole("tab", { name: "Clips" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Edit" }));
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops"));
-    localStorage.removeItem("setcut:edit-tab:p1");
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    // Motion from the step bar, then Clips and back: Motion
+    fireEvent.click(screen.getByRole("link", { name: "Motion" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Clips" }));
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/motion"));
   });
 
   it("clicking Clips in the step bar while on the Timeline switches to the Clips tab", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline");
+    renderAt("/p/p1/drops");
     expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("link", { name: "Clips" }));
     expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
-    localStorage.removeItem("setcut:edit-tab:p1");
   });
 });

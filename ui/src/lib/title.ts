@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Job, Project } from "../api/types";
 import type { JobStats } from "./jobs";
+import { STEP_NAMES } from "./timelineStep";
 
-const SCREENS: Record<string, string> = { import: "Import", sync: "Sync", timeline: "Timeline" };
+const SCREENS: Record<string, string> = { import: "Import", sync: "Sync", ...STEP_NAMES };
 
 export function screenName(pathname: string): string {
   if (pathname === "/") return "Projects";

@@ -170,7 +170,7 @@ export default function SyncReview() {
 
   // ---- continue (soft gate while anything needs you; blocked while syncing or never synced) ----
   const [gateOpen, setGateOpen] = useState(false);
-  const toDrops = useCallback(() => navigate(`/p/${project.id}/timeline?step=drops`), [navigate, project.id]);
+  const toDrops = useCallback(() => navigate(`/p/${project.id}/drops`), [navigate, project.id]);
   const noRecordings = rows.length === 0;
   const tryContinue = useCallback(() => {
     if (noRecordings || continueMode === "blocked") return;

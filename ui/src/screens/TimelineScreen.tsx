@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
@@ -35,7 +35,8 @@ import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping } from "../lib/shortcuts";
-import { timelineStep } from "../lib/steps";
+import { useTimelineStatus } from "../lib/timelineStatus";
+import type { TimelineStep } from "../lib/timelineStep";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
@@ -87,23 +88,7 @@ function writeViewPref(projectId: string, v: VideoView) {
   }
 }
 
-const tabKey = (projectId: string) => `setcut:edit-tab:${projectId}`;
 type PanelTab = "edit" | "clips";
-/** The remembered Edit / Clips tab of a project (default Edit; storage may be unavailable). */
-function readTab(projectId: string): PanelTab {
-  try {
-    return localStorage.getItem(tabKey(projectId)) === "clips" ? "clips" : "edit";
-  } catch {
-    return "edit";
-  }
-}
-function writeTab(projectId: string, v: PanelTab) {
-  try {
-    localStorage.setItem(tabKey(projectId), v);
-  } catch {
-    /* storage unavailable: the choice lasts for this visit */
-  }
-}
 
 const sameProgram = (a: ProgramState | null, b: ProgramState | null) =>
   a === b || (!!a && !!b && a.shot === b.shot && a.cameraId === b.cameraId && a.slate === b.slate && JSON.stringify(a.caption) === JSON.stringify(b.caption));
@@ -175,7 +160,8 @@ function release(el: HTMLMediaElement) {
   el.load();
 }
 
-export default function TimelineScreen() {
+/** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion or Clips). */
+export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { project, jobs, readOnly } = useProjectContext();
   const fps = project.settings.fps ?? DEFAULT_FPS;
   const frame = fps.den / fps.num;
@@ -347,7 +333,7 @@ export default function TimelineScreen() {
     applyT(clock.currentTime);
     setMasterBuffering(false);
   }, [controller, clock, applyT]);
-  const step = useCallback(() => {
+  const onFrame = useCallback(() => {
     clock.update();
     if (!clock.running) {
       stopLoop(); // reached the end of the extent, or the audio refused to play
@@ -360,7 +346,7 @@ export default function TimelineScreen() {
       const next = followView(live.current.view, now, live.current.extent);
       if (next) applyView(next);
     }
-    raf.current = requestAnimationFrame(step);
+    raf.current = requestAnimationFrame(onFrame);
   }, [clock, controller, applyT, applyView, stopLoop]);
 
   const playBlocked =
@@ -380,8 +366,8 @@ export default function TimelineScreen() {
     setPlaying(true);
     live.current.playing = true;
     cancelAnimationFrame(raf.current);
-    raf.current = requestAnimationFrame(step);
-  }, [playBlocked, clock, seekTo, setFollow, step]);
+    raf.current = requestAnimationFrame(onFrame);
+  }, [playBlocked, clock, seekTo, setFollow, onFrame]);
   /** `announce` false: a scrub is not a pause the user asked for */
   const pause = useCallback((announce = true) => {
     const wasPlaying = live.current.playing;
@@ -476,6 +462,13 @@ export default function TimelineScreen() {
   const editView = edit.view;
   const shots = useMemo(() => editView?.edit?.shots ?? NO_SHOTS, [editView]);
   const hasEdit = master !== "unset" && lanes.length > 0 && !!editView?.edit;
+  // the step bar ticks Cuts and Motion once an edit exists; until the edit has loaded it is not known
+  const status = useTimelineStatus();
+  const setStatus = status.set;
+  const editKnown = editView != null;
+  useEffect(() => {
+    if (editKnown) setStatus({ hasEdit });
+  }, [editKnown, hasEdit, setStatus]);
   /**
    * The selection on the EDIT lane: one shot or a range of whole shots, by time (lib/editSelection).
    * Task 9 reads it for the shot / range inspector and the ⇧L, ⇧R and 1–6 keys.
@@ -556,39 +549,21 @@ export default function TimelineScreen() {
 
   // ---- the clip bank: the list, Add as clip, the Edit / Clips tab (UX spec e, f, g) ----
   const clipsHook = useClips(project.id);
-  const [tabState, setTabState] = useState<{ id: string; v: PanelTab }>(() => ({ id: project.id, v: readTab(project.id) }));
-  if (tabState.id !== project.id) setTabState({ id: project.id, v: readTab(project.id) }); // another project: read its choice once
-  const tab: PanelTab = tabState.id === project.id ? tabState.v : "edit";
-  const setTab = useCallback(
-    (v: PanelTab) => {
-      writeTab(project.id, v);
-      setTabState({ id: project.id, v });
-    },
-    [project.id],
-  );
-  // the step bar: ?step=clips opens the Clips tab, drops / cuts / motion the Edit tab; none leaves the remembered tab.
-  // Keyed on the location too, so following a step link to the URL already shown still brings its tab back.
-  const location = useLocation();
+  // the tab follows the step route: /clips is the Clips tab, Drops / Cuts / Motion the Edit tab
+  const tab: PanelTab = step === "clips" ? "clips" : "edit";
   const navigate = useNavigate();
-  const urlStep = timelineStep(location.search);
-  useEffect(() => {
-    if (urlStep) setTab(urlStep === "clips" ? "clips" : "edit");
-  }, [location.key, urlStep, setTab]);
-  const locRef = useRef(location);
-  locRef.current = location;
-  /** The user picked a tab (click, ⇧C, a clip shown): the step bar follows (Edit keeps Drops / Cuts / Motion, else Drops). */
+  /** the last of Drops / Cuts / Motion shown: where the Edit tab (and ⇧C from Clips) goes back to */
+  const lastEditStep = useRef<Exclude<TimelineStep, "clips">>("drops");
+  if (step !== "clips") lastEditStep.current = step;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  /** The user picked a tab (click, ⇧C, a clip shown): go to its step (Edit: the step you were on, else Drops). */
   const chooseTab = useCallback(
     (v: PanelTab) => {
-      setTab(v);
-      const { pathname, search } = locRef.current;
-      const cur = timelineStep(search);
-      const want = v === "clips" ? "clips" : cur && cur !== "clips" ? cur : "drops";
-      if (want === cur) return;
-      const params = new URLSearchParams(search);
-      params.set("step", want);
-      navigate({ pathname, search: `?${params}` }, { replace: true });
+      const want = v === "clips" ? "clips" : lastEditStep.current;
+      if (want !== stepRef.current) navigate(`/p/${project.id}/${want}`, { replace: true });
     },
-    [setTab, navigate],
+    [navigate, project.id],
   );
   const [clipFocus, setClipFocus] = useState<{ id: string | null; token: number }>({ id: null, token: 0 });
   /** the clip whose span the panel shows: valid while the selection is the one it was made with */
@@ -596,10 +571,15 @@ export default function TimelineScreen() {
   const clipLive = useRef({ shots, hasEdit, editSel, mapSel: map.selection, tab });
   clipLive.current = { shots, hasEdit, editSel, mapSel: map.selection, tab };
   const curValid = !!curClip && curClip.e === editSel && curClip.m === map.selection;
+  /**
+   * Focus to move once a tab is shown (a step change renders a beat later than the key or click that asked for it):
+   * `clip` a row of the Clips tab (null: the first), absent: into the tab ⇧C showed.
+   */
+  const [pendingFocus, setPendingFocus] = useState<{ want: PanelTab; clip?: string | null } | null>(null);
   const showClip = useCallback(
     (id: string) => {
       chooseTab("clips");
-      setClipFocus((f) => ({ id, token: f.token + 1 }));
+      setPendingFocus({ want: "clips", clip: id });
     },
     [chooseTab],
   );
@@ -697,10 +677,10 @@ export default function TimelineScreen() {
   };
   // C: Add as clip from what the side panel shows. ⇧C: the Clips tab, or back to Edit
   const addClipKey = () => clipBank.addFromKey(specFor(mapData ?? null, map.resolved, hasEdit ? editSel : null));
-  const [tabFocus, setTabFocus] = useState(0);
   const toggleTab = () => {
-    chooseTab(tab === "clips" ? "edit" : "clips");
-    setTabFocus((n) => n + 1);
+    const want = tab === "clips" ? "edit" : "clips";
+    chooseTab(want);
+    setPendingFocus({ want });
   };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0 && !!editView,
@@ -834,13 +814,15 @@ export default function TimelineScreen() {
     };
   }, [fps, speak]);
 
-  // ⇧C moves focus into the tab it shows: the first clip, else the tab itself
+  // once the asked-for tab shows: Show in clips focuses its row; ⇧C moves focus into the tab it shows (the first clip, else the tab itself)
   useEffect(() => {
-    if (tabFocus === 0) return;
-    if (clipLive.current.tab === "clips" && clipsHook.clips.length) setClipFocus((f) => ({ id: null, token: f.token + 1 }));
+    if (!pendingFocus || tab !== pendingFocus.want) return;
+    setPendingFocus(null);
+    if (pendingFocus.clip !== undefined) setClipFocus((f) => ({ id: pendingFocus.clip ?? null, token: f.token + 1 }));
+    else if (tab === "clips" && clipsHook.clips.length) setClipFocus((f) => ({ id: null, token: f.token + 1 }));
     else document.querySelector<HTMLElement>('.edit-panel .panel-tab[aria-selected="true"]')?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabFocus]);
+  }, [pendingFocus, tab]);
   const isCurrentClip = useCallback(
     (c: Clip) => {
       if (curClip && curClip.id === c.id && curClip.e === editSel && curClip.m === map.selection) return true;

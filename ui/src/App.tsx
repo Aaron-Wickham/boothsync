@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
-import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { EngineProvider } from "./lib/engine";
+import { stepOfSearch, TIMELINE_STEPS, useTimelineStep } from "./lib/timelineStep";
 import ImportScreen from "./screens/ImportScreen";
 import ProjectsHome from "./screens/ProjectsHome";
 import SyncReview from "./screens/SyncReview";
@@ -24,6 +25,18 @@ function NotFound() {
   );
 }
 
+/** Old links: /p/:id/timeline lands on Drops, /p/:id/timeline?step=X on step X (replacing the old address). */
+function TimelineRedirect() {
+  const { id = "" } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`/p/${id}/${stepOfSearch(search) ?? "drops"}`} replace />;
+}
+
+/** One Timeline screen for all four step routes: the same element at the same place, so changing step never remounts it. */
+function TimelineLayout() {
+  return <TimelineScreen step={useTimelineStep()} />;
+}
+
 export default function App() {
   return (
     <EngineProvider>
@@ -36,11 +49,16 @@ export default function App() {
             <Route path="/" element={<ProjectsHome />} />
             <Route path="*" element={<NotFound />} />
           </Route>
+          <Route path="/p/:id/timeline" element={<TimelineRedirect />} />
           <Route path="/p/:id" element={<ProjectShell />}>
             <Route index element={<Navigate to="import" replace />} />
             <Route path="import" element={<ImportScreen />} />
             <Route path="sync" element={<SyncReview />} />
-            <Route path="timeline" element={<TimelineScreen />} />
+            <Route element={<TimelineLayout />}>
+              {TIMELINE_STEPS.map((step) => (
+                <Route key={step} path={step} element={null} />
+              ))}
+            </Route>
           </Route>
         </Routes>
       </ToastProvider>

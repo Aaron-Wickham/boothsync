@@ -148,6 +148,22 @@ const lose = () => {
 const slider = (name: string) => screen.getByRole("slider", { name });
 
 describe("Edit panel: generate", () => {
+  it("the step bar ticks Cuts and Motion once the edit exists, not before", async () => {
+    a.getEdit.mockResolvedValue(none());
+    const res = deferred<EditView>();
+    a.generateEdit.mockReturnValue(res.promise);
+    renderScreen();
+    const p = within(await panel());
+    expect(screen.getByRole("link", { name: "Cuts" })).not.toHaveAttribute("aria-current");
+    expect(screen.queryByRole("link", { name: "Cuts, done" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Motion, done" })).toBeNull();
+    fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
+    await act(async () => res.resolve(mkView()));
+    expect(await screen.findByRole("link", { name: "Cuts, done" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Motion, done" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Clips" })).toBeInTheDocument();
+  });
+
   it("generates from the empty state: Generating… while it runs, then the controls and an announcement", async () => {
     a.getEdit.mockResolvedValue(none());
     const res = deferred<EditView>();
