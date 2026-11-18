@@ -184,6 +184,13 @@ The user agreed (2026-11-18) to the builder controlling Premiere on their Mac fo
 ### 7.3 Check by eye
 On a **copy** of #012 (never the original), with the engine on port 8766 and `SETCUT_HOME` in a scratch folder: set the handles, pick the room camera, hear the intro and outro, export, and import the file into Premiere. Check: cuts and Motion match the app at three drops; sync holds at the start, middle and end; the fades look and sound as specified; markers present; nothing offline.
 
+### 7.4 What the Premiere import check found (2026-11-18)
+Done on Premiere Pro 2026 with #012's real files, in a scratch project that was then thrown away.
+- Premiere ignores keyframe easing in the file. So fades are written as linear keyframes every 0.1 s, tracing the curve (§4 approach B). Motion is two straight keyframes per cut (§6.5): the zoom starts and ends at the same sizes, its speed is even.
+- A stereo file on one track arrives as its left channel only, and tracks marked stereo lose their sound. So each stereo sound comes in as a left/right pair of tracks, panned left and right: **A1/A2 the master, A3/A4 the room sound** (instead of A1 and A2). They play in stereo as expected.
+- Marker names and comments arrive; marker colours don't. Drops are told apart by their name, "Drop N".
+- Keyframe times count from the clip's source in-point; the writer handles that.
+
 ## 8. Constraints
 - Personal tool, offline, Apple Silicon Mac. Originals are never copied or changed.
 - Stack unchanged: FastAPI + pydantic engine, React 19 + TS UI, plain CSS on the Booth tokens, `DESIGN.md` voice and one amber per screen.
