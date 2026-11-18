@@ -146,7 +146,7 @@ describe("the Clips list", () => {
     expect(img).not.toBeNull();
     expect(img.getAttribute("src")).toBe("/api/projects/p1/clips/a/thumb?k=k1a2b3c4d5e6");
     expect(img).toHaveAttribute("alt", "");
-    expect(img).toHaveAttribute("loading", "lazy");
+    expect(img).not.toHaveAttribute("loading");  // a short list of small images: loaded at once
     // the camera's colour stays underneath as the stand-in
     expect(thumb.style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");
     // no picture: the colour tile alone

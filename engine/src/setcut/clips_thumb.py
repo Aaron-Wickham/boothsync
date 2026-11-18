@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +30,7 @@ from setcut.sync.service import to_recording
 THUMB_W, THUMB_H = 108, 192
 OFFSET_S = 0.5  # the frame is taken this far into the cut (not past its end)
 QUALITY = 4  # ffmpeg -q:v for the JPEG
+_CLIP_ID = re.compile(r"^[0-9a-f]{12}$")  # as setcut.clips: safe in a file name
 
 
 @dataclass(frozen=True)
@@ -111,25 +114,31 @@ def thumb_keys(project: Project, project_dir: Path) -> dict[str, str]:
     for clip in project.clips:
         try:
             src = thumb_source(project, project_dir, clip, first_cut(project_dir, clip, set_edit, set_read=True))
-        except OSError:
+        except (OSError, ValueError):  # an unreadable file or a bad stored id: that clip has no picture
             src = None
         if src is not None:
             out[clip.id] = src.key
     return out
 
 
-def thumb_path(project_dir: Path, clip_id: str, key: str) -> Path:
+def thumb_path(project_dir: Path, clip_id: str, key: str) -> Path | None:
+    """The cached thumbnail's path; None for a clip id that is not 12 hex chars."""
+    if not _CLIP_ID.match(clip_id):
+        return None
     return thumbs_dir(project_dir) / f"{clip_id}-{key}.jpg"
 
 
 def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource) -> Path | None:
     """The cached thumbnail, made first when missing (written atomically; the clip's older thumbnails
-    are removed). None when ffmpeg gave no frame (e.g. the time is past the proxy's end)."""
+    are removed). None when ffmpeg gave no frame (e.g. the time is past the proxy's end) or the clip id
+    is not a valid one. Safe to call concurrently: each call writes its own temporary file."""
     path = thumb_path(project_dir, clip_id, src.key)
+    if path is None:
+        return None
     if path.is_file():
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.stem}.{os.getpid()}.tmp.jpg")
+    tmp = path.with_name(f".{path.stem}.{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg")
     # the 9:16 window at zoom 1 (narrower pictures keep their full width), kept inside the picture
     crop = (f"crop=w='min(iw,ih*9/16)':h='min(ih,iw*16/9)'"
             f":x='max(0,min(iw-ow,iw*{src.cx:.4f}-ow/2))':y='(ih-oh)/2'")
@@ -137,7 +146,7 @@ def render_thumb(project_dir: Path, clip_id: str, src: ThumbSource) -> Path | No
         run_ffmpeg(["-ss", f"{src.proxy_t:.3f}", "-i", str(src.proxy), "-an", "-frames:v", "1",
                     "-vf", f"{crop},scale={THUMB_W}:{THUMB_H}", "-q:v", str(QUALITY), "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
-            return None
+            return path if path.is_file() else None  # another request may have written it meanwhile
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)

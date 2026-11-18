@@ -110,7 +110,7 @@ function ClipThumb({ projectId, clip, color }: { projectId: string; clip: Clip; 
   const show = key !== null && failed !== key;
   return (
     <span className="clip-thumb" data-testid="clip-thumb" aria-hidden="true" style={{ "--thumb-cam": color } as CSSProperties}>
-      {show && <img src={api.clipThumbUrl(projectId, clip.id, key)} alt="" loading="lazy" decoding="async" onError={() => setFailed(key)} />}
+      {show && <img src={api.clipThumbUrl(projectId, clip.id, key)} alt="" decoding="async" onError={() => setFailed(key)} />}
     </span>
   );
 }

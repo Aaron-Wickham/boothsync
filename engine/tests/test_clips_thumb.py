@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 
 import pytest
 
 from setcut.clips_framing import clamp_x
-from setcut.clips_thumb import THUMB_H, THUMB_W, thumbs_dir
+from setcut.clips_thumb import THUMB_H, THUMB_W, first_cut, render_thumb, thumb_keys, thumb_path, thumb_source, thumbs_dir
 from setcut.edit.models import Shot
 from setcut.edit.store import edit_path, read_edit, save_edit
 from setcut.media import ffmpeg as ffmpeg_mod
@@ -186,6 +187,68 @@ def test_unknown_clip_and_project_are_404(client, thumbs):
     r = client.get(thumb_url(pid, "000000000000"))
     assert r.status_code == 404 and r.json()["error"] == "unknown_clip"
     assert client.get(thumb_url("nope", "000000000000")).status_code == 404
+
+
+def test_stale_key_is_404_and_caching_follows_k(client, thumbs):
+    pid, cid, *_ = thumbs
+    key = keys(client, pid)[cid]
+    r = client.get(thumb_url(pid, cid, "000000000000"))
+    assert r.status_code == 404 and r.json()["error"] == "stale_thumb"
+    r = client.get(thumb_url(pid, cid, key))
+    assert r.status_code == 200 and "max-age=31536000" in r.headers["cache-control"]
+    r = client.get(thumb_url(pid, cid))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
+def test_concurrent_renders_of_one_thumbnail_both_succeed(client, thumbs):
+    pid, cid, *_ = thumbs
+    d = pdir(client, pid)
+    project = client.app.state.services.load(pid)
+    clip = next(c for c in project.clips if c.id == cid)
+    src = thumb_source(project, d, clip, first_cut(d, clip))
+    gate = threading.Barrier(2)
+    out, errors = [], []
+
+    def go():
+        gate.wait()
+        try:
+            out.append(render_thumb(d, cid, src))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    workers = [threading.Thread(target=go) for _ in range(2)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    assert errors == []
+    want = thumb_path(d, cid, src.key)
+    assert out == [want, want] and want.is_file()
+    assert sorted(f.name for f in thumbs_dir(d).iterdir()) == [want.name]  # no temporary file left
+
+
+def test_a_bad_clip_id_has_no_picture_and_does_not_break_the_keys(client, thumbs):
+    pid, cid, *_ = thumbs
+    d = pdir(client, pid)
+    project = client.app.state.services.load(pid)
+    good = next(c for c in project.clips if c.id == cid)
+    bad = good.model_copy(update={"id": "../escape"})
+    project = project.model_copy(update={"clips": [good, bad]})
+    assert set(thumb_keys(project, d)) == {cid}
+    src = thumb_source(project, d, good, first_cut(d, good))
+    assert thumb_path(d, "../escape", src.key) is None
+    assert render_thumb(d, "../escape", src) is None
+
+
+def test_missing_ffmpeg_is_422(client, thumbs, monkeypatch):
+    pid, cid, *_ = thumbs
+
+    def missing(*_a, **_k):
+        raise FileNotFoundError("ffmpeg")
+
+    monkeypatch.setattr("setcut.clips_thumb.run_ffmpeg", missing)
+    r = client.get(thumb_url(pid, cid))
+    assert r.status_code == 422 and r.json()["error"] == "thumb_failed"
 
 
 def test_ffmpeg_failure_is_422(client, thumbs, monkeypatch):

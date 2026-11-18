@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
@@ -56,23 +56,31 @@ _NO_PICTURE = {"error": "no_picture", "detail": "This clip has no picture to sho
 
 
 @router.get("/{clip_id}/thumb")
-def get_clip_thumb(project_id: str, clip_id: str, svc: Services = Depends(get_services)) -> FileResponse:
-    """A 108 x 192 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). The
-    list's `thumb_key` (sent as ?k=) changes whenever the picture does, so it may be cached for long.
-    404 unknown_clip; 404 no_picture when the first cut has no picture (or no proxy yet)."""
+def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
+                   svc: Services = Depends(get_services)) -> FileResponse:
+    """A 108 x 192 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
+    ?k= (the list's `thumb_key`, which changes whenever the picture does) it may be cached for long, and a
+    `k` that is no longer the current key is 404 stale_thumb; without `k` it is sent no-cache.
+    404 unknown_clip; 404 no_picture when the first cut has no picture (or no proxy yet);
+    422 thumb_failed when ffmpeg fails (or is missing)."""
     project = svc.load(project_id)
     clip = find_clip(project, clip_id)
     pdir = svc.store.project_dir(project_id)
     src = thumb_source(project, pdir, clip, first_cut(pdir, clip))
     if src is None:
         raise ApiError(404, _NO_PICTURE)
+    if k is not None and k != src.key:
+        raise ApiError(404, {"error": "stale_thumb", "detail": "This picture has changed; reload the clip list."})
     try:
         path = render_thumb(pdir, clip.id, src)
     except FFmpegError as exc:
         raise ApiError(422, {"error": "thumb_failed", "detail": exc.stderr_tail}) from None
+    except OSError as exc:  # e.g. no ffmpeg binary
+        raise ApiError(422, {"error": "thumb_failed", "detail": str(exc)}) from None
     if path is None:
         raise ApiError(404, _NO_PICTURE)
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000"})
+    cache = "private, max-age=31536000, immutable" if k is not None else "no-cache"
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": cache})
 
 
 @router.patch("")
