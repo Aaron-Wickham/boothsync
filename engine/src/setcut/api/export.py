@@ -85,7 +85,10 @@ def _room_recording(project: Project, cam_id: str | None, t0: float, t1: float) 
 _GAINS: dict[str, float] = {}
 
 
-def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float, t1: float) -> float:
+def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float, t1: float,
+                  unread: list[str] | None = None) -> float:
+    """The room sound's matched gain (dB). A decode failure is not cached: 0 dB, and the camera's
+    label is added to `unread` so the caller can say so."""
     rec = _room_recording(project, cam_id, t0, t1)
     if rec is None:
         return 0.0
@@ -101,15 +104,19 @@ def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float,
         try:
             _GAINS[key] = room_gain_db(master, rec, project.sync[rec.id], t0, t1)
         except (FFmpegError, ValueError):
-            _GAINS[key] = 0.0
+            cam = next((c for c in project.cameras if c.id == cam_id), None)
+            if unread is not None and cam is not None and cam.label not in unread:
+                unread.append(cam.label)
+            return 0.0
     return _GAINS[key]
 
 
-def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple[float, float]) -> tuple[float, float]:
+def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple[float, float],
+           unread: list[str]) -> tuple[float, float]:
     cam = room_camera_for(project, settings, span)
     m0, m1 = span
-    return (_matched_gain(project, master, cam, m0, m0 + WINDOW_S),
-            _matched_gain(project, master, cam, m1 - WINDOW_S, m1))
+    return (_matched_gain(project, master, cam, m0, m0 + WINDOW_S, unread),
+            _matched_gain(project, master, cam, m1 - WINDOW_S, m1, unread))
 
 
 def _too_short(exc: ValueError) -> ApiError:
@@ -117,7 +124,7 @@ def _too_short(exc: ValueError) -> ApiError:
 
 
 def _sequence(es: EditService, pid: str):
-    """(sequence, XML, context, effective) for the current edit and export settings."""
+    """(sequence, XML, context, effective, labels of cameras whose sound could not be read)."""
     edit, c = es.current(pid)
     master = _master_path(c.project)
     settings = c.project.export_settings
@@ -126,12 +133,13 @@ def _sequence(es: EditService, pid: str):
         eff = effective(settings, limits(c.project, settings, c.a.music_span), c.a.music_span)
     except ValueError as exc:
         raise _too_short(exc) from None
-    seq = full_set_sequence(c.project, edit.shots, c.a, settings, _gains(c.project, settings, master, c.a.music_span),
-                            channels=audio_channels)
-    return seq, write_xmeml([seq]), c, eff
+    unread: list[str] = []
+    seq = full_set_sequence(c.project, edit.shots, c.a, settings,
+                            _gains(c.project, settings, master, c.a.music_span, unread), channels=audio_channels)
+    return seq, write_xmeml([seq]), c, eff, unread
 
 
-def _warnings(c: Ctx, seq, eff, settings: ExportSettings) -> list[str]:
+def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str]) -> list[str]:
     project = c.project
     out: list[str] = []
     owner: dict[str, str] = {}
@@ -152,6 +160,7 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings) -> list[str]:
             up.add(label)
             out.append(f"{label} is smaller than the sequence ({m.width}x{m.height} in {seq.width}x{seq.height}): "
                        "Premiere will scale it up.")
+    out += [f"{label}'s sound could not be read, so its level was not matched." for label in unread]
     if eff.lead_clamped:
         out.append(f"The lead was shortened from {settings.lead_s} s to {eff.lead_s} s: "
                    "the cameras do not reach further back.")
@@ -202,7 +211,7 @@ def _view(es: EditService, pid: str) -> dict:
             return view
         view["status"] = "ready"
         if settings.last_export is not None:
-            _, xml, _, _ = _sequence(es, pid)
+            _, xml, *_ = _sequence(es, pid)
             view["done"] = settings.last_export.fingerprint == hashlib.sha256(xml.encode()).hexdigest()
     return view
 
@@ -250,13 +259,18 @@ def _safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "SetCut"
 
 
-def _target(exports: Path, name: str, stamp: datetime) -> Path:
+def _create(exports: Path, name: str, stamp: datetime, xml: str) -> Path:
+    """Write `xml` to a new file, never over an existing one: the first free " (n)" name is used."""
     base = f"{_safe_name(name)} full set {stamp:%Y-%m-%d %H%M}"
-    path, n = exports / f"{base}.xml", 1
-    while path.exists():
-        n += 1
-        path = exports / f"{base} ({n}).xml"
-    return path
+    n = 1
+    while True:
+        path = exports / (f"{base}.xml" if n == 1 else f"{base} ({n}).xml")
+        try:
+            with open(path, "x", encoding="utf-8") as fh:
+                fh.write(xml)
+            return path
+        except FileExistsError:
+            n += 1
 
 
 @router.post("/premiere")
@@ -265,19 +279,18 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
     """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
     no_synced_camera / master_offline / music_too_short. Answers `{path, warnings}`."""
     svc.store.project_dir(project_id)
-    seq, xml, c, eff = _sequence(es, project_id)
+    seq, xml, c, eff, unread = _sequence(es, project_id)
     exports = c.project_dir / "exports"
     exports.mkdir(parents=True, exist_ok=True)
     stamp = now()
-    path = _target(exports, c.project.name, stamp)
-    path.write_text(xml, encoding="utf-8")
+    path = _create(exports, c.project.name, stamp, xml)
     last = LastExport(path=str(path), at=stamp, fingerprint=hashlib.sha256(xml.encode()).hexdigest())
 
     def store(p: Project) -> None:
         p.export_settings = p.export_settings.model_copy(update={"last_export": last})
 
     svc.mutate(project_id, store)
-    return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings)}
+    return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings, unread)}
 
 
 # ------------------------------------------------------------------ preview

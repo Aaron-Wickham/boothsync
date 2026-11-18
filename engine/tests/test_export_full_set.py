@@ -226,8 +226,9 @@ def test_fades_on_tracks():
 
     assert len(room) == 2 and {i.name for i in room} == {"room.mp4"}
     intro, outro = room
-    assert (intro.start, intro.end) == (0, f(SPAN[0] + 2.0))
-    assert (outro.start, outro.end) == (f(SPAN[1] - 2.0), seq.duration)
+    # each fade's last key (0) needs a frame of its own: one extra frame over the window's far edge
+    assert (intro.start, intro.end) == (0, f(SPAN[0] + 2.0) + 1)
+    assert (outro.start, outro.end) == (f(SPAN[1] - 2.0) - 1, seq.duration)
     for item, db in ((intro, 6.0), (outro, -6.0)):
         for k in _keys(item, "level"):
             t = S + k.frame / FPS
@@ -278,7 +279,9 @@ def test_markers():
     for name, t in [("Calm", 100), ("Build", 150), ("Drop 1", 200), ("Groove", 250), ("Drop 2", 300), ("Mix", 350)]:
         assert (name, f(float(t))) in by
     assert ("Drop 1", f(200.0)) in by and ("Drop 2", f(300.0)) in by
-    assert sum(1 for m in seq.markers if m.name.startswith("Drop")) == 4  # 2 sections + 2 drops, no hidden drop
+    assert sum(1 for m in seq.markers if m.name.startswith("Drop")) == 2  # one marker per frame, no hidden drop
+    frames = [m.frame for m in seq.markers if m.name.startswith("Drop")]
+    assert len(frames) == len(set(frames))
     colour = next(m for m in seq.markers if m.name == "Colour")
     assert colour.frame == 0
     assert "GOPRO 1: no LUT" in colour.comment
@@ -418,3 +421,19 @@ def test_channels_parameter_sets_master_and_room_channel_counts():
     assert by_name["a.mp4"].audio_channels == 2
     default = _seq(p, [_shot(100.0, 400.0)])
     assert {m.audio_channels for m in default.media if m.path.endswith("master.wav")} == {2}
+
+
+def test_room_fade_end_keys_land_inside_their_items():
+    # a #012-like set: room camera covers all of it, fractional music edges
+    cam = Camera(id="c1", label="c1", recordings=[_rec("r1", [("a.mp4", 2000.0)])])
+    p = _project([cam], {"r1": _sync(0.0)})
+    span = (100.37, 400.81)
+    seq = _seq(p, [_shot(100.37, 400.81)], _analysis(span=span), ExportSettings(room_camera_id="c1"))
+    room = seq.audio[1]
+    intro, outro = room[0], room[-1]
+    assert intro.start == 0 and _keys(intro, "level")[-1].value == 0.0
+    assert _keys(intro, "level")[-1].frame <= intro.end - 1
+    assert _keys(outro, "level")[0].value == 0.0
+    assert _keys(outro, "level")[0].frame >= outro.start
+    for it in room:
+        assert it.src_out - it.src_in == it.end - it.start

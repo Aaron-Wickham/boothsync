@@ -447,6 +447,19 @@ def _master_item(
     return item
 
 
+def _reach_fade_key(b: _Builder, p: _Piece, t0: float, t1: float, intro: bool) -> None:
+    """The intro item ends where the master takes over and the outro starts there; the crossfade's 0
+    key sits on that frame, which the exclusive end (or a rounded start) would leave outside the
+    item. Extend the item one frame over that inner edge, while the file has the frame."""
+    file_frames = round(p.rec.media[p.file].duration_s * b.fps)
+    if intro and p.end == b.frame(t1) and p.src_out < file_frames:
+        p.end += 1
+        p.src_out += 1
+    if not intro and p.start == b.frame(t0) and p.start > 0 and p.src_in > 0:
+        p.start -= 1
+        p.src_in -= 1
+
+
 def _room_items(
     b: _Builder, project: Project, settings: ExportSettings, span: tuple[float, float], plan: FadePlan,
     db: tuple[float, float], media_id,
@@ -459,10 +472,12 @@ def _room_items(
         (plan.music_end - plan.cross, plan.music_end), (plan.end - plan.room, plan.end),
     ]
     out: list[ClipItem] = []
-    for (t0, t1), gain_db in (((plan.start, plan.music_start + plan.cross), db[0]),
-                              ((plan.music_end - plan.cross, plan.end), db[1])):
+    for intro, (t0, t1), gain_db in ((True, (plan.start, plan.music_start + plan.cross), db[0]),
+                                     (False, (plan.music_end - plan.cross, plan.end), db[1])):
         scale = 10 ** (gain_db / 20)
-        for p in b.camera_pieces(cam_id, t0, t1, need_sound=True):
+        pieces = b.camera_pieces(cam_id, t0, t1, need_sound=True)
+        for p in pieces:
+            _reach_fade_key(b, p, t0, t1, intro)
             item = ClipItem(
                 name=_name(p.rec.media[p.file].path), media_id=media_id(p.rec, p.file), start=p.start, end=p.end,
                 src_in=p.src_in, src_out=p.src_out,
@@ -501,12 +516,15 @@ def _markers(
     for n, song in enumerate(sorted(a.songs, key=lambda x: x.start), start=1):
         add(song.start, song.name or f"Song {n}")
     drops = 0
+    drop_frames: set[int] = set()
     for part in sorted(a.parts, key=lambda x: x.start):
         if part.kind == "drop":
             drops += 1
+            drop_frames.add(b.frame(part.start))
         add(part.start, part.name or (f"Drop {drops}" if part.kind == "drop" else _LABEL[part.kind]))
     for n, d in enumerate(sorted((d for d in a.drops if d.visible), key=lambda d: d.t), start=1):
-        add(d.t, f"Drop {n}")
+        if b.frame(d.t) not in drop_frames:  # a drop section starting on the drop already says "Drop N"
+            add(d.t, f"Drop {n}")
     cursor = 0
     for item in sorted(video, key=lambda i: i.start):
         if item.start > cursor:

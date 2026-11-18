@@ -19,6 +19,8 @@ _EFFECTS = {
 def _num(value: object) -> str:
     """Plain decimal text: no scientific notation, no trailing zeros (1.0 -> 1)."""
     if isinstance(value, float):
+        if value == 0:
+            return "0"  # also -0.0
         text = format(Decimal(repr(value)), "f")
         return text.rstrip("0").rstrip(".") if "." in text else text
     return str(value)

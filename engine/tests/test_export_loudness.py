@@ -66,3 +66,23 @@ def test_audio_channels_reads_the_first_audio_stream(tmp_path):
     sf.write(str(stereo), np.zeros((SR, 2), dtype=np.float32), SR)
     assert audio_channels(mono) == 1 and audio_channels(stereo) == 2
     assert audio_channels(tmp_path / "missing.wav") == 2
+
+
+def test_a_failed_probe_is_not_cached(tmp_path, monkeypatch):
+    from setcut.media import probe
+    from setcut.media.ffmpeg import FFmpegError
+
+    wav = make_wav(tmp_path, "m.wav", _tone(1, 0.1))
+    real = probe.run_ffprobe
+    calls = []
+
+    def flaky(path, *a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise FFmpegError("boom")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(probe, "run_ffprobe", flaky)
+    assert probe.audio_channels(wav, default=2) == 2  # failed: the default, not remembered
+    assert probe.audio_channels(wav, default=2) == 1  # probed again
+    assert probe.audio_channels(wav, default=2) == 1 and len(calls) == 2  # now cached

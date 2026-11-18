@@ -147,3 +147,11 @@ def test_unknown_media_id_names_the_clip():
     seq.video[0][0] = seq.video[0][0].model_copy(update={"media_id": "nope"})
     with pytest.raises(ValueError, match="GX01"):
         write_xmeml([seq])
+
+
+def test_negative_zero_is_written_as_zero():
+    seq = _sequence()
+    seq.audio[0][0] = seq.audio[0][0].model_copy(update={"params": [
+        Param(name="level", value=1.0, keys=[Keyframe(frame=0, value=-0.0), Keyframe(frame=30, value=1.0)])]})
+    text = write_xmeml([seq])
+    assert "-0<" not in text and "<value>0</value>" in text

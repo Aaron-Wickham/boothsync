@@ -249,3 +249,37 @@ def test_mutating_routes_refuse_a_foreign_origin(client, rig, reveals):
 
 def test_unknown_project_is_404(client):
     assert client.get(url("nope")).status_code == 404
+
+
+def test_unreadable_room_sound_warns_and_is_not_cached(client, rig, clock, monkeypatch):
+    from setcut.media.ffmpeg import FFmpegError
+
+    pid, *_ = rig
+    gen(client, pid)
+    export_api._GAINS.clear()
+
+    def boom(*a, **k):
+        raise FFmpegError("cannot decode")
+
+    monkeypatch.setattr(export_api, "room_gain_db", boom)
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert warnings.count("GOPRO 1's sound could not be read, so its level was not matched.") == 1
+    assert export_api._GAINS == {}
+
+
+def test_an_existing_file_is_never_overwritten(client, rig, clock):
+    pid, *_ = rig
+    gen(client, pid)
+    exports = client.app.state.store.project_dir(pid) / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    taken = exports / "Gig full set 2026-11-18 1405.xml"
+    taken.write_text("mine")
+    path = Path(client.post(url(pid, "/premiere")).json()["path"])
+    assert path.name == "Gig full set 2026-11-18 1405 (2).xml" and taken.read_text() == "mine"
+
+
+def test_create_steps_past_a_file_that_appears_between_check_and_write(tmp_path):
+    (tmp_path / "Gig full set 2026-11-18 1405.xml").write_text("a")
+    (tmp_path / "Gig full set 2026-11-18 1405 (2).xml").write_text("b")
+    p = export_api._create(tmp_path, "Gig", datetime(2026, 11, 18, 14, 5), "x")
+    assert p.name.endswith("(3).xml") and p.read_text() == "x"
