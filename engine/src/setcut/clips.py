@@ -67,6 +67,8 @@ class ClipView(BaseModel):
     edit_settings: EditSettings | None
     effect_settings: EffectSettings | None
     last_export: LastExport | None
+    # the picture thumbnail's cache key (GET .../clips/{id}/thumb?k=...); None: no picture (setcut.clips_thumb)
+    thumb_key: str | None = None
 
 
 # ------------------------------------------------------------------ helpers
@@ -164,10 +166,13 @@ def export_state_of(clip: Clip, fingerprint: str | None) -> Literal["never", "cu
 
 def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
                edit_states: dict[str, tuple[bool, bool]] | None = None,
-               fingerprints: dict[str, str] | None = None) -> list[ClipView]:
-    """`edit_states` {clip id: (has_edit, stale)} and `fingerprints` {clip id: export fingerprint} are
-    facts the caller computed; a clip missing from them has no edit / no known fingerprint."""
+               fingerprints: dict[str, str] | None = None,
+               thumb_keys: dict[str, str] | None = None) -> list[ClipView]:
+    """`edit_states` {clip id: (has_edit, stale)}, `fingerprints` {clip id: export fingerprint} and
+    `thumb_keys` {clip id: thumbnail key} are facts the caller computed; a clip missing from them has no
+    edit / no known fingerprint / no picture."""
     edit_states = edit_states or {}
+    thumb_keys = thumb_keys or {}
     fingerprints = fingerprints or {}
     out: list[ClipView] = []
     for c in sorted(clips, key=lambda c: (c.start, c.id)):
@@ -201,7 +206,8 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
                             seconds=seconds, in_range=CLIP_MIN_S - 1e-6 <= seconds <= CLIP_MAX_S + 1e-6,
                             stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s,
                             edit_settings=c.edit_settings, effect_settings=c.effect_settings, last_export=c.last_export,
-                            export_state=export_state_of(c, fingerprints.get(c.id))))
+                            export_state=export_state_of(c, fingerprints.get(c.id)),
+                            thumb_key=thumb_keys.get(c.id)))
     return out
 
 

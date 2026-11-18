@@ -1174,13 +1174,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     [clipsHook.clips, isCurrentClip],
   );
   const openClip = useCallback((c: Clip) => navigate(`/p/${project.id}/clips/${encodeURIComponent(c.id)}`), [navigate, project.id]);
-  // a stand-in for the clip's first frame until there is a frame to show: the colour of the set's camera at its start
+  // the thumbnail's stand-in until its picture loads (or when it has none): the colour of the set's camera at its start
   const clipThumb = useCallback((c: Clip) => cameraColor(project.cameras, shotAt(setShots, c.start)?.camera_id ?? null), [project.cameras, setShots]);
   const clipList = useMemo(
     () => (
-      <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} onOpen={openClip} thumbColor={clipThumb} say={speak} focusReq={clipFocus} />
+      <ClipList projectId={project.id} hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} onOpen={openClip} thumbColor={clipThumb} say={speak} focusReq={clipFocus} />
     ),
-    [clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, openClip, clipThumb, speak, clipFocus],
+    [project.id, clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, openClip, clipThumb, speak, clipFocus],
   );
 
   // ---- the generator controls, the shot menu and the inspector ----

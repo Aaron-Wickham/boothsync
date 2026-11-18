@@ -3,6 +3,7 @@
  * clip with its length, a thumbnail, its state and Open. The panel around it is `clips/ClipsListPanel`.
  */
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { api } from "../api/client";
 import type { AnalysisData, Clip } from "../api/types";
 import { clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
 import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
@@ -15,6 +16,7 @@ import { PanelMenu, type MenuItem } from "./SongMapActions";
 // ---- the Clips list ---------------------------------------------------------------------------------------
 
 interface ListProps {
+  projectId: string;
   hook: ClipsHook;
   ui: ClipUi;
   data: AnalysisData | null;
@@ -23,7 +25,7 @@ interface ListProps {
   onPlay: (c: Clip) => void;
   /** open the clip (/p/:id/clips/:clipId) */
   onOpen: (c: Clip) => void;
-  /** the thumbnail's colour: the camera on screen at the clip's start */
+  /** the thumbnail's stand-in colour (no picture yet, or it would not load): the camera on screen at the clip's start */
   thumbColor: (c: Clip) => string;
   say: (text: string) => void;
   /** the row to focus when `token` changes (Show in clips, ⇧C) */
@@ -101,7 +103,19 @@ function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoNa
 }
 
 /** The rows, newest-looking last: sorted by start. Keys on the list: ↑ ↓ move, ↵ jumps (the button), R renames, ⌫ deletes. */
-export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, onOpen, thumbColor, say, focusReq }: ListProps) {
+/** A 9:16 picture of the clip's first cut; the camera's colour while there is none or it fails to load. */
+function ClipThumb({ projectId, clip, color }: { projectId: string; clip: Clip; color: string }) {
+  const key = clip.thumb_key ?? null;
+  const [failed, setFailed] = useState<string | null>(null); // the key that failed: a new key tries again
+  const show = key !== null && failed !== key;
+  return (
+    <span className="clip-thumb" data-testid="clip-thumb" aria-hidden="true" style={{ "--thumb-cam": color } as CSSProperties}>
+      {show && <img src={api.clipThumbUrl(projectId, clip.id, key)} alt="" loading="lazy" decoding="async" onError={() => setFailed(key)} />}
+    </span>
+  );
+}
+
+export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay, onOpen, thumbColor, say, focusReq }: ListProps) {
   const rows = [...hook.clips].sort(byStart);
   const root = useRef<HTMLDivElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
@@ -206,7 +220,7 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, onOpen, th
         return (
           <div key={c.id} role="listitem" aria-label={c.name} className={`clip-row${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
             <div className="clip-line">
-              <span className="clip-thumb" data-testid="clip-thumb" aria-hidden="true" style={{ "--thumb-cam": thumbColor(c) } as CSSProperties} />
+              <ClipThumb projectId={projectId} clip={c} color={thumbColor(c)} />
               {renaming === c.id ? (
                 <RenameField
                   clip={c}

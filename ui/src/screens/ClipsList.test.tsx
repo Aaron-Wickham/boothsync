@@ -128,9 +128,42 @@ describe("the Clips list", () => {
     }
     expect(within(row("Clip a")).getByText("0:42 · 24 bars")).toBeInTheDocument();
     expect(within(row("Song 1 · 0:12–1:36")).getByText("1:24 · 44 bars")).toBeInTheDocument();
-    // the thumbnail wears the colour of the camera on screen at the clip's start (Cam 1 at 150 s, Cam 2 at 450 s)
+    // without a picture (no thumb_key) the thumbnail is the stand-in: the colour of the camera on screen at the
+    // clip's start (Cam 1 at 150 s, Cam 2 at 450 s)
     expect(within(row("Clip a")).getByTestId("clip-thumb").style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");
     expect(within(row("Clip b")).getByTestId("clip-thumb").style.getPropertyValue("--thumb-cam")).toBe("var(--cam-2)");
+    expect(within(row("Clip a")).getByTestId("clip-thumb").querySelector("img")).toBeNull();
+  });
+
+  it("a clip with a picture shows its first cut, keyed so a new picture is fetched again", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("a", 150, { thumb_key: "k1a2b3c4d5e6" }), clip("b", 450, { thumb_key: null })] });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    await p.findByText("Clip a");
+    const thumb = within(row("Clip a")).getByTestId("clip-thumb");
+    expect(thumb).toHaveAttribute("aria-hidden", "true");
+    const img = thumb.querySelector("img")!;
+    expect(img).not.toBeNull();
+    expect(img.getAttribute("src")).toBe("/api/projects/p1/clips/a/thumb?k=k1a2b3c4d5e6");
+    expect(img).toHaveAttribute("alt", "");
+    expect(img).toHaveAttribute("loading", "lazy");
+    // the camera's colour stays underneath as the stand-in
+    expect(thumb.style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");
+    // no picture: the colour tile alone
+    const none = within(row("Clip b")).getByTestId("clip-thumb");
+    expect(none.querySelector("img")).toBeNull();
+    expect(none.style.getPropertyValue("--thumb-cam")).toBe("var(--cam-2)");
+  });
+
+  it("a picture that fails to load falls back to the camera's colour", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("a", 150, { thumb_key: "k1a2b3c4d5e6" })] });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    await p.findByText("Clip a");
+    const thumb = within(row("Clip a")).getByTestId("clip-thumb");
+    fireEvent.error(thumb.querySelector("img")!);
+    expect(thumb.querySelector("img")).toBeNull();
+    expect(thumb.style.getPropertyValue("--thumb-cam")).toBe("var(--cam-1)");
   });
 
   it("Export all counts only the clips that can go, says which are left out and why, and exports them", async () => {
