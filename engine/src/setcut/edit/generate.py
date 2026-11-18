@@ -116,14 +116,13 @@ class MixTargets:
         return self.whole
 
 
-class _Beats:
-    """Beat positions (fractional beat index) and nominal rate at any time."""
+class BeatGrid:
+    """Beat positions (fractional grid-beat index) at any time, extrapolated past the ends."""
 
-    def __init__(self, a: EffectiveAnalysis, s: EditSettings):
+    def __init__(self, a: EffectiveAnalysis):
         self.t = np.array([b.t for b in a.grid.beats], float)
         n = len(self.t)
         self.period = float(np.median(np.diff(self.t))) if n > 1 else 0.5
-        self.rate = rate_per_beat(a, s) if n else np.zeros(0, int)
         self.idx = np.arange(n, dtype=float)
 
     def pos(self, x: float) -> float:
@@ -135,6 +134,18 @@ class _Beats:
         if x >= t[-1]:
             return n - 1 + (x - t[-1]) / (t[-1] - t[-2])
         return float(np.interp(x, t, self.idx))
+
+    def beats(self, t0: float, t1: float) -> float:
+        """Grid beats from t0 to t1 (fractional)."""
+        return float(self.pos(t1) - self.pos(t0))
+
+
+class _Beats(BeatGrid):
+    """Beat positions and the nominal rate at any time."""
+
+    def __init__(self, a: EffectiveAnalysis, s: EditSettings):
+        super().__init__(a)
+        self.rate = rate_per_beat(a, s) if len(self.t) else np.zeros(0, int)
 
     def rate_at(self, x: float) -> int:
         if not len(self.t):

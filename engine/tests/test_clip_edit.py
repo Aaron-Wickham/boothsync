@@ -16,6 +16,7 @@ from setcut.edit.models import CameraShare, Edit, EditStats, Shot
 from setcut.project.models import Camera, EditSettings, EffectSetting, Project, Recording, SyncResult
 
 SPAN = (200.0, 242.0)
+A = make(1000)  # 140 BPM, 428 s
 
 
 def beats(a, t0, t1):
@@ -168,17 +169,27 @@ def test_clip_hash_ignores_outside():
 def test_trim_or_extend():
     e = edit_of([shot(200.0, 210.0, "a", cut="start"), shot(210.0, 220.0, "b", locked=True),
                  shot(220.0, 230.0, "c", locked=True), shot(230.0, 242.0, "a")])
-    kept, dropped = clip_edit.trim_or_extend(e, 200.0, 215.0)
+    kept, dropped = clip_edit.trim_or_extend(e, 200.0, 215.0, A)
     assert [(s.start, s.end, s.camera_id, s.locked) for s in kept] == [
         (200.0, 210.0, "a", False), (210.0, 215.0, "b", True)]
     assert [(s.start, s.camera_id, s.locked) for s in dropped] == [(220.0, "c", True), (230.0, "a", False)]
 
-    kept, dropped = clip_edit.trim_or_extend(e, 205.0, 242.0)
+    kept, dropped = clip_edit.trim_or_extend(e, 205.0, 242.0, A)
     assert kept[0].start == 205.0 and kept[0].cut == "start" and len(kept) == 4 and dropped == []
 
-    kept, dropped = clip_edit.trim_or_extend(e, 190.0, 250.0)  # lengthened: the caller fills 190-200, 242-250
+    kept, dropped = clip_edit.trim_or_extend(e, 190.0, 250.0, A)  # lengthened: the caller fills 190-200, 242-250
     assert [(s.start, s.end) for s in kept] == [(s.start, s.end) for s in e.shots] and dropped == []
     assert kept[0].cut == "lock"  # no longer the clip's start
+
+
+def test_trim_or_extend_leaves_no_sliver():
+    e = edit_of([shot(200.0, 210.0, "a", cut="start"), shot(210.0, 220.0, "b", locked=True),
+                 shot(220.0, 230.0, "c"), shot(230.0, 242.0, "a")])
+    kept, dropped = clip_edit.trim_or_extend(e, 210.0 - 0.5 * P, 230.0 + 0.5 * P, A)
+    assert all(beats(A, s.start, s.end) >= 1.0 for s in kept)
+    assert [(s.start, s.end, s.camera_id) for s in kept] == [(210.0 - 0.5 * P, 220.0, "b"), (220.0, 230.0 + 0.5 * P, "c")]
+    assert kept[0].cut == "start" and kept[0].locked
+    assert [s.start for s in dropped] == [200.0, 230.0]  # the slivers' shots go with the dropped ones
 
 
 # ------------------------------------------------------------------ storage
@@ -199,12 +210,23 @@ def test_clip_edit_files_separate(tmp_path):
     store.move_clip_edit_aside(tmp_path, clip_id)
     assert store.read_edit(tmp_path, clip_id) == (None, False)
     assert (path.parent / f"{clip_id}.removed.json").exists()
-    store.bring_back_clip_edit(tmp_path, clip_id)
+    assert store.bring_back_clip_edit(tmp_path, clip_id) is True
     assert store.read_edit(tmp_path, clip_id) == (an_edit("clip2"), False)
     assert not (path.parent / f"{clip_id}.removed.json").exists()
     store.move_clip_edit_aside(tmp_path, "ffffffffffff")  # nothing to move: no error
-    store.bring_back_clip_edit(tmp_path, "ffffffffffff")
+    assert store.bring_back_clip_edit(tmp_path, "ffffffffffff") is False
     assert store.read_edit(tmp_path) == (an_edit("set"), False)
+
+
+def test_bring_back_never_overwrites_a_newer_clip_edit(tmp_path):
+    clip_id = "0123456789ab"
+    store.save_edit(tmp_path, an_edit("old"), clip_id)
+    store.move_clip_edit_aside(tmp_path, clip_id)
+    store.save_edit(tmp_path, an_edit("new"), clip_id)
+    assert store.bring_back_clip_edit(tmp_path, clip_id) is False
+    assert store.read_edit(tmp_path, clip_id) == (an_edit("new"), False)
+    removed = store.clip_edit_path(tmp_path, clip_id).with_name(f"{clip_id}.removed.json")
+    assert store.Edit.model_validate_json(removed.read_text()) == an_edit("old")
 
 
 def test_unreadable_clip_edit_is_set_aside_next_to_it(tmp_path):

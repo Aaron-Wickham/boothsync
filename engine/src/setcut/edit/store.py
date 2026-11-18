@@ -105,10 +105,15 @@ def move_clip_edit_aside(project_dir: Path, clip_id: str) -> None:
     _move(path, path.with_name(f"{clip_id}.removed.json"))
 
 
-def bring_back_clip_edit(project_dir: Path, clip_id: str) -> None:
-    """Undo of `move_clip_edit_aside` (nothing to do when nothing was moved aside)."""
+def bring_back_clip_edit(project_dir: Path, clip_id: str) -> bool:
+    """Undo of `move_clip_edit_aside`: True when the edit was brought back. False, changing
+    nothing, when nothing was moved aside or the clip already has an edit again (never overwritten)."""
     path = clip_edit_path(project_dir, clip_id)
-    _move(path.with_name(f"{clip_id}.removed.json"), path)
+    removed = path.with_name(f"{clip_id}.removed.json")
+    if path.exists() or not removed.exists():
+        return False
+    _move(removed, path)
+    return path.exists()
 
 
 def clean_settings(s: EditSettings, camera_ids) -> EditSettings:

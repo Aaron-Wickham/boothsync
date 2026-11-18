@@ -6,36 +6,14 @@ contiguously from the clip's start to its end; `generate(..., span=...)` makes o
 """
 from __future__ import annotations
 
-import numpy as np
-
 from setcut.analysis.effective import EffectiveAnalysis, _containing
 from setcut.edit import store
+from setcut.edit.generate import BeatGrid
 from setcut.edit.models import Edit, Shot
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import EditSettings, Project
 
 _EPS = 1e-6
-
-
-class _Grid:
-    """Beat position (fractional grid-beat index) at a time, extrapolated past the ends."""
-
-    def __init__(self, a: EffectiveAnalysis):
-        self.t = np.array([b.t for b in a.grid.beats], float)
-        self.period = float(np.median(np.diff(self.t))) if len(self.t) > 1 else 0.5
-
-    def pos(self, x: float) -> float:
-        t, n = self.t, len(self.t)
-        if n < 2:
-            return x / self.period
-        if x <= t[0]:
-            return float((x - t[0]) / (t[1] - t[0]))
-        if x >= t[-1]:
-            return float(n - 1 + (x - t[-1]) / (t[-1] - t[-2]))
-        return float(np.interp(x, t, np.arange(n, dtype=float)))
-
-    def beats(self, t0: float, t1: float) -> float:
-        return self.pos(t1) - self.pos(t0)
 
 
 def _overlapping(shots: list[Shot], start: float, end: float) -> tuple[list[Shot], list[Shot]]:
@@ -59,20 +37,32 @@ def _unsure(s: Shot, a: EffectiveAnalysis) -> list:
     return flags
 
 
+def _merge_slivers(hit: list[Shot], start: float, end: float,
+                   a: EffectiveAnalysis) -> tuple[list[Shot], list[Shot]]:
+    """(hit without a first or last shot that, trimmed to [start, end), would be shorter than one
+    grid beat; the shots so merged away). Its neighbour then runs to the edge. A lone shot stays."""
+    g, merged = BeatGrid(a), []
+    if len(hit) > 1 and hit[0].start < start - _EPS and g.beats(start, hit[0].end) < 1.0 - _EPS:
+        merged.append(hit[0])
+        hit = hit[1:]
+    if len(hit) > 1 and hit[-1].end > end + _EPS and g.beats(hit[-1].start, end) < 1.0 - _EPS:
+        merged.append(hit[-1])
+        hit = hit[:-1]
+    return hit, merged
+
+
 def copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) -> list[Shot] | None:
     """The set's shots over [start, end) as a clip's: copied as they are (camera, recording,
     length, lock, the cut's own Motion and framing), the first and last trimmed to the span. A
     trimmed end shot shorter than one grid beat is merged into its neighbour (which then runs to
-    the span's edge). Effects are left to be placed with the clip's settings. None when no shot
-    overlaps the span."""
+    the span's edge). Effects are left to be placed with the clip's settings. The trimmed shots get
+    the part at the new start and held_unsure for the new span, but keep their recording, other
+    flags and alive (a stretched neighbour is not re-checked for picture): the caller refits them
+    (restat / refit) before saving. None when no shot overlaps the span."""
     hit, _ = _overlapping(set_edit.shots, start, end)
     if not hit:
         return None
-    g = _Grid(a)
-    if len(hit) > 1 and hit[0].start < start - _EPS and g.beats(start, hit[0].end) < 1.0 - _EPS:
-        hit = hit[1:]
-    if len(hit) > 1 and hit[-1].end > end + _EPS and g.beats(hit[-1].start, end) < 1.0 - _EPS:
-        hit = hit[:-1]
+    hit, _ = _merge_slivers(hit, start, end, a)
     out = [s.model_copy(update={"effects": []}) for s in hit]
     if abs(out[0].start - start) > _EPS:
         part = _containing(a.parts, start)
@@ -84,18 +74,27 @@ def copy_span(set_edit: Edit, start: float, end: float, a: EffectiveAnalysis) ->
     return out
 
 
-def trim_or_extend(edit: Edit, new_start: float, new_end: float) -> tuple[list[Shot], list[Shot]]:
+def trim_or_extend(edit: Edit, new_start: float, new_end: float,
+                   a: EffectiveAnalysis) -> tuple[list[Shot], list[Shot]]:
     """A clip's edit for a new span: (the shots kept, trimmed to it; the shots dropped, locked ones
-    included, as they were). The caller fills any added time (`generate(..., fixed=kept, span=...)`).
-    A kept first shot that no longer starts the clip (lengthened at the start) becomes a lock cut."""
+    included, as they were). A shot that trimmed would be shorter than one grid beat is dropped too,
+    its neighbour running to the edge (as `copy_span`). The caller fills any added time
+    (`generate(..., fixed=kept, span=...)`). A kept first shot that no longer starts the clip
+    (lengthened at the start) becomes a lock cut. A trimmed shot keeps its part_id, flags and alive
+    from before: the caller refits it (restat / refit) before saving."""
     kept, dropped = _overlapping(edit.shots, new_start, new_end)
     if not kept:
         return [], dropped
-    if kept[0].start < new_start - _EPS:
+    lengthened = kept[0].start > new_start + _EPS
+    kept, merged = _merge_slivers(kept, new_start, new_end, a)
+    head = any(m.start < kept[0].start for m in merged)  # a first sliver merged away
+    tail = any(m.start > kept[-1].start for m in merged)
+    dropped = sorted(dropped + merged, key=lambda s: s.start)
+    if kept[0].start < new_start - _EPS or head:
         kept[0] = kept[0].model_copy(update=_new_start(new_start))
-    elif kept[0].start > new_start + _EPS and kept[0].cut == "start":
+    elif lengthened and kept[0].cut == "start":
         kept[0] = kept[0].model_copy(update={"cut": "lock"})
-    if kept[-1].end > new_end + _EPS:
+    if kept[-1].end > new_end + _EPS or tail:
         kept[-1] = kept[-1].model_copy(update={"end": new_end})
     return kept, dropped
 
@@ -103,9 +102,11 @@ def trim_or_extend(edit: Edit, new_start: float, new_end: float) -> tuple[list[S
 def clip_inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAnalysis | None],
                      span: tuple[float, float], settings: EditSettings) -> str:
     """As `store.inputs_hash`, but over what the clip's edit reads: the drops, parts, songs, kicks,
-    unsure stretches and grid beats within one beat of `span`, the recordings placed over it, the
-    span itself and the clip's settings. A change elsewhere in the set leaves it equal."""
-    beat = _Grid(a).period
+    unsure stretches and grid beats within one beat of `span`, the recordings whose placed span
+    overlaps `span` ± one beat (stricter than the span alone: never less stale), the span itself
+    and the clip's settings. A change elsewhere in the set leaves it equal. Still set-wide: the
+    analysis stamp, the duration and the camera list (ids, roles, motion)."""
+    beat = BeatGrid(a).period
     window = (span[0] - beat, span[1] + beat)
     s = store.clean_settings(settings, [c.id for c in project.cameras])
     doc = store.inputs_doc(a, project, videos, s, window)
