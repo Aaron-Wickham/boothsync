@@ -290,14 +290,20 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .swatch.cam { height: 0; border-top: 2px solid var(--wave-cam); }
 .audition, .nudge, .actions { flex-wrap: wrap; }
 .nudge .btn { min-width: var(--nudge-btn-w); }
-.manual { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
-.manual p { margin: 0; }
 .offset-input { width: var(--offset-input-w); }
-.time-input { width: var(--time-input-w); }
-.marks { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.marks legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
-.marks-row { align-items: flex-start; gap: var(--sp-5); flex-wrap: wrap; }
-.time-field { display: flex; flex-direction: column; gap: var(--sp-1); }
+/* Line up by hand: step the camera, move the master, "These line up" */
+.line-up p { margin: 0; }
+.line-up-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); align-items: start; }
+.line-up-step .proxy-frame { width: 100%; }
+.step-head { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
+.step-num { display: inline-grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-xs); }
+.scrub { gap: var(--sp-2); }
+.scrub .strip { grid-template-columns: 1fr; }
+.scrub .timebar, .line-up-step > .strip .timebar { grid-column: 1; }
+.line-up-step > .strip { grid-template-columns: 1fr; }
+.line-up-step > .strip .strip-x, .scrub .strip-x { grid-column: 1; }
+.line-up-go { flex-wrap: wrap; gap: var(--sp-3); }
+.slate-body { display: grid; justify-items: center; gap: var(--sp-2); }
 .disclosure > .btn { padding-left: 0; }
 .sk-split { margin-top: var(--sp-4); }
 .sk-frame { width: min(100%, var(--proxy-max-w)); aspect-ratio: 16 / 9; }

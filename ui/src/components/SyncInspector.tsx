@@ -34,7 +34,7 @@ import {
 import { formatOffset } from "../lib/timecode";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import ConfirmDialog from "./ConfirmDialog";
-import ManualOffset, { timeAndTc } from "./ManualOffset";
+import LineUpByHand, { timeAndTc } from "./ManualOffset";
 import RecSuffix from "./RecSuffix";
 import ProxyFrame from "./ProxyFrame";
 import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
@@ -161,18 +161,28 @@ export default function SyncInspector(props: Props) {
   const ticks = useMemo(() => (zoom <= 0.25 ? frameTicks({ start: win.start, end: win.end }, fps) : []), [zoom, win.start, win.end, fps]);
   const mappedRecT = sync && stored !== "pending" && !needsOffset ? toRecording(sync, masterT) : masterT;
 
-  // ---- manual offset ---------------------------------------------------------
-  const [manualOpen, setManualOpen] = useState(needsOffset);
+  // ---- line up by hand: the whole body for a camera with no audio, on M (or Fine-tune) for one with audio ----
+  const [lineUp, setLineUp] = useState(false);
+  const lineUpShown = needsOffset || lineUp;
+  const [typedOpen, setTypedOpen] = useState(false);
   const [camT, setCamT] = useState(Math.max(0, mappedRecT));
   const manualInput = useRef<HTMLInputElement>(null);
-  const showCamT = needsOffset || manualOpen;
-  const frameRecT = showCamT ? camT : mappedRecT;
+  const frameRecT = lineUpShown ? camT : mappedRecT;
   const [focusManual, setFocusManual] = useState(0);
+  /** "Lined up." after a save here, until the next decision. */
+  const [linedUp, setLinedUp] = useState(false);
+  const openLineUp = useCallback(() => {
+    if (!hasResult && !needsOffset) return;
+    if (!lineUpShown) setCamT(Math.max(0, mappedRecT));
+    setLineUp(true);
+  }, [hasResult, needsOffset, lineUpShown, mappedRecT]);
+  /** M: the flow with its typed field open and focused. */
   const openManual = useCallback(() => {
-    setManualOpen(true);
-    setCamT(Math.max(0, mappedRecT));
+    if (!hasResult && !needsOffset) return;
+    openLineUp();
+    setTypedOpen(true);
     setFocusManual((n) => n + 1);
-  }, [mappedRecT]);
+  }, [hasResult, needsOffset, openLineUp]);
   useEffect(() => {
     if (focusManual) manualInput.current?.focus();
   }, [focusManual]);
@@ -357,6 +367,7 @@ export default function SyncInspector(props: Props) {
   const nudge = useCallback(
     (delta: number) => {
       if (!canNudge || !sync) return;
+      setLinedUp(false);
       onNudge(delta);
       say(`${camera.label} offset ${formatOffset(sync.offset_s + sync.nudge_s + delta)}`);
     },
@@ -383,6 +394,7 @@ export default function SyncInspector(props: Props) {
     try {
       await api.acceptSync(project.id, rec.id);
       await refetch();
+      setLinedUp(false);
       setUndone(false);
       setUndoGone(false);
       say(`${camera.label} accepted as synced.`);
@@ -439,7 +451,11 @@ export default function SyncInspector(props: Props) {
     async (offset: number) => {
       await api.setManualOffset(project.id, rec.id, offset);
       await refetch();
-      say(`${camera.label} offset set to ${formatOffset(offset)}.`);
+      setLineUp(false);
+      setTypedOpen(false);
+      setUndone(false);
+      setLinedUp(true);
+      say(`${camera.label} lined up.`);
     },
     [project.id, rec.id, refetch, say, camera.label],
   );
@@ -530,11 +546,61 @@ export default function SyncInspector(props: Props) {
   const acceptedView = stored === "ok" && !!sync?.pre_accept;
   const canUndo = acceptedView && !busyQueue && !locked;
   // a synced row points on: amber "Next to review", or Continue when it would go straight on
-  const showNext = (stored === "ok" || stored === "manual") && !failedJob;
+  const showNext = (stored === "ok" || stored === "manual") && !failedJob && !lineUpShown;
   const details: [string, string][] = [
     ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${formatOffset(effective)}`] as [string, string]] : []),
     ...(showResultBody ? [["Window", `${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`] as [string, string]] : []),
   ];
+
+  const frameView = (
+    <ProxyFrame
+      src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
+      recT={frameRecT}
+      durationS={rec.duration_s}
+      frameS={frame}
+      caption={lineUpShown ? `camera ${timeAndTc(camT, fps)}` : `master ${timeAndTc(masterT, fps)}`}
+      label={`${camera.label} frame`}
+    />
+  );
+  const waveView = (
+    <div>
+      {waveErrorText && (
+        <div className="notice error wave-error">
+          <span className="grow">{waveErrorText}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setMasterError(false);
+              setCamError(false);
+              setRetryToken((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      <Waveform
+        window={win}
+        master={masterAvailable ? masterPeaks : null}
+        camera={camSpan}
+        ticks={ticks}
+        loading={loadingMaster || loadingCam}
+        label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
+        playhead={playheadOnWindow}
+        onWidth={onWidth}
+      />
+      <div className="row legend">
+        <span className="swatch master" aria-hidden="true" />
+        <span className="muted">master (filled)</span>
+        <span className="swatch cam" aria-hidden="true" />
+        <span className="muted">{camera.label} (line)</span>
+        {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
+        {mode === "beats" && <span className="muted">Bumps are kick-drum hits. In sync when the line peaks on the filled bumps.</span>}
+        {camSilent && <span className="muted">No camera audio in this window</span>}
+      </div>
+    </div>
+  );
 
   return (
     <section ref={sectionRef} className={`panel inspector${running ? " dim-result" : ""}`} aria-label={`Inspector, ${camera.label}`}>
@@ -556,7 +622,7 @@ export default function SyncInspector(props: Props) {
       </div>
 
       <div className="panel-body stack">
-        {stored === "needs_review" && !running && (
+        {stored === "needs_review" && !running && !lineUpShown && (
           <p className="how-to">
             {warnReason && <span className="how-to-reason">{`${reasonText(warnReason, project)}.`}</span>} Press Space to hear the master (left ear) and this camera (right ear). If they sound like one,
             accept.
@@ -582,7 +648,7 @@ export default function SyncInspector(props: Props) {
               )}
             </div>
             {/* the row's one amber action, unless its old result can still be accepted */}
-            <button type="button" className={stored === "needs_review" ? "btn" : "btn primary"} disabled={readOnly || rerunning} onClick={() => void rerun()}>
+            <button type="button" className={stored === "needs_review" || lineUpShown ? "btn" : "btn primary"} disabled={readOnly || rerunning} onClick={() => void rerun()}>
               {rerunning ? "Starting…" : "Try again"}
             </button>
           </div>
@@ -598,41 +664,60 @@ export default function SyncInspector(props: Props) {
 
         {showResultBody && (
           <>
-            <div className="inspector-top">
-              <ProxyFrame
-                src={rec.proxy_path ? api.proxyUrl(project.id, rec.id) : null}
-                recT={frameRecT}
-                durationS={rec.duration_s}
-                frameS={frame}
-                caption={showCamT ? `camera ${timeAndTc(camT, fps)}` : `master ${timeAndTc(masterT, fps)}`}
-                label={`${camera.label} frame`}
+            {lineUpShown ? (
+              <LineUpByHand
+                replacesFit={fitted}
+                current={stored === "manual" && sync ? effective : null}
+                fps={fps}
+                frame={frameView}
+                masterView={waveView}
+                camT={camT}
+                camDurationS={rec.duration_s}
+                onCamT={setCamT}
+                masterT={masterT}
+                masterDurationS={Math.max(project.master_audio?.duration_s ?? rec.duration_s, masterT)}
+                onMasterT={setMasterT}
+                playing={playing}
+                canPlay={canAudition}
+                onPlay={toggleAudition}
+                disabled={locked}
+                onSave={saveManual}
+                inputRef={manualInput}
+                typedOpen={typedOpen}
+                onTypedOpen={setTypedOpen}
+                onBack={needsOffset ? null : () => setLineUp(false)}
               />
-            </div>
-            {hasResult && sync && <p className="starts-line">{startsSentence(effective)}</p>}
+            ) : (
+              <>
+                <div className="inspector-top">{frameView}</div>
+                {hasResult && sync && <p className="starts-line">{startsSentence(effective)}</p>}
 
-            <div className="row audition">
-              <button type="button" className="btn sync-listen" data-space="audition" aria-pressed={playing} title="Space" disabled={!canAudition} onClick={toggleAudition}>
-                <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Stop" : "Play"}
-              </button>
-              {auditionReason ? <span className="muted">{auditionReason}</span> : <span className="muted">{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>}
-            </div>
-            {auditionError && (
-              <p className="field-error" role="alert">
-                {auditionError}
-              </p>
-            )}
-
-            {hasResult && sync && (
-              <div className="moves">
-                <div className="row nudge sync-nudge">
-                  {moveBtns.map(([d, text, words, key]) => (
-                    <button key={text} type="button" className="btn" data-space="audition" title={`${words} (${key})`} aria-label={`Move ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
-                      {text}
-                    </button>
-                  ))}
+                <div className="row audition">
+                  <button type="button" className="btn sync-listen" data-space="audition" aria-pressed={playing} title="Space" disabled={!canAudition} onClick={toggleAudition}>
+                    <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Stop" : "Play"}
+                  </button>
+                  {auditionReason ? <span className="muted">{auditionReason}</span> : <span className="muted">{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>}
                 </div>
-                <p className="muted moved-line">{movedText(sync.nudge_s, fps)}</p>
-              </div>
+                {auditionError && (
+                  <p className="field-error" role="alert">
+                    {auditionError}
+                  </p>
+                )}
+
+                {hasResult && sync && (
+                  <div className="moves">
+                    <div className="row nudge sync-nudge">
+                      {moveBtns.map(([d, text, words, key]) => (
+                        <button key={text} type="button" className="btn" data-space="audition" title={`${words} (${key})`} aria-label={`Move ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="muted moved-line">{movedText(sync.nudge_s, fps)}</p>
+                  </div>
+                )}
+                {waveView}
+              </>
             )}
             {queue?.error && (
               <div className="notice error" role="alert">
@@ -648,44 +733,6 @@ export default function SyncInspector(props: Props) {
               </div>
             )}
 
-            <div>
-              {waveErrorText && (
-                <div className="notice error wave-error">
-                  <span className="grow">{waveErrorText}</span>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setMasterError(false);
-                      setCamError(false);
-                      setRetryToken((n) => n + 1);
-                    }}
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
-              <Waveform
-                window={win}
-                master={masterAvailable ? masterPeaks : null}
-                camera={camSpan}
-                ticks={ticks}
-                loading={loadingMaster || loadingCam}
-                label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
-                playhead={playheadOnWindow}
-                onWidth={onWidth}
-              />
-              <div className="row legend">
-                <span className="swatch master" aria-hidden="true" />
-                <span className="muted">master (filled)</span>
-                <span className="swatch cam" aria-hidden="true" />
-                <span className="muted">{camera.label} (line)</span>
-                {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
-                {mode === "beats" && <span className="muted">Bumps are kick-drum hits. In sync when the line peaks on the filled bumps.</span>}
-                {camSilent && <span className="muted">No camera audio in this window</span>}
-              </div>
-            </div>
-
             {acceptedView && (
               <div className="notice accepted" role="status">
                 <span className="grow">Accepted as synced.</span>
@@ -699,6 +746,11 @@ export default function SyncInspector(props: Props) {
             {undoGone && !acceptedView && (
               <div className="notice" role="status">
                 <span className="grow">This can't be undone any more.</span>
+              </div>
+            )}
+            {linedUp && stored === "manual" && !lineUpShown && (
+              <div className="notice accepted" role="status">
+                <span className="grow">Lined up.</span>
               </div>
             )}
             {showNext && (
@@ -722,7 +774,7 @@ export default function SyncInspector(props: Props) {
               </div>
             )}
 
-            {stored === "needs_review" && (
+            {stored === "needs_review" && !lineUpShown && (
               <div className="row actions">
                 <button type="button" className="btn primary sync-accept" title="Accept as synced (⇧↵)" disabled={!canAccept} onClick={() => void accept()}>
                   {accepting ? "Accepting…" : "Accept as synced"}
@@ -735,22 +787,6 @@ export default function SyncInspector(props: Props) {
                 {actionError}
               </p>
             )}
-
-            <ManualOffset
-              needsOffset={needsOffset}
-              replacesFit={fitted}
-              open={manualOpen}
-              onToggle={() => (manualOpen ? setManualOpen(false) : openManual())}
-              current={stored === "manual" && sync ? effective : null}
-              fps={fps}
-              masterT={masterT}
-              camT={camT}
-              onMasterT={setMasterT}
-              onCamT={setCamT}
-              disabled={locked}
-              onSave={saveManual}
-              inputRef={manualInput}
-            />
 
             <SyncFineTune
               windows={sync ? windows : []}
@@ -770,6 +806,7 @@ export default function SyncInspector(props: Props) {
               canReset={canNudge && hasNudge}
               onReset={resetNudge}
               rerun={needsOffset ? null : { disabled: locked || rerunning || !project.master_audio, busy: rerunning, onClick: askRerun }}
+              lineUp={lineUpShown ? null : { disabled: locked, onClick: openLineUp }}
             />
             <SyncDetails project={project} reasons={orderedReasons} checked={checked} decided={stored === "ok" || stored === "manual"} rows={details} />
           </>

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { readFileSync } from "node:fs";
@@ -115,6 +115,8 @@ const mainText = () => {
   return c.textContent ?? "";
 };
 const onePrimary = () => expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+/** A master as long as a set (the fixture's is 100 s), so the master time can move around 10 minutes in. */
+const longMaster = (p: Project): Project => ({ ...p, master_audio: { ...p.master_audio!, duration_s: 3600 } });
 const allChecked = () => set012({ sync: { r1: cam1Sync, r2: { ...cam2Sync, status: "ok" }, r3: { ...sync("manual", 1), offset_s: -7 } } });
 
 describe("Sync review: table", () => {
@@ -407,15 +409,131 @@ describe("Sync review: inspector", () => {
   });
 });
 
-describe("Sync review: manual offset", () => {
-  it("is open for a recording that needs an offset and validates on blur", async () => {
-    a.setManualOffset.mockImplementation(async () => {
-      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r3: { ...sync("manual", 1), offset_s: -7.25 } } }));
-      return { ...sync("manual", 1), offset_s: -7.25 };
+describe("Sync: line up a camera with no audio", () => {
+  beforeEach(() => {
+    a.getProject.mockResolvedValue(longMaster(set012()));
+  });
+  const lineUp = () => screen.getByRole("button", { name: "These line up" });
+  const camBar = () => within(inspector()).getByRole("slider", { name: "Camera time" });
+  const masterBar = () => within(inspector()).getByRole("slider", { name: "Master time" });
+  const caption = () => inspector().querySelector(".proxy-frame figcaption")?.textContent ?? "";
+  const linedUpR3 = () =>
+    a.setManualOffset.mockImplementation(async (_p, _r, offset) => {
+      a.getProject.mockResolvedValue(longMaster(set012({ sync: { ...set012().sync, r3: { ...sync("manual", 1), offset_s: offset } } })));
+      return { ...sync("manual", 1), offset_s: offset };
     });
+
+  it("asks for one moment you can see and hear, in two steps, with nothing to listen to or accept", async () => {
     renderScreen();
-    const input = await screen.findByLabelText("Offset (master time at recording start)");
-    expect(within(inspector()).getByText("No audio in this recording. Set where it starts on the master.")).toBeInTheDocument();
+    await screen.findByRole("slider", { name: "Camera time" });
+    expect(inspector()).toHaveTextContent(
+      "Find one thing you can see happen on this camera and hear on the master: a clap, a hand hitting the deck, the drop landing on the lights.",
+    );
+    expect(within(inspector()).getByText("Step this camera to the moment")).toBeInTheDocument();
+    expect(within(inspector()).getByText("Move the master to where you hear it")).toBeInTheDocument();
+    expect(within(inspector()).getByLabelText("Cam 3 frame")).toBeInTheDocument();
+    expect(camBar()).toBeInTheDocument();
+    expect(within(inspector()).getByRole("button", { name: "Camera back 1 frame" })).toBeInTheDocument();
+    expect(within(inspector()).getByRole("button", { name: "Camera forward 1 frame" })).toBeInTheDocument();
+    expect(masterBar()).toBeInTheDocument();
+    expect(within(inspector()).getByRole("button", { name: "Play from here" })).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("button", { name: /Accept as synced/ })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: /Move Cam 3/ })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: "Back to listening" })).toBeNull();
+    expect(lineUp()).toHaveClass("primary");
+    onePrimary();
+  });
+
+  it("'These line up' waits until both the camera and the master have moved, and says so", async () => {
+    renderScreen();
+    await screen.findByRole("slider", { name: "Camera time" });
+    expect(lineUp()).toBeDisabled();
+    expect(within(inspector()).getByText("Move both to the same moment first.")).toBeInTheDocument();
+    camBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(lineUp()).toBeDisabled();
+    masterBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(lineUp()).toBeEnabled();
+    expect(within(inspector()).queryByText("Move both to the same moment first.")).toBeNull();
+  });
+
+  it("the camera scrub moves the picture: ← → and ◀ ▶ step one frame", async () => {
+    renderScreen();
+    await screen.findByRole("slider", { name: "Camera time" });
+    expect(caption()).toMatch(/^camera 0:10:00\.000/);
+    camBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(caption()).toMatch(/^camera 0:10:00\.033/);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(caption()).toMatch(/^camera 0:10:00\.067/);
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(caption()).toMatch(/^camera 0:10:00\.033/);
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Camera back 1 frame" }));
+    expect(caption()).toMatch(/^camera 0:10:00\.000/);
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Camera forward 1 frame" }));
+    expect(caption()).toMatch(/^camera 0:10:00\.033/);
+  });
+
+  it("'These line up' saves master minus camera, says where the camera will start, then 'Lined up.' and Next to review", async () => {
+    linedUpR3();
+    renderScreen();
+    await screen.findByRole("slider", { name: "Camera time" });
+    masterBar().focus();
+    await userEvent.keyboard("{PageUp}{PageUp}{PageUp}{PageUp}{PageUp}{PageUp}{PageUp}");
+    expect(within(inspector()).getByText(/^master 0:10:07\.000/)).toBeInTheDocument();
+    camBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(within(inspector()).getByText("The camera will start 7.0 s after the master.")).toBeInTheDocument();
+    await userEvent.click(lineUp());
+    expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r3", expect.closeTo(7 - FRAME, 6));
+    expect(await within(inspector()).findByText("Lined up.")).toBeInTheDocument();
+    expect(within(inspector()).getByRole("button", { name: /^Next to review: Cam 2/ })).toHaveClass("primary");
+    onePrimary();
+    expect(within(inspector()).queryByRole("button", { name: "These line up" })).toBeNull();
+  });
+
+  it("the master before the camera's moment: the camera started before the master", async () => {
+    a.setManualOffset.mockResolvedValue({ ...sync("manual", 1), offset_s: -7 });
+    renderScreen();
+    await screen.findByRole("slider", { name: "Camera time" });
+    masterBar().focus();
+    await userEvent.keyboard("{PageDown}{PageDown}");
+    camBar().focus();
+    await userEvent.keyboard("{PageUp}{PageUp}{PageUp}{PageUp}{PageUp}");
+    expect(within(inspector()).getByText("The camera will start 7.0 s before the master.")).toBeInTheDocument();
+    await userEvent.click(lineUp());
+    expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r3", expect.closeTo(-7, 6));
+  });
+
+  it("a failed save says so and keeps the flow", async () => {
+    a.setManualOffset.mockRejectedValue(new ApiError(500, "boom", "boom"));
+    renderScreen();
+    await screen.findByRole("slider", { name: "Camera time" });
+    camBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    masterBar().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.click(lineUp());
+    expect(await within(inspector()).findByRole("alert")).toHaveTextContent(/Couldn't save/);
+    expect(lineUp()).toBeEnabled();
+  });
+
+  it("'Play from here' plays the master at the master time", async () => {
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Play from here" }));
+    expect(player.start).toHaveBeenCalled();
+    expect(within(inspector()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("'Type an offset instead' holds the typed field, which validates and saves", async () => {
+    linedUpR3();
+    renderScreen();
+    const toggle = await screen.findByRole("button", { name: /Type an offset instead/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    const input = screen.getByLabelText("Offset (master time at recording start)");
+    expect(within(inspector()).getByText("Negative if the camera started before the master.")).toBeInTheDocument();
     await userEvent.type(input, "7.25.1");
     await userEvent.tab();
     expect(screen.getByText("Use H:MM:SS.mmm, e.g. -0:00:07.250")).toBeInTheDocument();
@@ -425,32 +543,60 @@ describe("Sync review: manual offset", () => {
     await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
     expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r3", -7.25);
     await waitFor(() => expect(within(rows()[0]).getByText("Set by hand")).toBeInTheDocument());
+    expect(within(inspector()).getByText("Lined up.")).toBeInTheDocument();
   });
 
-  it("computes the offset from two marks", async () => {
-    a.setManualOffset.mockResolvedValue({ ...sync("manual", 1), offset_s: -7.25 });
+  it("M opens the typed field with focus", async () => {
     renderScreen();
-    const master = await screen.findByLabelText("Master time");
-    await userEvent.clear(master);
-    await userEvent.type(master, "0:18:42.300{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Mark master" }));
-    const camera = screen.getByLabelText("Camera time");
-    await userEvent.clear(camera);
-    await userEvent.type(camera, "0:18:49.550{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Mark camera" }));
-    expect(screen.getByText("-0:00:07.250", { selector: ".marks .mono" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Use this offset" }));
-    await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
-    expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r3", expect.closeTo(-7.25, 6));
-  });
-
-  it("is behind a disclosure for other statuses and M opens it", async () => {
-    renderScreen("/p/p1/sync?rec=r1");
-    const toggle = await screen.findByRole("button", { name: /Set offset by hand/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByLabelText("Offset (master time at recording start)")).not.toBeInTheDocument();
+    await screen.findByRole("slider", { name: "Camera time" });
+    expect(screen.queryByLabelText("Offset (master time at recording start)")).not.toBeVisible();
     await userEvent.keyboard("m");
     expect(screen.getByLabelText("Offset (master time at recording start)")).toHaveFocus();
+  });
+
+  it("on a camera with audio, M shows the same flow in place of listening, Accept hidden; Back to listening returns", async () => {
+    renderScreen("/p/p1/sync?rec=r2");
+    await screen.findByRole("button", { name: "Play" });
+    expect(screen.queryByRole("slider", { name: "Camera time" })).toBeNull();
+    await userEvent.keyboard("m");
+    expect(screen.getByLabelText("Offset (master time at recording start)")).toHaveFocus();
+    expect(camBar()).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("button", { name: /Accept as synced/ })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: "Play" })).toBeNull();
+    expect(within(inspector()).queryByRole("button", { name: /Move Cam 2/ })).toBeNull();
+    expect(lineUp()).toHaveClass("primary");
+    onePrimary();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Back to listening" }));
+    expect(within(inspector()).getByRole("button", { name: /Accept as synced/ })).toBeInTheDocument();
+    expect(screen.queryByRole("slider", { name: "Camera time" })).toBeNull();
+  });
+
+  it("'Line up by hand' in Fine-tune opens the flow", async () => {
+    renderScreen("/p/p1/sync?rec=r2");
+    await ready();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Line up by hand" }));
+    expect(camBar()).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("button", { name: /Accept as synced/ })).toBeNull();
+  });
+});
+
+describe("Sync: the preview frame", () => {
+  it("a preview that fails to load says so and Try again reloads it without changing the row", async () => {
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    const video = within(inspector()).getByLabelText("Cam 1 frame") as HTMLVideoElement;
+    const src = video.getAttribute("src");
+    fireEvent.error(video);
+    expect(within(inspector()).getByText("Couldn't load the preview.")).toBeInTheDocument();
+    expect(within(inspector()).queryByLabelText("Cam 1 frame")).toBeNull();
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Try again" }));
+    expect(within(inspector()).queryByText("Couldn't load the preview.")).toBeNull();
+    const again = within(inspector()).getByLabelText("Cam 1 frame");
+    expect(again).not.toBe(video);
+    expect(again.getAttribute("src")).not.toBe(src);
+    expect(again.getAttribute("src")).toContain(src!);
+    expect(inspector()).toHaveAccessibleName("Inspector, Cam 1");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync?rec=r1");
   });
 });
 
@@ -728,23 +874,17 @@ describe("Sync review: review fixes", () => {
     expect(within(inspector()).getByText("Moved 1 frame later.")).toBeInTheDocument();
   });
 
-  it("marks show what was marked; Use this offset fills the field for checking", async () => {
+  it("moving the camera and the master saves nothing until 'These line up'", async () => {
+    a.getProject.mockResolvedValue(longMaster(set012()));
     renderScreen();
-    const master = await screen.findByLabelText("Master time");
-    await userEvent.clear(master);
-    await userEvent.type(master, "0:18:42.300{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Mark master" }));
-    expect(await screen.findByText(/^Marked 0:18:42\.300/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Re-mark master" })).toBeInTheDocument();
-    const camera = screen.getByLabelText("Camera time");
-    await userEvent.clear(camera);
-    await userEvent.type(camera, "0:18:49.550{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Mark camera" }));
-    await userEvent.click(screen.getByRole("button", { name: "Use this offset" }));
+    const camera = await screen.findByRole("slider", { name: "Camera time" });
+    camera.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    const master = within(inspector()).getByRole("slider", { name: "Master time" });
+    master.focus();
+    await userEvent.keyboard("{PageUp}");
+    expect(within(inspector()).getByText(/^master 0:10:01\.000/)).toBeInTheDocument();
     expect(a.setManualOffset).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Offset (master time at recording start)")).toHaveValue("-0:00:07.250");
-    await userEvent.click(screen.getByRole("button", { name: "Clear marks" }));
-    expect(screen.queryByText(/^Marked/)).not.toBeInTheDocument();
   });
 
   it("asks before a hand-set offset replaces the engine's fit", async () => {
@@ -757,7 +897,7 @@ describe("Sync review: review fixes", () => {
     await userEvent.type(input, "-0:01:04.000");
     await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("This replaces the engine's offset and drift. Re-run sync to restore it.");
+    expect(dialog).toHaveTextContent("This replaces SetCut's sync for this recording. Sync it again to get that back.");
     expect(a.setManualOffset).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Set offset" }));
     expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r1", -64);
@@ -821,21 +961,24 @@ describe("Sync review: review fixes", () => {
 });
 
 describe("Sync review: review fixes, round 2", () => {
-  it("setting an offset by hand keeps the view on the moment just marked", async () => {
+  it("lining up by hand keeps the view on the moment just marked", async () => {
+    a.getProject.mockResolvedValue(longMaster(set012()));
     a.setManualOffset.mockImplementation(async () => {
-      a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r3: { ...sync("manual", 1), offset_s: -7.25 } } }));
+      a.getProject.mockResolvedValue(longMaster(set012({ sync: { ...set012().sync, r3: { ...sync("manual", 1), offset_s: -7.25 } } })));
       return { ...sync("manual", 1), offset_s: -7.25 };
     });
     renderScreen();
-    const master = await screen.findByLabelText("Master time");
-    await userEvent.clear(master);
-    await userEvent.type(master, "0:18:42.300{Enter}");
+    const master = await screen.findByRole("slider", { name: "Master time" });
+    master.focus();
+    await userEvent.keyboard("{PageUp}{PageUp}");
+    const camera = within(inspector()).getByRole("slider", { name: "Camera time" });
+    camera.focus();
+    await userEvent.keyboard("{ArrowRight}");
     await openDetails();
-    expect(screen.getByText("0:18:40.300 – 0:18:44.300 (master)")).toBeVisible();
-    await userEvent.type(screen.getByLabelText("Offset (master time at recording start)"), "-0:00:07.250");
-    await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
+    expect(screen.getByText("0:10:00.000 – 0:10:04.000 (master)")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "These line up" }));
     await waitFor(() => expect(within(rows()[0]).getByText("Set by hand")).toBeInTheDocument());
-    expect(screen.getByText("0:18:40.300 – 0:18:44.300 (master)")).toBeInTheDocument();
+    expect(screen.getByText("0:10:00.000 – 0:10:04.000 (master)")).toBeInTheDocument();
   });
 
   it("Space on Try again or Continue keeps its own meaning", async () => {

@@ -32,6 +32,8 @@ interface Props {
   onReset: () => void;
   /** null hides "Sync this recording again…" (a camera that has to be lined up by hand). */
   rerun: { disabled: boolean; busy: boolean; onClick: () => void } | null;
+  /** "Line up by hand" (M) for a camera with audio; null while the flow is already showing. */
+  lineUp: { disabled: boolean; onClick: () => void } | null;
 }
 
 /**
@@ -75,6 +77,11 @@ export default function SyncFineTune(p: Props) {
           <button type="button" className="btn ghost" title="Reset my moves (⌥0)" disabled={!p.canReset} onClick={p.onReset}>
             Reset my moves
           </button>
+          {p.lineUp && (
+            <button type="button" className="btn ghost" title="Line up by hand (M)" disabled={p.lineUp.disabled} onClick={p.lineUp.onClick}>
+              Line up by hand
+            </button>
+          )}
           {p.rerun && (
             <button type="button" className="btn ghost" disabled={p.rerun.disabled} onClick={p.rerun.onClick}>
               {p.rerun.busy ? "Starting…" : "Sync this recording again…"}

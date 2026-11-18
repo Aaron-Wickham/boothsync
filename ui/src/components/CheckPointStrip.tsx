@@ -185,17 +185,21 @@ interface BarProps {
   label: string;
   /** PageUp/PageDown step, seconds. */
   bigStep: number;
+  /** ← → step, seconds (default 1; one frame for a scrub). */
+  step?: number;
+  /** Spoken value; defaults to the whole-second duration. */
+  valueText?: string;
   onPick: (recT: number) => void;
 }
 
 /** Stand-in for the strip when there are no windows (set by hand): click anywhere along the recording. */
-export function TimeBar({ value, durationS, label, bigStep, onPick }: BarProps) {
+export function TimeBar({ value, durationS, label, bigStep, step: small = 1, valueText, onPick }: BarProps) {
   const pick = (e: MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     if (r.width > 0) onPick(((e.clientX - r.left) / r.width) * durationS);
   };
   const onKey = (e: KeyboardEvent) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "PageUp" ? bigStep : e.key === "PageDown" ? -bigStep : 0;
+    const step = e.key === "ArrowRight" ? small : e.key === "ArrowLeft" ? -small : e.key === "PageUp" ? bigStep : e.key === "PageDown" ? -bigStep : 0;
     if (!step || e.altKey || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     onPick(Math.max(0, Math.min(durationS, value + step)));
@@ -210,7 +214,7 @@ export function TimeBar({ value, durationS, label, bigStep, onPick }: BarProps) 
         aria-valuemin={0}
         aria-valuemax={Math.round(durationS)}
         aria-valuenow={Math.round(value)}
-        aria-valuetext={formatDuration(value)}
+        aria-valuetext={valueText ?? formatDuration(value)}
         onClick={pick}
         onKeyDown={onKey}
       >
