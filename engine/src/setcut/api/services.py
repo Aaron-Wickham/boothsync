@@ -39,7 +39,7 @@ from setcut.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn
 from setcut.media.gopro import collect_media_files, group_recordings
 from setcut.media.probe import probe_file
 from setcut.media.proxy import make_proxy
-from setcut.project.models import Camera, ColorProfile, MediaInfo, Project, Recording, SyncResult
+from setcut.project.models import Camera, ColorProfile, MediaInfo, PreAccept, Project, Recording, SyncResult
 from setcut.project.store import ProjectStore
 from setcut.project.sync_state import current_result, current_sync, master_stamp
 from setcut.sync.audio import load_audio
@@ -545,8 +545,30 @@ class Services:
             p.sync[rec_id] = cur.model_copy(
                 update={
                     "status": "ok",
+                    "pre_accept": PreAccept(status=cur.status, accepted_overlaps=list(cur.accepted_overlaps)),
                     "decision_rev": cur.decision_rev + 1,
                     "accepted_overlaps": [r.detail for r in cur.reasons if r.code == "overlaps_recording"],
+                }
+            )
+            review_camera_of(p, rec_id)
+            return p.sync[rec_id]
+
+        return self.mutate(project_id, apply)
+
+    def unaccept_sync(self, project_id: str, rec_id: str) -> SyncResult:
+        def apply(p: Project) -> SyncResult:
+            find_recording(p, rec_id)
+            cur = current_result(p, rec_id)
+            if cur is None:
+                raise KeyError(f"recording {rec_id} has no sync result yet")
+            if cur.pre_accept is None:
+                raise ApiError(409, {"error": "not_undoable"})
+            p.sync[rec_id] = cur.model_copy(
+                update={
+                    "status": cur.pre_accept.status,
+                    "accepted_overlaps": list(cur.pre_accept.accepted_overlaps),
+                    "pre_accept": None,
+                    "decision_rev": cur.decision_rev + 1,
                 }
             )
             review_camera_of(p, rec_id)

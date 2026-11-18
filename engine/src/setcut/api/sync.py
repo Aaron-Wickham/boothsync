@@ -41,6 +41,11 @@ def accept(project_id: str, rec_id: str, svc: Services = Depends(get_services)) 
     return svc.accept_sync(project_id, rec_id)
 
 
+@router.post("/{rec_id}/unaccept")
+def unaccept(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> SyncResult:
+    return svc.unaccept_sync(project_id, rec_id)
+
+
 @router.post("/{rec_id}/nudge")
 def nudge(project_id: str, rec_id: str, body: Nudge, svc: Services = Depends(get_services)) -> SyncResult:
     def apply(p: Project) -> SyncResult:

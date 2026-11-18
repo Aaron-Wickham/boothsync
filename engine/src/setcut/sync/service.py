@@ -52,7 +52,9 @@ def to_recording(sync: SyncResult, master_t: float) -> float:
 
 
 def apply_nudge(sync: SyncResult, delta_s: float) -> SyncResult:
-    return sync.model_copy(update={"nudge_s": sync.nudge_s + delta_s, "decision_rev": sync.decision_rev + 1})
+    return sync.model_copy(
+        update={"nudge_s": sync.nudge_s + delta_s, "decision_rev": sync.decision_rev + 1, "pre_accept": None}
+    )
 
 
 def set_manual_offset(offset_s: float, prev_rev: int = 0) -> SyncResult:
