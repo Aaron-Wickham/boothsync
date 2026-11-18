@@ -15,7 +15,7 @@ This file is the rulebook for how SetCut looks, moves and talks. When the code a
 
 House rules:
 - Components take every colour, size, spacing, radius, layer and timing from a token. A new value is added to `tokens.css` and here, with its reason.
-- No hex, `rgb()` or named colour outside `tokens.css`. The one exception is `--fx-flash` (white), until Flash is removed in Phase 4.
+- No hex, `rgb()` or named colour outside `tokens.css`.
 - Nothing is loaded from the network: no `http(s)://` in shipped CSS or HTML. SetCut works offline.
 
 ## 1. Character
@@ -141,8 +141,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--hatch-offline` | 45° stripes, 6px pitch, `--st-offline` at 25% over `--surface-2` | Offline media; no footage in a shot |
 | `--hatch-unsure` | −45° stripes, 6px pitch, `--st-review` at 16% | "Beat unsure" stretch; a shot held through an unclear beat. Runs the other way from `--hatch-offline` so they never read alike |
 | `--outside-master` | `--bg` at 55% | Camera pre-roll before master 0 and the tail after its end |
-| `--fx-flash` | #FFFFFF | The flash effect's overlay in the program monitor. Picture content, not chrome. Removed with Flash in Phase 4 |
-| `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Effect marks in the EDIT lane (decorative; the words are in the inspector) |
+| `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Motion wedges in the Motion lane (decorative; the words are in the inspector) |
 | `--clip-mark`, `--clip-mark-current` | `--text-muted` at 70% (4.16:1 on `--surface`); `--text` | Clip bookmarks on the ruler. Neutral on purpose |
 | `--scrim` | `--bg` at 70% | The veil behind dialogs |
 | `--shadow-pop` | 0 8px 24px, `--bg` at 50% | Every overlay: menus, popovers, dialogs, toasts, tour cards |
@@ -458,7 +457,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - Empty states invite the next step. "No projects yet. Create one to start syncing footage."
 - Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
 - Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
-- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect names Motion and Flash; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
+- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect name Motion; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
 
 ### New terms: apply from the phase that rebuilds each screen
 The UI copy does not change in Phase 1. Each change below lands with its screen's own redesign phase, together with its test updates.
@@ -471,7 +470,6 @@ The UI copy does not change in Phase 1. Each change below lands with its screen'
 | "parts" (in UI copy) | "Sections" | 4 |
 | "Retry" and other retry wordings | "Try again" (one wording; done on Import and the shell) | each screen's phase |
 | Raw engine error text | A plain line, with "Details" for the raw text | each screen's phase |
-| Flash | (removed) | 4 |
 
 Kept as they are: Drops, "Set by hand", Motion.
 
@@ -564,7 +562,6 @@ One screen with four steps, each its own route, over one mounted timeline (see P
 - Drop lines run through the edit lane above the shots.
 
 ### Effects and clips
-- `--fx-band-h` 6px: `.fx-band`, the effect-mark band along the bottom of the edit lane, above the lock bar, under drop lines, `aria-hidden`. It shows Flash marks only (`.fx-mark`, a 3px block after the drop line); Motion has no mark. Marks are shape, never colour, never animated.
 - `--clip-mark-h` 3px: `.clip-mark` along the top of the ruler; the current clip in `--clip-mark-current`. Not clickable.
 - `.clip-row`: name (`--fs-sm` 500), then "{song} · {bars} bars · {start}–{end}" muted with mono `H:MM:SS` times; Jump to plus a ⋯ menu; the current clip selected.
 - Switch sizes: `--switch-w` 28px, `--switch-h` 16px, `--switch-knob` 10px, `--switch-inset` 2px, `--switch-travel` 16px.

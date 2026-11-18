@@ -21,7 +21,7 @@ interface Props {
 
 /**
  * The Motion row, under the Cuts row: each shot's Motion as a wedge (zooming in grows across the
- * shot, zooming out shrinks), its height the zoom amount. Flash is not drawn. Decorative.
+ * shot, zooming out shrinks), its height the zoom amount. Decorative.
  */
 function MotionLane({ shots, view, widthPx, overlay }: Props) {
   const wedges = useMemo(() => motionWedges(shots, view, widthPx), [shots, view, widthPx]);

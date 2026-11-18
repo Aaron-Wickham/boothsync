@@ -4,13 +4,13 @@ import type { Shot, ShotEffect } from "../api/types";
 import { FX_PREVIEW_KEY, ProgramFx, resetFxPreview, setFxPreview, useFxPreview, useProgramEffects, useProgramFx, type FxParts } from "../lib/useProgramEffects";
 import type { ProgramState } from "../components/ProgramMonitor";
 
-const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.5, scale_from: null, scale_to: null, decay_s: null, ...over });
+const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.5, scale_from: null, scale_to: null, ...over });
 const shot = (camera_id: string, start: number, end: number, effects: ShotEffect[]): Shot => ({
   start, end, camera_id, recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 1, flags: [], effects,
 });
 
 function tile(): FxParts {
-  return { box: document.createElement("div"), flash: document.createElement("div") };
+  return { box: document.createElement("div") };
 }
 const scaleOf = (el: HTMLElement) => parseFloat(el.style.transform.slice(6));
 
@@ -18,7 +18,6 @@ const scaleOf = (el: HTMLElement) => parseFloat(el.style.transform.slice(6));
 const zoomIn = (start: number, end: number) => ev({ kind: "motion", start, end, scale_from: 1, scale_to: 1.06 });
 /** zoom out over the shot: 1.06 to 1 */
 const zoomOut = (start: number, end: number) => ev({ kind: "motion", start, end, scale_from: 1.06, scale_to: 1 });
-const flash = ev({ kind: "flash", start: 10, end: 10.5, amount: 1, decay_s: 0.5 });
 
 function rig(shots: Record<string, Shot>) {
   const fx = new ProgramFx();
@@ -30,18 +29,16 @@ function rig(shots: Record<string, Shot>) {
 }
 
 describe("program effects", () => {
-  it("a tick scales the on-air tile only, and Motion and Flash both apply", () => {
-    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20), flash]), c2: shot("c2", 20, 30, [zoomOut(20, 30)]) });
+  it("a tick scales the on-air tile only", () => {
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20)]), c2: shot("c2", 20, 30, [zoomOut(20, 30)]) });
     on("c1");
     fx.tick(10);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
-    expect(tiles.c1.flash.style.opacity).toBe("0.9");
     fx.tick(15);
     expect(scaleOf(tiles.c1.box)).toBeCloseTo(1.03, 5);
     expect(tiles.c2.box.style.transform).not.toMatch(/1\.0/);
     fx.tick(20);
     expect(scaleOf(tiles.c1.box)).toBeCloseTo(1.06, 5);
-    expect(tiles.c1.flash.style.opacity).toBe("0");
   });
 
   it("a tick 10 ms past a cut, with the context still on the old shot, holds that shot's end scale", () => {
@@ -72,7 +69,6 @@ describe("program effects", () => {
     expect(tiles.c1.box.style.transform).not.toBe("scale(1)");
     fx.setContext({ enabled: true, shot: shot("c2", 11, 20, []), cameraId: "c2" });
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
-    expect(tiles.c1.flash.style.opacity).toBe("0");
     fx.tick(11);
     expect(tiles.c2.box.style.transform).toBe("scale(1)");
   });
@@ -86,13 +82,12 @@ describe("program effects", () => {
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
   });
 
-  it("with the switch off the transform is identity and the overlays are hidden (Cameras mode is the same)", () => {
-    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20), flash]), c2: shot("c2", 20, 30, []) });
+  it("with the switch off the transform is identity (Cameras mode is the same)", () => {
+    const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20)]), c2: shot("c2", 20, 30, []) });
     on("c1");
     fx.tick(10);
     on("c1", false);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
-    expect(tiles.c1.flash.style.opacity).toBe("0");
     fx.tick(15);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
     fx.setContext({ enabled: true, shot: null, cameraId: null }); // a slate: no effects

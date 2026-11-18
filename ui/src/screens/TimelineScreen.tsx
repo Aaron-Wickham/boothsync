@@ -40,7 +40,7 @@ import { MasterClock, type AudioLike } from "../lib/clock";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
 import { coverageFraction, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
-import type { Clip, EditRange, EffectiveDrop, EffectivePart, Shot } from "../api/types";
+import type { Clip, EditRange, EffectivePart, Shot } from "../api/types";
 import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
 import { cutTarget, extendBy, rangeSelection, shotSelection, type EditSelection } from "../lib/editSelection";
 import { ENGINE_DOWN, partSpec, sameSpan, specFor } from "../lib/clipBank";
@@ -85,7 +85,6 @@ const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
 const NO_SPANS: [number, number][] = [];
-const NO_DROPS: EffectiveDrop[] = [];
 
 const viewKey = (projectId: string) => `setcut:view:${projectId}`;
 /** The remembered Program / Cameras choice of a project, null when there is none (or storage is unavailable). */
@@ -944,7 +943,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // one camera with footage: no mix control shows, so the menu doesn't offer to reset one
   const oneCamera = !!editView?.edit?.notes.some((n) => n.code === "one_camera");
   const defaults = useSaveDefaults(project.id, speak);
-  const visibleDrops = mapData ? mapData.drops.filter((d) => d.visible).length : null;
   /** set below, once the Cuts panel's level and question exist */
   const resetMix = useRef<() => void>(() => {});
   const editMenu = useMemo<MenuItem[]>(
@@ -1023,7 +1021,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       target={editView?.edit ? target : null}
       menu={editMenu}
       onRetryLoad={retryEdit}
-      drops={visibleDrops}
       defaults={defaults}
       ladder={ladder}
     />
@@ -1055,7 +1052,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   const projectMixNow = useMemo(() => projectMix(project, editView), [project, editView]);
   const editSettings = editView?.settings;
-  const allDrops = mapData?.drops;
   // a part's own controls follow the step too: Cut every and Cameras on Cuts, Effects here on Motion (both on Drops, as before)
   // (on Cuts a section's Cut every and Camera mix are the panel's Section level)
   const partCuts = step === "drops";
@@ -1069,14 +1065,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               {editView && editSettings && (
                 <>
                   {hasEdit && partCuts && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />}
-                  {partFx && <PartEffects part={part} view={editView} drops={allDrops ?? NO_DROPS} actions={actions} />}
+                  {partFx && <PartEffects part={part} view={editView} actions={actions} />}
                 </>
               )}
               {mapData && <ClipAction spec={partSpec(mapData, part)} ui={clipUi} />}
             </Fragment>
           )
         : undefined,
-    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, allDrops, mapData, clipUi, partCuts, partFx],
+    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, mapData, clipUi, partCuts, partFx],
   );
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);

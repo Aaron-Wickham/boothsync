@@ -12,7 +12,7 @@ export interface MotionWedge {
   dir: "in" | "out";
 }
 
-/** One wedge per shot with Motion, in view. Flash is not drawn. */
+/** One wedge per shot with Motion, in view. */
 export function motionWedges(shots: Shot[], view: View, widthPx: number): MotionWedge[] {
   if (widthPx <= 0) return [];
   let max = 0;

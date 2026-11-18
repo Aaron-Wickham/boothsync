@@ -397,20 +397,18 @@ export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand";
 export type RateLevel = "section" | "kind" | "song" | "set";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
 
-export type EffectKind = "motion" | "flash";
+export type EffectKind = "motion";
 
 /** One effect event on a shot (engine/src/setcut/edit/models.py ShotEffect). */
 export interface ShotEffect {
   kind: EffectKind;
   start: number;
   end: number;
-  /** Flash: intensity / 100. Motion: z, the zoom amount (the scale difference). */
+  /** Motion: z, the zoom amount (the scale difference). */
   amount: number;
-  /** motion only: the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
+  /** the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
   scale_from: number | null;
   scale_to: number | null;
-  /** flash: the UNCLIPPED decay length in seconds (end may be clipped to the shot) */
-  decay_s: number | null;
 }
 
 export interface EffectSetting {
@@ -436,7 +434,6 @@ export interface SongEffects {
  *  are absolute; song and whole set are scaled by the part's factor (engine/src/setcut/edit/effects.py). */
 export interface EffectSettings {
   motion: EffectSetting;
-  flash: EffectSetting;
   parts: PartEffects[];
   kinds: Partial<Record<PartKind, EffectSetting>>;
   songs: SongEffects[];

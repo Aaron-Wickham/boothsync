@@ -586,7 +586,7 @@ describe("notices", () => {
     expect(getProject.mock.calls.length).toBe(before + 1);
   });
 
-  it("does not flash engine-lost on a short reconnect", async () => {
+  it("does not show engine-lost on a short reconnect", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

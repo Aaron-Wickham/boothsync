@@ -254,8 +254,6 @@ export interface EditPanelProps {
   target: EditRange | null;
   menu: MenuItem[];
   onRetryLoad: () => void;
-  /** visible drops in the song map (null while there is no analysis): the Effects section's "no drops" note */
-  drops: number | null;
   /** "Use these settings for new projects" */
   defaults: SaveDefaults;
   /** the step the panel is shown on: Cuts has the generator controls, Motion the Effects section */
@@ -286,7 +284,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step, ladder }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, defaults, step, ladder }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
   const name = PANEL_NAME[step];
@@ -366,7 +364,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
     />
   );
   const effects = (
-    <EffectsSection view={view} actions={a} defaults={defaults} drops={drops} blockedId={bid} engineDown={engineDown} />
+    <EffectsSection view={view} actions={a} defaults={defaults} blockedId={bid} engineDown={engineDown} />
   );
 
   return (

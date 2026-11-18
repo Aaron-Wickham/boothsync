@@ -591,7 +591,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .video-grid.program .tile-box { border-color: var(--border); }
 /* Effects live on the picture only: the caption, slates and crop guide sit outside .program-fx and never zoom */
 .program-fx { position: absolute; inset: 0; transform-origin: 50% 50%; overflow: hidden; }
-.program-fx .fx-flash { position: absolute; inset: 0; background: var(--fx-flash); opacity: 0; pointer-events: none; }
 .tile-cap .fx-off { font-size: var(--fs-xs); color: var(--text-muted); }
 .program-overlay { position: relative; aspect-ratio: 16 / 9; pointer-events: none; min-width: 0; }
 .program-overlay .slate, .tile-box .slate {
@@ -700,10 +699,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .fx-section { border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-3); }
 .part-fx { border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-3); }
 .part-fx .side-sub { margin: 0; }
-/* effect marks: a 6px band above the lock bar, under the drop line (z 5) */
-.fx-band { position: absolute; left: 0; right: 0; bottom: var(--lock-bar); height: var(--fx-band-h); overflow: hidden; pointer-events: none; z-index: var(--z-2); }
-.fx-mark { position: absolute; bottom: 0; background: var(--fx-mark); }
-.fx-mark.flash { width: 3px; height: 100%; }
 /* edit panel tabs and the clip bank */
 .edit-panel [hidden] { display: none; }
 .panel-tabs { display: flex; align-items: stretch; gap: var(--sp-3); align-self: stretch; margin: calc(-1 * var(--sp-2)) 0; }

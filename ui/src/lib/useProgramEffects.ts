@@ -5,15 +5,14 @@ import { effectFrame, NO_EFFECT, type EffectFrame } from "./effects";
 
 /**
  * Effects in the program monitor. Nothing here sets React state per frame: the screen's clock tick calls
- * `ProgramFx.tick(t)`, which writes `transform` and the flash opacity straight
- * to the on-air tile's elements. The frame comes from time alone (`effectFrame`), so a seek or a scrub
+ * `ProgramFx.tick(t)`, which writes `transform` straight
+ * to the on-air tile's element. The frame comes from time alone (`effectFrame`), so a seek or a scrub
  * into the middle of an effect is right at once, and leaving one never leaves a stuck zoom.
  */
 
 /** The elements of one tile that effects write to. `box` wraps the picture (.program-fx), never the caption or slates. */
 export interface FxParts {
   box: HTMLElement;
-  flash: HTMLElement;
 }
 
 export interface FxContext {
@@ -26,7 +25,6 @@ export interface FxContext {
 
 interface TileState {
   scale: number;
-  flash: number;
 }
 
 export class ProgramFx {
@@ -77,10 +75,9 @@ export class ProgramFx {
 
   private write(id: string, parts: FxParts, f: EffectFrame): void {
     const was = this.written.get(id);
-    if (was && was.scale === f.scale && was.flash === f.flash) return;
+    if (was && was.scale === f.scale) return;
     parts.box.style.transform = `scale(${f.scale})`;
-    parts.flash.style.opacity = String(f.flash);
-    this.written.set(id, { scale: f.scale, flash: f.flash });
+    this.written.set(id, { scale: f.scale });
   }
 }
 

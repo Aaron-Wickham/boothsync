@@ -153,25 +153,6 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
   });
 }
 
-/**
- * Effect marks (UX spec, EDIT lane): Flash ticks in a 6px band above the lock bar, drawn from the edit's
- * effect events (so they show whatever the preview switch says) and under the drop line. Motion has no
- * mark: every shot has one, so marks would be noise. Decorative, never animated.
- */
-function FxBand({ shots, view, widthPx }: { shots: Shot[]; view: View; widthPx: number }) {
-  const marks: ReactNode[] = [];
-  for (const s of shots)
-    s.effects.forEach((e, i) => {
-      if (e.kind !== "flash") return;
-      marks.push(<span key={`${s.start}-${i}`} className="fx-mark flash" style={{ left: `${timeToX(e.start, view, widthPx) + 1}px` }} />);
-    });
-  return (
-    <div className="fx-band" aria-hidden="true" data-testid="fx-band">
-      {marks}
-    </div>
-  );
-}
-
 /** Index of the first shot ending at or after `t` (shots are in time order). */
 function firstEndingAfter(shots: Shot[], t: number): number {
   let lo = 0;
@@ -421,7 +402,6 @@ const EditLane = memo(function EditLane(props: Props) {
           aria-hidden="true"
         />
       )}
-      {widthPx > 0 && <FxBand shots={visible.map((v) => v.shot)} view={view} widthPx={widthPx} />}
       {overlay}
       {drag && <span className="drag-origin" style={{ left: `${timeToX(drag.from, view, widthPx)}px` }} aria-hidden="true" />}
       {handles.map(({ edge, t }) => {

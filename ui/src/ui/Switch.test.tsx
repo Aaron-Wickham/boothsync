@@ -6,13 +6,13 @@ import { Switch } from "./Switch";
 
 function Demo() {
   const [on, setOn] = useState(false);
-  return <Switch label="Flash" checked={on} onChange={() => setOn(!on)} />;
+  return <Switch label="Motion" checked={on} onChange={() => setOn(!on)} />;
 }
 
 describe("Switch", () => {
   it("click toggles aria-checked", async () => {
     render(<Demo />);
-    const s = screen.getByRole("switch", { name: "Flash" });
+    const s = screen.getByRole("switch", { name: "Motion" });
     expect(s).toHaveAttribute("aria-checked", "false");
     await userEvent.click(s);
     expect(s).toHaveAttribute("aria-checked", "true");

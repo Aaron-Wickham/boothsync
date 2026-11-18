@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Shot, ShotEffect } from "../api/types";
 import { motionWedges } from "./motionRow";
 
-const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.06, scale_from: null, scale_to: null, decay_s: null, ...over });
+const ev = (over: Partial<ShotEffect> & Pick<ShotEffect, "kind" | "start" | "end">): ShotEffect => ({ amount: 0.06, scale_from: null, scale_to: null, ...over });
 const shot = (start: number, end: number, effects: ShotEffect[]): Shot => ({
   start, end, camera_id: "c1", recording_id: "r", locked: false, part_id: null, cut: "beat", alive: 1, flags: [], effects,
 });
@@ -12,8 +12,8 @@ describe("motionWedges", () => {
   it("one wedge per shot with Motion, its height the zoom amount over the biggest, its direction in or out", () => {
     const shots = [
       shot(0, 10, [ev({ kind: "motion", start: 0, end: 10, amount: 0.1, scale_from: 1, scale_to: 1.1 })]),
-      shot(10, 20, [ev({ kind: "motion", start: 10, end: 20, amount: 0.05, scale_from: 1.05, scale_to: 1 }), ev({ kind: "flash", start: 10, end: 10.5, amount: 1 })]),
-      shot(20, 30, [ev({ kind: "flash", start: 20, end: 20.5, amount: 1 })]),
+      shot(10, 20, [ev({ kind: "motion", start: 10, end: 20, amount: 0.05, scale_from: 1.05, scale_to: 1 })]),
+      shot(20, 30, []),
     ];
     expect(motionWedges(shots, view, 1000)).toEqual([
       { key: "0", left: 0, width: 100, height: 1, dir: "in" },

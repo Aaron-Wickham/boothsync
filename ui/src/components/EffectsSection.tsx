@@ -1,12 +1,11 @@
 /**
- * Effect controls (Phase 2c UX spec): the Effects section of the edit panel, and "Effects here" in the part
+ * Effect controls (Phase 2c UX spec): the Motion section of the edit panel, and "Motion here" in the part
  * inspector. A switch commits on click; a slider on release, ↵, blur or 400 ms after the last arrow key
- * (2b Ruling 12). Neither regenerates the cut: the engine places the effects again and the lane only
- * gains or loses marks.
+ * (2b Ruling 12). Neither regenerates the cut: the engine places Motion again.
  */
 import { memo, useEffect, useId, useRef, useState } from "react";
-import type { EditView, EffectiveDrop, EffectKind, EffectSetting, EffectSettings, PartKind } from "../api/types";
-import { FX_NAME, FX_ORDER, FX_WHERE, fxSummary, noFlashReason, partKinds, partFxAt, settingFor } from "../lib/effectsPanel";
+import type { EditView, EffectKind, EffectSetting, EffectSettings, PartKind } from "../api/types";
+import { FX_NAME, FX_ORDER, FX_WHERE, fxSummary, partKinds, partFxAt, settingFor } from "../lib/effectsPanel";
 import type { EditActions } from "../lib/useEditActions";
 import type { SaveDefaults } from "../lib/useSaveDefaults";
 import { useFxPreview } from "../lib/useProgramEffects";
@@ -139,14 +138,12 @@ function FxRow({ kind, setting, onChange, actions, disabled, describedBy, where,
   );
 }
 
-// ---- the edit panel's Effects section ----
+// ---- the edit panel's Motion section ----
 
 interface SectionProps {
   view: EditView;
   actions: EditActions;
   defaults: SaveDefaults;
-  /** visible drops in the song map; null while the analysis isn't there */
-  drops: number | null;
   /** the id of the visible text saying why edit controls are disabled (blocked / engine lost) */
   blockedId?: string;
   /** the engine can't be reached: "Use these settings for new projects" waits too */
@@ -193,7 +190,7 @@ const Info = ({ children }: { children: string }) => (
   </p>
 );
 
-function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engineDown }: SectionProps) {
+function EffectsSectionImpl({ view, actions: a, defaults, blockedId, engineDown }: SectionProps) {
   const uid = useId();
   const hasEdit = !!view.edit;
   const stale = view.status === "stale" && hasEdit;
@@ -205,7 +202,7 @@ function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engi
   return (
     <div className="stack-tight fx-section" data-testid="effects">
       <div className="mix-head">
-        <h3 className="side-sub grow">Effects</h3>
+        <h3 className="side-sub grow">Motion</h3>
         <span className="save-state muted" data-testid="fx-save">
           {state ?? (
             <>
@@ -218,9 +215,8 @@ function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engi
         </span>
       </div>
       <PreviewSwitch actions={a} />
-      {!hasEdit && <Why id={noEdit}>Generate an edit to use effects.</Why>}
-      {hasEdit && drops === 0 && <Info>No drops in the song map yet, so Flash has nowhere to go. Mark a drop with D.</Info>}
-      {stale && <Info>Effects already follow the song map. Cuts update when you click Update edit.</Info>}
+      {!hasEdit && <Why id={noEdit}>Generate an edit to use Motion.</Why>}
+      {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
       <ul className="fx-rows">
         {FX_ORDER.map((k) => (
           <FxRow
@@ -256,32 +252,29 @@ function EffectsSectionImpl({ view, actions: a, defaults, drops, blockedId, engi
 }
 export const EffectsSection = memo(EffectsSectionImpl);
 
-// ---- the part inspector's "Effects here" ----
+// ---- the part inspector's "Motion here" ----
 
 interface PartProps {
   part: { start: number; end: number; kind: PartKind };
   view: EditView;
-  drops: EffectiveDrop[];
   actions: EditActions;
 }
 
-function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
+function PartEffectsImpl({ part, view, actions: a }: PartProps) {
   const uid = useId();
-  const head = <h3 className="side-sub">Effects here</h3>;
+  const head = <h3 className="side-sub">Motion here</h3>;
   if (!view.edit)
     return (
       <div className="stack-tight part-fx">
         {head}
-        <p className="muted">Generate an edit to use effects.</p>
+        <p className="muted">Generate an edit to use Motion.</p>
       </div>
     );
-  // Motion is for every part; Flash only for a drop part whose drop is timed and on a downbeat
-  const flashReason = part.kind === "drop" ? noFlashReason(part, drops) : null;
-  const kinds = partKinds(part.kind).filter((k) => k !== "flash" || !flashReason);
+  const kinds = partKinds();
   const fx: EffectSettings = view.effects;
   const override = partFxAt(fx.parts, part);
   const blocked = a.blocked;
-  // the shown kinds at their current setting, on top of whatever the override already holds (a saved flash on a drop that is now untimed stays)
+  // the shown kinds at their current setting, on top of whatever the override already holds
   const merged = (): Partial<Record<EffectKind, EffectSetting>> => ({
     ...override?.effects,
     ...Object.fromEntries(kinds.map((k) => [k, { ...settingFor(fx, k, override) }])),
@@ -291,7 +284,7 @@ function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
       {head}
       {blocked && <Why id={`${uid}-blocked`}>{blocked}</Why>}
       <Segmented<boolean>
-        label="Effects here"
+        label="Motion here"
         options={[
           { value: false, label: "Project" },
           { value: true, label: "Custom" },
@@ -325,7 +318,6 @@ function PartEffectsImpl({ part, view, drops, actions: a }: PartProps) {
       ) : (
         <p className="muted">{fxSummary(fx, kinds)}</p>
       )}
-      {flashReason && <p className="muted">{flashReason}</p>}
     </div>
   );
 }
