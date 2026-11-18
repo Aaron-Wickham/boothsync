@@ -141,6 +141,8 @@ export const api = {
   /** Media URLs are used directly as <video>/<audio> src; the engine serves HTTP Range. */
   proxyUrl: (id: string, recId: string) => `${base(id)}/proxies/${seg(recId)}`,
   masterUrl: (id: string) => `${base(id)}/master`,
+  /** A 108 x 192 JPEG of the clip's first cut; `key` is the list's `thumb_key`, so a changed picture is fetched again. */
+  clipThumbUrl: (id: string, clipId: string, key: string) => `${base(id)}/clips/${seg(clipId)}/thumb?${new URLSearchParams({ k: key })}`,
   /** 16-bit PCM WAV of exactly [start, end] (master time for "master", recording time for a recording id), max 30 s. */
   audioUrl: (id: string, source: string, start: number, end: number) =>
     `${base(id)}/audio?${new URLSearchParams({ source, start: start.toFixed(6), end: end.toFixed(6) })}`,

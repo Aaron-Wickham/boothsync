@@ -480,6 +480,8 @@ export interface Clip {
   effect_settings: EffectSettings | null;
   /** the clip's last export as stored (null: never exported); undo sends it back */
   last_export: LastExport | null;
+  /** the picture thumbnail's cache key (api.clipThumbUrl); null: its first cut has no picture yet */
+  thumb_key?: string | null;
 }
 
 export type ClipOp =

@@ -2,12 +2,14 @@
 
 Mutating routes (PATCH) pass the app's Host and Origin guards like every other mutating route
 (setcut.local_guard). Clip routes never read or write the edit (edit/edit.json). Rendering a clip is
-Phase 4; this only keeps the bank."""
+Phase 4; this only keeps the bank. GET .../{clip_id}/thumb serves the clip's picture thumbnail
+(setcut.clips_thumb)."""
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Query
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from setcut.analysis.effective import EffectiveAnalysis, effective_analysis
@@ -17,7 +19,10 @@ from setcut.api.edit_service import EditService
 from setcut.api.export import clip_fingerprints
 from setcut.api.services import ApiError, Services, get_services
 from setcut.clips import InvalidOp, OpsBody, apply_ops, clip_views, needs_analysis
+from setcut.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
+from setcut.api.clip_edit_ops import find_clip
 from setcut.edit import store as edit_store
+from setcut.media.ffmpeg import FFmpegError
 from setcut.project.models import Project
 
 router = APIRouter(prefix="/api/projects/{project_id}/clips")
@@ -42,8 +47,40 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
     a = _current(svc, project_id, project)
     # no edit is generated here; a sequence is built only for a clip exported before
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
-                       fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None)
+                       fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
+                       thumb_keys=thumb_keys(project, svc.store.project_dir(project_id)))
     return {"clips": [v.model_dump(mode="json") for v in views]}
+
+
+_NO_PICTURE = {"error": "no_picture", "detail": "This clip has no picture to show yet."}
+
+
+@router.get("/{clip_id}/thumb")
+def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
+                   svc: Services = Depends(get_services)) -> FileResponse:
+    """A 108 x 192 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
+    ?k= (the list's `thumb_key`, which changes whenever the picture does) it may be cached for long, and a
+    `k` that is no longer the current key is 404 stale_thumb; without `k` it is sent no-cache.
+    404 unknown_clip; 404 no_picture when the first cut has no picture (or no proxy yet);
+    422 thumb_failed when ffmpeg fails (or is missing)."""
+    project = svc.load(project_id)
+    clip = find_clip(project, clip_id)
+    pdir = svc.store.project_dir(project_id)
+    src = thumb_source(project, pdir, clip, first_cut(pdir, clip))
+    if src is None:
+        raise ApiError(404, _NO_PICTURE)
+    if k is not None and k != src.key:
+        raise ApiError(404, {"error": "stale_thumb", "detail": "This picture has changed; reload the clip list."})
+    try:
+        path = render_thumb(pdir, clip.id, src)
+    except FFmpegError as exc:
+        raise ApiError(422, {"error": "thumb_failed", "detail": exc.stderr_tail}) from None
+    except OSError as exc:  # e.g. no ffmpeg binary
+        raise ApiError(422, {"error": "thumb_failed", "detail": str(exc)}) from None
+    if path is None:
+        raise ApiError(404, _NO_PICTURE)
+    cache = "private, max-age=31536000, immutable" if k is not None else "no-cache"
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": cache})
 
 
 @router.patch("")
@@ -91,5 +128,5 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
         edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
     project = svc.load(project_id)
     views = clip_views(project.clips, _current(svc, project_id, project),
-                       edit_states=es.clip_edit_states(project_id))
+                       edit_states=es.clip_edit_states(project_id), thumb_keys=thumb_keys(project, pdir))
     return {"clips": [v.model_dump(mode="json") for v in views], **result}
