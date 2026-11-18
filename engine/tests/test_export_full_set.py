@@ -374,6 +374,7 @@ def test_chapter_split_fuzz_never_runs_past_file_or_gaps():
         assert all(a.end == b.start for a, b in zip(v1, v1[1:]))
         for track in seq.video + seq.audio:
             assert all(0 <= i.src_in and i.src_out <= dur[i.media_id] for i in track)
+            assert all(i.src_out - i.src_in == i.end - i.start for i in track)  # always 100% speed
 
 
 def test_stand_in_prefers_same_camera_and_chains():

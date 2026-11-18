@@ -200,8 +200,14 @@ class _Builder:
             # the in-point comes from the rounded start frame, so picture and master share one frame grid
             src_in = max(0, round((to_recording(sync, self.time(f0)) - cum[i]) * self.fps))
             file_frames = round(rec.media[i].duration_s * self.fps)
-            src_in = min(src_in, max(0, file_frames - 1))
-            out.append(_Piece(rec, i, f0, f1, src_in, min(src_in + (f1 - f0), file_frames)))
+            if src_in + (f1 - f0) > file_frames:
+                # keep the length (speed stays 100%): start earlier in the file; only a file shorter
+                # than the item (degenerate input) shortens the item
+                src_in = max(0, file_frames - (f1 - f0))
+                f1 = min(f1, f0 + file_frames)
+                if f1 <= f0:
+                    continue
+            out.append(_Piece(rec, i, f0, f1, src_in, src_in + (f1 - f0)))
         return out
 
     def camera_pieces(self, camera_id: str, ta: float, tb: float, need_sound: bool = False) -> list[_Piece]:
