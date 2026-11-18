@@ -336,7 +336,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
   const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? `${edit.shots.length} shot${edit.shots.length === 1 ? "" : "s"} · Alive ${Math.round(edit.stats.alive)}` : error && !view ? null : "No edit yet.";
   return (
-    <div className="tl-head lane-head edit-head" data-testid="edit-head">
+    <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">
         <span className="strong">Edit</span>
         {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
@@ -352,7 +352,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
               <span className="danger-text">
                 {failWords}
                 <button type="button" className="btn ghost inline-btn danger-text" onClick={retry}>
-                  Retry
+                  Try again
                 </button>
               </span>
             ) : saving ? (

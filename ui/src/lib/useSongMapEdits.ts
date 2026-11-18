@@ -166,7 +166,7 @@ export function useSongMapEdits(o: Options): SongMapEdits {
   /** refuse while paused, or while a failed save waits for Retry (a new edit would build on a reverted view) */
   const refused = (c: Options) => {
     if (c.readOnly || !c.data) c.announce(PAUSED);
-    else if (heldRef.current) c.announce("Not saved. Retry");
+    else if (heldRef.current) c.announce("Not saved. Try again.");
     else return false;
     return true;
   };

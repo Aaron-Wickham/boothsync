@@ -43,6 +43,8 @@ export interface SongMapEditing {
   ms: MapState;
   /** polite live-region text */
   spoken: string;
+  /** speak through the song map's live region */
+  announce: (text: string) => void;
   selection: Selection | null;
   resolved: Resolved | null;
   select: SelectFn;
@@ -125,7 +127,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
 
   // while dragging, the selected item is drawn at the preview's target: resolve it there
   const shown = useMemo<Selection | null>(() => {
-    if (!selection || !preview || preview.kind === "promote") return selection;
+    if (!selection || !preview || preview.kind === "promote" || preview.kind === "dismiss") return selection;
     const kind = preview.kind === "move" ? "drop" : "boundary";
     return selection.kind === kind && Math.abs(selection.t - preview.from) < 1e-6 ? { ...selection, t: preview.to } : selection;
   }, [selection, preview]);
@@ -295,7 +297,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   );
 
   return {
-    ms, spoken, selection, resolved, select, setSelection, checkNext, edits: queue, edit, setPreview, playFrom, rename, renameToken, renameConsumed,
+    ms, spoken, announce: say, selection, resolved, select, setSelection, checkNext, edits: queue, edit, setPreview, playFrom, rename, renameToken, renameConsumed,
     playheadSong, freeStems, rerunFromDialog, rerunNow, rerunError, reload, analysisJob,
     etaMin: analysisJob ? (jobStats.jobEta[analysisJob.id] ?? null) : null, onKey,
   };

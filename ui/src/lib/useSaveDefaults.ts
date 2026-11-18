@@ -34,7 +34,7 @@ export function useSaveDefaults(projectId: string, speak: (text: string) => void
         busy.current = false;
         if (id.current !== mine) return;
         setState("failed");
-        talk.current("Not saved. Retry");
+        talk.current("Not saved. Try again.");
       },
     );
   }, []);

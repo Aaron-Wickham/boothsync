@@ -32,6 +32,22 @@ describe("getEnvelope", () => {
   });
 });
 
+describe("waveform", () => {
+  it("asks for bands only when told to", async () => {
+    const body = { peaks: [0, 1], bands: { low: [1], mid: [0.5], high: [0] } };
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(body), { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await api.waveform("p1", "master", 0, 2, 1, { bands: true })).toEqual(body);
+    const banded = new URL(String(fetchMock.mock.calls[0][0]), "http://x");
+    expect(banded.pathname).toBe("/api/projects/p1/waveform");
+    expect(Object.fromEntries(banded.searchParams)).toEqual({ source: "master", start: "0", end: "2", points: "1", bands: "1" });
+    await api.waveform("p1", "master", 0, 2);
+    const plain = new URL(String(fetchMock.mock.calls[1][0]), "http://x");
+    expect(plain.searchParams.has("bands")).toBe(false);
+    expect(plain.searchParams.get("points")).toBe("1000");
+  });
+});
+
 describe("music analysis", () => {
   it("GETs the analysis view and POSTs a re-run", async () => {
     const fetchMock = vi

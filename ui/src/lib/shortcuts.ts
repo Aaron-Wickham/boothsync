@@ -1,3 +1,5 @@
+import { STEP_NAMES, stepOfPath, TIMELINE_STEPS, type TimelineStep } from "./timelineStep";
+
 export interface Shortcut {
   keys: string;
   action: string;
@@ -50,7 +52,8 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "⌘↵", action: "Continue to Drops" },
 ];
 
-export const TIMELINE_SHORTCUTS: Shortcut[] = [
+/** The Timeline's keys that work on every step: transport, zoom, undo and ⇧C. */
+export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "Space", action: "Play or pause" },
   { keys: "K", action: "Pause" },
   { keys: "L", action: "Play" },
@@ -66,43 +69,80 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },
   { keys: "⇧ wheel", action: "Pan" },
   { keys: "↵", action: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
+  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map, edit or clips (one history)" },
+  { keys: "⇧C", action: "Go to Clips, or back to the step you were on" },
+  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the shot selection)" },
+];
+
+/** The Drops step: the Drops panel's answers, then the song map's keys. */
+export const DROPS_SHORTCUTS: Shortcut[] = [
+  { keys: "Y", action: "Yes (Found: it's right; Maybe: make it a drop)" },
+  { keys: "N", action: "Not a drop (Maybe)" },
+  { keys: "D", action: "Add a drop at the playhead (Missed one?: always; Maybe: make it a drop)" },
   { keys: "[ ]", action: "Previous or next drop" },
-  { keys: "⌥[ ⌥]", action: "Previous or next possible drop" },
+  { keys: "⌥[ ⌥]", action: "Previous or next maybe (possible drop)" },
   { keys: "⇧N", action: "Next thing to check in the song map" },
   { keys: "A", action: "Play from 2 bars before the selected drop, boundary or stretch; also the selected shot" },
-  { keys: "D", action: "Drop at the playhead (nearest bar line); with a possible drop selected, make it a drop" },
   { keys: "⌫ Delete", action: "Remove the selected drop; merge songs at the selected boundary" },
   { keys: "⌥← ⌥→", action: "Move the selected drop or song boundary one bar" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it 8 bars (one phrase)" },
   { keys: "S", action: "Split the song at the playhead (nearest bar line)" },
   { keys: "R", action: "Rename the selected song or part" },
   { keys: "B ⇧B", action: "Move beat 1 one beat later or earlier in the selected part, range or stretch" },
-  { keys: "⌘Z ⇧⌘Z", action: "Undo or redo the last change, song map, edit or clips (one history)" },
+];
+
+export const CUTS_SHORTCUTS: Shortcut[] = [
   { keys: "P", action: "Program or Cameras (once there is an edit)" },
-  { keys: "⇧E", action: "Effects in preview on or off" },
-  { keys: "C", action: "Add a clip from the selected drop, part, map range or shot range" },
-  { keys: "⇧C", action: "Show the Clips tab, or back to the Edit tab" },
-  { keys: "↑ ↓ ↵ R ⌫", action: "In the Clips list: move, jump to, rename, delete" },
   { keys: ", .", action: "Previous or next cut: go there and select that shot" },
   { keys: "⇧, ⇧.", action: "Extend the shot selection one shot back or forward" },
   { keys: "⇧L", action: "Lock or unlock the selected shots (with none selected, the shot at the playhead)" },
   { keys: "⇧R", action: "Re-roll the selected shot, range or part" },
   { keys: "1–6", action: "Put that camera on the shot at the playhead (locks it)" },
-  { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the shot selection)" },
 ];
 
+export const MOTION_SHORTCUTS: Shortcut[] = [{ keys: "⇧E", action: "Effects in preview on or off" }];
+
+export const CLIPS_SHORTCUTS: Shortcut[] = [
+  { keys: "C", action: "Add a clip from the selected drop, part, map range or shot range" },
+  { keys: "↑ ↓ ↵ R ⌫", action: "In the Clips list: move, jump to, rename, delete" },
+];
+
+/** Every key the Timeline screen handles (each step's and the ones on every step). */
+export const TIMELINE_SHORTCUTS: Shortcut[] = [
+  ...TIMELINE_EVERYWHERE,
+  ...DROPS_SHORTCUTS,
+  ...CUTS_SHORTCUTS,
+  ...MOTION_SHORTCUTS,
+  ...CLIPS_SHORTCUTS,
+];
+
+const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, clips: CLIPS_SHORTCUTS };
+
 export interface ShortcutGroup {
-  title: "This screen" | "Everywhere";
+  /** "This screen", a Timeline step's name ("Drops"), "Everywhere on the timeline" or "Everywhere". */
+  title: string;
   items: Shortcut[];
 }
 
-/** The keys of the screen at `pathname` (left out when it has none), then the ones that work everywhere; project keys only under /p/. */
+/**
+ * The keys of the screen at `pathname` (left out when it has none), then the ones that work
+ * everywhere; project keys only under /p/. On a Timeline step: each step's keys (the current
+ * step's first), then the ones on every step ("Everywhere on the timeline").
+ */
 export function shortcutGroups(pathname: string): ShortcutGroup[] {
-  const own =
-    pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : pathname.endsWith("/timeline") ? TIMELINE_SHORTCUTS : [];
+  const step = stepOfPath(pathname);
   const everywhere = pathname.startsWith("/p/") ? [...PROJECT_SHORTCUTS, ...APP_SHORTCUTS] : APP_SHORTCUTS;
-  const groups: ShortcutGroup[] = own.length ? [{ title: "This screen", items: own }] : [];
-  return [...groups, { title: "Everywhere", items: everywhere }];
+  const tail = { title: "Everywhere", items: everywhere };
+  if (step) {
+    const order = [step, ...TIMELINE_STEPS.filter((s) => s !== step)];
+    return [
+      ...order.map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s] })),
+      { title: "Everywhere on the timeline", items: TIMELINE_EVERYWHERE },
+      tail,
+    ];
+  }
+  const own = pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : [];
+  return [...(own.length ? [{ title: "This screen", items: own }] : []), tail];
 }
 
 /** True when a single-key shortcut must be ignored because the user is typing. */

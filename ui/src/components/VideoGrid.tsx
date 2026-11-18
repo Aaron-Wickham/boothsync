@@ -22,7 +22,7 @@ export interface VideoEvents {
 function proxySlate(b: CoverageBlock): string {
   if (b.offline) return "Offline. Connect the drive.";
   if (b.proxyJob === "running" || b.proxyJob === "queued") return "Proxy is still building. It will play when it's ready.";
-  if (b.proxyJob === "failed") return "Proxy failed. Retry from the jobs menu.";
+  if (b.proxyJob === "failed") return "Couldn't make the preview. Try again from the jobs list.";
   return "No proxy yet.";
 }
 
@@ -113,7 +113,7 @@ function CameraTile(p: TileProps) {
   else if (!active) slate = "No footage here";
   else if (!active.hasProxy) slate = proxySlate(active);
   else if (failed.has(active.recId)) {
-    slate = "Couldn't load the proxy.";
+    slate = "Couldn't load the preview.";
     const id = active.recId;
     retry = () => {
       setFailed((cur) => {
@@ -200,7 +200,7 @@ function CameraTile(p: TileProps) {
                 <>
                   {" "}
                   <button type="button" className="btn ghost inline-btn" onClick={retry}>
-                    Retry
+                    Try again
                   </button>
                 </>
               )}

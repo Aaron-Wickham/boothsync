@@ -56,6 +56,8 @@ interface Props {
   headerMenu?: ReactNode;
   /** the edit's controls for a selected part: Cut every, Cameras, Re-roll this part */
   partExtras?: (part: EffectivePart) => ReactNode;
+  /** Drops step: a song or section is shown here instead of the Drops panel; this goes back to it */
+  onBack?: () => void;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -302,9 +304,19 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
   );
 }
 
+/**
+ * The panel shows an amber of its own: Re-run analysis (cancelled, or stale with no job running) or Make it a drop
+ * (a possible drop selected). The strip above then holds its amber back (one per state).
+ */
+export function sidePrimary(state: MapState, job: Job | null, selection: Resolved | null): boolean {
+  if (state.loadFailed) return false;
+  if (state.phase === "idle" || (state.phase === "stale" && !(state.live && job))) return true;
+  return !!state.data && selection?.kind === "possible";
+}
+
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack } = props;
   const a = state.data;
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
@@ -323,7 +335,7 @@ function TimelineSide(props: Props) {
       <div className="notice error">
         <p className="grow">{COPY.loadFailed}</p>
         <button type="button" className="btn" onClick={onReload}>
-          Retry
+          Try again
         </button>
       </div>
     );
@@ -348,7 +360,7 @@ function TimelineSide(props: Props) {
             </details>
           )}
         </div>
-        {rerunBtn(state.failure.action === "retry" ? "Retry" : "Re-run analysis")}
+        {rerunBtn(state.failure.action === "retry" ? "Try again" : "Re-run analysis")}
       </div>
     );
   } else if (state.phase === "stale") {
@@ -388,6 +400,11 @@ function TimelineSide(props: Props) {
     <section className="tl-side panel" aria-label="Song map details">
       <div className="panel-head">
         <h2 className="grow side-title">{title(a, sel)}</h2>
+        {onBack && (
+          <button type="button" className="btn ghost" onClick={onBack}>
+            Back to drops
+          </button>
+        )}
         {headerMenu}
       </div>
       <div className="panel-body stack">

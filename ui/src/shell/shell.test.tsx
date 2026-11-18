@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { EngineEvent, Job, Project, ProjectSummary } from "../api/types";
-import { cam, job, project, rec, sync } from "../test/fixtures";
+import { cam, job, project, rec, sync, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -56,6 +56,7 @@ beforeEach(() => {
   // the Import tour opens on a first visit; these tests are about the frame around it
   localStorage.setItem("setcut:tour:import", "1");
   localStorage.setItem("setcut:tour:sync", "1");
+  seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
   vi.mocked(subscribe).mockImplementation((cb) => {
@@ -92,30 +93,33 @@ describe("step nav", () => {
     expect(links.map((l) => l.getAttribute("href"))).toEqual([
       "/p/p1/import",
       "/p/p1/sync",
-      "/p/p1/timeline?step=drops",
-      "/p/p1/timeline?step=cuts",
-      "/p/p1/timeline?step=motion",
-      "/p/p1/timeline?step=clips",
+      "/p/p1/drops",
+      "/p/p1/cuts",
+      "/p/p1/motion",
+      "/p/p1/clips",
     ]);
   });
 
-  it("clicking Clips opens the timeline at ?step=clips and marks Clips current", async () => {
+  it("clicking Clips opens the Clips step and marks Clips current", async () => {
     renderAt();
     fireEvent.click(await screen.findByRole("link", { name: "Clips" }));
-    expect(where()).toBe("/p/p1/timeline?step=clips");
+    expect(where()).toBe("/p/p1/clips");
     expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("⌥4 goes to Cuts and ⌥3 to Drops", async () => {
+  it("⌥3–6 go to Drops, Cuts, Motion and Clips", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     await userEvent.keyboard("{Alt>}4{/Alt}");
-    expect(where()).toBe("/p/p1/timeline?step=cuts");
+    expect(where()).toBe("/p/p1/cuts");
     expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("{Alt>}3{/Alt}");
-    expect(where()).toBe("/p/p1/timeline?step=drops");
+    expect(where()).toBe("/p/p1/drops");
+    await userEvent.keyboard("{Alt>}5{/Alt}");
+    expect(where()).toBe("/p/p1/motion");
+    expect(screen.getByRole("link", { name: "Motion" })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("{Alt>}6{/Alt}");
-    expect(where()).toBe("/p/p1/timeline?step=clips");
+    expect(where()).toBe("/p/p1/clips");
     await userEvent.keyboard("{Alt>}1{/Alt}");
     expect(where()).toBe("/p/p1/import");
   });
@@ -163,6 +167,33 @@ describe("step nav", () => {
     expect(screen.getByRole("heading", { name: "There's nothing at this address." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
     expect(screen.queryByText("This screen is not built yet.")).toBeNull();
+  });
+
+  it("an old /timeline link lands on Drops, and ?step= on that step", async () => {
+    const { unmount } = renderAt("/p/p1/timeline");
+    await waitFor(() => expect(where()).toBe("/p/p1/drops"));
+    expect(await screen.findByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page");
+    unmount();
+    renderAt("/p/p1/timeline?step=clips");
+    await waitFor(() => expect(where()).toBe("/p/p1/clips"));
+    expect(await screen.findByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("an old ?step= naming no step lands on Drops", async () => {
+    renderAt("/p/p1/timeline?step=bogus");
+    await waitFor(() => expect(where()).toBe("/p/p1/drops"));
+  });
+
+  it("each Timeline step shows the Timeline skeleton while the project loads", () => {
+    getProject.mockReturnValue(new Promise(() => {}));
+    for (const step of ["drops", "cuts", "motion", "clips"]) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      expect(document.querySelector("main .tl-skeleton")).not.toBeNull();
+      unmount();
+    }
+    const { unmount } = renderAt("/p/p1/sync");
+    expect(document.querySelector("main .tl-skeleton")).toBeNull();
+    unmount();
   });
 
   it("loading shows no stray title skeleton in the workspace", () => {
@@ -423,6 +454,43 @@ describe("help menu", () => {
     expect(screen.queryByRole("menuitem", { name: "Show the Import tour" })).toBeNull();
   });
 
+  /** One group of the sheet, by its heading. */
+  const group = (sheet: HTMLElement, title: string) => within(within(sheet).getByRole("heading", { level: 3, name: title }).closest("section") as HTMLElement);
+
+  it("on a Timeline step the sheet groups its keys by step (the current one first), then the timeline's, then Everywhere", async () => {
+    renderAt("/p/p1/cuts");
+    await screen.findByText("#012 Warehouse");
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Cuts", "Drops", "Motion", "Clips", "Everywhere on the timeline", "Everywhere",
+    ]);
+    expect(group(sheet, "Cuts").getByText("Re-roll the selected shot, range or part")).toBeInTheDocument();
+    expect(group(sheet, "Motion").getByText("Effects in preview on or off")).toBeInTheDocument();
+    expect(group(sheet, "Clips").getByText("In the Clips list: move, jump to, rename, delete")).toBeInTheDocument();
+    const timeline = group(sheet, "Everywhere on the timeline");
+    for (const t of ["Play or pause", "Zoom to fit", "Undo or redo the last change, song map, edit or clips (one history)", "Go to Clips, or back to the step you were on"])
+      expect(timeline.getByText(t)).toBeInTheDocument();
+    expect(group(sheet, "Everywhere").getByText("Go to Clips")).toBeInTheDocument();
+  });
+
+  it("on Drops the sheet lists the Drops answers first", async () => {
+    renderAt("/p/p1/drops");
+    await screen.findByText("#012 Warehouse");
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(sheet).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Drops");
+    const drops = group(sheet, "Drops");
+    const rows = drops.getAllByRole("row").map((r) => r.textContent);
+    expect(rows.slice(0, 3)).toEqual([
+      "YYes (Found: it's right; Maybe: make it a drop)",
+      "NNot a drop (Maybe)",
+      "DAdd a drop at the playhead (Missed one?: always; Maybe: make it a drop)",
+    ]);
+    expect(drops.getByText("Previous or next maybe (possible drop)")).toBeInTheDocument();
+    expect(drops.queryByText("Play or pause")).toBeNull();
+  });
+
   it("on Home the sheet lists no project keys", async () => {
     vi.mocked(api.listProjects).mockResolvedValue([]);
     renderAt("/");
@@ -583,14 +651,18 @@ describe("keyboard, title and announcements", () => {
 
   it("a removed recording's failed job no longer counts in the tab title or the jobs button (2)", async () => {
     projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "removed", status: "failed", error: "x" })]);
-    renderAt("/p/p1/timeline");
-    await waitFor(() => expect(document.title).toBe("Timeline · #012 Warehouse · SetCut"));
+    renderAt("/p/p1/drops");
+    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · SetCut"));
     expect(screen.queryByRole("button", { name: /failed/ })).toBeNull();
   });
 
-  it("uses the screen name when idle", async () => {
-    renderAt("/p/p1/timeline");
-    await waitFor(() => expect(document.title).toBe("Timeline · #012 Warehouse · SetCut"));
+  it("uses the screen name when idle: each Timeline step by its own name", async () => {
+    renderAt("/p/p1/drops");
+    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · SetCut"));
+    for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Clips"]]) {
+      await userEvent.keyboard(`{Alt>}${n}{/Alt}`);
+      await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · SetCut`));
+    }
   });
 
   it("calls the Sync screen Sync in the tab title", async () => {

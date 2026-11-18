@@ -15,6 +15,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from setcut.analysis.effective import EffectiveAnalysis
+from setcut.edit.cadence import confirmed_matters
 from setcut.edit.footage import PLACED
 from setcut.edit.models import Edit
 from setcut.edit.video import VideoAnalysis
@@ -107,8 +108,10 @@ def inputs_hash(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoA
     doc = {
         "stamp": a.stamp.model_dump(mode="json"),
         "duration": a.duration_s,
-        # timing and kind only: renaming a song or part must not make the edit stale
-        "drops": [[d.id, d.t, d.timed, d.visible, d.beat_unsure, d.off_downbeat, d.confirmed] for d in a.drops],
+        # timing and kind only: renaming a song or part must not make the edit stale; `confirmed`
+        # only where the cut generator reads it (a drop in an unsure stretch)
+        "drops": [[d.id, d.t, d.timed, d.visible, d.beat_unsure, d.off_downbeat,
+                   d.confirmed and confirmed_matters(d, a.grid.unsure)] for d in a.drops],
         "parts": [[p.id, p.kind, p.start, p.end, p.song_id] for p in a.parts],
         "songs": [[s.id, s.start, s.end, s.bpm] for s in a.songs],
         "kicks": a.kick_cuts,

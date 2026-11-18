@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraShare, Edit, EditSettings, EditView, Project, Shot, SyncResult } from "../api/types";
 import { ready } from "../test/analysisFixtures";
 import type { EngineEvent } from "../api/types";
-import { cam, media, project, rec, sync } from "../test/fixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../lib/editPanel", async (orig) => {
   const actual = await orig<typeof import("../lib/editPanel")>();
@@ -87,9 +87,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -102,6 +103,7 @@ beforeEach(() => {
   } catch {
     /* none */
   }
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open; their tests are in TimelineScreen.test
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -148,6 +150,22 @@ const lose = () => {
 const slider = (name: string) => screen.getByRole("slider", { name });
 
 describe("Edit panel: generate", () => {
+  it("the step bar ticks Cuts and Motion once the edit exists, not before", async () => {
+    a.getEdit.mockResolvedValue(none());
+    const res = deferred<EditView>();
+    a.generateEdit.mockReturnValue(res.promise);
+    renderScreen();
+    const p = within(await panel());
+    // the panel is on Cuts (the current step); Motion shows the tick, and Cuts does once you move on
+    expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Motion, done" })).toBeNull();
+    fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
+    await act(async () => res.resolve(mkView()));
+    expect(await screen.findByRole("link", { name: "Motion, done" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Clips" }));
+    expect(await screen.findByRole("link", { name: "Cuts, done" })).toBeInTheDocument();
+  });
+
   it("generates from the empty state: Generating… while it runs, then the controls and an announcement", async () => {
     a.getEdit.mockResolvedValue(none());
     const res = deferred<EditView>();
@@ -202,7 +220,7 @@ describe("Edit panel: generate", () => {
     expect(await p.findByText("Couldn't generate the edit. Your last edit is unchanged.")).toBeInTheDocument();
     expect(p.getByText("Why: boom")).toBeInTheDocument();
     expect((await shotButtons()).length).toBe(5);
-    fireEvent.click(p.getByRole("button", { name: "Retry" }));
+    fireEvent.click(p.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(p.queryByText(/Couldn't generate/)).toBeNull());
   });
@@ -249,7 +267,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     a.getEdit.mockResolvedValue(mkView({ footage: { r1: "failed", r2: "no_proxy" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its shots count as usable. Retry from the jobs menu.")).toBeInTheDocument();
+    expect(p.getByText("Footage check failed for Cam 1 GX010021. Its shots count as usable. Try again from the jobs list.")).toBeInTheDocument();
     expect(p.getByText("Cam 2 GX010044 has no proxy yet, so it isn't checked.")).toBeInTheDocument();
   });
 });

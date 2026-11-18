@@ -1,37 +1,38 @@
 import { describe, expect, it } from "vitest";
 import { cam, job, project, rec, sync } from "../test/fixtures";
 import { projectSteps, STEP_PATHS } from "./steps";
+import { stepOfPath, stepOfSearch } from "./timelineStep";
 
 const byId = (steps: ReturnType<typeof projectSteps>) => Object.fromEntries(steps.map((s) => [s.id, s]));
 
 describe("projectSteps", () => {
   it("lists the six steps with their links", () => {
-    const steps = projectSteps("x", project(), [], "/p/x/import", "");
+    const steps = projectSteps("x", project(), [], "/p/x/import");
     expect(steps.map((s) => s.id)).toEqual(["import", "sync", "drops", "cuts", "motion", "clips"]);
     expect(steps.map((s) => s.label)).toEqual(["Import", "Sync", "Drops", "Cuts", "Motion", "Clips"]);
     expect(steps.map((s) => s.href)).toEqual([
       "/p/x/import",
       "/p/x/sync",
-      "/p/x/timeline?step=drops",
-      "/p/x/timeline?step=cuts",
-      "/p/x/timeline?step=motion",
-      "/p/x/timeline?step=clips",
+      "/p/x/drops",
+      "/p/x/cuts",
+      "/p/x/motion",
+      "/p/x/clips",
     ]);
     expect(STEP_PATHS.map((p) => `/p/x/${p}`)).toEqual(steps.map((s) => s.href));
   });
 
   it("an empty project marks no step done; Import is current on /import", () => {
     for (const p of [project(), project({ cameras: [cam("Cam 1", [])] })]) {
-      const steps = projectSteps("x", p, [], "/p/x/import", "");
+      const steps = projectSteps("x", p, [], "/p/x/import");
       expect(steps.filter((s) => s.state === "done")).toEqual([]);
       expect(byId(steps).import.state).toBe("current");
       expect(steps.filter((s) => s.state === "current")).toHaveLength(1);
     }
   });
 
-  it("ready and all synced: Import and Sync are done; the other four never are", () => {
+  it("ready and all synced: Import and Sync are done; the other four are not while their status is unknown", () => {
     const p = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")])], sync: { r1: sync("ok"), r2: sync("manual") } });
-    const s = byId(projectSteps("x", p, [], "/p/x/timeline", ""));
+    const s = byId(projectSteps("x", p, [], "/p/x/drops"));
     expect(s.import.state).toBe("done");
     expect(s.sync.state).toBe("done");
     expect(s.drops.state).toBe("current");
@@ -44,34 +45,73 @@ describe("projectSteps", () => {
       sync: { r1: sync("ok") },
     });
     const failed = [job("j", { kind: "proxy", target: "r3", status: "failed" })];
-    expect(byId(projectSteps("x", p, failed, "/p/x/import", "")).sync.state).toBe("done");
-    expect(byId(projectSteps("x", p, [], "/p/x/import", "")).sync.state).toBe("next");
+    expect(byId(projectSteps("x", p, failed, "/p/x/import")).sync.state).toBe("done");
+    expect(byId(projectSteps("x", p, [], "/p/x/import")).sync.state).toBe("next");
     const none = project({ cameras: [cam("Cam 1", [rec("r1", { offline: true }), rec("r2", { proxy_path: null })])], sync: { r1: sync("ok") } });
     const allFailed = [job("j", { kind: "proxy", target: "r2", status: "failed" })];
-    expect(byId(projectSteps("x", none, allFailed, "/p/x/import", "")).sync.state).toBe("next");
+    expect(byId(projectSteps("x", none, allFailed, "/p/x/import")).sync.state).toBe("next");
   });
 
   it("one needing a listen: Sync carries a review badge and names the count; not done", () => {
     const p = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")])], sync: { r1: sync("ok"), r2: sync("needs_review") } });
-    const s = byId(projectSteps("x", p, [], "/p/x/import", ""));
+    const s = byId(projectSteps("x", p, [], "/p/x/import"));
     expect(s.sync).toMatchObject({ state: "next", name: "Sync, 1 needs attention", badge: { text: "1", tone: "review" } });
     const two = project({ cameras: [cam("Cam 1", [rec("r1"), rec("r2")])], sync: { r1: sync("manual_required"), r2: sync("needs_review") } });
-    expect(byId(projectSteps("x", two, [], "/p/x/import", "")).sync).toMatchObject({ name: "Sync, 2 need attention", badge: { text: "2" } });
+    expect(byId(projectSteps("x", two, [], "/p/x/import")).sync).toMatchObject({ name: "Sync, 2 need attention", badge: { text: "2" } });
   });
 
   it("no attention: Sync has no badge and no name override", () => {
-    const s = byId(projectSteps("x", project(), [], "/p/x/import", ""));
+    const s = byId(projectSteps("x", project(), [], "/p/x/import"));
     expect(s.sync.badge).toBeUndefined();
     expect(s.sync.name).toBeUndefined();
   });
 
-  it("on /timeline the ?step= is current, Drops by default", () => {
-    expect(byId(projectSteps("x", project(), [], "/p/x/timeline", "?step=cuts")).cuts.state).toBe("current");
-    expect(byId(projectSteps("x", project(), [], "/p/x/timeline", "?step=clips")).clips.state).toBe("current");
-    const plain = projectSteps("x", project(), [], "/p/x/timeline", "");
-    expect(byId(plain).drops.state).toBe("current");
-    expect(plain.filter((s) => s.state === "current")).toHaveLength(1);
-    expect(byId(projectSteps("x", project(), [], "/p/x/timeline", "?step=bogus")).drops.state).toBe("current");
-    expect(byId(projectSteps("x", project(), [], "/p/x/sync", "")).sync.state).toBe("current");
+  it("the step route is current", () => {
+    for (const id of ["drops", "cuts", "motion", "clips"]) {
+      const steps = projectSteps("x", project(), [], `/p/x/${id}`);
+      expect(byId(steps)[id].state).toBe("current");
+      expect(steps.filter((s) => s.state === "current")).toHaveLength(1);
+    }
+    expect(byId(projectSteps("x", project(), [], "/p/x/sync")).sync.state).toBe("current");
+    expect(projectSteps("x", project(), [], "/p/x/elsewhere").filter((s) => s.state === "current")).toEqual([]);
+  });
+
+  it("Drops: done when its progress says so, a to-check count badge while items remain; unknown is neither", () => {
+    const unknown = byId(projectSteps("x", project(), [], "/p/x/import"));
+    expect(unknown.drops).toMatchObject({ state: "next" });
+    expect(unknown.drops.badge).toBeUndefined();
+    const todo = byId(projectSteps("x", project(), [], "/p/x/import", { dropsProgress: { done: false, todo: 3 } }));
+    expect(todo.drops).toMatchObject({ state: "next", name: "Drops, 3 to check", badge: { text: "3", tone: "review" } });
+    const one = byId(projectSteps("x", project(), [], "/p/x/import", { dropsProgress: { done: false, todo: 1 } }));
+    expect(one.drops.name).toBe("Drops, 1 to check");
+    const done = byId(projectSteps("x", project(), [], "/p/x/import", { dropsProgress: { done: true, todo: 0 } }));
+    expect(done.drops.state).toBe("done");
+    expect(done.drops.badge).toBeUndefined();
+    // the step you are on stays current, done or not
+    expect(byId(projectSteps("x", project(), [], "/p/x/drops", { dropsProgress: { done: true, todo: 0 } })).drops.state).toBe("current");
+  });
+
+  it("Cuts and Motion are done once an edit exists; Clips never is", () => {
+    const yes = byId(projectSteps("x", project(), [], "/p/x/import", { hasEdit: true }));
+    expect([yes.cuts.state, yes.motion.state, yes.clips.state]).toEqual(["done", "done", "next"]);
+    const no = byId(projectSteps("x", project(), [], "/p/x/import", { hasEdit: false }));
+    expect([no.cuts.state, no.motion.state]).toEqual(["next", "next"]);
+  });
+});
+
+describe("timeline steps", () => {
+  it("names the step of a path, null off the four routes", () => {
+    expect(stepOfPath("/p/x/drops")).toBe("drops");
+    expect(stepOfPath("/p/x/clips")).toBe("clips");
+    expect(stepOfPath("/p/x/cuts/")).toBe("cuts");
+    expect(stepOfPath("/p/x/timeline")).toBeNull();
+    expect(stepOfPath("/p/x/sync")).toBeNull();
+    expect(stepOfPath("/")).toBeNull();
+  });
+
+  it("reads an old ?step= link", () => {
+    expect(stepOfSearch("?step=motion")).toBe("motion");
+    expect(stepOfSearch("?step=bogus")).toBeNull();
+    expect(stepOfSearch("")).toBeNull();
   });
 });

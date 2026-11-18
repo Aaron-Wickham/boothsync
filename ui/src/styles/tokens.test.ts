@@ -129,6 +129,28 @@ describe("Booth tokens", () => {
     expect(count(".switch:disabled"), ".switch:disabled").toBe(0);
   });
 
+  test("dimmed timeline rows: content graphics at 0.6 or more, head text by colour, never opacity", () => {
+    expect(Number(raw["--row-dim-opacity"])).toBeGreaterThanOrEqual(0.6);
+    const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "").replace(/,\s*\n\s*/g, ", ");
+    const heads = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(".tl-heads") && m[1].includes('[data-lit="false"]'));
+    expect(heads.length).toBeGreaterThan(0);
+    for (const m of heads) {
+      expect(m[2], m[1].trim()).not.toMatch(/opacity/);
+      expect(m[2], m[1].trim()).toMatch(/color:\s*var\(--text-muted\)/);
+    }
+    // a dimmed row's text still reads: --text-muted at full opacity on the lane background
+    expect(ratio(get("--text-muted"), get("--bg"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("the cameras' summary line grows rather than clip its Set offset link or warnings", () => {
+    const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === '.tl-cam-heads[data-size="line"]');
+    expect(rule).toBeDefined();
+    expect(rule![2]).not.toMatch(/overflow:\s*hidden/);
+    expect(rule![2]).toMatch(/min-height:\s*var\(--cam-line-h\)/);
+    expect(rule![2]).not.toMatch(/(^|[^-])height:/);
+  });
+
   test("no network URLs", () => {
     for (const [f, text] of Object.entries({ tokens: css, fonts: fontsCss, app: appCss })) expect(text, f).not.toMatch(/https?:\/\//);
   });

@@ -46,6 +46,12 @@ def _spans(t: np.ndarray, spans) -> np.ndarray:
     return m
 
 
+def confirmed_matters(d, unsure) -> bool:
+    """Whether a drop's `confirmed` flag changes the cuts: only a timed, on-downbeat, visible drop
+    inside an unsure stretch of the beat grid reads it (see `candidates`)."""
+    return bool(d.visible and d.timed and not d.off_downbeat and _spans(np.array([d.t]), unsure)[0])
+
+
 def _label(t: np.ndarray, items) -> np.ndarray:
     """Index of the item (start/end, sorted, contiguous or not) containing each beat; -1 = none."""
     out = np.full(len(t), -1, int)

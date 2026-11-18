@@ -175,6 +175,9 @@ export interface Health {
 export interface WaveformResult {
   /** 2 * points floats: min0, max0, min1, max1, ... */
   peaks: number[];
+  /** Only when asked for (`{ bands: true }`): per point, the RMS of each band (low < 150 Hz,
+   * mid 150-2000 Hz, high > 2000 Hz), each 0..1 normalised by the request's loudest point across all bands. */
+  bands?: { low: number[]; mid: number[]; high: number[] };
 }
 
 export interface EnvelopeResult {
@@ -281,6 +284,15 @@ export interface EffectiveDrop {
   off_downbeat: boolean;
   /** the user confirmed its time ("Drop time is right") */
   confirmed: boolean;
+  /** a possible drop the user said is "Not a drop": still a possible drop, just marked */
+  dismissed: boolean;
+}
+
+/** A downbeat where the bass comes back away from any drop or possible drop: maybe a missed drop. */
+export interface MissedMoment {
+  t: number;
+  bar: number;
+  song_id: string | null;
 }
 
 export interface EffectiveSong {
@@ -315,14 +327,15 @@ export type OverrideKey =
   | "names"
   | "bar_shifts"
   | "bars_confirmed"
-  | "drops_confirmed";
+  | "drops_confirmed"
+  | "drops_dismissed";
 
 /** Every override list (the `restore` op's snapshot; `orphaned` flags may stay, the engine ignores them). */
 export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unknown>[]>>;
 
 /** PATCH /analysis/overrides ops (engine analysis/effective.py). Times are seconds on the master. */
 export type OverrideOp =
-  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "split_song" | "merge_songs"; t: number }
+  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "split_song" | "merge_songs"; t: number }
   | { op: "move_drop"; t: number; to: number }
   | { op: "rename_song" | "rename_part"; t: number; name: string | null }
   | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
@@ -348,6 +361,8 @@ export interface AnalysisData {
   overrides: Partial<Record<OverrideKey, OverrideEntry[]>>;
   /** seconds per pipeline stage */
   timings: Record<string, number>;
+  /** maybe-missed drops (bass comes back away from any drop), loudest jump first, at most 8 */
+  missed: MissedMoment[];
 }
 
 export type AnalysisStatus = "pending" | "running" | "failed" | "stale" | "ready";

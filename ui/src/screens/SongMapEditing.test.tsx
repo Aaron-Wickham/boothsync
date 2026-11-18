@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
-import { media, project } from "../test/fixtures";
+import { media, project, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -28,9 +28,10 @@ const TRACK_W = 1000;
 /** Master 2000 s over 1000 px: 1 px = 2 s. */
 const withMaster = (over: Partial<Project> = {}) => project({ master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 }, ...over });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -57,6 +58,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open (TimelineScreen.test)
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -84,6 +86,12 @@ const sideTitle = () => within(side()).getByRole("heading", { level: 2 });
 const playheadAt = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
 const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+};
+
+/** "Show suggested drops" and "Show beat warnings" are off by default (Phase 4a): turn both on. */
+const showMarks = () => {
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat warnings" }));
 };
 const dropAt = (t: number) => parts().querySelector(`.drop-flag:not(.possible)[data-t="${t}"]`);
 const key = (k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(window, { key: k, ...init });
@@ -233,6 +241,7 @@ describe("Song map editing: possible drops", () => {
     a.patchOverrides.mockReturnValue(res.promise);
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
     fireEvent.pointerUp(window, { clientX: 300, clientY: 4, pointerId: 1 });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "promote_drop", t: 600 }]));
@@ -245,6 +254,7 @@ describe("Song map editing: possible drops", () => {
   it("keyboard activation selects a possible drop (never promotes); Make it a drop in the panel promotes", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     const btn = within(parts()).getByRole("button", { name: "Possible drop, bar 296, 0:10:00.000, only the kick comes back." });
     btn.focus();
     fireEvent.click(btn); // keyboard activation: detail 0
@@ -260,6 +270,7 @@ describe("Song map editing: possible drops", () => {
     );
     renderScreen();
     await loaded();
+    showMarks();
     const possibles = parts().querySelectorAll(".drop-flag.possible");
     expect(possibles).toHaveLength(2); // both lines drawn (15 px apart)
     expect(parts().querySelectorAll(".drop-flag.possible .drop-head")).toHaveLength(0);
@@ -289,6 +300,7 @@ describe("Song map editing: keys", () => {
   it("D adds a drop at the playhead's nearest bar line; with a possible drop selected it promotes", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.click(within(songsRow()).getByRole("button", { name: /^Song 2, / })); // playhead to 1000 s
     await waitFor(() => expect(playheadAt()).toBe(1000));
     key("d", { code: "KeyD" });
@@ -441,6 +453,7 @@ describe("Song map editing: side panel and menus", () => {
   it("bar start unsure stretch: Move beat 1 and Bar lines are right", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Bar start unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     expect(side()).toHaveTextContent("Move beat 1 in this stretch");
@@ -503,7 +516,7 @@ describe("Song map editing: side panel and menus", () => {
     await loaded();
     fireEvent.click(within(side()).getByRole("button", { name: "Reset edits…" }));
     const dlg = screen.getByRole("dialog", { name: "Reset song map edits?" });
-    expect(dlg).toHaveTextContent("Your 1 edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. You can undo this.");
+    expect(dlg).toHaveTextContent("Your 1 edits (drops, songs, names and bar shifts) are removed and the map goes back to the analysis. This also clears the drops you confirmed. You can undo this.");
     expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(dlg).getByRole("button", { name: "Reset edits" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "restore", overrides: {} }]));
@@ -547,8 +560,8 @@ describe("Song map editing: failures and paused edits", () => {
     await loaded();
     await selectDrop(/^Drop 1, Song 1/);
     key("ArrowRight", { altKey: true });
-    const retry = await within(head()).findByRole("button", { name: "Retry" });
-    expect(head()).toHaveTextContent("Not saved. Retry");
+    const retry = await within(head()).findByRole("button", { name: "Try again" });
+    expect(head()).toHaveTextContent("Not saved. Try again");
     expect(retry.closest(".save-state")).toHaveClass("danger-text");
     expect(dropAt(410)).not.toBeNull();
     fireEvent.click(retry);
@@ -618,7 +631,8 @@ describe("Song map editing: shortcut sheet", () => {
     await loaded();
     fireEvent.keyDown(window, { key: "?" });
     const dlg = await screen.findByRole("dialog");
-    for (const text of ["Drop at the playhead", "Remove the selected drop", "one bar", "Split the song at the playhead", "Rename", "Move beat 1", "Undo"])
+    // the grouped sheet's Drops line (Phase 4a final review)
+    for (const text of ["Add a drop at the playhead", "Remove the selected drop", "one bar", "Split the song at the playhead", "Rename", "Move beat 1", "Undo"])
       expect(dlg).toHaveTextContent(text);
   });
 });
@@ -707,16 +721,16 @@ describe("Song map editing: fix round 1", () => {
     expect(a.patchOverrides).not.toHaveBeenCalled();
   });
 
-  it("while a failed save is held, new edits are refused with Not saved. Retry", async () => {
+  it("while a failed save is held, new edits are refused with Not saved. Try again", async () => {
     a.patchOverrides.mockRejectedValueOnce(new ApiError(0, "network", "offline"));
     renderScreen();
     await loaded();
     await selectDrop(/^Drop 1, Song 1/);
     key("ArrowRight", { altKey: true });
-    await within(head()).findByRole("button", { name: "Retry" });
+    await within(head()).findByRole("button", { name: "Try again" });
     key("Backspace", { code: "Backspace" });
     // queued behind "Not saved." by the announcer's 1 s gap
-    await waitFor(() => expect(live()).toHaveTextContent("Not saved. Retry"), { timeout: 3000 });
+    await waitFor(() => expect(live()).toHaveTextContent("Not saved. Try again"), { timeout: 3000 });
     expect(a.patchOverrides).toHaveBeenCalledTimes(1);
   });
 
@@ -748,6 +762,7 @@ describe("Song map editing: fix round 1", () => {
   it("a press on the possible-drop head promotes on release inside it; dragging off cancels", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 4, pointerId: 1, button: 0 });
     fireEvent.pointerUp(window, { clientX: 340, clientY: 4, pointerId: 1 });
     await new Promise((r) => setTimeout(r, 20));
@@ -829,5 +844,31 @@ describe("Song map editing: fix round 1", () => {
     for (const n of ["Rename", "Split at playhead", "Merge with next"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Split at playhead" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 10 }]));
+  });
+});
+
+describe("Song map editing: not a drop (Phase 4a)", () => {
+  it("is one undoable song map edit: Undo names it and restores the overrides from before", async () => {
+    localStorage.setItem("setcut:tour:drops", "1");
+    const dismissed = answer((d) => {
+      d.drops[1] = { ...d.drops[1], dismissed: true };
+      d.overrides.drops_dismissed = [{ t: 600, orphaned: false }];
+    });
+    a.patchOverrides.mockResolvedValueOnce(dismissed).mockResolvedValueOnce(ready());
+    render(
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: /^Maybe/ }));
+    fireEvent.click(screen.getByRole("button", { name: "No, not a drop — next" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "dismiss_possible", t: 600 }]));
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    await waitFor(() => expect(live()).toHaveTextContent("Marked not a drop at bar 296."));
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo Not a drop");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+    expect(a.patchOverrides.mock.calls[1][1]).toEqual([{ op: "restore", overrides: expect.objectContaining({ drops_dismissed: [] }) }]);
+    await waitFor(() => expect(live()).toHaveTextContent("Undid: Not a drop."));
   });
 });

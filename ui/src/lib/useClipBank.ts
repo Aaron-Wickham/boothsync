@@ -16,7 +16,7 @@ export interface ClipUi {
   /** the clip whose span the panel is showing (a Jump to, a fresh add): "In clips as …" */
   currentId: string | null;
   add: (spec: ClipSpec) => void;
-  /** switch to the Clips tab and focus that row */
+  /** go to the Clips step and focus that row */
   show: (id: string) => void;
 }
 

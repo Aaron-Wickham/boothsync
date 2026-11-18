@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS, make_video, make_wav, noise_bursts
 from setcut.app import create_app
-from setcut.media.waveform import peaks
+from setcut.media.waveform import peaks, peaks_with_bands
 
 TIMEOUT_S = 90.0
 
@@ -299,6 +299,47 @@ def test_peaks_function_decodes_only_requested_range(tmp_path):
     assert pk[11] == pytest.approx(0.5, abs=0.1) and pk[1] == pytest.approx(0, abs=0.1)  # bucket 5 = 6.5-6.6 s
     past_end = peaks(long, 9.5, 11.5, 4)  # range extends beyond the file: remainder reads as silence
     assert len(past_end) == 8 and past_end[-1] == 0.0 and past_end[-2] == 0.0
+
+
+def _tone(hz: float, seconds: float = 2.0, sr: int = 48000) -> np.ndarray:
+    return (0.5 * np.sin(2 * np.pi * hz * np.arange(int(seconds * sr)) / sr)).astype(np.float32)
+
+
+@pytest.mark.parametrize("hz, loud, quiet", [(60.0, "low", "high"), (3000.0, "high", "low")])
+def test_band_peaks_split_a_tone_into_its_band(tmp_path, hz, loud, quiet):
+    wav = make_wav(tmp_path, "tone.wav", _tone(hz))
+    pk, bands = peaks_with_bands(wav, 0.0, 2.0, 20)
+    assert pk == peaks(wav, 0.0, 2.0, 20)  # the peaks are the same as without bands
+    assert set(bands) == {"low", "mid", "high"} and all(len(v) == 20 for v in bands.values())
+    assert all(0.0 <= x <= 1.0 for v in bands.values() for x in v)
+    inner = slice(1, 19)  # edge buckets may hold a partial frame
+    assert min(bands[loud][inner]) > 0.9 and max(bands[loud]) == pytest.approx(1.0)
+    assert max(bands[quiet]) < 0.05 and max(bands["mid"]) < 0.1
+
+
+def test_band_peaks_of_silence_and_past_the_end_are_zero(tmp_path):
+    wav = make_wav(tmp_path, "tone.wav", _tone(60.0))
+    _, bands = peaks_with_bands(wav, 1.0, 4.0, 6)  # 2-4 s is past the end of the file
+    assert bands["low"][0] == pytest.approx(1.0, abs=0.1) and bands["low"][-1] == 0.0
+    silent = make_wav(tmp_path, "silent.wav", np.zeros(48000, dtype=np.float32))
+    _, bands = peaks_with_bands(silent, 0.0, 1.0, 4)
+    assert bands == {"low": [0.0] * 4, "mid": [0.0] * 4, "high": [0.0] * 4}
+
+
+def test_waveform_bands_only_when_asked(client, media):
+    master, _ = media
+    pid = new_project(client)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    q = {"source": "master", "start": 1, "end": 3, "points": 50}
+    r = client.get(f"/api/projects/{pid}/waveform", params=q)
+    assert r.status_code == 200 and set(r.json()) == {"peaks"}
+    r = client.get(f"/api/projects/{pid}/waveform", params={**q, "bands": 1})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == {"peaks", "bands"} and len(body["peaks"]) == 100
+    assert {k: len(v) for k, v in body["bands"].items()} == {"low": 50, "mid": 50, "high": 50}
+    flat = [x for v in body["bands"].values() for x in v]
+    assert all(0.0 <= x <= 1.0 for x in flat) and max(flat) == pytest.approx(1.0)
 
 
 def test_reject_missing_path(client, tmp_path):

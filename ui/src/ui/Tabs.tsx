@@ -5,6 +5,8 @@ export interface TabSpec {
   label: string;
   ariaLabel?: string;
   count?: number;
+  /** a second, smaller line under the label ("5 of 6 confirmed") */
+  sub?: string;
 }
 
 function persist(key: string | undefined, v: string) {
@@ -54,6 +56,7 @@ export function Tabs({ label, tabs, value, onChange, storageKey, idPrefix }: { l
         >
           {t.label}
           {t.count != null && t.count > 0 && <span className="tab-count mono">{t.count}</span>}
+          {t.sub && <span className="tab-sub">{t.sub}</span>}
         </button>
       ))}
     </div>

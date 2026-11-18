@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready, song, steadyGrid } from "../test/analysisFixtures";
-import { cam, job, media, project, rec, sync } from "../test/fixtures";
+import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -24,9 +24,10 @@ const TRACK_W = 1000;
 /** Master 2000 s over 1000 px: 1 px = 2 s. */
 const withMaster = (over: Partial<Project> = {}) => project({ master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 }, ...over });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -34,6 +35,7 @@ function renderScreen() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open (TimelineScreen.test)
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -61,6 +63,12 @@ const fact = (term: string) => within(side()).getByText(term, { selector: "dt" }
 const stripReady = () => screen.findByRole("group", { name: /^Song map/ });
 const loaded = async () => {
   await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+};
+
+/** "Show suggested drops" and "Show beat warnings" are off by default (Phase 4a): turn both on. */
+const showMarks = () => {
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show suggested drops/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat warnings" }));
 };
 
 describe("Song map: layout and drawing", () => {
@@ -94,6 +102,7 @@ describe("Song map: layout and drawing", () => {
   it("draws visible drops, flags the ones that need a check, and draws possible drops hollow", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     const d1 = within(parts()).getByRole("button", { name: "Drop 1, Song 1, bar 201, 0:06:50.000, kick and bass come back." });
     expect(d1).toHaveClass("drop-flag");
     expect(d1).not.toHaveClass("possible");
@@ -110,6 +119,7 @@ describe("Song map: layout and drawing", () => {
   it("marks beat unsure and bar start unsure stretches with a hatch / dotted line and a named chip", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     const unsure = within(parts()).getByRole("button", { name: "Beat unsure, 0:25:00.000 to 0:25:31.000." });
     expect(unsure).toHaveTextContent("Beat unsure");
     expect(unsure.closest(".grid-span")).toHaveClass("unsure");
@@ -147,6 +157,7 @@ describe("Song map: selection", () => {
   it("a click on a possible drop's dashed line (below its head) selects it", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.pointerDown(parts(), { clientX: 300, clientY: 28, pointerId: 1, button: 0 });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Possible drop · Song 1"));
     expect(side()).toHaveTextContent("Only the kick comes back.");
@@ -185,6 +196,7 @@ describe("Song map: selection", () => {
   it("span chips select the stretch and explain it", async () => {
     renderScreen();
     await loaded();
+    showMarks();
     fireEvent.click(within(parts()).getByRole("button", { name: /^Beat unsure,/ }));
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Beat unsure"));
     expect(side()).toHaveTextContent("The beat couldn't be tracked here. The auto-cut holds the shot through this stretch instead of cutting.");
@@ -388,16 +400,16 @@ describe("Song map: analysis states", () => {
     expect(await within(await stripReady()).findByText(/Music analysis failed\./)).toBeInTheDocument();
     expect(head()).toHaveTextContent("Analysis failed");
     expect(side()).toHaveTextContent("RuntimeError: boom");
-    fireEvent.click(within(strip()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(strip()).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(1));
-    fireEvent.click(within(side()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(side()).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledTimes(2));
   });
 
   it("model unavailable and unreadable analysis copy", async () => {
     view({ status: "failed", code: "model_unavailable", detail: "ModelUnavailable: htdemucs" });
     const { unmount } = renderScreen();
-    expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then retry.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.")).toBeInTheDocument();
     unmount();
     view({ status: "failed", code: "unreadable_analysis", detail: "x" });
     renderScreen();
@@ -445,7 +457,7 @@ describe("Song map: refresh, re-run and announcements", () => {
     act(() => emit({ type: "job", job: job("a1", { kind: "analyze", status: "failed", error: "ModelUnavailable: x" }) }));
     await waitFor(() =>
       expect(screen.getByTestId("song-map-live")).toHaveTextContent(
-        "Music analysis failed: Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then retry.",
+        "Music analysis failed: Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.",
       ),
     );
   });
@@ -522,7 +534,7 @@ describe("Song map: shortcut sheet", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
     const sheet = await screen.findByRole("dialog");
     expect(sheet).toHaveTextContent("Previous or next drop");
-    expect(sheet).toHaveTextContent("Previous or next possible drop");
+    expect(sheet).toHaveTextContent("Previous or next maybe (possible drop)"); // the grouped sheet (Phase 4a final review)
     expect(sheet).toHaveTextContent("Next thing to check");
     expect(sheet).toHaveTextContent("Play from 2 bars before the selected drop, boundary or stretch");
     expect(sheet).toHaveTextContent("Cancel a drag; otherwise clear the song map selection");
@@ -597,7 +609,7 @@ describe("Song map: fix round 1", () => {
     renderScreen();
     expect(await within(await stripReady()).findByText(/Couldn't load the song map\./)).toBeInTheDocument();
     expect(side()).toHaveTextContent("Couldn't load the song map.");
-    fireEvent.click(within(strip()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(strip()).getByRole("button", { name: "Try again" }));
     await loaded();
     expect(screen.queryByText(/Couldn't load the song map/)).toBeNull();
   });
@@ -613,7 +625,7 @@ describe("Song map: fix round 1", () => {
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     const item = screen.getByRole("menuitem", { name: "Re-run analysis…" });
     expect(item).toBeDisabled();
-    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with SetCut.command, then retry.");
+    expect(item).toHaveAccessibleDescription("Can't reach the engine. Start it with SetCut.command, then try again.");
   });
 
   it("a disabled Re-run shows its reason in the lane-note and the panel", async () => {

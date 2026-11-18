@@ -523,7 +523,111 @@ def test_a_bar_shift_over_a_confirmed_range_does_not_orphan_the_confirm(stored):
     assert [e["orphaned"] for e in eff.overrides["bar_shifts"]] == [False]
 
 
+def test_confirm_drop_records_a_sure_drop_too(stored):
+    # Phase 4a Drops: "Yes, it's right" confirms every found drop, not only the unsure ones
+    d0 = drop_at(effective_analysis(stored, EMPTY), bar_t(33))
+    assert d0.timed and not d0.beat_unsure and not d0.phase_contested and not d0.confirmed
+    ov = apply(stored, EMPTY, {"op": "confirm_drop", "t": bar_t(33)})
+    assert ov.drops_confirmed == [DropRef(t=bar_t(33))]
+    d = drop_at(effective_analysis(stored, ov), bar_t(33))
+    assert d.confirmed and d.timed
+    assert apply(stored, ov, {"op": "confirm_drop", "t": bar_t(33)}) == ov  # already confirmed: no second entry
+
+
 def test_confirm_drop_off_the_bar_line_is_refused(stored):
     ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(30), end=bar_t(40), shift=1)])
     with pytest.raises(InvalidOp, match="off the bar line"):
         apply(stored, ov, {"op": "confirm_drop", "t": bar_t(33)})
+
+
+# ------------------------------------------------------------------ Phase 4a: not a drop, missed drops
+
+def test_dismiss_possible_marks_it_and_restore_undoes(stored):
+    before = effective_analysis(stored, EMPTY)
+    assert all(d.dismissed is False for d in before.drops)
+    ov = apply(stored, EMPTY, {"op": "dismiss_possible", "t": bar_t(81) + 0.1})
+    assert ov.drops_dismissed == [DropRef(t=bar_t(81))]
+    eff = effective_analysis(stored, ov)
+    d = drop_at(eff, bar_t(81))
+    assert d is not None and d.dismissed and not d.visible  # still a possible drop, not removed
+    assert [x.t for x in eff.drops] == [x.t for x in before.drops]
+    assert eff.overrides["drops_dismissed"] == [{"t": bar_t(81), "orphaned": False}]
+    assert apply(stored, ov, {"op": "dismiss_possible", "t": bar_t(81)}) == ov  # twice = once
+    undone = apply(stored, ov, {"op": "restore", "overrides": before.overrides})
+    assert undone == EMPTY and not drop_at(effective_analysis(stored, undone), bar_t(81)).dismissed
+
+
+def test_dismiss_only_a_possible_drop(stored):
+    with pytest.raises(InvalidOp, match="not a possible drop"):
+        apply(stored, EMPTY, {"op": "dismiss_possible", "t": bar_t(33)})
+    with pytest.raises(InvalidOp, match="no drop"):
+        apply(stored, EMPTY, {"op": "dismiss_possible", "t": bar_t(100)})
+
+
+def test_dismissal_survives_reanalysis_at_the_same_time(stored):
+    ov = apply(stored, EMPTY, {"op": "dismiss_possible", "t": bar_t(81)})
+    new = make_stored(offset=0.023, drops=[
+        Drop(id="d1", t=bar_t(33, 0.023), bar=33, confidence="high", kind="full", absence_bars=8),
+        Drop(id="d2", t=bar_t(81, 0.04), bar=81, confidence="medium", kind="bass_only", timed=False)])
+    new = new.model_copy(update={"stamp": new.stamp.model_copy(update={"master_mtime_ns": 2})})
+    eff = effective_analysis(new, ov)
+    assert drop_at(eff, bar_t(81, 0.04)).dismissed
+    gone = effective_analysis(make_stored(drops=[]), ov)  # no possible drop there any more
+    assert gone.overrides["drops_dismissed"][0]["orphaned"] is True
+
+
+def test_promoting_or_adding_a_dismissed_drop_clears_the_dismissal(stored):
+    ov = apply(stored, EMPTY, {"op": "dismiss_possible", "t": bar_t(81)})
+    for op in ("promote_drop", "add_drop"):
+        out = apply(stored, ov, {"op": op, "t": bar_t(81)})
+        assert out.drops_dismissed == [] and out.drops_promoted == [DropRef(t=bar_t(81))]
+        d = drop_at(effective_analysis(stored, out), bar_t(81))
+        assert d.visible and not d.dismissed
+    removed = apply(stored, ov, {"op": "remove_drop", "t": bar_t(81)})
+    assert removed.drops_dismissed == [] and removed.drops_removed == [DropRef(t=bar_t(81))]
+
+
+def _bass_jump(at: int, bars: int = BARS, quiet=0.2, loud=0.85) -> StoredAnalysis:
+    """make_stored with the low band quiet for the 8 bars before `at` and loud from `at` on (for 12 bars)."""
+    s = make_stored(bars=bars)
+    feats = [f.model_copy(update={"low": quiet if at - 8 <= f.bar < at else (loud if at <= f.bar < at + 12 else f.low)})
+             for f in s.features]
+    return s.model_copy(update={"features": feats})
+
+
+def test_missed_drop_where_the_bass_comes_back_away_from_drops():
+    eff = effective_analysis(_bass_jump(105), EMPTY)
+    assert [(m.t, m.bar, m.song_id) for m in eff.missed] == [(bar_t(105), 105, "s2")]
+    assert effective_analysis(make_stored(), EMPTY).missed == []  # the bar-33 jump is a drop
+
+
+def test_no_missed_drop_within_8_bars_of_a_drop_or_possible_drop():
+    s = _bass_jump(105)
+    ov = apply(s, EMPTY, {"op": "add_drop", "t": bar_t(112)})
+    assert effective_analysis(s, ov).missed == []
+    near_possible = _bass_jump(88)  # 7 bars after the possible drop at bar 81
+    assert effective_analysis(near_possible, EMPTY).missed == []
+
+
+def test_missed_needs_the_bass_to_stay_up_4_bars():
+    s = _bass_jump(105)
+    feats = [f.model_copy(update={"low": 0.2}) if f.bar >= 107 else f for f in s.features]
+    assert effective_analysis(s.model_copy(update={"features": feats}), EMPTY).missed == []
+
+
+def test_missed_is_empty_without_stored_features():
+    s = _bass_jump(105).model_copy(update={"features": []})
+    assert effective_analysis(s, EMPTY).missed == []
+
+
+def test_missed_does_not_re_suggest_a_removed_drop(stored):
+    ov = apply(stored, EMPTY, {"op": "remove_drop", "t": bar_t(33)})
+    assert effective_analysis(stored, ov).missed == []  # the bar-33 bass jump was just rejected
+
+
+def test_missed_clearance_boundary_is_8_bars():
+    s = _bass_jump(105)
+    at8 = apply(s, EMPTY, {"op": "add_drop", "t": bar_t(113)})
+    assert effective_analysis(s, at8).missed == []
+    at9 = apply(s, EMPTY, {"op": "add_drop", "t": bar_t(114)})
+    assert [m.bar for m in effective_analysis(s, at9).missed] == [105]

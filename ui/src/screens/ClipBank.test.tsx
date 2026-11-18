@@ -5,7 +5,7 @@ import type { Clip, ClipsResult, Edit, EditSettings, EditView, EngineEvent, Shot
 import { FX } from "../lib/fxFixture";
 import { TIMELINE_SHORTCUTS } from "../lib/shortcuts";
 import { ready } from "../test/analysisFixtures";
-import { cam, media, project, rec, sync } from "../test/fixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -59,9 +59,10 @@ const clip = (id: string, over: Partial<Clip> = {}): Clip => ({
 });
 const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -74,6 +75,7 @@ beforeEach(() => {
   } catch {
     /* none */
   }
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open; their tests are in TimelineScreen.test
   resetFxPreview();
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
@@ -105,8 +107,7 @@ const press = async (x: number, opts: { shift?: boolean } = {}) => {
   fireEvent.pointerUp(window, { clientX: x, pointerId: 1 });
 };
 const side = () => within(screen.getByRole("region", { name: "Song map details" }));
-const panelEl = async () => within(await screen.findByRole("region", { name: "Edit controls" }));
-const clipsTab = async () => (await panelEl()).getByRole("tab", { name: /^Clips/ });
+const stepLink = (name: string) => screen.getByRole("link", { name });
 const playhead = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
 const selectDrop1 = async () => {
   await editLane();
@@ -119,9 +120,11 @@ const selectBuild = async () => {
   await screen.findByRole("region", { name: "Song map details" });
   return side();
 };
+/** The Clips step (the step bar's Clips): its panel beside the video holds the clip list. */
 const openClips = async () => {
-  fireEvent.click(await clipsTab());
-  return within(await screen.findByRole("tabpanel", { name: /^Clips/ }));
+  await editLane();
+  fireEvent.click(stepLink("Clips"));
+  return within(await screen.findByRole("region", { name: "Clips" }));
 };
 const list = () => within(screen.getByRole("list", { name: "Clips" }));
 
@@ -138,9 +141,8 @@ describe("Add as clip", () => {
     await waitFor(() => expect(live()).toHaveTextContent("Added clip: Song 1 · Drop 1."));
     expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
     expect(s.queryByRole("button", { name: "Add as clip" })).toBeNull();
-    // the tab count goes up; the tab, the selection and the playhead stay
-    expect(await clipsTab()).toHaveAccessibleName("Clips, 1");
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    // the step, the selection and the playhead stay
+    expect(stepLink("Cuts")).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument();
     expect(playhead()).toBe(before);
     // the list shows the row, with its length
@@ -158,9 +160,10 @@ describe("Add as clip", () => {
     key("KeyC");
     await waitFor(() => expect(live()).toHaveTextContent("Already in clips: Song 1 · Drop 1."));
     expect(a.patchClips).not.toHaveBeenCalled();
-    // Show in clips: the tab, the row, focus
+    // Show in clips: the Clips step, the row, focus
     fireEvent.click(s.getByRole("button", { name: "Show in clips" }));
-    expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
+    await waitFor(() => expect(stepLink("Clips")).toHaveAttribute("aria-current", "page"));
     await waitFor(() => expect(list().getByRole("button", { name: /^Song 1 · Drop 1, / })).toHaveFocus());
   });
 
@@ -209,7 +212,7 @@ describe("Add as clip", () => {
     const s = await selectDrop1();
     fireEvent.click(s.getByRole("button", { name: "Add as clip" }));
     expect(await s.findByText(/Couldn't add the clip\./)).toBeInTheDocument();
-    fireEvent.click(s.getByRole("button", { name: "Retry" }));
+    fireEvent.click(s.getByRole("button", { name: "Try again" }));
     expect(await s.findByText("In clips as Song 1 · Drop 1.")).toBeInTheDocument();
     expect(a.patchClips).toHaveBeenCalledTimes(2);
   });
@@ -259,13 +262,13 @@ describe("Add as clip", () => {
   });
 });
 
-describe("Clips tab", () => {
+describe("Clips step", () => {
   it("is empty with the spec's copy, and says it needs no edit", async () => {
     a.getEdit.mockResolvedValue(mkView({ status: "none", edit: null }));
     renderScreen();
     const tab = await openClips();
     expect(await tab.findByText("No clips yet. Select a drop and choose Add as clip, or press C. Clips are kept for social posts later.")).toBeInTheDocument();
-    expect(await clipsTab()).toHaveAccessibleName("Clips");
+    expect(stepLink("Clips")).toHaveAttribute("aria-current", "page");
   });
 
   it("loading shows two skeleton rows; a failed load says so with Retry", async () => {
@@ -273,28 +276,29 @@ describe("Clips tab", () => {
     renderScreen();
     const tab = await openClips();
     expect(await tab.findByText("Couldn't load clips.")).toBeInTheDocument();
-    fireEvent.click(tab.getByRole("button", { name: "Retry" }));
+    fireEvent.click(tab.getByRole("button", { name: "Try again" }));
     expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1/ })).toBeInTheDocument();
   });
 
-  it("the chosen tab is remembered per project, and ⇧C flips between Edit and Clips", async () => {
+  it("the step is in the address, and ⇧C flips between Clips and the step it came from", async () => {
     renderScreen();
     await editLane();
     key("KeyC", { key: "C", shiftKey: true });
-    expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
-    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("clips");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
+    await waitFor(() => expect(stepLink("Clips")).toHaveAttribute("aria-current", "page"));
     key("KeyC", { key: "C", shiftKey: true });
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
-    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("edit");
+    expect(await screen.findByRole("region", { name: "Edit controls" })).toBeInTheDocument();
+    await waitFor(() => expect(stepLink("Cuts")).toHaveAttribute("aria-current", "page")); // back to the step it came from
   });
 
-  it("← → move between the two tabs", async () => {
+  it("has no Edit / Clips tabs: the step decides what the panel shows", async () => {
     renderScreen();
-    const edit = await screen.findByRole("tab", { name: "Edit" });
-    edit.focus();
-    fireEvent.keyDown(edit, { key: "ArrowRight" });
-    expect(await clipsTab()).toHaveFocus();
-    expect(await clipsTab()).toHaveAttribute("aria-selected", "true");
+    await screen.findByRole("region", { name: "Edit controls" });
+    expect(screen.queryByRole("tab", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Clips" })).toBeNull();
+    await openClips();
+    expect(screen.queryByRole("region", { name: "Edit controls" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /^Clips/ })).toBeNull();
   });
 
   it("lists clips by start with song, length and times; a clip whose drop is gone says so", async () => {

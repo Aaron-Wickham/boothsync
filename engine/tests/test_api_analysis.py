@@ -519,3 +519,22 @@ def test_patch_restore_and_confirm_ops(client, media, fake):
     r = patch(client, pid, {"op": "restore", "overrides": {"nonsense": []}})
     assert r.status_code == 400 and r.json()["index"] == 0
     assert client.app.state.store.load(pid).analysis_overrides.drops_confirmed  # all or nothing
+
+
+def test_patch_dismiss_possible_and_undo(client, media, fake):
+    master, _ = media
+    pid = with_master(client, master)
+    a = wait_status(client, pid, "ready")
+    assert a["missed"] == [] and all(d["dismissed"] is False for d in a["drops"])
+    before = a["overrides"]
+    assert before["drops_dismissed"] == []
+    r = patch(client, pid, {"op": "dismiss_possible", "t": bar_t(81)})
+    assert r.status_code == 200, r.text
+    d81 = next(d for d in r.json()["drops"] if d["t"] == bar_t(81))
+    assert d81["dismissed"] is True and d81["visible"] is False
+    assert client.app.state.store.load(pid).analysis_overrides.drops_dismissed
+    r = patch(client, pid, {"op": "restore", "overrides": before})
+    assert r.status_code == 200
+    assert next(d for d in r.json()["drops"] if d["t"] == bar_t(81))["dismissed"] is False
+    r = patch(client, pid, {"op": "dismiss_possible", "t": bar_t(33)})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_op"

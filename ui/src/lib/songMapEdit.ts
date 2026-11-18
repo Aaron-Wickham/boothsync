@@ -104,7 +104,11 @@ export function dragReadout(g: Grid, fromT: number, to: GridBeat): { line1: stri
 // ---- edits --------------------------------------------------------------------------------------------
 
 /** A positional change drawn before the engine answers (parts and ids wait for the response). */
-export type Optimistic = { kind: "move"; from: number; to: number } | { kind: "promote"; t: number } | { kind: "boundary"; from: number; to: number };
+export type Optimistic =
+  | { kind: "move"; from: number; to: number }
+  | { kind: "promote"; t: number }
+  | { kind: "dismiss"; t: number }
+  | { kind: "boundary"; from: number; to: number };
 
 export interface Edit {
   ops: OverrideOp[];
@@ -137,6 +141,21 @@ export const edits = {
     if (!b) return null;
     return { ops: [{ op: "add_drop", t: b.t }], label: "Add drop", done: `Drop added at bar ${b.bar}.`, select: { kind: "drop", t: b.t }, target: b.t };
   },
+  /**
+   * Drops step: a drop added with its time confirmed, one PATCH and one undo step. Where the engine
+   * would bring back a removed drop or make a possible drop off the bar line a drop instead, the
+   * confirm is left out (the engine refuses it off the bar line).
+   */
+  addConfirmed: (a: AnalysisData, t: number): Edit | null => {
+    const e = edits.addDrop(a, t);
+    if (!e || e.target === undefined) return e;
+    const at = e.target;
+    const tol = MATCH_BEATS * beatPeriod(a.grid) + EPS;
+    const possible = a.drops.find((d) => !d.visible && Math.abs(d.t - at) <= tol);
+    const removed = (a.overrides?.drops_removed ?? []).some((r) => typeof r.t === "number" && Math.abs(r.t - at) <= tol);
+    if (possible?.off_downbeat || removed) return e;
+    return { ...e, ops: [...e.ops, { op: "confirm_drop", t: at }], done: `${e.done.slice(0, -1)}, confirmed.` };
+  },
   removeDrop: (a: AnalysisData, d: EffectiveDrop): Edit => ({
     ops: [{ op: "remove_drop", t: d.t }],
     label: `Remove ${dropLabel(a, d)}`,
@@ -151,6 +170,31 @@ export const edits = {
     optimistic: { kind: "promote", t: d.t },
     target: d.t,
   }),
+  /** Drops › Maybe "Yes, make it a drop": made a drop with its time confirmed, one undo step (no confirm off the bar line: the engine refuses it there) */
+  promoteConfirmed: (a: AnalysisData, d: EffectiveDrop): Edit => {
+    const e = edits.promote(a, d);
+    return d.off_downbeat ? e : { ...e, ops: [...e.ops, { op: "confirm_drop", t: d.t }] };
+  },
+  /** Drops › Maybe "No, not a drop": it stays a possible drop, marked (and off the Maybe list) */
+  dismiss: (_a: AnalysisData, d: EffectiveDrop): Edit => ({
+    ops: [{ op: "dismiss_possible", t: d.t }],
+    label: "Not a drop",
+    done: `Marked not a drop at bar ${d.bar}.`,
+    optimistic: { kind: "dismiss", t: d.t },
+    target: d.t,
+  }),
+  /** Drops › Found "Yes" on a drop off the bar line: onto the nearest bar line and confirmed there, one undo step; null when that bar is taken */
+  snapConfirm: (a: AnalysisData, d: EffectiveDrop): Edit | null => {
+    const to = snapDownbeat(a.grid, d.t);
+    if (!to || dropDragTarget(a, d, d.t)?.t !== to.t) return null;
+    return {
+      ops: [{ op: "move_drop", t: d.t, to: to.t }, { op: "confirm_drop", t: to.t }],
+      label: `Confirm ${dropLabel(a, d)}`,
+      done: `${dropLabel(a, d)} moved to bar ${to.bar} and confirmed.`,
+      optimistic: { kind: "move", from: d.t, to: to.t },
+      target: to.t,
+    };
+  },
   confirmDrop: (a: AnalysisData, d: EffectiveDrop): Edit => ({
     ops: [{ op: "confirm_drop", t: d.t }],
     label: `Confirm ${dropLabel(a, d)}`,
@@ -215,6 +259,7 @@ export function applyOptimistic(a: AnalysisData, list: Optimistic[]): AnalysisDa
   for (const o of list) {
     if (o.kind === "move") drops = drops.map((d) => (Math.abs(d.t - o.from) <= EPS ? { ...d, t: o.to, moved: true } : d));
     else if (o.kind === "promote") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, visible: true, promoted: true } : d));
+    else if (o.kind === "dismiss") drops = drops.map((d) => (Math.abs(d.t - o.t) <= EPS ? { ...d, dismissed: true } : d));
     else
       songs = songs.map((s) => {
         if (Math.abs(s.start - o.from) <= EPS) return { ...s, start: o.to };

@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EngineEvent, Project, SyncResult } from "../api/types";
+import type { Edit, EditSettings, EngineEvent, Project, Shot, SyncResult } from "../api/types";
 import { FX } from "../lib/fxFixture";
 import { formatTimecode } from "../lib/timecode";
 import { MINUS } from "../lib/timeline";
-import { cam, job, media, project, rec, sync } from "../test/fixtures";
+import { cam, job, media, project, rec, seeStepTours, sync } from "../test/fixtures";
+import { drop, ready } from "../test/analysisFixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -16,7 +18,7 @@ vi.mock("../api/client", async (orig) => {
   };
 });
 
-import { api, subscribe } from "../api/client";
+import { api, ApiError, subscribe } from "../api/client";
 import App from "../App";
 
 const a = vi.mocked(api);
@@ -58,20 +60,24 @@ function Where() {
   const l = useLocation();
   return <span data-testid="where">{l.pathname + l.search}</span>;
 }
-function renderScreen() {
+function renderScreen(path = "/p/p1/timeline") {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={[path]}>
       <App />
       <Where />
     </MemoryRouter>,
   );
 }
+/** The full camera lane heads show in Cuts; the other steps collapse them to one summary line. */
+const renderCuts = () => renderScreen("/p/p1/cuts");
 
 let play: ReturnType<typeof vi.spyOn>;
 let pause: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.setItem("setcut:tour:drops", "1"); // the Drops tour (it holds the keys while open) has its own tests in DropsPanel.test
+  seeStepTours(); // so do the Cuts, Motion and Clips tours: their tests are at the end of this file
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -132,7 +138,7 @@ describe("Timeline: lanes", () => {
   });
 
   it("lists recordings it can't place in the lane head, with Set offset per recording that needs one", async () => {
-    renderScreen();
+    renderCuts();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(within(lane("Cam 3")).queryAllByRole("button", { name: /GX/ })).toHaveLength(0);
     expect(lane("Cam 3")).not.toHaveTextContent("not synced"); // never drawn over coverage
@@ -146,7 +152,7 @@ describe("Timeline: lanes", () => {
     p.cameras[2].recordings.push(rec("r5", { files: ["/Volumes/T7/012/GX020051.MP4"] }));
     a.getProject.mockResolvedValue(p);
     a.projectJobs.mockResolvedValue([job("j5", { kind: "sync", target: "r5", status: "running" })]);
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c3");
     expect(head).toHaveTextContent("2 not synced");
     expect(head).toHaveTextContent("GX020051 Syncing…");
@@ -155,14 +161,14 @@ describe("Timeline: lanes", () => {
 
   it("set by hand gets its badge and an ok-coloured edge", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: placed(100, { status: "manual" }) } }));
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c1");
     expect(within(head).getByText("Set by hand")).toHaveClass("badge", "ok");
     expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveClass("edge-ok");
   });
 
   it("puts label, role and the most urgent badge in each lane header", async () => {
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c2");
     expect(head).toHaveTextContent("Cam 2");
     expect(head).toHaveTextContent("DJ face");
@@ -178,7 +184,7 @@ describe("Timeline: lanes", () => {
         sync: { ...base.sync, r2: { ...base.sync.r2, status: "needs_review", reasons: [{ code: "low_agreement", short: "Weak match", detail: "Only 3 of 9 windows agree.", level: "warn" }] } },
       }),
     );
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c2");
     expect(head).toHaveTextContent("GX010044: Weak match");
     const block = within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs review: Weak match/ });
@@ -187,7 +193,7 @@ describe("Timeline: lanes", () => {
 
   it("shows a running badge while a camera's sync job runs", async () => {
     a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "running" })]);
-    renderScreen();
+    renderCuts();
     const head = await screen.findByTestId("lane-head-c1");
     expect(within(head).getByText("Running")).toHaveClass("badge", "running");
   });
@@ -204,18 +210,64 @@ describe("Timeline: lanes", () => {
 });
 
 describe("Timeline: master waveform", () => {
-  it("fetches peaks for the visible range at one point per px", async () => {
+  const wave = () => screen.getByTestId("master-lane").querySelector(".tl-wave") as HTMLElement;
+
+  it("fetches frequency bands for the visible range at one point per px", async () => {
     renderScreen();
-    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W, { bands: true }));
   });
 
-  it("says when the waveform can't load and retries", async () => {
-    a.waveform.mockRejectedValueOnce(new Error("boom"));
+  it("draws the bands when the engine sends them", async () => {
+    a.waveform.mockImplementation(async (_id, _s, _a, _b, points = 1) => ({
+      peaks: Array.from({ length: points * 2 }, (_, i) => (i % 2 ? 0.5 : -0.5)),
+      bands: { low: Array(points).fill(0.6), mid: Array(points).fill(0.3), high: Array(points).fill(0.1) },
+    }));
     renderScreen();
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "true"));
+  });
+
+  it("a response without bands draws today's single-colour waveform", async () => {
+    renderScreen();
+    await waitFor(() => expect(a.waveform).toHaveBeenCalled());
+    await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "false"));
+    expect(screen.queryByText(/Waveform unavailable/)).toBeNull();
+  });
+
+  it("a failed banded request falls back to the single-colour peaks, without an error", async () => {
+    a.waveform.mockImplementation(async (...args: unknown[]) => {
+      if ((args[5] as { bands?: boolean } | undefined)?.bands) throw new Error("no bands here");
+      return { peaks: [0, 1] };
+    });
+    renderScreen();
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
+    await waitFor(() => expect(wave()).toHaveAttribute("data-bands", "false"));
+    expect(screen.queryByText(/Waveform unavailable/)).toBeNull();
+  });
+
+  it("no session latch: a refused banded request falls back for that view only; the next view asks for bands again", async () => {
+    a.waveform.mockImplementation(async (...args: unknown[]) => {
+      if ((args[5] as { bands?: boolean } | undefined)?.bands) throw new ApiError(400, "bad_request", "bands");
+      return { peaks: [0, 1] };
+    });
+    renderScreen();
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledWith("p1", "master", 0, 2000, TRACK_W));
+    const banded = () => a.waveform.mock.calls.filter((c) => (c[5] as { bands?: boolean } | undefined)?.bands).length;
+    expect(banded()).toBe(1);
+    const calls = a.waveform.mock.calls.length;
+    fireEvent.keyDown(window, { key: "=", code: "Equal" });
+    await waitFor(() => expect(banded()).toBe(2));
+    await waitFor(() => expect(a.waveform.mock.calls.length).toBe(calls + 2)); // banded, then plain again
+    expect(wave()).toHaveAttribute("data-bands", "false");
+  });
+
+  it("says when the waveform can't load at all and retries", async () => {
+    a.waveform.mockRejectedValueOnce(new Error("boom")).mockRejectedValueOnce(new Error("boom")); // banded, then plain
+    renderScreen();
+    const retry = await screen.findByRole("button", { name: "Try again" });
     expect(screen.getByText(/Waveform unavailable\./)).toBeInTheDocument();
+    expect(a.waveform).toHaveBeenCalledTimes(2);
     fireEvent.click(retry);
-    await waitFor(() => expect(a.waveform).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(a.waveform).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(screen.queryByText(/Waveform unavailable/)).toBeNull());
   });
 });
@@ -316,7 +368,7 @@ describe("Timeline: video grid", () => {
     expect(screen.getByTestId("tile-c1")).not.toHaveClass("seeking");
   });
 
-  it("a proxy that fails to load says so and can be retried", async () => {
+  it("a preview that fails to load says so and can be tried again", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     fireEvent.pointerDown(screen.getByTestId("tracks"), { clientX: 300, pointerId: 1 }); // 600 s, inside Cam 1
@@ -325,10 +377,11 @@ describe("Timeline: video grid", () => {
     const load = vi.spyOn(v1, "load");
     fireEvent(v1, new Event("error"));
     const tile = screen.getByTestId("tile-c1");
-    expect(within(tile).getByText("Couldn't load the proxy.")).toBeInTheDocument();
-    fireEvent.click(within(tile).getByRole("button", { name: "Retry" }));
+    expect(within(tile).getByText("Couldn't load the preview.")).toBeInTheDocument();
+    expect(within(tile).queryByRole("button", { name: "Retry" })).toBeNull(); // one retry wording
+    fireEvent.click(within(tile).getByRole("button", { name: "Try again" }));
     expect(load).toHaveBeenCalled();
-    expect(within(tile).queryByText("Couldn't load the proxy.")).toBeNull();
+    expect(within(tile).queryByText("Couldn't load the preview.")).toBeNull();
   });
 
   it("a proxy still building says it will play when ready", async () => {
@@ -434,7 +487,7 @@ describe("Timeline: transport and seeking", () => {
     });
     expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
     expect(screen.getByText("Couldn't load the master audio.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(load).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
   });
@@ -763,7 +816,7 @@ describe("Timeline: deep zoom and follow", () => {
 
 describe("Timeline: step from the step bar", () => {
   beforeEach(() => {
-    // the tabs sit in the edit panel: give it an (empty) edit and an empty clip list
+    // the panels beside the video: give them an (empty) edit and an empty clip list
     a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
     vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
   });
@@ -775,59 +828,494 @@ describe("Timeline: step from the step bar", () => {
       </MemoryRouter>,
     );
 
-  it("opening ?step=clips shows the Clips tab selected", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline?step=clips");
-    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+  it("each step route renders the Timeline with its own panel: Drops, Edit controls (Cuts), Motion controls, Clips", async () => {
+    const { unmount: off } = renderAt("/p/p1/drops");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Cam 1 lane" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Edit controls" })).toBeNull(); // the panel beside the video belongs to Cuts, Motion and Clips
+    off();
+    for (const [step, panel] of [["cuts", "Edit controls"], ["motion", "Motion controls"], ["clips", "Clips"]]) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      expect(await screen.findByRole("region", { name: panel })).toBeInTheDocument();
+      expect(screen.queryByRole("tablist", { name: "Edit panel" })).toBeNull(); // the step decides the panel: no Edit / Clips tabs
+      expect(screen.getByRole("group", { name: "Cam 1 lane" })).toBeInTheDocument();
+      unmount();
+    }
   });
 
-  it("?step=drops shows the Edit tab; no ?step= leaves the remembered tab", async () => {
-    localStorage.setItem("setcut:edit-tab:p1", "clips");
-    const { unmount } = renderAt("/p/p1/timeline?step=drops");
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+  it("an old ?step=clips link opens the Clips step; /timeline opens Drops", async () => {
+    const { unmount } = renderAt("/p/p1/timeline?step=clips");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
     unmount();
-    localStorage.setItem("setcut:edit-tab:p1", "clips");
     renderAt("/p/p1/timeline");
-    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
-    localStorage.removeItem("setcut:edit-tab:p1");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
-  it("⇧C back to Edit writes ?step=drops (Drops current); ⌥6 then shows Clips again", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline?step=clips");
-    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
+  it("switching steps keeps the same screen: the edit is loaded once and the playhead stays", async () => {
+    renderAt("/p/p1/drops");
+    await screen.findByRole("region", { name: "Drops" });
+    fireEvent.keyDown(window, { key: "End" });
+    const audio = masterAudio();
+    expect(audio.currentTime).toBeCloseTo(2000);
+    const loads = a.getEdit.mock.calls.length;
+    for (const name of ["Cuts", "Motion", "Clips", "Drops"]) {
+      fireEvent.click(screen.getByRole("link", { name }));
+      await waitFor(() => expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page"));
+    }
+    fireEvent.keyDown(window, { code: "Digit5", key: "∞", altKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/motion"));
+    expect(a.getEdit.mock.calls.length).toBe(loads);
+    expect(masterAudio()).toBe(audio);
+    expect(audio.currentTime).toBeCloseTo(2000);
+  });
+
+  it("⇧C from Clips goes back to the last other step (Drops by default); ⌥6 then shows Clips again", async () => {
+    renderAt("/p/p1/clips");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops"));
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops"));
     expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page");
     fireEvent.keyDown(window, { code: "Digit6", key: "º", altKey: true });
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=clips");
-    localStorage.removeItem("setcut:edit-tab:p1");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
   });
 
-  it("clicking the Clips tab writes ?step=clips; the Cuts step link then shows Edit", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline?step=cuts");
-    fireEvent.click(await screen.findByRole("tab", { name: "Clips" }));
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=clips"));
-    expect(screen.getByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("link", { name: "Cuts" }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=cuts");
-    // Edit by click keeps a Timeline step that already names the Edit tab
-    fireEvent.click(screen.getByRole("tab", { name: "Clips" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Edit" }));
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops"));
-    localStorage.removeItem("setcut:edit-tab:p1");
+  it("⇧C goes to /clips and back to the step you were on; focus moves into the panel shown", async () => {
+    renderAt("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Clips" })).getByRole("heading", { name: "Clips" })).toHaveFocus());
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Edit controls" })).getByRole("heading", { name: "Cuts" })).toHaveFocus());
+    // Motion from the step bar, then Clips and back: Motion
+    fireEvent.click(screen.getByRole("link", { name: "Motion" }));
+    await screen.findByRole("region", { name: "Motion controls" });
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await screen.findByRole("region", { name: "Clips" });
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/motion"));
   });
 
-  it("clicking Clips in the step bar while on the Timeline switches to the Clips tab", async () => {
-    localStorage.removeItem("setcut:edit-tab:p1");
-    renderAt("/p/p1/timeline");
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+  it("clicking Clips in the step bar while on the Timeline shows the Clips panel", async () => {
+    renderAt("/p/p1/drops");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Clips" }));
-    expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
-    localStorage.removeItem("setcut:edit-tab:p1");
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
   });
+});
+
+describe("Timeline: rows follow the step", () => {
+  beforeEach(() => {
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+  });
+  const renderAt = (path: string) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Where />
+      </MemoryRouter>,
+    );
+  const track = (row: string) => screen.getByTestId("tracks").querySelector(`[data-row="${row}"]`) as HTMLElement;
+  const headOf = (row: string) => document.querySelector(`.tl-heads [data-row="${row}"]`) as HTMLElement;
+  const look = (row: string) => [track(row).dataset.lit, track(row).dataset.size, headOf(row).dataset.lit, headOf(row).dataset.size];
+
+  it("each step lights its rows and dims the others; heads match their tracks", async () => {
+    const want: Record<string, Record<string, [string, string]>> = {
+      drops: { sections: ["true", "tall"], music: ["true", "tall"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
+      cuts: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["true", "tall"], motion: ["false", "short"], cameras: ["true", "tall"] },
+      motion: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["false", "short"], motion: ["true", "tall"], cameras: ["false", "line"] },
+      clips: { sections: ["true", "tall"], music: ["true", "short"], cuts: ["false", "short"], motion: ["false", "short"], cameras: ["false", "line"] },
+    };
+    for (const [step, rows] of Object.entries(want)) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      await screen.findByText("No cuts yet");
+      for (const [row, [lit, size]] of Object.entries(rows)) expect([row, ...look(row)]).toEqual([row, lit, size, lit, size]);
+      unmount();
+    }
+  });
+
+  it("the cameras' summary line keeps each camera's warning, the unsynced count with Set offset, and the blocks' names and focus", async () => {
+    renderAt("/p/p1/drops");
+    await screen.findByText("No cuts yet");
+    expect(track("cameras")).toHaveAttribute("data-size", "line");
+    const block = within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 0:01:40.000 to 0:18:20.000, Synced" });
+    block.focus();
+    expect(block).toHaveFocus();
+    // the line variant of each head: the most urgent badge as a named glyph, "n not synced · Set offset"
+    const c2 = screen.getByTestId("lane-head-c2");
+    expect(c2).toHaveClass("compact");
+    expect(within(c2).getByRole("img", { name: "Cam 2: Needs review" })).toBeInTheDocument();
+    const c3 = screen.getByTestId("lane-head-c3");
+    expect(within(c3).getByRole("img", { name: "Cam 3: Needs offset" })).toBeInTheDocument();
+    expect(c3).toHaveTextContent("1 not synced · Set offset");
+    expect(within(c3).getByRole("link", { name: "Set offset for GX010051" })).toHaveAttribute("href", "/p/p1/sync?rec=r4");
+    expect(within(screen.getByTestId("lane-head-c1")).queryByRole("img")).toBeNull();
+  });
+
+  it("drop lines run through the camera rows, full and collapsed", async () => {
+    a.getAnalysis.mockResolvedValue(ready());
+    for (const step of ["drops", "cuts"]) {
+      const { unmount } = renderAt(`/p/p1/${step}`);
+      await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+      await waitFor(() => expect(track("cameras").querySelectorAll(":scope > .drop-line").length).toBeGreaterThan(0));
+      unmount();
+    }
+  });
+
+  it("an edit that fails to load says so with Retry on the Drops step, where the Cuts row is short", async () => {
+    a.getEdit.mockRejectedValue(new ApiError(500, "boom"));
+    renderAt("/p/p1/drops");
+    const head = await screen.findByTestId("edit-head");
+    await waitFor(() => expect(head).toHaveAttribute("data-error", "true"));
+    expect(head).toHaveTextContent("Couldn't load the edit.");
+    expect(within(head).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(track("cuts")).toHaveAttribute("data-size", "short");
+  });
+
+  it("shots without Motion say so in the Motion row", async () => {
+    const shot: Shot = { start: 100, end: 200, camera_id: "c1", recording_id: "r1", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [] };
+    const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+    const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: [shot], stats: { alive: 50, shots: 1, median_shot_beats: 8, shares: [] }, notes: [] };
+    a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    renderAt("/p/p1/motion");
+    expect(await screen.findByText("No Motion on these shots")).toBeInTheDocument();
+  });
+
+  it("the Motion row sits under the Cuts row and says when there are no cuts", async () => {
+    renderAt("/p/p1/motion");
+    const row = await screen.findByRole("group", { name: "Motion" });
+    expect(row).toHaveTextContent("No cuts yet");
+    const rows = [...screen.getByTestId("tracks").querySelectorAll("[data-row]")].map((e) => (e as HTMLElement).dataset.row);
+    expect(rows.indexOf("motion")).toBe(rows.indexOf("cuts") + 1);
+  });
+
+  it("switching steps keeps playback, the playhead, the zoom and the undo history", async () => {
+    a.getAnalysis.mockResolvedValue(ready());
+    vi.spyOn(api, "patchOverrides").mockResolvedValue(ready());
+    renderAt("/p/p1/drops");
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    // an undoable song-map edit: Drop 1 one bar later
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight", altKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(1));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    await waitFor(() => expect(undo).toBeEnabled());
+    const undoTitle = undo.getAttribute("title");
+    fireEvent.keyDown(window, { key: "=", code: "Equal" });
+    const zoom = screen.getByRole("slider", { name: "Zoom" }) as HTMLInputElement;
+    const zoomed = zoom.value;
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const audio = masterAudio();
+    const at = Number(playhead().getAttribute("aria-valuenow"));
+    // with a map, the Drops link carries its count ("Drops, 4 to check")
+    for (const name of ["Cuts", "Motion", "Clips", /^Drops/]) {
+      fireEvent.click(screen.getByRole("link", { name }));
+      await waitFor(() => expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page"));
+      expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+      expect(masterAudio()).toBe(audio);
+      expect((screen.getByRole("slider", { name: "Zoom" }) as HTMLInputElement).value).toBe(zoomed);
+      expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(at, 0);
+      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", undoTitle);
+    }
+  });
+});
+
+describe("Timeline: Undo and Redo on the transport", () => {
+  beforeEach(() => {
+    a.getAnalysis.mockResolvedValue(ready());
+    vi.spyOn(api, "patchOverrides").mockResolvedValue(ready());
+  });
+  const editDrop1 = async () => {
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight", altKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+  };
+
+  it("both are there and disabled, with the reason, when there is nothing to undo or redo", async () => {
+    renderScreen();
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Nothing to undo");
+    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Redo" })).toHaveAttribute("title", "Nothing to redo");
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAccessibleDescription("Nothing to undo");
+    expect(screen.getByRole("button", { name: "Redo" })).toHaveAccessibleDescription("Nothing to redo");
+  });
+
+  it("the Undo button does what ⌘Z does, and Redo what ⇧⌘Z does; the title says what", async () => {
+    const { unmount } = renderScreen();
+    await editDrop1();
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Redo" })).toBeEnabled());
+    fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(3));
+    const [, undoByKey, redoByKey] = vi.mocked(api.patchOverrides).mock.calls;
+    unmount();
+    vi.mocked(api.patchOverrides).mockClear();
+
+    renderScreen();
+    await editDrop1();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo.getAttribute("title")).toMatch(/^Undo ./);
+    fireEvent.click(undo);
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.patchOverrides).mock.calls[1]).toEqual(undoByKey);
+    const redo = await screen.findByRole("button", { name: "Redo" });
+    await waitFor(() => expect(redo).toBeEnabled());
+    expect(redo.getAttribute("title")).toMatch(/^Redo ./);
+    fireEvent.click(redo);
+    await waitFor(() => expect(api.patchOverrides).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(api.patchOverrides).mock.calls[2]).toEqual(redoByKey);
+  });
+});
+
+describe("Timeline: Show toggles on the transport", () => {
+  beforeEach(() => a.getAnalysis.mockResolvedValue(ready()));
+  const parts = () => screen.getByTestId("parts-row");
+
+  it("Show suggested drops (n) is off at first; on, it draws the possible drops", async () => {
+    renderScreen();
+    const box = await screen.findByRole("checkbox", { name: "Show suggested drops (1)" });
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(box).not.toBeChecked();
+    expect(parts().querySelector(".drop-flag.possible")).toBeNull();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(parts().querySelector(".drop-flag.possible")).not.toBeNull();
+    expect(within(parts()).getByRole("button", { name: /^Drop 1, Song 1/ })).toBeInTheDocument(); // drops are always drawn
+    fireEvent.click(box);
+    expect(parts().querySelector(".drop-flag.possible")).toBeNull();
+  });
+
+  it("Show beat warnings is off at first; on, it draws the beat unsure and bar start unsure marks", async () => {
+    renderScreen();
+    const box = await screen.findByRole("checkbox", { name: "Show beat warnings" });
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(box).not.toBeChecked();
+    expect(within(parts()).queryByRole("button", { name: /^Beat unsure/ })).toBeNull();
+    fireEvent.click(box);
+    expect(within(parts()).getByRole("button", { name: /^Beat unsure/ })).toBeInTheDocument();
+    expect(within(parts()).getByRole("button", { name: /^Bar start unsure/ })).toBeInTheDocument();
+  });
+
+  it("the toggles are there on every step", async () => {
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [] }, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+    for (const step of ["drops", "cuts", "motion", "clips"]) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[`/p/p1/${step}`]}>
+          <App />
+        </MemoryRouter>,
+      );
+      expect(await screen.findByRole("checkbox", { name: /^Show suggested drops/ })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Show beat warnings" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
+describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
+  const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [] };
+  const shot = (start: number, end: number, camera_id: string): Shot => ({
+    start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [],
+  });
+  const SHOTS = [shot(100, 300, "c1"), shot(300, 410, "c2"), shot(410, 500, "c1"), shot(500, 550, "c2")];
+  const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: SHOTS, stats: { alive: 50, shots: 4, median_shot_beats: 8, shares: [] }, notes: [] };
+  const withEdit = () => a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+  const noEdit = () => a.getEdit.mockResolvedValue({ status: "none", edit: null, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+  beforeEach(() => {
+    a.getAnalysis.mockResolvedValue(ready());
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+  });
+  const strip = () => screen.getByRole("region", { name: "Next step" });
+  const primaries = () => document.querySelectorAll(".btn.primary");
+
+  it("Cuts: the edit controls without Effects; the strip leads with Drops first, then Watch Drop 1 plays from 2 bars before it", async () => {
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    const panel = await screen.findByRole("region", { name: "Edit controls" });
+    expect(await within(panel).findByRole("button", { name: "Re-roll all" })).toBeInTheDocument();
+    expect(within(panel).queryByTestId("effects")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    const s = strip();
+    expect(s).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
+    expect(s).toHaveTextContent("3 cuts on the beat. Watch a drop; change what you don't like.");
+    expect(within(s).getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
+    const watch = within(s).getByRole("button", { name: "▶ Watch Drop 1" });
+    expect(watch).toHaveClass("primary");
+    expect(primaries()).toHaveLength(1);
+    fireEvent.click(watch);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(406, 0); // 2 bars of 2 s before 410
+  });
+
+  it("Cuts with no edit: Generate edit is the one amber and the strip points to it, with no button of its own", async () => {
+    noEdit();
+    renderScreen("/p/p1/cuts");
+    const panel = await screen.findByRole("region", { name: "Edit controls" });
+    expect(within(panel).getByRole("button", { name: "Generate edit" })).toHaveClass("primary");
+    expect(strip()).toHaveTextContent("No cuts yet. Generate edit in the panel, then watch a drop.");
+    expect(within(strip()).queryByRole("button")).toBeNull();
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("Cuts while the edit loads, or when it fails to: no strip, the panel stands alone", async () => {
+    renderScreen("/p/p1/cuts"); // getEdit never answers
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
+  });
+
+  it("Watch Drop {k} follows the playhead: the next found drop at or after it, else Drop 1", async () => {
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    await within(await screen.findByRole("region", { name: "Next step" })).findByRole("button", { name: "▶ Watch Drop 1" });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" }); // 50, 100, 550 s
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(550, 0);
+    const watch = await within(strip()).findByRole("button", { name: "▶ Watch Drop 2" });
+    fireEvent.click(watch);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(806, 0); // 2 bars before 810
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    fireEvent.keyDown(window, { key: "End", code: "End" });
+    expect(await within(strip()).findByRole("button", { name: "▶ Watch Drop 1" })).toBeInTheDocument(); // past the last: wraps
+  });
+
+  it("with every drop set the strip has no Drops first line", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410, { confirmed: true })] }));
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    await within(strip()).findByRole("button", { name: "▶ Watch Drop 1" });
+    expect(strip()).not.toHaveTextContent("Drops first");
+    expect(within(strip()).queryByRole("link", { name: "Go to Drops" })).toBeNull();
+  });
+
+  it("Motion: the Effects section (Flash too) and no cut controls; the strip says what Motion does, with no amber", async () => {
+    withEdit();
+    renderScreen("/p/p1/motion");
+    const panel = await screen.findByRole("region", { name: "Motion controls" });
+    const fx = within(await within(panel).findByTestId("effects"));
+    expect(fx.getByRole("switch", { name: "Motion" })).toBeInTheDocument();
+    expect(fx.getByRole("switch", { name: "Flash" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Re-roll all" })).toBeNull();
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    expect(strip()).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
+    expect(strip()).toHaveTextContent("Motion zooms in and out on every cut, bigger on drops.");
+    expect(within(strip()).queryByRole("button")).toBeNull();
+    expect(primaries()).toHaveLength(0);
+  });
+
+  it("Motion with a stale edit: a plain Go to Cuts to update the cut", async () => {
+    a.getEdit.mockResolvedValue({ status: "stale", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+    renderScreen("/p/p1/motion");
+    expect(await within(await screen.findByRole("region", { name: "Next step" })).findByRole("link", { name: "Go to Cuts to update the cut" })).toHaveAttribute("href", "/p/p1/cuts");
+    expect(primaries()).toHaveLength(0);
+  });
+
+  it("Motion with no edit: a plain Go to Cuts link", async () => {
+    noEdit();
+    renderScreen("/p/p1/motion");
+    await screen.findByRole("region", { name: "Motion controls" });
+    expect(within(strip()).getByRole("link", { name: "Go to Cuts" })).toHaveAttribute("href", "/p/p1/cuts");
+    expect(primaries()).toHaveLength(0);
+  });
+
+  it("Clips: the clip list, no tabs; Add as clip is the strip's amber only while something addable is selected", async () => {
+    noEdit();
+    vi.spyOn(api, "patchClips").mockResolvedValue({ clips: [], added: null, existing: null });
+    renderScreen("/p/p1/clips");
+    const panel = await screen.findByRole("region", { name: "Clips" });
+    expect(await within(panel).findByText(/^No clips yet\./)).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(strip()).toHaveTextContent("Pick 15–60 s around a drop. Clips get their own edit later.");
+    expect(within(strip()).queryByRole("button")).toBeNull();
+    fireEvent.click(within(await screen.findByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    const add = await within(strip()).findByRole("button", { name: "＋ Add as clip" });
+    expect(add).toHaveClass("primary");
+    expect(primaries()).toHaveLength(1);
+    fireEvent.click(add);
+    await waitFor(() => expect(api.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 410 }]));
+  });
+
+  it("Clips with a stale analysis: the side panel's Re-run analysis is the one amber, so Add as clip stays off the strip", async () => {
+    noEdit();
+    a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
+    renderScreen("/p/p1/clips");
+    await screen.findByRole("region", { name: "Clips" });
+    const side = await screen.findByRole("region", { name: "Song map details" });
+    await within(side).findByRole("button", { name: "Re-run analysis" });
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Song map details" })).getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument());
+    expect(within(strip()).queryByRole("button", { name: "＋ Add as clip" })).toBeNull();
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("the Clips panel's head counts the clips", async () => {
+    noEdit();
+    const c = (id: string, start: number) => ({
+      id, start, end: start + 48, name: `Clip ${id}`, auto_name: false, source: "span" as const, song_id: "s1", song_label: "Song 1",
+      drop_n: null, bars: 24, drop_missing: false, drop_t: null, created_at: "2026-01-01T00:00:00Z",
+    });
+    vi.spyOn(api, "getClips").mockResolvedValueOnce({ clips: [c("a", 100)] }).mockResolvedValue({ clips: [c("a", 100), c("b", 300)] });
+    const { unmount } = renderScreen("/p/p1/clips");
+    const panel = await screen.findByRole("region", { name: "Clips" });
+    expect(await within(panel).findByText("1 clip")).toBeInTheDocument();
+    unmount();
+    renderScreen("/p/p1/clips");
+    expect(await within(await screen.findByRole("region", { name: "Clips" })).findByText("2 clips")).toBeInTheDocument();
+  });
+
+  it("⇧C works while the edit is still loading", async () => {
+    renderScreen("/p/p1/cuts"); // getEdit never answers
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
+    expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
+  });
+
+  it("the song map summary opened on Drops closes when the step changes", async () => {
+    noEdit();
+    renderScreen("/p/p1/drops");
+    fireEvent.click(await screen.findByRole("button", { name: "Song map summary" }));
+    expect(await screen.findByRole("button", { name: "Back to drops" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Cuts" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
+    fireEvent.click(screen.getByRole("link", { name: /^Drops/ }));
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+  });
+
+  for (const [id, path, name, first, rest] of [
+    ["cuts", "cuts", "Cuts", "The Cuts row", ["Re-roll", "The camera mix"]],
+    ["motion", "motion", "Motion", "The Motion row", ["Motion on or off, and how strong"]],
+    ["clips", "clips", "Clips", "Your clips", ["Add as clip"]],
+  ] as const) {
+    it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {
+      localStorage.removeItem(`setcut:tour:${id}`);
+      withEdit();
+      renderScreen(`/p/p1/${path}`);
+      expect(await screen.findByRole("dialog", { name: first })).toBeInTheDocument();
+      for (const n of rest) {
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Next" }));
+        expect(await screen.findByRole("dialog", { name: n })).toBeInTheDocument();
+      }
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+      expect(localStorage.getItem(`setcut:tour:${id}`)).not.toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Help" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: `Show the ${name} tour` }));
+      expect(await screen.findByRole("dialog", { name: first })).toBeInTheDocument();
+    });
+  }
 });

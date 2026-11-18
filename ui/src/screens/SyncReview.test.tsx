@@ -819,7 +819,7 @@ describe("Sync: header and next-step strip", () => {
     const dialog = screen.getByRole("dialog", { name: "Some recordings still need you" });
     expect(dialog).toHaveTextContent("Cam 3 GX010051 can't sync: drive offline or no files.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Continue anyway" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
   it("when all are checked, Continue to Drops is the one primary and goes to Drops", async () => {
@@ -832,7 +832,7 @@ describe("Sync: header and next-step strip", () => {
     const cont = within(strip()).getByRole("button", { name: "Continue to Drops" });
     expect(cont).toHaveClass("primary");
     await userEvent.click(cont);
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
   it("re-run asks first when nudges or set-by-hand offsets exist", async () => {
@@ -879,7 +879,7 @@ describe("Sync: header and next-step strip", () => {
     expect(dialog).not.toHaveTextContent(/review/i);
     expect(within(dialog).getByRole("button", { name: "Go back" })).toHaveFocus();
     await userEvent.click(within(dialog).getByRole("button", { name: "Continue anyway" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
   it("⌘↵ opens the same soft gate while recordings need you; Go back goes to the first one", async () => {
@@ -897,7 +897,7 @@ describe("Sync: header and next-step strip", () => {
     renderScreen();
     expect(await screen.findByText("All checked: continue to Drops.")).toBeInTheDocument();
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 });
 
@@ -1694,7 +1694,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     onePrimary();
     expect(within(strip()).getByRole("button", { name: "Continue to Drops" })).toHaveClass("primary");
     await userEvent.click(btn);
-    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/timeline?step=drops");
+    expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
   it("a refused Undo (409 not_undoable) refetches, hides Undo and says it can't be undone any more", async () => {

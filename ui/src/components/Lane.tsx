@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, statusLabel } from "../lib/status";
@@ -25,14 +25,44 @@ interface HeadProps {
   projectId: string;
   selected: boolean;
   chip?: CamChipInfo | null;
+  /** the cameras' summary line (outside Cuts): chip, the most urgent badge as a glyph, "n not synced · Set offset" */
+  compact?: boolean;
 }
 
 /**
  * Label, role and the most urgent badge; under them, recordings that can't be placed yet. They are
  * listed here, never drawn over the track, with "Set offset" only where an offset is what's missing.
  */
-export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip }: HeadProps) {
+export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip, compact }: HeadProps) {
   const { camera, badge, unsynced, unsyncedStatus, note } = lane;
+  if (compact) {
+    const manual = unsynced.find((r) => unsyncedStatus[r.id] === "manual_required");
+    const manualName = manual ? stemText(recordingLabel(manual, camera)) : "";
+    return (
+      <div className={`tl-head lane-head compact${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
+        {chip ? <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} /> : null}
+        <span className={chip ? "sr-only" : "strong"}>{camera.label}</span>
+        {badge && (
+          <span className={`wi ${statusClass(badge)}`} role="img" aria-label={`${camera.label}: ${statusLabel(badge)}`} title={`${camera.label}: ${statusLabel(badge)}`}>
+            ▲
+          </span>
+        )}
+        {unsynced.length > 0 && (
+          <span className="lane-head-unsynced">
+            {`${unsynced.length} not synced`}
+            {manual && (
+              <>
+                {" · "}
+                <Link to={`/p/${projectId}/sync?rec=${encodeURIComponent(manual.id)}`} aria-label={`Set offset for ${manualName}`}>
+                  Set offset
+                </Link>
+              </>
+            )}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={`tl-head lane-head${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
       <div className="lane-head-top">
@@ -88,13 +118,15 @@ interface Props {
   widthPx: number;
   /** ↵ on a block: seek to its start. */
   onSeek: (masterT: number) => void;
+  /** the camera's colour once an edit exists (the collapsed summary line draws coverage in it) */
+  color?: string;
 }
 
 /** One camera's coverage at master-time positions. */
-function Lane({ lane, view, widthPx, onSeek }: Props) {
+function Lane({ lane, view, widthPx, onSeek, color }: Props) {
   const { camera, blocks } = lane;
   return (
-    <div className="tl-lane" role="group" aria-label={`${camera.label} lane`}>
+    <div className="tl-lane" role="group" aria-label={`${camera.label} lane`} style={color ? ({ "--cam-color": color } as CSSProperties) : undefined}>
       {widthPx > 0 &&
         blocks.map((b) => {
           if (b.end < view.start || b.start > view.end) return null;

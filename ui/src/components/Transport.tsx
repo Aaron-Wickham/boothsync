@@ -3,6 +3,7 @@ import type { Fps } from "../api/types";
 import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
 import { Segmented, type RadioOption } from "../ui/Segmented";
+import { HistoryButtons, ShowTogglesRow, type ShowToggles, type TransportHistory } from "./TransportExtras";
 
 export type VideoView = "program" | "cameras";
 
@@ -29,6 +30,10 @@ interface Props {
   viewMode?: { value: VideoView; onChange: (v: VideoView) => void } | null;
   /** Auto-follow was turned off by a manual pan: offer to turn it back on. */
   onFollow: (() => void) | null;
+  /** ↶ Undo / ↷ Redo over the one history (song map, edit, clips) */
+  history?: TransportHistory;
+  /** Show suggested drops / Show beat warnings */
+  shows?: ShowToggles;
 }
 
 /** "29.97", "30", "23.976" */
@@ -58,7 +63,7 @@ export default function Transport(p: Props) {
             <>
               {" "}
               <button type="button" className="btn ghost inline-btn" onClick={p.onRetryLoad}>
-                Retry
+                Try again
               </button>
             </>
           )}
@@ -69,6 +74,8 @@ export default function Transport(p: Props) {
           {p.note}
         </span>
       )}
+      {p.history && <HistoryButtons history={p.history} />}
+      {p.shows && <ShowTogglesRow t={p.shows} />}
       <div className="zoom row">
         {p.onFollow && (
           <button type="button" className="btn ghost" aria-label="Follow playhead" onClick={p.onFollow}>

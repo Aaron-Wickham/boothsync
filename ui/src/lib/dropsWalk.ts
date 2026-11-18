@@ -1,0 +1,87 @@
+/**
+ * The Drops step's walk through the analysis (Phase 4a, calls 3 and 4): the drops SetCut found (to
+ * confirm), its unsure guesses (Maybe: make it a drop or not), and the counts the strip and the step
+ * bar show. Pure helpers over the effective analysis.
+ */
+import type { AnalysisData, DropConfidence, DropKind, EffectiveDrop } from "../api/types";
+
+export type DropsTab = "found" | "maybe" | "missed";
+
+export interface DropsProgress {
+  /** visible drops */
+  found: number;
+  /** of those, confirmed by ear */
+  confirmed: number;
+  /** SetCut's unsure guesses: possible drops (dismissed ones too) and the ones made a drop */
+  maybe: number;
+  /** possible drops not yet answered (not dismissed) */
+  maybeLeft: number;
+  /** "bass gets big with no drop marked" moments */
+  missed: number;
+  /** every found drop confirmed and no maybe left */
+  done: boolean;
+}
+
+type Drops = Pick<AnalysisData, "drops"> & { missed?: AnalysisData["missed"] };
+
+const CONFIDENCE: Record<DropConfidence, number> = { high: 0, medium: 1, low: 2 };
+const KIND: Record<DropKind, number> = { full: 0, bass_only: 1, kick_only: 2 };
+
+/** The visible drops, in time order. */
+export const foundList = (a: Drops): EffectiveDrop[] => a.drops.filter((d) => d.visible).sort((x, y) => x.t - y.t);
+
+/** Possible drops not marked "not a drop", strongest first: confidence, then kind, then time. */
+export const maybeList = (a: Drops): EffectiveDrop[] =>
+  a.drops
+    .filter((d) => !d.visible && !d.dismissed)
+    .sort((x, y) => CONFIDENCE[x.confidence] - CONFIDENCE[y.confidence] || KIND[x.kind] - KIND[y.kind] || x.t - y.t);
+
+export function dropsProgress(a: Drops): DropsProgress {
+  const found = a.drops.filter((d) => d.visible);
+  const confirmed = found.filter((d) => d.confirmed).length;
+  const possible = a.drops.filter((d) => !d.visible);
+  const maybeLeft = possible.filter((d) => !d.dismissed).length;
+  const maybe = possible.length + found.filter((d) => d.promoted).length;
+  return { found: found.length, confirmed, maybe, maybeLeft, missed: a.missed?.length ?? 0, done: confirmed === found.length && maybeLeft === 0 };
+}
+
+/** What the step bar counts on Drops: drops to confirm plus maybes to answer. */
+export const dropsTodo = (p: DropsProgress) => p.found - p.confirmed + p.maybeLeft;
+
+/** The next index from `i` in `dir`, wrapping; -1 on an empty list. */
+export function nextIndex<T>(list: readonly T[], i: number, dir: 1 | -1): number {
+  const n = list.length;
+  if (!n) return -1;
+  return (((i + dir) % n) + n) % n;
+}
+
+/** The next unconfirmed drop after `i`, wrapping, never `i` itself; -1 when there is none. */
+export function nextUnconfirmed(list: readonly EffectiveDrop[], i: number): number {
+  const n = list.length;
+  for (let k = 1; k < n; k++) {
+    const j = (i + k) % n;
+    if (!list[j].confirmed) return j;
+  }
+  return -1;
+}
+
+/** "Maybe {i} of {maybe}": the answered ones count first, so the number moves on as you check. */
+export const maybePosition = (p: Pick<DropsProgress, "maybe" | "maybeLeft">, index: number) => p.maybe - p.maybeLeft + index + 1;
+
+/** SetCut isn't sure of this drop (the map's unsure flags). */
+const unsure = (d: EffectiveDrop) => d.off_downbeat || !d.timed || d.beat_unsure || d.phase_contested;
+
+export type DropStatus = "Confirmed" | "Needs a listen" | "Found";
+
+export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Confirmed" : unsure(d) ? "Needs a listen" : "Found");
+
+/** The first reason chip of an unconfirmed, unsure drop; null otherwise. */
+export function unsureChip(d: EffectiveDrop): string | null {
+  if (d.confirmed) return null;
+  if (d.beat_unsure) return "Not sure: the beat is unclear just before it";
+  if (!d.timed) return "Not sure: SetCut's timing is a guess";
+  return null;
+}
+
+/** Found while anything is unconfirmed, else Maybe while any is left, else Missed one?. */
+export const defaultTab = (p: DropsProgress): DropsTab => (p.confirmed < p.found ? "found" : p.maybeLeft > 0 ? "maybe" : "missed");

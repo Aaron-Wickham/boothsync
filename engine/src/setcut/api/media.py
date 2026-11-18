@@ -8,7 +8,7 @@ from setcut.api.services import ApiError, Services, find_recording, get_services
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from setcut.media.envelope import MAX_ENV_S, window_envelope
-from setcut.media.waveform import peaks
+from setcut.media.waveform import peaks, peaks_with_bands
 
 router = APIRouter(prefix="/api/projects/{project_id}")
 
@@ -92,9 +92,14 @@ def waveform(
     start: float = Query(ge=0),
     end: float = Query(gt=0),
     points: int = Query(default=1000, ge=1, le=4000),
+    bands: bool = False,
     svc: Services = Depends(get_services),
 ) -> dict:
     """Min/max peaks (`peaks` = 2*points floats: min0, max0, min1, ...) for [start, end] seconds.
+
+    `bands=1` adds `bands: {low, mid, high}`, `points` floats each in [0, 1]: the bucket's RMS of
+    that band (< 150 Hz, 150-2000 Hz, > 2000 Hz) normalised by the request's loudest bucket
+    across all bands. Without it the response is `{"peaks"}` only.
 
     `source=master`: times are MASTER time (the master file's own timeline).
     `source=<rec_id>`: times are RECORDING time, i.e. the recording's own timeline. The UI
@@ -105,7 +110,10 @@ def waveform(
         raise ApiError(400, {"error": "bad_range", "detail": "end must be greater than start"})
     path = _audio_source(svc, project_id, source)
     try:
-        return {"peaks": peaks(path, start, end, points)}
+        if not bands:
+            return {"peaks": peaks(path, start, end, points)}
+        pk, by_band = peaks_with_bands(path, start, end, points)
+        return {"peaks": pk, "bands": by_band}
     except FFmpegError as exc:
         raise ApiError(422, {"error": "waveform_failed", "detail": exc.stderr_tail}) from None
 

@@ -83,6 +83,40 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     expect(edits.confirmDrop(data, d(810)).ops).toEqual([{ op: "confirm_drop", t: 810 }]);
   });
 
+  it("Drops: a drop added with its time confirmed (one PATCH); no confirm where the engine would restore or promote off the bar", () => {
+    const add = edits.addConfirmed(data, 1300.7)!;
+    expect(add.ops).toEqual([{ op: "add_drop", t: 1300 }, { op: "confirm_drop", t: 1300 }]);
+    expect([add.label, add.done, add.select]).toEqual(["Add drop", "Drop added at bar 646, confirmed.", { kind: "drop", t: 1300 }]);
+    const offBar = analysisData({ drops: [...data.drops, { ...d(600), t: 1300.6, anchor_t: 1300.6, off_downbeat: true }] });
+    expect(edits.addConfirmed(offBar, 1300.7)!.ops).toEqual([{ op: "add_drop", t: 1300 }]);
+    const removed = analysisData({ overrides: { drops_removed: [{ t: 1300.4, orphaned: false }] } });
+    expect(edits.addConfirmed(removed, 1300.7)!.ops).toEqual([{ op: "add_drop", t: 1300 }]);
+  });
+
+  it("Drops: not a drop (dismiss), and make it a drop with its time confirmed (one undo step)", () => {
+    const dis = edits.dismiss(data, d(600));
+    expect([dis.ops, dis.label, dis.done, dis.select, dis.optimistic]).toEqual([
+      [{ op: "dismiss_possible", t: 600 }], "Not a drop", "Marked not a drop at bar 296.", undefined, { kind: "dismiss", t: 600 },
+    ]);
+    const yes = edits.promoteConfirmed(data, d(600));
+    expect([yes.ops, yes.label, yes.done, yes.optimistic]).toEqual([
+      [{ op: "promote_drop", t: 600 }, { op: "confirm_drop", t: 600 }], "Make it a drop", "Made a drop at bar 296.", { kind: "promote", t: 600 },
+    ]);
+    // an off-bar drop: Yes snaps it to the nearest bar line and confirms it there (one PATCH, one undo step)
+    const withOff = (t: number) => {
+      const off = { ...d(810), t, off_downbeat: true };
+      return [{ ...data, drops: data.drops.map((x) => (x.t === 810 ? off : x)) }, off] as const;
+    };
+    const sc = edits.snapConfirm(...withOff(810.6))!;
+    expect([sc.ops, sc.label, sc.optimistic]).toEqual([
+      [{ op: "move_drop", t: 810.6, to: 810 }, { op: "confirm_drop", t: 810 }], "Confirm Drop 2", { kind: "move", from: 810.6, to: 810 },
+    ]);
+    // the nearest bar line is taken by another drop: not possible
+    expect(edits.snapConfirm(...withOff(410.6))).toBeNull(); // Drop 1 sits on 410
+    // off the bar line: the engine refuses a confirm there, so it is only made a drop
+    expect(edits.promoteConfirmed(data, { ...d(600), off_downbeat: true }).ops).toEqual([{ op: "promote_drop", t: 600 }]);
+  });
+
   it("split, merge and move a song start", () => {
     const sp = edits.splitSong(data, 1500.6)!;
     expect([sp.ops, sp.label, sp.done, sp.select]).toEqual([[{ op: "split_song", t: 1500 }], "Split song", "Song split at bar 746.", { kind: "boundary", t: 1500 }]);
@@ -111,6 +145,11 @@ describe("optimistic drawing", () => {
     expect(out.drops.map((x) => [x.t, x.visible])).toEqual([[410, true], [600, true], [812, true], [1710, true]]);
     expect(out.parts).toBe(data.parts);
     expect(data.drops[2].t).toBe(810); // input untouched
+  });
+
+  it("marks a dismissed possible drop at once", () => {
+    const out = applyOptimistic(data, [{ kind: "dismiss", t: 600 }]);
+    expect(out.drops.map((x) => [x.t, x.visible, x.dismissed])).toEqual([[410, true, false], [600, false, true], [810, true, false], [1710, true, false]]);
   });
 
   it("draws a moved song boundary at its target", () => {

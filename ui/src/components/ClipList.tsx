@@ -1,8 +1,8 @@
 /**
- * The clip bank (Phase 2c UX spec): "Add as clip" wherever a drop, part or range is shown, and the Clips tab
- * of the edit panel. Rendering clips is Phase 4; nothing here touches the edit.
+ * The clip bank (Phase 2c UX spec): "Add as clip" wherever a drop, part or range is shown, and the Clips step's list
+ * beside the video. Rendering clips is Phase 4; nothing here touches the edit.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AnalysisData, Clip } from "../api/types";
 import { clipFacts, clipLabel, hms, NAME_TOO_LONG, renameFailure } from "../lib/clipBank";
 import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
@@ -10,7 +10,7 @@ import type { ClipUi } from "../lib/useClipBank";
 import type { ClipsHook } from "../lib/useClips";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
-// ---- the Clips tab ---------------------------------------------------------------------------------------
+// ---- the Clips list ---------------------------------------------------------------------------------------
 
 interface ListProps {
   hook: ClipsHook;
@@ -176,7 +176,7 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
       <div className="notice error">
         <p className="grow">Couldn't load clips.</p>
         <button type="button" className="btn" onClick={() => void hook.refetch()}>
-          Retry
+          Try again
         </button>
       </div>
     );
@@ -231,7 +231,7 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
               <p className="save-state danger-text" role="alert">
                 Not deleted.{" "}
                 <button type="button" className="btn ghost inline-btn danger-text" onClick={() => void del(c)}>
-                  Retry
+                  Try again
                 </button>
               </p>
             )}
@@ -239,5 +239,20 @@ export function ClipList({ hook, ui, data, isCurrent, onJump, onPlay, say, focus
         );
       })}
     </div>
+  );
+}
+
+/** The Clips step's panel: the clip list beside the video. */
+export function ClipsPanel({ count, children }: { count: number; children: ReactNode }) {
+  return (
+    <section className="panel edit-panel clips-panel" aria-label="Clips">
+      <div className="panel-head">
+        <h2 className="grow side-title" tabIndex={-1}>
+          Clips
+        </h2>
+        {count > 0 && <span className="muted mono">{count === 1 ? "1 clip" : `${count} clips`}</span>}
+      </div>
+      <div className="panel-body">{children}</div>
+    </section>
   );
 }

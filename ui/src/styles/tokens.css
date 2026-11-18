@@ -99,6 +99,14 @@
   --lane-head-w: 180px;
   --ruler-h: 24px;
   --master-lane-h: 64px;
+  /* timeline rows per step (lib/stepRows): the Music, Cuts and Motion rows when short, the Motion row, the cameras' summary line */
+  --master-lane-short-h: 32px;
+  --edit-lane-short-h: 28px;
+  --motion-lane-h: 40px;
+  --motion-lane-short-h: 20px;
+  --cam-line-h: 40px;
+  /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
+  --row-dim-opacity: 0.6;
   --status-edge: 3px;
   --playhead-head: 9px;
   --song-row-h: 24px;

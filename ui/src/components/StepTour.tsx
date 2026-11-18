@@ -1,0 +1,38 @@
+/** The Cuts, Motion and Clips tours: each opens once on a first visit to its step and sits in the Help menu. */
+import { useHelpTour } from "../lib/help";
+import { Tour, useTour, type TourStep } from "../ui/Tour";
+
+export type TourStepName = "cuts" | "motion" | "clips";
+
+export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] }> = {
+  cuts: {
+    name: "Cuts",
+    steps: [
+      { target: '.tl-heads [data-row="cuts"]', title: "The Cuts row", body: "Each block is a shot, cut on the beat. Click one to change its camera or lock it." },
+      { target: '[data-tour="reroll"]', title: "Re-roll", body: "Don't like the cuts? Re-roll makes new ones. Locked shots stay." },
+      { target: ".edit-panel .mix", title: "The camera mix", body: "How much of the set each camera gets. Slide one up to see it more." },
+    ],
+  },
+  motion: {
+    name: "Motion",
+    steps: [
+      { target: '.tl-heads [data-row="motion"]', title: "The Motion row", body: "Motion zooms in and out on every cut, bigger on drops." },
+      { target: '[data-testid="fx-motion"]', title: "Motion on or off, and how strong", body: "Switch Motion off, or slide it gentler or stronger. The cuts stay as they are." },
+    ],
+  },
+  clips: {
+    name: "Clips",
+    steps: [
+      { target: ".clips-panel", title: "Your clips", body: "The clips you've kept, in set order. Click one to jump to it." },
+      { target: ".clips-strip .next-step-text", title: "Add as clip", body: "Select a drop, a part or a range of shots, then Add as clip, or press C." },
+    ],
+  },
+};
+
+/** Mount keyed by the step: `ready` holds while the tour's targets are on screen. */
+export function StepTour({ step, ready }: { step: TourStepName; ready: boolean }) {
+  const t = STEP_TOURS[step];
+  const tour = useTour(step, ready);
+  useHelpTour(`Show the ${t.name} tour`, tour.start);
+  return <Tour id={step} steps={t.steps} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />;
+}
