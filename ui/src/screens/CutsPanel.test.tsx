@@ -696,6 +696,89 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(screen.queryByTestId("cut-tip")).toBeNull();
   });
 
+  const deferred = () => {
+    let resolve: (v: EditView) => void = () => {};
+    let reject: (e: unknown) => void = () => {};
+    const promise = new Promise<EditView>((y, n) => {
+      resolve = y;
+      reject = n;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it("quick ⌥→ taps send one op until the first answers", async () => {
+    const d = deferred();
+    a.patchShots.mockReturnValueOnce(d.promise).mockResolvedValue(mkView());
+    renderScreen();
+    await press(230);
+    key("ArrowRight", { key: "ArrowRight", altKey: true });
+    key("ArrowRight", { key: "ArrowRight", altKey: true });
+    await act(async () => {});
+    expect(a.patchShots).toHaveBeenCalledTimes(1);
+    await act(async () => d.resolve(mkView()));
+    await waitFor(() => expect(live()).toHaveTextContent("Cut moved, locked."));
+    await act(async () => {});
+    expect(a.patchShots).toHaveBeenCalledTimes(1); // the second tap was dropped, not queued
+    key("ArrowRight", { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
+  });
+
+  it("the dropped edge holds until the engine answers", async () => {
+    const d = deferred();
+    a.patchShots.mockReturnValueOnce(d.promise);
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 260);
+    fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });
+    expect(handle("End of cut").style.left).toBe("260px");
+    await act(async () => d.resolve(mkView())); // the engine kept the old edge
+    await waitFor(() => expect(handle("End of cut").style.left).toBe("250px"));
+  });
+
+  it("after a failed start drag, a split follows the cut's start again", async () => {
+    a.patchShots
+      .mockRejectedValueOnce(new ApiError(500, "internal", "boom"))
+      .mockResolvedValueOnce(mkView(base, SHOTS.flatMap((s, i) => (i === 2 ? [{ ...s, end: 460, locked: true }, { ...s, start: 460, locked: true, cut: "hand" as const }] : [s]))));
+    renderScreen();
+    await press(230);
+    drag(handle("Start of cut"), 205, 210);
+    fireEvent.pointerUp(window, { clientX: 210, pointerId: 1 });
+    await waitFor(() => expect(screen.getByTestId("edit-head")).toHaveTextContent("Not saved"));
+    const p = await panel();
+    fireEvent.click(p.getByRole("button", { name: "Split at playhead" }));
+    await waitFor(() => expect(a.patchShots).toHaveBeenLastCalledWith("p1", [{ op: "split", t: 460 }]));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Shot / })).toHaveLength(8));
+    const shots = await shotButtons();
+    await waitFor(() => expect(shots[2]).toHaveAccessibleName(/selected\.$/));
+    expect(shots[3]).not.toHaveAccessibleName(/selected\.$/);
+  });
+
+  it("a cancelled pointer sends nothing", async () => {
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 270);
+    fireEvent.pointerCancel(window, { clientX: 270, pointerId: 1 });
+    expect(screen.queryByTestId("edge-readout")).toBeNull();
+    await act(async () => {});
+    expect(a.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("the readout isn't announced on every snap", async () => {
+    renderScreen();
+    await press(230);
+    drag(handle("End of cut"), 250, 270);
+    expect(screen.getByTestId("edge-readout")).toHaveAttribute("aria-live", "off");
+  });
+
+  it("⌥→ with a drop selected on Cuts moves the drop, not a cut", async () => {
+    renderScreen();
+    await press(230);
+    fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
+    key("ArrowRight", { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "move_drop", t: 410, to: 412 }]));
+    expect(a.patchShots).not.toHaveBeenCalled();
+  });
+
   it("the shortcut sheet lists ⌥← ⌥→ under Cuts", async () => {
     const { CUTS_SHORTCUTS } = await import("../lib/shortcuts");
     expect(CUTS_SHORTCUTS).toContainEqual({ keys: "⌥← ⌥→", action: "Move the selected cut's end one beat (locks it)" });

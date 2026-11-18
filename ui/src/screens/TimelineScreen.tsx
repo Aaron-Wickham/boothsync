@@ -656,21 +656,27 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   shotsNow.current = shots;
   /** which end of the selected cut stays put through the next shot op: its end when its start edge was dragged */
   const followEdge = useRef<"start" | "end">("start");
+  /** a dragged edge drawn where it was dropped until the engine answers */
+  const [heldEdge, setHeldEdge] = useState<{ edge: "start" | "end"; to: number } | null>(null);
   useEffect(() => {
     if (!opTick) return;
     const by = followEdge.current;
     followEdge.current = "start";
+    setHeldEdge(null);
     setEditSel((sel) => {
       if (sel?.kind !== "shot") return sel;
       const at = shotAt(shotsNow.current, by === "end" ? sel.end - 1e-6 : sel.start + 1e-6);
       return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at) : sel;
     });
   }, [opTick]);
-  // a refused op ticks nothing: the next op follows the cut's start again
+  // a refused or failed op ticks nothing: the next op follows the cut's start again, and a held edge goes back
   const opFailed = actions.opFail;
+  const saveFailed = actions.saveFail;
   useEffect(() => {
-    if (opFailed) followEdge.current = "start";
-  }, [opFailed]);
+    if (!opFailed && !saveFailed) return;
+    followEdge.current = "start";
+    setHeldEdge(null);
+  }, [opFailed, saveFailed]);
   const tops = { mapUndo: map.edits.undoAt, mapRedo: map.edits.redoAt, editUndo: edit.undoAt, editRedo: edit.redoAt, clipsUndo: clipsHook.undoAt, clipsRedo: clipsHook.redoAt };
   const uSide = undoSide(tops);
   const rSide = redoSide(tops);
@@ -731,9 +737,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   // the Cuts row's edges: a drag (either edge) or ⌥← ⌥→ (the end edge, one beat); the engine snaps, locks and may refuse
   const { moveEdge } = actions;
+  const opState = useRef({ blocked: actions.blocked, busy: actions.busy });
+  opState.current = { blocked: actions.blocked, busy: actions.busy };
   const onCutEdge = useCallback(
     (edge: "start" | "end", from: number, to: number) => {
-      followEdge.current = edge === "start" ? "end" : "start";
+      // blocked: moveEdge only says why; nothing will answer, so nothing is held or followed
+      if (!opState.current.blocked) {
+        followEdge.current = edge === "start" ? "end" : "start";
+        setHeldEdge({ edge, to });
+      }
       moveEdge(from, to);
     },
     [moveEdge],
@@ -789,7 +801,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       // ⌥← ⌥→ (Cuts, a cut selected): move its end edge one beat
       if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && k.moveCutEdge && k.editSel?.kind === "shot") {
         e.preventDefault();
-        if (!e.repeat) k.moveCutEdge(k.editSel.start, e.key === "ArrowRight" ? 1 : -1);
+        // one at a time: a tap while an op is in flight would move an edge that is about to change
+        if (!e.repeat && !k.actions.busy) k.moveCutEdge(k.editSel.start, e.key === "ArrowRight" ? 1 : -1);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1072,8 +1085,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the Cuts row: why each cut is there, and the selected cut's edges drag (not while the edit can't change)
   const cutWhy = useMemo(() => (onCutsStep && mapData ? (sh: Shot) => whyText(sh, mapData) : undefined), [onCutsStep, mapData]);
   const cutEdges = useMemo(
-    () => (onCutsStep && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge } : null),
-    [onCutsStep, mapData, actions.blocked, onCutEdge],
+    () => (onCutsStep && mapData && !actions.blocked ? { grid: mapData.grid, onMove: onCutEdge, held: heldEdge } : null),
+    [onCutsStep, mapData, actions.blocked, onCutEdge, heldEdge],
   );
   const showEditLane = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   const editSlot = showEditLane

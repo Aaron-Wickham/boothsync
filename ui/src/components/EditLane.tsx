@@ -92,6 +92,8 @@ interface Props {
 export interface EdgeDragProps {
   grid: Pick<Grid, "beats">;
   onMove: (edge: "start" | "end", t: number, to: number) => void;
+  /** a dropped edge waiting for the engine's answer: its handle stays there */
+  held?: { edge: "start" | "end"; to: number } | null;
 }
 
 const EDGE_EPS = 1e-3;
@@ -196,6 +198,11 @@ const EditLane = memo(function EditLane(props: Props) {
   const laneRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<EdgeDragState | null>(null);
   const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
+  // the tip is placed once, on focus: a pan, zoom or new edit moves the block from under it
+  useEffect(() => setTip(null), [view.start, view.end, widthPx, shots]);
+  /** ends a drag in progress (its window listeners): also when the lane goes away mid-drag */
+  const endDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => endDrag.current?.(), []);
   // one tab stop (roving tabindex): ← → are the playhead's frame keys, so , . move between shots; while a
   // shot has focus, focus follows the selection they make
   useEffect(() => {
@@ -281,11 +288,14 @@ const EditLane = memo(function EditLane(props: Props) {
     let to = from;
     setDrag({ edge, from, to, beats: beatsTo(from) });
     live.current.onDragActive(true);
+    const pid = e.pointerId;
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
       to = snapEdge(g.grid, at(ev.clientX), lo, hi) ?? from;
       setDrag({ edge, from, to, beats: beatsTo(to) });
     };
     const end = () => {
+      endDrag.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -293,11 +303,14 @@ const EditLane = memo(function EditLane(props: Props) {
       setDrag(null);
       live.current.onDragActive(false);
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
       end();
       if (Math.abs(to - from) > EDGE_EPS) g.onMove(edge, from, to);
     };
-    const cancel = () => end();
+    const cancel = (ev: PointerEvent) => {
+      if (ev.pointerId === pid) end();
+    };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
       // the drag takes this Esc: the selection stays
@@ -305,6 +318,7 @@ const EditLane = memo(function EditLane(props: Props) {
       ev.stopImmediatePropagation();
       end();
     };
+    endDrag.current = end;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
@@ -330,9 +344,11 @@ const EditLane = memo(function EditLane(props: Props) {
   const cut = edgeDrag && selection?.kind === "shot" ? [...picked][0] : undefined;
   const cutIndex = cut ? shots.indexOf(cut) : -1;
   const handles: { edge: "start" | "end"; t: number }[] = [];
+  const held = edgeDrag?.held;
+  const edgeAt = (edge: "start" | "end", t: number) => (drag?.edge === edge ? drag.to : held?.edge === edge ? held.to : t);
   if (cut && widthPx > 0) {
-    if (cutIndex > 0) handles.push({ edge: "start", t: drag?.edge === "start" ? drag.to : cut.start });
-    if (cutIndex < shots.length - 1) handles.push({ edge: "end", t: drag?.edge === "end" ? drag.to : cut.end });
+    if (cutIndex > 0) handles.push({ edge: "start", t: edgeAt("start", cut.start) });
+    if (cutIndex < shots.length - 1) handles.push({ edge: "end", t: edgeAt("end", cut.end) });
   }
   const why = props.why;
 
@@ -421,7 +437,7 @@ const EditLane = memo(function EditLane(props: Props) {
         );
       })}
       {drag && (
-        <span className="edge-readout" data-testid="edge-readout" role="status" style={{ left: `${timeToX(drag.to, view, widthPx)}px` }}>
+        <span className="edge-readout" data-testid="edge-readout" role="status" aria-live="off" style={{ left: `${timeToX(drag.to, view, widthPx)}px` }}>
           {plural(drag.beats, "beat")}
         </span>
       )}
