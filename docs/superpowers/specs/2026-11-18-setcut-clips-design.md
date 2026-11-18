@@ -1,0 +1,229 @@
+# SetCut: the Clips step (vertical Reels and TikToks around a drop)
+
+Date: 2026-11-18. Status: draft, awaiting the user's approval.
+
+Builds on:
+- `2026-11-18-setcut-premiere-export-design.md` (the export this reuses; §6.1 shape of the code, §7.4 what Premiere import taught us). Where the two differ for clips, this doc wins.
+- `2026-11-17-setcut-redesign-design.md` (steps, the editing ladder, voice, one amber per screen, `DESIGN.md`).
+- `2026-11-16-setcut-design.md` §6.9 (best moments and social clips) and §6.10 (format presets). Where this doc and §6.9 differ, this doc wins.
+- The clip bank (Phase 2c): `engine/src/setcut/clips.py`, `ui/src/lib/useClips.ts`, `ui/src/components/ClipList.tsx`.
+
+## 1. Intent
+
+The user posts short vertical videos of their sets to Instagram Reels and TikTok: 15 to 60 seconds around a drop. Today SetCut can save such a moment in the clip bank, but a clip is only a time range: it has no picture of its own, and nothing about it leaves the app. The user finishes everything in Premiere Pro.
+
+This phase makes each clip a small edit of its own, shaped for a phone screen, and gets it into Premiere ready to post after touch-ups, the same way the full set already does.
+
+What the user asked for (settled, not reopened here):
+- A **Clips step** where each clip is vertical **9:16**, **15–60 s around a drop**.
+- Its **length is editable on the beat**.
+- It has **its own cuts and its own Motion**, independent of the full set: changing a clip never changes the full set, and changing the full set never changes a clip.
+- It exports **one clip at a time, or all clips at once as ONE Premiere XML file with one vertical sequence per clip**.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- Pick a clip, see it vertical, change its start and end on the beat, its cuts and its Motion, and frame each camera for a phone screen.
+- One click writes a Premiere XML for one clip, or for every clip, that imports with File › Import into ready 1080×1920 sequences.
+- Each sequence plays exactly what the app showed for that clip: same cuts, cameras, framing and Motion, in sync to within a frame.
+- Reuse what exists: the clip bank, the edit generator, the Cuts and Motion panels and ladder, the export model and XML writer.
+
+**Non-goals (this phase)**
+- Rendering video inside SetCut (posting-ready MP4s). Premiere stays the finishing tool, as for the full set.
+- Automatic reframing that follows the DJ (needs person detection the engine doesn't have; §4.3). Framing is set by hand, once per camera, with a per-cut nudge.
+- Square (1:1) or 4:5 feed formats, YouTube Shorts as a separate preset. Every clip is 1080×1920; the sequence works for Shorts as is.
+- Text overlays, captions, track names, watermark (the user adds these in Premiere).
+- Room sound in clips. A clip carries the master only.
+- Automatic clip ranking or suggestions beyond "a clip for every drop".
+
+**Anti-goals** (failure even if it "works")
+- A clip edit that changes the full set, or a full-set change that silently rewrites a clip.
+- Anything out of sync, or a clip item at an odd speed.
+- The DJ cut out of frame because the 9:16 window was left in the middle of a wide shot and the app didn't show it.
+- A sequence Premiere opens badly: wrong size, the 5.3K picture shown at 100% (cropped), framing lost, missing media.
+- A hand edit (a framing nudge, a camera choice) lost to a re-roll or a length change.
+- The export differing from what the user approved on screen.
+
+## 3. Constraints
+- Personal tool, offline, Apple Silicon Mac. Originals are never copied or changed.
+- Stack unchanged: FastAPI + pydantic engine, React 19 + TS UI, plain CSS on the Booth tokens, `DESIGN.md` voice, one amber per screen.
+- Premiere import facts (`premiere-export-design.md` §7.4), which this export must follow:
+  - keyframe easing is ignored: only linear keys; curves are traced with keys every 0.1 s;
+  - stereo is written as dual-mono left/right track pairs (A1/A2 for the master);
+  - marker colours are dropped: markers are told apart by name;
+  - keyframe times count from the clip's source in-point (the writer handles it);
+  - mixed frame rates work.
+- Tests never touch `~/.setcut`. All suites pass at the end: `cd ui && npx vitest run && npx tsc -b && npm run build`; `cd engine && uv run pytest -q`.
+- Real-data checks on a **copy** of #012, never the original.
+
+## 4. Approaches considered
+
+### 4.1 Where a clip is edited
+- **A. In the Clips step, on the one shared Timeline (chosen).** Opening a clip zooms the timeline to it, greys out the rest, and swaps the Cuts and Motion rows to show the clip's own edit. The side panel holds the clip's ladder (Whole clip › section › cut), reusing the Cuts and Motion controls. The monitor turns vertical. Playback, playhead, zoom and the one undo history carry over as in every other timeline step. Cost: the Timeline learns to show "an edit" that is either the set's or a clip's.
+- B. A separate clip editor screen with its own small timeline. Clearer separation, but duplicates the timeline, transport and panels, and remounts media on every switch (rejected for the same reasons as in the redesign, §4).
+- C. Edit clips in place on the full-set Cuts and Motion steps, as overlays. Breaks the user's "independent of the full set" and confuses what an edit belongs to.
+
+### 4.2 What a clip's edit is
+- **A. Each clip owns a whole edit of its own over its span (chosen).** Stored like the full set's edit (shots, settings, Motion settings), made by the same generator restricted to the clip's span, then edited with the same ops. Independent by construction. Cost: one edit file per clip; a re-analysis that moves beats makes each clip's edit stale separately (handled like the set's, §6.4).
+- B. A clip as overrides on top of the full set's edit (copy on write). Less storage, but every full-set change leaks into clips that haven't overridden that spot: against "independent".
+
+How a new clip's cuts start is the user's call (§10, Q2). This doc assumes **a fresh cut at clip pace** until they answer.
+
+### 4.3 Framing for 9:16
+A 16:9 picture shown 9:16 keeps a window about a third of its width. Where that window sits decides whether the DJ is in frame.
+- **A. By hand: one position per camera, nudged per cut (chosen).** Most cameras in a booth are fixed, so the DJ sits in the same place in every shot from one camera. The user sets each camera's window once (it applies to every clip), and can nudge any single cut. Shown live on the vertical monitor; lands in Premiere as the clip's Position, editable there. Cost: one drag per camera, more if a camera moves around.
+- B. Automatic follow-the-DJ (person detection on proxies, smoothed per cut), as §6.9 planned. Best result for handheld cameras, but a new analysis job and a new model; most of its value is on cameras that move, which the user rarely uses. Deferred, and A's per-cut nudge is what B would later fill in automatically.
+- C. Fit the whole 16:9 picture with blurred bars above and below. No framing work, but looks like a repost, not a Reel.
+
+### 4.4 How the file is made
+- **A. A `clip_sequence()` builder beside `full_set_sequence()`, sharing its pieces, handed to the same `write_xmeml` (chosen).** This is the shape the export was built for (`premiere-export-design.md` §6.1). The writer learns one new parameter: Position (center).
+- B. Reuse `full_set_sequence()` with a "vertical" flag. Its fades, room sound, stand-ins and handles don't apply to clips; a flag would tangle two jobs.
+
+## 5. The Clips step (UI)
+
+**Place**: `/p/:id/clips`, the seventh step, after Export (`⌥7`), on the same mounted Timeline as Drops, Cuts, Motion and Export. `/p/:id/clips/:clipId` opens one clip.
+
+**Done (✓)** once every clip in the bank has been exported since it last changed. Like every step, it never blocks: before an edit of the full set exists, clips still work (they have their own edit); before analysis exists, the strip says "Find your drops first" and links to Drops.
+
+**Strip**
+- No clips: "Make a clip for each drop, or drag across the timeline and press C."
+- Clips, none open: "6 clips. Open one to set its length, cuts and framing, then export."
+- One open: "Set the length on the beat, frame each camera, then export."
+- After export: "Exported. Open Premiere and choose File › Import." (Secondary: Show in Finder.)
+
+### 5.1 The clip list (no clip open)
+- Side panel: today's clip bank list, each row with its name, length ("0:42 · 24 bars"), a vertical thumbnail of its first cut, and its state: "Not exported yet", "Exported", "Changed since export", or "Too long for a Reel: 1:24" / "Too short: 0:11".
+- Row actions stay (rename, delete, jump, play), plus **Open**.
+- **Add a clip for every drop** (adds a clip for each drop not already in the bank; one undo step).
+- Primary (amber): **Export all clips (6)**. Clips outside 15–60 s are left out, and the result says which and why.
+- Timeline: every clip shown as a band in the Songs & sections row, as today.
+
+### 5.2 One clip open
+**Timeline**
+- Zooms to the clip with two bars of context either side; outside the clip is greyed (the Export step's pattern).
+- **Start and End handles** on the full height, like the Export step's, but they snap to **beats** (whole bars with ⇧). They show the length: "0:42 · 24 bars". Keyboard: focus a handle, ←/→ one beat, ⇧←/→ one bar.
+- Length stays within **15–60 s**: a handle stops at the limit and the panel says so ("A Reel is 60 s at most").
+- Rows lit: Music (short), **Cuts** (the clip's own, tall), **Motion** (the clip's own, short). Songs and sections dimmed. Camera lanes collapsed to one line. The full set's cuts are not shown here.
+- Drop lines stay brightest. The drop inside the clip is labelled with where it lands: "Drop at 0:03".
+
+**Monitor**: turns **vertical 9:16**, showing exactly the window that will be exported, with Motion. The rest of the camera picture is shown dimmed around it so the user can see what's cut off. Dragging the picture left or right moves the window (§5.3). A thin safe-area guide (top 14%, bottom 20%, where Reels and TikTok put their buttons and caption) can be toggled ("Show phone buttons"), off by default.
+
+**Side panel** (top to bottom)
+1. **‹ All clips** and the clip's name (rename in place). "0:42 · 24 bars · drop at 0:03".
+2. **Length**: Start and End, each with "1 beat earlier / later" and "1 bar earlier / later" buttons. A note when a handle stops at 15 or 60 s.
+3. **Editing: Whole clip › Drop 2 › Cut 5** (the ladder, trimmed for clips: Whole clip, This section, From here to here, This cut). The same Cuts controls as the Cuts step (Energy, camera mix, re-roll; at a cut: length, split, merge, camera, lock) and the same Motion controls as the Motion step (on/off, strength), each saying where its value comes from ("from whole clip", "this cut").
+4. **Framing**: "GOPRO 1: [◀ ▶] · for every clip" (the camera on screen at the playhead) and, at a cut, "This cut: [◀ ▶] · ↺ Back to GOPRO 1's". Shows a small strip of the whole 16:9 picture with the window marked.
+5. **Sound**: "Fade out at the end: 2 s" (stepper 0–4 s in 0.5 s). The clip starts at full level.
+6. **Export this clip** (amber, primary). Secondary: **Export all clips (6)**. Then the result line as on the Export step: "Saved *SET 012 · Drop 2 2026-11-18 2140.xml* · [Show in Finder] · In Premiere: File › Import."
+
+**One amber per screen**: the primary export button. Handles are text-coloured; the playhead stays amber as everywhere.
+
+### 5.3 Framing, in detail
+- Each camera has one vertical framing for the whole project: the window's centre across the picture, 0 (left edge) to 1 (right edge), default 0.5. It applies to every clip, so framing a camera once frames it everywhere.
+- A cut can carry its own nudge, which locks the cut (as every hand edit does). "↺ Back to the camera's" removes it.
+- Dragging on the monitor sets the camera's framing when the panel is at Whole clip or a section, and the cut's own when the panel is at a cut. The panel says which before the drag: "Dragging frames GOPRO 1 in every clip."
+- The window never leaves the picture: it stops at the edge.
+- Motion zooms around the window's centre; when zoomed in, the window can't drift outside the picture either.
+- 8:7 and 4:3 sources are framed the same way (their full height fills 1920; only left/right moves).
+
+### 5.4 Keys
+- `⌥7` Clips; `⇧C` toggles Clips as today; `C` adds a clip as today.
+- With a clip open: `Esc` back to the list (when nothing else is selected); `[` / `]` move the start / end handle one beat (⇧ one bar) when no cut is selected (with a cut selected they keep their Cuts-step meaning); `F` toggles the phone-buttons guide.
+- Every Cuts and Motion key works on the clip's own edit while a clip is open.
+
+**Mockups**: on the Claude Design canvas (https://claude.ai/artifact/EcgQPcccHC7AfTRRhWv2hz), row "Clips: vertical Reels and TikToks": the clip list, one clip open at the drop, and framing a camera.
+
+## 6. The clip's edit (engine)
+
+### 6.1 Stored data
+- `Clip` (in `project.json`) gains:
+  - `edit_settings: EditSettings` (only `energy`, `ratios` and `part_overrides` are used; kind and song levels don't apply inside a clip),
+  - `effect_settings: EffectSettings` (only `motion` and `parts`),
+  - `fade_out_s: float = 2.0`,
+  - `last_export: LastExport | None`.
+  Old projects load with the defaults.
+- `Project.vertical_framing: dict[camera_id, float]` (0–1, default 0.5): the per-camera window.
+- `Shot.frame_x: float | None`: a cut's own nudge (None = the camera's).
+- Each clip's edit is stored like the set's, in `edits/clips/<clip_id>.json` (same `Edit` model and atomic write). Deleting a clip moves its edit file aside (restored by undo), never deletes it.
+
+### 6.2 Making and changing a clip's edit
+- A clip's edit is made the first time it's needed (opened, or exported), by the existing generator over the clip's span only, with the clip's settings and its own seed. The generator already keeps fixed shots and walks the free time between them, so the span can be expressed as fixed placeholders outside it, or as a `span` argument (builder's call).
+- **Clip pace defaults**: Energy "Faster" (cuts every 4 beats in drops instead of 8), Motion as the full set's whole-set setting. Both editable per clip. (Subject to the user's answer to Q2.)
+- All existing shot ops (lock, unlock, set camera, set length, move edge, split, merge, set Motion, restore) and settings patches work on a clip's edit exactly as on the set's. Plus `set_frame_x` on a cut.
+- **Changing the clip's length**: shortening trims the edit (the cut crossing the new edge is shortened; cuts beyond are dropped). Lengthening generates new cuts only in the added time, keeping every existing cut fixed. Locked cuts are never moved; a locked cut beyond a shortened edge is dropped with an undo step, and the panel says so ("Cut 12 was set by hand and is now outside the clip. Undo to keep it.").
+- The clip's start and end snap to **beats** (not only downbeats as `add_span` does today), and stay within 15–60 s. A clip already outside that range (made before this phase) keeps its span until edited; it can't be exported until it is in range.
+
+### 6.3 Motion
+- Placed by the existing `place_effects` over the clip's own shots, with the clip's `effect_settings`, so drops still zoom harder than the rest.
+
+### 6.4 When the analysis changes
+- Same rule as the full set: each clip's edit carries its own `inputs_hash`; when it no longer matches, the clip is marked "Needs a fresh cut" in the list and the panel offers "Re-cut this clip" (locked cuts kept), exactly as the full set does today. Nothing is regenerated silently.
+- Clips stay keyed by master time; a moved drop does not move a clip.
+
+### 6.5 API
+- `GET /projects/{id}/clips` as today, each clip view gaining `seconds`, `in_range`, `export_state` (`never` | `current` | `changed`), `stale`.
+- `PATCH /projects/{id}/clips` gains ops: `set_span {id, start, end}` (beat-snapped, 15–60 s, trims or extends the edit, one undo step), `set_fade_out {id, seconds}`, `add_every_drop {}`.
+- `GET|POST|PATCH /projects/{id}/clips/{clip_id}/edit[...]`: the same routes as `/edit` (`GET`, `POST /generate`, `PATCH /settings`, `PATCH /effects`, `PATCH /shots`), on the clip's edit. Built by giving `EditService` an edit target (the set, or a clip id), not by copying it.
+- `PATCH /projects/{id}/framing {camera_id: x}`.
+- `POST /projects/{id}/export/clips {ids: [...] | "all"}` → `{path, exported: [...], skipped: [{id, reason}], warnings}`. Synchronous.
+- All clip changes join the Timeline's one undo history.
+
+## 7. The clip export (engine)
+
+### 7.1 One sequence per clip
+`clip_sequence(project, clip, clip_edit, analysis) -> ExportSequence`, pure, in `setcut/export/clip.py`, sharing `full_set.py`'s frame maths, chapter splits, drift-corrected in-points and media table (moved to a shared module where needed, not copied).
+- **Size**: 1080×1920, the project's frame rate (as the full set; mixed source rates work).
+- **Time 0 = the clip's start.** Frames as in the full set: each cut edge rounded once and shared by both neighbours; in-points from the rounded frame's time; speed always 100%.
+- **V1**: the clip's cuts, linked to the original files. No stand-ins, no stretching: the clip is cut exactly at its start and end. A cut without footage stays empty (black) with a "No footage here" marker.
+- **Scale** per cut: the fit for 9:16, `max(1080 / w, 1920 / h)` (5312×2988 → 64.3%), times Motion's `scale_from` → `scale_to` as two linear keys per cut (as the full set).
+- **Position** per cut: from the cut's `frame_x` or its camera's framing, as Premiere's Motion › Position (FCP7 `center`), constant over the cut. The exact units are settled by the import check (§8.1).
+- **A1/A2**: the master as a left/right pair over the clip's span, starting at full level with a 2-frame rise (no click), and the fade out traced as keys every 0.1 s with the export's existing curve (`fades.py`).
+- **Markers**: sections and drops inside the clip, named as on the full set; "Colour" at frame 0 with the per-camera LUT note; "No footage here" where needed.
+- **Name**: the clip's name, e.g. "Song 3 · Drop 2".
+
+### 7.2 The file
+- One clip: `exports/<project name> · <clip name> <YYYY-MM-DD HHmm>.xml`. All clips: `exports/<project name> clips <YYYY-MM-DD HHmm>.xml`, one sequence per clip in list order. Never overwrites. Each exported clip's `last_export` is set (path, time, fingerprint of its sequence), which drives "Exported" / "Changed since export" and the step's ✓.
+- Media paths, frame rate and audio as in `premiere-export-design.md` §6.7.
+
+## 8. How we'll know it works
+
+### 8.1 Premiere import check (first, before the bulk of the work)
+As for the full set, the builder hand-writes a tiny XML from #012's real files: two 1080×1920 sequences in one file, each with two cuts, one with a Position offset and a Scale ramp, a master fade out, and a marker. Imported into Premiere Pro 2026 in a **scratch project** (the user has allowed computer control of Premiere for this; the builder says when it starts), to settle:
+- that several sequences in one file arrive as several sequences;
+- the Position (`center`) units and that the window lands where the app shows it;
+- 64.3% scale on a 1080×1920 sequence.
+Findings go into this doc as §8.4, like the export's §7.4.
+
+### 8.2 Tests
+- Engine: clip span generation and beat snapping (15–60 s limits), length changes (trim, extend, locked cuts), independence (a clip op never changes the set's edit or another clip's, and the reverse), framing defaults and nudges, `clip_sequence` (sizes, fit, Position, shared edges, in-points, chapter splits, master fade keys, markers), the multi-sequence file against a small golden file, the export route's skipped clips.
+- UI: list states, open/close, handles (drag and keys, limits), the vertical monitor's window, framing drag at camera and cut level, export one / all, done state, undo across clip ops.
+- All existing tests keep passing.
+
+### 8.3 Check by eye
+On a **copy** of #012 with `SETCUT_HOME` in a scratch folder: add a clip for every drop, open two, change one's length and cuts and framing, export one, then export all, and import the file into Premiere in a scratch project. Check: one 1080×1920 sequence per clip; cuts, framing and Motion match the app at the drop; sync holds; the fade out sounds as in the app; the full set's export is unchanged.
+
+## 9. Calls made in this design (for the user to check)
+- **Clips are edited on the shared timeline**, zoomed to the clip, with the monitor turned vertical. Cost: the full set's cuts aren't visible while a clip is open.
+- **Each clip owns a whole edit**, made by the same generator over its span. Cost: a re-analysis may ask to re-cut each clip separately.
+- **Framing by hand, once per camera, nudged per cut; no automatic follow-the-DJ this phase.** Cost: a camera that moves a lot needs nudges cut by cut.
+- **Framing is shared by every clip**: frame GOPRO 1 once, it's framed in every clip. Cost: a different window for one clip means nudging its cuts.
+- **The length snaps to beats (bars with ⇧) and stays within 15–60 s**, hard limits. Cost: a 75 s clip for TikTok isn't possible here; stretch it in Premiere.
+- **Clips carry the master only**, no room sound; they start at full level and fade out over 2 s (editable 0–4 s).
+- **No picture fades** in clips (Reels loop).
+- **A new clip's cuts start fresh at a faster pace** ("Faster" energy) until the user answers Q2.
+- **Every export writes a new file**, never overwriting. "Export all" skips clips outside 15–60 s and says which.
+- **The Clips step is done when every clip is exported since it last changed.**
+- **"Add a clip for every drop"** is the only automatic clip-making this phase.
+- **Deleting a clip keeps its edit file aside**, so undo brings the clip back with its cuts.
+
+## 10. The user's questions (to be answered before approval)
+- **Q1. Where should the drop land in a new clip?** (a) Early: about 2 bars of build, so the drop hits around 3 s in, the hook-first shape the original design described; (b) as the clip bank does today: 8 bars of build first, so the drop lands about 15 s in. Either way the length is editable afterwards.
+- **Q2. A new clip's cuts:** (a) start fresh, cut faster than the full set (about twice as often); (b) start as a copy of the full set's cuts at that spot, then independent.
+- **Q3. Framing:** set by hand once per camera with a nudge per cut (this doc), and automatic follow-the-DJ later, or is automatic framing needed now?
+
+## 11. Left to the builder
+- Exact XML for Position, within what Premiere imports (§8.1).
+- How `EditService` takes an edit target; how the generator is restricted to a span.
+- How the monitor draws the vertical window and the dimmed surround, and the framing drag's hit area.
+- Thumbnails in the list (a proxy frame cropped to the window is enough).
+- Copy for the Tour, InfoTips and warnings, following the voice rules.
