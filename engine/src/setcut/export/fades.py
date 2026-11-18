@@ -81,6 +81,21 @@ def room_gain(t: T, p: FadePlan) -> T:
     return float(out) if scalar else out
 
 
+def edge_ramp(t: T, sound_start: float | None, sound_end: float | None, p: FadePlan) -> T:
+    """The room sound's own ramps where it starts after S or ends before E (the camera's sound doesn't
+    reach the handle): up from silence over the room fade from its first moment, down to silence over
+    the room fade to its last, on the same curve. 1 elsewhere, and when the sound reaches the handle (None)."""
+    scalar = np.isscalar(t)
+    c = CROSSFADE_CURVE
+    tt = t if scalar else np.asarray(t, dtype=float)
+    out = np.ones_like(tt, dtype=float) if not scalar else 1.0
+    if sound_start is not None:
+        out = np.minimum(out, _ramp_up(tt, sound_start, sound_start + p.room, c))
+    if sound_end is not None:
+        out = np.minimum(out, _ramp_up(tt, sound_end, sound_end - p.room, c))
+    return float(out) if scalar else out
+
+
 def master_gain(t: T, p: FadePlan) -> T:
     scalar = np.isscalar(t)
     c = CROSSFADE_CURVE

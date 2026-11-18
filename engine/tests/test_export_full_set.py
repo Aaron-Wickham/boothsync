@@ -276,11 +276,14 @@ def test_markers():
     seq = _seq(p, [_shot(100.0, 400.0)], _analysis(songs, parts, drops))
     by = {(m.name, m.frame) for m in seq.markers}
     assert ("Opener", f(100.0)) in by and ("Song 2", f(250.0)) in by
-    for name, t in [("Calm", 100), ("Build", 150), ("Drop 1", 200), ("Groove", 250), ("Drop 2", 300), ("Mix", 350)]:
+    # drops are named as the app names them: per song, "{song} · Drop {k}"; a drop section starting on a
+    # drop is that one marker
+    for name, t in [("Calm", 100), ("Build", 150), ("Opener · Drop 1", 200), ("Groove", 250),
+                    ("Song 2 · Drop 1", 300), ("Mix", 350)]:
         assert (name, f(float(t))) in by
-    assert ("Drop 1", f(200.0)) in by and ("Drop 2", f(300.0)) in by
-    assert sum(1 for m in seq.markers if m.name.startswith("Drop")) == 2  # one marker per frame, no hidden drop
-    frames = [m.frame for m in seq.markers if m.name.startswith("Drop")]
+    drop_markers = [m for m in seq.markers if "Drop" in m.name]
+    assert len(drop_markers) == 2  # one marker per drop, no hidden drop
+    frames = [m.frame for m in drop_markers]
     assert len(frames) == len(set(frames))
     colour = next(m for m in seq.markers if m.name == "Colour")
     assert colour.frame == 0
@@ -437,3 +440,124 @@ def test_room_fade_end_keys_land_inside_their_items():
     assert _keys(outro, "level")[0].frame >= outro.start
     for it in room:
         assert it.src_out - it.src_in == it.end - it.start
+
+
+def test_drop_markers_use_the_apps_names_and_never_collide():
+    # five drops over two songs; drop sections start at drops 1 and 4
+    p = _basic()
+    songs = [
+        EffectiveSong(id="s1", start=100.0, end=250.0, bpm=128.0, name="Opener"),
+        EffectiveSong(id="s2", start=250.0, end=400.0, bpm=128.0),
+    ]
+    drops = [EffectiveDrop.model_construct(id=f"d{i}", t=t, visible=True)
+             for i, t in enumerate([120.0, 160.0, 200.0, 280.0, 330.0], start=1)]
+    parts = [
+        EffectivePart(id="p1", kind="calm", start=100.0, end=120.0, name="Warm-up"),
+        EffectivePart(id="p2", kind="drop", start=120.0, end=250.0),
+        EffectivePart(id="p3", kind="build", start=250.0, end=280.0),
+        EffectivePart(id="p4", kind="drop", start=280.0, end=400.0, name="Big one"),
+    ]
+    seq = _seq(p, [_shot(100.0, 400.0)], _analysis(songs, parts, drops))
+    names = [m.name for m in seq.markers if m.name not in ("Colour",)]
+    want = [("Opener · Drop 1", 120), ("Opener · Drop 2", 160), ("Opener · Drop 3", 200),
+            ("Song 2 · Drop 1", 280), ("Song 2 · Drop 2", 330)]
+    by = {(m.name, m.frame) for m in seq.markers}
+    for name, t in want:
+        assert (name, f(float(t))) in by
+    drop_names = [n for n in names if "Drop" in n]
+    assert drop_names == [n for n, _ in want]  # every drop once, no duplicate names
+    assert len(set(names)) == len(names)
+    assert ("Warm-up", f(100.0)) in by and ("Build", f(250.0)) in by
+    assert not [m for m in seq.markers if m.frame in (f(120.0), f(280.0)) and "Drop" not in m.name]
+
+
+def _scale_keys(item):
+    return next(x for x in item.params if x.name == "scale").keys
+
+
+def test_stretched_first_and_last_cut_motion_ramps_from_their_own_picture():
+    # GOPRO 1's recording has picture [92, 405]: a stand-in (c2) covers [85, 92] and [405, 415]
+    c1 = Camera(id="c1", label="c1", recordings=[_rec("r1", [("a.mp4", 313.0)])])
+    c2 = Camera(id="c2", label="c2", recordings=[_rec("r2", [("b.mp4", 1000.0)])])
+    p = _project([c1, c2], {"r1": _sync(92.0), "r2": _sync(0.0)})
+    m_in = ShotEffect(kind="motion", start=100.0, end=200.0, amount=0.12, scale_from=1.0, scale_to=1.12)
+    m_out = ShotEffect(kind="motion", start=200.0, end=400.0, amount=0.1, scale_from=1.1, scale_to=1.0)
+    seq = _seq(p, [_shot(100.0, 200.0, effects=[m_in]), _shot(200.0, 400.0, effects=[m_out])])
+    v1 = seq.video[0]
+    assert [i.name for i in v1] == ["b.mp4", "a.mp4", "a.mp4", "b.mp4"]
+    stand0, first, last, stand1 = v1
+    assert _scale_keys(stand0) == [] and _scale_keys(stand1) == []
+    # the stretched first cut runs [92, 200]: its Motion over that whole span (the app: 1.0 at 92, 1.12 at 200)
+    k = _scale_keys(first)
+    assert (first.start, first.end) == (f(92.0), f(200.0))
+    assert [x.frame for x in k] == [f(92.0), f(200.0) - 1]
+    assert [round(x.value, 3) for x in k] == [100.0, 112.0]
+    # the stretched last cut runs [200, 405]
+    k = _scale_keys(last)
+    assert (last.start, last.end) == (f(200.0), f(405.0))
+    assert [x.frame for x in k] == [f(200.0), f(405.0) - 1]
+    assert [round(x.value, 3) for x in k] == [110.0, 100.0]
+    # Premiere's straight line through those keys meets the app's eased curve halfway (smoothstep(0.5) = 0.5)
+    mid = f(146.0)
+    k0 = _scale_keys(first)
+    v_mid = k0[0].value + (k0[1].value - k0[0].value) * (mid - k0[0].frame) / (k0[1].frame - k0[0].frame)
+    assert v_mid == pytest.approx(106.0, abs=0.01)
+
+
+def test_stretched_cut_without_stand_in_ramps_over_the_whole_stretch():
+    p = _basic()
+    mo = ShotEffect(kind="motion", start=100.0, end=400.0, amount=0.12, scale_from=1.0, scale_to=1.12)
+    item = _seq(p, [_shot(100.0, 400.0, effects=[mo])]).video[0][0]
+    k = _scale_keys(item)
+    assert [x.frame for x in k] == [0, round((E - S) * FPS) - 1] and item.end == round((E - S) * FPS)
+    assert [round(x.value, 3) for x in k] == [100.0, 112.0]
+
+
+def test_no_footage_first_and_last_cut_get_stand_ins_for_the_stretch():
+    c1 = Camera(id="c1", label="c1", recordings=[_rec("r1", [("a.mp4", 2000.0)])])
+    p = _project([c1], {"r1": _sync(0.0)})
+    gap0 = Shot(start=100.0, end=150.0, camera_id=None, recording_id=None, cut="beat", flags=["no_footage"])
+    gap1 = Shot(start=350.0, end=400.0, camera_id=None, recording_id=None, cut="beat", flags=["no_footage"])
+    seq = _seq(p, [gap0, _shot(150.0, 350.0), gap1])
+    v1 = seq.video[0]
+    assert [(i.start, i.end) for i in v1] == [(0, f(100.0)), (f(150.0), f(350.0)), (f(400.0), seq.duration)]
+    assert [m.frame for m in seq.markers if m.name == "No footage here"] == [f(100.0), f(350.0)]
+    assert all(_scale_keys(i) == [] for i in v1)
+
+
+def test_room_sound_that_starts_after_the_start_fades_in_from_its_own_start():
+    # the room camera's sound (and picture) runs [99.5, 400.5]: the 1 s minimum lead puts S at 99
+    cam = Camera(id="c1", label="c1", recordings=[_rec("r1", [("a.mp4", 301.0)])])
+    p = _project([cam], {"r1": _sync(99.5)})
+    s = ExportSettings(room_camera_id="c1")
+    a = _analysis()
+    seq = full_set_sequence(p, [_shot(100.0, 400.0)], a, s, (0.0, 0.0))
+    start = 99.0
+
+    def fr(t):
+        return round((t - start) * FPS)
+
+    intro, outro = seq.audio[1][0], seq.audio[1][-1]
+    assert intro.start == fr(99.5)
+    k = _keys(intro, "level")
+    assert k[0].frame == intro.start and k[0].value == pytest.approx(0.0)
+    half = next(x for x in k if x.frame == fr(100.0))  # half way up its own 1 s ramp, the crossfade not yet begun
+    assert half.value == pytest.approx(0.7071, abs=1e-3)
+    assert next(x.value for x in intro.params if x.name == "level") == pytest.approx(0.0)
+    assert outro.end == fr(400.5)
+    k = _keys(outro, "level")
+    assert k[-1].frame == outro.end - 1 and k[-1].value == pytest.approx(0.0, abs=1e-6)
+    # keys are sampled every 0.1 s from the outro's first frame, so the one on 400.0 is a sample a hair earlier
+    assert next(x for x in k if x.frame == fr(400.0)).value == pytest.approx(0.7071, abs=0.03)
+    assert [x.value for x in k if x.frame >= fr(400.0)] == sorted((x.value for x in k if x.frame >= fr(400.0)), reverse=True)
+
+
+def test_music_needs_a_few_frames_between_the_two_crossfades():
+    p = _basic()
+    s = ExportSettings(crossfade_s=2.0)
+    with pytest.raises(ValueError, match="crossfade"):
+        limits(p, s, (100.0, 104.14))
+    span = (100.0, 104.15)
+    seq = _seq(p, [_shot(100.0, 104.15)], _analysis(span=span), s)
+    intro, outro = seq.audio[1]
+    assert intro.end <= outro.start  # the two room items on one track never overlap

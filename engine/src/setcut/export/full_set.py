@@ -16,16 +16,22 @@ from pathlib import PurePath
 from pydantic import BaseModel
 
 from setcut.analysis.effective import EffectiveAnalysis
-from setcut.edit.footage import PLACED, recording_spans
+from setcut.edit.footage import recording_spans
 from setcut.edit.models import Shot
-from setcut.export.fades import FadePlan, fade_keys, fade_plan, master_gain, picture_opacity, room_gain
+from setcut.export.fades import (
+    FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain,
+)
 from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Marker, Media, Param, rate_of
 from setcut.project.models import ExportSettings, Fps, MediaInfo, Project, Recording
 from setcut.sync.service import default_project_fps, to_master, to_recording
 
 NO_FOOTAGE = "No footage here"
 _EPS = 1e-9
-_LABEL = {"calm": "Calm", "build": "Build", "groove": "Groove", "mix": "Mix"}
+# the music must leave this much between the end of the first crossfade and the start of the second:
+# at least 3 frames at any rate from 23.976 fps up, so the two room items on one track never overlap
+# once each reaches a frame over its inner edge (_reach_fade_key)
+MIN_GAP_S = 0.15
+_LABEL = {"calm": "Calm", "build": "Build", "groove": "Groove", "drop": "Drop", "mix": "Mix"}
 _COLOUR = {
     "standard": "no LUT",
     "gp_log": "GP-Log: apply GoPro's Log to Rec.709 LUT",
@@ -63,7 +69,7 @@ class Effective(BaseModel):
 
 def _check_span(settings: ExportSettings, music_span: tuple[float, float]) -> None:
     m0, m1 = music_span
-    if m1 - settings.crossfade_s < m0 + settings.crossfade_s:
+    if (m1 - settings.crossfade_s) - (m0 + settings.crossfade_s) < MIN_GAP_S - _EPS:
         raise ValueError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
 
 
@@ -104,17 +110,13 @@ def default_room_camera(project: Project, music_span: tuple[float, float]) -> st
     return cams[0].camera_id if cams else None
 
 
-def _room_id(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> str | None:
+def room_camera_for(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> str | None:
+    """The camera whose sound is the room sound: the chosen one if it has sound, else the default."""
     cams = {c.camera_id: c for c in room_cameras(project, music_span)}
     chosen = cams.get(settings.room_camera_id) if settings.room_camera_id else None
     if chosen is not None and chosen.has_sound:
         return chosen.camera_id
     return default_room_camera(project, music_span)
-
-
-def room_camera_for(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> str | None:
-    """The camera whose sound is the room sound: the chosen one if it has sound, else the default."""
-    return _room_id(project, settings, music_span)
 
 
 def limits(project: Project, settings: ExportSettings, music_span: tuple[float, float]) -> Limits:
@@ -126,7 +128,7 @@ def limits(project: Project, settings: ExportSettings, music_span: tuple[float, 
     ends = [b for _, b in spans.values()]
     first = min(starts) if starts else m0
     last = max(ends) if ends else m1
-    room = _room_id(project, settings, music_span)
+    room = room_camera_for(project, settings, music_span)
     reach = _sound_reach(project, room) if room else None
     if reach:
         first, last = max(first, reach[0]), min(last, reach[1])
@@ -257,11 +259,18 @@ def _merge(keys: list[Keyframe]) -> list[Keyframe]:
 def _zone_keys(
     b: _Builder, item: ClipItem, zones: list[tuple[float, float]], fn: Callable[[float], float], scale: float
 ) -> list[Keyframe]:
-    """Fade keys over the parts of `zones` this item overlaps, clamped into the item's frames."""
+    """Fade keys over the parts of `zones` this item overlaps, clamped into the item's frames.
+    Overlapping zones are keyed as one stretch, so frames only ever increase."""
     t0, t1 = b.time(item.start), b.time(item.end)
     last = item.end - 1
+    union: list[tuple[float, float]] = []
+    for z0, z1 in sorted(zones):
+        if union and z0 <= union[-1][1] + _EPS:
+            union[-1] = (union[-1][0], max(union[-1][1], z1))
+        else:
+            union.append((z0, z1))
     keys: list[Keyframe] = []
-    for z0, z1 in zones:
+    for z0, z1 in union:
         w0, w1 = max(z0, t0), min(z1, t1)
         if w1 - w0 < _EPS:
             continue
@@ -339,14 +348,22 @@ def _video_items(
             continue
         rec = _shot_recording(b, shot)
         pieces = b.pieces(rec, ta, tb, fa, fb) if rec else []
-        if n == 0 and pieces:
-            items += _lead_in(b, shot.camera_id, pieces[0].start, media_id, width, height)
+        # the first cut, stretched back to S, starts where its own picture does (stand-ins before that);
+        # without picture of its own (no footage) the stand-ins fill up to the cut itself, which stays black
+        first = (pieces[0].start if pieces else max(fa, b.frame(shot.start)))
+        last = (pieces[-1].end if pieces else min(fb, b.frame(shot.end)))
+        if n == 0:
+            items += _lead_in(b, shot.camera_id, first, media_id, width, height)
+        # Motion runs over the cut as it lands: a stretched first / last cut from its own first frame to
+        # its own last (the app re-spans it the same way, lib/exportPicture.ts)
+        ra = min(first, max(fa, b.frame(shot.start))) if n == 0 else fa
+        rb = max(last, min(fb, b.frame(shot.end))) if n == len(live) - 1 else fb
         motion = _motion(shot)
         for p in pieces:
             fit = _fit(p.rec.media[p.file], width, height)
-            items.append(_video_item(p, media_id(p.rec, p.file), fit, motion, fa, fb))
-        if n == len(live) - 1 and pieces:
-            items += _tail_out(b, shot.camera_id, pieces[-1].end, fb, media_id, width, height)
+            items.append(_video_item(p, media_id(p.rec, p.file), fit, motion, ra, rb))
+        if n == len(live) - 1:
+            items += _tail_out(b, shot.camera_id, last, fb, media_id, width, height)
     return items
 
 
@@ -464,26 +481,39 @@ def _room_items(
     b: _Builder, project: Project, settings: ExportSettings, span: tuple[float, float], plan: FadePlan,
     db: tuple[float, float], media_id,
 ) -> list[ClipItem]:
-    cam_id = _room_id(project, settings, span)
+    cam_id = room_camera_for(project, settings, span)
     if cam_id is None:
         return []
-    zones = [
-        (plan.start, plan.start + plan.room), (plan.music_start, plan.music_start + plan.cross),
-        (plan.music_end - plan.cross, plan.music_end), (plan.end - plan.room, plan.end),
-    ]
     out: list[ClipItem] = []
     for intro, (t0, t1), gain_db in ((True, (plan.start, plan.music_start + plan.cross), db[0]),
                                      (False, (plan.music_end - plan.cross, plan.end), db[1])):
         scale = 10 ** (gain_db / 20)
         pieces = b.camera_pieces(cam_id, t0, t1, need_sound=True)
+        if not pieces:
+            continue
+        # sound that starts after S (or ends before E) rises from its own first moment (sinks to its last)
+        lo = b.time(pieces[0].start) if intro and pieces[0].start > b.frame(plan.start) else None
+        hi = b.time(pieces[-1].end) if not intro and pieces[-1].end < b.frame(plan.end) else None
+        zones = [
+            (plan.start, plan.start + plan.room), (plan.music_start, plan.music_start + plan.cross),
+            (plan.music_end - plan.cross, plan.music_end), (plan.end - plan.room, plan.end),
+        ]
+        if lo is not None:
+            zones.append((lo, lo + plan.room))
+        if hi is not None:
+            zones.append((hi - plan.room, hi))
+
+        def gain(t: float, lo=lo, hi=hi) -> float:
+            return room_gain(t, plan) * edge_ramp(t, lo, hi, plan)
+
         for p in pieces:
             _reach_fade_key(b, p, t0, t1, intro)
             item = ClipItem(
                 name=_name(p.rec.media[p.file].path), media_id=media_id(p.rec, p.file), start=p.start, end=p.end,
                 src_in=p.src_in, src_out=p.src_out,
             )
-            keys = _zone_keys(b, item, zones, lambda t: room_gain(t, plan), scale)
-            level = room_gain(b.time(item.start), plan) * scale
+            keys = _zone_keys(b, item, zones, gain, scale)
+            level = gain(b.time(item.start)) * scale
             item.params.append(Param(name="level", value=level, keys=keys))
             out.append(item)
     return out
@@ -503,6 +533,30 @@ def _colour_comment(project: Project) -> str:
     return "\n".join(lines)
 
 
+def _drop_names(songs: list, drops: list) -> list[tuple]:
+    """(drop, name) for each visible drop, in time order."""
+    visible = sorted((d for d in drops if d.visible), key=lambda d: d.t)
+
+    def song_of(t: float) -> int | None:
+        for i, s in enumerate(songs):
+            if s.start - 1e-6 <= t < s.end - 1e-6:
+                return i
+        if songs and abs(t - songs[-1].end) <= 1e-6:
+            return len(songs) - 1
+        return None
+
+    out = []
+    count: dict[int, int] = {}
+    for n, d in enumerate(visible, start=1):
+        i = song_of(d.t)
+        if i is None:  # outside every song the app counts across the set
+            out.append((d, f"Drop {n}"))
+            continue
+        count[i] = count.get(i, 0) + 1
+        out.append((d, f"{songs[i].name or f'Song {i + 1}'} · Drop {count[i]}"))
+    return out
+
+
 def _markers(
     b: _Builder, project: Project, video: list[ClipItem], a: EffectiveAnalysis, duration: int
 ) -> list[Marker]:
@@ -513,18 +567,19 @@ def _markers(
         if 0 <= fr <= duration:
             out.append(Marker(frame=fr, name=name, comment=comment))
 
-    for n, song in enumerate(sorted(a.songs, key=lambda x: x.start), start=1):
+    songs = sorted(a.songs, key=lambda x: x.start)
+    for n, song in enumerate(songs, start=1):
         add(song.start, song.name or f"Song {n}")
-    drops = 0
+    # drops by the name the app shows: "{song} · Drop {k}", k counting the song's visible drops
+    # (ui/src/lib/songMap.ts dropNumber / clip names), so names never repeat across the set
     drop_frames: set[int] = set()
+    for d, name in _drop_names(songs, a.drops):
+        drop_frames.add(b.frame(d.t))
+        add(d.t, name)
+    # sections by their own label (the user's name, else the kind); one starting on a drop is that drop's marker
     for part in sorted(a.parts, key=lambda x: x.start):
-        if part.kind == "drop":
-            drops += 1
-            drop_frames.add(b.frame(part.start))
-        add(part.start, part.name or (f"Drop {drops}" if part.kind == "drop" else _LABEL[part.kind]))
-    for n, d in enumerate(sorted((d for d in a.drops if d.visible), key=lambda d: d.t), start=1):
-        if b.frame(d.t) not in drop_frames:  # a drop section starting on the drop already says "Drop N"
-            add(d.t, f"Drop {n}")
+        if b.frame(part.start) not in drop_frames:
+            add(part.start, part.name or _LABEL[part.kind])
     cursor = 0
     for item in sorted(video, key=lambda i: i.start):
         if item.start > cursor:

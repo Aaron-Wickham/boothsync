@@ -43,12 +43,12 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 2. **One file, one sequence** for the full set, at the project's resolution and frame rate (16:9; UHD 3840×2160 by default).
    - **V1**: the finished cut, one clip item per cut, linked to the **original** camera files, each with its own drift-corrected source in-point. No speed changes.
    - **Motion** as editable Scale keyframes.
-   - **A1**: the master audio.
+   - **A1/A2**: the master audio (each stereo sound lands as a left/right pair of tracks: see §7.4).
    - **Sequence markers**: songs, sections, drops.
    - **V2 and up**: empty, for the user's logo, intro and outro graphics.
    - **Colour**: not baked. Originals are linked; a marker says which LUT each camera needs.
 3. **Fades**, built in:
-   - The user picks the room-sound camera (its mic). Room sound goes on **A2**, the master on A1.
+   - The user picks the room-sound camera (its mic). Room sound goes on **A3/A4**, the master on A1/A2 (left/right pairs, §7.4).
    - Start and end are adjustable. Default start: **15 s before the music starts**; default end: **15 s after the music ends** (counted from the music, not the master file: confirmed by the user); both move in whole seconds. If no camera has picture that early or late, they stop at the first or last moment with picture.
    - **Intro**: picture fades up from black while the room sound rises from silence; then the room sound crossfades into the master as the music starts.
    - **Outro**: the room sound rises and crossfades with the end of the master, then sinks to silence exactly as the picture fades to black. Sound and picture finish together.
@@ -115,22 +115,22 @@ Next after this (not this phase): a Clips step where each 15–60 s vertical cli
 - **Source in-point per cut**: `to_recording(sync, cut start)` (offset + nudge + drift, the existing model), rounded to the nearest source frame. Drift then builds up only inside one cut: at the worst seen on #012 (26 ppm) that is under 1 ms over a 24 s cut. Clip speed is always 100%.
 - **GoPro chapters**: a recording is several files played end to end. A cut that crosses a chapter boundary becomes two clip items, back to back, invisible in playback.
 - **Cuts without footage** (`no_footage`): left empty on V1 (black), with a marker "No footage here".
-- **Video clip items carry no camera audio.** Only V1 picture is linked; camera sound appears only as the room sound on A2.
+- **Video clip items carry no camera audio.** Only V1 picture is linked; camera sound appears only as the room sound on A3/A4.
 
 ### 6.3 The fades
-Times below are master times; S and E are the start and end handles; M0 and M1 are the music's start and end (`analysis.music_span`). Durations: picture fade `p` (1 s), room fade `r` (1 s), crossfade `x` (2 s).
+Times below are master times; S and E are the start and end handles; M0 and M1 are the music's start and end (`analysis.music_span`). Durations: picture fade `p` (1 s), room fade `r` (1 s), crossfade `x` (2 s). Tracks as written (§7.4): the master on A1/A2, the room sound on A3/A4, each a left/right pair.
 
-| | Picture (V1 opacity) | Room sound (A2) | Master (A1) |
+| | Picture (V1 opacity) | Room sound (A3/A4) | Master (A1/A2) |
 |---|---|---|---|
 | Intro | 0 → 100% over [S, S+p] | silent → full over [S, S+r]; full until M0; full → silent over [M0, M0+x] | silent → full over [M0, M0+x] |
 | Outro | 100 → 0% over [E−p, E] | silent → full over [M1−x, M1]; full until E−r; full → silent over [E−r, E] | full → silent over [M1−x, M1] |
 
 - The crossfade **starts at the music's first beat** and **ends at its last**, so the master is never faded down while it carries the music, and the room sound is never faded down before the master has taken over: no dip.
 - **One curve**: every fade uses the same shape, rising g(u) and falling g(1 − u), where u runs 0→1 over the fade; the outro's curves are the intro's played backwards, and picture opacity uses the same curve. The starting shape is equal-power, g(u) = sin(π/2 · u), which keeps the level even when the two sounds are unrelated. But the room mic hears the PA, and sync lines it up with the master, so near the music the two are partly the same sound, and equal-power can bump up by as much as 3 dB in the middle. So the builder measures the mixed level across both crossfades on #012 and picks between equal-power and the equal-gain S-curve g(u) = sin²(π/2 · u) (just as smooth, level for identical sounds), whichever stays flatter. The goal: the mixed level stays within 1 dB of a straight line from one side's level to the other's.
-- **Room loudness is matched to the master** at each handover: the engine measures both in the 5 s around M0 (and M1) and sets one gain on each A2 clip item so the room sound arrives at the master's loudness. Without this a GoPro mic can sit 10 dB away from the desk feed and the crossfade jumps. The gain is a plain clip level in Premiere, easy to change there; the preview mix uses the same gain.
+- **Room loudness is matched to the master** at each handover: the engine measures both in the 5 s around M0 (and M1) and sets one gain on each room clip item so the room sound arrives at the master's loudness. Without this a GoPro mic can sit 10 dB away from the desk feed and the crossfade jumps. The gain is a plain clip level in Premiere, easy to change there; the preview mix uses the same gain.
 - Defaults are the user's (1 s, 1 s, 2 s). Each stays editable in the app and lands as keyframes in Premiere.
-- **Room sound clip items**: two on A2, one for the intro [S, M0+x] and one for the outro [M1−x, E], from the chosen camera's own files with drift-corrected in-points. Nothing on A2 between them.
-- **Master**: one clip item on A1 from the master's start to its end, at 100%; it simply sits later in the sequence when S is before the master begins (as on #012).
+- **Room sound clip items**: two on A3/A4, one for the intro [S, M0+x] and one for the outro [M1−x, E], from the chosen camera's own files with drift-corrected in-points. Nothing on A3/A4 between them.
+- **Master**: one clip item on A1/A2 from the master's start to its end, at 100%; it simply sits later in the sequence when S is before the master begins (as on #012).
 - **Picture before and after the edit**: the edit's first cut is extended back to S and its last cut forward to E, on the same camera. Where that camera has no picture, the camera with picture there takes over, with a cut where the first camera's picture begins.
 
 ### 6.4 Start and end limits
@@ -147,8 +147,8 @@ Times below are master times; S and E are the start and end handles; M0 and M1 a
 
 ### 6.6 Markers and notes
 - **Songs**: a marker at each song start, named by the song's name ("Song 3" if unnamed).
-- **Sections**: a marker at each section start: "Drop 2", "Build", "Calm"…
-- **Drops**: a marker at each drop, named "Drop N", with a distinct colour where Premiere supports marker colours from XML.
+- **Sections**: a marker at each section start, by its own label: the user's name for it, else its kind ("Build", "Calm"…).
+- **Drops**: a marker at each drop, named as the app names it, "{song} · Drop {k}" (k counts the song's drops), so no two share a name. A section that starts on a drop is that one drop marker. (Marker colours don't survive the import, §7.4.)
 - **Colour**: one marker at frame 0 named "Colour", its comment listing each camera and what it needs: "GOPRO 1: standard colour, no LUT" / "GOPRO 2: GP-Log → apply GoPro's Log-to-Rec.709 LUT" / HDR: "HLG: tone-map to Rec.709".
 - **No footage**: as in §6.2.
 
@@ -159,11 +159,11 @@ Times below are master times; S and E are the start and end handles; M0 and M1 a
 - Frame rate written the way Premiere expects (29.97 = timebase 30, NTSC true; 25 = timebase 25). Audio 48 kHz.
 
 ### 6.8 Settings and API
-- `Project.export_settings: ExportSettings{lead_s=15, tail_s=15, room_camera_id: str | None, picture_fade_s=1.0, room_fade_s=1.0, crossfade_s=2.0, last_export: {path, at, edit_hash} | None}`. Old projects load with the defaults. `room_camera_id` defaults to the first camera with sound covering both the start and the end.
-- `GET/PUT /projects/{id}/export/settings`.
-- `GET /projects/{id}/export/limits` → the earliest S and latest E allowed, and which cameras have sound at both ends.
+- `Project.export_settings: ExportSettings{lead_s=15, tail_s=15, room_camera_id: str | None, picture_fade_s=1.0, room_fade_s=1.0, crossfade_s=2.0, last_export: {path, at, fingerprint} | None}` (`fingerprint`: the SHA-256 of the written XML; the export is done while a rebuild gives the same file). Old projects load with the defaults. `room_camera_id` defaults to the first camera with sound covering both the start and the end.
+- `GET /projects/{id}/export` → one view: `{status, blocked_reason, settings, effective, limits, music, cameras, room_camera_id, last_export, done}` (the limits are the earliest S and latest E allowed; `cameras` says how far each camera's sound reaches).
+- `PATCH /projects/{id}/export/settings` → a partial `ExportSettings` (not `last_export`); answers the same view.
 - `POST /projects/{id}/export/premiere` → `{path, warnings}`. Synchronous: a few hundred cuts write in well under a second.
-- `GET /projects/{id}/export/preview-audio?end=intro|outro` → a WAV of the room and master mixed with the export's curves, for "Hear the intro/outro".
+- `GET /projects/{id}/export/preview?which=intro|outro` → a WAV of the room and master mixed with the export's curves, for "Hear the intro/outro".
 - `POST /projects/{id}/export/reveal` → shows the file in Finder (`open -R`), local-only like every other endpoint.
 - Changes to export settings join the Timeline's one undo history.
 

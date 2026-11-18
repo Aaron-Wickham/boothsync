@@ -283,3 +283,58 @@ def test_create_steps_past_a_file_that_appears_between_check_and_write(tmp_path)
     (tmp_path / "Gig full set 2026-11-18 1405 (2).xml").write_text("b")
     p = export_api._create(tmp_path, "Gig", datetime(2026, 11, 18, 14, 5), "x")
     assert p.name.endswith("(3).xml") and p.read_text() == "x"
+
+
+def test_a_room_gain_at_premieres_cap_warns(client, rig, clock, monkeypatch):
+    from setcut.export.loudness import MAX_DB
+
+    pid, *_ = rig
+    gen(client, pid)
+    export_api._GAINS.clear()
+    monkeypatch.setattr(export_api, "room_gain_db", lambda *a, **k: MAX_DB)
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert warnings.count(
+        "GOPRO 1's sound is much quieter than the master, so it stays a little quieter in Premiere.") == 1
+    export_api._GAINS.clear()
+    monkeypatch.setattr(export_api, "room_gain_db", lambda *a, **k: 6.0)
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert not [w for w in warnings if "much quieter" in w]
+    export_api._GAINS.clear()
+
+
+def test_clamp_warnings_say_which_way_the_handle_moved(client, rig, clock):
+    pid, *_ = rig
+    gen(client, pid)
+    client.patch(url(pid, "/settings"), json={"lead_s": 0, "tail_s": 0})
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert "The start moved to 1 s before the music so the fades fit." in warnings
+    assert "The end moved to 1 s after the music so the fades fit." in warnings
+    assert not [w for w in warnings if "shortened" in w]
+    client.patch(url(pid, "/settings"), json={"lead_s": 600, "tail_s": 15})
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert "The lead was shortened from 600 s to 20 s: the cameras do not reach further back." in warnings
+
+
+def test_preview_room_sound_rises_from_where_it_starts(client, media, fake, monkeypatch):
+    """The room camera's sound starts after S (the 1 s minimum lead): the preview fades it in from its own
+    first moment, as the export's room item does, instead of starting at full level."""
+    pid = with_master(client, media[0], name="Gig")
+    wait_status(client, pid, "ready")
+    cam = new_camera(client, pid, label="GOPRO 1")
+    add_rec(client, pid, cam, "r1", offset=-0.5)  # sound from master -0.5 s; music starts at 0
+    gen(client, pid)
+    assert client.get(url(pid)).json()["effective"]["lead_s"] == 1
+    import numpy as np
+
+    monkeypatch.setattr(export_api, "recording_window",
+                        lambda rec, r0, seconds, sr=48000: np.ones(int(round(seconds * sr)), dtype=np.float32))
+    monkeypatch.setattr(export_api, "clip_samples",
+                        lambda path, a, b, sr=48000: np.zeros(int(round((b - a) * sr)), dtype=np.float32))
+    monkeypatch.setattr(export_api, "_matched_gain", lambda *a, **k: 0.0)
+    r = client.get(url(pid, "/preview"), params={"which": "intro"})
+    assert float(r.headers["x-window-start"]) == -1.0
+    with wave.open(io.BytesIO(r.content)) as w:
+        raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64) / 32767
+    at = lambda t: raw[int(round((t + 1.0) * 48000))]  # noqa: E731
+    assert at(-0.5) == pytest.approx(0.0, abs=1e-3)  # its first moment: silent, not full level
+    assert at(0.0) == pytest.approx(0.7071, abs=2e-3)  # half way up its own 1 s ramp

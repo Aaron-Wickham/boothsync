@@ -21,11 +21,9 @@ from pydantic import ValidationError
 
 from setcut.api.edit_service import Ctx, EditService
 from setcut.api.services import ApiError, Services, get_services
-from setcut.export.fades import fade_plan, master_gain, room_gain
-from setcut.export.full_set import (
-    default_room_camera, effective, full_set_sequence, limits, room_camera_for, room_cameras,
-)
-from setcut.export.loudness import room_gain_db, recording_window
+from setcut.export.fades import edge_ramp, fade_plan, master_gain, room_gain
+from setcut.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras
+from setcut.export.loudness import MAX_DB, recording_window, room_gain_db
 from setcut.export.xmeml import write_xmeml
 from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
 from setcut.media.ffmpeg import FFmpegError
@@ -112,11 +110,18 @@ def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float,
 
 
 def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple[float, float],
-           unread: list[str]) -> tuple[float, float]:
+           unread: list[str], capped: list[str]) -> tuple[float, float]:
+    """The intro and outro room gains (dB); the camera's label goes in `capped` when either hit
+    Premiere's Level ceiling (the room then stays quieter than the master there)."""
     cam = room_camera_for(project, settings, span)
     m0, m1 = span
-    return (_matched_gain(project, master, cam, m0, m0 + WINDOW_S, unread),
-            _matched_gain(project, master, cam, m1 - WINDOW_S, m1, unread))
+    gains = (_matched_gain(project, master, cam, m0, m0 + WINDOW_S, unread),
+             _matched_gain(project, master, cam, m1 - WINDOW_S, m1, unread))
+    if max(gains) >= MAX_DB - 1e-9:
+        label = next((c.label for c in project.cameras if c.id == cam), None)
+        if label is not None:
+            capped.append(label)
+    return gains
 
 
 def _too_short(exc: ValueError) -> ApiError:
@@ -124,7 +129,8 @@ def _too_short(exc: ValueError) -> ApiError:
 
 
 def _sequence(es: EditService, pid: str):
-    """(sequence, XML, context, effective, labels of cameras whose sound could not be read)."""
+    """(sequence, XML, context, effective, labels of cameras whose sound could not be read, labels of
+    cameras whose sound sits at Premiere's Level ceiling)."""
     edit, c = es.current(pid)
     master = _master_path(c.project)
     settings = c.project.export_settings
@@ -134,12 +140,14 @@ def _sequence(es: EditService, pid: str):
     except ValueError as exc:
         raise _too_short(exc) from None
     unread: list[str] = []
+    capped: list[str] = []
     seq = full_set_sequence(c.project, edit.shots, c.a, settings,
-                            _gains(c.project, settings, master, c.a.music_span, unread), channels=audio_channels)
-    return seq, write_xmeml([seq]), c, eff, unread
+                            _gains(c.project, settings, master, c.a.music_span, unread, capped),
+                            channels=audio_channels)
+    return seq, write_xmeml([seq]), c, eff, unread, capped
 
 
-def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str]) -> list[str]:
+def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str]) -> list[str]:
     project = c.project
     out: list[str] = []
     owner: dict[str, str] = {}
@@ -161,10 +169,17 @@ def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str]) -> 
             out.append(f"{label} is smaller than the sequence ({m.width}x{m.height} in {seq.width}x{seq.height}): "
                        "Premiere will scale it up.")
     out += [f"{label}'s sound could not be read, so its level was not matched." for label in unread]
-    if eff.lead_clamped:
+    out += [f"{label}'s sound is much quieter than the master, so it stays a little quieter in Premiere."
+            for label in capped]
+    # a handle raised to the fades' minimum, or shortened to where the cameras reach
+    if eff.lead_clamped and eff.lead_s > settings.lead_s:
+        out.append(f"The start moved to {eff.lead_s} s before the music so the fades fit.")
+    elif eff.lead_clamped:
         out.append(f"The lead was shortened from {settings.lead_s} s to {eff.lead_s} s: "
                    "the cameras do not reach further back.")
-    if eff.tail_clamped:
+    if eff.tail_clamped and eff.tail_s > settings.tail_s:
+        out.append(f"The end moved to {eff.tail_s} s after the music so the fades fit.")
+    elif eff.tail_clamped:
         out.append(f"The tail was shortened from {settings.tail_s} s to {eff.tail_s} s: "
                    "the cameras do not reach further on.")
     return out
@@ -195,7 +210,7 @@ def _view(es: EditService, pid: str) -> dict:
     span = c.a.music_span
     view["music"] = list(span)
     view["cameras"] = [rc.model_dump(mode="json") for rc in room_cameras(project, span)]
-    view["room_camera_id"] = room_camera_for(project, settings, span) or default_room_camera(project, span)
+    view["room_camera_id"] = room_camera_for(project, settings, span)
     try:
         lim = limits(project, settings, span)
         view["limits"] = lim.model_dump(mode="json")
@@ -279,7 +294,7 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
     """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
     no_synced_camera / master_offline / music_too_short. Answers `{path, warnings}`."""
     svc.store.project_dir(project_id)
-    seq, xml, c, eff, unread = _sequence(es, project_id)
+    seq, xml, c, eff, unread, capped = _sequence(es, project_id)
     exports = c.project_dir / "exports"
     exports.mkdir(parents=True, exist_ok=True)
     stamp = now()
@@ -290,7 +305,7 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
         p.export_settings = p.export_settings.model_copy(update={"last_export": last})
 
     svc.mutate(project_id, store)
-    return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings, unread)}
+    return {"path": str(path), "warnings": _warnings(c, seq, eff, c.project.export_settings, unread, capped)}
 
 
 # ------------------------------------------------------------------ preview
@@ -330,6 +345,8 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro)$"),
         room = np.zeros(n, dtype=np.float32)
         cam_obj = next((cm for cm in project.cameras if cm.id == cam), None)
         spans = recording_spans(project)
+        heard = [spans[r.id] for r in (cam_obj.recordings if cam_obj else [])
+                 if r.id in spans and any(m.has_audio for m in r.media)]
         for rec in (cam_obj.recordings if cam_obj else []):
             if rec.id not in spans or not any(m.has_audio for m in rec.media):
                 continue
@@ -339,7 +356,11 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro)$"),
             i0, i1 = int(round((a - w0) * CLIP_SR)), int(round((b - w0) * CLIP_SR))
             part = recording_window(rec, to_recording(project.sync[rec.id], a), (i1 - i0) / CLIP_SR)
             room[i0:i1] += part[: i1 - i0]
-        mix = mix + room * (room_gain(t, plan) * 10 ** (db / 20)).astype(np.float32)
+        # sound that starts after S or ends before E rises from (sinks to) its own edge, as on A3/A4
+        lo = min((a for a, _ in heard), default=plan.start)
+        hi = max((b for _, b in heard), default=plan.end)
+        edges = edge_ramp(t, lo if lo > plan.start else None, hi if hi < plan.end else None, plan)
+        mix = mix + room * (room_gain(t, plan) * edges * 10 ** (db / 20)).astype(np.float32)
     except FFmpegError as exc:
         raise ApiError(422, {"error": "audio_failed", "detail": exc.stderr_tail}) from None
     return Response(to_wav(mix, CLIP_SR), media_type="audio/wav", headers={"X-Window-Start": f"{w0:.6f}"})

@@ -42,8 +42,15 @@ def test_silence_gives_zero(tmp_path):
     assert _gain(tmp_path, 0.0, 0.1) == 0.0
 
 
-def test_gain_is_clamped_to_24_db(tmp_path):
-    assert _gain(tmp_path, 0.2, 0.2 * 10 ** (-40 / 20)) == 24.0
+def test_gain_is_clamped_to_premieres_level_range(tmp_path):
+    import math
+
+    from setcut.export.loudness import MAX_DB
+
+    # Premiere's clip Level tops out at 3.98109 (+12 dB); a cut can go down to -24 dB
+    assert MAX_DB == 20 * math.log10(3.98109)
+    assert _gain(tmp_path, 0.2, 0.2 * 10 ** (-40 / 20)) == MAX_DB
+    assert 10 ** (MAX_DB / 20) <= 3.98109 + 1e-9
     assert _gain(tmp_path, 0.002, 0.2) == -24.0
 
 
