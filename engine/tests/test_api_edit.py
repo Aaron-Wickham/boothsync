@@ -531,38 +531,41 @@ def test_new_edit_carries_default_effects_and_the_view_the_settings(client, rig)
     pid, _ = rig
     v = gen(client, pid)
     assert v["effects"]["motion"] == {"on": True, "intensity": 50} and v["effects"]["parts"] == []
-    assert v["effects"]["flash"] == {"on": True, "intensity": 50}
+    assert "flash" not in v["effects"]
     with_cam = [s for s in shots(v) if s["camera_id"]]
     assert with_cam and all([e["kind"] for e in s["effects"] if e["kind"] == "motion"] == ["motion"] for s in with_cam)
-    assert [e["start"] for e in fx_events(v, "flash")] == [pytest.approx(T33)]
-    assert v["edit"]["effects_hash"]
+    assert not fx_events(v, "flash") and v["edit"]["effects_hash"]
     assert client.get(url(pid)).json()["effects"] == v["effects"]
 
 
 def test_changing_effects_moves_only_effects(client, rig):
     pid, _ = rig
     before = gen(client, pid)
-    r = patch_fx(client, pid, {"flash": {"on": True, "intensity": 80}, "motion": {"on": True, "intensity": 100}})
+    r = patch_fx(client, pid, {"motion": {"on": True, "intensity": 100}})
     assert r.status_code == 200, r.text
     after = r.json()
     assert after["status"] == before["status"] == "ready"
     assert after["edit"]["inputs_hash"] == before["edit"]["inputs_hash"]
     assert after["edit"]["seed"] == before["edit"]["seed"]
     assert cut_of(after) == cut_of(before)  # camera and edges unchanged
-    assert fx_events(after, "flash")[0]["amount"] == 0.8
     assert fx_events(after, "motion")[0]["amount"] == pytest.approx(2 * fx_events(before, "motion")[0]["amount"])
-    assert after["effects"]["flash"] == {"on": True, "intensity": 80}
-    assert client.get(f"/api/projects/{pid}").json()["effect_settings"]["flash"]["intensity"] == 80
-    off = patch_fx(client, pid, {"flash": {"on": False, "intensity": 80}}).json()
-    assert not fx_events(off, "flash") and fx_events(off, "motion") and off["effects"]["motion"]["intensity"] == 100
-    off = patch_fx(client, pid, {"flash": {"on": True, "intensity": 80}, "motion": {"on": False, "intensity": 100}}).json()
-    assert fx_events(off, "flash") and not fx_events(off, "motion")
+    assert client.get(f"/api/projects/{pid}").json()["effect_settings"]["motion"]["intensity"] == 100
+    off = patch_fx(client, pid, {"motion": {"on": False, "intensity": 100}}).json()
+    assert not fx_events(off, "motion")
+
+
+def test_a_patch_naming_flash_is_ignored(client, rig):
+    pid, _ = rig
+    before = gen(client, pid)
+    r = patch_fx(client, pid, {"flash": {"on": True, "intensity": 80}})
+    assert r.status_code == 200 and "flash" not in r.json()["effects"] and not fx_events(r.json(), "flash")
+    assert r.json()["effects"] == before["effects"]
 
 
 def test_changing_effects_keeps_a_stale_edit_stale_and_without_an_edit_just_saves(client, rig):
     pid, cams = rig
-    r = patch_fx(client, pid, {"flash": {"on": False, "intensity": 70}})
-    assert r.status_code == 200 and r.json()["status"] == "none" and not r.json()["effects"]["flash"]["on"]
+    r = patch_fx(client, pid, {"motion": {"on": False, "intensity": 70}})
+    assert r.status_code == 200 and r.json()["status"] == "none" and not r.json()["effects"]["motion"]["on"]
     gen(client, pid)
     client.app.state.services.mutate(
         pid, lambda p: p.sync.__setitem__(f"{cams[0]}-r", p.sync[f"{cams[0]}-r"].model_copy(update={"nudge_s": 0.2})))
@@ -572,14 +575,14 @@ def test_changing_effects_keeps_a_stale_edit_stale_and_without_an_edit_just_save
 def test_effect_parts_replace_the_list_and_override_one_part(client, rig):
     pid, _ = rig
     gen(client, pid)
-    v = patch_fx(client, pid, {"flash": {"on": True, "intensity": 60},
-                               "parts": [{"t": T33 + 1, "effects": {"flash": {"on": False, "intensity": 60}}}]}).json()
-    assert not fx_events(v, "flash") and v["effects"]["parts"][0]["t"] == T33 + 1
+    v = patch_fx(client, pid, {"parts": [{"t": T33 + 1, "effects": {"motion": {"on": False, "intensity": 60}}}]}).json()
+    assert v["effects"]["parts"][0]["t"] == T33 + 1
+    assert fx_events(v, "motion") and len(fx_events(v, "motion")) < len(fx_events(patch_fx(client, pid, {"parts": []}).json(), "motion"))
     v = patch_fx(client, pid, {"parts": []}).json()
-    assert fx_events(v, "flash") and v["effects"]["parts"] == []
+    assert v["effects"]["parts"] == []
 
 
-@pytest.mark.parametrize("bad", [{"motion": {"on": True, "intensity": 101}}, {"flash": {"on": True, "intensity": -1}},
+@pytest.mark.parametrize("bad", [{"motion": {"on": True, "intensity": 101}}, {"motion": {"on": True, "intensity": -1}},
                                  {"motion": {"intensity": 10}}, {"parts": "x"}, [1], {"motion": 3}])
 def test_invalid_effect_settings_are_400_and_change_nothing(client, rig, bad):
     pid, _ = rig
@@ -592,7 +595,7 @@ def test_invalid_effect_settings_are_400_and_change_nothing(client, rig, bad):
 def test_effects_route_refuses_a_foreign_origin_and_unknown_project(client, rig):
     pid, _ = rig
     before = gen(client, pid)
-    r = patch_fx(client, pid, {"flash": {"on": False, "intensity": 50}}, headers=EVIL)
+    r = patch_fx(client, pid, {"motion": {"on": False, "intensity": 50}}, headers=EVIL)
     assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}
     assert client.get(url(pid)).json() == before
     assert patch_fx(client, "nope", {}).status_code == 404
@@ -601,30 +604,18 @@ def test_effects_route_refuses_a_foreign_origin_and_unknown_project(client, rig)
 def test_effects_do_not_change_inputs_hash_or_staleness(client, rig):
     pid, _ = rig
     v = gen(client, pid)
-    client.app.state.services.mutate(pid, lambda p: p.effect_settings.flash.__setattr__("on", False))
+    client.app.state.services.mutate(pid, lambda p: p.effect_settings.motion.__setattr__("on", False))
     w = client.get(url(pid)).json()
     assert w["status"] == "ready" and w["edit"]["inputs_hash"] == v["edit"]["inputs_hash"]
-    assert fx_events(v, "flash") and not fx_events(w, "flash")  # re-placed on read
+    assert fx_events(v, "motion") and not fx_events(w, "motion")  # re-placed on read
 
 
-def test_moved_drop_moves_the_flash_at_once_while_stale(client, rig):
-    pid, _ = rig
-    t35 = T33 + 2 * 4 * 60 / 128
-    gen(client, pid)
-    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "move_drop", "t": T33, "to": t35}]})
-    assert r.status_code == 200, r.text
-    v = client.get(url(pid)).json()
-    assert v["status"] == "stale"
-    assert [e["start"] for e in fx_events(v, "flash")] == [pytest.approx(t35, abs=1e-3)]
-    assert client.get(url(pid)).json() == v  # saved: a second read is the same
-
-
-def test_removed_drop_leaves_no_flash_on_a_stale_edit_but_keeps_motion(client, rig):
+def test_a_moved_or_removed_drop_keeps_motion_on_a_stale_edit(client, rig):
     pid, _ = rig
     gen(client, pid)
     client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": T33}]})
     v = client.get(url(pid)).json()
-    assert v["status"] == "stale" and not fx_events(v, "flash") and fx_events(v, "motion")
+    assert v["status"] == "stale" and fx_events(v, "motion") and not fx_events(v, "flash")
 
 
 def test_locks_and_set_camera_keep_their_effects(client, rig):
@@ -659,10 +650,10 @@ def test_restore_replaces_effects_whose_hash_does_not_match(client, rig):
     gen(client, pid)
     cur = client.get(url(pid)).json()["edit"]
     bad = Edit.model_validate(cur)
-    bad.shots[0].effects.append(ShotEffect(kind="flash", start=0.0, end=0.1, amount=1.0))
+    bad.shots[0].effects.append(ShotEffect(kind="motion", start=0.0, end=0.1, amount=1.0))
     bad.effects_hash = "old"
     v = ops(client, pid, {"op": "restore", "edit": bad.model_dump(mode="json")}).json()
-    assert [e["start"] for e in fx_events(v, "flash")] == [pytest.approx(T33)]
+    assert all(e["amount"] != 1.0 for e in fx_events(v, "motion"))
     assert fx_events(v) == fx_events(client.get(url(pid)).json())
     # an edit made under other effect settings comes back with the current effects
     other = Edit.model_validate(cur)
@@ -698,7 +689,7 @@ def old_effects_json():
             "parts": [{"t": T33 + 1, "effects": {"punch_in": off, "flash": {"on": False, "intensity": 80}}}]}
 
 
-def test_a_2c_project_json_loads_with_motion_defaulted_and_flash_as_saved(client, rig):
+def test_a_2c_project_json_loads_with_motion_defaulted_and_flash_dropped(client, rig):
     pid, _ = rig
     path = client.app.state.store.project_dir(pid) / "project.json"
     raw = json.loads(path.read_text())
@@ -706,8 +697,8 @@ def test_a_2c_project_json_loads_with_motion_defaulted_and_flash_as_saved(client
     path.write_text(json.dumps(raw))
     p = client.app.state.store.load(pid)
     assert p.effect_settings.motion.on and p.effect_settings.motion.intensity == 50
-    assert p.effect_settings.flash.intensity == 80
-    assert [(x.t, list(x.effects)) for x in p.effect_settings.parts] == [(T33 + 1, ["flash"])]
+    assert "flash" not in p.effect_settings.model_dump()
+    assert p.effect_settings.parts == []  # the part held only removed kinds (punch_in, flash)
 
 
 def test_a_2c_edit_json_with_old_effect_kinds_loads_and_gets_motion_on_the_next_view(client, rig):
@@ -750,7 +741,7 @@ def test_an_untouched_2c_project_gets_the_new_defaults(client, rig):
     raw["effect_settings"] = {"punch_in": on, "push_in": on, "pulse": off, "flash": off, "stutter": off, "parts": []}
     path.write_text(json.dumps(raw))
     fx = client.app.state.store.load(pid).effect_settings
-    assert fx.motion == fx.flash == EffectSetting(on=True, intensity=50)
+    assert fx.model_dump() == {"motion": {"on": True, "intensity": 50}, "parts": []}
 
 
 # ------------------------------------------------------------------ shot ops and cut reasons (Phase 4b)
@@ -1080,3 +1071,26 @@ def test_a_saved_non_build_ramp_loads_and_is_ignored(client, rig):
     assert v.status_code == 200 and v.json()["settings"]["kind_overrides"] == {}
     assert client.get(f"/api/projects/{pid}").status_code == 200
     assert gen(client, pid)["status"] == "ready"
+
+
+def test_a_saved_project_with_flash_settings_and_flash_events_opens_and_is_re_placed(client, rig):
+    pid, _ = rig
+    v = gen(client, pid)
+    d = client.app.state.store.project_dir(pid)
+    raw = json.loads((d / "project.json").read_text())
+    m = {"on": True, "intensity": 50}
+    raw["effect_settings"] = {"motion": m, "flash": {"on": True, "intensity": 80},
+                              "parts": [{"t": T33 + 1, "effects": {"motion": m, "flash": {"on": False, "intensity": 80}}}]}
+    (d / "project.json").write_text(json.dumps(raw))
+    path = edit_path(d)
+    e = json.loads(path.read_text())
+    for s in e["shots"]:
+        s["effects"].append({"kind": "flash", "start": s["start"], "end": s["start"] + 0.1, "amount": 0.8, "decay_s": 0.1})
+    e["effects_hash"] = "effects-v4-hash"
+    path.write_text(json.dumps(e))
+    w = client.get(url(pid))
+    assert w.status_code == 200 and w.json()["warning"] is None, w.text
+    w = w.json()
+    assert w["status"] == "ready" and cut_of(w) == cut_of(v)
+    assert "flash" not in w["effects"] and [p["t"] for p in w["effects"]["parts"]] == [T33 + 1]
+    assert not fx_events(w, "flash") and w["edit"]["effects_hash"] != "effects-v4-hash"

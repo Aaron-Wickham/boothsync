@@ -8,10 +8,8 @@ evaluates their shapes (ui/src/lib/effects.ts).
 - motion: every shot with a camera gets one event spanning the shot. Shots alternate in / out
   (in = 1 -> 1 + z, out = 1 + z -> 1), so both sides of a cut sit at about the same scale. The
   direction is anchored to the effect drops (`directions`): the shot starting at a drop is out (it
-  pulls back under the Flash) and the shot before it is in. z = intensity / 100 * 0.12 * the factor of
+  pulls back on the drop) and the shot before it is in. z = intensity / 100 * 0.12 * the factor of
   the part holding the shot's midpoint.
-- flash: starts exactly at a drop that would force a cut (visible, timed, on the downbeat) and lasts
-  max(0.5 beat, 0.12 s), clipped to the shot holding the drop.
 
 A kind's setting comes from the part containing its anchor (`setting_at`).
 """
@@ -27,7 +25,6 @@ from setcut.edit.models import Shot, ShotEffect
 from setcut.project.models import EffectKind, EffectSetting, EffectSettings
 
 _EPS = 1e-6
-FLASH_BEATS, FLASH_MIN_S = 0.5, 0.12
 MOTION_MAX = 0.12  # zoom at intensity 100 on a drop part
 PART_FACTOR = {"drop": 1.0, "build": 0.85, "groove": 0.6, "mix": 0.5, "calm": 0.4}
 OUTSIDE_FACTOR = 0.5  # a shot whose midpoint is in no part
@@ -134,22 +131,11 @@ class _Placer:
             self.add(i, "motion", shot.start, shot.end, ms, amount=z, scale_from=1.0 if zoom_in else 1 + z,
                      scale_to=1 + z if zoom_in else 1.0)
 
-    def flash(self) -> None:
-        for d in self.drops:
-            i = self.shot_at(d.t)
-            fs = setting_at(self.fx, self.a, "flash", d.t)
-            if i is not None and _active(fs):
-                b = self.period(d.t)
-                self.add(i, "flash", d.t, d.t + max(FLASH_BEATS * b, FLASH_MIN_S), fs,
-                         decay_s=max(FLASH_BEATS * b, FLASH_MIN_S))
-
 
 def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings) -> list[Shot]:
     p = _Placer(shots, a, fx)
     if p.out:
         p.motion()
-        if len(p.bt):
-            p.flash()
         for s in p.out:
             s.effects.sort(key=lambda e: (e.start, e.kind))
     return p.out
@@ -158,7 +144,7 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot]) -> str:
     """sha256 over everything placement reads: drops, parts and grid, kick features, settings and, per shot, its edges and whether it has a camera."""
     h = hashlib.sha256()
-    h.update(b"effects-v4|")  # v4: drop-anchored direction, camera-less shots hashed (v3: Motion replaces four effects), so edits placed before it re-place on next view
+    h.update(b"effects-v5|")  # v5: Flash removed (v4: drop-anchored direction, camera-less shots hashed; v3: Motion replaces four effects), so edits placed before it re-place on next view
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())

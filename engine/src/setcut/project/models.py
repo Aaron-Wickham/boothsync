@@ -264,8 +264,8 @@ class EditSettings(BaseModel):
     song_overrides: list[SongOverride] = Field(default_factory=list)
 
 
-EffectKind = Literal["motion", "flash"]
-EFFECT_KINDS = ("motion", "flash")  # a 2c file may carry punch_in / pulse / stutter / push_in: dropped on load
+EffectKind = Literal["motion"]
+EFFECT_KINDS = ("motion",)  # a saved file may carry flash, or 2c punch_in / pulse / stutter / push_in: dropped on load
 
 
 class EffectSetting(BaseModel):
@@ -287,17 +287,16 @@ class PartEffects(BaseModel):
 
 
 class EffectSettings(BaseModel):
-    """Unknown top-level keys (a 2c file's punch_in, pulse, ...) are ignored; a missing kind takes its default."""
+    """Unknown top-level keys (a saved flash, a 2c file's punch_in, pulse, ...) are ignored; a missing kind takes its default."""
 
     motion: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
-    flash: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     parts: list[PartEffects] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
     def _untouched_2c_takes_the_new_defaults(cls, v):
         """A 2c dict nobody edited (punch_in and push_in on, pulse / flash / stutter off, all at 50, no
-        parts, no motion) was never a choice about Flash, so it becomes {} and the new defaults apply."""
+        parts, no motion) was never a choice, so it becomes {} and the new defaults apply."""
         if isinstance(v, dict) and "motion" not in v and not v.get("parts"):
             def is_(kind: str, on: bool) -> bool:
                 return v.get(kind) == {"on": on, "intensity": 50}

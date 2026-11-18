@@ -1,6 +1,7 @@
-"""Effect placement: Motion on every shot, Flash on drops (pure, never changes the cut)."""
+"""Effect placement: Motion on every shot (pure, never changes the cut)."""
 from __future__ import annotations
 
+import hashlib
 import random
 import time
 
@@ -27,7 +28,7 @@ def shots_for(nbeats, every=8, cuts=()):
 
 
 def fx(parts=(), **kw):
-    on = {k: EffectSetting(on=False) for k in ("motion", "flash")}
+    on = {k: EffectSetting(on=False) for k in ("motion",)}
     on.update(kw)
     return EffectSettings(parts=list(parts), **on)
 
@@ -75,7 +76,7 @@ def dirs_of(out):
 def test_the_drop_shot_zooms_out_and_the_shot_before_it_zooms_in(drop_beat):
     a = make(200, parts=[("drop", drop_beat, 200)], drops=[dict(beat=drop_beat)])
     shots = shots_for(200, every=4, cuts=(drop_beat,))
-    out = place_effects(shots, a, bars_for(200), fx(motion=ON, flash=ON))
+    out = place_effects(shots, a, bars_for(200), fx(motion=ON))
     d = dirs_of(out)
     i = next(k for k, s in enumerate(shots) if round(s.start / P) == drop_beat)
     assert d[drop_beat] is True and d[round(shots[i - 1].start / P)] is False
@@ -88,7 +89,7 @@ def test_two_drops_both_get_the_out_in_pair_and_the_seam_sits_at_the_build_start
     a = make(200, parts=[("drop", 32, 50), ("groove", 50, 58), ("build", 58, 80), ("drop", 80, 200)],
              drops=[dict(beat=32), dict(beat=80)])
     shots = shots_for(200, every=4, cuts=(58,))
-    out = place_effects(shots, a, bars_for(200), fx(motion=ON, flash=ON))
+    out = place_effects(shots, a, bars_for(200), fx(motion=ON))
     d = dirs_of(out)
     starts = [round(s.start / P) for s in shots]
     assert d[32] is True and d[80] is True and d[76] is False
@@ -103,7 +104,7 @@ def test_two_drops_both_get_the_out_in_pair_and_the_seam_sits_at_the_build_start
 def test_the_seam_falls_back_to_the_midpoint_when_the_part_before_a_drop_starts_at_or_before_the_previous_drop():
     a = make(200, parts=[("drop", 0, 200)], drops=[dict(beat=32), dict(beat=64)])
     shots = shots_for(200, every=8, cuts=(45,))  # 32, 40, 45, 48, 56, 64
-    out = place_effects(shots, a, bars_for(200), fx(motion=ON, flash=ON))
+    out = place_effects(shots, a, bars_for(200), fx(motion=ON))
     d = dirs_of(out)
     starts = [round(s.start / P) for s in shots]
     ia, ib = starts.index(32), starts.index(64)
@@ -116,7 +117,7 @@ def test_the_seam_falls_back_to_the_midpoint_when_the_part_before_a_drop_starts_
 def test_a_range_reroll_between_two_drops_keeps_every_direction_outside_that_stretch():
     a = make(200, parts=[("drop", 32, 50), ("groove", 50, 58), ("build", 58, 80), ("drop", 80, 200)],
              drops=[dict(beat=32), dict(beat=80)])
-    f = fx(motion=ON, flash=ON)
+    f = fx(motion=ON)
     base = dirs_of(place_effects(shots_for(200, every=4, cuts=(58,)), a, bars_for(200), f))
     other = dirs_of(place_effects(shots_for(200, every=4, cuts=(58, 43, 47, 66, 71)), a, bars_for(200), f))
     for beat, v in base.items():
@@ -178,13 +179,13 @@ def test_shots_without_a_camera_get_no_motion_but_still_count_for_parity():
     assert mshots(out)[3][0].scale_from == pytest.approx(1.06)  # index 3 goes out
 
 
-def test_off_and_zero_intensity_place_no_motion_and_flash_still_works():
+def test_off_and_zero_intensity_place_no_motion():
     a = make(200, parts=[("drop", 32, 200)], drops=[dict(beat=32)])
     for m in (EffectSetting(on=True, intensity=0), EffectSetting(on=False)):
-        out = place_effects(shots_for(200), a, bars_for(200), fx(motion=m, flash=ON))
-        assert not events(out, "motion") and len(events(out, "flash")) == 1
+        out = place_effects(shots_for(200), a, bars_for(200), fx(motion=m))
+        assert not events(out, "motion")
     out = place_effects(shots_for(200), a, bars_for(200), fx(motion=ON))
-    assert events(out, "motion") and not events(out, "flash")
+    assert events(out, "motion") and {e.kind for s in out for e in s.effects} == {"motion"}
 
 
 def test_a_very_short_shot_gets_a_valid_event_and_parity_holds_at_the_edges():
@@ -208,33 +209,6 @@ def test_replacing_after_the_shot_list_changes_recomputes_the_parity():
     assert effects_hash(a, bars, fx(motion=ON), shots) != effects_hash(a, bars, fx(motion=ON), shots2)
 
 
-def test_flash_starts_at_the_drop_with_its_decay_and_is_clipped_to_the_shot():
-    a = make(200, parts=[("drop", 32, 200)], drops=[dict(beat=32)])
-    out = place_effects(shots_for(200), a, bars_for(200), fx(flash=EffectSetting(on=True, intensity=80)))
-    (f,) = events(out, "flash")
-    assert f.start == pytest.approx(32 * P) and f.amount == 0.8
-    assert f.decay_s == pytest.approx(max(0.5 * P, 0.12)) and f.end - f.start == pytest.approx(f.decay_s)
-    tiny = [Shot(start=0, end=32.1 * P, camera_id="c", recording_id="r", cut="start"),
-            Shot(start=32.1 * P, end=200 * P, camera_id="c", recording_id="r", cut="beat")]
-    (f2,) = events(place_effects(tiny, a, bars_for(200), fx(flash=ON)), "flash")
-    assert f2.end == pytest.approx(32.1 * P) and f2.decay_s == pytest.approx(max(0.5 * P, 0.12))
-
-
-@pytest.mark.parametrize("kw", [dict(timed=False), dict(off_downbeat=True), dict(visible=False)])
-def test_untimed_off_downbeat_and_possible_drops_get_no_flash(kw):
-    a = make(200, parts=[("build", 16, 64), ("drop", 64, 200)], drops=[dict(beat=64, **kw)])
-    assert not events(place_effects(shots_for(200), a, bars_for(200), fx(flash=ON)), "flash")
-
-
-def test_flash_part_override_switches_it_on_for_one_drop_only():
-    a = make(200, parts=[("drop", 32, 100), ("drop", 100, 200)], drops=[dict(beat=32), dict(beat=100)])
-    f = fx(parts=[PartEffects(t=40 * P, effects={"flash": ON})])
-    out = place_effects(shots_for(200), a, bars_for(200), f)
-    assert [e.start for e in events(out, "flash")] == [32 * P]
-    assert setting_at(f, a, "flash", 100 * P).on is False and setting_at(f, a, "flash", 33 * P).on is True
-    assert setting_at(f, a, "motion", 33 * P).on is False  # the project setting
-
-
 def test_cut_is_untouched_and_input_not_mutated():
     rnd = random.Random(7)
     for _ in range(20):
@@ -248,7 +222,7 @@ def test_cut_is_untouched_and_input_not_mutated():
         drops = [dict(beat=k) for k in sorted(rnd.sample(range(20, 280, 8), 4))]
         a = make(n, parts=[("drop", d["beat"], d["beat"] + 8) for d in drops], drops=drops)
         on = EffectSetting(on=True, intensity=rnd.choice([30, 60, 100]))
-        out = place_effects(shots, a, bars_for(n), fx(motion=on, flash=on))
+        out = place_effects(shots, a, bars_for(n), fx(motion=on))
         assert [s.model_dump(exclude={"effects"}) for s in out] == before
         assert all(not s.effects for s in shots)
         assert any(s.effects for s in out)
@@ -262,7 +236,7 @@ def test_35_minute_set_in_50_ms():
         parts += [("build", d["beat"] - 48, d["beat"]), ("drop", d["beat"], d["beat"] + 64)]
     a = make(n, parts=parts, drops=drops)
     bars, shots = bars_for(n), shots_for(n, every=4)
-    f = fx(motion=ON, flash=ON, parts=[PartEffects(t=p[1] * P + 1, effects={"motion": ON}) for p in parts])
+    f = fx(motion=ON, parts=[PartEffects(t=p[1] * P + 1, effects={"motion": ON}) for p in parts])
     place_effects(shots, a, bars, f)  # warm up
     t0 = time.perf_counter()
     out = place_effects(shots, a, bars, f)
@@ -280,7 +254,7 @@ def test_effects_hash_tracks_whether_a_shot_has_a_camera():
 
 def test_effects_hash_tracks_settings_and_shot_edges_but_is_stable():
     a = make(200, parts=[("drop", 32, 200)], drops=[dict(beat=32)])
-    bars, shots, f = bars_for(200), shots_for(200), fx(flash=ON)
+    bars, shots, f = bars_for(200), shots_for(200), fx(motion=ON)
     h = effects_hash(a, bars, f, shots)
     assert h == effects_hash(a, bars, f, shots_for(200)) and len(h) == 64
     assert h != effects_hash(a, bars, fx(), shots)
@@ -297,7 +271,7 @@ def test_old_edit_json_without_effects_loads():
     assert e.shots[0].effects == [] and e.effects_hash == ""
 
 
-def test_a_2c_edit_with_removed_effect_kinds_loads_keeping_only_flash():
+def test_a_2c_edit_with_removed_effect_kinds_loads_with_no_events():
     old = [{"kind": k, "start": 0, "end": 1, "amount": 0.5, "ramp": [0, 1], "slice_s": 0.1}
            for k in ("punch_in", "pulse", "stutter", "push_in")]
     old.append({"kind": "flash", "start": 0, "end": 0.3, "amount": 0.5, "decay_s": 0.3})
@@ -306,7 +280,7 @@ def test_a_2c_edit_with_removed_effect_kinds_loads_keeping_only_flash():
         "shots": [{"start": 0, "end": 1, "camera_id": "c", "recording_id": "r", "cut": "start", "effects": old}],
         "stats": {"alive": 0, "shots": 1, "median_shot_beats": 8, "shares": []}, "notes": [],
     })
-    assert [x.kind for x in e.shots[0].effects] == ["flash"]
+    assert e.shots[0].effects == []  # flash events drop too
 
 
 def test_effect_settings_ignore_removed_kinds_and_default_the_new_ones():
@@ -316,9 +290,9 @@ def test_effect_settings_ignore_removed_kinds_and_default_the_new_ones():
         "flash": {"on": False, "intensity": 30},
         "parts": [{"t": 3.0, "effects": {"punch_in": off, "flash": {"on": True, "intensity": 70}}},
                   {"t": 9.0, "effects": {"pulse": off}}]})
-    assert f.motion == EffectSetting(on=True, intensity=50) and f.flash == EffectSetting(on=False, intensity=30)
-    assert [(p.t, list(p.effects)) for p in f.parts] == [(3.0, ["flash"])]  # (9.0) had only a removed kind: gone
-    assert EffectSettings() == EffectSettings(motion=EffectSetting(on=True), flash=EffectSetting(on=True))
+    assert f.motion == EffectSetting(on=True, intensity=50)
+    assert f.parts == []  # both parts held only removed kinds: gone
+    assert EffectSettings() == EffectSettings(motion=EffectSetting(on=True))
 
 
 def test_a_part_override_left_with_no_kinds_is_dropped():
@@ -331,12 +305,12 @@ def test_the_untouched_2c_dict_takes_the_new_defaults_but_any_edit_migrates_as_s
     def old(**kw):
         off, on = {"on": False, "intensity": 50}, {"on": True, "intensity": 50}
         return {"punch_in": on, "push_in": on, "pulse": off, "flash": off, "stutter": off, "parts": [], **kw}
-    assert EffectSettings.model_validate(old()) == EffectSettings()  # Motion on 50, Flash on 50
+    assert EffectSettings.model_validate(old()) == EffectSettings()  # Motion on 50
     assert EffectSettings.model_validate({k: v for k, v in old().items() if k != "parts"}) == EffectSettings()
-    kept = EffectSettings.model_validate(old(flash={"on": True, "intensity": 70}))
-    assert kept.flash == EffectSetting(on=True, intensity=70)
+    edited = EffectSettings.model_validate(old(flash={"on": True, "intensity": 70}))
+    assert edited.motion == EffectSetting(on=True, intensity=50) and not hasattr(edited, "flash")
     off_kept = EffectSettings.model_validate(old(punch_in={"on": False, "intensity": 50}))
-    assert off_kept.flash == EffectSetting(on=False, intensity=50) and off_kept.motion.on
+    assert off_kept.motion.on
 
 
 def check_pairs(out, d_beats, ia_beat, seam_beat, ib_beat):
@@ -355,12 +329,70 @@ def test_a_drop_part_starting_20_ms_before_the_drop_still_seams_at_the_build_and
     a = make(200, parts=[("drop", 32, 50), ("groove", 50, 58), ("build", 58, 80 - 0.02 / P), ("drop", 80 - 0.02 / P, 200)],
              drops=[dict(beat=32), dict(beat=80)])
     assert a.parts[3].start == pytest.approx(ds)
-    out = place_effects(shots_for(200, every=4, cuts=(58,)), a, bars_for(200), fx(motion=ON, flash=ON))
+    out = place_effects(shots_for(200, every=4, cuts=(58,)), a, bars_for(200), fx(motion=ON))
     check_pairs(out, None, 32, 58, 80)
 
 
 def test_the_seam_is_clamped_to_the_shot_before_the_drop_when_the_build_starts_after_that_shots_start():
     # the build starts at beat 79, after the start (76) of the shot before the drop at 80
     a = make(200, parts=[("drop", 32, 79), ("build", 79, 80), ("drop", 80, 200)], drops=[dict(beat=32), dict(beat=80)])
-    out = place_effects(shots_for(200, every=4, cuts=(34,)), a, bars_for(200), fx(motion=ON, flash=ON))  # an extra shot flips the parity from the first drop
+    out = place_effects(shots_for(200, every=4, cuts=(34,)), a, bars_for(200), fx(motion=ON))  # an extra shot flips the parity from the first drop
     check_pairs(out, None, 32, 76, 80)
+
+
+def test_saved_flash_settings_and_part_overrides_are_ignored_on_load():  # the one place Flash is named
+    f = EffectSettings.model_validate({
+        "motion": {"on": True, "intensity": 40}, "flash": {"on": True, "intensity": 80},
+        "parts": [{"t": 3.0, "effects": {"motion": {"on": False, "intensity": 50}, "flash": {"on": True, "intensity": 60}}},
+                  {"t": 9.0, "effects": {"flash": {"on": False, "intensity": 60}}}]})
+    assert f.motion == EffectSetting(on=True, intensity=40)
+    assert [(p.t, list(p.effects)) for p in f.parts] == [(3.0, ["motion"])]
+    assert "flash" not in f.model_dump()
+    off = EffectSettings.model_validate({"flash": {"on": False, "intensity": 50}})
+    assert off == EffectSettings()
+
+
+def test_an_edit_with_saved_flash_events_loads_without_them_or_decay():
+    ev = [{"kind": "flash", "start": 0, "end": 0.3, "amount": 0.5, "decay_s": 0.3},
+          {"kind": "motion", "start": 0, "end": 1, "amount": 0.06, "scale_from": 1.0, "scale_to": 1.06}]
+    e = Edit.model_validate({
+        "created_at": "2026-01-01T00:00:00Z", "seed": 1, "inputs_hash": "x", "settings": {}, "effects_hash": "old",
+        "shots": [{"start": 0, "end": 1, "camera_id": "c", "recording_id": "r", "cut": "start", "effects": ev}],
+        "stats": {"alive": 0, "shots": 1, "median_shot_beats": 8, "shares": []}, "notes": [],
+    })
+    assert [x.kind for x in e.shots[0].effects] == ["motion"] and "decay_s" not in e.shots[0].effects[0].model_dump()
+
+
+def test_placement_yields_motion_only_and_the_hash_is_v5():
+    a = make(200, parts=[("drop", 32, 200)], drops=[dict(beat=32)])
+    out = place_effects(shots_for(200), a, bars_for(200), fx(motion=ON))
+    assert {e.kind for s in out for e in s.effects} == {"motion"}
+    h = effects_hash(a, bars_for(200), fx(motion=ON), shots_for(200))
+    assert h != "" and len(h) == 64
+    # the salt is the first thing fed: a v4 digest over the same inputs differs
+    assert h != _hash_with_salt(b"effects-v4|", a, bars_for(200), fx(motion=ON), shots_for(200))
+
+
+def _hash_with_salt(salt, a, bars, f, shots):
+    import setcut.edit.effects as m
+    src = hashlib.sha256
+    class H:
+        def __init__(self): self.h = src(); self.first = True
+        def update(self, b):
+            self.h.update(salt if self.first else b); self.first = False
+        def hexdigest(self): return self.h.hexdigest()
+    orig = m.hashlib.sha256
+    m.hashlib.sha256 = lambda: H()
+    try:
+        return m.effects_hash(a, bars, f, shots)
+    finally:
+        m.hashlib.sha256 = orig
+
+
+def test_motion_events_for_a_whole_set_fixture_are_unchanged():
+    kinds = ["drop", "build", "groove", "mix", "calm"]
+    parts = [(k, i * 20, i * 20 + 20) for i, k in enumerate(kinds)]
+    a = make(200, parts=parts, drops=[dict(beat=0)])
+    out = place_effects(shots_for(200, every=20), a, bars_for(200), fx(motion=ON))
+    zs = [round(e.amount, 4) for s in out for e in s.effects if e.kind == "motion"]
+    assert zs[:5] == [0.06, 0.051, 0.036, 0.03, 0.024]
