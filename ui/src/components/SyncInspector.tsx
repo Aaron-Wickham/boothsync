@@ -19,8 +19,9 @@ import {
   frameTicks,
   jumpPoint,
   movedText,
+  movesPhrase,
   nextOutlier,
-  nudgeText,
+  offsetText,
   pointKey,
   queueBusy,
   residuals as residualsOf,
@@ -31,7 +32,6 @@ import {
   type NudgeQueueState,
   type Zoom,
 } from "../lib/syncReview";
-import { formatOffset } from "../lib/timecode";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import ConfirmDialog from "./ConfirmDialog";
 import LineUpByHand, { timeAndTc } from "./ManualOffset";
@@ -329,7 +329,7 @@ export default function SyncInspector(props: Props) {
     player.start(specRef.current).catch(() => {
       if (!live) return;
       setPlaying(false);
-      setAuditionError("Couldn't play the audition. Check that the master and the proxy are reachable.");
+      setAuditionError("Couldn't play this. Check that the master audio and this camera's drive are connected.");
     });
     let raf = 0;
     const tick = () => {
@@ -375,9 +375,9 @@ export default function SyncInspector(props: Props) {
       if (!canNudge || !sync) return;
       setLinedUp(false);
       onNudge(delta);
-      say(`${camera.label} offset ${formatOffset(sync.offset_s + sync.nudge_s + delta)}`);
+      say(`${camera.label}: ${movedText(sync.nudge_s + delta, fps)}`);
     },
-    [canNudge, sync, onNudge, say, camera.label],
+    [canNudge, sync, onNudge, say, camera.label, fps],
   );
   const resetNudge = useCallback(() => {
     if (sync && Math.abs(sync.nudge_s) > 5e-7) nudge(-sync.nudge_s);
@@ -469,8 +469,8 @@ export default function SyncInspector(props: Props) {
   );
 
   // ---- keys ------------------------------------------------------------------
-  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, say });
-  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, say };
+  const keys = useRef({ mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, canListen: !silentCamera && !needsOffset, say });
+  keys.current = { mode, pickMode, selectPoint, nudge, resetNudge, accept, toggleAudition, openManual, pointIdx, windows, lineUpShown, canListen: !silentCamera && !needsOffset, say };
   useEffect(() => {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
@@ -513,7 +513,8 @@ export default function SyncInspector(props: Props) {
         if (e.target instanceof Element && sectionRef.current?.contains(e.target)) {
           e.preventDefault();
           // Accept is hidden while lining up by hand: ⇧↵ must not accept the fit behind it
-          if (k.lineUpShown) k.say("Go back to listening to accept.");
+          // (a silent camera or one that must be lined up has no listening to go back to)
+          if (k.lineUpShown) k.say(k.canListen ? "Go back to listening to accept." : "Nothing to accept here.");
           else void k.accept();
         }
       } else if (e.key === " " && spaceAuditions(e.target)) {
@@ -563,8 +564,8 @@ export default function SyncInspector(props: Props) {
   // a synced row points on: amber "Next to review", or Continue when it would go straight on
   const showNext = (stored === "ok" || stored === "manual") && !failedJob && !lineUpShown;
   const details: [string, string][] = [
-    ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${formatOffset(effective)}`] as [string, string]] : []),
-    ...(showResultBody ? [["Window", `${formatOffset(win.start)} – ${formatOffset(win.end)} (master)`] as [string, string]] : []),
+    ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${offsetText(effective)}`] as [string, string]] : []),
+    ...(showResultBody ? [["Listening span", `${offsetText(win.start)} – ${offsetText(win.end)} (master)`] as [string, string]] : []),
   ];
 
   const frameView = (
@@ -681,6 +682,7 @@ export default function SyncInspector(props: Props) {
           <>
             {lineUpShown ? (
               <LineUpByHand
+                cameraLabel={camera.label}
                 replacesFit={fitted}
                 current={stored === "manual" && sync ? effective : null}
                 fps={fps}
@@ -846,7 +848,7 @@ export default function SyncInspector(props: Props) {
             setRerunError(null);
           }}
         >
-          {`Sync ${camera.label} ${fileShort} again? ${stored === "manual" ? "The offset set by hand" : `Its ${nudgeText(sync?.nudge_s ?? 0, fps)}`} will be replaced.`}
+          {`Sync ${camera.label} ${fileShort} again? ${stored === "manual" ? "The offset set by hand will be replaced." : `Your moves (${movesPhrase(sync?.nudge_s ?? 0, fps)}) will be replaced.`}`}
         </ConfirmDialog>
       )}
     </section>

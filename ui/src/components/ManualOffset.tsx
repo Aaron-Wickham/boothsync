@@ -91,6 +91,8 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
 }
 
 interface Props {
+  /** The camera's name, for the confirm before replacing a fit. */
+  cameraLabel: string;
   /** The engine has a fit for this recording (ok / needs review): ask before replacing it. */
   replacesFit: boolean;
   /** Prefill for the typed field: the current offset when one was set by hand. */
@@ -139,7 +141,8 @@ export default function LineUpByHand(props: Props) {
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<number | null>(null);
+  /** The offset waiting on the replace-fit confirm, and whether it was typed (numbers) or marked (plain words). */
+  const [confirming, setConfirming] = useState<{ t: number; typed: boolean } | null>(null);
 
   async function save(t: number) {
     setSaving(true);
@@ -153,7 +156,8 @@ export default function LineUpByHand(props: Props) {
       setSaving(false);
     }
   }
-  const submit = (t: number) => (replacesFit ? setConfirming(t) : void save(t));
+  const submitWith = (typed: boolean) => (t: number) => (replacesFit ? setConfirming({ t, typed }) : void save(t));
+  const submit = submitWith(false);
   const stepCam = (d: number) => props.onCamT(Math.max(0, Math.min(props.camDurationS, camT + d)));
 
   return (
@@ -223,23 +227,23 @@ export default function LineUpByHand(props: Props) {
         </p>
       )}
       <Disclosure title="Type an offset instead" summary="if you already know the number" open={props.typedOpen} onOpenChange={props.onTypedOpen}>
-        <TypedOffset replacesFit={replacesFit} current={props.current} disabled={disabled} inputRef={props.inputRef} onSubmit={submit} saving={saving} />
+        <TypedOffset replacesFit={replacesFit} current={props.current} disabled={disabled} inputRef={props.inputRef} onSubmit={submitWith(true)} saving={saving} />
       </Disclosure>
 
       {confirming !== null && (
         <ConfirmDialog
-          title="Set this offset by hand?"
-          confirmLabel="Set offset"
+          title={confirming.typed ? "Set this offset by hand?" : `Line up ${props.cameraLabel} by hand?`}
+          confirmLabel={confirming.typed ? "Set offset" : "Line up by hand"}
           busyLabel="Saving…"
           busy={saving}
           error={saveError}
-          onConfirm={() => void save(confirming)}
+          onConfirm={() => void save(confirming.t)}
           onCancel={() => {
             setConfirming(null);
             setSaveError(null);
           }}
         >
-          {`${formatOffset(confirming)}. ${REPLACE_COPY}`}
+          {confirming.typed ? `${formatOffset(confirming.t)}. ${REPLACE_COPY}` : `The camera will start ${startsText(confirming.t).replace(/^With/, "with")}. ${REPLACE_COPY}`}
         </ConfirmDialog>
       )}
     </div>

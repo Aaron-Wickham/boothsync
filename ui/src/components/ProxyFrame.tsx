@@ -37,7 +37,7 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, labe
   }, [target, outside, url]);
 
   let slate: string | null = null;
-  if (!src) slate = "No proxy yet";
+  if (!src) slate = "No preview yet.";
   else if (failed) slate = "Couldn't load the preview.";
   else if (outside) slate = outside;
 

@@ -12,7 +12,7 @@ import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { continueGateText, nextToReview, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
+import { CONTINUE_GATE_TITLE, continueGateText, type GateNeed, nextToReview, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -32,8 +32,6 @@ export default function SyncReview() {
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
-  const tour = useTour("sync");
-  useHelpTour("Show the Sync tour", tour.start);
   const reasonId = useId();
 
   // ---- frozen order: set on load and when a re-run finishes, never while he works ----
@@ -65,6 +63,10 @@ export default function SyncReview() {
   // ---- selection (?rec= preselects; the first, most urgent row otherwise) ----
   const requested = params.get("rec");
   const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : (order[0] ?? null)));
+  const selectedNeedsListen = !!selected && rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) === "needs_review";
+  // the first-run tour points at Listen, Nudge and Accept: open it on its own only once a row that needs a listen is selected
+  const tour = useTour("sync", selectedNeedsListen);
+  useHelpTour("Show the Sync tour", tour.start);
   useEffect(() => {
     if (requested && requested !== selected && order.includes(requested)) setSelected(requested);
     // follow the URL only when it changes (a Timeline link), not on every selection
@@ -120,6 +122,11 @@ export default function SyncReview() {
   });
   // what the soft gate lists: everything that needs you, plus never-synced recordings Sync all can't reach
   const gateRows = [...attentionRows, ...unsynced.filter((r) => !reachable(r))];
+  const gateNeed = (r: SyncRow): GateNeed => {
+    if (!attentionRows.includes(r)) return "unreachable";
+    const st = statusOf(r);
+    return st === "manual_required" ? "offset" : st === "failed" ? "failed" : "listen";
+  };
   // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 the strip has no primary:
   // the inspector's Accept (or, after an accept, its "Next to review") is the amber one.
   const continueMode: "gate" | "blocked" | "go" = !step.enabled ? "blocked" : gateRows.length > 0 ? "gate" : "go";
@@ -244,6 +251,9 @@ export default function SyncReview() {
   const next = nextRow ? { id: nextRow.recording.id, label: `${nextRow.camera.label} · ${stemText(recordingLabel(nextRow.recording, nextRow.camera, project))}` } : null;
   const blockedReason = continueMode === "blocked" && step.reason ? step.reason : null;
   const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0;
+  // the header's own Sync all: once anything has a result, or while never-synced recordings wait and the strip
+  // doesn't already offer Sync all (e.g. a failed one holds the strip); never two Sync all buttons at once
+  const headerSync = anyResult || (notSynced > 0 && step.action !== "sync");
   const syncAllButton = (
     <button type="button" className="btn primary" disabled={syncAllDisabled} onClick={askRerun}>
       {rerunBusy ? "Starting…" : "Sync all"}
@@ -266,7 +276,7 @@ export default function SyncReview() {
       )}
       <button
         type="button"
-        className={continueMode === "go" && step.action === "continue" ? "btn primary" : "btn"}
+        className={continueMode !== "blocked" && step.action === "continue" ? "btn primary" : "btn"}
         disabled={continueMode === "blocked"}
         aria-describedby={blockedReason ? reasonId : undefined}
         onClick={tryContinue}
@@ -281,10 +291,10 @@ export default function SyncReview() {
       <div className="sync-head">
         <h1>Sync</h1>
         <div className="right">
-          {anyResult && rerunReason && <span className="reason muted">{rerunReason}</span>}
-          {anyResult && (
+          {headerSync && rerunReason && <span className="reason muted">{rerunReason}</span>}
+          {headerSync && (
             <button type="button" className="btn ghost" disabled={syncAllDisabled} onClick={askRerun}>
-              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : "Sync all again…"}
+              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : anyResult ? "Sync all again…" : "Sync all"}
             </button>
           )}
         </div>
@@ -381,9 +391,9 @@ export default function SyncReview() {
       )}
       {gateOpen && (
         <ConfirmDialog
-          title="Continue to Drops?"
+          title={CONTINUE_GATE_TITLE}
           confirmLabel="Continue anyway"
-          cancelLabel="Review them"
+          cancelLabel="Go back"
           tone="default"
           onConfirm={() => {
             setGateOpen(false);
@@ -394,7 +404,7 @@ export default function SyncReview() {
             if (gateRows[0]) open(gateRows[0].recording.id);
           }}
         >
-          {continueGateText(gateRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)) })))}
+          {continueGateText(gateRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)), need: gateNeed(r) })))}
         </ConfirmDialog>
       )}
     </>

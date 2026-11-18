@@ -45,7 +45,7 @@ export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "⌥← ⌥→", action: "Move the camera 1 frame earlier or later" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it a little earlier or later" },
   { keys: "⌥0", action: "Reset my moves" },
-  { keys: "⇧↵", action: "Accept as synced" },
+  { keys: "⇧↵", action: "Accept as synced (in the panel)" },
   { keys: "M", action: "Line up by hand" },
   { keys: "⌘↵", action: "Continue to Drops" },
 ];

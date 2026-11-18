@@ -269,15 +269,25 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export function rerunConfirmText(plan: RerunPlan): string {
   const parts = [`Sync ${plural(plan.count, "recording", "recordings")} again?`];
-  if (plan.nudges) parts.push(`${plural(plan.nudges, "nudge", "nudges")} will be replaced.`);
+  if (plan.nudges) parts.push(`${plan.nudges === 1 ? "1 recording's moves" : `${plan.nudges} recordings' moves`} will be replaced.`);
   if (plan.manualKept) parts.push(`${plural(plan.manualKept, "offset set by hand is", "offsets set by hand are")} kept.`);
   return parts.join(" ");
 }
 
-export function continueGateText(items: { camera: string; file: string }[]): string {
-  const names = items.map((x) => `${x.camera} ${x.file}`).join(", ");
-  const head = items.length === 1 ? "1 recording still needs review" : `${items.length} recordings still need review`;
-  return `${head}: ${names}. Continue anyway?`;
+/** What a recording behind the soft gate still needs. */
+export type GateNeed = "listen" | "offset" | "failed" | "unreachable";
+const GATE_NEED: Record<GateNeed, string> = {
+  listen: "needs a listen",
+  offset: "needs lining up by hand",
+  failed: "couldn't sync",
+  unreachable: "can't sync: drive offline or no files",
+};
+
+export const CONTINUE_GATE_TITLE = "Some recordings still need you";
+
+/** The soft gate's body: one sentence per recording, saying what it needs. */
+export function continueGateText(items: { camera: string; file: string; need: GateNeed }[]): string {
+  return items.map((x) => `${x.camera} ${x.file} ${GATE_NEED[x.need]}.`).join(" ");
 }
 
 /** "48% confidence · +38.1 ppm · 1.7 f drift · 51/63 windows": what to weigh against what he hears. */
@@ -315,7 +325,8 @@ function tenths(abs: number): string {
 
 /** Where the camera starts against the master (offset_s < 0: the camera started first). */
 export function startsText(offsetS: number): string {
-  if (Math.abs(offsetS) < 0.0005) return "With the master";
+  // under 0.05 s it would read "0.0 s": say it plainly
+  if (Math.abs(offsetS) < 0.05) return "With the master";
   return `${tenths(Math.abs(offsetS))} ${offsetS < 0 ? "before" : "after"} the master`;
 }
 
@@ -335,7 +346,8 @@ export function checkText(result: SyncResult | undefined, rec: Recording | undef
 
 /** "Moved 2 frames later." Positive nudge = later (see the sign note above). */
 export function movedText(nudgeS: number, fps: Fps): string {
-  if (Math.abs(nudgeS) < 5e-7) return "Not moved yet.";
+  // under 0.5 ms it would read "Moved 0 ms": not a move worth naming
+  if (Math.abs(nudgeS) < 5e-4) return "Not moved yet.";
   const dir = nudgeS > 0 ? "later" : "earlier";
   const f = Math.abs(nudgeS) / frameS(fps);
   if (Math.abs(f - Math.round(f)) < 1e-6) {
@@ -344,6 +356,19 @@ export function movedText(nudgeS: number, fps: Fps): string {
   }
   return `Moved ${Math.round(Math.abs(nudgeS) * 1000)} ms ${dir}.`;
 }
+
+/** "2 frames later" for a sentence outside Details: whole frames, never ms. */
+export function movesPhrase(nudgeS: number, fps: Fps): string {
+  const dir = nudgeS > 0 ? "later" : "earlier";
+  const f = Math.abs(nudgeS) / frameS(fps);
+  const n = Math.round(f);
+  if (n === 0) return `a little ${dir}`;
+  const frames = `${n} ${n === 1 ? "frame" : "frames"} ${dir}`;
+  return Math.abs(f - n) < 1e-6 ? frames : `about ${frames}`;
+}
+
+/** formatOffset with the unicode minus, as every other signed number on this screen. */
+export const offsetText = (offsetS: number): string => formatOffset(offsetS).replace(/^-/, MINUS);
 
 /** The numbers behind a result, for the Details disclosure. */
 export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [string, string][] {
@@ -355,7 +380,7 @@ export function detailsRows(sync: SyncResult, durationS: number, fps: Fps): [str
     ["How sure", `${Math.round(sync.confidence * 100)}%`],
     ["Drift", drift],
     ["Spots checked", `${inliers} of ${sync.windows.length}`],
-    ["In numbers", `offset ${formatOffset(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms · ${signed(sync.drift_ppm, 1)} ppm`],
+    ["In numbers", `offset ${offsetText(sync.offset_s)} · moved ${signed(sync.nudge_s * 1000, 0)} ms · ${signed(sync.drift_ppm, 1)} ppm`],
   ];
 }
 
@@ -418,7 +443,8 @@ export function syncStrip(c: StripInput): StripState {
     return {
       title: `${rec(c.unreachable)} can't sync.`,
       body: `${c.unreachable === 1 ? "Its drive is offline or it has no files." : "Their drives are offline or they have no files."} Reconnect ${c.unreachable === 1 ? "it" : "them"} on Import, or continue without ${c.unreachable === 1 ? "it" : "them"}.`,
-      action: null,
+      // nothing left to listen to or sync: Continue (through the soft gate) is the one amber
+      action: "continue",
       enabled: true,
       reason: "",
     };
