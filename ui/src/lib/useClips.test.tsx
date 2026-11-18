@@ -16,9 +16,10 @@ const mocked = api as unknown as Record<"getClips" | "patchClips", ReturnType<ty
 
 const clip = (id: string, o: Partial<Clip> = {}): Clip => ({
   id, start: 10, end: 50, name: "Set · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Set",
-  drop_n: 1, bars: 24, drop_missing: false, drop_t: 20, created_at: "2026-01-01T00:00:00Z", ...o,
+  drop_n: 1, bars: 24, drop_missing: false, drop_t: 20, created_at: "2026-01-01T00:00:00Z",
+  seconds: 40, in_range: true, stale: false, has_edit: false, export_state: "never", fade_out_s: 2, ...o,
 });
-const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
+const result = (clips: Clip[], added: ClipsResult["added"] = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
 
 async function mount(initial: Clip[]) {
   mocked.getClips.mockResolvedValue({ clips: initial });
@@ -58,7 +59,7 @@ describe("useClips", () => {
     mocked.patchClips.mockResolvedValueOnce(result_([a]));
     await act(async () => void (await result.current.undo()));
     expect(mocked.patchClips.mock.calls[1][1]).toEqual([
-      { op: "restore", clips: [{ id: "a", start: 10, end: 50, name: null, source: "drop", drop_t: 20, created_at: "2026-01-01T00:00:00Z" }] },
+      { op: "restore", clips: [{ id: "a", start: 10, end: 50, name: null, source: "drop", drop_t: 20, created_at: "2026-01-01T00:00:00Z", fade_out_s: 2 }] },
     ]);
     expect(result.current.clips.map((c) => c.id)).toEqual(["a"]);
     expect(result.current.canRedo).toBe(true);
@@ -147,6 +148,57 @@ describe("useClips", () => {
   });
 });
 
+describe("useClips: every drop and the fade out", () => {
+  it("addEveryDrop is one op and one undo step; undo restores the bank before it", async () => {
+    const a = clip("a");
+    const b = clip("b", { start: 100, end: 140, drop_t: 110 });
+    const c = clip("c", { start: 200, end: 240, drop_t: 210 });
+    const { result } = await mount([a]);
+    mocked.patchClips.mockResolvedValueOnce(result_([a, b, c], ["b", "c"]));
+    let ok = false;
+    await act(async () => void (ok = await result.current.addEveryDrop()));
+    expect(ok).toBe(true);
+    expect(mocked.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]);
+    expect(result.current.clips.map((x) => x.id)).toEqual(["a", "b", "c"]);
+    expect(result.current.lastOutcome().added).toEqual(["b", "c"]);
+    expect(result.current.lastAdded).toBeNull(); // several were added: none is the one to select
+    expect(result.current.undoLabel).toBe("Add a clip for every drop");
+
+    mocked.patchClips.mockResolvedValueOnce(result_([a]));
+    await act(async () => void (await result.current.undo()));
+    expect(mocked.patchClips.mock.calls[1][1][0].clips.map((x: { id: string }) => x.id)).toEqual(["a"]);
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.redoLabel).toBe("Add a clip for every drop");
+  });
+
+  it("addEveryDrop with every drop already saved adds nothing and is no undo step", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    mocked.patchClips.mockResolvedValueOnce(result_([a], []));
+    await act(async () => void (await result.current.addEveryDrop()));
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("setFadeOut is drawn at once and one undo step; undo sends the earlier fade out back", async () => {
+    const a = clip("a");
+    const { result } = await mount([a]);
+    let release!: (r: ClipsResult) => void;
+    mocked.patchClips.mockReturnValueOnce(new Promise((res) => (release = res)));
+    let p!: Promise<boolean>;
+    act(() => void (p = result.current.setFadeOut("a", 3.5)));
+    await waitFor(() => expect(result.current.clips[0].fade_out_s).toBe(3.5));
+    expect(mocked.patchClips).toHaveBeenCalledWith("p1", [{ op: "set_fade_out", id: "a", seconds: 3.5 }]);
+    await act(async () => {
+      release(result_([clip("a", { fade_out_s: 3.5 })]));
+      await p;
+    });
+    expect(result.current.undoLabel).toBe("Change the fade out");
+    mocked.patchClips.mockResolvedValueOnce(result_([a]));
+    await act(async () => void (await result.current.undo()));
+    expect(mocked.patchClips.mock.calls[1][1][0].clips[0].fade_out_s).toBe(2);
+  });
+});
+
 describe("useClips lastAdded / lastExisting", () => {
   const a = clip("a");
   const b = clip("b", { start: 100, end: 140, drop_t: 110 });
@@ -203,6 +255,6 @@ describe("useClips lastAdded / lastExisting", () => {
 });
 
 // keeps the object literal in `mockResolvedValueOnce` calls short
-function result_(clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult {
+function result_(clips: Clip[], added: ClipsResult["added"] = null, existing: string | null = null): ClipsResult {
   return result(clips, added, existing);
 }

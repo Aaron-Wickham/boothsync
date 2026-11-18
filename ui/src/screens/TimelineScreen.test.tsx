@@ -1552,6 +1552,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const c = (id: string, start: number) => ({
       id, start, end: start + 48, name: `Clip ${id}`, auto_name: false, source: "span" as const, song_id: "s1", song_label: "Song 1",
       drop_n: null, bars: 24, drop_missing: false, drop_t: null, created_at: "2026-01-01T00:00:00Z",
+      seconds: 48, in_range: true, stale: false, has_edit: false, export_state: "never" as const, fade_out_s: 2,
     });
     vi.spyOn(api, "getClips").mockResolvedValueOnce({ clips: [c("a", 100)] }).mockResolvedValue({ clips: [c("a", 100), c("b", 300)] });
     const { unmount } = renderScreen("/p/p1/clips");

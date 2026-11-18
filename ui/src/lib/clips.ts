@@ -3,6 +3,8 @@ import type { Clip, ClipOp, ClipRecord } from "../api/types";
 export const ADD_CLIP_LABEL = "Add clip";
 export const RENAME_CLIP_LABEL = "Rename clip";
 export const REMOVE_CLIP_LABEL = "Delete clip";
+export const ADD_EVERY_DROP_LABEL = "Add a clip for every drop";
+export const FADE_OUT_LABEL = "Change the fade out";
 /** engine NAME_MAX: a longer name gets 400 invalid_op */
 export const CLIP_NAME_MAX = 80;
 
@@ -16,6 +18,7 @@ export function toRecord(c: Clip): ClipRecord {
     source: c.source,
     drop_t: c.drop_t,
     created_at: c.created_at,
+    fade_out_s: c.fade_out_s,
   };
 }
 
@@ -29,7 +32,7 @@ export function cleanClipName(name: string): { name: string | null } | null {
 }
 
 /**
- * The bank as the ops will leave it, for rename / remove (the engine's answer replaces it). Adds are not
+ * The bank as the ops will leave it, for rename / remove / set_fade_out (the engine's answer replaces it). Adds are not
  * drawn early: the engine picks the span, the name and the id. A restore is not drawn either (undo / redo
  * wait for the engine's answer).
  */
@@ -38,6 +41,8 @@ export function applyClipOpsOptimistic(clips: Clip[], ops: ClipOp[]): Clip[] {
   for (const op of ops) {
     if (op.op === "rename") {
       cur = cur.map((c) => (c.id === op.id ? { ...c, name: op.name === null ? c.name : op.name, auto_name: op.name === null && c.source === "drop" } : c));
+    } else if (op.op === "set_fade_out") {
+      cur = cur.map((c) => (c.id === op.id ? { ...c, fade_out_s: op.seconds } : c));
     } else if (op.op === "remove") {
       cur = cur.filter((c) => c.id !== op.id);
     }

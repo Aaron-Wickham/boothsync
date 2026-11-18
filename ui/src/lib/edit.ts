@@ -69,6 +69,8 @@ export const GENERATE_LABEL = "Generate edit";
 export const REROLL_ALL_LABEL = "Re-roll all";
 export const EFFECTS_LABEL = "Change effects";
 export const UPDATE_LABEL = "Update edit";
+/** a clip's edit: set_span */
+export const SPAN_LABEL = "Change the clip's length";
 export const rerollLabel = (n: number) => `Re-roll ${cuts_(n)}`;
 
 export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
@@ -83,6 +85,11 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
     return at ? `Change Motion for Cut ${shots.indexOf(at) + 1}` : "Change a cut's Motion";
   }
   if (first.op === "move_edge") return "Move a cut";
+  if (first.op === "set_span") return SPAN_LABEL;
+  if (first.op === "set_framing") {
+    const at = shotAt(shots, first.t);
+    return at ? `Change Cut ${shots.indexOf(at) + 1}'s framing` : "Change a cut's framing";
+  }
   if (first.op === "set_length" || first.op === "split" || first.op === "merge_next") {
     const at = shotAt(shots, first.t);
     const cut = at ? `Cut ${shots.indexOf(at) + 1}` : null;
@@ -167,6 +174,8 @@ export function applyOpsOptimistic(view: EditView, ops: ShotOp[]): EditView {
       };
     } else if (op.op === "set_motion") {
       next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, motion: op.motion, locked: op.motion == null ? s.locked : true } : s)) };
+    } else if (op.op === "set_framing") {
+      next = { ...next, shots: next.shots.map((s) => (s.start <= op.t + EPS && op.t < s.end - EPS ? { ...s, framing: op.framing, locked: op.framing == null ? s.locked : true } : s)) };
     } else if (op.op === "restore") {
       next = { ...next, shots: op.edit.shots, settings: op.edit.settings, seed: op.edit.seed };
     }

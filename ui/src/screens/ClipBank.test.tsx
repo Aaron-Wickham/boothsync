@@ -55,7 +55,7 @@ const mkView = (over: Partial<EditView> = {}): EditView => ({
 
 const clip = (id: string, over: Partial<Clip> = {}): Clip => ({
   id, start: 394, end: 442, name: "Song 1 · Drop 1", auto_name: true, source: "drop", song_id: "s1", song_label: "Song 1",
-  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "2026-01-01T00:00:00Z", ...over,
+  drop_n: 1, bars: 24, drop_missing: false, drop_t: 410, created_at: "2026-01-01T00:00:00Z", seconds: 48, in_range: true, stale: false, has_edit: false, export_state: "never", fade_out_s: 2, ...over,
 });
 const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
 

@@ -61,9 +61,10 @@ export function useClipBank(o: Options): { ui: ClipUi; addFromKey: (spec: ClipSp
       speak(text);
       return;
     }
-    const id = out.added ?? out.existing;
+    const added = typeof out.added === "string" ? out.added : null; // one add_drop / add_span: one id
+    const id = added ?? out.existing;
     const name = out.clips.find((c) => c.id === id)?.name ?? "";
-    if (out.added) speak(`Added clip: ${name}.`);
+    if (added) speak(`Added clip: ${name}.`);
     else if (out.existing) speak(`Already in clips: ${name}.`);
     if (id) onRow(id);
   }, []);

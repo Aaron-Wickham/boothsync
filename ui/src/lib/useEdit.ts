@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, type EditCalls } from "../api/client";
 import type { EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, Shot, ShotOp } from "../api/types";
 import {
   applyOpsOptimistic,
@@ -46,6 +46,8 @@ export interface GenerateOptions {
   label?: string;
   /** Update edit: same seed */
   keepSeed?: boolean;
+  /** a clip's edit: copy the set's current cuts over the clip's span (fresh when the set has none there) */
+  copy?: boolean;
 }
 
 export interface EditHook {
@@ -101,16 +103,30 @@ const cutOf = (s: Snapshot) => JSON.stringify([s.shots.map(({ effects: _e, ...re
 const sameEffects = (a: EffectSettings | undefined, b: EffectSettings | undefined) => JSON.stringify(a) === JSON.stringify(b);
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
 
+/** The set's edit calls (clipId null) or a clip's. */
+function editCalls(projectId: string, clipId: string | null): EditCalls {
+  if (clipId !== null) return api.clipEdit(projectId, clipId);
+  return {
+    getEdit: () => api.getEdit(projectId),
+    generateEdit: (body) => api.generateEdit(projectId, body),
+    patchEditSettings: (patch) => api.patchEditSettings(projectId, patch),
+    patchShots: (ops) => api.patchShots(projectId, ops),
+    patchEffects: (patch) => api.patchEffects(projectId, patch),
+  };
+}
+
 /**
- * The project's generated edit: fetched on mount, on `project_changed`, on reconnect and on every
- * footage-check (video) job state change. Requests run one at a time. Changes are drawn optimistically
- * and rolled back (with `error`) when the engine refuses or cannot be reached; a 409 also refetches.
+ * The project's generated edit, or with `clipId` that clip's own edit (the clip edit routes: the same
+ * behaviour, its own history, started afresh when the clip changes): fetched on mount, on
+ * `project_changed`, on reconnect and on every footage-check (video) job state change. Requests run
+ * one at a time. Changes are drawn optimistically and rolled back (with `error`) when the engine
+ * refuses or cannot be reached; a 409 also refetches.
  *
  * Undo / redo keep their own stacks of snapshots (the song map has its own; the screen merges the two
  * by `undoAt` / `redoAt`). A step is sent as a `restore` op. The first generate (no edit before) has
  * nothing to restore, so it is not an undo step; settings changed with no edit are not either.
  */
-export function useEdit(projectId: string): EditHook {
+export function useEdit(projectId: string, clipId: string | null = null): EditHook {
   const [view, setViewState] = useState<EditView | null>(null);
   const [failure, setFailure] = useState<{ error: ApiError; kind: "load" | "change" } | null>(null);
   const error = failure?.error ?? null;
@@ -124,6 +140,14 @@ export function useEdit(projectId: string): EditHook {
   const stackRef = useRef(stacks);
   const idRef = useRef(projectId);
   idRef.current = projectId;
+  /** which edit this is: a request made for another one than the current lands nowhere */
+  const scope = clipId === null ? projectId : `${projectId}\u0000${clipId}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const clipRef = useRef(clipId);
+  clipRef.current = clipId;
+  /** the calls of the current edit */
+  const calls = useCallback(() => editCalls(idRef.current, clipRef.current), []);
   const seq = useRef(0);
   const inFlight = useRef(0);
   const staleGet = useRef(false);
@@ -143,14 +167,15 @@ export function useEdit(projectId: string): EditHook {
 
   const load = useCallback((keepError: boolean): Promise<EditView | null> => {
     const mine = ++seq.current;
-    const id = idRef.current;
+    const id = scopeRef.current;
+    const c = calls();
     gets.current++;
     return Promise.resolve()
-      .then(() => api.getEdit(id))
+      .then(() => c.getEdit())
       .finally(() => void gets.current--)
       .then(
         (v) => {
-          if (mine !== seq.current || id !== idRef.current) return null;
+          if (mine !== seq.current || id !== scopeRef.current) return null;
           if (inFlight.current > 0) {
             // a change is on its way: its answer is newer than this GET
             staleGet.current = true;
@@ -161,12 +186,12 @@ export function useEdit(projectId: string): EditHook {
           return v;
         },
         (e) => {
-          if (mine !== seq.current || id !== idRef.current) return null;
+          if (mine !== seq.current || id !== scopeRef.current) return null;
           if (!keepError) setError(asApiError(e), "load");
           return null;
         },
       );
-  }, [setView, setError]);
+  }, [setView, setError, calls]);
   const refetch = useCallback(() => load(false), [load]);
 
   useEffect(() => {
@@ -178,7 +203,7 @@ export function useEdit(projectId: string): EditHook {
     return () => {
       seq.current++;
     };
-  }, [projectId, refetch, setView, setStack, setError]);
+  }, [projectId, clipId, refetch, setView, setStack, setError]);
 
   useEngineEvents((e) => {
     if (e.type === "reconnected") void refetch();
@@ -234,9 +259,9 @@ export function useEdit(projectId: string): EditHook {
    */
   const mutate = useCallback(
     (plan: () => Plan | null): Promise<boolean> => {
-      const id = idRef.current; // the project at call time
+      const id = scopeRef.current; // the edit at call time
       return enqueue(async (): Promise<boolean> => {
-        if (id !== idRef.current) return false;
+        if (id !== scopeRef.current) return false;
         const p = plan();
         if (!p) return false;
         const prev = viewRef.current;
@@ -244,7 +269,7 @@ export function useEdit(projectId: string): EditHook {
         if (p.optimistic && prev) setView(p.optimistic(prev));
         try {
           const next = await p.call();
-          if (id !== idRef.current) return false;
+          if (id !== scopeRef.current) return false;
           seq.current++;
           if (gets.current > 0) staleGet.current = true; // a GET still out is older than this answer
           setView(next);
@@ -252,7 +277,7 @@ export function useEdit(projectId: string): EditHook {
           p.onDone(prev);
           return true;
         } catch (e) {
-          if (id !== idRef.current) return false;
+          if (id !== scopeRef.current) return false;
           setView(prev);
           const err = asApiError(e);
           if (p.refusable && err.status === 400 && err.reason) {
@@ -282,35 +307,35 @@ export function useEdit(projectId: string): EditHook {
   const applyOps = useCallback(
     async (ops: ShotOp[], label?: string) => {
       return mutate(() => ({
-        call: () => api.patchShots(idRef.current, ops),
+        call: () => calls().patchShots(ops),
         optimistic: (v) => applyOpsOptimistic(v, ops),
         refusable: true,
         onDone: (prev) => record(label ?? opsLabel(ops, prev?.edit?.shots ?? []), prev),
       }));
     },
-    [mutate, record],
+    [mutate, record, calls],
   );
 
   const setSettings = useCallback(
     async (patch: EditSettingsPatch, label?: string) => {
       return mutate(() => ({
-        call: () => api.patchEditSettings(idRef.current, patch),
+        call: () => calls().patchEditSettings(patch),
         optimistic: (v) => applySettingsOptimistic(v, patch),
         onDone: (prev) => record(label ?? settingsLabel(patch), prev),
       }));
     },
-    [mutate, record],
+    [mutate, record, calls],
   );
 
   const setEffects = useCallback(
     async (patch: EffectSettingsPatch, label?: string) => {
       return mutate(() => ({
-        call: () => api.patchEffects(idRef.current, patch),
+        call: () => calls().patchEffects(patch),
         optimistic: (v) => ({ ...v, effects: { ...v.effects, ...patch } }),
         onDone: (prev) => record(label ?? EFFECTS_LABEL, prev),
       }));
     },
-    [mutate, record],
+    [mutate, record, calls],
   );
 
   const setEffectsAndOps = useCallback(
@@ -322,12 +347,12 @@ export function useEdit(projectId: string): EditHook {
         call: async () => {
           let v: EditView | null = null;
           if (Object.keys(patch).length) {
-            v = await api.patchEffects(idRef.current, patch);
+            v = await calls().patchEffects(patch);
             took = true;
           }
           if (ops.length) {
             try {
-              v = await api.patchShots(idRef.current, ops);
+              v = await calls().patchShots(ops);
             } catch (e) {
               if (took) onPartial?.();
               throw e;
@@ -343,7 +368,7 @@ export function useEdit(projectId: string): EditHook {
         onDone: (prev) => record(label, prev),
       }));
     },
-    [mutate, record],
+    [mutate, record, calls],
   );
 
   const generate = useCallback(
@@ -351,6 +376,7 @@ export function useEdit(projectId: string): EditHook {
       const body: GenerateBody = {};
       if (opts.reroll) body.reroll = opts.reroll;
       if (opts.keepSeed) body.keep_seed = true;
+      if (opts.copy) body.copy = true;
       const many = opts.rerolls;
       let sent = 0;
       return mutate(() => ({
@@ -359,12 +385,12 @@ export function useEdit(projectId: string): EditHook {
           ? async () => {
               let v: EditView | null = null;
               for (const r of many) {
-                v = await api.generateEdit(idRef.current, { reroll: r });
+                v = await calls().generateEdit({ reroll: r });
                 sent++;
               }
               return v!;
             }
-          : () => api.generateEdit(idRef.current, body),
+          : () => calls().generateEdit(body),
         partial: () => sent > 0,
         recordPartial: !!many,
         optimistic: null,
@@ -385,7 +411,7 @@ export function useEdit(projectId: string): EditHook {
         },
       }));
     },
-    [mutate, record],
+    [mutate, record, calls],
   );
 
   const step = useCallback(
@@ -409,10 +435,10 @@ export function useEdit(projectId: string): EditHook {
           call: async () => {
             let v: EditView | null = null;
             if (effectsMoved) {
-              v = await api.patchEffects(idRef.current, effects);
+              v = await calls().patchEffects(effects);
               engineMoved = cutMoved; // a second call follows: if it fails, the engine already holds the new effects
             }
-            if (cutMoved || !effectsMoved) v = await api.patchShots(idRef.current, [op]);
+            if (cutMoved || !effectsMoved) v = await calls().patchShots([op]);
             return v!;
           },
           optimistic: (v) => {
@@ -428,7 +454,7 @@ export function useEdit(projectId: string): EditHook {
         };
       });
     },
-    [mutate, setStack],
+    [mutate, setStack, calls],
   );
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStack({ undo: stackRef.current.undo, redo: [] });

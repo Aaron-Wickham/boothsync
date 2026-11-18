@@ -9,7 +9,8 @@ vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
   return {
     ...real,
-    api: { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn() },
+    // clipEdit is the real one: the clip tests stub fetch and read the URLs it asks for
+    api: { getEdit: vi.fn(), generateEdit: vi.fn(), patchEditSettings: vi.fn(), patchShots: vi.fn(), patchEffects: vi.fn(), clipEdit: real.api.clipEdit },
   };
 });
 import { api, ApiError } from "../api/client";
@@ -465,5 +466,87 @@ describe("useEdit two-call undo steps", () => {
     await act(async () => void (await hook.result.current.undo()));
     expect(mocked.patchEffects).not.toHaveBeenCalled();
     expect(hook.result.current.view).toEqual(view(base()));
+  });
+});
+
+describe("useEdit of a clip", () => {
+  const clipView = (edit: Edit | null): EditView => ({ ...view(edit), clip: { id: "abc", start: 0, end: 20, seconds: 20, in_range: true } });
+  let calls: { method: string; url: string; body: unknown }[] = [];
+  const answers: EditView[] = [];
+
+  beforeEach(() => {
+    calls = [];
+    answers.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const v = answers.length > 1 ? answers.shift()! : answers[0];
+      return new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function mountClip(initial: EditView, clipId: string | null = "abc") {
+    answers.push(initial);
+    const hook = renderHook(({ c }) => useEdit("p1", c), { initialProps: { c: clipId } });
+    await waitFor(() => expect(hook.result.current.view).not.toBeNull());
+    return hook;
+  }
+
+  it("reads and changes the clip's own edit at /clips/abc/edit, never the set's", async () => {
+    const hook = await mountClip(clipView(base()));
+    expect(calls[0]).toMatchObject({ method: "GET", url: "/api/projects/p1/clips/abc/edit" });
+    expect(hook.result.current.view?.clip).toEqual({ id: "abc", start: 0, end: 20, seconds: 20, in_range: true });
+
+    answers[0] = clipView(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "set_framing", t: 5, framing: { mode: "fixed", x: 0.3 } }])));
+    expect(calls[1]).toEqual({
+      method: "PATCH", url: "/api/projects/p1/clips/abc/edit/shots",
+      body: { ops: [{ op: "set_framing", t: 5, framing: { mode: "fixed", x: 0.3 } }] },
+    });
+    expect(hook.result.current.undoLabel).toBe("Change Cut 1's framing");
+
+    await act(async () => void (await hook.result.current.generate({ copy: true })));
+    expect(calls[2]).toEqual({ method: "POST", url: "/api/projects/p1/clips/abc/edit/generate", body: { copy: true } });
+    await act(async () => void (await hook.result.current.setSettings({ energy: 2 })));
+    expect(calls[3]).toMatchObject({ method: "PATCH", url: "/api/projects/p1/clips/abc/edit/settings", body: { energy: 2 } });
+    await act(async () => void (await hook.result.current.setEffects({ parts: [] })));
+    expect(calls[4]).toMatchObject({ method: "PATCH", url: "/api/projects/p1/clips/abc/edit/effects", body: { parts: [] } });
+
+    await act(async () => void (await hook.result.current.undo()));
+    expect(calls).toHaveLength(6);
+    expect(calls[5]).toMatchObject({ method: "PATCH", url: "/api/projects/p1/clips/abc/edit/shots", body: { ops: [{ op: "restore" }] } });
+    expect(calls.every((c) => c.url.startsWith("/api/projects/p1/clips/abc/edit"))).toBe(true);
+    expect(mocked.getEdit).not.toHaveBeenCalled();
+    expect(mocked.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("set_framing is drawn at once: the shot at t takes the framing and is locked; set_span is labelled", async () => {
+    const hook = await mountClip(clipView(base()));
+    let release!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((r) => (release = r)));
+    let done!: Promise<boolean>;
+    act(() => void (done = hook.result.current.applyOps([{ op: "set_framing", t: 12, framing: { mode: "follow", x: 0.5 } }])));
+    await waitFor(() => expect(hook.result.current.view?.edit?.shots[1]).toMatchObject({ framing: { mode: "follow", x: 0.5 }, locked: true }));
+    expect(hook.result.current.view?.edit?.shots[0].framing).toBeUndefined();
+    await act(async () => {
+      release(new Response(JSON.stringify(clipView(base())), { status: 200 }));
+      await done;
+    });
+
+    answers[0] = clipView(mkEdit(1, [shot(0, 10), shot(10, 30, "b")]));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "set_span", start: 0, end: 30 }])));
+    expect(hook.result.current.undoLabel).toBe("Change the clip's length");
+  });
+
+  it("switching to another clip (or back to the set) starts again: new view, empty history", async () => {
+    const hook = await mountClip(clipView(base()));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    expect(hook.result.current.canUndo).toBe(true);
+    hook.rerender({ c: "def" });
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/projects/p1/clips/def/edit")).toBe(true));
+    expect(hook.result.current.canUndo).toBe(false);
+    mocked.getEdit.mockResolvedValue(view(base()));
+    hook.rerender({ c: null });
+    await waitFor(() => expect(mocked.getEdit).toHaveBeenCalledWith("p1"));
   });
 });

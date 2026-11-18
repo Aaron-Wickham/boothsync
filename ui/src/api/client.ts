@@ -7,7 +7,12 @@ import type {
   EditSettingsPatch,
   EffectSettingsPatch,
   ClipOp,
+  ClipsExportResult,
   ExportResult,
+  FramingPatch,
+  FramingState,
+  Job,
+  PeopleSamples,
   ExportSettings,
   ExportView,
   ClipsResult,
@@ -18,7 +23,6 @@ import type {
   GenerateBody,
   Fps,
   Health,
-  Job,
   PickKind,
   PickResult,
   Project,
@@ -92,6 +96,15 @@ async function requestVoid(method: string, url: string, body?: unknown): Promise
 
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 const seg = encodeURIComponent;
+
+/** The five calls of an edit, bound to the set's edit or a clip's (`api.clipEdit`). */
+export interface EditCalls {
+  getEdit: () => Promise<EditView>;
+  generateEdit: (body?: GenerateBody) => Promise<EditView>;
+  patchEditSettings: (patch: EditSettingsPatch) => Promise<EditView>;
+  patchShots: (ops: ShotOp[]) => Promise<EditView>;
+  patchEffects: (patch: EffectSettingsPatch) => Promise<EditView>;
+}
 
 export const api = {
   health: () => request<Health>("GET", "/api/health"),
@@ -173,6 +186,21 @@ export const api = {
   patchShots: (id: string, ops: ShotOp[]) => request<EditView>("PATCH", `${base(id)}/edit/shots`, { ops }),
   /** Save effect settings (any kinds; `parts` replaces the list) and re-place the edit's effects; the cut is untouched. 400 invalid_body. */
   patchEffects: (id: string, patch: EffectSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/effects`, patch),
+  /**
+   * A clip's own edit: the same calls and answers as the set's (plus `clip` in the view). Generate takes
+   * `copy`; shot ops add set_span and set_framing. 404 unknown_clip; 409 edit_stale when the clip's
+   * range moved since its edit was made (only restore and set_span then).
+   */
+  clipEdit: (id: string, clipId: string): EditCalls => {
+    const url = `${base(id)}/clips/${seg(clipId)}/edit`;
+    return {
+      getEdit: () => request<EditView>("GET", url),
+      generateEdit: (body: GenerateBody = {}) => request<EditView>("POST", `${url}/generate`, body),
+      patchEditSettings: (patch: EditSettingsPatch) => request<EditView>("PATCH", `${url}/settings`, patch),
+      patchShots: (ops: ShotOp[]) => request<EditView>("PATCH", `${url}/shots`, { ops }),
+      patchEffects: (patch: EffectSettingsPatch) => request<EditView>("PATCH", `${url}/effects`, patch),
+    };
+  },
   /** Save this project's Energy and effect settings as what new projects start from. */
   saveDefaultsFromProject: (id: string) => request<ProjectDefaults>("POST", `/api/defaults/from-project/${seg(id)}`),
 
@@ -187,8 +215,23 @@ export const api = {
   patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
   /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
   exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`),
+  /**
+   * One vertical sequence per clip, all in one file. Clips that can't go (length, stale edit) are
+   * `skipped` with a reason. 400 invalid_body; 404 unknown_clip; 409 no_analysis / no_synced_camera /
+   * master_offline / nothing_to_export.
+   */
+  exportClips: (id: string, ids: string[] | "all") => request<ClipsExportResult>("POST", `${base(id)}/export/clips`, { ids }),
   /** Show a file of the exports folder in Finder. */
   revealExport: (id: string, path: string) => requestVoid("POST", `${base(id)}/export/reveal`, { path }),
+
+  /** Each camera's vertical framing and whether its footage has been looked through for people. */
+  getFraming: (id: string) => request<FramingState>("GET", `${base(id)}/framing`),
+  /** Per camera, the fields to replace, all or nothing. 400 invalid_framing / unknown_camera. Answers as GET. */
+  patchFraming: (id: string, patch: FramingPatch) => request<FramingState>("PATCH", `${base(id)}/framing`, patch),
+  /** Queue a people job for each of the camera's recordings not done or running. 404 unknown_camera. */
+  findPeople: (id: string, cameraId: string) => request<{ jobs: Job[] }>("POST", `${base(id)}/framing/${seg(cameraId)}/find-people`),
+  /** The people seen in a recording's proxy (what a Follow path is computed from). 404 no_people. */
+  peopleSamples: (id: string, recId: string) => request<PeopleSamples>("GET", `${base(id)}/people/${seg(recId)}`),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),
