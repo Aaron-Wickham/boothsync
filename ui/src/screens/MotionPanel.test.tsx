@@ -136,7 +136,7 @@ type Q = ReturnType<typeof within>;
 const panel = async () => within(await screen.findByRole("region", { name: "Motion controls" }));
 const crumbNames = (p: Q) => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
 const current = (p: Q) => within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true });
-const editLane = async () => screen.findByRole("group", { name: "Edit" });
+const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const live = () => screen.getByTestId("tl-live");
 const press = async (x: number, opts: { to?: number } = {}) => {
   const lane = await editLane();

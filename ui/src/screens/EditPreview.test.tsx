@@ -112,7 +112,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const editLane = async () => screen.findByRole("group", { name: "Edit" });
+const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const masterAudio = () => document.querySelector("audio") as HTMLAudioElement;
 const tile = (id: string) => screen.getByTestId(`tile-${id}`);
@@ -333,9 +333,9 @@ describe("EDIT lane states", () => {
     await editLane();
     const head = screen.getByTestId("edit-head");
     expect(head).toHaveTextContent("5 cuts · 1 locked");
-    expect(head).not.toHaveTextContent("Alive");
+    expect(head).not.toHaveTextContent("Liveliness");
     expect(head).not.toHaveTextContent("Saved");
-    expect(head.querySelector(".lane-head-note")).toHaveAttribute("title", "5 cuts · liveliness 64");
+    expect(head.querySelector(".lane-head-note")).toHaveAttribute("title", "5 cuts · Liveliness 64");
   });
 
   it("unreadable edit.json says how to recover", async () => {
@@ -395,7 +395,7 @@ describe("EDIT lane states", () => {
     a.getProject.mockResolvedValue(set012({ master_audio: null }));
     renderScreen();
     await screen.findByText(/Set the master audio on Import/);
-    expect(screen.queryByRole("group", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Cuts" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Video view" })).toBeNull();
   });
 });

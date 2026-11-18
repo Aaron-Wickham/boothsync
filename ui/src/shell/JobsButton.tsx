@@ -102,7 +102,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
     <>
       <button
         ref={buttonRef}
-        className="btn jobs-btn"
+        className={stats.active === 0 && stats.failed === 0 && stats.cancelled === 0 ? "btn ghost jobs-btn idle" : "btn jobs-btn"}
         aria-expanded={open}
         aria-controls={popId}
         aria-haspopup="dialog"
@@ -113,7 +113,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
             <ProgressBar pct={stats.pct} />
           </span>
         )}
-        {label(stats) && <span className="mono">{label(stats)}</span>}
+        {label(stats) && <span className={stats.active > 0 ? "mono" : undefined}>{label(stats)}</span>}
         {stats.failed > 0 && <span className="badge failed">{stats.failed} failed</span>}
         {stats.cancelled > 0 && <span className="badge offline">{stats.cancelled} cancelled</span>}
       </button>

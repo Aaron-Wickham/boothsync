@@ -102,7 +102,7 @@ afterEach(() => {
 const panel = async () => within(await screen.findByRole("region", { name: "Edit controls" }));
 const crumbNames = (p: ReturnType<typeof within>) => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
 const current = (p: ReturnType<typeof within>) => within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true });
-const editLane = async () => screen.findByRole("group", { name: "Edit" });
+const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const live = () => screen.getByTestId("tl-live");
 const press = async (x: number, opts: { shift?: boolean; to?: number } = {}) => {
@@ -335,7 +335,8 @@ describe("Cuts panel: one cut", () => {
     const p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set", "All drops", "Drop 1 · Song 1", "Cut 3"]);
     expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
-    expect(p.getByText(/0:06:50\.000 – 0:08:20\.000 · 180 beats/)).toBeInTheDocument();
+    expect(p.getByText("0:06:50.000 – 0:08:20.000")).toBeInTheDocument();
+    expect(p.getByText(/^180 beats · 90\.00 s · Liveliness/)).toBeInTheDocument();
     expect(p.getByText("Why here: On the drop")).toBeInTheDocument();
     expect(p.getByText("180 beats")).toBeInTheDocument();
     expect(p.getByText("Or drag its edges on the timeline. They snap to the beat.")).toBeInTheDocument();
@@ -596,7 +597,7 @@ describe("Cuts panel: review fixes", () => {
 });
 
 describe("Cuts row: drag a cut's edges; why it cut", () => {
-  const handle = (name: "Start of cut" | "End of cut") => within(screen.getByRole("group", { name: "Edit" })).getByRole("separator", { name });
+  const handle = (name: "Start of cut" | "End of cut") => within(screen.getByRole("group", { name: "Cuts" })).getByRole("separator", { name });
   const drag = (el: HTMLElement, from: number, to: number) => {
     fireEvent.pointerDown(el, { clientX: from, pointerId: 1, button: 0 });
     fireEvent.pointerMove(window, { clientX: to, pointerId: 1 });
@@ -707,7 +708,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     const p = await panel();
     fireEvent.click(p.getByRole("button", { name: "+ 1 beat" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
-    const h = within(screen.getByRole("group", { name: "Edit" })).getByRole("separator", { name: "End of cut" });
+    const h = within(screen.getByRole("group", { name: "Cuts" })).getByRole("separator", { name: "End of cut" });
     fireEvent.pointerDown(h, { clientX: 250, pointerId: 1, button: 0 });
     fireEvent.pointerMove(window, { clientX: 260, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 260, pointerId: 1 });

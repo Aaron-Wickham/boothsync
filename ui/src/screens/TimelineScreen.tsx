@@ -1388,7 +1388,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     ? {
         chips,
         motionLabel: clipOpen ? "This clip’s Motion" : undefined,
-        head: <EditLaneHead label={clipOpen ? "This clip’s cuts" : undefined} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Edit lane actions" /> : undefined} />,
+        head: <EditLaneHead label={clipOpen ? "This clip’s cuts" : undefined} view={editView} error={edit.error} errorKind={edit.errorKind} genFailed={!!actions.genFail} onRetryGenerate={actions.retryGenerate} saving={edit.saving} busy={actions.busy} blocked={actions.blocked} onRetry={() => void edit.refetch()} menu={editView?.edit ? <PanelMenu items={editMenu} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} label="Cuts row actions" /> : undefined} />,
         lane: (
           <EditLane
             shots={shots}
@@ -1508,7 +1508,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   // the panel's own amber: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
-  const cutsN = Math.max(0, shots.length - 1);
+  // one count everywhere: the Cuts row and its tour call each block a cut
+  const cutsN = shots.length;
   // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the amber
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView
@@ -1749,7 +1750,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const canZoom = master !== "unset" && widthPx > 0 && maxS > minS;
 
   return (
-    <div className="tl-screen">
+    <div className={onDrops ? "tl-screen tight" : "tl-screen"}>
       <h1 className="sr-only">Timeline</h1>
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
         {spoken}

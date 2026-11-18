@@ -223,7 +223,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
             {`Effects: ${fx.length ? fx.join(", ") : "None"}`}
             {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
           </p>
-          <p>{`Alive ${Math.round(s.alive * 100)}`}</p>
+          <p>{`Liveliness ${Math.round(s.alive * 100)}`}</p>
           {camera && rec && <p>{`Recording ${recordingLabel(rec, camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}`}</p>}
         </div>
         {s.flags.length > 0 && (

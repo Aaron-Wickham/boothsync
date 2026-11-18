@@ -159,7 +159,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--fs-lg` | 16px | Panel titles, tab labels, big readouts |
 | `--fs-xl` | 22px | Screen titles |
 
-- **Weights**: 400 body; 500 labels, buttons, names; 600 titles, the current step, active tab. 700 is bundled for the wordmark's family but not used in UI text.
+- **Weights**: 400 body; 500 labels, buttons, names; 600 titles, the current step, active tab. 700 is bundled for the wordmark's family but not used in UI text: `strong` and `b` render at 600.
 - **Line height**: 1.4 body, 1.2 titles.
 - Sentence case everywhere; no all-caps labels. Prose stays under 70ch.
 
@@ -318,7 +318,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### Badge
 - **Purpose**: a status, always as words. `.badge` plus `.ok`, `.review`, `.manual`, `.offline`, `.running`, `.failed` (see Status).
-- **Look**: `--fs-xs`, 500, `--r-sm`, 1px × 6px padding.
+- **Look**: `--fs-xs`, 500, `--r-sm`, 1px × `--sp-2` padding (on the 4px grid).
 
 ### Progress
 - **Purpose**: a job's progress (today's JobProgress uses it).
@@ -488,7 +488,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - Empty states invite the next step. "No projects yet. Create one to start syncing footage."
 - Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
 - Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
-- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Alive"; effect name Motion; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
+- Product terms, kept exactly: the status labels above; "Why it cut" phrases; "Liveliness" (was "Alive"); effect name Motion; "Beat unsure"; "Bar start unsure"; "Checked by you"; "Waveform unavailable"; "Offline".
 
 ### New terms: apply from the phase that rebuilds each screen
 The UI copy does not change in Phase 1. Each change below lands with its screen's own redesign phase, together with its test updates.
@@ -496,8 +496,8 @@ The UI copy does not change in Phase 1. Each change below lands with its screen'
 | Today | From then on | Phase |
 |---|---|---|
 | "Needs review" | "Needs a listen" | 3 (Sync), done; the Timeline follows with 4 |
-| "Alive" | "Liveliness" | 4 |
-| "EDIT" lane / the edit | "Your cut" / "Cuts" | 4 |
+| "Alive" | "Liveliness" | 4, done |
+| "EDIT" lane / the edit | "Your cut" / "Cuts" | 4, done (the row reads "Cuts") |
 | "parts" (in UI copy) | "Sections" | 4 |
 | "Retry" and other retry wordings | "Try again" (one wording; done on Import and the shell) | each screen's phase |
 | Raw engine error text | A plain line, with "Details" for the raw text | each screen's phase |
@@ -576,7 +576,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
 - Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (a minimum; see tokens), `--row-dim-opacity` 0.6. The rest as below.
 
-- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900.
+- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900. On Drops, whose panel sits beside the timeline, the grid and the program cap at `clamp(240px, 100dvh − 576px, …)` instead, so that panel ends above the fold.
 - `--transport-h` 40px: matches the app bar; a minimum, since the transport wraps.
 - `--lane-head-w` 180px: fits "Cam 2 · DJ face" plus a full "Needs review" badge.
 - `--ruler-h` 24px: one row of `--fs-xs` mono tick labels over 6px ticks. Below 10 s of view: a gridline per frame and drop-frame `;FF` labels.
@@ -601,7 +601,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
   - ⌫ / Delete removes the selected drop, song (joins the one before), section (joins the one before) or song boundary (merge).
 
 ### Edit lane (the cut)
-- `--edit-lane-h` 40px, `--program-max-h` 45dvh, `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
+- `--edit-lane-h` 40px, `--program-max-h` 45dvh (smaller on Drops, as the grid), `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
 - No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole cut. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
 - Drop lines run through the edit lane above the cuts.
 

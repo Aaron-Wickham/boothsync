@@ -128,7 +128,7 @@ const panel = async () => screen.findByRole("region", { name: "Edit controls" })
 const inspector = () => screen.getByRole("region", { name: "Edit controls" });
 /** back up the ladder to the whole set */
 const wholeSet = () => fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
-const editLane = async () => screen.findByRole("group", { name: "Edit" });
+const editLane = async () => screen.findByRole("group", { name: "Cuts" });
 const shotButtons = async () => within(await editLane()).getAllByRole("button", { name: /^Cut \d+, / });
 const live = () => screen.getByTestId("tl-live");
 const press = async (x: number, opts: { shift?: boolean; to?: number } = {}) => {
@@ -183,7 +183,7 @@ describe("Edit panel: generate", () => {
     await act(async () => res.resolve(mkView()));
     expect(await p.findByRole("button", { name: "Re-roll all" })).toBeEnabled();
     expect(p.queryByRole("button", { name: "Generate edit" })).toBeNull();
-    await waitFor(() => expect(live()).toHaveTextContent("Edit ready: 5 cuts, Alive 64."));
+    await waitFor(() => expect(live()).toHaveTextContent("Edit ready: 5 cuts, Liveliness 64."));
   });
 
   it("is disabled with its reason as text while there is no analysis or no synced camera", async () => {
@@ -254,7 +254,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
-    expect(p.getByText("Alive 58")).toBeInTheDocument();
+    expect(p.getByText("Liveliness 58")).toBeInTheDocument();
   });
 
   it("while the footage check runs: progress and the note, and Generate is still allowed", async () => {
@@ -353,7 +353,7 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(s.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
     expect(s.getByText(/0:01:40\.000 – 0:06:40\.000/)).toBeInTheDocument();
     expect(s.getByText("Why here:", { exact: false })).toHaveTextContent("On the beat");
-    expect(s.getByText("300.00 s · Alive 50")).toBeInTheDocument();
+    expect(s.getByText(/300\.00 s · Liveliness 50$/)).toBeInTheDocument();
     expect(s.getByText(/Recording GX010021/)).toBeInTheDocument();
     expect(s.getByText("Choosing a camera locks the cut.")).toBeInTheDocument();
     expect(s.getByRole("button", { name: "Lock" })).toHaveAttribute("aria-pressed", "false");

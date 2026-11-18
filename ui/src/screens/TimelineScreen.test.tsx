@@ -1455,7 +1455,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     const s = strip();
     expect(s).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
-    expect(s).toHaveTextContent("3 cuts on the beat. Watch a drop; change what you don't like.");
+    expect(s).toHaveTextContent("4 cuts on the beat. Watch a drop; change what you don't like.");
     expect(within(s).getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
     const watch = within(s).getByRole("button", { name: "▶ Watch Drop 1" });
     expect(watch).toHaveClass("primary");
