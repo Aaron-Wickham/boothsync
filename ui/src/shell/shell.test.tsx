@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { EngineEvent, Job, Project, ProjectSummary } from "../api/types";
-import { cam, job, project, rec, sync } from "../test/fixtures";
+import { cam, job, project, rec, sync, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -56,6 +56,7 @@ beforeEach(() => {
   // the Import tour opens on a first visit; these tests are about the frame around it
   localStorage.setItem("setcut:tour:import", "1");
   localStorage.setItem("setcut:tour:sync", "1");
+  seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
   vi.mocked(subscribe).mockImplementation((cb) => {

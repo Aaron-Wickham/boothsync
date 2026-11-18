@@ -5,7 +5,7 @@ import type { Edit, EditSettings, EditView, EffectSettings, EngineEvent, Shot, S
 import { FX } from "../lib/fxFixture";
 import { TIMELINE_SHORTCUTS } from "../lib/shortcuts";
 import { analysisData, drop, part, ready } from "../test/analysisFixtures";
-import { cam, media, project, rec, sync } from "../test/fixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -60,10 +60,10 @@ const mkView = (shots: Shot[] = BASE, effects: EffectSettings = FLASH_OFF, over:
 });
 const FLASH_ON: EffectSettings = FX;
 
-/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
-function renderScreen() {
+/** Motion: the Effects section lives on the Motion step's panel, "Effects here" in its part inspector (Phase 4a). */
+function renderScreen(path = "/p/p1/motion") {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
+    <MemoryRouter initialEntries={[path]}>
       <App />
     </MemoryRouter>,
   );
@@ -76,6 +76,7 @@ beforeEach(() => {
   } catch {
     /* none */
   }
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open; their tests are in TimelineScreen.test
   resetFxPreview();
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
@@ -348,6 +349,22 @@ describe("Part inspector: Effects here", () => {
     const side = await selectPart(/^Drop, Song 1/);
     fireEvent.click(side.getByRole("radio", { name: "Project" }));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { parts: [] }));
+  });
+
+  it("lives on Motion: on Cuts the part shows Cut every and no Effects here, and the panel has no Effects section", async () => {
+    renderScreen("/p/p1/cuts");
+    const side = await selectPart(/^Calm, Song 1/);
+    expect(side.getByRole("radiogroup", { name: "Cut every" })).toBeInTheDocument();
+    expect(side.queryByText("Effects here")).toBeNull();
+    expect(screen.queryByTestId("effects")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" })).toBeInTheDocument();
+  });
+
+  it("on Motion the part has Effects here and no Cut every", async () => {
+    renderScreen();
+    const side = await selectPart(/^Calm, Song 1/);
+    expect(side.getByText("Effects here")).toBeInTheDocument();
+    expect(side.queryByRole("radiogroup", { name: "Cut every" })).toBeNull();
   });
 
   it("a calm part shows Motion only", async () => {

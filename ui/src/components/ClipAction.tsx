@@ -12,7 +12,7 @@ import type { MenuItem } from "./SongMapActions";
 export function ClipAction({ spec, ui }: { spec: ClipSpec; ui: ClipUi }) {
   const uid = useId();
   const key = specKey(spec);
-  const have = existingClip(ui.clips, spec, ui.data, ui.frame) ?? (spec.kind === "span" && ui.currentId ? (ui.clips.find((c) => c.id === ui.currentId) ?? null) : null);
+  const have = savedClip(spec, ui);
   if (have)
     return (
       <div className="stack-tight clip-action">
@@ -50,6 +50,16 @@ export function ClipAction({ spec, ui }: { spec: ClipSpec; ui: ClipUi }) {
       )}
     </div>
   );
+}
+
+/** The clip already saved for `spec`: by its time or ends, or (a span) the clip the selection was made from. */
+function savedClip(spec: ClipSpec, ui: ClipUi) {
+  return existingClip(ui.clips, spec, ui.data, ui.frame) ?? (spec.kind === "span" && ui.currentId ? (ui.clips.find((c) => c.id === ui.currentId) ?? null) : null);
+}
+
+/** Add as clip would do something now: not saved yet, long enough, not adding, the engine there. */
+export function clipAddable(spec: ClipSpec | null, ui: ClipUi): spec is ClipSpec {
+  return !!spec && !savedClip(spec, ui) && !tooShort(spec, ui.data?.grid ?? null) && !ui.blocked && ui.adding !== specKey(spec);
 }
 
 /** The menu entry: Add as clip, or Show in clips when it is already saved. */

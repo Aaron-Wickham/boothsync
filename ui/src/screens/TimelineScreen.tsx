@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
@@ -7,8 +7,9 @@ import MotionLane from "../components/MotionLane";
 import CamChip from "../components/CamChip";
 import ShotInspector from "../components/ShotInspector";
 import { PartEffects } from "../components/EffectsSection";
-import { ClipAction } from "../components/ClipAction";
-import { ClipList } from "../components/ClipList";
+import { ClipAction, clipAddable } from "../components/ClipAction";
+import { ClipList, ClipsPanel } from "../components/ClipList";
+import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
 import { ContextMenu, PanelMenu, type MenuItem } from "../components/SongMapActions";
 import type { CamChipInfo } from "../components/Lane";
@@ -18,7 +19,8 @@ import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsUsable } from "../components/DropsPanel";
-import { dropsProgress, dropsTodo } from "../lib/dropsWalk";
+import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
+import { plural } from "../lib/editPanel";
 import { snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
@@ -94,8 +96,6 @@ function writeViewPref(projectId: string, v: VideoView) {
     /* storage unavailable: the choice lasts for this visit */
   }
 }
-
-type PanelTab = "edit" | "clips";
 
 const sameProgram = (a: ProgramState | null, b: ProgramState | null) =>
   a === b || (!!a && !!b && a.shot === b.shot && a.cameraId === b.cameraId && a.slate === b.slate && JSON.stringify(a.caption) === JSON.stringify(b.caption));
@@ -562,20 +562,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const panView = useCallback((dt: number) => applyView(panBy(live.current.view, dt, live.current.extent)), [applyView]);
   const now = useCallback(() => live.current.t, []);
 
-  // ---- the clip bank: the list, Add as clip, the Edit / Clips tab (UX spec e, f, g) ----
+  // ---- the clip bank: the list, Add as clip, the Clips step (UX spec e, f, g) ----
   const clipsHook = useClips(project.id);
-  // the tab follows the step route: /clips is the Clips tab, Drops / Cuts / Motion the Edit tab
-  const tab: PanelTab = step === "clips" ? "clips" : "edit";
+  const onClips = step === "clips";
   const navigate = useNavigate();
-  /** the last of Drops / Cuts / Motion shown: where the Edit tab (and ⇧C from Clips) goes back to */
+  /** the last of Drops / Cuts / Motion shown: where ⇧C from Clips goes back to */
   const lastEditStep = useRef<Exclude<TimelineStep, "clips">>("drops");
   if (step !== "clips") lastEditStep.current = step;
   const stepRef = useRef(step);
   stepRef.current = step;
-  /** The user picked a tab (click, ⇧C, a clip shown): go to its step (Edit: the step you were on, else Drops). */
-  const chooseTab = useCallback(
-    (v: PanelTab) => {
-      const want = v === "clips" ? "clips" : lastEditStep.current;
+  /** Go to Clips (⇧C, a clip shown), or back to the step you were on (else Drops). */
+  const goClips = useCallback(
+    (clips: boolean) => {
+      const want = clips ? "clips" : lastEditStep.current;
       if (want !== stepRef.current) navigate(`/p/${project.id}/${want}`, { replace: true });
     },
     [navigate, project.id],
@@ -583,20 +582,20 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const [clipFocus, setClipFocus] = useState<{ id: string | null; token: number }>({ id: null, token: 0 });
   /** the clip whose span the panel shows: valid while the selection is the one it was made with */
   const [curClip, setCurClip] = useState<{ id: string; e: EditSelection | null; m: Selection | null } | null>(null);
-  const clipLive = useRef({ shots, hasEdit, editSel, mapSel: map.selection, tab });
-  clipLive.current = { shots, hasEdit, editSel, mapSel: map.selection, tab };
+  const clipLive = useRef({ shots, hasEdit, editSel, mapSel: map.selection });
+  clipLive.current = { shots, hasEdit, editSel, mapSel: map.selection };
   const curValid = !!curClip && curClip.e === editSel && curClip.m === map.selection;
   /**
-   * Focus to move once a tab is shown (a step change renders a beat later than the key or click that asked for it):
-   * `clip` a row of the Clips tab (null: the first), absent: into the tab ⇧C showed.
+   * Focus to move once a step is shown (a step change renders a beat later than the key or click that asked for it):
+   * `clip` a row of the Clips list (null: the first), absent: into the panel ⇧C showed.
    */
-  const [pendingFocus, setPendingFocus] = useState<{ want: PanelTab; clip?: string | null } | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<{ clips: boolean; clip?: string | null } | null>(null);
   const showClip = useCallback(
     (id: string) => {
-      chooseTab("clips");
-      setPendingFocus({ want: "clips", clip: id });
+      goClips(true);
+      setPendingFocus({ clips: true, clip: id });
     },
-    [chooseTab],
+    [goClips],
   );
   const clipBank = useClipBank({
     clips: clipsHook,
@@ -690,12 +689,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     fxPreview.set(next);
     speak(next ? "Effects in preview on." : "Effects in preview off.");
   };
-  // C: Add as clip from what the side panel shows. ⇧C: the Clips tab, or back to Edit
-  const addClipKey = () => clipBank.addFromKey(specFor(mapData ?? null, map.resolved, hasEdit ? editSel : null));
+  // C: Add as clip from what the side panel shows. ⇧C: the Clips step, or back to the step you were on
+  const clipSpec = specFor(mapData ?? null, map.resolved, hasEdit ? editSel : null);
+  const addClipKey = () => clipBank.addFromKey(clipSpec);
   const toggleTab = () => {
-    const want = tab === "clips" ? "edit" : "clips";
-    chooseTab(want);
-    setPendingFocus({ want });
+    goClips(!onClips);
+    setPendingFocus({ clips: !onClips });
   };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0 && !!editView,
@@ -832,15 +831,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     };
   }, [fps, speak]);
 
-  // once the asked-for tab shows: Show in clips focuses its row; ⇧C moves focus into the tab it shows (the first clip, else the tab itself)
+  // once the asked-for step shows: Show in clips focuses its row; ⇧C moves focus into the panel it shows
+  // (the first clip, else the panel's title; on Drops its selected tab)
   useEffect(() => {
-    if (!pendingFocus || tab !== pendingFocus.want) return;
+    if (!pendingFocus || onClips !== pendingFocus.clips) return;
     setPendingFocus(null);
     if (pendingFocus.clip !== undefined) setClipFocus((f) => ({ id: pendingFocus.clip ?? null, token: f.token + 1 }));
-    else if (tab === "clips" && clipsHook.clips.length) setClipFocus((f) => ({ id: null, token: f.token + 1 }));
-    else document.querySelector<HTMLElement>('.edit-panel .panel-tab[aria-selected="true"]')?.focus();
+    else if (onClips && clipsHook.clips.length) setClipFocus((f) => ({ id: null, token: f.token + 1 }));
+    else (document.querySelector<HTMLElement>(".tl-top .side-title") ?? document.querySelector<HTMLElement>('.drops-panel [role="tab"][aria-selected="true"]'))?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingFocus, tab]);
+  }, [pendingFocus, onClips]);
   const isCurrentClip = useCallback(
     (c: Clip) => {
       if (curClip && curClip.id === c.id && curClip.e === editSel && curClip.m === map.selection) return true;
@@ -854,14 +854,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     () => clipsHook.clips.map((c) => ({ id: c.id, start: c.start, end: c.end, current: isCurrentClip(c) })),
     [clipsHook.clips, isCurrentClip],
   );
-  const tabs = useMemo(
-    () => ({
-      tab,
-      onTab: chooseTab,
-      count: clipsHook.clips.length,
-      clips: <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} say={speak} focusReq={clipFocus} />,
-    }),
-    [tab, chooseTab, clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, speak, clipFocus],
+  const clipList = useMemo(
+    () => <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} say={speak} focusReq={clipFocus} />,
+    [clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, speak, clipFocus],
   );
 
   // ---- the generator controls, the shot menu and the inspector ----
@@ -888,8 +883,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   const retryEdit = useCallback(() => void edit.refetch(), [edit.refetch]);
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
-  const editPanel = showPanel ? (
+  // the panel beside the video follows the step: Cuts the generator controls, Motion the Effects section, Clips the clip list
+  const editPanel = showPanel && (step === "cuts" || step === "motion") ? (
     <EditPanel
+      step={step}
       project={project}
       view={editView}
       error={edit.error}
@@ -901,7 +898,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       onRetryLoad={retryEdit}
       drops={visibleDrops}
       defaults={defaults}
-      tabs={editView ? tabs : undefined}
     />
   ) : null;
   const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot } | null>(null);
@@ -932,6 +928,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const projectMixNow = useMemo(() => projectMix(project, editView), [project, editView]);
   const editSettings = editView?.settings;
   const allDrops = mapData?.drops;
+  // a part's own controls follow the step too: Cut every and Cameras on Cuts, Effects here on Motion (both on Drops, as before)
+  const partCuts = step === "cuts" || step === "drops";
+  const partFx = step === "motion" || step === "drops";
   const partExtras = useMemo(
     () =>
       (editView && editSettings) || mapData
@@ -940,15 +939,15 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             <Fragment key={part.start}>
               {editView && editSettings && (
                 <>
-                  {hasEdit && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />}
-                  <PartEffects part={part} view={editView} drops={allDrops ?? NO_DROPS} actions={actions} />
+                  {hasEdit && partCuts && <PartControls part={part} settings={editSettings} cams={projectMixNow.cams} projectMix={projectMixNow.values} shots={shots} actions={actions} projectId={project.id} />}
+                  {partFx && <PartEffects part={part} view={editView} drops={allDrops ?? NO_DROPS} actions={actions} />}
                 </>
               )}
               {mapData && <ClipAction spec={partSpec(mapData, part)} ui={clipUi} />}
             </Fragment>
           )
         : undefined,
-    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, allDrops, mapData, clipUi],
+    [editView, hasEdit, editSettings, projectMixNow, shots, actions, project.id, allDrops, mapData, clipUi, partCuts, partFx],
   );
   // stable props: the EDIT lane re-renders for its own changes, not for every frame of the playhead
   const unsure = useMemo(() => mapData?.grid.unsure ?? NO_SPANS, [mapData]);
@@ -996,6 +995,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const songSelected = !!map.resolved && !dropSelected;
   // "Song map summary" (the panel's footer): today's summary in the Drops panel's place until Back to drops
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryStep, setSummaryStep] = useState(step);
+  if (summaryStep !== step) {
+    // another step: the Drops panel is back in its place next time
+    setSummaryStep(step);
+    setSummaryOpen(false);
+  }
   useEffect(() => {
     if (summaryOpen && dropSelected) setSummaryOpen(false); // a drop picked on the timeline: back to the walk
   }, [summaryOpen, dropSelected]);
@@ -1025,8 +1030,68 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </NextStepStrip>
     </div>
   ) : null;
-  // the edit panel belongs to Cuts, Motion and Clips: on Drops the video stands alone (one amber per state)
-  const topPanel = onDrops ? null : editPanel;
+  // ---- the Cuts, Motion and Clips strips (one amber per state: none while the panel shows its own) ----
+  const drops1 = walkable && mapData ? (foundList(mapData)[0] ?? null) : null;
+  const dropsFirst =
+    (step === "cuts" || step === "motion") && progress && !progress.done
+      ? `Drops first: ${progress.found - progress.confirmed} to confirm, ${progress.maybeLeft} ${progress.maybeLeft === 1 ? "maybe" : "maybes"} left`
+      : null;
+  const goDrops = dropsFirst ? (
+    <Link className="next-step-link" to={`/p/${project.id}/drops`}>
+      Go to Drops
+    </Link>
+  ) : null;
+  const stepLine = (line: string, action?: ReactNode, secondary?: ReactNode) => (
+    <div className={`step-strip ${step}-strip`}>
+      <NextStepStrip title={dropsFirst ?? line} action={action} secondary={<>{goDrops}{secondary}</>}>
+        {dropsFirst ? line : null}
+      </NextStepStrip>
+    </div>
+  );
+  // the panel's own amber: Generate edit with no edit, Update edit on a stale one
+  const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
+  const cutsN = Math.max(0, shots.length - 1);
+  const cutsStrip =
+    step === "cuts" && master !== "unset" && lanes.length > 0
+      ? stepLine(
+          !hasEdit ? "No cuts yet. Make the cut, then watch a drop." : `${plural(cutsN, "cut")} on the beat. Watch a drop; change what you don't like.`,
+          editView && !editView.edit ? (
+            <Button variant="secondary" disabled={!!actions.blocked || actions.generating} onClick={actions.generate}>
+              Make the cut
+            </Button>
+          ) : hasEdit && !panelAmber && drops1 && map.resolved?.kind !== "possible" ? (
+            <Button variant="primary" onClick={() => map.playFrom(drops1.t)}>
+              ▶ Watch Drop 1
+            </Button>
+          ) : undefined,
+        )
+      : null;
+  const motionStrip =
+    step === "motion" && master !== "unset" && lanes.length > 0
+      ? stepLine(
+          "Motion zooms in and out on every cut, bigger on drops.",
+          undefined,
+          editView && !editView.edit ? (
+            <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
+              Go to Cuts
+            </Link>
+          ) : null,
+        )
+      : null;
+  const clipsStrip =
+    onClips && master !== "unset" && lanes.length > 0
+      ? stepLine(
+          "Pick 15–60 s around a drop. Clips get their own edit later.",
+          clipAddable(clipSpec, clipUi) && map.resolved?.kind !== "possible" ? (
+            <Button variant="primary" onClick={() => clipUi.add(clipSpec)}>
+              ＋ Add as clip
+            </Button>
+          ) : undefined,
+        )
+      : null;
+  const clipsPanel = onClips && master !== "unset" && lanes.length > 0 ? <ClipsPanel count={clipsHook.clips.length}>{clipList}</ClipsPanel> : null;
+  // the panel beside the video: on Drops the video stands alone (one amber per state)
+  const topPanel = onDrops ? null : onClips ? clipsPanel : editPanel;
 
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
@@ -1044,7 +1109,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </span>
       {master === "ok" && <audio ref={audioRef} src={api.masterUrl(project.id)} preload="auto" />}
       {dropsStrip}
+      {cutsStrip}
+      {motionStrip}
+      {clipsStrip}
       {onDrops && <DropsTour ready={walkable} />}
+      {step !== "drops" && <StepTour key={step} step={step} ready={onClips ? clipsHook.status !== "loading" && !!clipsPanel : hasEdit} />}
 
       {master === "unset" && (
         <div className="notice stack-gap" role="status">

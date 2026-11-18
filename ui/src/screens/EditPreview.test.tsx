@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EngineEvent, Project, Shot, SyncResult } from "../api/types";
 import { programState } from "../components/ProgramMonitor";
 import { analysisData, ready } from "../test/analysisFixtures";
-import { cam, media, project, rec, sync } from "../test/fixtures";
+import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
 vi.mock("../lib/edit", async (orig) => {
   const actual = await orig<typeof import("../lib/edit")>();
@@ -94,6 +94,7 @@ beforeEach(() => {
   } catch {
     /* none */
   }
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open; their tests are in TimelineScreen.test
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};

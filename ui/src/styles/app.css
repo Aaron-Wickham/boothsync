@@ -755,7 +755,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .tl-tracks [data-lit="false"] { transition: none; } }
 
 /* ---- Drops step (Phase 4a): the strip, the Found / Maybe / Missed one? panel ---- */
-.drops-strip { margin: 0 0 var(--sp-3); }
+.drops-strip, .step-strip { margin: 0 0 var(--sp-3); }
 .drops-panel .drops-tabs { padding: var(--sp-2); }
 .drops-panel .panel-tabs { gap: var(--sp-1); margin: 0; }
 .drops-panel .panel-tab {

@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EffectiveDrop, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
-import { media, project } from "../test/fixtures";
+import { media, project, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -60,6 +60,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
   localStorage.setItem("setcut:tour:drops", "1"); // the tour has its own tests below
+  seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
   vi.mocked(subscribe).mockImplementation((_cb: (e: EngineEvent) => void) => () => {});
   a.getProject.mockResolvedValue(withMaster());
   a.projectJobs.mockResolvedValue([]);

@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisData, AnalysisView, EngineEvent, Project } from "../api/types";
 import { analysisData, drop, ready } from "../test/analysisFixtures";
-import { media, project } from "../test/fixtures";
+import { media, project, seeStepTours } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
@@ -58,6 +58,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  seeStepTours(); // the Cuts, Motion and Clips tours hold the keys while open (TimelineScreen.test)
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};

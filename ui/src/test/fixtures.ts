@@ -28,3 +28,12 @@ export const project = (over: Partial<Project> = {}): Project => ({
 export const job = (id: string, over: Partial<Job> = {}): Job => ({
   id, kind: "proxy", project_id: "p1", target: null, status: "running", progress: 0, message: "", error: null, ...over,
 });
+
+/** Marks the Cuts, Motion and Clips tours seen (each holds the keys while open; they have their own tests in TimelineScreen.test). */
+export function seeStepTours() {
+  try {
+    for (const id of ["cuts", "motion", "clips"]) localStorage.setItem(`setcut:tour:${id}`, "1");
+  } catch {
+    /* storage unavailable */
+  }
+}

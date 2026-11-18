@@ -26,7 +26,6 @@ import {
 import { recordingLabel, labelText } from "../lib/recordingLabel";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../lib/useEditActions";
 import { Segmented, type RadioOption } from "../ui/Segmented";
-import { Tabs } from "../ui/Tabs";
 import CamChip from "./CamChip";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
@@ -258,34 +257,17 @@ export interface EditPanelProps {
   drops: number | null;
   /** "Use these settings for new projects" */
   defaults: SaveDefaults;
-  /** the Edit / Clips tabs (absent: no clip bank, just "Edit") */
-  tabs?: PanelTabsProps;
+  /** the step the panel is shown on: Cuts has the generator controls, Motion the Effects section */
+  step: PanelStep;
 }
 
-export interface PanelTabsProps {
-  tab: "edit" | "clips";
-  onTab: (t: "edit" | "clips") => void;
-  /** the Clips tab's count (none shown at 0) */
-  count: number;
-  /** the Clips tabpanel's content */
-  clips: ReactNode;
-}
+export type PanelStep = "cuts" | "motion";
 
-/** `.panel-tabs`: Edit and Clips (the Tabs primitive: roving tabindex, ← → between them). The caller remembers the choice. */
-function PanelTabs({ tabs, id }: { tabs: PanelTabsProps; id: string }) {
-  return (
-    <Tabs
-      label="Edit panel"
-      idPrefix={id}
-      value={tabs.tab}
-      onChange={(t) => tabs.onTab(t as PanelTabsProps["tab"])}
-      tabs={[
-        { id: "edit", label: "Edit" },
-        { id: "clips", label: "Clips", count: tabs.count, ariaLabel: tabs.count > 0 ? `Clips, ${tabs.count}` : undefined },
-      ]}
-    />
-  );
-}
+/** The panel's region name and title on each step (tests and the tours find the panel by these). */
+const PANEL_NAME: Record<PanelStep, { label: string; title: string }> = {
+  cuts: { label: "Edit controls", title: "Cuts" },
+  motion: { label: "Motion controls", title: "Motion" },
+};
 
 const footageNote = (project: Project, view: EditView): string[] => {
   const out: string[] = [];
@@ -301,14 +283,16 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, tabs }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, drops, defaults, step }: EditPanelProps) {
   const uid = useId();
   const [showMix, setShowMix] = useState(false);
+  const name = PANEL_NAME[step];
+  const onCuts = step === "cuts";
   if (!view)
     return (
-      <section className="panel edit-panel" aria-label="Edit controls">
+      <section className={`panel edit-panel ${step}-panel`} aria-label={name.label}>
         <div className="panel-head">
-          <h2 className="grow side-title">Edit</h2>
+          <h2 className="grow side-title" tabIndex={-1}>{name.title}</h2>
         </div>
         <div className="panel-body">
           {error && (
@@ -383,13 +367,15 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   );
 
   return (
-    <section className="panel edit-panel" aria-label="Edit controls">
+    <section className={`panel edit-panel ${step}-panel`} aria-label={name.label}>
       <div className="panel-head">
-        {tabs ? <PanelTabs tabs={tabs} id={uid} /> : <h2 className="grow side-title">Edit</h2>}
+        <h2 className="grow side-title" tabIndex={-1}>
+          {name.title}
+        </h2>
         {stale && <span className="badge review">Out of date</span>}
-        {edit && (!tabs || tabs.tab === "edit") && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Edit actions" />}
+        {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Edit actions" />}
       </div>
-      <div className="panel-body stack" role={tabs ? "tabpanel" : undefined} id={tabs ? `${uid}-panel-edit` : undefined} aria-labelledby={tabs ? `${uid}-tab-edit` : undefined} hidden={tabs ? tabs.tab !== "edit" : undefined}>
+      <div className="panel-body stack">
         {blocked && (edit || engineDown) && (
           <Why id={reasonIds.blocked}>
             {blocked}
@@ -401,7 +387,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             )}
           </Why>
         )}
-        {unreadable && (
+        {onCuts && unreadable && (
           <p className="reason">
             <span className="wi warn" aria-hidden="true">
               ▲
@@ -410,7 +396,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           </p>
         )}
 
-        {a.genFail && (
+        {onCuts && a.genFail && (
           <div className="notice error stack-tight">
             <div className="grow">
               <p>{edit ? "Couldn't generate the edit. Your last edit is unchanged." : "Couldn't generate the edit. Retry, or check the jobs menu."}</p>
@@ -422,7 +408,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           </div>
         )}
 
-        {!edit && (
+        {!onCuts && effects}
+
+        {onCuts && !edit && (
           <div className="stack">
             {!block && !unreadable && <p className="muted">{`Cuts on the beat, faster into drops, from ${plural(cams.length, "synced camera")}.`}</p>}
             <div className="stack-tight">
@@ -462,11 +450,10 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                 )}
               </>
             )}
-            {effects}
           </div>
         )}
 
-        {edit && (
+        {onCuts && edit && (
           <>
             {stale && (
               <div className="notice stack-tight">
@@ -504,7 +491,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             )}
 
             <div className="stack-tight">
-              <div className="row wrap">
+              <div className="row wrap" data-tour="reroll">
                 {target && (
                   <button type="button" className="btn" disabled={!!blocked || targetLocked} aria-describedby={blocked ? bid : targetLocked ? reasonIds.sel : undefined} onClick={() => a.rerollRange(target)}>
                     Re-roll selection
@@ -521,7 +508,6 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
             {energy}
             {!oneCamera && cams.length > 0 && mix}
-            {effects}
 
             <div className="stats stack-tight">
               <p className="alive">{`Alive ${Math.round(edit.stats.alive)}`}</p>
@@ -531,7 +517,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           </>
         )}
 
-        {notesList.length > 0 && (
+        {onCuts && notesList.length > 0 && (
           <ul className="reasons">
             {notesList.map((t) => (
               <li key={t} className="reason info">
@@ -563,11 +549,6 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             ))}
         </p>
       </div>
-      {tabs && (
-        <div className="panel-body" role="tabpanel" id={`${uid}-panel-clips`} aria-labelledby={`${uid}-tab-clips`} hidden={tabs.tab !== "clips"}>
-          {tabs.clips}
-        </div>
-      )}
     </section>
   );
 }
