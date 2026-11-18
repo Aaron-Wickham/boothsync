@@ -312,7 +312,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
         {!importing && recs.length === 0 && !importFailed && <p className="muted">Add files or a folder from this camera.</p>}
         {recs.length > 0 && !pathOpen ? (
           <div>
-            <button ref={pasteRef} type="button" className="btn ghost" disabled={readOnly} onClick={() => setPathOpen(true)}>
+            <button ref={pasteRef} type="button" className="btn ghost paste-path" disabled={readOnly} onClick={() => setPathOpen(true)}>
               Paste a path…
             </button>
           </div>

@@ -290,7 +290,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
         )}
         {master && !pathOpen ? (
           <div>
-            <button ref={pasteRef} type="button" className="btn ghost" disabled={readOnly} onClick={() => setPathOpen(true)}>
+            <button ref={pasteRef} type="button" className="btn ghost paste-path" disabled={readOnly} onClick={() => setPathOpen(true)}>
               Paste a path…
             </button>
           </div>
