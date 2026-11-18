@@ -364,8 +364,11 @@ class Services:
             def store_results(p: Project) -> None:
                 if p.master_audio is None or master_stamp(p.master_audio) != stamp:
                     return  # master changed: a newer batch owns this camera
+                present = {r.id for c in p.cameras if c.id == cam_id for r in c.recordings}
                 applied = None
                 for rid, res in changes.items():
+                    if rid not in present:
+                        continue  # the recording or its camera was removed while this ran
                     if rid in before and _sync_stamp(p.sync.get(rid)) == before[rid]:
                         p.sync[rid] = res
                         applied = rid
@@ -465,6 +468,71 @@ class Services:
         else:
             self._queue_proxies(project_id, [rec])
         return rec
+
+    def remove_recording(self, project_id: str, rec_id: str) -> None:
+        """Remove a recording from the project. Its files and proxy stay on disk; jobs still
+        working on it are cancelled (a running one's result is dropped by its own checks)."""
+
+        def apply(p: Project) -> None:
+            for cam in p.cameras:
+                rec = next((r for r in cam.recordings if r.id == rec_id), None)
+                if rec is None:
+                    continue
+                cam.recordings.remove(rec)
+                p.sync.pop(rec_id, None)
+                for res in p.sync.values():
+                    for reason in res.reasons:
+                        if reason.ref_recording_id == rec_id:
+                            reason.ref_recording_id = None
+                if cam.recordings:
+                    review_camera_of(p, cam.recordings[0].id)
+                return
+            raise KeyError(f"unknown recording: {rec_id}")
+
+        self.mutate(project_id, apply)
+        with self._proxy_submit:
+            for job in self.jobs.list(project_id):
+                if job.target == rec_id and job.status in ("queued", "running"):
+                    self.jobs.cancel(job.id)
+
+    def remove_camera(self, project_id: str, cam_id: str) -> None:
+        """Remove a camera and its recordings from the project. Files stay on disk; jobs still
+        working on the camera or any of its recordings are cancelled (a running one's result is
+        dropped by its own checks)."""
+
+        def apply(p: Project) -> set[str]:
+            cam = find_camera(p, cam_id)
+            rec_ids = {r.id for r in cam.recordings}
+            for rid in rec_ids:
+                p.sync.pop(rid, None)
+            for res in p.sync.values():
+                for reason in res.reasons:
+                    if reason.ref_recording_id in rec_ids:
+                        reason.ref_recording_id = None
+            p.cameras.remove(cam)
+            return rec_ids
+
+        targets = self.mutate(project_id, apply) | {cam_id}
+        with self._proxy_submit:
+            for job in self.jobs.list(project_id):
+                if job.target in targets and job.status in ("queued", "running"):
+                    self.jobs.cancel(job.id)
+
+    def process_recording(self, project_id: str, rec_id: str) -> list[Job]:
+        """Queue whatever a recording is missing (its proxy, else its sync); [] when nothing is."""
+        project = self.load(project_id)
+        rec = find_recording(project, rec_id)
+        if any(j.kind in ("proxy", "sync") and j.target == rec_id and j.status in ("queued", "running")
+               for j in self.jobs.list(project_id)):
+            return []
+        if rec.proxy_path is None and not rec.offline:
+            job = self.submit_proxy(project_id, rec_id)
+            self.jobs.on_done(job.id, lambda _j: self._after_proxies(project_id, [rec_id]))
+            return [job]
+        cur = current_result(project, rec_id)
+        if project.master_audio is not None and not project.master_offline and (cur is None or cur.status == "pending"):
+            return [self.resync(project_id, rec_id)]
+        return []
 
     def accept_sync(self, project_id: str, rec_id: str) -> SyncResult:
         def apply(p: Project) -> SyncResult:

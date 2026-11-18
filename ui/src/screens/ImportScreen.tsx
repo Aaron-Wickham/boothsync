@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
-import { describeError } from "../lib/errors";
+import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
+import { useHelpTour } from "../lib/help";
 import { useJobStats } from "../lib/jobs";
-import { readiness } from "../lib/readiness";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { baseName } from "../lib/mediaWarnings";
+import { nextStep, readiness, type NextStep } from "../lib/readiness";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
+import { NextStepStrip } from "../ui/NextStepStrip";
+import { Tour, useTour } from "../ui/Tour";
 import { useProjectContext } from "../lib/useProject";
+import { IMPORT_TOUR } from "./importTour";
 
 /** Open the jobs popover through its app-bar button; leave it alone when it is already open (a click would close it). */
 const openJobs = () => {
@@ -20,9 +25,13 @@ const openJobs = () => {
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
-  const stats = useJobStats(jobs);
+  const stats = useJobStats(jobs, project);
   const r = readiness(project, jobs);
+  const step = nextStep(project, jobs, stats.etaMin);
   const reasonId = useId();
+  const master = useRef<{ choose(): void } | null>(null);
+  const tour = useTour("import");
+  useHelpTour("Show the Import tour", tour.start);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [checking, setChecking] = useState(false);
@@ -61,12 +70,50 @@ export default function ImportScreen() {
     }
   }
 
+  const [starting, setStarting] = useState(false);
+  const [startErrors, setStartErrors] = useState<string[]>([]);
+  /** Queue whatever each stuck recording is missing; one failure doesn't stop the others. */
+  async function startStuck() {
+    if (starting || readOnly) return;
+    setStarting(true);
+    setStartErrors([]);
+    const recs = project.cameras.flatMap((c) => c.recordings);
+    const ids = r.stuckIds;
+    const results = await Promise.allSettled(ids.map((id) => api.processRecording(project.id, id)));
+    // per recording: its name, then the plain reason; a lost engine is said once, not per recording
+    const errors = new Set<string>();
+    results.forEach((res, i) => {
+      if (res.status === "fulfilled") res.value.forEach(upsertJob);
+      else if (res.reason instanceof ApiError && res.reason.status === 0) errors.add(ENGINE_LOST_COPY);
+      else {
+        const rec = recs.find((x) => x.id === ids[i]);
+        const name = rec?.files[0] ? baseName(rec.files[0]) : "a recording";
+        errors.add(`Couldn't start ${name}. ${describeError(res.reason, "Try again.", { plainOnly: true })}`);
+      }
+    });
+    if (results.every((res) => res.status === "fulfilled" && res.value.length === 0)) {
+      errors.add("Nothing to start: SetCut has what it needs for these recordings.");
+    }
+    setStartErrors([...errors]);
+    try {
+      await refetch();
+    } catch {
+      /* the jobs stream and the next refetch catch up; the start results are already shown */
+    } finally {
+      setStarting(false);
+    }
+  }
+  // the errors belong to the stuck step: once it is gone, so are they
+  useEffect(() => {
+    if (step.action !== "restart") setStartErrors([]);
+  }, [step.action]);
+
   const live = useRef({ addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) });
   live.current = { addCamera, ready: r.ready, go: () => navigate(`/p/${project.id}/sync`) };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
-      if (modalOpen() || topLayerOpen()) return;
+      if (topLayerOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (live.current.ready) {
           e.preventDefault();
@@ -83,52 +130,95 @@ export default function ImportScreen() {
 
   const noCameras = project.cameras.length === 0;
   const addButton = (
-    <button type="button" className={`btn${noCameras && project.master_audio ? " primary" : ""}`} disabled={adding || readOnly} onClick={() => void addCamera()}>
+    <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : "+ Add camera"}
     </button>
   );
-  const reasonLine = [r.reason.text, r.reason.note].filter(Boolean).join(" · ");
+  const goSync = () => navigate(`/p/${project.id}/sync`);
+
+  function stripAction(s: NextStep) {
+    switch (s.action) {
+      case "master":
+        return (
+          <button type="button" className="btn primary" disabled={readOnly} onClick={() => master.current?.choose()}>
+            Choose master audio…
+          </button>
+        );
+      case "camera":
+        return (
+          <button type="button" className="btn primary" disabled={adding || readOnly} onClick={() => void addCamera()}>
+            {adding ? "Adding…" : "+ Add camera"}
+          </button>
+        );
+      case "restart":
+        return (
+          <button type="button" className="btn primary" disabled={starting || readOnly} onClick={() => void startStuck()}>
+            {starting ? "Starting…" : "Start them"}
+          </button>
+        );
+      case "continue":
+        return (
+          <>
+            {!s.enabled && s.reason && (
+              <span id={reasonId} className="next-step-reason muted">
+                {s.reason}
+              </span>
+            )}
+            <button type="button" className="btn primary" disabled={!s.enabled} aria-describedby={!s.enabled && s.reason ? reasonId : undefined} onClick={goSync}>
+              Continue to Sync
+            </button>
+          </>
+        );
+    }
+  }
+
+  const secondary =
+    step.secondary?.kind === "review" ? (
+      <Link to={`/p/${project.id}/sync`} className="next-step-link">
+        {`Check the ${step.secondary.count} that are done ›`}
+      </Link>
+    ) : step.secondary?.kind === "jobs" ? (
+      <button type="button" className="btn ghost" onClick={openJobs}>
+        See the jobs list
+      </button>
+    ) : null;
+
+  const needs = (k: number) => (k === 1 ? "needs" : "need");
+  const reviewLink = [
+    r.needsReview > 0 && `${r.needsReview} ${needs(r.needsReview)} a listen`,
+    r.needsOffset > 0 && `${r.needsOffset} ${needs(r.needsOffset)} ${r.needsOffset === 1 ? "an offset" : "offsets"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <>
-      <div className="readiness">
-        <h1>Import</h1>
-        <div className="counts">
-          <span>{`Proxies ${r.proxyDone}/${r.proxyTotal}`}</span>
-          <span>{`Synced ${r.syncDone}/${r.syncTotal}`}</span>
-          {stats.etaMin != null && <span>{`~${stats.etaMin} min left`}</span>}
-          {(r.needsReview > 0 || r.needsOffset > 0) && (
-            <Link to={`/p/${project.id}/sync`} className="badge review">
-              {[r.needsReview > 0 && `${r.needsReview} needs review`, r.needsOffset > 0 && `${r.needsOffset} needs offset`].filter(Boolean).join(" · ")}
-            </Link>
-          )}
-          {r.failed > 0 && <span className="badge failed">{`${r.failed} failed`}</span>}
-        </div>
-        <div className="right">
-          <span id={reasonId} className="reason">
-            {reasonLine}
-          </span>
-          {r.reason.action === "jobs" && (
-            <button type="button" className="btn ghost" onClick={openJobs}>
-              See the jobs list
-            </button>
-          )}
-          <button
-            type="button"
-            className={`btn${r.ready ? " primary" : ""}`}
-            disabled={!r.ready}
-            aria-describedby={reasonId}
-            onClick={() => navigate(`/p/${project.id}/sync`)}
-          >
-            Continue to sync review
-          </button>
-        </div>
+      <h1>Import</h1>
+      <div className="import-strip">
+        <NextStepStrip title={step.title} action={stripAction(step)} secondary={secondary}>
+          {step.body}
+        </NextStepStrip>
       </div>
+      <div className="import-counts">
+        <span>{`Proxies ${r.proxyDone} of ${r.proxyTotal}`}</span>
+        <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
+        {reviewLink && (
+          <Link to={`/p/${project.id}/sync`} className="counts-link">
+            {`${reviewLink} ›`}
+          </Link>
+        )}
+        {r.reason.note && <span>{r.reason.note}</span>}
+      </div>
+      {startErrors.length > 0 && (
+        <p className="field-error" role="alert">
+          {startErrors.join(" ")}
+        </p>
+      )}
 
       <div className="stack-lg">
-        <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} />
+        <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
         {noCameras ? (
-          <div className="panel panel-body empty">
+          <div className="panel panel-body empty import-empty">
             <p>No cameras yet. Add one for each GoPro you filmed with.</p>
             {addButton}
           </div>
@@ -163,6 +253,7 @@ export default function ImportScreen() {
           </p>
         )}
       </div>
+      <Tour id="import" steps={IMPORT_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
     </>
   );
 }

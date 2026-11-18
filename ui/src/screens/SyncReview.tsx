@@ -7,7 +7,7 @@ import SyncTable, { type SyncRow } from "../components/SyncTable";
 import { allSynced, failedSyncTargets } from "../lib/attention";
 import { describeError } from "../lib/errors";
 import { latestJob, useJobStats } from "../lib/jobs";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
@@ -33,7 +33,7 @@ export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const stats = useJobStats(jobs);
+  const stats = useJobStats(jobs, project);
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
@@ -186,7 +186,7 @@ export default function SyncReview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
-      if (modalOpen() || topLayerOpen()) return;
+      if (topLayerOpen()) return;
       const k = live.current;
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();

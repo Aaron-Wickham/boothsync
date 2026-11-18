@@ -9,7 +9,7 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 h1 { font-size: var(--fs-xl); font-weight: 600; }
 h2 { font-size: var(--fs-lg); font-weight: 600; }
 a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-a.btn, .brand, .step { text-decoration: none; }
+a.btn, .brand { text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-muted); }
@@ -126,14 +126,11 @@ a.btn:hover { text-decoration: none; }
 .app-bar { position: sticky; top: 0; z-index: var(--z-appbar); }
 .app-bar .sep { color: var(--text-muted); }
 .project-name { font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steps { display: flex; align-items: stretch; gap: var(--sp-1); height: 100%; margin-left: var(--sp-3); }
-.step {
-  display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3);
-  color: var(--text-muted); font-weight: 500; border-bottom: 2px solid transparent;
-  transition: background var(--t-fast), color var(--t-fast);
-}
-.step:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
-.step[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+/* the six-step bar: StepTrail, full bar height so the current step's underline sits on the bar's edge */
+.app-bar .step-trail { align-self: stretch; align-items: stretch; flex-wrap: nowrap; gap: var(--sp-1); margin-left: var(--sp-3); }
+.app-bar .trail-step { padding: 0 var(--sp-2); font-weight: 500; transition: color var(--t-fast); }
+.app-bar .trail-step .badge { margin-left: var(--sp-1); }
+.app-bar .menu-wrap .caret { color: var(--text-muted); font-size: var(--fs-sm); }
 .app-bar-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
 .jobs-btn { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .jobs-btn .mini { width: 40px; }
@@ -152,20 +149,26 @@ a.btn:hover { text-decoration: none; }
 .job-eta { font-size: var(--fs-sm); color: var(--text-muted); }
 .notice-bar { border-radius: 0; border-width: 0 0 1px 0; }
 .notice .path { max-width: 360px; }
+.shortcut-group + .shortcut-group { margin-top: var(--sp-4); }
+.shortcut-group > h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); margin-bottom: var(--sp-1); }
 .shortcuts { width: 100%; border-collapse: collapse; }
 .shortcuts td { padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); }
 .shortcuts td:first-child { width: 90px; }
 kbd { font: 500 var(--fs-sm) var(--font-mono); padding: 0 var(--sp-1); background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
 
 /* ---- Projects home ---- */
-.rows.projects > li { position: relative; cursor: pointer; }
-.rows.projects > li.offline { cursor: default; }
+.rows.projects > li { position: relative; }
+/* stretched link: the name link covers the whole row, so the row is one target */
+.rows.projects .row-link { color: var(--text); font-weight: 500; text-decoration: none; }
+.rows.projects .row-link:hover, .rows.projects .row-link:focus-visible { text-decoration: underline; }
+.rows.projects .row-link::after { content: ""; position: absolute; inset: 0; }
+.rows.projects .row-link:focus-visible { outline: none; }
+.rows.projects > li:has(.row-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rows.projects > li:has(.row-link:hover), .rows.projects > li:has(.row-link:focus-visible) { background: var(--selected-bg); }
 .rows.projects > li.offline .name, .rows.projects > li.offline .path { color: var(--text-muted); }
-.rows.projects > li.selected { background: var(--selected-bg); box-shadow: inset 2px 0 0 var(--accent); }
-.rows.projects .path { width: 280px; flex: none; color: var(--text-muted); }
+.rows.projects .path { width: 280px; flex: none; color: var(--text-muted); position: relative; z-index: var(--z-1); } /* above the stretched link, so its title tooltip shows */
 .skeleton-row { height: var(--row-h); width: 100%; }
 .rows.sk > li { padding: 0; min-height: 0; }
-.title-skel { height: 22px; width: 160px; }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .empty p { margin: 0; }
 .hint { font-size: var(--fs-sm); color: var(--text-muted); margin: var(--sp-1) 0 0; }
@@ -176,22 +179,22 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* ---- Import & cameras ---- */
 .dialog .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: transparent; }
 .dialog .btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 88%, var(--text)); }
-.readiness {
-  position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); min-height: var(--bar-h);
-  display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap;
-  margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-5)) var(--sp-4); padding: var(--sp-2) var(--sp-5);
-  background: var(--surface); border-bottom: 1px solid var(--border);
-}
-.readiness .counts { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--text-muted); }
-.readiness .right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-3); }
-.readiness .reason { font-size: var(--fs-sm); color: var(--text-muted); }
+/* Import's next-step strip sticks under the app bar (the window scrolls, not .workspace); the counts line sits under it. */
+.import-strip { position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); margin: var(--sp-3) 0 var(--sp-2); background: var(--bg); }
+.import-strip .next-step { box-shadow: 0 1px 0 var(--bg); }
+.next-step-reason { font-size: var(--fs-sm); }
+.next-step-link { display: inline-flex; align-items: center; min-height: var(--hit-min); font-size: var(--fs-sm); }
+.import-counts { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
+.counts-link { display: inline-flex; align-items: center; min-height: var(--hit-min); color: var(--st-review); }
+.format-row { padding-top: var(--sp-2); }
 .panel-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); min-height: 40px; }
 .panel-body { padding: var(--sp-3); }
 .stack > * + * { margin-top: var(--sp-3); }
 .stack-lg > * + * { margin-top: var(--sp-4); }
 .inline-field { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
-.cam-label { font-size: var(--fs-lg); font-weight: 600; cursor: text; border-radius: var(--r-sm); }
+.cam-label { font-size: var(--fs-lg); font-weight: 600; }
 .cam-label-input { width: 160px; }
+.cam-role-input { width: 140px; }
 .menu-wrap { position: relative; }
 .menu {
   position: absolute; right: 0; top: calc(100% + var(--sp-1)); min-width: 160px; padding: var(--sp-1);
@@ -209,8 +212,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .rec-cell.syncc { width: 260px; flex: none; }
 .rec-spec { font-size: var(--fs-sm); color: var(--text-muted); }
 .warnings { list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); font-size: var(--fs-sm); }
-.warnings li { display: flex; align-items: baseline; gap: var(--sp-1); flex-wrap: wrap; }
-.warnings .btn { height: auto; padding: 0 var(--sp-1); font-size: var(--fs-sm); }
+.warnings li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.warnings .btn { height: var(--hit-min); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* a line's hint or Details sits under its text, past the glyph */
+.warnings .warn-more { flex-basis: 100%; padding-left: calc(1.2em + var(--sp-2)); }
+.warnings pre { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); color: var(--text-muted); }
 .sk-block { height: var(--row-h); width: 100%; }
 .sk-head { height: var(--ctl-h); width: 240px; }
 .rows.recs > li { display: block; min-height: 0; }

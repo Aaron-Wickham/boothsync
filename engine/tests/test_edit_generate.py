@@ -10,7 +10,7 @@ from test_edit_cadence import P, make
 
 from setcut.edit.cadence import MIN_BEATS, candidates, rate_per_beat
 from setcut.edit.footage import covers, footage_tracks, recording_spans
-from setcut.edit.generate import generate, reroll_range
+from setcut.edit.generate import ROLE_ORDER, generate, reroll_range, role_rank
 from setcut.edit.models import Edit, Shot
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import (
@@ -625,3 +625,10 @@ def test_35_minute_set_with_4_cameras_under_a_second():
     dt = time.perf_counter() - t0
     check_valid(e, d)
     assert dt <= 1.0, dt
+
+
+def test_custom_role_ranks_like_other():
+    order = ["dj_face", "crowd", "booth", "behind_dj", "decks", "wide", "other"]
+    assert [role_rank(r) for r in order] == sorted(role_rank(r) for r in order) == list(range(7))
+    assert ROLE_ORDER == dict(zip(order, range(7)))
+    assert role_rank("Behind the bar") == role_rank("other") == 6

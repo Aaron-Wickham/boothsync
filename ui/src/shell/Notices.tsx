@@ -115,7 +115,7 @@ export function EngineLostNotice({ onRetry }: { onRetry: () => Promise<unknown> 
           if (mounted.current) setChecking(false);
         }}
       >
-        {checking ? "Checking…" : "Retry"}
+        {checking ? "Checking…" : "Try again"}
       </button>
     </div>
   );

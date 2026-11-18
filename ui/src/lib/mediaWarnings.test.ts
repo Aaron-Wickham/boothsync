@@ -25,12 +25,22 @@ describe("warningsFor", () => {
 
   it("warns on unconfirmed low-confidence GP-Log, with the confirm action", () => {
     const w = texts(one({ color_profile: "gp_log", color_confidence: 0.72 }));
-    expect(w).toEqual([{ level: "warn", text: "Looks like GP-Log. Confirm.", recId: "r1", action: "confirm-color" }]);
+    expect(w).toEqual([
+      { level: "warn", text: "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?", recId: "r1", action: "confirm-color" },
+    ]);
   });
 
-  it("does not ask to confirm GP-Log at 80% or more, or once the user confirmed", () => {
+  it("does not ask to confirm GP-Log at 80% or more, or once the user confirmed (then says what they chose)", () => {
     expect(texts(one({ color_profile: "gp_log", color_confidence: 0.8 }))).toEqual([]);
-    expect(texts(one({ color_profile: "gp_log", color_confidence: 0.5 }, { color_override: "gp_log" }))).toEqual([]);
+    expect(texts(one({ color_profile: "gp_log", color_confidence: 0.5 }, { color_override: "gp_log" }))).toEqual([
+      { level: "info", text: "Colour: GP-Log, set by you.", recId: "r1", action: "change-color" },
+    ]);
+  });
+
+  it("says the colour the user set, with a Change action", () => {
+    expect(texts(one({ color_profile: "gp_log", color_confidence: 0.5 }, { color_override: "standard" }))).toEqual([
+      { level: "info", text: "Colour: Normal colour, set by you.", recId: "r1", action: "change-color" },
+    ]);
   });
 
   it("errors with the LUT path when GP-Log is in force and the LUT is missing", () => {
@@ -44,7 +54,10 @@ describe("warningsFor", () => {
     const gp = one({ color_profile: "gp_log", color_confidence: 0.95 });
     expect(texts(gp, { gplogLut: true })).toEqual([]);
     expect(texts(gp, undefined)).toEqual([]);
-    expect(texts(one({ color_profile: "gp_log", color_confidence: 0.95 }, { color_override: "standard" }), { gplogLut: false })).toEqual([]);
+    // the user said Normal colour: only the line saying so
+    expect(texts(one({ color_profile: "gp_log", color_confidence: 0.95 }, { color_override: "standard" }), { gplogLut: false })).toEqual([
+      { level: "info", text: "Colour: Normal colour, set by you.", recId: "r1", action: "change-color" },
+    ]);
   });
 
   it("warns when resolution is below the project's", () => {

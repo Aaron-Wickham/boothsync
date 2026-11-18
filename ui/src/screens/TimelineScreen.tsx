@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
 import EditLane, { EditLaneHead, editLaneNote } from "../components/EditLane";
@@ -34,7 +34,8 @@ import { beatPeriod, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
+import { timelineStep } from "../lib/steps";
 import { topLayerOpen } from "../ui/layers";
 import { summaryCounts } from "../lib/syncReview";
 import {
@@ -565,6 +566,30 @@ export default function TimelineScreen() {
     },
     [project.id],
   );
+  // the step bar: ?step=clips opens the Clips tab, drops / cuts / motion the Edit tab; none leaves the remembered tab.
+  // Keyed on the location too, so following a step link to the URL already shown still brings its tab back.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const urlStep = timelineStep(location.search);
+  useEffect(() => {
+    if (urlStep) setTab(urlStep === "clips" ? "clips" : "edit");
+  }, [location.key, urlStep, setTab]);
+  const locRef = useRef(location);
+  locRef.current = location;
+  /** The user picked a tab (click, ⇧C, a clip shown): the step bar follows (Edit keeps Drops / Cuts / Motion, else Drops). */
+  const chooseTab = useCallback(
+    (v: PanelTab) => {
+      setTab(v);
+      const { pathname, search } = locRef.current;
+      const cur = timelineStep(search);
+      const want = v === "clips" ? "clips" : cur && cur !== "clips" ? cur : "drops";
+      if (want === cur) return;
+      const params = new URLSearchParams(search);
+      params.set("step", want);
+      navigate({ pathname, search: `?${params}` }, { replace: true });
+    },
+    [setTab, navigate],
+  );
   const [clipFocus, setClipFocus] = useState<{ id: string | null; token: number }>({ id: null, token: 0 });
   /** the clip whose span the panel shows: valid while the selection is the one it was made with */
   const [curClip, setCurClip] = useState<{ id: string; e: EditSelection | null; m: Selection | null } | null>(null);
@@ -573,10 +598,10 @@ export default function TimelineScreen() {
   const curValid = !!curClip && curClip.e === editSel && curClip.m === map.selection;
   const showClip = useCallback(
     (id: string) => {
-      setTab("clips");
+      chooseTab("clips");
       setClipFocus((f) => ({ id, token: f.token + 1 }));
     },
-    [setTab],
+    [chooseTab],
   );
   const clipBank = useClipBank({
     clips: clipsHook,
@@ -674,7 +699,7 @@ export default function TimelineScreen() {
   const addClipKey = () => clipBank.addFromKey(specFor(mapData ?? null, map.resolved, hasEdit ? editSel : null));
   const [tabFocus, setTabFocus] = useState(0);
   const toggleTab = () => {
-    setTab(tab === "clips" ? "edit" : "clips");
+    chooseTab(tab === "clips" ? "edit" : "clips");
     setTabFocus((n) => n + 1);
   };
   const editKeys = {
@@ -687,7 +712,7 @@ export default function TimelineScreen() {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (modalOpen()) return;
+        if (topLayerOpen()) return;
         if (keys.current.maximised) setMaximised(null);
         // an open menu or popover took this Esc on the layer stack and it never gets here; the
         // .popover check is for the drag readout (Esc cancels the drag); a field reverts first
@@ -699,7 +724,7 @@ export default function TimelineScreen() {
       }
       // nothing acts behind an open menu, popover, dialog or tour: a menu keeps arrows, Enter and
       // letters to itself, but ⌘Z, ⌫, ⌥ arrows and Space would otherwise act behind it
-      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
+      if (topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       // ⌘Z / ⇧⌘Z: one history, the song map's and the edit's, newest first
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === "KeyZ") {
@@ -832,11 +857,11 @@ export default function TimelineScreen() {
   const tabs = useMemo(
     () => ({
       tab,
-      onTab: setTab,
+      onTab: chooseTab,
       count: clipsHook.clips.length,
       clips: <ClipList hook={clipsHook} ui={clipUi} data={mapData ?? null} isCurrent={isCurrentClip} onJump={jumpToClip} onPlay={playClip} say={speak} focusReq={clipFocus} />,
     }),
-    [tab, setTab, clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, speak, clipFocus],
+    [tab, chooseTab, clipsHook, clipUi, mapData, isCurrentClip, jumpToClip, playClip, speak, clipFocus],
   );
 
   // ---- the generator controls, the shot menu and the inspector ----

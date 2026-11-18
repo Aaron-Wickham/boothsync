@@ -3,13 +3,21 @@ export interface Shortcut {
   action: string;
 }
 
-export const GLOBAL_SHORTCUTS: Shortcut[] = [
-  { keys: "⌥1", action: "Go to Import" },
-  { keys: "⌥2", action: "Go to Sync review" },
-  { keys: "⌥3", action: "Go to Timeline" },
-  { keys: "⇧J", action: "Show or hide jobs" },
+/** Keys that work on every screen. */
+export const APP_SHORTCUTS: Shortcut[] = [
   { keys: "?", action: "Show this sheet" },
   { keys: "Esc", action: "Close a popover or dialog" },
+];
+
+/** Keys that work on every screen of a project (/p/:id/*). */
+export const PROJECT_SHORTCUTS: Shortcut[] = [
+  { keys: "⌥1", action: "Go to Import" },
+  { keys: "⌥2", action: "Go to Sync" },
+  { keys: "⌥3", action: "Go to Drops" },
+  { keys: "⌥4", action: "Go to Cuts" },
+  { keys: "⌥5", action: "Go to Motion" },
+  { keys: "⌥6", action: "Go to Clips" },
+  { keys: "⇧J", action: "Show or hide jobs" },
 ];
 
 export const HOME_SHORTCUTS: Shortcut[] = [
@@ -21,8 +29,8 @@ export const HOME_SHORTCUTS: Shortcut[] = [
 export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
   { keys: "⇧M", action: "Choose master audio" },
-  { keys: "⌘↵", action: "Continue to sync review" },
-  { keys: "↵", action: "Edit the focused camera name" },
+  { keys: "⌘↵", action: "Continue to Sync" },
+  { keys: "✎", action: "Rename a camera" },
 ];
 
 export const SYNC_SHORTCUTS: Shortcut[] = [
@@ -83,20 +91,22 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   { keys: "Esc", action: "Cancel a drag; otherwise clear the song map selection (or the shot selection)" },
 ];
 
-/** Keys of the screen at `pathname`, then the global ones. Later screens register theirs here. */
-export function shortcutsFor(pathname: string): Shortcut[] {
+export interface ShortcutGroup {
+  title: "This screen" | "Everywhere";
+  items: Shortcut[];
+}
+
+/** The keys of the screen at `pathname` (left out when it has none), then the ones that work everywhere; project keys only under /p/. */
+export function shortcutGroups(pathname: string): ShortcutGroup[] {
   const own =
     pathname === "/" ? HOME_SHORTCUTS : pathname.endsWith("/import") ? IMPORT_SHORTCUTS : pathname.endsWith("/sync") ? SYNC_SHORTCUTS : pathname.endsWith("/timeline") ? TIMELINE_SHORTCUTS : [];
-  return [...own, ...GLOBAL_SHORTCUTS];
+  const everywhere = pathname.startsWith("/p/") ? [...PROJECT_SHORTCUTS, ...APP_SHORTCUTS] : APP_SHORTCUTS;
+  const groups: ShortcutGroup[] = own.length ? [{ title: "This screen", items: own }] : [];
+  return [...groups, { title: "Everywhere", items: everywhere }];
 }
 
 /** True when a single-key shortcut must be ignored because the user is typing. */
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
-}
-
-/** True while a modal dialog is on screen: global keys (except Esc) must not act behind it. */
-export function modalOpen(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null;
 }

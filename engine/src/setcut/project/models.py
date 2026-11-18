@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, field_validator, model_validator
 
 
 class Fps(BaseModel):
@@ -48,8 +48,27 @@ class Recording(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-Role = Literal["wide", "decks", "dj_face", "crowd", "other"]
-Motion = Literal["fixed", "mobile"]
+PRESET_ROLES = ("wide", "decks", "dj_face", "crowd", "booth", "behind_dj", "other")
+_ROLE_LABELS = {
+    "wide": "Wide", "decks": "Decks", "dj_face": "DJ face", "crowd": "Crowd",
+    "booth": "Booth side", "behind_dj": "Behind the DJ", "other": "Other",
+}
+_ROLE_LOOKUP = {k.lower(): k for k in PRESET_ROLES} | {v.lower(): k for k, v in _ROLE_LABELS.items()}
+
+
+def _preset_role(value):
+    """A preset's label (or key, any case) is stored as its key; anything else is a custom role."""
+    if isinstance(value, str):
+        value = value.strip()  # before the length check, so a blank role is rejected
+        return _ROLE_LOOKUP.get(value.lower(), value)
+    return value
+
+
+# A preset key or a free-text custom role (1-40 characters).
+Role = Annotated[
+    str, BeforeValidator(_preset_role), StringConstraints(strip_whitespace=True, min_length=1, max_length=40)
+]
+Motion = Literal["fixed", "mobile", "gimbal"]
 
 
 class Camera(BaseModel):

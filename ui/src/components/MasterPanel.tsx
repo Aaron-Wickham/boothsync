@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { api } from "../api/client";
 import type { Fps, Project } from "../api/types";
 import { describeError } from "../lib/errors";
 import { fpsLabel } from "../lib/mediaWarnings";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
+import { Disclosure } from "../ui/Panel";
 import { formatOffset } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
 import PathInput from "./PathInput";
@@ -30,6 +31,10 @@ interface Props {
   project: Project;
   readOnly: boolean;
   onChanged: () => Promise<unknown>;
+  /** Lets the screen's next-step strip open the picker (it does nothing while the card is busy). */
+  handle?: RefObject<{ choose(): void } | null>;
+  /** The card's own Choose button is amber only when true; on Import the strip owns the one primary. */
+  primary: boolean;
 }
 
 /** The most common camera frame rate (first chapter of each recording); ties go to the higher rate. */
@@ -72,7 +77,7 @@ function replaceCopy(total: number, offline: number): string {
   return `Every sync result is cleared, including nudges and manual offsets. ${resync}${waiting} Your footage files are not touched.`;
 }
 
-export default function MasterPanel({ project, readOnly, onChanged }: Props) {
+export default function MasterPanel({ project, readOnly, onChanged, handle, primary }: Props) {
   const titleId = useId();
   const master = project.master_audio;
   const [picking, setPicking] = useState(false);
@@ -86,6 +91,22 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const settle = useRef<((v: void | "keep") => void) | null>(null);
   const [fmt, setFmt] = useState<{ width?: number; height?: number; fps?: Fps }>({});
   const [fmtError, setFmtError] = useState<string | null>(null);
+  /** With a master set, the replacement path field is folded behind "Paste a path…" (like the camera cards). */
+  const [pathOpen, setPathOpen] = useState(false);
+  const pasteRef = useRef<HTMLButtonElement>(null);
+  const refocusPaste = useRef(false);
+  const hasMaster = master !== null;
+  // Also after a first master set from the always-open field: it folds away, so focus lands on "Paste a path…", not the page.
+  useEffect(() => {
+    if (!pathOpen && hasMaster && refocusPaste.current) {
+      refocusPaste.current = false;
+      pasteRef.current?.focus();
+    }
+  }, [pathOpen, hasMaster]);
+  const foldPath = () => {
+    refocusPaste.current = true;
+    setPathOpen(false);
+  };
 
   /**
    * Set the master; then queue sync for recordings that have a proxy and no sync (and no sync job already).
@@ -166,9 +187,18 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const idle = !readOnly && !picking && !applying;
   const idleRef = useRef(idle);
   idleRef.current = idle;
+  useImperativeHandle(
+    handle,
+    () => ({
+      choose: () => {
+        if (idleRef.current) void chooseRef.current();
+      },
+    }),
+    [],
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "M" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || modalOpen() || topLayerOpen() || !idleRef.current) return;
+      if (e.key !== "M" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || topLayerOpen() || !idleRef.current) return;
       e.preventDefault();
       void chooseRef.current();
     };
@@ -217,7 +247,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
   return (
-    <section className="panel panel-body stack-lg" aria-labelledby={titleId}>
+    <section className="panel panel-body stack-lg import-master" aria-labelledby={titleId}>
       <div className="stack">
         <h2 id={titleId}>Master audio</h2>
         {master ? (
@@ -238,7 +268,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
           <>
             <p className="hint">The full-set recording from the mixer or XDJ. WAV, AIFF, FLAC or MP3.</p>
             <div>
-              <button type="button" className="btn primary" disabled={!idle} onClick={() => void choose()}>
+              <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!idle} onClick={() => void choose()}>
                 {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Choose master audio…"}
               </button>
             </div>
@@ -249,7 +279,7 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
           <div className="notice error" role="alert">
             <span className="grow">{syncError}</span>
             <button type="button" className="btn" disabled={readOnly || applying} onClick={() => void retrySync()}>
-              Retry sync
+              Try again
             </button>
           </div>
         )}
@@ -258,46 +288,69 @@ export default function MasterPanel({ project, readOnly, onChanged }: Props) {
             {pickError}
           </p>
         )}
-        <PathInput label={master ? "Path to a replacement master" : "Path to the master audio"} placeholder="/Volumes/… paste a path to the master audio" disabled={readOnly || applying} onSubmit={requestMaster} />
-      </div>
-      <div className="row">
-        <span className="field-label">Project format</span>
-        <label className="inline-field">
-          Resolution
-          <select
-            className="input mono"
-            value={resLabel(width, height)}
-            disabled={readOnly}
-            onChange={(e) => {
-              const [w, h] = e.target.value.split("×").map(Number);
-              void saveFormat({ width: w, height: h });
+        {master && !pathOpen ? (
+          <div>
+            <button ref={pasteRef} type="button" className="btn ghost" disabled={readOnly} onClick={() => setPathOpen(true)}>
+              Paste a path…
+            </button>
+          </div>
+        ) : (
+          <PathInput
+            label={master ? "Path to a replacement master" : "Path to the master audio"}
+            placeholder="/Volumes/… paste a path to the master audio"
+            disabled={readOnly || applying}
+            autoFocus={pathOpen}
+            onCancel={master ? foldPath : undefined}
+            onSubmit={async (p) => {
+              const hadMaster = master !== null;
+              const res = await requestMaster(p);
+              // replaced: fold the field away; backed out of the dialog: leave it open with the text
+              if (hadMaster && res !== "keep") foldPath();
+              else if (!hadMaster && res !== "keep") refocusPaste.current = true;
+              return res;
             }}
-          >
-            {resOptions.map(([w, h]) => (
-              <option key={resLabel(w, h)}>{resLabel(w, h)}</option>
-            ))}
-          </select>
-        </label>
-        <label className="inline-field">
-          Frame rate
-          <select
-            className="input mono"
-            value={fps ? fpsLabel(fps) : ""}
-            disabled={readOnly}
-            onChange={(e) => {
-              void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === e.target.value)! });
-            }}
-          >
-            {!fps && <option value="">—</option>}
-            {fpsOptions.map((f) => (
-              <option key={fpsLabel(f)} value={fpsLabel(f)}>
-                {fpsLabel(f)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {fps && commonFps && fpsLabel(fps) === fpsLabel(commonFps) && <span className="hint">(from most common camera rate)</span>}
+          />
+        )}
       </div>
+      <Disclosure title="Project format" summary={`${resLabel(width, height)}${fps ? ` · ${fpsLabel(fps)} fps` : ""}`}>
+        <div className="row format-row">
+          <label className="inline-field">
+            Resolution
+            <select
+              className="input mono"
+              value={resLabel(width, height)}
+              disabled={readOnly}
+              onChange={(e) => {
+                const [w, h] = e.target.value.split("×").map(Number);
+                void saveFormat({ width: w, height: h });
+              }}
+            >
+              {resOptions.map(([w, h]) => (
+                <option key={resLabel(w, h)}>{resLabel(w, h)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-field">
+            Frame rate
+            <select
+              className="input mono"
+              value={fps ? fpsLabel(fps) : ""}
+              disabled={readOnly}
+              onChange={(e) => {
+                void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === e.target.value)! });
+              }}
+            >
+              {!fps && <option value="">—</option>}
+              {fpsOptions.map((f) => (
+                <option key={fpsLabel(f)} value={fpsLabel(f)}>
+                  {fpsLabel(f)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {fps && commonFps && fpsLabel(fps) === fpsLabel(commonFps) && <span className="hint">(from most common camera rate)</span>}
+        </div>
+      </Disclosure>
       {fmtError && (
         <p className="field-error" role="alert">
           {fmtError}

@@ -163,3 +163,52 @@ def test_cancelling_a_queued_proxy_whose_chain_submits_place_does_not_deadlock(t
     finally:
         release.set()
         jobs.shutdown()
+
+
+def test_place_writes_nothing_for_a_camera_removed_while_it_ran(tmp_path, monkeypatch):
+    import threading
+
+    import numpy as np
+
+    from setcut.api import services as services_mod
+    from setcut.api.services import Services
+    from setcut.jobs.queue import JobQueue
+    from setcut.project.models import Camera
+    from setcut.project.store import ProjectStore
+    from setcut.project.sync_state import master_stamp
+    from test_sync_pipeline_review import _res
+    from test_sync_service import _media, _rec
+
+    master = tmp_path / "master.wav"
+    master.write_bytes(b"x")
+    store = ProjectStore(tmp_path / "projects")
+    jobs = JobQueue(max_workers=2)
+    svc = Services(store, jobs)
+    try:
+        p = store.create("Gig")
+        p.master_audio = _media(str(master))
+        p.cameras = [Camera(id="c", label="c", recordings=[_rec([_media("A.mp4", dur=100.0)], rid="r1")])]
+        stamp = master_stamp(p.master_audio)
+        p.sync = {}  # never synced: the "unchanged since read" check alone would let a write through
+        store.save(p)
+
+        reading = threading.Event()
+        release = threading.Event()
+
+        def fake_place(project, cam, master_audio, loader, progress):
+            reading.set()
+            release.wait(10)
+            return {"r1": _res(42.0).model_copy(update=stamp)}
+
+        monkeypatch.setattr(services_mod, "place_camera", fake_place)
+        monkeypatch.setattr(services_mod, "_load_master", lambda path, sr: np.zeros(10, np.float32))
+        job = svc.submit_place(p.id, "c")
+        assert reading.wait(10)
+        svc.remove_camera(p.id, "c")  # the running job is past its last progress check
+        release.set()
+        jobs.wait(job.id, 10)
+        final = store.load(p.id)
+        assert final.cameras == []
+        assert "r1" not in final.sync  # no orphan result written back
+    finally:
+        jobs.shutdown()

@@ -1,7 +1,7 @@
-import { shortcutsFor } from "../lib/shortcuts";
+import { shortcutGroups } from "../lib/shortcuts";
 import { Dialog } from "../ui/Dialog";
 
-/** The ? sheet: the table scrolls in the dialog body, Close stays visible below it. */
+/** The ? sheet: this screen's keys, then the ones that work everywhere. The groups scroll in the dialog body, Close stays visible below them. */
 export default function ShortcutSheet({ pathname, onClose }: { pathname: string; onClose: () => void }) {
   return (
     <Dialog
@@ -13,18 +13,23 @@ export default function ShortcutSheet({ pathname, onClose }: { pathname: string;
         </button>
       }
     >
-      <table className="shortcuts">
-        <tbody>
-          {shortcutsFor(pathname).map((s) => (
-            <tr key={s.keys}>
-              <td>
-                <kbd>{s.keys}</kbd>
-              </td>
-              <td>{s.action}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {shortcutGroups(pathname).map((g) => (
+        <section key={g.title} className="shortcut-group">
+          <h3>{g.title}</h3>
+          <table className="shortcuts">
+            <tbody>
+              {g.items.map((s) => (
+                <tr key={s.keys}>
+                  <td>
+                    <kbd>{s.keys}</kbd>
+                  </td>
+                  <td>{s.action}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
     </Dialog>
   );
 }

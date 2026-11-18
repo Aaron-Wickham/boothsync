@@ -6,8 +6,8 @@ export interface Warning {
   text: string;
   /** Set by warningsFor so the caller can place the warning under its own recording. */
   recId?: string;
-  /** What the row offers next to the warning: refetch the health check, or confirm the colour profile. */
-  action?: "check-lut" | "confirm-color";
+  /** What the row offers next to the warning: refetch the health check, confirm the colour profile, or change the one the user set. */
+  action?: "check-lut" | "confirm-color" | "change-color";
 }
 
 /** Whether the GP-Log LUT exists. `undefined` (health not loaded) means unknown: no LUT warning. */
@@ -53,6 +53,15 @@ export function specLine(rec: Recording): string {
   return parts.join(" · ");
 }
 
+/** The colour the user chose, in plain words. */
+const OVERRIDE_LABEL: Record<ColorProfile, string> = {
+  gp_log: "GP-Log",
+  standard: "Normal colour",
+  hdr_hlg: "HDR HLG",
+  hdr_pq: "HDR PQ",
+  unknown: "Unknown colour",
+};
+
 const ORDER = { error: 0, warn: 1, info: 2 } as const;
 
 /** Warnings for one recording: errors, then warnings, then info. */
@@ -65,7 +74,7 @@ export function recordingWarnings(rec: Recording, project: Project, env?: Warnin
     if (m.fps && pf && !sameFps(m.fps, pf)) out.push({ level: "warn", text: `${fpsLabel(m.fps)} fps; project is ${fpsLabel(pf)} fps. Will be conformed.` });
     if (m.variable_fps) out.push({ level: "warn", text: `Variable frame rate. Will be conformed to ${pf ? `${fpsLabel(pf)} fps` : "the project frame rate"}.` });
     if (m.color_profile === "gp_log" && rec.color_override === null && m.color_confidence < 0.8)
-      out.push({ level: "warn", text: "Looks like GP-Log. Confirm.", action: "confirm-color" });
+      out.push({ level: "warn", text: "Looks like GP-Log, the flat, grey-looking GoPro picture. Is it?", action: "confirm-color" });
     if (effectiveColor(rec, m) === "gp_log" && env && !env.gplogLut)
       out.push({ level: "error", text: `GP-Log LUT missing. Put it at ${LUT_PATH}`, action: "check-lut" });
     if (m.width < project.settings.width)
@@ -75,6 +84,7 @@ export function recordingWarnings(rec: Recording, project: Project, env?: Warnin
     if (rec.media.some((c) => c.width !== m.width || c.height !== m.height || (c.fps && m.fps && !sameFps(c.fps, m.fps))))
       out.push({ level: "warn", text: "Chapters differ in resolution or frame rate. Showing the first chapter." });
   }
+  if (rec.color_override) out.push({ level: "info", text: `Colour: ${OVERRIDE_LABEL[rec.color_override]}, set by you.`, action: "change-color" });
   for (const w of rec.warnings) out.push({ level: "warn", text: w });
   return out.map((w) => ({ ...w, recId: rec.id })).sort((a, b) => ORDER[a.level] - ORDER[b.level]);
 }

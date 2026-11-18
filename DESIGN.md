@@ -174,7 +174,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--row-h` | 32px | List and table rows |
 | `--hit-min` | 24px | Smallest click target (icon buttons, tabs, disclosures, timeline marks) |
 | `--appbar-h` | 40px | App bar |
-| `--bar-h` | 44px | Readiness bar |
+| `--bar-h` | 44px | Kept from the old readiness bar: the sticky offset under the app bar for Sync review's table header |
 | `--lane-h` | 40px | Timeline lane |
 
 **Layout**: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`: full width, `--sp-4` vertical and `--sp-5` horizontal padding.
@@ -193,7 +193,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 |---|---|---|
 | `--z-1` … `--z-5` | 1–5 | Stacking inside one component (lane marks, hit targets) |
 | `--z-transport` | 5 | Sticky transport |
-| `--z-readiness` | 10 | Sticky readiness bar |
+| `--z-readiness` | 10 | Kept from the old readiness bar: now layers Import's sticky NextStepStrip (`.import-strip`) |
 | `--z-appbar` | 15 | Sticky app bar |
 | `--z-menu` | 30 | Menus |
 | `--z-popover` | 40 | Popovers, tour cards |
@@ -263,11 +263,12 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Keyboard**: ← → move and wrap, Home/End jump; arrows never step frames here.
 - **ARIA**: `role="tablist"`, `role="tab"` with `aria-selected` and `aria-controls`; panels point back with `aria-labelledby`. The last choice can be remembered (`storageKey`).
 
-### StepTrail (and today's step nav)
-- **Purpose**: the project's steps with done ✓, current and next.
-- **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓.
-- **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done".
-- Today the app bar still uses the step nav (`.steps`, `.step`, amber underline on the current one). StepTrail replaces it in Phase 2.
+### StepTrail (the app bar's step bar)
+- **Purpose**: the project's six steps with done ✓ and current: Import, Sync, Drops, Cuts, Motion, Clips (`projectSteps` in `lib/steps.ts`; ⌥1–6 go to them). Drops to Clips are four views of the Timeline screen, chosen by `?step=`.
+- **Done rules**: Import is done when Continue would be enabled. Sync is done when every usable recording (online, not failed: the set Import counts) is synced or set by hand and nothing needs a listen; with no usable recording it is not done. Drops, Cuts, Motion and Clips never show done (the shell does not load the analysis or the edit).
+- **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓. An optional `badge` (the `Badge` primitive) follows the label: Sync carries its live attention count.
+- **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done"; `name` overrides the link's name ("Sync, 2 need attention").
+- The current step wins over done: the step you are on never shows ✓.
 
 ### Ladder
 - **Purpose**: the editing ladder's breadcrumb ("Editing: Whole set › All drops › Drop 2 › Cut 47").
@@ -281,6 +282,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Submenus**: replace the list in place with "Back" first; labels are passed exactly as shown ("Camera ▸"); the menu adds no glyph.
 - **Closing**: Esc, a click outside, or a choice. Focus returns to the trigger (or to what had it before a right-click).
 - **ARIA**: trigger has `aria-haspopup="menu"` and `aria-expanded`; `role="menu"` with a name; items `role="menuitem"`; the current choice `aria-current`.
+- **In use**: the app bar's Help menu (`shell/HelpMenu.tsx`, a ghost button "Help ▾"): "Keyboard shortcuts" (hint `?`), plus the screen's tour ("Show the Import tour") when it has one, registered through `useHelpTour` (`lib/help.tsx`).
 
 ### Popover
 - **Purpose**: a non-modal panel under its trigger (the jobs list, an InfoTip).
@@ -333,7 +335,8 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 
 ### NextStepStrip
 - **Purpose**: the one sentence that says what to do next, with one primary action and an optional secondary one.
-- **Look**: `.next-step` on `--surface`, `--r-md`.
+- **Rule**: one sentence, one amber button. The same action may also sit in its card as a plain (secondary) button, never a second amber one.
+- **Look**: `.next-step` on `--surface`, `--r-md`. On Import it is sticky under the app bar.
 - **ARIA**: `role="region"` named "Next step".
 
 ### Tour
@@ -341,6 +344,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target; "1 of 3", title, one or two sentences; "Skip tour" and Next / Done.
 - **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`setcut:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
 - **ARIA**: `role="dialog"`, named by the step title.
+- **Amber**: while a tour card is open, its Next / Done is the one accepted second amber button, because the card is a temporary top layer, like a dialog's own primary. It leaves with the card.
 
 ### KeyHint
 - **Purpose**: an inline key cap (`D`, `⇧J`). A `kbd` in mono `--fs-sm` on `--surface-3`.
@@ -351,9 +355,10 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 ### Layers and the keyboard (`ui/src/ui/layers.ts`)
 Every menu, popover, dialog and tour registers as a layer while open.
 - **One Esc closes one layer**: the top one. The Esc stops there, so nothing behind it also reacts (a busy dialog takes the Esc and stays open).
-- **Screen shortcuts wait** while any menu, popover, dialog or tour is open (Space, ⌫, ⌘Z and the rest do nothing until it closes).
+- **`topLayerOpen()` is the single gate.** Screen shortcuts (Space, ⌫, ⌘Z and the rest) return early while it is true. There is no `modalOpen()`; do not add a second gate.
 - **⇧J** toggles the jobs popover.
-- **⌥1–3** switch steps beside the jobs popover only (the route change closes it), never behind a menu or dialog.
+- **⌥1–6** switch steps. The app bar lets ⇧J and ⌥1–6 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
+- **The one deliberate variant**: the app bar checks `layerCount()` (zero, or one when that one is its own jobs popover) instead of `topLayerOpen()`, so ⇧J can close the popover it opened. Nothing else uses `layerCount()`.
 
 ## 9. Patterns
 ### The next step, one panel, the ladder
@@ -363,19 +368,22 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Disclosure for advanced controls**: fine tools fold under a Disclosure ("Fine-tune ›"), so the panel shows the main decision first.
 
 ### Tour
-- 3–5 cards per screen, on the screen's first visit, skippable, re-openable from Help. Never blocks a click.
+- 3–5 cards per screen, on the screen's first visit, skippable, re-openable from Help ("Show the Import tour" in the app bar's Help menu). Never blocks a click.
 
 ### Toast vs Notice vs Dialog
 | Use | When | Example |
 |---|---|---|
 | Toast | Something just happened; maybe undo it. Goes away. | "Removed Drop 4 · Undo" |
-| Notice | Something is wrong or worth knowing, and stays until fixed. | "Can't reach the engine. …" + Retry |
+| Notice | Something is wrong or worth knowing, and stays until fixed. | "Can't reach the engine. …" + Check again |
 | Dialog | You must decide before going on, or the action can't be undone. | "Reset edits?" Cancel / Reset |
 
 ### Empty, loading, error
 - **Empty**: EmptyState with a sentence that invites the next step, and one action.
 - **Loading**: Skeletons in the shape of the content. Keep the old content (dimmed) while new data loads; never blank it.
 - **Error**: a Notice that says what happened and what to do, with an action. Under a field: the field error.
+- **Failure line under a row**: a failed job shows one plain sentence ("Couldn't make the proxy: the disk is full. Free some space, then Try again.", from `plainJobError` in `lib/errors.ts`) with a "Details" disclosure holding the raw engine text in mono. The raw text is never the line itself.
+- **Skipped failed recordings**: a recording whose latest proxy job or latest sync job failed is skipped, and Import's counts line notes it as skipped; it does not block Continue or Sync ✓. The row keeps its failure line and "Try again".
+- **Remove recording**: the row's ⋯ menu item "Remove recording…" (danger text) opens a ConfirmDialog titled "Remove {name} from {camera}?" saying what happens ("SetCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."). Cancel is the safe default; the confirm is "Remove recording", busy "Removing…", and a failure shows in the dialog.
 - **Saving**: `.save-state` says Saving… / Saved / the rejection ("Not saved. Retry" in `--danger`).
 
 ### Reasons (why a recording needs a look)
@@ -389,7 +397,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 ## 10. Voice
 ### Rules (today)
 - Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name everywhere.
-- Errors say what happened and what to do; no apologies. "Can't reach the engine. Start it with SetCut.command, then retry."
+- Errors say what happened and what to do; no apologies. "Can't reach the engine. Start it with SetCut.command, then try again."
 - Empty states invite the next step. "No projects yet. Create one to start syncing footage."
 - Time is `H:MM:SS.mmm` in mono. Timecodes at 29.97 and 59.94 fps are drop-frame (`HH:MM:SS;FF`), as in Premiere; other rates are non-drop (`HH:MM:SS:FF`).
 - Part kinds read "Calm, Groove, Build ↗, Drop, Mix ⇄" (sentence case, never "DROP"). ▲ is never a kind glyph; it means "needs a look".
@@ -404,22 +412,34 @@ The UI copy does not change in Phase 1. Each change below lands with its screen'
 | "Alive" | "Liveliness" | 4 |
 | "EDIT" lane / the edit | "Your cut" / "Cuts" | 4 |
 | "parts" (in UI copy) | "Sections" | 4 |
-| "Retry" and other retry wordings | "Try again" (one wording) | each screen's phase |
+| "Retry" and other retry wordings | "Try again" (one wording; done on Import and the shell) | each screen's phase |
 | Raw engine error text | A plain line, with "Details" for the raw text | each screen's phase |
 | Flash | (removed) | 4 |
 
 Kept as they are: Drops, "Set by hand", Motion.
 
+Phase 2 settled these:
+- **One retry wording**: "Try again". A drive or LUT check is the exception: it keeps "Check again" because it checks, it does not redo.
+- **"Sync", not "Sync review"**, in the step bar and on Import's buttons and links. The tab title, the Sync screen's h1 and the Timeline's links still say "Sync review" until Phase 3.
+- **"Needs a listen"** on a recording that needs a look, in the step bar, on Projects home and on Import. Sync review and the Timeline keep "Needs review" until Phases 3 and 4 (`statusLabel`; Import uses `importStatusLabel`).
+- **Confidence**: "{n}% sure" (for example "93% sure").
+
 ## 11. Screens: sizes and marks
 Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marked as a literal.
 
-### App bar and readiness bar
-- App bar `--appbar-h` 40px: brand, project name, steps, jobs button. Sticky.
-- `.readiness`: sticky under the app bar, `--bar-h` 44px: screen title, live counts ("Synced" counts ok and set-by-hand only; a review badge links to Sync review), the reason a primary action is disabled (plain text, never a tooltip) and the one primary button.
+### App bar
+- App bar `--appbar-h` 40px: brand, project name, the step bar (StepTrail), the jobs button and the Help menu. Sticky.
+- The readiness bar is gone. The next step is a NextStepStrip, not a bar.
 
 ### Import
+- Sticky under the app bar: the NextStepStrip (one sentence, one amber button; when Continue is disabled, the reason it waits sits inside the strip beside it, linked by `aria-describedby`), then a counts line (`.import-counts`: "Proxies 2 of 3", "Synced 1 of 3", a link to Sync when recordings need a listen, and the skipped note: "1 offline recording skipped", "1 failed recording skipped"). They replace the old `.readiness` bar; `--bar-h` and `--z-readiness` are kept (see §5).
+- The strip's order: master, recordings, all offline, all failed, the master's drive offline ("Connect the drive with your master audio."), stuck, waiting, ready. A recording is stuck only when nothing in the pipeline (import, proxy, sync, clock check, footage check) is queued or running: a batch queues its syncs only once every proxy in it is done.
+- Jobs of a removed recording or camera are left out of every count (jobs button, tab title, strip), so a removed failure does not linger.
 - Literal widths: proxy cell 220px (`.rec-cell.proxy`), sync cell 260px (`.rec-cell.syncc`), inline label editor 160px (`.cam-label-input`), skeleton heading 240px (`.sk-head`). They fit one recording row of the longest expected copy on a 1280px window and are not reused elsewhere.
-- Recording row (`.recs`): name with proxy and sync cells, then a mono `--fs-sm` spec line, then a `.warnings` list indented `--sp-4`.
+- Recording row (`.recs`): name with proxy and sync cells, then a mono `--fs-sm` spec line, then a `.warnings` list indented `--sp-4` (failure lines first, with "Details"). Camera cards (`CameraCard`) group the rows; the first-run tour is `screens/importTour.ts`.
+
+### Projects home
+- A NextStepStrip ("Pick up where you left off.": open the newest project, or New project beside it; "Your projects are offline." with New project when none can be opened) when there are projects; an EmptyState when there are none. One link per row: the project name is the link, with no second "Open" button.
 
 ### Sync review
 - `--sync-pane-min` 560px: the recordings table keeps its six columns readable; it resizes from there (`.divider`, arrow keys in 16px steps).

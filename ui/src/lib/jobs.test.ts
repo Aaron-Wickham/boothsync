@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cam, job, project, rec } from "../test/fixtures";
-import { estimateEta, groupJobs, jobTitle, overallPct } from "./jobs";
+import { estimateEta, groupJobs, jobsForProject, jobTitle, overallPct } from "./jobs";
 
 describe("estimateEta", () => {
   it("shows nothing before 20 s of data", () => {
@@ -74,5 +74,28 @@ describe("jobTitle", () => {
       cameras: [cam("Cam 1", [rec("a", { files: ["/x/Card A/GX010001.MP4"] }), rec("b", { files: ["/x/Card B/GX010001.MP4"] })], "c1")],
     });
     expect(jobTitle(job("6", { kind: "proxy", target: "b" }), dup)).toBe("Proxy · Cam 1 · GX010001 (Card B)");
+  });
+});
+
+describe("jobsForProject", () => {
+  it("drops jobs whose recording or camera was removed, so a removed recording's failure stops counting", () => {
+    const p = project({ cameras: [cam("Cam 1", [rec("r1")], "c1")] });
+    const jobs = [
+      job("p1", { kind: "proxy", target: "r1", status: "failed" }),
+      job("p2", { kind: "proxy", target: "gone", status: "failed" }),
+      job("s2", { kind: "sync", target: "gone", status: "failed" }),
+      job("v2", { kind: "video", target: "gone", status: "failed" }),
+      job("i1", { kind: "import", target: "c1", status: "done" }),
+      job("i2", { kind: "import", target: "c9", status: "failed" }),
+      job("a1", { kind: "analyze", target: "master", status: "failed" }),
+    ];
+    expect(jobsForProject(jobs, p).map((j) => j.id)).toEqual(["p1", "i1", "a1"]);
+    expect(groupJobs(jobsForProject(jobs, p)).failed.map((j) => j.id)).toEqual(["p1", "a1"]);
+  });
+
+  it("keeps the same array when nothing is dropped, and everything without a project", () => {
+    const jobs = [job("p1", { kind: "proxy", target: "r1" })];
+    expect(jobsForProject(jobs, project({ cameras: [cam("Cam 1", [rec("r1")])] }))).toBe(jobs);
+    expect(jobsForProject(jobs, null)).toBe(jobs);
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
@@ -8,7 +9,6 @@ import { Popover } from "../ui/Popover";
 
 interface Props {
   stats: JobStats;
-  jobs: Job[];
   project: Project | null;
   open: boolean;
   onToggle: () => void;
@@ -27,12 +27,15 @@ function label(stats: JobStats): string {
   return stats.failed > 0 || stats.cancelled > 0 ? "" : "No jobs";
 }
 
-export default function JobsButton({ stats, jobs, project, open, onToggle, onClose, buttonRef, onJobChanged, readOnly }: Props) {
+export default function JobsButton({ stats, project, open, onToggle, onClose, buttonRef, onJobChanged, readOnly }: Props) {
   const popId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<string | null>(null);
   const { groups } = stats;
+  /** Nothing to list: jobs of removed recordings and cameras are already filtered out of the groups. */
+  const empty = !groups.running.length && !groups.queued.length && !groups.failed.length && !groups.cancelled.length && !groups.doneCount;
   const title = `Jobs${project ? ` · ${project.name}` : ""}`;
+  const onImport = useLocation().pathname.endsWith("/import");
 
   // Keyboard users opening with ⇧J land inside the popover; Esc (the Popover) returns focus to the button.
   useEffect(() => {
@@ -49,8 +52,8 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, onClo
   }
 
   const retryButton = (j: Job, title: string) => (
-    <button className="btn ghost" disabled={readOnly} aria-label={`Retry ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
-      Retry
+    <button className="btn ghost" disabled={readOnly} aria-label={`Try again ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
+      Try again
     </button>
   );
 
@@ -118,7 +121,19 @@ export default function JobsButton({ stats, jobs, project, open, onToggle, onClo
         <h2 ref={heading} tabIndex={-1}>
           {title}
         </h2>
-        {jobs.length === 0 && <p className="muted">Nothing is running. Jobs show up here when you add footage.</p>}
+        {empty && (
+          <p className="muted">
+            Nothing is running. Jobs show up here when you add footage
+            {project && !onImport ? (
+              <>
+                {" on Import. "}
+                <Link to={`/p/${project.id}/import`}>Go to Import</Link>
+              </>
+            ) : (
+              "."
+            )}
+          </p>
+        )}
         {group("Running", groups.running)}
         {group(`Queued (${groups.queued.length})`, groups.queued)}
         {group("Failed", groups.failed)}

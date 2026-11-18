@@ -39,8 +39,8 @@ export interface Recording {
   color_override: ColorProfile | null;
 }
 
-export type Role = "wide" | "decks" | "dj_face" | "crowd" | "other";
-export type Motion = "fixed" | "mobile";
+export type Role = string;
+export type Motion = "fixed" | "mobile" | "gimbal";
 
 export interface Camera {
   id: string;

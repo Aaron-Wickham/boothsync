@@ -8,12 +8,16 @@ interface Props {
   label: string;
   placeholder: string;
   disabled?: boolean;
+  /** Focus the field on mount (when it was just revealed). */
+  autoFocus?: boolean;
+  /** Esc in the field: fold it away. */
+  onCancel?: () => void;
   /** Reject to show the error under the field; resolve to clear it, or resolve "keep" to leave the text (the user backed out). */
   onSubmit: (path: string) => Promise<void | "keep">;
 }
 
 /** A mono paste-a-path field with an Add button. Enter submits. */
-export default function PathInput({ label, placeholder, disabled, onSubmit }: Props) {
+export default function PathInput({ label, placeholder, disabled, autoFocus, onCancel, onSubmit }: Props) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +57,13 @@ export default function PathInput({ label, placeholder, disabled, onSubmit }: Pr
           placeholder={placeholder}
           value={value}
           disabled={disabled}
+          autoFocus={autoFocus}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && onCancel) {
+              e.stopPropagation();
+              onCancel();
+            }
+          }}
           onChange={(e) => setValue(e.target.value)}
           spellCheck={false}
           autoComplete="off"
@@ -62,7 +73,7 @@ export default function PathInput({ label, placeholder, disabled, onSubmit }: Pr
         </button>
       </div>
       {error && (
-        <p id={errId} className="field-error">
+        <p id={errId} className="field-error" role="alert">
           {error}
         </p>
       )}

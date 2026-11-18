@@ -138,13 +138,7 @@ def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services 
 
 @router.delete("/{project_id}/cameras/{cam_id}")
 def delete_camera(project_id: str, cam_id: str, svc: Services = Depends(get_services)) -> dict:
-    def delete(p: Project) -> None:
-        cam = find_camera(p, cam_id)
-        for rec in cam.recordings:
-            p.sync.pop(rec.id, None)
-        p.cameras.remove(cam)
-
-    svc.mutate(project_id, delete)
+    svc.remove_camera(project_id, cam_id)
     return {"ok": True}
 
 
@@ -171,3 +165,14 @@ def patch_settings(project_id: str, body: SettingsPatch, svc: Services = Depends
 @router.put("/{project_id}/recordings/{rec_id}/color")
 def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Depends(get_services)) -> Recording:
     return svc.set_color_override(project_id, rec_id, body.profile)
+
+
+@router.delete("/{project_id}/recordings/{rec_id}")
+def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
+    svc.remove_recording(project_id, rec_id)
+    return {"ok": True}
+
+
+@router.post("/{project_id}/recordings/{rec_id}/process")
+def process_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> list[Job]:
+    return svc.process_recording(project_id, rec_id)

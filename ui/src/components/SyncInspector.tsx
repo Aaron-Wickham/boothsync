@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError } from "../lib/errors";
-import { isTyping, modalOpen } from "../lib/shortcuts";
+import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { Segmented, type RadioOption } from "../ui/Segmented";
 import { checkedByUser, reasonText } from "../lib/reasons";
@@ -31,7 +31,7 @@ import {
   type Zoom,
 } from "../lib/syncReview";
 import { formatOffset } from "../lib/timecode";
-import { ROLES } from "./CameraCard";
+import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import CheckPointStrip, { TimeBar } from "./CheckPointStrip";
 import ConfirmDialog from "./ConfirmDialog";
 import ManualOffset, { timeAndTc } from "./ManualOffset";
@@ -115,7 +115,7 @@ export default function SyncInspector(props: Props) {
   const hasResult = stored === "ok" || stored === "needs_review" || stored === "manual";
   const fitted = stored === "ok" || stored === "needs_review";
   const needsOffset = stored === "manual_required";
-  const role = ROLES.find(([v]) => v === camera.role)?.[1] ?? camera.role;
+  const role = presetRoleLabel(camera.role);
   const label = recordingLabel(rec, camera, project);
   const fileShort = stemText(label);
   const checked = checkedByUser(sync);
@@ -430,7 +430,7 @@ export default function SyncInspector(props: Props) {
     let swallowSpaceUp = false;
     const onKey = (e: KeyboardEvent) => {
       // nothing acts behind an open menu, popover, dialog or tour (Esc is the layer stack's)
-      if (modalOpen() || topLayerOpen() || isTyping(e.target)) return;
+      if (topLayerOpen() || isTyping(e.target)) return;
       const k = keys.current;
       const noMods = !e.metaKey && !e.ctrlKey;
       if (noMods && (e.code === "BracketLeft" || e.code === "BracketRight")) {
