@@ -14,6 +14,7 @@ import ExportHandles from "../components/ExportHandles";
 import { fadePlan, pictureOpacity, previewView, type Edge, type FadePreview } from "../lib/exportFades";
 import { exportShots } from "../lib/exportPicture";
 import { useFadePreview } from "../lib/useFadePreview";
+import { useEngineEvents } from "../lib/engine";
 import { useToast } from "../ui/Toast";
 import { useLadderLevel } from "../lib/useLadderLevel";
 import { customMarks, motionMarks, whyText } from "../lib/ladder";
@@ -508,10 +509,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // sound and the monitor fades with the picture's curve; Esc, a second click, Play, a scrub or
   // leaving the step stops it
   const exportPlan = useMemo(() => fadePlan(exportHook.view), [exportHook.view]);
+  // any project change (a sync nudge, a recording placed) can change the mix: count them into the version
+  // so ▶ Play the intro never replays a cached clip from before it
+  const [projectChanges, setProjectChanges] = useState(0);
+  useEngineEvents((e) => {
+    if (e.type === "project_changed" && e.project_id === project.id) setProjectChanges((n) => n + 1);
+  });
   const exportVersion = useMemo(() => {
     const v = exportHook.view;
-    return v ? JSON.stringify([v.settings, v.effective, v.music, v.room_camera_id]) : "";
-  }, [exportHook.view]);
+    return v ? JSON.stringify([v.settings, v.effective, v.music, v.room_camera_id, projectChanges]) : "";
+  }, [exportHook.view, projectChanges]);
   const toast = useToast();
   const preview = useFadePreview({
     projectId: project.id,

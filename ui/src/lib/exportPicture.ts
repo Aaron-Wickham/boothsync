@@ -56,26 +56,45 @@ function fill(like: Shot, blocks: PictureBlock[], from: number, to: number): Sho
 const ownBlock = (shot: Shot, blocks: PictureBlock[]) =>
   shot.flags.includes("no_footage") || !shot.recording_id ? null : (blocks.find((b) => b.recId === shot.recording_id) ?? null);
 
-/** The edit's shots with the stretches before the first and after the last added as stand-in shots. */
+/** The cut stretched to [start, end]: its Motion re-spanned over the stretch, as the engine's Scale keys run. */
+const stretch = (s: Shot, start: number, end: number): Shot =>
+  start === s.start && end === s.end
+    ? s
+    : {
+        ...s,
+        start,
+        end,
+        effects: s.effects.map((e) => (e.kind === "motion" ? { ...e, start: e.start === s.start ? start : e.start, end: e.end === s.end ? end : e.end } : e)),
+      };
+
+/**
+ * The edit's shots as the export holds them: the first cut stretched back to the start handle and the last
+ * on to the end handle on their own recordings (keeping their Motion over the stretch, spec §6.5), with
+ * effect-less stand-ins where those have no picture. A first or last cut with no footage stays black and
+ * the stand-ins fill the stretch up to it.
+ */
 export function exportShots(shots: Shot[], blocks: PictureBlock[], plan: FadePlan | null): Shot[] {
   if (!plan || !shots.length) return shots;
-  const first = shots[0];
-  const last = shots[shots.length - 1];
+  const out = [...shots];
   const lead: Shot[] = [];
   const tail: Shot[] = [];
-  // a cut whose recording has no picture during it gets no stretch (the engine's pieces come back empty)
-  const own0 = plan.start < first.start ? ownBlock(first, blocks) : null;
-  if (own0 && own0.start < first.end && own0.end > plan.start) {
-    const a = Math.max(plan.start, own0.start);
-    // the first cut's own recording, held back as far as it has picture; stand-ins before that
-    if (a > plan.start) lead.push(...fill(first, blocks, plan.start, Math.min(a, first.start)));
-    if (a < first.start) lead.push(stand(first, own0, a, first.start));
+  const first = out[0];
+  if (plan.start < first.start) {
+    // the engine's pieces: the cut's own recording where it has picture between S and the cut's end
+    const own = ownBlock(first, blocks);
+    const a = own && own.start < first.end && own.end > plan.start ? Math.max(plan.start, own.start) : first.start;
+    const from = Math.min(a, first.start);
+    if (from > plan.start) lead.push(...fill(first, blocks, plan.start, from));
+    out[0] = stretch(first, from, first.end);
   }
-  const own1 = plan.end > last.end ? ownBlock(last, blocks) : null;
-  if (own1 && own1.end > last.start && own1.start < plan.end) {
-    const b = Math.min(plan.end, own1.end);
-    if (b > last.end) tail.push(stand(last, own1, last.end, b));
-    if (b < plan.end) tail.push(...fill(last, blocks, Math.max(b, last.end), plan.end));
+  const last = out[out.length - 1];
+  if (plan.end > last.end) {
+    const own = ownBlock(last, blocks);
+    const b = own && own.end > last.start && own.start < plan.end ? Math.min(plan.end, own.end) : last.end;
+    const to = Math.max(b, last.end);
+    out[out.length - 1] = stretch(last, last.start, to);
+    if (to < plan.end) tail.push(...fill(last, blocks, to, plan.end));
   }
-  return lead.length || tail.length ? [...lead, ...shots, ...tail] : shots;
+  const same = lead.length === 0 && tail.length === 0 && out.every((s, i) => s === shots[i]);
+  return same ? shots : [...lead, ...out, ...tail];
 }

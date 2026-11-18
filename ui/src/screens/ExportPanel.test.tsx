@@ -224,7 +224,7 @@ describe("Export panel: room sound", () => {
     player.start.mockRejectedValue(new Error("clip 404"));
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear it" }));
-    expect(await within(panel()).findByText("Couldn't play this. Check that the camera's drive is connected.")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Couldn't play this. Check that the camera's drive is connected, then try again.")).toBeInTheDocument();
     expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
   });
 });
@@ -284,6 +284,27 @@ describe("Export panel: export", () => {
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
     expect(within(panel()).getByRole("button", { name: "Export again" })).toHaveClass("primary");
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
+  });
+
+  it("Export waits while a change is saving: the button is disabled until the engine has it", async () => {
+    let answer!: () => void;
+    a.patchExport.mockImplementation(
+      (_id, body) =>
+        new Promise((r) => {
+          answer = () => {
+            state = { ...state, ...body };
+            r(viewOf(state));
+          };
+        }),
+    );
+    await mount();
+    fireEvent.click(within(group("Start")).getByRole("button", { name: "One second more" }));
+    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
+    await waitFor(() => expect(go).toBeDisabled());
+    fireEvent.click(go);
+    expect(a.exportPremiere).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await waitFor(() => expect(within(panel()).getByRole("button", { name: "Export to Premiere" })).toBeEnabled());
   });
 
   it("a refused export says what to do, in plain words", async () => {

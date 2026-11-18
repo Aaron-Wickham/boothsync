@@ -244,7 +244,7 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
     setHearing(true);
     player.start({ masterUrl: api.audioUrl(project.id, listen.recId, listen.start, listen.end), cameraUrl: null, loop: false }).catch(() => {
       setHearing(false);
-      setHearError("Couldn't play this. Check that the camera's drive is connected.");
+      setHearError("Couldn't play this. Check that the camera's drive is connected, then try again.");
     });
   };
 
@@ -457,7 +457,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
             </ul>
           )}
           {failed && <ErrorLine className="notice error" words={failed} />}
-          <Button variant="primary" size="lg" className="export-go" busy={exporting} busyLabel="Exporting…" onClick={() => void run()}>
+          <Button variant="primary" size="lg" className="export-go" busy={exporting} busyLabel="Exporting…" disabled={exp.saving} onClick={() => void run()}>
             {view.last_export ? "Export again" : "Export to Premiere"}
           </Button>
         </div>

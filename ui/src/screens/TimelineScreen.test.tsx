@@ -1321,6 +1321,19 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(89, 6);
   });
 
+  it("Export: after a project change (a sync nudge, a recording) Play the intro fetches the mix again, never a stale copy", async () => {
+    const start = vi.spyOn(audition, "start");
+    withEdit();
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
+    const first = start.mock.lastCall![0].masterUrl;
+    fireEvent.click(within(panel).getByRole("button", { name: "■ Stop" }));
+    await act(async () => emit({ type: "project_changed", project_id: "p1" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "▶ Play the intro" }));
+    expect(start.mock.lastCall![0].masterUrl).not.toBe(first);
+  });
+
   it("Export: a second click stops the preview; Play starts the set instead", async () => {
     const stop = vi.spyOn(audition, "stop");
     vi.spyOn(audition, "header").mockReturnValue("1880.000000");

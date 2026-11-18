@@ -161,4 +161,35 @@ describe("useExport", () => {
     mocked.exportPremiere.mockRejectedValueOnce(new ApiError(409, "edit_stale", ""));
     await expect(result.current.exportNow()).rejects.toMatchObject({ code: "edit_stale" });
   });
+
+  it("exportNow waits its turn: a change still saving lands first, then the export is written", async () => {
+    const { result } = await mount(view(settings()));
+    const order: string[] = [];
+    let answer!: (v: ExportView) => void;
+    mocked.patchExport.mockImplementationOnce(() => {
+      order.push("patch");
+      return new Promise<ExportView>((r) => (answer = r));
+    });
+    mocked.exportPremiere.mockImplementationOnce(async () => {
+      order.push("export");
+      return { path: "/x/a.xml", warnings: [] };
+    });
+    let patched!: Promise<boolean>;
+    let written!: Promise<unknown>;
+    act(() => {
+      patched = result.current.patch({ lead_s: 6 });
+      written = result.current.exportNow();
+    });
+    await waitFor(() => expect(order).toEqual(["patch"]));
+    expect(result.current.saving).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocked.exportPremiere).not.toHaveBeenCalled(); // the POST waits for the PATCH's answer
+    await act(async () => answer(view(settings({ lead_s: 6 }))));
+    await act(async () => void (await patched));
+    await act(async () => void (await written));
+    expect(order).toEqual(["patch", "export"]);
+  });
 });

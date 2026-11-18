@@ -36,7 +36,7 @@ export interface ExportHook {
   /** drop the redo steps (a change was made elsewhere: one history, one redo line) */
   clearRedo: () => void;
   refetch: () => Promise<void>;
-  /** Write the Premiere project. Rejects with the ApiError (409 no_edit / edit_stale / ...); reads the view again once it is written. */
+  /** Write the Premiere project, after any change still saving. Rejects with the ApiError (409 no_edit / edit_stale / ...); reads the view again once it is written. */
   exportNow: () => Promise<ExportResult>;
 }
 
@@ -148,13 +148,13 @@ export function useExport(projectId: string, active = true): ExportHook {
     else if (e.type === "project_changed" && e.project_id === idRef.current && wanted) void refetch();
   });
 
-  /** One request, after every earlier one; `run` returns whether it took. */
-  const queue = useCallback(
-    (run: (id: string) => Promise<boolean>): Promise<boolean> => {
+  /** One request, after every earlier one, for the project it was asked for. */
+  const enqueue = useCallback(
+    <T,>(run: (id: string) => Promise<T>): Promise<T> => {
       const id = idRef.current;
       inFlight.current++;
       setPending((n) => n + 1);
-      const task = async () => (id !== idRef.current ? false : run(id));
+      const task = () => run(id);
       const p = chain.current.then(task, task);
       chain.current = p.catch(() => undefined);
       return p.finally(() => {
@@ -167,6 +167,11 @@ export function useExport(projectId: string, active = true): ExportHook {
       });
     },
     [load],
+  );
+  /** A change, queued; `run` returns whether it took (false for a project left meanwhile). */
+  const queue = useCallback(
+    (run: (id: string) => Promise<boolean>): Promise<boolean> => enqueue((id) => (id !== idRef.current ? Promise.resolve(false) : run(id))),
+    [enqueue],
   );
 
   const send = useCallback(
@@ -225,12 +230,13 @@ export function useExport(projectId: string, active = true): ExportHook {
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
 
+  // in the same queue as the changes: a change still saving lands before the export is written
   const exportNow = useCallback(async (): Promise<ExportResult> => {
     const id = idRef.current;
-    const r = await api.exportPremiere(id);
+    const r = await enqueue((pid) => api.exportPremiere(pid));
     if (id === idRef.current) await load(false);
     return r;
-  }, [load]);
+  }, [enqueue, load]);
 
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
