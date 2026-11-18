@@ -255,14 +255,19 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   display: grid; grid-template-columns: minmax(var(--sync-pane-min), auto) auto minmax(0, 1fr);
   align-items: start; gap: 0;
 }
-.sync-pane { min-width: var(--sync-pane-min); }
+/* the recordings list stays in view while the inspector beside it scrolls: it sticks under the strip and scrolls itself */
+.sync-pane {
+  --sync-top: calc(var(--appbar-h) + var(--sync-strip-h, 64px) + var(--sp-2));
+  min-width: var(--sync-pane-min); position: sticky; top: var(--sync-top);
+  max-height: calc(100dvh - var(--sync-top) - var(--sp-4)); overflow-y: auto; overscroll-behavior: contain;
+}
 .divider { width: var(--sp-3); align-self: stretch; cursor: col-resize; position: relative; }
 .divider::after { content: ""; position: absolute; inset: 0 calc(50% - 0.5px); background: var(--border); transition: background var(--t-fast); }
 .divider:hover::after { background: var(--text-muted); }
 .divider:focus-visible::after { background: var(--accent); }
 .sync-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .sync-table th {
-  position: sticky; top: calc(var(--appbar-h) + var(--bar-h)); z-index: var(--z-1); background: var(--surface);
+  position: sticky; top: 0; z-index: var(--z-1); background: var(--surface); /* sticks inside the scrolling list */
   text-align: left; font-size: var(--fs-sm); font-weight: 500; color: var(--text-muted);
   height: var(--row-h); padding: 0 var(--sp-3); border-bottom: 1px solid var(--border);
 }
@@ -475,8 +480,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
    576px is the chrome around it (app bar, strip, transport, a --side-min-h panel, gaps). Set per step, never per
    selection, so selecting a cut never resizes the picture. */
 .tl-screen.tight {
-  --grid-max-h: clamp(240px, calc(100dvh - 576px), 55dvh);
-  --program-max-h: clamp(240px, calc(100dvh - 576px), 45dvh);
+  --grid-max-h: clamp(200px, calc(100dvh - 576px), 55dvh);
+  --program-max-h: clamp(200px, calc(100dvh - 576px), 45dvh);
 }
 /* sized by the timeline (never under --side-min-h), scrolls inside itself */
 .tl-side { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }

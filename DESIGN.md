@@ -176,7 +176,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--row-h` | 32px | List and table rows |
 | `--hit-min` | 24px | Smallest click target (icon buttons, tabs, disclosures, timeline marks) |
 | `--appbar-h` | 40px | App bar |
-| `--bar-h` | 44px | Kept from the old readiness bar: the sticky offset under the app bar for Sync review's table header |
+| `--bar-h` | 44px | Kept from the old readiness bar: the loading skeleton's bar height. (Sync's list now sticks under its strip, measured as `--sync-strip-h`, and scrolls itself; its header sticks at the list's top.) |
 | `--lane-h` | 40px | Timeline lane |
 
 **Layout**: `.screen` (880px max) is for Projects home only. Project screens use `.workspace`: full width, `--sp-4` vertical and `--sp-5` horizontal padding.
@@ -582,7 +582,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
 - Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (a minimum; see tokens), `--row-dim-opacity` 0.6. The rest as below.
 
-- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900. On Drops, whose panel sits beside the timeline, the grid and the program cap at `clamp(240px, 100dvh − 576px, …)` instead, so that panel ends above the fold.
+- `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900. On Drops, whose panel sits beside the timeline, the grid and the program cap at `clamp(200px, 100dvh − 576px, …)` (so it still fits 1280×800) instead, so that panel ends above the fold.
 - `--transport-h` 40px: matches the app bar; a minimum, since the transport wraps.
 - `--lane-head-w` 180px: fits "Cam 2 · DJ face" plus a full "Needs review" badge.
 - `--ruler-h` 24px: one row of `--fs-xs` mono tick labels over 6px ticks. Below 10 s of view: a gridline per frame and drop-frame `;FF` labels.

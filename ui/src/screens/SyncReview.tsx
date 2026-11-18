@@ -182,6 +182,17 @@ export default function SyncReview() {
   // ---- resizable split ----
   const [paneW, setPaneW] = useState<number | null>(null);
   const splitRef = useRef<HTMLDivElement>(null);
+  // the recordings list sticks under the sticky strip, whose height follows its words: measure it
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const set = () => splitRef.current?.style.setProperty("--sync-strip-h", `${strip.getBoundingClientRect().height}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(strip);
+    return () => ro.disconnect();
+  });
   const paneLimits = () => {
     const min = pxToken("--sync-pane-min");
     const total = splitRef.current?.clientWidth ?? 0;
@@ -316,7 +327,7 @@ export default function SyncReview() {
         </div>
       </div>
       {!noRecordings && (
-        <div className="sync-strip">
+        <div ref={stripRef} className="sync-strip">
           <NextStepStrip title={step.title} secondary={stripAction ? continueButton : undefined} action={stripAction ?? continueButton}>
             {step.body}
           </NextStepStrip>
