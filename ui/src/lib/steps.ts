@@ -11,10 +11,11 @@ const STEPS = [
   { id: "drops", label: "Drops", path: "drops" },
   { id: "cuts", label: "Cuts", path: "cuts" },
   { id: "motion", label: "Motion", path: "motion" },
+  { id: "export", label: "Export", path: "export" },
   { id: "clips", label: "Clips", path: "clips" },
 ] as const;
 
-/** Each step's path under /p/:id/, in order: ⌥1–6 go to them. */
+/** Each step's path under /p/:id/, in order: ⌥1–7 go to them. */
 export const STEP_PATHS: string[] = STEPS.map((s) => s.path);
 
 function currentStep(projectId: string, pathname: string): string | null {
@@ -26,10 +27,10 @@ function currentStep(projectId: string, pathname: string): string | null {
 }
 
 /**
- * The six-step bar. Import is done when Continue would be enabled, Sync when every usable (online,
+ * The seven-step bar. Import is done when Continue would be enabled, Sync when every usable (online,
  * not failed) recording is synced and nothing needs the user. The Timeline reports the rest (`status`, unknown until it has
- * loaded): Drops is done when nothing needs a check and carries the to-check count, Cuts and Motion once an edit exists; Clips
- * never shows done. The step you are on is current, done or not.
+ * loaded): Drops is done when nothing needs a check and carries the to-check count, Cuts and Motion once an edit exists, Export once the
+ * Premiere project is written and still matches the edit; Clips never shows done. The step you are on is current, done or not.
  */
 export function projectSteps(projectId: string, project: Project, jobs: Job[], pathname: string, status: TimelineStatus = {}): TrailStep[] {
   const current = currentStep(projectId, pathname);
@@ -43,6 +44,7 @@ export function projectSteps(projectId: string, project: Project, jobs: Job[], p
     drops: !!status.dropsProgress?.done,
     cuts: !!status.hasEdit,
     motion: !!status.hasEdit,
+    export: !!status.exportDone,
   };
   const todo = status.dropsProgress?.todo ?? 0;
   return STEPS.map((s) => {

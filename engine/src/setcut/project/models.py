@@ -340,6 +340,29 @@ class Clip(BaseModel):
     created_at: datetime
 
 
+class LastExport(BaseModel):
+    path: str
+    at: datetime
+    fingerprint: str
+
+
+class ExportSettings(BaseModel):
+    lead_s: int = Field(default=15, ge=0, le=600)
+    tail_s: int = Field(default=15, ge=0, le=600)
+    room_camera_id: str | None = None
+    picture_fade_s: float = 1.0
+    room_fade_s: float = 1.0
+    crossfade_s: float = 2.0
+    last_export: LastExport | None = None
+
+    @field_validator("picture_fade_s", "room_fade_s", "crossfade_s")
+    @classmethod
+    def _fade_step(cls, v: float) -> float:
+        if not 0.5 <= v <= 10 or abs(v * 2 - round(v * 2)) > 1e-9:
+            raise ValueError("a fade is 0.5 to 10 seconds, in steps of 0.5")
+        return v
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -356,4 +379,5 @@ class Project(BaseModel):
     analysis_overrides_by_master: dict[str, AnalysisOverrides] = Field(default_factory=dict)
     edit_settings: EditSettings = Field(default_factory=EditSettings)
     effect_settings: EffectSettings = Field(default_factory=EffectSettings)
+    export_settings: ExportSettings = Field(default_factory=ExportSettings)
     clips: list[Clip] = Field(default_factory=list)

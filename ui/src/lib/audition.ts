@@ -26,6 +26,8 @@ export interface AuditionPlayer {
   stop(): void;
   /** Seconds into the clip, or null when stopped. */
   position(): number | null;
+  /** A response header of the master clip last started (e.g. the export preview's `X-Window-Start`), or null. */
+  header(name: string): string | null;
   /** Called when a non-looping play reaches the end. */
   onEnded(cb: () => void): void;
   /** Stop, drop decoded clips and close the audio context. */
@@ -35,9 +37,15 @@ export interface AuditionPlayer {
 const LEAD_S = 0.05;
 const CACHE_MAX = 6;
 
+interface Clip {
+  buffer: AudioBuffer;
+  headers: Headers | null;
+}
+
 class BufferAudition implements AuditionPlayer {
   private ctx: AudioContext | null = null;
-  private cache = new Map<string, Promise<AudioBuffer>>();
+  private cache = new Map<string, Promise<Clip>>();
+  private masterHeaders: Headers | null = null;
   private sources: AudioBufferSourceNode[] = [];
   private merger: ChannelMergerNode | null = null;
   private t0 = 0;
@@ -55,16 +63,16 @@ class BufferAudition implements AuditionPlayer {
     void this.context().resume();
   }
 
-  private load(url: string): Promise<AudioBuffer> {
+  private load(url: string): Promise<Clip> {
     let p = this.cache.get(url);
     if (!p) {
       const ctx = this.context();
       p = fetch(url)
-        .then((r) => {
+        .then(async (r) => {
           if (!r.ok) throw new Error(`clip ${r.status}`);
-          return r.arrayBuffer();
-        })
-        .then((b) => ctx.decodeAudioData(b));
+          const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
+          return { buffer, headers: r.headers ?? null };
+        });
       p.catch(() => this.cache.delete(url));
       this.cache.set(url, p);
       while (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
@@ -74,11 +82,14 @@ class BufferAudition implements AuditionPlayer {
 
   async start(spec: AuditionSpec): Promise<void> {
     this.stop();
+    this.masterHeaders = null;
     const mine = ++this.gen;
     if (!spec.masterUrl) throw new Error("no master clip");
     const ctx = this.context();
-    const [master, camera] = await Promise.all([this.load(spec.masterUrl), spec.cameraUrl ? this.load(spec.cameraUrl) : null]);
+    const [masterClip, cameraClip] = await Promise.all([this.load(spec.masterUrl), spec.cameraUrl ? this.load(spec.cameraUrl) : null]);
     if (mine !== this.gen) return;
+    const master = masterClip.buffer;
+    const camera = cameraClip?.buffer ?? null;
     await ctx.resume();
     if (mine !== this.gen) return;
 
@@ -114,6 +125,11 @@ class BufferAudition implements AuditionPlayer {
     this.t0 = when;
     this.duration = master.duration;
     this.looping = spec.loop;
+    this.masterHeaders = masterClip.headers;
+  }
+
+  header(name: string): string | null {
+    return this.masterHeaders?.get(name) ?? null;
   }
 
   position(): number | null {

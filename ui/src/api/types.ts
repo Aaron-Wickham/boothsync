@@ -630,3 +630,62 @@ export type ShotOp =
   | { op: "set_motion"; t: number; motion: EffectSetting | null }
   /** undo / redo: put this edit's shots, settings and seed back */
   | { op: "restore"; edit: Edit };
+
+// ---- Premiere export (GET/PATCH /api/projects/:id/export) ----
+
+export type ExportBlockedReason = "no_analysis" | "no_synced_camera" | "no_edit" | "edit_stale" | "master_offline" | "music_too_short";
+
+/** The settings the Export panel edits (the engine's ExportSettings minus `last_export`). */
+export interface ExportSettings {
+  lead_s: number;
+  tail_s: number;
+  room_camera_id: string | null;
+  picture_fade_s: number;
+  room_fade_s: number;
+  crossfade_s: number;
+}
+
+/** What lead and tail come to once clamped to the camera's footage; null while the export is blocked. */
+export interface ExportEffective {
+  lead_s: number;
+  tail_s: number;
+  start: number;
+  end: number;
+  lead_clamped: boolean;
+  tail_clamped: boolean;
+}
+
+export interface ExportLimits {
+  lead_min: number;
+  lead_max: number;
+  tail_min: number;
+  tail_max: number;
+}
+
+/** A camera that can be the room sound. */
+export interface RoomCamera {
+  camera_id: string;
+  label: string;
+  has_sound: boolean;
+  lead_max_s: number;
+  tail_max_s: number;
+}
+
+export interface ExportView {
+  status: "ready" | "blocked";
+  blocked_reason: ExportBlockedReason | null;
+  settings: ExportSettings;
+  effective: ExportEffective | null;
+  limits: ExportLimits | null;
+  /** [M0, M1]: where the music starts and ends, in master seconds */
+  music: [number, number] | null;
+  cameras: RoomCamera[];
+  room_camera_id: string | null;
+  last_export: { path: string; at: string; fingerprint: string } | null;
+  done: boolean;
+}
+
+export interface ExportResult {
+  path: string;
+  warnings: string[];
+}

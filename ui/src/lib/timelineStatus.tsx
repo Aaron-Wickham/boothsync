@@ -6,6 +6,8 @@ export interface TimelineStatus {
   dropsProgress?: { done: boolean; todo: number };
   /** An edit exists: Cuts and Motion are done. */
   hasEdit?: boolean;
+  /** The Premiere project was written and still matches the edit: Export is done. */
+  exportDone?: boolean;
 }
 
 type SetStatus = (partial: Partial<TimelineStatus>) => void;
@@ -21,7 +23,7 @@ export const useTimelineStatus = () => useContext(TimelineStatusContext);
 export const useSetTimelineStatus = () => useContext(TimelineStatusSetContext);
 
 const same = (a: TimelineStatus, b: TimelineStatus) =>
-  a.hasEdit === b.hasEdit && a.dropsProgress?.done === b.dropsProgress?.done && a.dropsProgress?.todo === b.dropsProgress?.todo;
+  a.hasEdit === b.hasEdit && a.exportDone === b.exportDone && a.dropsProgress?.done === b.dropsProgress?.done && a.dropsProgress?.todo === b.dropsProgress?.todo;
 
 /** Holds one project's Timeline status (provided by the project shell); a new project starts unknown. */
 export function TimelineStatusProvider({ projectId, children }: { projectId: string; children: ReactNode }) {

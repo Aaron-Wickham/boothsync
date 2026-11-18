@@ -141,6 +141,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | `--hatch-offline` | 45° stripes, 6px pitch, `--st-offline` at 25% over `--surface-2` | Offline media; no footage in a cut |
 | `--hatch-unsure` | −45° stripes, 6px pitch, `--st-review` at 16% | "Beat unsure" stretch; a cut held through an unclear beat. Runs the other way from `--hatch-offline` so they never read alike |
 | `--outside-master` | `--bg` at 55% | Camera pre-roll before master 0 and the tail after its end |
+| `--outside-export` | `--bg` at 88% | Outside the Export step's Start and End handles: not in the video |
 | `--fx-mark` | `--text-muted` at 55% (3.01:1 on `--bg`) | Motion wedges in the Motion row (the words are in each cut's name, hover and focus tip) |
 | `--clip-mark`, `--clip-mark-current` | `--text-muted` at 70% (4.16:1 on `--surface`); `--text` | Clip bookmarks on the ruler. Neutral on purpose |
 | `--scrim` | `--bg` at 70% | The veil behind dialogs |
@@ -265,8 +266,8 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **ARIA**: `role="tablist"`, `role="tab"` with `aria-selected` and `aria-controls`; panels point back with `aria-labelledby`. The last choice can be remembered (`storageKey`).
 
 ### StepTrail (the app bar's step bar)
-- **Purpose**: the project's six steps with done ✓ and current: Import, Sync, Drops, Cuts, Motion, Clips (`projectSteps` in `lib/steps.ts`; ⌥1–6 go to them). Drops to Clips are four views of the Timeline screen, each its own route (`/p/:id/drops`, `cuts`, `motion`, `clips`); the old `/timeline?step=` redirects to the matching one (Drops if none).
-- **Done rules**: Import is done when Continue would be enabled. Sync is done when every usable recording (online, not failed: the set Import counts) is synced or set by hand and nothing needs a listen; with no usable recording it is not done. The Timeline reports the rest once it has loaded (`TimelineStatus`): Drops is done when every found drop is confirmed and no maybe is left, and carries the to-check count as a badge; Cuts and Motion are done once an edit exists; Clips never shows done.
+- **Purpose**: the project's seven steps with done ✓ and current: Import, Sync, Drops, Cuts, Motion, Export, Clips (`projectSteps` in `lib/steps.ts`; ⌥1–7 go to them). Drops to Clips are five views of the Timeline screen, each its own route (`/p/:id/drops`, `cuts`, `motion`, `export`, `clips`); the old `/timeline?step=` redirects to the matching one (Drops if none).
+- **Done rules**: Import is done when Continue would be enabled. Sync is done when every usable recording (online, not failed: the set Import counts) is synced or set by hand and nothing needs a listen; with no usable recording it is not done. The Timeline reports the rest once it has loaded (`TimelineStatus`): Drops is done when every found drop is confirmed and no maybe is left, and carries the to-check count as a badge; Cuts and Motion are done once an edit exists; Export is done once an export has been written since the edit last changed (the engine's `done`); Clips never shows done.
 - **Look**: `.step-trail`; `.trail-step.current` is `--text` 600 with an amber underline; `.trail-step.done` shows a green ✓. An optional `badge` (the `Badge` primitive) follows the label: Sync carries its live attention count.
 - **ARIA**: a `nav` named "Project steps"; the current step has `aria-current="page"`; a done step is read "{step}, done"; `name` overrides the link's name ("Sync, 2 need attention").
 - The current step wins over done: the step you are on never shows ✓.
@@ -344,7 +345,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Rule**: one sentence, one amber button. The same action may also sit in its card as a plain (secondary) button, never a second amber one.
 - **Look**: `.next-step` on `--surface`, `--r-md`. On Import it is sticky under the app bar.
 - **ARIA**: `role="region"` named "Next step".
-- **Per step**: Drops, Cuts, Motion and Clips each have their own strip on the Timeline (`.drops-strip`, `.step-strip`). Drops shows its counts ("Found: 3 of 5 confirmed · Maybe: 2 of 4 left to check · Missed any? Add your own."). Cuts and Motion lead with "Drops first: 2 to confirm, 1 maybe left" until Drops is done, with a "Go to Drops" link. The strip's one amber button gives way when the panel beside it shows its own (see One amber below).
+- **Per step**: Drops, Cuts, Motion, Export and Clips each have their own strip on the Timeline (`.drops-strip`, `.step-strip`). Drops shows its counts ("Found: 3 of 5 confirmed · Maybe: 2 of 4 left to check · Missed any? Add your own."). Cuts and Motion lead with "Drops first: 2 to confirm, 1 maybe left" until Drops is done, with a "Go to Drops" link. The strip's one amber button gives way when the panel beside it shows its own (see One amber below).
 
 ### Tour
 - **Purpose**: first-run coach marks, 3–5 per screen.
@@ -372,13 +373,13 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **One Esc closes one layer**: the top one. The Esc stops there, so nothing behind it also reacts (a busy dialog takes the Esc and stays open).
 - **`topLayerOpen()` is the single gate.** Screen shortcuts (Space, ⌫, ⌘Z and the rest) return early while it is true. There is no `modalOpen()`; do not add a second gate.
 - **⇧J** toggles the jobs popover.
-- **⌥1–6** switch steps. The app bar lets ⇧J and ⌥1–6 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
+- **⌥1–7** switch steps. The app bar lets ⇧J and ⌥1–7 through beside its own jobs popover only (the route change closes it), never behind a menu, dialog or tour.
 - **The one deliberate variant**: the app bar checks `layerCount()` (zero, or one when that one is its own jobs popover) instead of `topLayerOpen()`, so ⇧J can close the popover it opened. Nothing else uses `layerCount()`.
 
 ## 9. Patterns
 ### The next step, one panel, the ladder
 - **NextStepStrip**: each step screen has exactly one, at the top: what to do now, one primary button. If an action is blocked, the strip says why and links to the fix. Steps guide; they never block.
-- **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows. On the Timeline it is the step's panel: Drops, Cuts, Motion or Clips.
+- **One side panel**: a screen's details and settings live in one side panel (today `.tl-side` and `.edit-panel`), not in floating windows. On the Timeline it is the step's panel: Drops, Cuts, Motion, Export or Clips.
 - **The editing ladder** (Cuts and Motion, Phase 4): Whole set › This song › All sections of a kind › This section › From here to here › This cut. The most specific setting wins. Every setting says where its value comes from ("Cut every 8 beats · from whole set"). A level with its own setting gets the amber custom-setting dot.
 - **Precedence and sources**: a setting can live at the whole set, a song, a kind of section, one section, a range or one cut. Most specific wins: cut › section › kind › song › whole set. Every value shows where it comes from, and ↺ Reset on a level falls back to the next one.
 - **No silent overwrites**: changing a broader level while a narrower one has its own setting asks a literal question inline ("2 sections have their own setting." with the buttons "Change them too" and "Keep theirs"). "Keep theirs" changes only the broader level; "Change them too" clears the narrower ones. Either is one undo step.
@@ -386,7 +387,7 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - **Disclosure for advanced controls**: fine tools fold under a Disclosure ("Fine-tune ›"), so the panel shows the main decision first.
 
 ### Steps over one mounted timeline
-- Drops, Cuts, Motion and Clips are routes under one layout route (`TimelineLayout`). The timeline stays mounted when you change step, so the playhead, zoom, selection and playing audio carry over. A step changes the rows, the strip and the side panel, nothing else.
+- Drops, Cuts, Motion, Export and Clips are routes under one layout route (`TimelineLayout`). The timeline stays mounted when you change step, so the playhead, zoom, selection and playing audio carry over. A step changes the rows, the strip and the side panel, nothing else.
 - **Rows per step** (`lib/stepRows.ts`): every row (Sections, Music, Cuts, Motion, Cameras) is always there; a step lights its own and sizes each as tall, short or line. Dim content, not the container: a dimmed row keeps its content, focus and clicks. Its content graphics drop to `--row-dim-opacity` (0.6, never lower); its head's text turns `--text-muted` at full opacity (never opacity on text, so it still passes AA). **Drop lines and the playhead always stay at full strength** through every row, and a head's menu, badges and camera chips stay too.
 - **Camera summary line**: outside Cuts the camera lanes collapse to one line (`--cam-line-h`): each camera's chip, with its coverage as a thin bar. A warning and "Set offset" stay on that line, so a camera that needs a look is never hidden by a step; `--cam-line-h` is a minimum, and the line grows in height rather than clip them.
 - **Short rows**: the master and Cuts lanes shrink to `--master-lane-short-h` and `--edit-lane-short-h`; the neutral "Saving… / Saved" line goes, an error keeps the row tall.
@@ -426,6 +427,13 @@ Every menu, popover, dialog and tour registers as a layer while open.
 - A cut's own Motion locks the cut (so a re-roll keeps it), and "↺ Use the section's Motion" clears it.
 - **The Motion row** (Motion step: tall; elsewhere: short and dim): one wedge per cut, rising for a zoom in and falling for a zoom out, its height the zoom size (full height is the largest Motion can be, 12%). Hover or focus says what the cut zooms and where that comes from ("Zoom in 6% · from All drops", "Motion off · from Song 2", "Zoom in 2% · this cut's own"). A click selects the cut, which is the panel's cut level, and seeks there. A cut with its own Motion carries the amber custom dot, as on the Cuts row.
 - Keys on the Motion step: `,` `.` previous or next cut, `⇧,` `⇧.` extend, `A` play from 2 bars before, `⇧L` lock, `P` Program or Cameras, `⇧E` effects in preview. All are in the `?` sheet's Motion group.
+
+### Export panel
+- The Export step's panel (`components/ExportPanel.tsx`, words and limits in `lib/exportPanel.ts`), top to bottom: "Export to Premiere" and one line; **Start and end**: − / value / + per end in whole seconds ("before the music", "after the music"), "↺ 15 s" on an end that isn't 15 s, and one line when a handle can't go further or moved ("No camera has picture before this.", "GOPRO 2's sound starts later: the start moved to 9 s before the music.", "The fades need at least 2 s."); **Room sound**: a camera menu whose items say how far each camera's sound reaches ("sound from 20 s before to 12 s after the music"), a camera with no sound disabled with "No sound", and ▶ Hear it (the room camera's own sound for the 10 s before the music, on the audition player); **Check the fades**: ▶ Play the intro / ▶ Play the outro and the **Fade lengths ›** fold (picture, room, crossfade; steps of 0.5 s; a picture or room fade no longer than the start or end; "↺ Defaults"); then the **Export to Premiere** button ("Export again" after one), the panel's only amber. The handles on the timeline are text-coloured, never amber.
+- On the timeline (`components/ExportHandles.tsx`, maths in `lib/exportFades.ts`, mirroring the engine's `fades.py`): a Start and an End handle over every row under the ruler, a `--text` line with a grab knob and a chip ("Start · 15 s before"), named "Start: 15 s before the music. Use arrow keys to move."; greyed (`--outside-export`) outside them; the picture fades and the crossfades as soft ramps; a "Music starts" / "Music ends" line, its words up in the ruler so they never cover a song name. Between a handle and the edit the Program monitor shows the picture the export holds there (`lib/exportPicture.ts`, mirroring the engine), and on this step the picture is faded as Premiere will fade it. A drag snaps to whole seconds from the music within the limits and saves once, when let go (one undo step); a focused handle takes ← → (a second) and ⇧ ← → (five). Transport: "Show the start" [S − 10, M0 + 20] and "Show the end" [M1 − 20, E + 10] beside Fit. ▶ Play the intro / outro plays the engine's mix and moves the paused playhead with it while the picture fades from black with the same curve; a second click, Esc, Play, any seek, Hear it or leaving the step stops it (and it stops Hear it). Handle keys do nothing while a menu or dialog is open, and a key that moves a handle off screen brings the view along.
+- After an export: the result box "✓ Saved {file} · In Premiere: File › Import, then pick this file. · Show in Finder", a toast "Exported: {file}", and the engine's warnings as warning Notices under it. A refused export says what to do ("Your cut is out of date. Update it on Cuts, then export.").
+- Before it can run: an EmptyState in the panel and the same words in the strip ("Make your cut first" with Go to Cuts; "Update your cut first"; "Sync a camera first" with Go to Sync; "Waiting for the music analysis"; "The master audio is offline"; "The music is too short for these fades", which keeps the Fade lengths fold). No amber then.
+- The export view is read on load (for the ✓), on entering the step, and on a change only while on the step or while the ✓ shows: answering `done` makes the engine rebuild the whole sequence.
 
 ### Plain refusals
 - The engine decides whether a cut can change and returns a reason when it cannot: "That's the last cut.", "The next cut would be shorter than a beat.", "The cut before would be shorter than a beat.", "A cut can't cross into the next song.", "Too short to split.", "There's no beat there.", "There's no cut there.". The UI shows the engine's words beside the control that was refused. It also pre-checks a few cases itself and words them in the same plain voice ("It's already 1 beat.", "This is the last cut.", "Move the playhead inside this cut.", "Unlock it to re-roll.", and the Energy reach reasons), so the control is disabled with its reason shown, never silently. A refused change changes nothing. A disabled control keeps its reason in `aria-describedby`.
@@ -494,6 +502,12 @@ Phase 4a settled these (Drops, and the Timeline's steps):
 - **"Show suggested drops (n)"** and **"Show beat warnings"** on the transport.
 - Short errors on the Cuts row; a failure says what happened in a line, with "Try again".
 
+Premiere export settled these (the Export step):
+- **"Export to Premiere"** (the step's one amber; "Export again" after one). "Start" and "End" are said from the music: "15 s before the music", "12 s after the music"; never timecodes or "lead" / "tail" in the UI.
+- **"Room sound"** for the camera mic heard before and after the music; **"Hear it"** plays it. **"Fade lengths"**: picture, room, crossfade. **"Check the fades"**: "Play the intro", "Play the outro".
+- Why a handle stopped: "No camera has picture before this." / "after this.", "{camera}'s sound starts later: the start moved to 9 s before the music.", "{camera}'s sound ends earlier: the end moved to 12 s after the music.", "The fades need at least 2 s.". A fade at its cap: "No longer than the time before or after the music."
+- Done: "Saved {file}", "In Premiere: File › Import, then pick this file.", "Show in Finder". Before a cut: "Make your cut first".
+
 Phase 3 settled these (Sync):
 - **"Line up by hand"** for a recording with no offset (the badge, the button, the key M); it replaces "Needs offset" and "Set the offset" on this screen. A finished one stays "Set by hand".
 - **Where the camera starts**: "Starts 7.3 s before the master", "Starts 2.1 s after the master", "With the master" under 0.05 s, where it would round to "0.0 s" (`startsText`); in the sentence, "This camera starts …" with no trailing period (`startsSentence`).
@@ -535,12 +549,13 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 - Waveform: master `--wave-master` filled, camera a 1.5px `--wave-cam` line, an amber playhead while auditioning. Beats mode (the default view at every span) draws each trace's onset envelope; the legend says how to read it (bumps are kick-drum hits; in sync when the line peaks on the filled bumps). At 250 ms frames are 1px `--border` gridlines.
 - Engine: `POST /api/projects/{id}/sync/{rec}/unaccept` restores the pre-accept result (`PreAccept` on the sync result: status and accepted overlaps); 409 `not_undoable` when nothing was held. A nudge, a re-sync or a hand offset clears it.
 
-### Timeline (Drops / Cuts / Motion / Clips)
-One screen with four steps, each its own route, over one mounted timeline (see Patterns). The step sets the strip, the lit rows and the side panel.
+### Timeline (Drops / Cuts / Motion / Export / Clips)
+One screen with five steps, each its own route, over one mounted timeline (see Patterns). The step sets the strip, the lit rows and the side panel.
 - **Drops**: the Found / Maybe / Missed one? panel and walk (Drops first). Sections and Music rows lit and tall; Cuts and Motion short and dim; cameras on the summary line.
 - **Cuts**: the editing ladder (see Cuts panel): Energy, camera mix, Section types and per-cut Length and camera. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
 - **Motion**: the editing ladder for Motion (see Motion panel). The Motion row is lit and tall, the Cuts row short; each cut's wedge shows its zoom in or out and how big it is.
-- **Clips**: the clip list, Jump to and ⋯, as before. `C` adds a clip from the panel; `⇧C` goes to Clips and back to the step you were on.
+- **Export**: the Export panel (see Export panel). Music lit and tall, Sections, Cuts and Motion short and dim, cameras on the summary line. The strip: "Set where the video starts and ends, pick the room sound, then export." / "The picture fades up from black and the room sound rises, then hands over to your master as the music starts."; after: "Exported. Open Premiere and choose File › Import." / "Change anything and export again: each export is a new file." with Show in Finder (plain). The strip has no amber: the panel's Export button is it.
+- **Clips**: the clip list, Jump to and ⋯, as before. `C` adds a clip from the panel; `⇧C` goes to Clips and back to the step you were on (Drops, Cuts or Motion; never Export, which edits nothing).
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
 - Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (a minimum; see tokens), `--row-dim-opacity` 0.6. The rest as below.
 

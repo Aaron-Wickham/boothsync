@@ -14,18 +14,26 @@ class FFmpegError(RuntimeError):
         self.stderr_tail = stderr_tail
 
 
-def run_ffprobe(path: Path) -> dict:
-    proc = subprocess.run(
+def run_ffprobe(path: Path, timeout: float | None = 60) -> dict:
+    try:
+        proc = _probe(path, timeout)
+    except subprocess.TimeoutExpired:
+        raise FFmpegError(f"ffprobe timed out after {timeout:g} s") from None
+    if proc.returncode != 0:
+        raise FFmpegError(proc.stderr[-2000:])
+    return json.loads(proc.stdout)
+
+
+def _probe(path: Path, timeout: float | None) -> subprocess.CompletedProcess:
+    return subprocess.run(
         [
             "ffprobe", "-v", "error", "-show_streams", "-show_format",
             "-of", "json", str(path),
         ],
         capture_output=True,
         text=True,
+        timeout=timeout,
     )
-    if proc.returncode != 0:
-        raise FFmpegError(proc.stderr[-2000:])
-    return json.loads(proc.stdout)
 
 
 def run_ffmpeg(

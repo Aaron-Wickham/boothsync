@@ -1,0 +1,75 @@
+"""A sequence description the XML writer can render. Knows nothing about SetCut projects.
+
+All times are integer frames at the sequence rate.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+from setcut.project.models import Fps
+
+
+class Rate(BaseModel):
+    timebase: int
+    ntsc: bool
+
+
+def rate_of(fps: Fps) -> Rate:
+    """30000/1001 -> 30 NTSC; 25/1 -> 25 straight."""
+    ntsc = fps.den == 1001
+    return Rate(timebase=round(fps.value * (1.001 if ntsc else 1)), ntsc=ntsc)
+
+
+class Media(BaseModel):
+    """One file; `id` is unique per file in the document."""
+
+    id: str
+    path: str
+    duration: int
+    width: int | None = None
+    height: int | None = None
+    audio_channels: int = 0
+
+
+class Keyframe(BaseModel):
+    frame: int
+    value: float
+
+
+class Param(BaseModel):
+    """scale in %, opacity 0-100, level linear gain (1.0 = 0 dB). `value` is used when no keys."""
+
+    name: Literal["scale", "opacity", "level"]
+    value: float
+    keys: list[Keyframe] = []
+
+
+class ClipItem(BaseModel):
+    """`end` is exclusive; `src_out - src_in == end - start`."""
+
+    name: str
+    media_id: str
+    start: int
+    end: int
+    src_in: int
+    src_out: int
+    params: list[Param] = []
+
+
+class Marker(BaseModel):
+    frame: int
+    name: str
+    comment: str = ""
+
+
+class ExportSequence(BaseModel):
+    name: str
+    width: int
+    height: int
+    rate: Rate
+    duration: int
+    video: list[list[ClipItem]] = []
+    audio: list[list[ClipItem]] = []
+    media: list[Media] = []
+    markers: list[Marker] = []

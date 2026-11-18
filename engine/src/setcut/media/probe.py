@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from setcut.media.color import detect_color_profile
-from setcut.media.ffmpeg import run_ffprobe
+from setcut.media.ffmpeg import FFmpegError, run_ffprobe
 from setcut.media.gopro import parse_gopro_name
 from setcut.project.models import Fps, MediaInfo
 
@@ -135,3 +135,26 @@ def probe_file(path: Path) -> MediaInfo:
         is_gopro=is_gopro,
         variable_fps=variable,
     )
+
+
+_CHANNELS: dict[tuple[str, int], int] = {}
+
+
+def audio_channels(path: str | Path, default: int = 2) -> int:
+    """Channel count of the first audio stream, cached by path and modification time (successful
+    probes only). `default` when the file cannot be read or has no audio."""
+    p = Path(path)
+    try:
+        key = (str(p), p.stat().st_mtime_ns)
+    except OSError:
+        return default
+    if key not in _CHANNELS:
+        try:
+            streams = run_ffprobe(p)["streams"]
+        except (FFmpegError, KeyError, ValueError):
+            return default
+        audio = next((st for st in streams if st.get("codec_type") == "audio"), None)
+        if audio is None or not isinstance(audio.get("channels"), int):
+            return default
+        _CHANNELS[key] = audio["channels"]
+    return _CHANNELS[key]

@@ -76,6 +76,8 @@ interface Props {
   rows?: StepRows;
   /** clip bookmarks along the top of the ruler (decorative; the Clips list is how you act on them) */
   clipMarks?: { id: string; start: number; end: number; current: boolean }[];
+  /** drawn over every row under the playhead (the Export step's Start and End handles) */
+  overlay?: ReactNode;
 }
 
 /** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
@@ -168,7 +170,7 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay } = props;
   const tracks = useRef<HTMLDivElement>(null);
   // The folded camera line may wrap in the head column; the tracks column follows its height so the
   // coverage bars stay level with their chips (heads and tracks are separate columns).
@@ -362,6 +364,7 @@ export default function Timeline(props: Props) {
             {songMap?.masterOverlay}
           </div>
         )}
+        {overlay}
         {phX >= 0 && phX <= widthPx && <div className="tl-playhead" style={{ left: `${phX}px` }} aria-hidden="true" />}
       </div>
     </section>

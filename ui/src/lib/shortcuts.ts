@@ -18,7 +18,8 @@ export const PROJECT_SHORTCUTS: Shortcut[] = [
   { keys: "⌥3", action: "Go to Drops" },
   { keys: "⌥4", action: "Go to Cuts" },
   { keys: "⌥5", action: "Go to Motion" },
-  { keys: "⌥6", action: "Go to Clips" },
+  { keys: "⌥6", action: "Go to Export" },
+  { keys: "⌥7", action: "Go to Clips" },
   { keys: "⇧J", action: "Show or hide jobs" },
 ];
 
@@ -126,7 +127,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   ...CLIPS_SHORTCUTS,
 ];
 
-const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, clips: CLIPS_SHORTCUTS };
+const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, export: [], clips: CLIPS_SHORTCUTS };
 
 export interface ShortcutGroup {
   /** "This screen", a Timeline step's name ("Drops"), "Everywhere on the timeline" or "Everywhere". */
@@ -146,7 +147,7 @@ export function shortcutGroups(pathname: string): ShortcutGroup[] {
   if (step) {
     const order = [step, ...TIMELINE_STEPS.filter((s) => s !== step)];
     return [
-      ...order.map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s] })),
+      ...order.filter((s) => STEP_SHORTCUTS[s].length > 0).map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s] })),
       { title: "Everywhere on the timeline", items: TIMELINE_EVERYWHERE },
       tail,
     ];

@@ -7,6 +7,9 @@ import type {
   EditSettingsPatch,
   EffectSettingsPatch,
   ClipOp,
+  ExportResult,
+  ExportSettings,
+  ExportView,
   ClipsResult,
   Clip,
   ProjectDefaults,
@@ -50,7 +53,8 @@ function describe(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+/** Send one request; resolves with the response when it is ok, else throws the ApiError (network failures too). */
+async function send(method: string, url: string, body?: unknown): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -73,7 +77,17 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
     throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined);
   }
+  return res;
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await send(method, url, body);
   return (await res.json()) as T;
+}
+
+/** Like `request` for an answer with no body (204). */
+async function requestVoid(method: string, url: string, body?: unknown): Promise<void> {
+  await send(method, url, body);
 }
 
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
@@ -167,9 +181,21 @@ export const api = {
   /** Clip ops, all or nothing. 400 invalid_op (with index), 409 no_analysis for add_drop / add_span. */
   patchClips: (id: string, ops: ClipOp[]) => request<ClipsResult>("PATCH", `${base(id)}/clips`, { ops }),
 
+  /** The Premiere export: its settings, what they come to, and whether it can run. */
+  getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`),
+  /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */
+  patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
+  /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
+  exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`),
+  /** Show a file of the exports folder in Finder. */
+  revealExport: (id: string, path: string) => requestVoid("POST", `${base(id)}/export/reveal`, { path }),
+
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
   pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),
 };
+
+/** The audio of the first or last seconds of the export (for a play button); the answer carries X-Window-Start. */
+export const exportPreviewUrl = (id: string, which: "intro" | "outro") => `${base(id)}/export/preview?which=${which}`;
 
 export type { Fps };
 

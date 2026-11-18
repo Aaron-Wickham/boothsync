@@ -17,6 +17,7 @@ const ROWS: Record<TimelineStep, StepRows> = {
   drops: { sections: look(true, "tall"), music: look(true, "tall"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
   cuts: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(true, "tall"), motion: look(false, "short"), cameras: look(true, "tall") },
   motion: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(false, "short"), motion: look(true, "tall"), cameras: look(false, "line") },
+  export: { sections: look(false, "short"), music: look(true, "tall"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
   clips: { sections: look(true, "tall"), music: look(true, "short"), cuts: look(false, "short"), motion: look(false, "short"), cameras: look(false, "line") },
 };
 
