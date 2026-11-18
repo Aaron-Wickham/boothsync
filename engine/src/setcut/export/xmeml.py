@@ -12,6 +12,7 @@ _HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
 _EFFECTS = {
     "scale": ("basic", "Basic Motion", "motion", "video", "Scale", 0, 1000),
     "opacity": ("opacity", "Opacity", "motion", "video", "Opacity", 0, 100),
+    "position": ("basic", "Basic Motion", "motion", "video", "Center", None, None),
     "level": ("audiolevels", "Audio Levels", "audiolevels", "audio", "Level", 0, 3.98109),
 }
 
@@ -51,36 +52,59 @@ def _file_audio_format(media_el: ET.Element, channels: int) -> None:
     _text(audio, "channelcount", channels)
 
 
-def _param(effect: ET.Element, param: Param, to_source: int) -> None:
+def _center(parent: ET.Element, tag: str, point: tuple[float, float], size: tuple[int, int]) -> None:
+    """FCP7 `center` is the offset from the frame centre as a fraction of the frame."""
+    el = ET.SubElement(parent, tag)
+    _text(el, "horiz", round(point[0] / size[0], 6))
+    _text(el, "vert", round(point[1] / size[1], 6))
+
+
+def _param(effect: ET.Element, param: Param, to_source: int, size: tuple[int, int]) -> None:
     _, _, _, _, label, vmin, vmax = _EFFECTS[param.name]
     el = ET.SubElement(effect, "parameter", authoringApp="PremierePro")
-    _text(el, "parameterid", param.name)
+    _text(el, "parameterid", "center" if param.name == "position" else param.name)
     _text(el, "name", label)
-    _text(el, "valuemin", vmin)
-    _text(el, "valuemax", vmax)
+    if vmin is not None:
+        _text(el, "valuemin", vmin)
+        _text(el, "valuemax", vmax)
+    is_point = param.name == "position"
     if not param.keys:
-        _text(el, "value", param.value)
+        if is_point:
+            _center(el, "value", param.point or (0.0, 0.0), size)
+        else:
+            _text(el, "value", param.value)
         return
     for k in param.keys:
-        _keyframe(el, k, to_source)
+        _keyframe(el, k, to_source, is_point, size)
 
 
-def _keyframe(parent: ET.Element, key: Keyframe, to_source: int) -> None:
+def _keyframe(
+    parent: ET.Element, key: Keyframe, to_source: int, is_point: bool, size: tuple[int, int]
+) -> None:
     """Premiere reads `when` in source-media frames, not sequence frames."""
     el = ET.SubElement(parent, "keyframe")
     _text(el, "when", key.frame + to_source)
-    _text(el, "value", key.value)
+    if is_point:
+        _center(el, "value", key.point or (0.0, 0.0), size)
+    else:
+        _text(el, "value", key.value)
 
 
-def _filter(item_el: ET.Element, param: Param, to_source: int) -> None:
-    effect_id, name, category, media_type, *_ = _EFFECTS[param.name]
-    effect = ET.SubElement(ET.SubElement(item_el, "filter"), "effect")
-    _text(effect, "name", name)
-    _text(effect, "effectid", effect_id)
-    _text(effect, "effectcategory", category)
-    _text(effect, "effecttype", category)
-    _text(effect, "mediatype", media_type)
-    _param(effect, param, to_source)
+def _filters(item_el: ET.Element, params: list[Param], to_source: int, size: tuple[int, int]) -> None:
+    """One filter per effect: scale and position share a single Basic Motion."""
+    groups: dict[str, list[Param]] = {}
+    for param in params:
+        groups.setdefault(_EFFECTS[param.name][0], []).append(param)
+    for group in groups.values():
+        effect_id, name, category, media_type, *_ = _EFFECTS[group[0].name]
+        effect = ET.SubElement(ET.SubElement(item_el, "filter"), "effect")
+        _text(effect, "name", name)
+        _text(effect, "effectid", effect_id)
+        _text(effect, "effectcategory", category)
+        _text(effect, "effecttype", category)
+        _text(effect, "mediatype", media_type)
+        for param in group:
+            _param(effect, param, to_source, size)
 
 
 def _pan_filter(item_el: ET.Element, pan: int) -> None:
@@ -120,7 +144,7 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
 def _clipitem(
     track: ET.Element, item: ClipItem, kind: str, media: dict[str, Media],
     rate: Rate, written: set[str], counter: list[int],
-    channel: int = 1, pan: int | None = None,
+    size: tuple[int, int], channel: int = 1, pan: int | None = None,
 ) -> None:
     if item.media_id not in media:
         raise ValueError(f"clip {item.name!r} uses unknown media id {item.media_id!r}")
@@ -141,8 +165,7 @@ def _clipitem(
         _text(st, "trackindex", channel)
     if pan is not None:
         _pan_filter(el, pan)
-    for param in item.params:
-        _filter(el, param, item.src_in - item.start)
+    _filters(el, item.params, item.src_in - item.start, size)
 
 
 def _marker(parent: ET.Element, marker: Marker) -> None:
@@ -170,7 +193,7 @@ def _audio_outputs(audio: ET.Element) -> None:
 
 def _audio_tracks(
     audio: ET.Element, items: list[ClipItem], media: dict[str, Media],
-    rate: Rate, written: set[str], counter: list[int],
+    rate: Rate, written: set[str], counter: list[int], size: tuple[int, int],
 ) -> None:
     """A model track becomes one xmeml track, or two (dual mono, panned hard L/R)
     when it holds stereo media: Premiere only takes the left channel of a stereo clip
@@ -179,7 +202,7 @@ def _audio_tracks(
     if not stereo:
         track = ET.SubElement(audio, "track")
         for item in items:
-            _clipitem(track, item, "audio", media, rate, written, counter)
+            _clipitem(track, item, "audio", media, rate, written, counter, size)
         return
     for channel, pan in ((1, -100), (2, 100)):
         track = ET.SubElement(audio, "track")
@@ -187,20 +210,22 @@ def _audio_tracks(
         for item in items:
             if item.media_id in media and media[item.media_id].audio_channels != 2:
                 if channel == 1:
-                    _clipitem(track, item, "audio", media, rate, written, counter)
+                    _clipitem(track, item, "audio", media, rate, written, counter, size)
             else:
-                _clipitem(track, item, "audio", media, rate, written, counter, channel, pan)
+                _clipitem(track, item, "audio", media, rate, written, counter, size, channel, pan)
 
 
 def _sequence(
-    seq: ExportSequence, index: int, written: set[str], counter: list[int]
+    seq: ExportSequence, index: int, written: set[str], counter: list[int],
+    doc_ids: dict[tuple[int, str], str], doc_paths: dict[str, Media],
 ) -> ET.Element:
     el = ET.Element("sequence", id=f"sequence-{index}")
     _text(el, "name", seq.name)
     _text(el, "duration", seq.duration)
     _rate(el, seq.rate)
     media_el = ET.SubElement(el, "media")
-    media = {m.id: m for m in seq.media}
+    media = {m.id: doc_paths[doc_ids[index, m.id]] for m in seq.media}
+    size = (seq.width, seq.height)
 
     video = ET.SubElement(media_el, "video")
     fmt = ET.SubElement(ET.SubElement(video, "format"), "samplecharacteristics")
@@ -210,12 +235,12 @@ def _sequence(
     for items in seq.video:
         track = ET.SubElement(video, "track")
         for item in items:
-            _clipitem(track, item, "video", media, seq.rate, written, counter)
+            _clipitem(track, item, "video", media, seq.rate, written, counter, size)
 
     audio = ET.SubElement(media_el, "audio")
     _audio_outputs(audio)
     for items in seq.audio:
-        _audio_tracks(audio, items, media, seq.rate, written, counter)
+        _audio_tracks(audio, items, media, seq.rate, written, counter, size)
 
     for marker in seq.markers:
         _marker(el, marker)
@@ -231,9 +256,19 @@ def write_xmeml(sequences: list[ExportSequence]) -> str:
         bin_el = ET.SubElement(root, "bin")
         _text(bin_el, "name", "SetCut Export")
         parent = ET.SubElement(bin_el, "children")
+    # Media ids are local to each ExportSequence; renumber by path so one file has one
+    # document-wide id and different files never collide.
+    by_path: dict[str, Media] = {}
+    doc_ids: dict[tuple[int, str], str] = {}
+    for i, seq in enumerate(sequences, start=1):
+        for m in seq.media:
+            if m.path not in by_path:
+                by_path[m.path] = m.model_copy(update={"id": f"file-{len(by_path) + 1}"})
+            doc_ids[i, m.id] = by_path[m.path].id
+    doc_media = {m.id: m for m in by_path.values()}
     written: set[str] = set()
     counter = [0]
     for i, seq in enumerate(sequences, start=1):
-        parent.append(_sequence(seq, i, written, counter))
+        parent.append(_sequence(seq, i, written, counter, doc_ids, doc_media))
     ET.indent(root, space="  ")
     return _HEADER + ET.tostring(root, encoding="unicode") + "\n"
