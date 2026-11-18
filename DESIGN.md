@@ -336,7 +336,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 - **Disclosure**: a collapsible row for advanced controls ("Camera mix ›", "More ›"). `.disclosure-btn` at `--hit-min`, title, optional muted summary, › or ⌄; `aria-expanded` and `aria-controls`.
 
 ### Transport (`Transport`, `TransportExtras`)
-- **Purpose**: play and seek, plus the history and what the song map draws. `--transport-h` 40px.
+- **Purpose**: play and seek, plus the history and what the song map draws. `--transport-h` 40px is a minimum: the transport wraps onto a second line when it runs out of width.
 - **Undo / Redo**: ↶ Undo and ↷ Redo buttons over the one history (song map, edit, clips), `⌘Z` / `⇧⌘Z`. The name stays "Undo" / "Redo"; the title says what ("Undo Not a drop"), or why there is nothing ("Nothing to undo").
 - **Show toggles**: "Show suggested drops (n)" and "Show beat warnings" are plain checkboxes (`.transport-check`), off by default.
 
@@ -385,20 +385,23 @@ Every menu, popover, dialog and tour registers as a layer while open.
 
 ### Steps over one mounted timeline
 - Drops, Cuts, Motion and Clips are routes under one layout route (`TimelineLayout`). The timeline stays mounted when you change step, so the playhead, zoom, selection and playing audio carry over. A step changes the rows, the strip and the side panel, nothing else.
-- **Rows per step** (`lib/stepRows.ts`): every row (Sections, Music, Cuts, Motion, Cameras) is always there; a step lights its own and sizes each as tall, short or line. Dim content, not the container: a dimmed row keeps its content, focus and clicks, and only its contents drop to `--row-dim-opacity` 0.4. **Drop lines and the playhead always stay at full strength** through every row, and a head's menu stays too.
-- **Camera summary line**: outside Cuts the camera lanes collapse to one line (`--cam-line-h`): each camera's chip, with its coverage as a thin bar. A warning and "Set offset" stay on that line, so a camera that needs a look is never hidden by a step.
+- **Rows per step** (`lib/stepRows.ts`): every row (Sections, Music, Cuts, Motion, Cameras) is always there; a step lights its own and sizes each as tall, short or line. Dim content, not the container: a dimmed row keeps its content, focus and clicks. Its content graphics drop to `--row-dim-opacity` (0.6, never lower); its head's text turns `--text-muted` at full opacity (never opacity on text, so it still passes AA). **Drop lines and the playhead always stay at full strength** through every row, and a head's menu, badges and camera chips stay too.
+- **Camera summary line**: outside Cuts the camera lanes collapse to one line (`--cam-line-h`): each camera's chip, with its coverage as a thin bar. A warning and "Set offset" stay on that line, so a camera that needs a look is never hidden by a step; `--cam-line-h` is a minimum, and the line grows in height rather than clip them.
 - **Short rows**: the master and Cuts lanes shrink to `--master-lane-short-h` and `--edit-lane-short-h`; the neutral "Saving… / Saved" line goes, an error keeps the row tall.
 
 ### Drops first
 - The Drops step is a walk, not a form: three tabs, **Found** (what SetCut found: hear it, then yes), **Maybe** (its unsure guesses, strongest first: make it a drop, or say it isn't one), **Missed one?** (skip through the set and add your own).
-- **Keys**: Y yes (confirm on Found, make it a drop on Maybe, add at the playhead on Missed one?), N not a drop (Maybe only), D adds at the playhead on Missed one? and on Maybe makes it a drop (= Y), `[` `]` previous / next drop, `⌥[` `⌥]` previous / next section, ‹ › in the panel the same. N on Found and D on Found are not taken.
+- **Keys**: Y yes (confirm on Found, make it a drop on Maybe, add at the playhead on Missed one?), N not a drop (Maybe only), D adds at the playhead (on Missed one? always) and on Maybe makes it a drop (= Y), `[` `]` previous / next drop, `⌥[` `⌥]` previous / next maybe (possible drop): on the Drops step they walk the Maybe list strongest first, never a dismissed one, like ‹ › on the Maybe tab, and switch to it. N on Found is not taken. The `?` sheet groups the Timeline's keys by step (the current step first), then "Everywhere on the timeline" (transport, zoom, undo, `⇧C`), then "Everywhere".
+- **A drop you add on the Drops step is one you heard**: Drop here, D and Y on Missed one? add it with its time confirmed, one PATCH and one undo step (like "Yes, make it a drop"), so Done stays done.
+- **A dismissed drop selected on the timeline** (under Show suggested drops) is the one shown, on Maybe, with "It's a drop after all" (make it a drop, confirmed). Answering the last maybe clears the selection, so no dismissed drop stays drawn.
+- **Engine away**: the panel's changes are disabled with "Reconnecting to the engine…"; hearing and skipping still work. **No drops and no maybes**: the strip says "No drops found." / "Missed any? Add your own.", and Continue to Cuts is its amber.
 - **"Not a drop" is a song map edit, so Undo takes it back.** Nothing is deleted; the guess stays in the data, marked.
 - **Missed one? D always adds at the playhead**, never at a selected maybe: the tab opens with nothing selected for that reason. ◂ 8 bars / 8 bars ▸ skips the set.
 - **Done** = every found drop confirmed and no maybe left. Then the panel says "All found drops confirmed.", the step bar shows Drops ✓, and the Cuts and Motion strips stop leading with "Drops first". Until then the step bar carries the to-check count. Steps guide; they never block.
 - The engine decides what is possible: `dismiss_possible` on the effective song map, and `missed` moments (places a drop could be, skipping removed drops). The UI never works them out.
 
 ### One amber across the panel and the strip
-- A step has one amber button on screen in total. `panelAmber` and `sidePrimary` in `TimelineScreen` decide: when the side panel shows its own primary (Make it a drop, Re-run analysis, Make the cut), the strip beside it has none and its action goes plain. When the strip has the amber, the panel's buttons are secondary.
+- A step has one amber button on screen in total. `panelAmber` and `sidePrimary` in `TimelineScreen` decide: when the side panel shows its own primary (Make it a drop, Re-run analysis, Generate edit / Update edit), the strip beside it has none and its action goes plain. When the strip has the amber, the panel's buttons are secondary.
 - A tour card's Next is the one accepted exception (see Tour).
 
 ### Listen, then accept (Sync)
@@ -519,14 +522,14 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 ### Timeline (Drops / Cuts / Motion / Clips)
 One screen with four steps, each its own route, over one mounted timeline (see Patterns). The step sets the strip, the lit rows and the side panel.
 - **Drops**: the Found / Maybe / Missed one? panel and walk (Drops first). Sections and Music rows lit and tall; Cuts and Motion short and dim; cameras on the summary line.
-- **Cuts**: today's controls (the ladder, Make the cut, shot menus) in the new frame, until 4b. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
+- **Cuts**: today's controls (Generate edit / Update edit, Energy, camera mix, shot menus) in the new frame; the ladder arrives in 4b. Cameras lit and tall. Its strip leads with "Drops first" until Drops is done.
 - **Motion**: today's Motion controls, until 4c. The Motion row is lit and tall; its wedges show the zoom amount.
 - **Clips**: the clip list, Jump to and ⋯, as before. `C` adds a clip from the panel; `⇧C` goes to Clips and back to the step you were on.
 - Each step has its own first-visit tour (Drops: `DropsTour`; the others: `StepTour`), replayed from Help.
-- Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (see tokens), `--row-dim-opacity` 0.4. The rest as below.
+- Sizes: `--master-lane-short-h`, `--edit-lane-short-h`, `--motion-lane-h` and `--motion-lane-short-h`, `--cam-line-h` (a minimum; see tokens), `--row-dim-opacity` 0.6. The rest as below.
 
 - `--grid-max-h` 55dvh: the video grid stops there so the ruler, master lane and at least three camera lanes stay visible on 1440×900.
-- `--transport-h` 40px: matches the app bar.
+- `--transport-h` 40px: matches the app bar; a minimum, since the transport wraps.
 - `--lane-head-w` 180px: fits "Cam 2 · DJ face" plus a full "Needs review" badge.
 - `--ruler-h` 24px: one row of `--fs-xs` mono tick labels over 6px ticks. Below 10 s of view: a gridline per frame and drop-frame `;FF` labels.
 - `--master-lane-h` 64px: the master waveform is twice a camera lane because it is the clock you read.
