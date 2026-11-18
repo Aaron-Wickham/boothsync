@@ -1,33 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import ConfirmDialog from "../components/ConfirmDialog";
 import SyncInspector from "../components/SyncInspector";
 import SyncTable, { type SyncRow } from "../components/SyncTable";
-import { allSynced, failedSyncTargets } from "../lib/attention";
+import { failedSyncTargets } from "../lib/attention";
 import { describeError } from "../lib/errors";
+import { useHelpTour } from "../lib/help";
 import { latestJob, useJobStats } from "../lib/jobs";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { continueGateText, rerunConfirmText, rerunPlan, reviewOrder, summaryCounts, type SummaryCounts } from "../lib/syncReview";
+import { CONTINUE_GATE_TITLE, continueGateText, type GateNeed, nextToReview, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
+import { NextStepStrip } from "../ui/NextStepStrip";
+import { Tour, useTour } from "../ui/Tour";
+import { SYNC_TOUR } from "./syncTour";
 
 const PANE_STEP = 16;
 
 /** A px length token from DESIGN.md (`--sync-pane-min`, `--inspector-min`); 0 when the stylesheet isn't loaded. */
 const pxToken = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
-
-const COUNT_BADGES: [keyof SummaryCounts, string, string][] = [
-  ["manual_required", "manual", "needs offset"],
-  ["needs_review", "review", "needs review"],
-  ["failed", "failed", "failed"],
-  ["running", "running", "running"],
-  ["pending", "offline", "not synced"],
-  ["synced", "ok", "synced"],
-];
 
 export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
@@ -37,6 +32,7 @@ export default function SyncReview() {
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
+  const reasonId = useId();
 
   // ---- frozen order: set on load and when a re-run finishes, never while he works ----
   const [order, setOrder] = useState<string[]>(() => reviewOrder(project, failed));
@@ -67,6 +63,10 @@ export default function SyncReview() {
   // ---- selection (?rec= preselects; the first, most urgent row otherwise) ----
   const requested = params.get("rec");
   const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : (order[0] ?? null)));
+  const selectedNeedsListen = !!selected && rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) === "needs_review";
+  // the first-run tour points at Listen, Nudge and Accept: open it on its own only once a row that needs a listen is selected
+  const tour = useTour("sync", selectedNeedsListen);
+  useHelpTour("Show the Sync tour", tour.start);
   useEffect(() => {
     if (requested && requested !== selected && order.includes(requested)) setSelected(requested);
     // follow the URL only when it changes (a Timeline link), not on every selection
@@ -105,8 +105,32 @@ export default function SyncReview() {
   }, [selected]);
 
   const attentionRows = rows.filter((r) => needsAttention(project.sync[r.recording.id], failed.has(r.recording.id)));
-  const counts = summaryCounts(project, jobs);
-  const everythingSynced = attentionRows.length === 0 && allSynced(project);
+  const statusOf = (r: SyncRow) => rowStatus(project.sync[r.recording.id], r.syncJob);
+  // never synced: reachable ones (what Sync all would sync, as rerunPlan) block Continue; the rest go through the soft gate
+  const reachable = (r: SyncRow) => !!project.master_audio && r.recording.media.length > 0 && !r.recording.offline;
+  const unsynced = rows.filter((r) => statusOf(r) === "pending");
+  const notSynced = unsynced.filter(reachable).length;
+  const step = syncStrip({
+    attention: attentionRows.length,
+    needsOffset: attentionRows.filter((r) => statusOf(r) === "manual_required").length,
+    failed: attentionRows.filter((r) => statusOf(r) === "failed").length,
+    running: rows.filter((r) => statusOf(r) === "running").length,
+    notSynced,
+    unreachable: unsynced.length - notSynced,
+    noMaster: !project.master_audio,
+    etaMin: stats.etaMin,
+  });
+  // what the soft gate lists: everything that needs you, plus never-synced recordings Sync all can't reach
+  const gateRows = [...attentionRows, ...unsynced.filter((r) => !reachable(r))];
+  const gateNeed = (r: SyncRow): GateNeed => {
+    if (!attentionRows.includes(r)) return "unreachable";
+    const st = statusOf(r);
+    return st === "manual_required" ? "offset" : st === "failed" ? "failed" : "listen";
+  };
+  // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 the strip has no primary:
+  // the inspector's Accept (or, after an accept, its "Next to review") is the amber one.
+  const continueMode: "gate" | "blocked" | "go" = !step.enabled ? "blocked" : gateRows.length > 0 ? "gate" : "go";
+  const anyResult = rows.some((r) => project.sync[r.recording.id]);
 
   // ---- re-run all ----
   const plan = rerunPlan(project);
@@ -122,7 +146,7 @@ export default function SyncReview() {
       setResortPending(true);
       setConfirmRerun(false);
     } catch (e) {
-      setRerunError(describeError(e, "Couldn't start the re-run. Try again."));
+      setRerunError(describeError(e, "Couldn't start syncing."));
     } finally {
       setRerunBusy(false);
     }
@@ -135,8 +159,8 @@ export default function SyncReview() {
         ? null // the button says "Sync running…"
         : plan.count === 0
           ? plan.manualKept > 0
-            ? "Nothing to re-run: every recording is set by hand."
-            : "Nothing to re-run: no recording is online with media."
+            ? "Nothing to sync: every recording is set by hand."
+            : "Nothing to sync: no recording is online with media."
           : null;
   const askRerun = () => {
     setRerunError(null);
@@ -144,10 +168,15 @@ export default function SyncReview() {
     else void runAll();
   };
 
-  // ---- continue (soft gate) ----
+  // ---- continue (soft gate while anything needs you; blocked while syncing or never synced) ----
   const [gateOpen, setGateOpen] = useState(false);
-  const toTimeline = useCallback(() => navigate(`/p/${project.id}/timeline`), [navigate, project.id]);
-  const tryContinue = useCallback(() => (attentionRows.length ? setGateOpen(true) : toTimeline()), [attentionRows.length, toTimeline]);
+  const toDrops = useCallback(() => navigate(`/p/${project.id}/timeline?step=drops`), [navigate, project.id]);
+  const noRecordings = rows.length === 0;
+  const tryContinue = useCallback(() => {
+    if (noRecordings || continueMode === "blocked") return;
+    if (continueMode === "gate") setGateOpen(true);
+    else toDrops();
+  }, [noRecordings, continueMode, toDrops]);
 
   // ---- resizable split ----
   const [paneW, setPaneW] = useState<number | null>(null);
@@ -217,39 +246,76 @@ export default function SyncReview() {
   }, []);
 
   const sel = rows.find((r) => r.recording.id === selected);
-  const noRecordings = rows.length === 0;
+  const nextId = selected ? nextToReview(rows.map((r) => r.recording.id), selected, new Set(attentionRows.map((r) => r.recording.id))) : null;
+  const nextRow = nextId ? rows.find((r) => r.recording.id === nextId) : undefined;
+  const next = nextRow ? { id: nextRow.recording.id, label: `${nextRow.camera.label} · ${stemText(recordingLabel(nextRow.recording, nextRow.camera, project))}` } : null;
+  const blockedReason = continueMode === "blocked" && step.reason ? step.reason : null;
+  const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0;
+  // the header's own Sync all: once anything has a result, or while never-synced recordings wait and the strip
+  // doesn't already offer Sync all (e.g. a failed one holds the strip); never two Sync all buttons at once
+  const headerSync = anyResult || (notSynced > 0 && step.action !== "sync");
+  const syncAllButton = (
+    <button type="button" className="btn primary" disabled={syncAllDisabled} onClick={askRerun}>
+      {rerunBusy ? "Starting…" : "Sync all"}
+    </button>
+  );
+  const stripAction =
+    step.action === "sync" ? (
+      syncAllButton
+    ) : step.action === "master" ? (
+      <Link to={`/p/${project.id}/import`} className="next-step-link">
+        Go to Import
+      </Link>
+    ) : null;
+  const continueButton = (
+    <>
+      {blockedReason && (
+        <span id={reasonId} className="next-step-reason muted">
+          {blockedReason}
+        </span>
+      )}
+      <button
+        type="button"
+        className={continueMode !== "blocked" && step.action === "continue" ? "btn primary" : "btn"}
+        disabled={continueMode === "blocked"}
+        aria-describedby={blockedReason ? reasonId : undefined}
+        onClick={tryContinue}
+      >
+        Continue to Drops
+      </button>
+    </>
+  );
 
   return (
     <>
-      <div className="readiness">
-        <h1>Sync review</h1>
-        <div className="counts" aria-live="polite">
-          {COUNT_BADGES.filter(([k]) => counts[k] > 0).map(([k, cls, words]) => (
-            <span key={k} className={`badge ${cls}`}>{`${counts[k]} ${words}`}</span>
-          ))}
-          {everythingSynced && <span>All recordings synced.</span>}
-          {syncActive && stats.etaMin != null && <span>{`~${stats.etaMin} min left`}</span>}
-        </div>
+      <div className="sync-head">
+        <h1>Sync</h1>
         <div className="right">
-          {rerunReason && <span className="reason">{rerunReason}</span>}
-          <button type="button" className="btn" disabled={readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0} onClick={askRerun}>
-            {rerunBusy ? "Starting…" : syncActive ? "Sync running…" : "Re-run sync"}
-          </button>
-          <button type="button" className="btn primary" disabled={noRecordings} onClick={tryContinue}>
-            Continue to timeline
-          </button>
+          {headerSync && rerunReason && <span className="reason muted">{rerunReason}</span>}
+          {headerSync && (
+            <button type="button" className="btn ghost" disabled={syncAllDisabled} onClick={askRerun}>
+              {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : anyResult ? "Sync all again…" : "Sync all"}
+            </button>
+          )}
         </div>
       </div>
+      {!noRecordings && (
+        <div className="sync-strip">
+          <NextStepStrip title={step.title} secondary={stripAction ? continueButton : undefined} action={stripAction ?? continueButton}>
+            {step.body}
+          </NextStepStrip>
+        </div>
+      )}
 
       {rerunError && !confirmRerun && (
         <div className="notice error stack-gap" role="alert">
           <span className="grow">{rerunError}</span>
           <button type="button" className="btn" onClick={() => void runAll()}>
-            Retry
+            Try again
           </button>
         </div>
       )}
-      {!project.master_audio && (
+      {noRecordings && !project.master_audio && (
         <div className="notice stack-gap" role="status">
           <span className="grow">Set the master audio on Import to sync.</span>
           <Link to={`/p/${project.id}/import`}>Go to Import</Link>
@@ -265,7 +331,7 @@ export default function SyncReview() {
       ) : (
         <div ref={splitRef} className="sync-split" style={paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}>
           <div className="panel sync-pane">
-            <SyncTable rows={rows} project={project} fps={project.settings.fps ?? { num: 30, den: 1 }} selected={selected} onSelect={select} onOpen={open} />
+            <SyncTable rows={rows} project={project} selected={selected} onSelect={select} onOpen={open} />
           </div>
           <div
             className="divider"
@@ -296,15 +362,21 @@ export default function SyncReview() {
               refetch={refetch}
               upsertJob={upsertJob}
               headingRef={headingRef}
+              next={next}
+              onNext={open}
+              onContinue={tryContinue}
+              continueMode={continueMode}
+              continueReason={step.reason}
             />
           )}
         </div>
       )}
 
+      <Tour id="sync" steps={SYNC_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
       {confirmRerun && (
         <ConfirmDialog
-          title="Re-run sync?"
-          confirmLabel="Re-run sync"
+          title="Sync all again?"
+          confirmLabel="Sync all again"
           busyLabel="Starting…"
           busy={rerunBusy}
           error={rerunError}
@@ -319,20 +391,20 @@ export default function SyncReview() {
       )}
       {gateOpen && (
         <ConfirmDialog
-          title="Continue to the timeline?"
+          title={CONTINUE_GATE_TITLE}
           confirmLabel="Continue anyway"
-          cancelLabel="Review them"
+          cancelLabel="Go back"
           tone="default"
           onConfirm={() => {
             setGateOpen(false);
-            toTimeline();
+            toDrops();
           }}
           onCancel={() => {
             setGateOpen(false);
-            if (attentionRows[0]) open(attentionRows[0].recording.id);
+            if (gateRows[0]) open(gateRows[0].recording.id);
           }}
         >
-          {continueGateText(attentionRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)) })))}
+          {continueGateText(gateRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)), need: gateNeed(r) })))}
         </ConfirmDialog>
       )}
     </>

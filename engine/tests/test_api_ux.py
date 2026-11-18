@@ -316,6 +316,55 @@ def test_accept_409_when_not_reviewable(client, media):
     assert client.post(f"/api/projects/{pid}/sync/nope/accept").status_code == 404
 
 
+def _flagged_overlap(client, pid, rec_id):
+    from setcut.project.models import SyncReason
+
+    _put_sync(client, pid, rec_id, status="needs_review", nudge_s=0.2, reasons=[
+        SyncReason(code="overlaps_recording", short="Overlaps another", detail="overlaps clip b", level="warn")])
+
+
+def test_unaccept_restores_pre_accept_state(client, media, monkeypatch):
+    # The flagged overlap is hand-written, so keep review from re-deriving (and dropping) it.
+    monkeypatch.setattr(services_mod, "review_camera", lambda cam, cur: {})
+    pid, cam, rec_id = _setup(client, media)
+    _flagged_overlap(client, pid, rec_id)
+    before = project(client, pid)["sync"][rec_id]
+    acc = client.post(f"/api/projects/{pid}/sync/{rec_id}/accept").json()
+    assert acc["status"] == "ok" and acc["accepted_overlaps"] == ["overlaps clip b"]
+    assert acc["pre_accept"] == {"status": "needs_review", "accepted_overlaps": []}
+    r = client.post(f"/api/projects/{pid}/sync/{rec_id}/unaccept")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "needs_review" and body["accepted_overlaps"] == []
+    assert body["pre_accept"] is None
+    assert (body["offset_s"], body["nudge_s"]) == (before["offset_s"], 0.2)
+    assert body["decision_rev"] == before["decision_rev"] + 2
+    assert project(client, pid)["sync"][rec_id]["status"] == "needs_review"
+
+
+def test_unaccept_twice_is_409(client, media):
+    pid, cam, rec_id = _setup(client, media)
+    _flagged_overlap(client, pid, rec_id)
+    client.post(f"/api/projects/{pid}/sync/{rec_id}/accept")
+    assert client.post(f"/api/projects/{pid}/sync/{rec_id}/unaccept").status_code == 200
+    r = client.post(f"/api/projects/{pid}/sync/{rec_id}/unaccept")
+    assert r.status_code == 409 and r.json() == {"error": "not_undoable"}
+
+
+def test_unaccept_after_nudge_is_409(client, media):
+    pid, cam, rec_id = _setup(client, media)
+    _flagged_overlap(client, pid, rec_id)
+    client.post(f"/api/projects/{pid}/sync/{rec_id}/accept")
+    client.post(f"/api/projects/{pid}/sync/{rec_id}/nudge", json={"delta_s": 0.1})
+    r = client.post(f"/api/projects/{pid}/sync/{rec_id}/unaccept")
+    assert r.status_code == 409 and r.json() == {"error": "not_undoable"}
+
+
+def test_unaccept_unknown_recording_is_404(client, media):
+    pid, cam, rec_id = _setup(client, media)
+    assert client.post(f"/api/projects/{pid}/sync/nope/unaccept").status_code == 404
+
+
 def test_resync_one_recording(client, media):
     master, _ = media
     pid, cam, rec_id = _setup(client, media)

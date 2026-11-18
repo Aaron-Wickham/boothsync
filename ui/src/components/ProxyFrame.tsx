@@ -19,20 +19,26 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, labe
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [seeking, setSeeking] = useState(false);
+  /** Bumped by Try again: a fresh element and a cache-busting query, so the browser really fetches again. */
+  const [attempt, setAttempt] = useState(0);
   const outside = slateText(recT, durationS);
   const target = Math.min(durationS, Math.max(0, recT)) + frameS / 2;
 
-  useEffect(() => setFailed(false), [src]);
+  useEffect(() => {
+    setFailed(false);
+    setAttempt(0);
+  }, [src]);
+  const url = src && attempt ? `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}` : src;
 
   useEffect(() => {
     const v = video.current;
     if (!v || outside) return;
     if (Math.abs(v.currentTime - target) > 1e-4) v.currentTime = target;
-  }, [target, outside, src]);
+  }, [target, outside, url]);
 
   let slate: string | null = null;
-  if (!src) slate = "No proxy yet";
-  else if (failed) slate = "Couldn't load the proxy";
+  if (!src) slate = "No preview yet.";
+  else if (failed) slate = "Couldn't load the preview.";
   else if (outside) slate = outside;
 
   return (
@@ -40,8 +46,9 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, labe
       <div className={`frame-box${seeking ? " seeking" : ""}`}>
         {src && !failed && (
           <video
+            key={attempt}
             ref={video}
-            src={src}
+            src={url ?? undefined}
             muted
             playsInline
             preload="auto"
@@ -55,7 +62,25 @@ export default function ProxyFrame({ src, recT, durationS, frameS, caption, labe
             onError={() => setFailed(true)}
           />
         )}
-        {slate && <div className="slate">{slate}</div>}
+        {slate && (
+          <div className="slate">
+            <div className="slate-body">
+              <span>{slate}</span>
+              {failed && src && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setFailed(false);
+                    setAttempt((n) => n + 1);
+                  }}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
       <figcaption className="mono muted">{caption}</figcaption>
     </figure>

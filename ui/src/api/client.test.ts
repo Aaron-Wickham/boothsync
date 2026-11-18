@@ -107,6 +107,7 @@ describe("job and sync endpoints", () => {
     await api.cancelJob("j1");
     await api.retryJob("j1");
     await api.acceptSync("p1", "r1");
+    await api.unacceptSync("p1", "r1");
     await api.resyncOne("p1", "r1");
     await api.setColor("p1", "r1", "gp_log");
     const calls = f.mock.calls.map(([url, init]) => [init.method, url, init.body]);
@@ -114,6 +115,7 @@ describe("job and sync endpoints", () => {
       ["POST", "/api/jobs/j1/cancel", undefined],
       ["POST", "/api/jobs/j1/retry", undefined],
       ["POST", "/api/projects/p1/sync/r1/accept", undefined],
+      ["POST", "/api/projects/p1/sync/r1/unaccept", undefined],
       ["POST", "/api/projects/p1/sync/r1", undefined],
       ["PUT", "/api/projects/p1/recordings/r1/color", JSON.stringify({ profile: "gp_log" })],
     ]);

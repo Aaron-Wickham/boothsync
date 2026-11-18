@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncResult } from "../api/types";
-import { attentionOrder, importStatusLabel, needsAttention, statusClass, statusLabel } from "./status";
+import { attentionOrder, importStatusLabel, needsAttention, statusClass, statusLabel, syncStatusLabel } from "./status";
 
 const res = (status: SyncResult["status"], confidence = 0.9): SyncResult => ({
   offset_s: 0, drift_ppm: 0, confidence, status, windows: [], nudge_s: 0, reasons: [], decision_rev: 0, accepted_overlaps: [],
@@ -66,5 +66,18 @@ describe("attentionOrder", () => {
   });
   it("treats a missing result as pending", () => {
     expect(attentionOrder(undefined, res("ok"))).toBeLessThan(0);
+  });
+});
+
+describe("syncStatusLabel", () => {
+  it("uses the Sync screen words", () => {
+    expect(syncStatusLabel("needs_review")).toBe("Needs a listen");
+    expect(syncStatusLabel("manual_required")).toBe("Line up by hand");
+    expect(syncStatusLabel("running")).toBe("Syncing…");
+    expect(syncStatusLabel("failed")).toBe("Sync failed");
+    expect(syncStatusLabel("pending")).toBe("Not synced");
+    expect(syncStatusLabel("ok")).toBe("Synced");
+    expect(syncStatusLabel("manual")).toBe("Set by hand");
+    expect(syncStatusLabel("offline")).toBe("Offline");
   });
 });

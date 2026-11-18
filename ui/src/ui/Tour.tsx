@@ -23,10 +23,19 @@ function markSeen(id: string) {
   }
 }
 
-/** Opens once, while unseen. `start` replays it. */
-export function useTour(id: string): { open: boolean; start: () => void; close: () => void; focusOnOpen: boolean } {
-  const [open, setOpen] = useState(() => !seen(id));
+/**
+ * Opens once, while unseen, as soon as `auto` holds (default: at once; a screen passes false while the
+ * tour's targets aren't on screen yet). `start` replays it any time.
+ */
+export function useTour(id: string, auto = true): { open: boolean; start: () => void; close: () => void; focusOnOpen: boolean } {
+  const [open, setOpen] = useState(() => auto && !seen(id));
   const [focusOnOpen, setFocus] = useState(false);
+  const autoOpened = useRef(open);
+  useEffect(() => {
+    if (!auto || autoOpened.current || seen(id)) return;
+    autoOpened.current = true;
+    setOpen(true);
+  }, [auto, id]);
   const start = useCallback(() => {
     setFocus(true);
     setOpen(true);

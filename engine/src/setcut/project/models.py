@@ -112,6 +112,13 @@ class SyncReason(BaseModel):
     ref_recording_id: str | None = None
 
 
+class PreAccept(BaseModel):
+    """What "Accept" replaced, so Undo can put it back."""
+
+    status: SyncStatus
+    accepted_overlaps: list[str] = Field(default_factory=list)
+
+
 class SyncResult(BaseModel):
     offset_s: float
     drift_ppm: float
@@ -132,6 +139,9 @@ class SyncResult(BaseModel):
     # The status before review flagged an overlap; restored when the overlap clears, so a
     # result never stays needs_review with no warn reason of its own.
     pre_overlap_status: SyncStatus | None = None
+    # Set by Accept, cleared by any later decision (nudge, manual offset, new sync result);
+    # while set, the accept is the last decision and Undo is allowed.
+    pre_accept: PreAccept | None = None
 
 
 class SyncSummary(BaseModel):

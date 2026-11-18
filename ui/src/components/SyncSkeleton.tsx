@@ -1,4 +1,4 @@
-/** Loading layout for Sync review: the bar, five table rows and the inspector (frame and waveform boxes), in their final shape. */
+/** Loading layout for Sync: the bar, five table rows and the inspector (frame and waveform boxes), in their final shape. */
 export default function SyncSkeleton() {
   return (
     <div aria-hidden="true">

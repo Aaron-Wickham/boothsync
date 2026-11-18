@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => {
   return {
     ...actual,
     api: {
-      // the Sync review route renders the real screen
+      // the Sync route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), health: vi.fn(), pick: vi.fn(),
       setMaster: vi.fn(), addCamera: vi.fn(), patchCamera: vi.fn(), deleteCamera: vi.fn(), importFiles: vi.fn(),
@@ -73,6 +73,7 @@ beforeEach(() => {
   a.health.mockResolvedValue({ gplog_lut: true } as Health);
   // the Import tour opens on a first visit; these tests are about the screen behind it (its own tests clear this)
   localStorage.setItem("setcut:tour:import", "1");
+  localStorage.setItem("setcut:tour:sync", "1");
 });
 afterEach(() => {
   document.title = "";
@@ -337,7 +338,7 @@ describe("Import screen", () => {
       expect(screen.getByText("Synced 1 of 2")).toBeInTheDocument();
     });
 
-    it("enables Continue when everything has a proxy and a sync result, and goes to Sync review", async () => {
+    it("enables Continue when everything has a proxy and a sync result, and goes to Sync", async () => {
       renderScreen();
       const btn = await screen.findByRole("button", { name: "Continue to Sync" });
       expect(btn).toBeEnabled();

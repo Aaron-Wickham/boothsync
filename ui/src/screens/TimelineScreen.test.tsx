@@ -557,10 +557,10 @@ describe("Timeline: transport and seeking", () => {
 });
 
 describe("Timeline: states", () => {
-  it("soft gate when recordings need attention, with a way to Sync review", async () => {
+  it("soft gate when recordings need attention, with a way to Sync", async () => {
     renderScreen();
     const notice = await screen.findByText(/1 needs review · 1 needs offset\./);
-    expect(within(notice.closest(".notice") as HTMLElement).getByRole("link", { name: "Go to sync review" })).toHaveAttribute("href", "/p/p1/sync");
+    expect(within(notice.closest(".notice") as HTMLElement).getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
   it("no soft gate when everything is synced", async () => {

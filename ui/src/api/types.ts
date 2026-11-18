@@ -96,6 +96,8 @@ export interface SyncResult {
   decision_rev: number;
   /** Overlap details the user accepted. */
   accepted_overlaps: string[];
+  /** What Accept replaced; present only while the accept is the last decision (Undo is allowed). */
+  pre_accept?: { status: SyncStatus; accepted_overlaps: string[] } | null;
 }
 
 export interface SyncSummary {

@@ -16,14 +16,22 @@ export const openWarn = (sync: SyncResult | undefined): SyncReason | null => (is
 export const placedByClock = (sync: SyncResult | undefined): boolean =>
   !!sync && !OPEN.has(sync.status) && sync.reasons.some((r) => r.code === "placed_by_clock");
 
-/** The engine's short, plus the referenced recording's camera and name when the reason has one. Formatting only. */
+/** Engine shorts that still use old words ("check points"); the UI says "spots". */
+const PLAIN_SHORT: Record<string, string> = {
+  "Check points disagree": "Spots along the recording disagree",
+  "Short clip, few check points": "Short clip, few spots to check",
+};
+const plainShort = (short: string): string => PLAIN_SHORT[short] ?? short;
+
+/** The engine's short in the screen's words, plus the referenced recording's camera and name when the reason has one. */
 export function reasonText(reason: SyncReason, project: Project): string {
-  if (!reason.ref_recording_id) return reason.short;
+  const short = plainShort(reason.short);
+  if (!reason.ref_recording_id) return short;
   for (const cam of project.cameras) {
     const rec = cam.recordings.find((r) => r.id === reason.ref_recording_id);
-    if (rec) return `${reason.short} · ${cam.label} ${stemText(recordingLabel(rec, cam, project))}`;
+    if (rec) return `${short} · ${cam.label} ${stemText(recordingLabel(rec, cam, project))}`;
   }
-  return reason.short;
+  return short;
 }
 
 /** The user already decided: "ok" or "manual" after a decision, with warnings still on file. */
