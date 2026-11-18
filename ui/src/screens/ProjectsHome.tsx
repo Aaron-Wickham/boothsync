@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectSummary } from "../api/types";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
@@ -58,10 +58,17 @@ function nextStep(projects: ProjectSummary[]) {
 export default function ProjectsHome() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [creating, setCreating] = useState(false);
+  const lost = useEngineLost();
+  // the app bar's project menu sends "New project…" here as ?new=1
+  const [search, setSearch] = useSearchParams();
+  useEffect(() => {
+    if (search.get("new") !== "1") return;
+    setSearch({}, { replace: true });
+    if (!lost) setCreating(true);
+  }, [search, setSearch, lost]);
   const newBtn = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const idBase = useId();
-  const lost = useEngineLost();
 
   /** `silent` keeps the current list on screen (focus and reconnect refetches). */
   const refresh = useCallback((silent = false) => {
@@ -339,7 +346,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
           {picking ? (
             <p className="hint">Finder picker is open. It may be behind this window.</p>
           ) : folder ? (
-            <p className="hint">SetCut makes the project folder inside the folder you choose.</p>
+            <p className="hint">MultiCut makes the project folder inside the folder you choose.</p>
           ) : (
             <p className="hint">Put it on the drive with your footage.</p>
           )}

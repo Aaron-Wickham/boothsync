@@ -171,7 +171,7 @@ describe("nextStep", () => {
   it("master offline: says to connect its drive before stuck or waiting", () => {
     const p = project({ master_offline: true, cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
     const expected = {
-      title: "Connect the drive with your master audio.", body: "Syncing waits until SetCut can read the master audio.",
+      title: "Connect the drive with your master audio.", body: "Syncing waits until MultiCut can read the master audio.",
       action: "continue", secondary: null, enabled: false, reason: "The master audio is offline",
     };
     expect(nextStep(p, [], null)).toEqual(expected);

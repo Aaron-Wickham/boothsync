@@ -1,5 +1,5 @@
 /**
- * The Drops step's walk through the analysis (Phase 4a, calls 3 and 4): the drops SetCut found (to
+ * The Drops step's walk through the analysis (Phase 4a, calls 3 and 4): the drops MultiCut found (to
  * confirm), its unsure guesses (Maybe: make it a drop or not), and the counts the strip and the step
  * bar show. Pure helpers over the effective analysis.
  */
@@ -12,7 +12,7 @@ export interface DropsProgress {
   found: number;
   /** of those, confirmed by ear */
   confirmed: number;
-  /** SetCut's unsure guesses: possible drops (dismissed ones too) and the ones made a drop */
+  /** MultiCut's unsure guesses: possible drops (dismissed ones too) and the ones made a drop */
   maybe: number;
   /** possible drops not yet answered (not dismissed) */
   maybeLeft: number;
@@ -68,7 +68,7 @@ export function nextUnconfirmed(list: readonly EffectiveDrop[], i: number): numb
 /** "Maybe {i} of {maybe}": the answered ones count first, so the number moves on as you check. */
 export const maybePosition = (p: Pick<DropsProgress, "maybe" | "maybeLeft">, index: number) => p.maybe - p.maybeLeft + index + 1;
 
-/** SetCut isn't sure of this drop (the map's unsure flags). */
+/** MultiCut isn't sure of this drop (the map's unsure flags). */
 const unsure = (d: EffectiveDrop) => d.off_downbeat || !d.timed || d.beat_unsure || d.phase_contested;
 
 export type DropStatus = "Confirmed" | "Needs a listen" | "Found";
@@ -79,7 +79,7 @@ export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Conf
 export function unsureChip(d: EffectiveDrop): string | null {
   if (d.confirmed) return null;
   if (d.beat_unsure) return "Not sure: the beat is unclear just before it";
-  if (!d.timed) return "Not sure: SetCut's timing is a guess";
+  if (!d.timed) return "Not sure: MultiCut's timing is a guess";
   return null;
 }
 

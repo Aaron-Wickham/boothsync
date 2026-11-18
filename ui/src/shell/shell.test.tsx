@@ -209,8 +209,70 @@ describe("step nav", () => {
   it("shows a not-found state for an unknown project", async () => {
     getProject.mockRejectedValue(new ApiError(404, "not_found", "x"));
     renderAt();
-    expect(await screen.findByText("This project isn't in SetCut anymore.")).toBeInTheDocument();
+    expect(await screen.findByText("This project isn't in MultiCut anymore.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("project menu", () => {
+  const summary = (id: string, name: string, created_at: string, offline = false) =>
+    ({ id, name, folder: `/Sets/${id}`, created_at, camera_count: 2, offline, sync_summary: null }) as ProjectSummary;
+
+  beforeEach(() => {
+    vi.mocked(api.listProjects).mockResolvedValue([
+      summary("p1", "#012 Warehouse", "2026-11-10T12:00:00"),
+      summary("p2", "#013 Boiler", "2026-11-12T12:00:00"),
+      summary("p3", "#011 Old", "2026-11-01T12:00:00", true),
+    ]);
+  });
+
+  it("shows the mark (home) and the project name as a menu button, no slash", async () => {
+    renderAt();
+    const btn = await screen.findByRole("button", { name: "#012 Warehouse, switch project" });
+    expect(btn).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.getByRole("link", { name: "MultiCut, all projects" })).toHaveAttribute("href", "/");
+    expect(document.querySelector(".app-bar .sep")).toBeNull();
+  });
+
+  it("lists the open project checked, the others newest first, an offline one disabled", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
+    const menu = screen.getByRole("menu", { name: "Projects" });
+    await waitFor(() => expect(within(menu).queryByText("Loading projects…")).toBeNull());
+    const items = within(menu).getAllByRole("menuitem").map((b) => b.textContent);
+    expect(items).toEqual(["All projects", "✓#012 Warehouse", "#013 Boiler", "#011 Old · drive not connected", "New project…"]);
+    expect(within(menu).getByRole("menuitem", { name: /#011 Old/ })).toBeDisabled();
+    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+  });
+
+  it("switches to another project, and All projects goes home", async () => {
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
+    await user.click(await screen.findByRole("menuitem", { name: "#013 Boiler" }));
+    expect(where()).toBe("/p/p2/import");
+    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
+    await user.click(screen.getByRole("menuitem", { name: "All projects" }));
+    expect(where()).toBe("/");
+  });
+
+  it("New project… opens the new project dialog on the projects home", async () => {
+    vi.mocked(api.health).mockResolvedValue({ default_project_dir: "/Users/dj/.setcut/projects" } as unknown as Awaited<ReturnType<typeof api.health>>);
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
+    await user.click(screen.getByRole("menuitem", { name: "New project…" }));
+    expect(await screen.findByRole("dialog", { name: "New project" })).toBeInTheDocument();
+    expect(where()).toBe("/");
+  });
+
+  it("says so when the list can't load", async () => {
+    vi.mocked(api.listProjects).mockRejectedValue(new Error("down"));
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
+    expect(await screen.findByRole("menuitem", { name: "Couldn't load your projects." })).toBeDisabled();
   });
 });
 
@@ -226,7 +288,7 @@ describe("offline project folder", () => {
     const help = await screen.findByText(/Connect the drive with/);
     expect(help).toHaveTextContent("Connect the drive with /Volumes/T7/Sets/012, then Check again.");
     expect(within(help).getByText("/Volumes/T7/Sets/012")).toHaveClass("mono");
-    expect(screen.queryByText("This project isn't in SetCut anymore.")).toBeNull();
+    expect(screen.queryByText("This project isn't in MultiCut anymore.")).toBeNull();
     getProject.mockResolvedValue(twoCams());
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
@@ -246,7 +308,7 @@ describe("offline project folder", () => {
     getProject.mockRejectedValue(offline());
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(await screen.findByRole("heading", { name: "Project folder is offline." })).toBeInTheDocument();
-    expect(screen.queryByText("This project isn't in SetCut anymore.")).toBeNull();
+    expect(screen.queryByText("This project isn't in MultiCut anymore.")).toBeNull();
   });
 });
 
@@ -590,7 +652,7 @@ describe("notices", () => {
     act(() => vi.advanceTimersByTime(2999));
     expect(screen.queryByRole("alert")).toBeNull();
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with SetCut.command, then try again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with MultiCut.command, then try again.");
     // last known data stays on screen
     expect(screen.getByText("#012 Warehouse")).toBeInTheDocument();
     const before = getProject.mock.calls.length;
@@ -634,11 +696,11 @@ describe("keyboard, title and announcements", () => {
   it("titles the tab with progress, then Ready to review when the last sync finishes", async () => {
     projectJobs.mockResolvedValue([job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 })]);
     renderAt();
-    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · MultiCut"));
     const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
     projectJobs.mockResolvedValue([finished]);
     await send({ type: "job", job: finished });
-    await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · MultiCut"));
   });
 
   it("is not blocked by a stale failed sync job once it was retried (A)", async () => {
@@ -648,39 +710,39 @@ describe("keyboard, title and announcements", () => {
       job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 }),
     ]);
     renderAt();
-    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · MultiCut"));
     const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
     projectJobs.mockResolvedValue([job("old", { kind: "sync", target: "r1", status: "failed", error: "x" }), finished]);
     await send({ type: "job", job: finished });
-    await waitFor(() => expect(document.title).toBe("Ready to review · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("Ready to review · #012 Warehouse · MultiCut"));
     expect(await screen.findByRole("link", { name: "Sync, done" })).toBeInTheDocument();
   });
 
   it("puts a failure first in the tab title (1)", async () => {
     projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "r1", status: "failed", error: "x" })]);
     renderAt();
-    await waitFor(() => expect(document.title).toBe("1 failed · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("1 failed · #012 Warehouse · MultiCut"));
   });
 
   it("a removed recording's failed job no longer counts in the tab title or the jobs button (2)", async () => {
     projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "removed", status: "failed", error: "x" })]);
     renderAt("/p/p1/drops");
-    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · MultiCut"));
     expect(screen.queryByRole("button", { name: /failed/ })).toBeNull();
   });
 
   it("uses the screen name when idle: each Timeline step by its own name", async () => {
     renderAt("/p/p1/drops");
-    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · MultiCut"));
     for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Export"], ["7", "Clips"]]) {
       await userEvent.keyboard(`{Alt>}${n}{/Alt}`);
-      await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · SetCut`));
+      await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · MultiCut`));
     }
   });
 
   it("calls the Sync screen Sync in the tab title", async () => {
     renderAt("/p/p1/sync");
-    await waitFor(() => expect(document.title).toBe("Sync · #012 Warehouse · SetCut"));
+    await waitFor(() => expect(document.title).toBe("Sync · #012 Warehouse · MultiCut"));
   });
 
   it("announces job completions with the sync result, not progress", async () => {

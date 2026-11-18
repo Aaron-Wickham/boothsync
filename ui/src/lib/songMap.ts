@@ -182,7 +182,7 @@ export function provenance(d: EffectiveDrop): string {
   if (d.source === "user") return "Added by you.";
   if (d.promoted) return "Made a drop by you.";
   if (d.moved) return "Moved by you.";
-  return "Found by SetCut.";
+  return "Found by MultiCut.";
 }
 
 export interface DropReason {
@@ -529,16 +529,16 @@ export const COPY = {
   noMaster: "No master audio yet.",
   offline: "Connect the drive with the master audio to analyse the music.",
   noBeats: "No steady beat found in this master.",
-  modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so SetCut can download them, then try again.",
+  modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied.",
   rerunOffline: "Connect the drive to re-run.",
   cancelled: "Music analysis was cancelled.",
-  engineLost: "Can't reach the engine. Start it with SetCut.command, then try again.",
+  engineLost: "Can't reach the engine. Start it with MultiCut.command, then try again.",
   loadFailed: "Couldn't load the song map.",
   rerunRunning: "Music analysis is already running.",
   beatUnsure: "The beat couldn't be tracked here. The auto-cut holds the cut through this stretch instead of cutting.",
-  barStartUnsure: "SetCut isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines.",
+  barStartUnsure: "MultiCut isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines.",
   possibleConsequence: "Not used for cuts until you make it a drop.",
   noDrops: "No drops found. Put the playhead on one and press D, or make a possible drop a drop.",
   oneSong: "One song so far. Press S at a track change to split it.",

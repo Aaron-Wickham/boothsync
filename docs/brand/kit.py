@@ -1,6 +1,6 @@
-"""SetCut logo kit: final Offset Cut symbol, small-size cut, outlined Inter Bold wordmark, lockups, colourways.
-Reference copy of how the masters in this folder were built. Not runnable as-is: it needed the Inter Bold font file
-(set FONT below) plus fonttools. The outlined SVGs here are the source of truth.
+"""MultiCut logo kit: final Offset Cut symbol, small-size cut, outlined Inter Bold wordmark, lockups, colourways.
+How the masters in this folder were built. Writes to ./kit; copy what you need up a level.
+Run from engine/: uv run --with fonttools --with brotli python ../docs/brand/kit.py
 Wordmark: Inter Bold 3.18 (SIL OFL 1.1), outlined to paths here; no font is needed to display the logo.
 """
 import os
@@ -11,7 +11,7 @@ from fontTools.pens.transformPen import TransformPen
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "kit")
 os.makedirs(OUT, exist_ok=True)
-FONT = None  # The wordmark outlines are already baked into the SVGs in this folder; the source font is not shipped.
+FONT = os.path.join(HERE, "..", "..", "ui", "src", "assets", "fonts", "Inter-Bold.woff2")  # the app's own Inter Bold
 
 AMBER, BLACK, WHITE, INK = "#FFB23E", "#070708", "#F2F2F0", "#111113"
 
@@ -38,7 +38,7 @@ SYM = symbol()
 SYM_SMALL = symbol(gap=22, step=30, r=40)   # for 16-32 px: wider cut, bigger step so both survive
 
 
-def wordmark(text="SetCut", size=256, tracking=-0.02):
+def wordmark(text="MultiCut", size=256, tracking=-0.02):
     f = TTFont(FONT)
     gs = f.getGlyphSet()
     cmap = f.getBestCmap()
@@ -59,7 +59,7 @@ def wordmark(text="SetCut", size=256, tracking=-0.02):
 WM, WM_W, WM_CAP = wordmark()
 
 
-def doc(w, h, body, bg=None, title="SetCut logo"):
+def doc(w, h, body, bg=None, title="MultiCut logo"):
     bgr = f'<rect width="{w}" height="{h}" fill="{bg}"/>' if bg else ""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.0f} {h:.0f}" width="{w:.0f}" height="{h:.0f}">'
             f"<title>{title}</title>{bgr}{body}</svg>\n")

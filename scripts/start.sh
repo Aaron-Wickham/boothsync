@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SetCut launcher: rebuilds the UI if stale, starts the engine, opens the browser.
+# MultiCut launcher: rebuilds the UI if stale, starts the engine, opens the browser.
 # Env: SETCUT_PORT (default 8765), SETCUT_HOME (default ~/.setcut), SETCUT_NO_OPEN=1 (skip opening the browser).
 set -euo pipefail
 
@@ -20,13 +20,13 @@ open_browser() {
 healthy() { curl -fs --max-time 2 "$URL/api/health" >/dev/null 2>&1; }
 
 if healthy; then
-  echo "SetCut is already running at $URL."
+  echo "MultiCut is already running at $URL."
   open_browser
   exit 0
 fi
 
 if [ ! -d "$ROOT/engine/.venv" ]; then
-  echo "SetCut is not set up yet. Run: $ROOT/scripts/setup.sh" >&2
+  echo "MultiCut is not set up yet. Run: $ROOT/scripts/setup.sh" >&2
   exit 1
 fi
 
@@ -54,13 +54,13 @@ mkdir -p "$HOME_DIR"
     fi
     sleep 0.5
   done
-  echo "SetCut engine did not answer on $URL within 30 s. Check $LOG." >&2
+  echo "MultiCut engine did not answer on $URL within 30 s. Check $LOG." >&2
 ) &
 WAITER=$!
 trap 'kill "$WAITER" 2>/dev/null || true' EXIT
 trap 'exit 130' INT TERM
 
-echo "Starting SetCut engine on $URL (log: $LOG). Press Ctrl-C to stop."
+echo "Starting MultiCut engine on $URL (log: $LOG). Press Ctrl-C to stop."
 cd "$ROOT/engine"
 set +e
 uv run uvicorn setcut.app:create_app --factory --host 127.0.0.1 --port "$PORT" 2>&1 | tee -a "$LOG"

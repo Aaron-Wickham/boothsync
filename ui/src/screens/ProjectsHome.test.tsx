@@ -54,7 +54,7 @@ const newProjectButtons = () => screen.getAllByRole("button", { name: "New proje
 beforeEach(() => {
   vi.resetAllMocks();
   engineLost.mockReturnValue(false);
-  health.mockResolvedValue({ default_project_dir: "/Users/dj/SetCut/projects" } as Health);
+  health.mockResolvedValue({ default_project_dir: "/Users/dj/MultiCut/projects" } as Health);
 });
 
 describe("truncateMiddle", () => {
@@ -175,11 +175,11 @@ describe("ProjectsHome list", () => {
     expect(buttons[0]).toHaveClass("primary");
   });
 
-  it("shows an error with Try again and the SetCut.command hint", async () => {
+  it("shows an error with Try again and the MultiCut.command hint", async () => {
     listProjects.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     listProjects.mockResolvedValueOnce([summary({})]);
     renderHome();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Start it with SetCut.command");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Start it with MultiCut.command");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Warehouse set")).toBeInTheDocument();
   });
@@ -325,7 +325,7 @@ describe("New project dialog", () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
-    expect(await within(dialog).findByText("/Users/dj/SetCut/projects")).toHaveClass("mono", "path");
+    expect(await within(dialog).findByText("/Users/dj/MultiCut/projects")).toHaveClass("mono", "path");
     expect(within(dialog).getByText("Put it on the drive with your footage.")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -359,7 +359,7 @@ describe("New project dialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
     expect(await within(dialog).findByText("/Volumes/set")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Use default folder" }));
-    expect(await within(dialog).findByText("/Users/dj/SetCut/projects")).toBeInTheDocument();
+    expect(await within(dialog).findByText("/Users/dj/MultiCut/projects")).toBeInTheDocument();
     expect(within(dialog).queryByText("/Volumes/set")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Use default folder" })).toBeNull();
   });
@@ -415,10 +415,10 @@ describe("New project dialog", () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
-    await within(dialog).findByText("/Users/dj/SetCut/projects");
+    await within(dialog).findByText("/Users/dj/MultiCut/projects");
     expect(within(dialog).queryByText(/Project folder:/)).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday: set");
-    expect(within(dialog).getByText("/Users/dj/SetCut/projects/Friday- set")).toHaveClass("mono");
+    expect(within(dialog).getByText("/Users/dj/MultiCut/projects/Friday- set")).toHaveClass("mono");
     expect(within(dialog).getByText(/Project folder:/)).toBeInTheDocument();
   });
 
@@ -430,7 +430,7 @@ describe("New project dialog", () => {
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday set");
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
     expect(await within(dialog).findByText("/Volumes/T7/Sets/Friday set")).toBeInTheDocument();
-    expect(within(dialog).getByText("SetCut makes the project folder inside the folder you choose.")).toBeInTheDocument();
+    expect(within(dialog).getByText("MultiCut makes the project folder inside the folder you choose.")).toBeInTheDocument();
   });
 
   it("maps project_exists to plain copy", async () => {
@@ -440,7 +440,7 @@ describe("New project dialog", () => {
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "There's already a SetCut project there. Choose another folder or name.",
+      "There's already a MultiCut project there. Choose another folder or name.",
     );
   });
 
@@ -450,7 +450,7 @@ describe("New project dialog", () => {
     renderHome();
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder already has a SetCut project. Choose another.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder already has a MultiCut project. Choose another.");
   });
 
   it("creates a project with a picked folder and navigates to import", async () => {

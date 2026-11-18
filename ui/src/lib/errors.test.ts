@@ -5,12 +5,12 @@ import { describeError, plainImportError, plainJobError } from "./errors";
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x")).toBe(
-      "Can't reach the engine. Start it with SetCut.command, then try again.",
+      "Can't reach the engine. Start it with MultiCut.command, then try again.",
     );
   });
   it("maps known codes to plain copy", () => {
     expect(describeError(new ApiError(409, "folder_exists", ""), "x")).toBe(
-      "That folder already has a SetCut project. Choose another.",
+      "That folder already has a MultiCut project. Choose another.",
     );
     expect(describeError(new ApiError(409, "not_retryable", ""), "x")).toBe("That job can't be retried.");
     expect(describeError(new ApiError(404, "project_offline", ""), "x")).toBe(
@@ -29,7 +29,7 @@ describe("describeError", () => {
     );
     expect(describeError(new ApiError(404, "project_offline", ""), "x", plain)).toBe("Project folder is offline. Connect its drive, then try again.");
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x", plain)).toBe(
-      "Can't reach the engine. Start it with SetCut.command, then try again.",
+      "Can't reach the engine. Start it with MultiCut.command, then try again.",
     );
   });
 });
@@ -40,9 +40,9 @@ describe("plainJobError", () => {
     ["proxy", "write failed: No space left on device", "Couldn't make the proxy: the disk is full. Free some space, then Try again."],
     ["proxy", "/Volumes/T7/x.MP4: No such file or directory", "Couldn't make the proxy: the file isn't where it was. Connect its drive, then Try again."],
     ["sync", "path does not exist", "Couldn't sync it: the file isn't where it was. Connect its drive, then Try again."],
-    ["proxy", "Invalid data found when processing input", "Couldn't make the proxy: SetCut can't read this file. Remove it, or convert it and add it again."],
-    ["proxy", "Could not find codec parameters", "Couldn't make the proxy: SetCut can't read this file. Remove it, or convert it and add it again."],
-    ["proxy", "unsupported codec hevc_foo", "Couldn't make the proxy: SetCut can't read this file. Remove it, or convert it and add it again."],
+    ["proxy", "Invalid data found when processing input", "Couldn't make the proxy: MultiCut can't read this file. Remove it, or convert it and add it again."],
+    ["proxy", "Could not find codec parameters", "Couldn't make the proxy: MultiCut can't read this file. Remove it, or convert it and add it again."],
+    ["proxy", "unsupported codec hevc_foo", "Couldn't make the proxy: MultiCut can't read this file. Remove it, or convert it and add it again."],
     ["sync", "No master audio set", "Couldn't sync it: there's no master audio yet."],
     ["sync", "encoder busy", "Couldn't sync it: something went wrong. Try again; if it keeps failing, remove this recording."],
   ] as const)("%s: %s", (kind, raw, line) => {
@@ -56,7 +56,7 @@ describe("plainJobError", () => {
 describe("plainImportError", () => {
   it.each([
     ["no media files found", "Couldn't read the footage: there are no video files there."],
-    ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: SetCut can't read these files."],
+    ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: MultiCut can't read these files."],
     ["[Errno 2] No such file or directory: '/Volumes/T7/x'", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
     ["path does not exist", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
     ["ffprobe exited 1", "Couldn't read the footage. Try again."],

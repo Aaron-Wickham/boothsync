@@ -8,7 +8,7 @@ import { TimeBar } from "./CheckPointStrip";
 import ConfirmDialog from "./ConfirmDialog";
 
 const FORMAT_ERROR = "Use H:MM:SS.mmm, e.g. -0:00:07.250";
-const REPLACE_COPY = "This replaces SetCut's sync for this recording. Sync it again to get that back.";
+const REPLACE_COPY = "This replaces MultiCut's sync for this recording. Sync it again to get that back.";
 const SAVE_ERROR = "Couldn't save the offset. Try again.";
 /** PageUp/PageDown on the two scrubs: one second, to get close before stepping frames. */
 const BIG_STEP_S = 1;

@@ -7,13 +7,13 @@ const SCREENS: Record<string, string> = { import: "Import", sync: "Sync", ...STE
 
 export function screenName(pathname: string): string {
   if (pathname === "/") return "Projects";
-  return SCREENS[pathname.split("/")[3] ?? ""] ?? "SetCut";
+  return SCREENS[pathname.split("/")[3] ?? ""] ?? "MultiCut";
 }
 
 /**
  * Priority: "{n} failed" > "{pct}%" while jobs run > "Ready to review" (plus "· n need attention")
  * once a sync finished and the user has not opened Sync since > "{screen}".
- * Always followed by "· {project} · SetCut".
+ * Always followed by "· {project} · MultiCut".
  */
 export function useDocumentTitle(pathname: string, project: Project | null, jobs: Job[], stats: JobStats, attention: number) {
   const [ready, setReady] = useState(false);
@@ -31,7 +31,7 @@ export function useDocumentTitle(pathname: string, project: Project | null, jobs
   }, [onSync, pathname]);
 
   useEffect(() => {
-    const tail = [project?.name, "SetCut"].filter(Boolean).join(" · ");
+    const tail = [project?.name, "MultiCut"].filter(Boolean).join(" · ");
     let head: string;
     if (stats.failed > 0) head = `${stats.failed} failed`;
     else if (stats.active > 0) head = `${stats.pct}%`;

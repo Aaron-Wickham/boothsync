@@ -27,7 +27,7 @@ export default function ProjectShell() {
   } else if (state.notFound) {
     body = (
       <main className="workspace">
-        <h1>This project isn't in SetCut anymore.</h1>
+        <h1>This project isn't in MultiCut anymore.</h1>
         <p>
           <Link to="/">Back to projects</Link>
         </p>
