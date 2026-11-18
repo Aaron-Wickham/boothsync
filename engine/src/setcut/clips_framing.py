@@ -16,8 +16,10 @@ Follow the DJ (`follow_path`), in steps of one sample (1 / rate s) from t0 to t1
   MAX_SPEED picture widths per second until it is centred on them (or as close as the clamp
   allows), and stops.
 - Every x is clamped with `clamp_x`.
-The path keeps the first and last step, each start and stop of movement, and one point every
-POINT_S while moving; straight lines between the points give the window's x at any time.
+The path keeps the first and last step, every step where the window's speed changes (each start
+and stop, a reversal, a shorter last step, a clamp moving it as the zoom changes) and one point
+every POINT_S while moving. Straight lines between the points therefore pass through every
+simulated step, so the app and the export, which both interpolate linearly, draw the same path.
 """
 from __future__ import annotations
 
@@ -71,6 +73,12 @@ def follow_path(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1
                 src_w: float, src_h: float, zooms: Callable[[float], float]) -> list[tuple[float, float]]:
     """(time, x) points of the window following the person nearest `start_x`, from t0 to t1.
     `samples[i]` are the boxes seen at time i / rate; `zooms(t)` is the clip's zoom at t."""
+    return _compress(*_simulate(samples, rate, t0, t1, start_x, src_w, src_h, zooms))
+
+
+def _simulate(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1: float, start_x: float,
+              src_w: float, src_h: float, zooms: Callable[[float], float]) -> tuple[list[float], list[float]]:
+    """The window's x at every step (t0, t0 + 1 / rate, ..., t1)."""
     dt = 1.0 / rate
 
     def boxes_at(t: float) -> Sequence[BoxLike]:
@@ -118,17 +126,21 @@ def follow_path(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1
         x = clamp_x(x, src_w, src_h, zoom)
         times.append(t)
         xs.append(x)
-    return _compress(times, xs)
+    return times, xs
 
 
 def _compress(times: list[float], xs: list[float]) -> list[tuple[float, float]]:
-    """First and last, each start / stop of movement, and a point every POINT_S while moving."""
+    """First and last, every step where the speed changes, and a point every POINT_S while moving."""
     out = [(times[0], xs[0])]
     last = len(times) - 1
+
+    def speed(k: int) -> float:  # over the step ending at k
+        return (xs[k] - xs[k - 1]) / (times[k] - times[k - 1])
+
     for k in range(1, last):
-        into = xs[k] != xs[k - 1]
-        out_of = xs[k + 1] != xs[k]
-        if into != out_of or (into and times[k] - out[-1][0] >= POINT_S - _EPS):
+        into, out_of = speed(k), speed(k + 1)
+        moving = into != 0
+        if abs(into - out_of) > _EPS or (moving and times[k] - out[-1][0] >= POINT_S - _EPS):
             out.append((times[k], xs[k]))
     if last > 0:
         out.append((times[last], xs[last]))

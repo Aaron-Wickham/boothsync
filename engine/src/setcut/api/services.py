@@ -151,6 +151,8 @@ class Services:
         self._analysed: dict[str, tuple] = {}  # project -> stamp key its newest analyze job targets
         self._analysis_cache: dict[str, tuple] = {}  # project -> (file key, StoredAnalysis | None)
         self._cache_guard = threading.Lock()
+        # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
+        self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -325,8 +327,25 @@ class Services:
         return self._register(job, {"kind": "people", "project_id": project_id, "rec_id": rec_id})
 
     def _people_current(self, project_id: str, rec: Recording) -> bool:
-        return bool(rec.proxy_path) and people_mod.load_people(
-            self.store.project_dir(project_id), rec.id, Path(rec.proxy_path)) is not None
+        """Whether the recording has boxes of its current proxy. The file is parsed only when it
+        or the proxy changed since the last look (the status is read on every framing call)."""
+        if not rec.proxy_path:
+            return False
+        project_dir = self.store.project_dir(project_id)
+        proxy = Path(rec.proxy_path)
+        try:
+            key = (people_mod.people_path(project_dir, rec.id).stat().st_mtime_ns, str(proxy),
+                   proxy.stat().st_mtime_ns)
+        except OSError:
+            return False
+        with self._cache_guard:
+            hit = self._people_cache.get((project_id, rec.id))
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        current = people_mod.load_people(project_dir, rec.id, proxy) is not None
+        with self._cache_guard:
+            self._people_cache[(project_id, rec.id)] = (key, current)
+        return current
 
     def find_people(self, project_id: str, camera_id: str) -> list[Job]:
         """Queue a people job for each recording of the camera that has a proxy, no current

@@ -1,6 +1,9 @@
 """Vertical framing routes: each camera framed Fixed (a slider position) or Follow the DJ, finding
 the people a follow path needs, and the people samples the UI computes its own path from.
 
+`unknown_camera` is 400 when the camera is a body key (PATCH) and 404 when it is in the path
+(find-people).
+
 Mutating routes (PATCH, POST) pass the app's Host and Origin guards like every other mutating
 route (setcut.local_guard)."""
 from __future__ import annotations
@@ -34,7 +37,7 @@ def get_framing(project_id: str, svc: Services = Depends(get_services)) -> dict:
 @router.patch("/framing")
 def patch_framing(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
     """Body {camera_id: {mode?, x?}}: each given field replaces the camera's own, all or nothing.
-    400 invalid_framing (bad shape or value), 400 unknown_camera. Answers as GET."""
+    400 invalid_framing (bad shape or value), 400 unknown_camera (a body key). Answers as GET."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
     if not isinstance(body, dict):
         raise ApiError(400, {"error": "invalid_framing", "detail": "body must be {camera_id: {mode?, x?}}"})
@@ -62,7 +65,7 @@ def patch_framing(project_id: str, body: Any = Body(None), svc: Services = Depen
 @router.post("/framing/{camera_id}/find-people")
 def find_people(project_id: str, camera_id: str, svc: Services = Depends(get_services)) -> dict:
     """Queue a people job per recording of the camera (skipping ones already done or running).
-    Answers {jobs}. 404 unknown_camera."""
+    Answers {jobs}. 404 unknown_camera (a path parameter)."""
     return {"jobs": [j.model_dump(mode="json") for j in svc.find_people(project_id, camera_id)]}
 
 

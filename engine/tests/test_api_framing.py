@@ -169,3 +169,32 @@ def test_people_samples_missing(client, tmp_path):
     r = client.get(f"/api/projects/{pid}/people/{rec['id']}")
     assert r.status_code == 404 and r.json()["error"] == "no_people"
     assert client.get(f"/api/projects/{pid}/people/nope").status_code == 404
+
+
+def test_people_status_parses_each_file_once(client, tmp_path, fake_vision, monkeypatch):
+    from setcut.api import services
+
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [make_video(tmp_path, n, seconds=1.0) for n in ("a.mp4", "b.mp4")])
+    client.post(f"/api/projects/{pid}/framing/{cam}/find-people")
+    wait_for(lambda: _settled(client, pid), "people jobs")
+    calls = []
+    real = services.people_mod.load_people
+
+    def counting(*a, **kw):
+        calls.append(a[1])
+        return real(*a, **kw)
+
+    monkeypatch.setattr(services.people_mod, "load_people", counting)
+    assert _framing(client, pid)["people"][cam] == "done"
+    first = len(calls)
+    assert first <= 2
+    assert _framing(client, pid)["people"][cam] == "done"
+    client.patch(f"/api/projects/{pid}/framing", json={cam: {"x": 0.4}})
+    assert len(calls) == first  # nothing re-parsed
+    rec = all_recs(project(client, pid))[0]
+    future = os.stat(rec["proxy_path"]).st_mtime + 10
+    os.utime(rec["proxy_path"], (future, future))
+    assert _framing(client, pid)["people"][cam] == "none"  # a changed proxy is looked at again
+    assert calls[first:] == [rec["id"]]

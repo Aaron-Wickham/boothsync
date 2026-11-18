@@ -139,3 +139,40 @@ def test_follow_nobody_at_all_stays_at_the_slider():
 def test_follow_past_the_samples_holds():
     path = follow_path([one(0.5)] * 4, RATE, 0.0, 5.0, 0.5, W, H, zoom1)
     assert path == [(0.0, 0.5), (5.0, 0.5)]
+
+
+def _interp(path, t):
+    for (ta, xa), (tb, xb) in zip(path, path[1:]):
+        if ta <= t <= tb:
+            return xa if tb == ta else xa + (xb - xa) * (t - ta) / (tb - ta)
+    raise AssertionError(f"{t} outside the path")
+
+
+def test_follow_points_reproduce_the_simulated_path():
+    from setcut.clips_framing import _simulate
+
+    def person(t):
+        if t < 1:
+            return 0.5
+        if t < 2:
+            return 0.5 + 0.3 * (t - 1)  # right, the window follows
+        if t < 3:
+            return 0.8 - 0.4 * (t - 2)  # back left while the window is still moving right
+        return max(0.05, 0.4 - 0.175 * (t - 3))  # to the left edge, then stays there
+
+    def zoom(t):  # zooms out from 7 s to 10 s: the left clamp pushes the window right
+        return 1.6 if t < 7 else 1.0 if t > 10 else 1.6 - 0.2 * (t - 7)
+
+    samples = [one(person(i / RATE)) for i in range(60)]
+    t1 = 11.9  # not on a sample: the last step is shorter
+    times, xs = _simulate(samples, RATE, 0.0, t1, 0.5, W, H, zoom)
+    path = follow_path(samples, RATE, 0.0, t1, 0.5, W, H, zoom)
+
+    speeds = [(xb - xa) / (tb - ta) for ta, tb, xa, xb in zip(times, times[1:], xs, xs[1:])]
+    assert any(a > 0 > b for a, b in zip(speeds, speeds[1:]))  # a reversal while moving
+    assert times[-1] - times[-2] < 1 / RATE - 1e-9  # a partial last step
+    clamped = [k for k in range(1, len(xs)) if xs[k] != xs[k - 1] and xs[k] == clamp_x(0, W, H, zoom(times[k]))]
+    assert len(clamped) >= 4  # the window moved because the clamp did
+    assert len(path) < len(times)  # still a compression
+    for t, x in zip(times, xs):
+        assert abs(_interp(path, t) - x) * W <= 1.0, t  # within 1 source px everywhere
