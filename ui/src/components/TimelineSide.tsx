@@ -56,6 +56,8 @@ interface Props {
   headerMenu?: ReactNode;
   /** the edit's controls for a selected part: Cut every, Cameras, Re-roll this part */
   partExtras?: (part: EffectivePart) => ReactNode;
+  /** Drops step: a song or section is shown here instead of the Drops panel; this goes back to it */
+  onBack?: () => void;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -304,7 +306,7 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
 
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack } = props;
   const a = state.data;
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
@@ -388,6 +390,11 @@ function TimelineSide(props: Props) {
     <section className="tl-side panel" aria-label="Song map details">
       <div className="panel-head">
         <h2 className="grow side-title">{title(a, sel)}</h2>
+        {onBack && (
+          <button type="button" className="btn ghost" onClick={onBack}>
+            Back to drops
+          </button>
+        )}
         {headerMenu}
       </div>
       <div className="panel-body stack">

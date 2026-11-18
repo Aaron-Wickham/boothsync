@@ -523,6 +523,17 @@ def test_a_bar_shift_over_a_confirmed_range_does_not_orphan_the_confirm(stored):
     assert [e["orphaned"] for e in eff.overrides["bar_shifts"]] == [False]
 
 
+def test_confirm_drop_records_a_sure_drop_too(stored):
+    # Phase 4a Drops: "Yes, it's right" confirms every found drop, not only the unsure ones
+    d0 = drop_at(effective_analysis(stored, EMPTY), bar_t(33))
+    assert d0.timed and not d0.beat_unsure and not d0.phase_contested and not d0.confirmed
+    ov = apply(stored, EMPTY, {"op": "confirm_drop", "t": bar_t(33)})
+    assert ov.drops_confirmed == [DropRef(t=bar_t(33))]
+    d = drop_at(effective_analysis(stored, ov), bar_t(33))
+    assert d.confirmed and d.timed
+    assert apply(stored, ov, {"op": "confirm_drop", "t": bar_t(33)}) == ov  # already confirmed: no second entry
+
+
 def test_confirm_drop_off_the_bar_line_is_refused(stored):
     ov = AnalysisOverrides(bar_shifts=[BarShift(start=bar_t(30), end=bar_t(40), shift=1)])
     with pytest.raises(InvalidOp, match="off the bar line"):

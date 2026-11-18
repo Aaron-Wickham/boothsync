@@ -77,6 +77,7 @@ let pause: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.resetAllMocks();
   resetBandsSupport();
+  localStorage.setItem("setcut:tour:drops", "1"); // the Drops tour (it holds the keys while open) has its own tests in DropsPanel.test
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
     return () => {};
@@ -825,8 +826,13 @@ describe("Timeline: step from the step bar", () => {
       </MemoryRouter>,
     );
 
-  it("each step route renders the Timeline; /clips shows the Clips tab, the other three the Edit tab", async () => {
-    for (const [step, tab] of [["drops", "Edit"], ["cuts", "Edit"], ["motion", "Edit"], ["clips", "Clips"]]) {
+  it("each step route renders the Timeline; /clips shows the Clips tab, Cuts and Motion the Edit tab, Drops its own panel", async () => {
+    const { unmount: off } = renderAt("/p/p1/drops");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Cam 1 lane" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Edit" })).toBeNull(); // the edit panel belongs to Cuts, Motion and Clips
+    off();
+    for (const [step, tab] of [["cuts", "Edit"], ["motion", "Edit"], ["clips", "Clips"]]) {
       const { unmount } = renderAt(`/p/p1/${step}`);
       expect(await screen.findByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
       expect(screen.getByRole("group", { name: "Cam 1 lane" })).toBeInTheDocument();
@@ -834,19 +840,19 @@ describe("Timeline: step from the step bar", () => {
     }
   });
 
-  it("an old ?step=clips link opens the Clips tab; /timeline opens Drops on the Edit tab", async () => {
+  it("an old ?step=clips link opens the Clips tab; /timeline opens Drops", async () => {
     const { unmount } = renderAt("/p/p1/timeline?step=clips");
     expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips");
     unmount();
     renderAt("/p/p1/timeline");
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops");
   });
 
   it("switching steps keeps the same screen: the edit is loaded once and the playhead stays", async () => {
     renderAt("/p/p1/drops");
-    await screen.findByRole("tab", { name: "Edit" });
+    await screen.findByRole("region", { name: "Drops" });
     fireEvent.keyDown(window, { key: "End" });
     const audio = masterAudio();
     expect(audio.currentTime).toBeCloseTo(2000);
@@ -866,7 +872,7 @@ describe("Timeline: step from the step bar", () => {
     renderAt("/p/p1/clips");
     expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(window, { code: "KeyC", key: "C", shiftKey: true });
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/drops"));
     expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page");
     fireEvent.keyDown(window, { code: "Digit6", key: "º", altKey: true });
@@ -891,7 +897,7 @@ describe("Timeline: step from the step bar", () => {
 
   it("clicking Clips in the step bar while on the Timeline switches to the Clips tab", async () => {
     renderAt("/p/p1/drops");
-    expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Clips" }));
     expect(await screen.findByRole("tab", { name: "Clips" })).toHaveAttribute("aria-selected", "true");
   });
@@ -1002,7 +1008,8 @@ describe("Timeline: rows follow the step", () => {
     expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
     const audio = masterAudio();
     const at = Number(playhead().getAttribute("aria-valuenow"));
-    for (const name of ["Cuts", "Motion", "Clips", "Drops"]) {
+    // with a map, the Drops link carries its count ("Drops, 4 to check")
+    for (const name of ["Cuts", "Motion", "Clips", /^Drops/]) {
       fireEvent.click(screen.getByRole("link", { name }));
       await waitFor(() => expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page"));
       expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();

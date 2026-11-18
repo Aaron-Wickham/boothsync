@@ -28,9 +28,10 @@ const TRACK_W = 1000;
 /** Master 2000 s over 1000 px: 1 px = 2 s. */
 const withMaster = (over: Partial<Project> = {}) => project({ master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 }, ...over });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -841,5 +842,31 @@ describe("Song map editing: fix round 1", () => {
     for (const n of ["Rename", "Split at playhead", "Merge with next"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Split at playhead" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 10 }]));
+  });
+});
+
+describe("Song map editing: not a drop (Phase 4a)", () => {
+  it("is one undoable song map edit: Undo names it and restores the overrides from before", async () => {
+    localStorage.setItem("setcut:tour:drops", "1");
+    const dismissed = answer((d) => {
+      d.drops[1] = { ...d.drops[1], dismissed: true };
+      d.overrides.drops_dismissed = [{ t: 600, orphaned: false }];
+    });
+    a.patchOverrides.mockResolvedValueOnce(dismissed).mockResolvedValueOnce(ready());
+    render(
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: /^Maybe/ }));
+    fireEvent.click(screen.getByRole("button", { name: "No, not a drop — next" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "dismiss_possible", t: 600 }]));
+    await waitFor(() => expect(head()).toHaveTextContent("Saved"));
+    await waitFor(() => expect(live()).toHaveTextContent("Marked not a drop at bar 296."));
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", "Undo Not a drop");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+    expect(a.patchOverrides.mock.calls[1][1]).toEqual([{ op: "restore", overrides: expect.objectContaining({ drops_dismissed: [] }) }]);
+    await waitFor(() => expect(live()).toHaveTextContent("Undid: Not a drop."));
   });
 });

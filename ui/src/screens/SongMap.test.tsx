@@ -24,9 +24,10 @@ const TRACK_W = 1000;
 /** Master 2000 s over 1000 px: 1 px = 2 s. */
 const withMaster = (over: Partial<Project> = {}) => project({ master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 }, ...over });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );

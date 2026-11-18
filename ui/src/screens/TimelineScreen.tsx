@@ -17,6 +17,11 @@ import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide from "../components/TimelineSide";
+import DropsPanel, { DropsTour, dropsStripBody, dropsUsable } from "../components/DropsPanel";
+import { dropsProgress, dropsTodo } from "../lib/dropsWalk";
+import { snapDownbeat } from "../lib/songMapEdit";
+import { Button } from "../ui/Button";
+import { NextStepStrip } from "../ui/NextStepStrip";
 import Transport, { type VideoView } from "../components/Transport";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
@@ -36,7 +41,7 @@ import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
 import { isTyping } from "../lib/shortcuts";
-import { useTimelineStatus } from "../lib/timelineStatus";
+import { useSetTimelineStatus } from "../lib/timelineStatus";
 import type { TimelineStep } from "../lib/timelineStep";
 import { stepRows } from "../lib/stepRows";
 import { topLayerOpen } from "../ui/layers";
@@ -465,8 +470,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const shots = useMemo(() => editView?.edit?.shots ?? NO_SHOTS, [editView]);
   const hasEdit = master !== "unset" && lanes.length > 0 && !!editView?.edit;
   // the step bar ticks Cuts and Motion once an edit exists; until the edit has loaded it is not known
-  const status = useTimelineStatus();
-  const setStatus = status.set;
+  // the stable setter only: writing the status never re-renders this screen
+  const setStatus = useSetTimelineStatus();
   const editKnown = editView != null;
   useEffect(() => {
     if (editKnown) setStatus({ hasEdit });
@@ -521,6 +526,14 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   const { ms, setSelection } = map;
   const mapData = ms.data;
+  // ---- Drops: the counts the strip and the step bar show (unknown until there is a map to walk) ----
+  const walkable = dropsUsable(ms);
+  const progress = useMemo(() => (walkable && mapData ? dropsProgress(mapData) : null), [walkable, mapData]);
+  const dropsDone = progress?.done ?? null;
+  const dropsLeft = progress ? dropsTodo(progress) : null;
+  useEffect(() => {
+    setStatus({ dropsProgress: dropsDone === null || dropsLeft === null ? undefined : { done: dropsDone, todo: dropsLeft } });
+  }, [dropsDone, dropsLeft, setStatus]);
   // the song map and the EDIT lane share the side panel: choosing in one clears the other
   const selectShots = useCallback(
     (sel: EditSelection | null) => {
@@ -974,6 +987,29 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const suggested = mapData ? mapData.drops.filter((d) => !d.visible).length : 0;
   const shows = { suggested, showSuggested, onSuggested: setShowSuggested, showWarnings, onWarnings: setShowWarnings };
 
+  // ---- the Drops step: the strip, the panel (a song or section selected shows the song map tools instead) ----
+  const onDrops = step === "drops";
+  const songSelected = !!map.resolved && map.resolved.kind !== "drop" && map.resolved.kind !== "possible";
+  const backToDrops = useCallback(() => setSelection(null), [setSelection]);
+  const hereT = onDrops && mapData ? (snapDownbeat(mapData.grid, t)?.t ?? null) : null;
+  const dropsStrip = onDrops ? (
+    <div className="drops-strip">
+      <NextStepStrip
+        title="First, set every drop. Then the cuts and Motion follow them."
+        action={
+          // steps never block: plain while anything is left, the amber once every drop is set
+          <Button variant={progress?.done ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/cuts`)}>
+            {progress?.done ? "Drops done: continue to Cuts" : "Continue to Cuts"}
+          </Button>
+        }
+      >
+        {dropsStripBody(progress)}
+      </NextStepStrip>
+    </div>
+  ) : null;
+  // the edit panel belongs to Cuts, Motion and Clips: on Drops the video stands alone (one amber per state)
+  const topPanel = onDrops ? null : editPanel;
+
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
   const span = view.end - view.start;
@@ -989,6 +1025,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         {map.spoken}
       </span>
       {master === "ok" && <audio ref={audioRef} src={api.masterUrl(project.id)} preload="auto" />}
+      {dropsStrip}
+      {onDrops && <DropsTour ready={walkable} />}
 
       {master === "unset" && (
         <div className="notice stack-gap" role="status">
@@ -1015,7 +1053,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       )}
 
       {lanes.length > 0 && (
-        <div className={editPanel ? "tl-top" : "tl-top solo"}>
+        <div className={topPanel ? "tl-top" : "tl-top solo"}>
           <VideoGrid
             lanes={lanes}
             projectId={project.id}
@@ -1034,7 +1072,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             fx={fx}
             effectsOff={effectsOff}
           />
-          {master !== "unset" && editPanel}
+          {master !== "unset" && topPanel}
         </div>
       )}
 
@@ -1117,8 +1155,27 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {master !== "unset" && editSel && hasEdit && editView && (
         <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />
       )}
-      {master !== "unset" && !(editSel && hasEdit) && (
+      {master !== "unset" && !(editSel && hasEdit) && onDrops && !songSelected && (
+        <DropsPanel
+          projectId={project.id}
+          state={ms}
+          resolved={map.resolved}
+          select={map.select}
+          edit={map.edit}
+          playFrom={map.playFrom}
+          seekTo={seekTo}
+          now={now}
+          hereT={hereT}
+          playing={playing}
+          onToggle={toggle}
+          onRerun={map.rerunNow}
+          onReload={map.reload}
+          rerunBlocked={ms.rerunBlocked}
+        />
+      )}
+      {master !== "unset" && !(editSel && hasEdit) && !(onDrops && !songSelected) && (
         <TimelineSide
+          onBack={onDrops ? backToDrops : undefined}
           state={ms}
           selection={map.resolved}
           onSelect={map.select}

@@ -20,8 +20,8 @@ read, so overrides survive a re-analysis -- each is re-resolved against the grid
 - bars_confirmed: the user says the bar lines in [start, end) are right. The range is re-snapped
   to the nearest grid beats and subtracted from `contested` (no shift); a drop inside that was
   only untimed because its bar phase was contested becomes timed.
-- drops_confirmed: the user says a drop's time is right (matched by its current time within
-  MATCH_BEATS beats): it counts as timed and its beat-unsure / contested flags clear -- unless a
+- drops_confirmed: the user says a drop's time is right (any drop, sure or not; matched by its
+  current time within MATCH_BEATS beats): it counts as timed and its beat-unsure / contested flags clear -- unless a
   bar shift left it off the bar line (`off_downbeat`), which only moving it fixes.
 - drops_dismissed: the user says a possible drop is "not a drop" (matched by its analysed time,
   like drops_promoted). It stays a possible drop with `dismissed: true`; promoting it (or adding a
@@ -775,7 +775,7 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
         d = target_drop(op.t)
         if d.off_downbeat:
             raise ValueError(f"the drop at {_fmt(d.t)} is off the bar line; move it onto a bar line first")
-        if not d.confirmed and (not d.timed or d.beat_unsure or d.phase_contested):
+        if not d.confirmed:  # a sure drop too: the Drops step confirms every found drop (Phase 4a)
             ov.drops_confirmed.append(DropRef(t=d.t))
     elif isinstance(op, DismissPossible):
         d = target_drop(op.t)

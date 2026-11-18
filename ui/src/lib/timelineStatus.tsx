@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
 /** What the Timeline knows that the step bar shows: undefined means not known yet (no ✓, no badge). */
 export interface TimelineStatus {
@@ -8,26 +8,28 @@ export interface TimelineStatus {
   hasEdit?: boolean;
 }
 
-export interface TimelineStatusValue extends TimelineStatus {
-  set(partial: Partial<TimelineStatus>): void;
-}
+type SetStatus = (partial: Partial<TimelineStatus>) => void;
 
-const NONE: TimelineStatusValue = { set: () => {} };
+const NONE: TimelineStatus = {};
 
-export const TimelineStatusContext = createContext<TimelineStatusValue>(NONE);
+/** The values (read by the step bar); changes re-render only its readers. */
+export const TimelineStatusContext = createContext<TimelineStatus>(NONE);
+/** The stable setter (the Timeline writes through it without reading, so a write never re-renders it). */
+const TimelineStatusSetContext = createContext<SetStatus>(() => {});
 
 export const useTimelineStatus = () => useContext(TimelineStatusContext);
+export const useSetTimelineStatus = () => useContext(TimelineStatusSetContext);
 
 const same = (a: TimelineStatus, b: TimelineStatus) =>
   a.hasEdit === b.hasEdit && a.dropsProgress?.done === b.dropsProgress?.done && a.dropsProgress?.todo === b.dropsProgress?.todo;
 
 /** Holds one project's Timeline status (provided by the project shell); a new project starts unknown. */
 export function TimelineStatusProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
-  const [state, setState] = useState<{ id: string; v: TimelineStatus }>({ id: projectId, v: {} });
-  if (state.id !== projectId) setState({ id: projectId, v: {} });
-  const v = state.id === projectId ? state.v : {};
-  const set = useCallback(
-    (partial: Partial<TimelineStatus>) =>
+  const [state, setState] = useState<{ id: string; v: TimelineStatus }>({ id: projectId, v: NONE });
+  if (state.id !== projectId) setState({ id: projectId, v: NONE });
+  const v = state.id === projectId ? state.v : NONE;
+  const set = useCallback<SetStatus>(
+    (partial) =>
       setState((s) => {
         if (s.id !== projectId) return s;
         const next = { ...s.v, ...partial };
@@ -35,6 +37,9 @@ export function TimelineStatusProvider({ projectId, children }: { projectId: str
       }),
     [projectId],
   );
-  const value = useMemo(() => ({ ...v, set }), [v, set]);
-  return <TimelineStatusContext.Provider value={value}>{children}</TimelineStatusContext.Provider>;
+  return (
+    <TimelineStatusSetContext.Provider value={set}>
+      <TimelineStatusContext.Provider value={v}>{children}</TimelineStatusContext.Provider>
+    </TimelineStatusSetContext.Provider>
+  );
 }

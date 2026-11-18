@@ -1,0 +1,527 @@
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import type { AnalysisData, EffectiveDrop } from "../api/types";
+import {
+  defaultTab,
+  dropsProgress,
+  dropStatus,
+  foundList,
+  maybeList,
+  maybePosition,
+  nextIndex,
+  nextUnconfirmed,
+  unsureChip,
+  type DropsProgress,
+  type DropsTab,
+} from "../lib/dropsWalk";
+import { useHelpTour } from "../lib/help";
+import { isTyping } from "../lib/shortcuts";
+import { beatPeriod, COPY, fmtShort, songAt, songName, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
+import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
+import { Button, IconButton } from "../ui/Button";
+import { KeyHint } from "../ui/KeyHint";
+import { topLayerOpen } from "../ui/layers";
+import { Tabs } from "../ui/Tabs";
+import { Tour, useTour, type TourStep } from "../ui/Tour";
+
+/** ◂ 8 bars / 8 bars ▸ on Missed one?. */
+const SKIP_BARS = 8;
+const EPS = 1e-6;
+
+const tabKey = (projectId: string) => `setcut:drops-tab:${projectId}`;
+function readTab(projectId: string): DropsTab | null {
+  try {
+    const v = localStorage.getItem(tabKey(projectId));
+    return v === "found" || v === "maybe" || v === "missed" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function writeTab(projectId: string, v: DropsTab) {
+  try {
+    localStorage.setItem(tabKey(projectId), v);
+  } catch {
+    /* storage unavailable: the choice lasts for this visit */
+  }
+}
+
+/** The map can be walked: an analysis with beats that is not out of date. */
+export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData } => !!s.data && !s.noBeats && !s.dim;
+
+/** The Drops strip's counts line. */
+export const dropsStripBody = (p: DropsProgress | null) =>
+  p
+    ? `Found: ${p.confirmed} of ${p.found} confirmed · Maybe: ${p.maybeLeft} of ${p.maybe} left to check · Missed any? Add your own.`
+    : "The drops show here once the music is analysed.";
+
+/** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
+export const DROPS_TOUR: TourStep[] = [
+  { target: "#drops-tab-found", title: "Found", body: "The drops SetCut found. Hear each one and say yes, or move it a bar." },
+  { target: "#drops-tab-maybe", title: "Maybe", body: "SetCut's unsure guesses, strongest first. Make it a drop, or say it isn't one." },
+  { target: "#drops-tab-missed", title: "Missed one?", body: "Skip through the set and press D when a drop hits that SetCut didn't mark." },
+  { target: ".drops-strip", title: "When every drop is set", body: "Continue to Cuts. The cuts and Motion follow your drops." },
+];
+
+/** Mounted on the Drops step only: opens once (when the tabs are on screen) and sits in the Help menu. */
+export function DropsTour({ ready }: { ready: boolean }) {
+  const tour = useTour("drops", ready);
+  useHelpTour("Show the Drops tour", tour.start);
+  return <Tour id="drops" steps={DROPS_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />;
+}
+
+interface Props {
+  projectId: string;
+  state: MapState;
+  /** the song map's selection, resolved: a drop or possible drop selected on the timeline is the one shown */
+  resolved: Resolved | null;
+  select: SelectFn;
+  edit: (e: Edit) => void;
+  /** seek to 2 bars before `t` and play (A) */
+  playFrom: (t: number) => void;
+  seekTo: (t: number) => void;
+  /** the playhead now (read at click time) */
+  now: () => number;
+  /** the bar nearest the playhead (Drop here), null without beats */
+  hereT: number | null;
+  playing: boolean;
+  onToggle: () => void;
+  onRerun: () => void;
+  onReload: () => void;
+  rerunBlocked: string | null;
+}
+
+const songLabel = (a: AnalysisData, t: number) => {
+  const s = songAt(a, t);
+  return s ? songName(s.song, s.index) : "";
+};
+const where = (a: AnalysisData, t: number) => {
+  const song = songLabel(a, t);
+  return song ? `${fmtShort(t)} · ${song}` : fmtShort(t);
+};
+const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
+
+/** Analysis states, in place of the tabs. */
+function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "state" | "onRerun" | "onReload" | "rerunBlocked">) {
+  const retry = (onClick: () => void, blocked: string | null = null) => (
+    <div className="stack-tight">
+      <Button variant="primary" disabled={!!blocked} onClick={onClick}>
+        Try again
+      </Button>
+      {blocked && <p className="muted disabled-reason">{blocked}</p>}
+    </div>
+  );
+  if (state.loadFailed) return <>{<p>{COPY.loadFailed}</p>}{retry(onReload)}</>;
+  if (state.data && state.noBeats) return <p>{COPY.noBeats}</p>;
+  switch (state.phase) {
+    case "loading":
+      return <p className="muted">Loading the music analysis…</p>;
+    case "unset":
+      return <p className="muted">{COPY.noMaster}</p>;
+    case "offline":
+      return <p className="muted">{COPY.offline}</p>;
+    case "queued":
+      return <p className="muted">{COPY.queued}</p>;
+    case "running":
+      return <p>{`Analysing the music… ${state.pct ?? 0}%`}</p>;
+    case "idle":
+      return (
+        <>
+          <p>{COPY.cancelled}</p>
+          {retry(onRerun, rerunBlocked)}
+        </>
+      );
+    case "stale":
+      return (
+        <>
+          <p>{COPY.staleNotice}</p>
+          {state.live ? <p className="muted">{`Analysing the new master… ${state.pct ?? 0}%`}</p> : retry(onRerun, rerunBlocked)}
+        </>
+      );
+    case "failed":
+      return (
+        <>
+          <p>{state.failure?.text ?? COPY.failed}</p>
+          {state.failure?.detail && (
+            <details className="reason-why">
+              <summary>Why</summary>
+              <p>{state.failure.detail}</p>
+            </details>
+          )}
+          {retry(onRerun, rerunBlocked)}
+        </>
+      );
+    default:
+      return <p className="muted">Loading the music analysis…</p>;
+  }
+}
+
+function Nav({ prev, next, title, of, at, onPrev, onNext }: { prev: string; next: string; title: string; of: number; at: string; onPrev: () => void; onNext: () => void }) {
+  return (
+    <div className="row drops-nav">
+      <IconButton label={prev} variant="secondary" onClick={onPrev}>
+        ‹
+      </IconButton>
+      <h3 className="drops-title">
+        {title} <span className="muted">{`of ${of}`}</span>
+      </h3>
+      <span className="grow" />
+      <span className="mono muted drops-at">{at}</span>
+      <IconButton label={next} variant="secondary" onClick={onNext}>
+        ›
+      </IconButton>
+    </div>
+  );
+}
+
+/**
+ * The Drops step's panel (Phase 4a): flip through the drops SetCut found (confirm each), its unsure
+ * guesses (Maybe: make it a drop or not) and add the ones it missed. Every change is a song map
+ * edit on the one undo history.
+ */
+function DropsPanel(props: Props) {
+  const { projectId, state, resolved, select, edit, playFrom, seekTo, now, hereT, playing, onToggle } = props;
+  const usable = dropsUsable(state);
+  const a = usable ? state.data : null;
+  const found = useMemo(() => (a ? foundList(a) : []), [a]);
+  const maybes = useMemo(() => (a ? maybeList(a) : []), [a]);
+  const progress = useMemo(() => (a ? dropsProgress(a) : null), [a]);
+
+  // the tab: remembered per project, else Found while anything is unconfirmed, then Maybe, then Missed one?
+  const [stored, setStored] = useState<{ id: string; v: DropsTab | null }>(() => ({ id: projectId, v: readTab(projectId) }));
+  if (stored.id !== projectId) setStored({ id: projectId, v: readTab(projectId) });
+  // the default is picked once, when the map is known: it never jumps while you work through a list
+  else if (stored.v === null && progress) setStored({ id: projectId, v: defaultTab(progress) });
+  const tab: DropsTab = (stored.id === projectId ? stored.v : null) ?? (progress ? defaultTab(progress) : "found");
+  const chooseTab = useCallback(
+    (v: DropsTab) => {
+      writeTab(projectId, v);
+      setStored({ id: projectId, v });
+    },
+    [projectId],
+  );
+
+  // the one shown on each list: the drop selected on the timeline, else the last one flipped to
+  const [foundT, setFoundT] = useState<number | null>(null);
+  const [maybeT, setMaybeT] = useState<number | null>(null);
+  const selKind = resolved?.kind;
+  const selT = resolved && (resolved.kind === "drop" || resolved.kind === "possible") ? resolved.drop.t : null;
+  const selDismissed = resolved?.kind === "possible" && resolved.drop.dismissed;
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  useEffect(() => {
+    if (selT === null) return;
+    // [ ] and ⌥[ ⌥] (or a click on the timeline) flip the lists; Missed one? stays put while you add drops
+    if (selKind === "drop") {
+      setFoundT(selT);
+      if (tabRef.current === "maybe") chooseTab("found");
+    } else if (selKind === "possible" && !selDismissed) {
+      setMaybeT(selT);
+      if (tabRef.current === "found") chooseTab("maybe");
+    }
+  }, [selKind, selT, selDismissed, chooseTab]);
+
+  let fi = indexAt(found, selKind === "drop" ? selT : null);
+  if (fi < 0) fi = indexAt(found, foundT);
+  if (fi < 0) fi = Math.max(0, found.findIndex((d) => !d.confirmed));
+  const cur: EffectiveDrop | undefined = found[fi];
+  let mi = indexAt(maybes, selKind === "possible" ? selT : null);
+  if (mi < 0) mi = indexAt(maybes, maybeT);
+  if (mi < 0) mi = 0;
+  const maybe: EffectiveDrop | undefined = maybes[mi];
+
+  const pickFound = useCallback((d: EffectiveDrop) => {
+    setFoundT(d.t);
+    select({ kind: "drop", t: d.t }, d.t);
+  }, [select]);
+  const pickMaybe = useCallback((d: EffectiveDrop) => {
+    setMaybeT(d.t);
+    select({ kind: "possible", t: d.t }, d.t);
+  }, [select]);
+
+  const done = !!progress?.done;
+  const allConfirmed = !!progress && progress.confirmed === progress.found;
+
+  // ---- actions (also the Y / N keys) ----
+  const yesFound = () => {
+    if (!a || !cur) return;
+    if (!cur.confirmed) edit({ ...edits.confirmDrop(a, cur), select: undefined }); // the walk picks what's selected next
+    const next = nextUnconfirmed(found, fi);
+    if (next >= 0) pickFound(found[next]);
+  };
+  const nextMaybe = () => {
+    const n = maybes.length;
+    if (n > 1) pickMaybe(maybes[(mi + 1) % n]);
+  };
+  const yesMaybe = () => {
+    if (!a || !maybe) return;
+    edit({ ...edits.promoteConfirmed(a, maybe), select: undefined });
+    nextMaybe();
+  };
+  const noMaybe = () => {
+    if (!a || !maybe) return;
+    edit(edits.dismiss(a, maybe));
+    nextMaybe();
+  };
+  const dropHere = () => {
+    if (!a) return;
+    const e = edits.addDrop(a, now());
+    if (e) edit(e);
+  };
+  const keyActs = useRef({ tab, yesFound, yesMaybe, noMaybe, dropHere, usable });
+  keyActs.current = { tab, yesFound, yesMaybe, noMaybe, dropHere, usable };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || topLayerOpen() || isTyping(e.target)) return;
+      if (e.code !== "KeyY" && e.code !== "KeyN") return;
+      const k = keyActs.current;
+      if (!k.usable) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === "KeyN") {
+        if (k.tab === "maybe") k.noMaybe();
+      } else if (k.tab === "found") k.yesFound();
+      else if (k.tab === "maybe") k.yesMaybe();
+      else k.dropHere();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const missedHeadId = useId();
+
+  if (!a || !progress)
+    return (
+      <section className="tl-side panel drops-panel" aria-label="Drops">
+        <div className="panel-head">
+          <h2 className="grow side-title">Drops</h2>
+        </div>
+        <div className="panel-body stack">
+          <StateView state={state} onRerun={props.onRerun} onReload={props.onReload} rerunBlocked={props.rerunBlocked} />
+        </div>
+      </section>
+    );
+
+  const hear = (t: number) => (
+    <Button size="lg" className="drops-hear" onClick={() => playFrom(t)}>
+      ▶ Hear it, from 2 bars before <KeyHint keys="A" />
+    </Button>
+  );
+
+  let body: ReactNode;
+  let keys: ReactNode;
+  if (tab === "found") {
+    keys = (
+      <>
+        ‹ › or <kbd>[ ]</kbd> flip through · <kbd>Y</kbd> yes · <kbd>D</kbd> add a drop at the playhead
+      </>
+    );
+    const chip = cur ? unsureChip(cur) : null;
+    body = (
+      <>
+        {cur ? (
+          <>
+            <Nav
+              prev="Previous drop"
+              next="Next drop"
+              title={`Drop ${fi + 1}`}
+              of={found.length}
+              at={where(a, cur.t)}
+              onPrev={() => pickFound(found[nextIndex(found, fi, -1)])}
+              onNext={() => pickFound(found[nextIndex(found, fi, 1)])}
+            />
+            <div className="stack drops-card">
+              {chip && (
+                <p className="drops-chip">
+                  <span aria-hidden="true">▲</span> {chip}
+                </p>
+              )}
+              {hear(cur.t)}
+              <h4 className="drops-ask">Does the drop hit here?</h4>
+              {allConfirmed ? (
+                <p className="drops-done">All found drops confirmed.</p>
+              ) : (
+                <Button variant="primary" size="lg" onClick={yesFound}>
+                  ✓ Yes, it's right — next
+                </Button>
+              )}
+              <div className="row drops-pair">
+                <Button
+                  onClick={() => {
+                    const to = stepDownbeat(a.grid, cur.t, -1);
+                    if (to) edit(edits.moveDrop(a, cur, to));
+                  }}
+                >
+                  ◂ 1 bar earlier
+                </Button>
+                <Button
+                  onClick={() => {
+                    const to = stepDownbeat(a.grid, cur.t, 1);
+                    if (to) edit(edits.moveDrop(a, cur, to));
+                  }}
+                >
+                  1 bar later ▸
+                </Button>
+              </div>
+              <Button
+                variant="ghost"
+                className="danger-text drops-remove"
+                onClick={() => {
+                  edit(edits.removeDrop(a, cur));
+                  const near = found[fi + 1] ?? found[fi - 1];
+                  if (near) pickFound(near);
+                }}
+              >
+                Not a drop, remove it
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="muted">{COPY.noDrops}</p>
+        )}
+        {allConfirmed && !done && (
+          <Button variant="primary" onClick={() => chooseTab("maybe")}>
+            Go to Maybe
+          </Button>
+        )}
+        {found.length > 0 && (
+          <div>
+            <h3 className="side-sub">Found drops</h3>
+            <ul className="rows drops-list" aria-label="Found drops">
+              {found.map((d, i) => {
+                const status = dropStatus(d);
+                return (
+                  <li key={d.t}>
+                    <button type="button" className="drops-row" aria-current={i === fi ? "true" : undefined} onClick={() => pickFound(d)}>
+                      <span className="drops-n">{i + 1}</span>
+                      <span className="mono">{fmtShort(d.t)}</span>
+                      <span className={`drops-status ${status === "Confirmed" ? "ok" : status === "Needs a listen" ? "warn" : "muted"}`}>{status}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </>
+    );
+  } else if (tab === "maybe") {
+    keys = (
+      <>
+        <kbd>⌥[ ⌥]</kbd> flip through · <kbd>Y</kbd> make it a drop · <kbd>N</kbd> not a drop
+      </>
+    );
+    body = maybe ? (
+      <>
+        <Nav
+          prev="Previous maybe"
+          next="Next maybe"
+          title={`Maybe ${maybePosition(progress, mi)}`}
+          of={progress.maybe}
+          at={where(a, maybe.t)}
+          onPrev={() => pickMaybe(maybes[nextIndex(maybes, mi, -1)])}
+          onNext={() => pickMaybe(maybes[nextIndex(maybes, mi, 1)])}
+        />
+        <div className="stack drops-card">
+          <p className="muted">SetCut heard a big change here but isn't sure it's a drop. Strongest first.</p>
+          {hear(maybe.t)}
+          <h4 className="drops-ask">Is this a drop?</h4>
+          <Button variant="primary" size="lg" onClick={yesMaybe}>
+            ＋ Yes, make it a drop — next
+          </Button>
+          <Button onClick={noMaybe}>No, not a drop — next</Button>
+          <p className="muted help">“Not a drop” hides it from this list. You can still find it under Show suggested drops.</p>
+        </div>
+      </>
+    ) : (
+      <>
+        <p className="drops-done">No maybes left.</p>
+        {!done && (
+          <Button variant="primary" onClick={() => chooseTab("found")}>
+            Go to Found
+          </Button>
+        )}
+      </>
+    );
+  } else {
+    keys = (
+      <>
+        When every drop is set: <b>Drops done: continue to Cuts</b> in the bar above.
+      </>
+    );
+    const missed = a.missed ?? [];
+    const skip = (dir: 1 | -1) => {
+      const t0 = now();
+      const to = stepDownbeat(a.grid, t0, dir * SKIP_BARS);
+      seekTo(to ? to.t : t0 + dir * SKIP_BARS * 4 * beatPeriod(a.grid));
+    };
+    body = (
+      <div className="stack drops-card">
+        <h3 className="drops-title">Add a drop SetCut missed</h3>
+        <p className="muted">Skip through the set and listen. When a drop hits, mark it. It snaps to the nearest bar.</p>
+        {missed.length > 0 && (
+          <div className="stack-tight">
+            <h4 id={missedHeadId} className="side-sub">
+              Where the bass gets big with no drop marked
+            </h4>
+            <ul className="rows drops-list" aria-labelledby={missedHeadId}>
+              {missed.map((m) => {
+                const i = m.song_id ? a.songs.findIndex((s) => s.id === m.song_id) : -1;
+                const song = i >= 0 ? songName(a.songs[i], i) : songLabel(a, m.t);
+                return (
+                  <li key={m.t}>
+                    <button type="button" className="drops-row" onClick={() => playFrom(m.t)}>
+                      <span className="mono">{fmtShort(m.t)}</span>
+                      <span className="muted grow">{song ? `${song} · bass jumps` : "Bass jumps"}</span>
+                      <span aria-hidden="true">▶</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        <div className="row drops-pair">
+          <Button onClick={() => skip(-1)}>◂ 8 bars</Button>
+          <Button onClick={onToggle}>{playing ? "❚❚ Pause" : "▶ Play"}</Button>
+          <Button onClick={() => skip(1)}>8 bars ▸</Button>
+        </div>
+        <Button variant={done ? "secondary" : "primary"} size="lg" onClick={dropHere}>
+          {`＋ Drop here (D)${hereT !== null ? ` · ${fmtShort(hereT)}` : ""}`}
+        </Button>
+        <p className="muted help">Or play the set from anywhere and press D the moment a drop hits.</p>
+      </div>
+    );
+  }
+
+  return (
+    <section className="tl-side panel drops-panel" aria-label="Drops">
+      <div className="panel-head drops-tabs">
+        <Tabs
+          label="Drops to go through"
+          idPrefix="drops"
+          value={tab}
+          onChange={(v) => chooseTab(v as DropsTab)}
+          tabs={[
+            { id: "found", label: "Found", sub: `${progress.confirmed} of ${progress.found} confirmed` },
+            { id: "maybe", label: "Maybe", sub: `${progress.maybeLeft} of ${progress.maybe} left` },
+            { id: "missed", label: "Missed one?", sub: "add your own" },
+          ]}
+        />
+      </div>
+      <div className="panel-body stack" role="tabpanel" id={`drops-panel-${tab}`} aria-labelledby={`drops-tab-${tab}`}>
+        {/* a re-run of this master failed: this map is still the answer; offer the re-run, plainly */}
+        {state.failure && (
+          <div className="notice error">
+            <p className="grow">{state.failure.text}</p>
+            <Button disabled={!!props.rerunBlocked} onClick={props.onRerun}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {body}
+      </div>
+      <p className="drops-keys muted">{keys}</p>
+    </section>
+  );
+}
+
+export default memo(DropsPanel);

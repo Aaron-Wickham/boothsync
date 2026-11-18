@@ -83,6 +83,19 @@ describe("edits: one gesture, one PATCH, one undo step", () => {
     expect(edits.confirmDrop(data, d(810)).ops).toEqual([{ op: "confirm_drop", t: 810 }]);
   });
 
+  it("Drops: not a drop (dismiss), and make it a drop with its time confirmed (one undo step)", () => {
+    const dis = edits.dismiss(data, d(600));
+    expect([dis.ops, dis.label, dis.done, dis.select, dis.optimistic]).toEqual([
+      [{ op: "dismiss_possible", t: 600 }], "Not a drop", "Marked not a drop at bar 296.", undefined, { kind: "dismiss", t: 600 },
+    ]);
+    const yes = edits.promoteConfirmed(data, d(600));
+    expect([yes.ops, yes.label, yes.done, yes.optimistic]).toEqual([
+      [{ op: "promote_drop", t: 600 }, { op: "confirm_drop", t: 600 }], "Make it a drop", "Made a drop at bar 296.", { kind: "promote", t: 600 },
+    ]);
+    // off the bar line: the engine refuses a confirm there, so it is only made a drop
+    expect(edits.promoteConfirmed(data, { ...d(600), off_downbeat: true }).ops).toEqual([{ op: "promote_drop", t: 600 }]);
+  });
+
   it("split, merge and move a song start", () => {
     const sp = edits.splitSong(data, 1500.6)!;
     expect([sp.ops, sp.label, sp.done, sp.select]).toEqual([[{ op: "split_song", t: 1500 }], "Split song", "Song split at bar 746.", { kind: "boundary", t: 1500 }]);
@@ -111,6 +124,11 @@ describe("optimistic drawing", () => {
     expect(out.drops.map((x) => [x.t, x.visible])).toEqual([[410, true], [600, true], [812, true], [1710, true]]);
     expect(out.parts).toBe(data.parts);
     expect(data.drops[2].t).toBe(810); // input untouched
+  });
+
+  it("marks a dismissed possible drop at once", () => {
+    const out = applyOptimistic(data, [{ kind: "dismiss", t: 600 }]);
+    expect(out.drops.map((x) => [x.t, x.visible, x.dismissed])).toEqual([[410, true, false], [600, false, true], [810, true, false], [1710, true, false]]);
   });
 
   it("draws a moved song boundary at its target", () => {

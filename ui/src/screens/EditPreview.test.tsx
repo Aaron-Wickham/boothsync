@@ -78,9 +78,10 @@ const mkView = (over: Partial<EditView> = {}): EditView => ({
   status: "ready", edit: mkEdit(), settings, effects: FX, footage: {}, blocked_reason: null, warning: null, ...over,
 });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );

@@ -125,7 +125,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
 
   // while dragging, the selected item is drawn at the preview's target: resolve it there
   const shown = useMemo<Selection | null>(() => {
-    if (!selection || !preview || preview.kind === "promote") return selection;
+    if (!selection || !preview || preview.kind === "promote" || preview.kind === "dismiss") return selection;
     const kind = preview.kind === "move" ? "drop" : "boundary";
     return selection.kind === kind && Math.abs(selection.t - preview.from) < 1e-6 ? { ...selection, t: preview.to } : selection;
   }, [selection, preview]);

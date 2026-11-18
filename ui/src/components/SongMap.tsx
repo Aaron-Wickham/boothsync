@@ -340,8 +340,9 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
     });
   }
   for (const d of data.drops) {
-    if (!inView(d.t, d.t, view) || (!d.visible && (hidePossible || hiddenPossible(d, data.drops, view, widthPx)))) continue;
     const current = selectedDrop(selection, d);
+    // Show suggested drops off: the one the Drops › Maybe walk has selected is still drawn
+    if (!inView(d.t, d.t, view) || (!d.visible && ((hidePossible && !current) || hiddenPossible(d, data.drops, view, widthPx)))) continue;
     const name = dropAccessibleName(data, d);
     const head = !d.visible && edit.editable && !possibleHeadHidden(d, data.drops, view, widthPx);
     items.push({

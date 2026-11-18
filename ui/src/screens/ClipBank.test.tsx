@@ -59,9 +59,10 @@ const clip = (id: string, over: Partial<Clip> = {}): Clip => ({
 });
 const result = (clips: Clip[], added: string | null = null, existing: string | null = null): ClipsResult => ({ clips, added, existing });
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -285,7 +286,7 @@ describe("Clips tab", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page"));
     key("KeyC", { key: "C", shiftKey: true });
     expect(await screen.findByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
-    await waitFor(() => expect(screen.getByRole("link", { name: "Drops" })).toHaveAttribute("aria-current", "page"));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page")); // back to the step it came from
   });
 
   it("← → move between the two tabs", async () => {

@@ -246,6 +246,11 @@ describe("summary lines", () => {
       orphanLines({ bars_confirmed: [{ start: 1695, end: 1726, orphaned: true }], drops_confirmed: [{ t: 810, orphaned: true }] }),
     ).toEqual(["Bar lines confirmed in 0:28:15 – 0:28:46: no bar start unsure stretch there now", "Drop time confirmed at 0:13:30: no drop found there now"]);
   });
+  it("an orphaned \"not a drop\" reads as a plain sentence", () => {
+    expect(orphanLines({ drops_dismissed: [{ t: 600, orphaned: true }, { t: 900, orphaned: false }] })).toEqual([
+      "A \u201cnot a drop\u201d you marked no longer matches a suggestion.",
+    ]);
+  });
 });
 
 describe("mapState", () => {

@@ -60,9 +60,10 @@ const mkView = (shots: Shot[] = BASE, effects: EffectSettings = FLASH_OFF, over:
 });
 const FLASH_ON: EffectSettings = FX;
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );

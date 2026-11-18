@@ -87,9 +87,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+/** Cuts: the song map's details panel and the Edit panel (Drops has its own panel since Phase 4a, DropsPanel.test). */
 function renderScreen() {
   return render(
-    <MemoryRouter initialEntries={["/p/p1/timeline"]}>
+    <MemoryRouter initialEntries={["/p/p1/cuts"]}>
       <App />
     </MemoryRouter>,
   );
@@ -154,14 +155,14 @@ describe("Edit panel: generate", () => {
     a.generateEdit.mockReturnValue(res.promise);
     renderScreen();
     const p = within(await panel());
-    expect(screen.getByRole("link", { name: "Cuts" })).not.toHaveAttribute("aria-current");
-    expect(screen.queryByRole("link", { name: "Cuts, done" })).toBeNull();
+    // the panel is on Cuts (the current step); Motion shows the tick, and Cuts does once you move on
+    expect(screen.getByRole("link", { name: "Cuts" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("link", { name: "Motion, done" })).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
     await act(async () => res.resolve(mkView()));
+    expect(await screen.findByRole("link", { name: "Motion, done" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Clips" }));
     expect(await screen.findByRole("link", { name: "Cuts, done" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Motion, done" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Clips" })).toBeInTheDocument();
   });
 
   it("generates from the empty state: Generating… while it runs, then the controls and an announcement", async () => {
