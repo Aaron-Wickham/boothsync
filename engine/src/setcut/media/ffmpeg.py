@@ -6,6 +6,23 @@ import threading
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
+import os
+import shutil
+
+# Where ffmpeg and ffprobe usually live on a Mac. An app opened from the Dock or Finder gets the bare
+# system PATH (/usr/bin:/bin:/usr/sbin:/sbin), which has neither: without these, every file reads as
+# unreadable and setting the master fails.
+TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
+
+
+def ensure_tool_path() -> None:
+    """Add the usual tool folders to PATH when ffmpeg or ffprobe can't be found on it (idempotent)."""
+    if shutil.which("ffprobe") and shutil.which("ffmpeg"):
+        return
+    parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    extra = [d for d in TOOL_DIRS if d not in parts and os.path.isdir(d)]
+    if extra:
+        os.environ["PATH"] = os.pathsep.join(parts + extra)
 
 
 class FFmpegError(RuntimeError):
