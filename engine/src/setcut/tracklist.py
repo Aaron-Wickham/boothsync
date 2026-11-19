@@ -317,17 +317,23 @@ def locate(tracks: list[Track], env: np.ndarray) -> list[Track]:
     """The tracks with `found_*` set where each was clearly found in the set (see the module
     docstring); the most alike first, and none overlapping one already placed by more than
     OVERLAP_MAX of the shorter."""
-    out = [t.model_copy(update={"found_t": None, "found_end": None, "found_score": None}) for t in tracks]
+    # a track found by its own file (setcut.trackfiles) keeps its place: it is surer than any waveform
+    out = [t.model_copy() if t.found_by == "file" else
+           t.model_copy(update={"found_t": None, "found_end": None, "found_score": None, "found_by": None}) for t in tracks]
     hits = []
     for i, t in enumerate(out):
+        if t.found_by == "file":
+            continue
         r = _match(env, t)
         if r is not None and r[2] >= LOCATE_MIN and r[2] - r[3] >= LOCATE_MARGIN:
             hits.append((r[2], i, r[0], r[1]))
-    placed: list[tuple[float, float]] = []
+    placed: list[tuple[float, float]] = [(t.found_t, t.found_end) for t in out
+                                         if t.found_by == "file" and t.found_t is not None and t.found_end is not None]
 
     def place(i: int, s: float, e: float, score: float) -> None:
         placed.append((s, e))
         out[i].found_t, out[i].found_end, out[i].found_score = round(max(0.0, s), 2), round(e, 2), round(score, 3)
+        out[i].found_by = "waveform"
 
     for score, i, s, e in sorted(hits, reverse=True):
         clash = any(min(e, z) - max(s, a) > OVERLAP_MAX * min(e - s, z - a) for a, z in placed)

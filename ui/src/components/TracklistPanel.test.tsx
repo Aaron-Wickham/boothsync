@@ -6,7 +6,7 @@ import { project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() } };
+  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn() } };
 });
 
 import { api } from "../api/client";
@@ -101,5 +101,27 @@ describe("Tracklist", () => {
     await waitFor(() => expect(a.setTracklist).toHaveBeenCalledWith("p1", { url: link }));
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     await waitFor(() => expect(a.disconnectSoundcloud).toHaveBeenCalled());
+  });
+
+  it("finds the track files: picks them, starts the job, shows its progress, then says all were placed", async () => {
+    a.pick.mockResolvedValue({ paths: ["/Users/me/Downloads/set"] });
+    a.addTrackFiles.mockResolvedValue({ id: "j1" } as never);
+    const p = project({ master_audio: { path: "/m.wav" } as never });
+    const { rerender } = render(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add the track files…" }));
+    await waitFor(() => expect(a.pick).toHaveBeenCalledWith("tracks"));
+    await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/Users/me/Downloads/set"]));
+    const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding TTML", error: null } as const;
+    rerender(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Finding TTML · 40%");
+    expect(screen.getByRole("button", { name: "Finding…" })).toBeDisabled();
+    const done = project({ master_audio: { path: "/m.wav" } as never, tracklist: list({ tracks: [
+      { artist: "K.ONE", title: "TTML", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
+      { artist: "B", title: "y", t: null, file: "/x/y.mp3", found_t: 100, found_by: "file" },
+    ] }) });
+    rerender(<TracklistPanel project={done} readOnly={false} onChanged={vi.fn()} jobs={[{ ...job, status: "done", progress: 1 }]} />);
+    expect(screen.getByText(/All 2 found in the set by their own files/)).toBeInTheDocument();
+    expect(screen.getByText(/plays at 11:04 \(its file\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add more track files…" })).toBeEnabled();
   });
 });

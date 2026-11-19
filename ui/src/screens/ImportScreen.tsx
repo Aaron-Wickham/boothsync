@@ -218,7 +218,7 @@ export default function ImportScreen() {
 
       <div className="stack-lg">
         <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
-        {project.master_audio && <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} />}
+        {project.master_audio && <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} jobs={jobs} />}
         {noCameras ? (
           <div className="panel panel-body empty import-empty">
             <p>No cameras yet. Add one for each GoPro you filmed with.</p>

@@ -118,6 +118,8 @@ export const api = {
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body),
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
+  /** find the user's own track files in the set (a job) */
+  addTrackFiles: (id: string, paths: string[]) => request<Job>("POST", `${base(id)}/tracklist/files`, { paths }),
   /** the user's own SoundCloud API key (Artist Pro): whether one is set; the secret never comes back */
   soundcloudStatus: () => request<SoundCloudStatus>("GET", "/api/soundcloud"),
   connectSoundcloud: (client_id: string, client_secret: string) => request<SoundCloudStatus>("PUT", "/api/soundcloud", { client_id, client_secret }),

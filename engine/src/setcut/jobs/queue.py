@@ -34,7 +34,7 @@ class JobCancelled(Exception):
 
 class Job(BaseModel):
     id: str
-    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people"]
+    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks"]
     project_id: str
     target: str | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
