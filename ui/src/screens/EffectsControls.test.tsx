@@ -238,7 +238,7 @@ describe("Use these settings for new projects", () => {
     a.saveDefaultsFromProject.mockResolvedValue({ energy: 1, effects: FX } as never);
     renderScreen();
     const e = await effects();
-    expect(e.getByText("Saves Energy and effects. The camera mix stays with this project.")).toBeInTheDocument();
+    expect(e.queryByText("Saved for new projects.")).toBeNull();
     fireEvent.click(e.getByRole("button", { name: "Use these settings for new projects" }));
     await waitFor(() => expect(e.getByText("Saved for new projects.")).toBeInTheDocument());
     expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1");
@@ -354,7 +354,8 @@ describe("Effects in preview", () => {
     expect(s).toHaveAttribute("aria-checked", "true");
     key("KeyE", { key: "E", shiftKey: true });
     await waitFor(() => expect(s).toHaveAttribute("aria-checked", "false"));
-    expect(screen.getByText("Effects are in the edit but not shown here.")).toBeInTheDocument();
+    // off by choice: no line under the switch (only a reduced-motion Mac gets one)
+    expect(screen.queryByText(/not shown here/)).toBeNull();
     expect(screen.getByTestId("tl-live")).toHaveTextContent("Effects in preview off.");
     fireEvent.click(s);
     await waitFor(() => expect(s).toHaveAttribute("aria-checked", "true"));

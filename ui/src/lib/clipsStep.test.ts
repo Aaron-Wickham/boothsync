@@ -78,13 +78,13 @@ describe("clipsStepDone", () => {
 
 describe("clipsStrip", () => {
   it("says the spec's lines verbatim", () => {
-    expect(clipsStrip({ kind: "empty" }).title).toBe("Make a clip for each drop, or drag across the timeline and press C.");
-    expect(clipsStrip({ kind: "list", count: 6 }).title).toBe("6 clips. Open one to set its length, cuts and framing, then export.");
-    expect(clipsStrip({ kind: "list", count: 1 }).title).toBe("1 clip. Open one to set its length, cuts and framing, then export.");
-    expect(clipsStrip({ kind: "open" }).title).toBe("Set the length on the beat, frame each camera, then export.");
-    expect(clipsStrip({ kind: "exported" }).title).toBe("Exported. Open Premiere and choose File › Import.");
+    expect(clipsStrip({ kind: "empty" }).title).toBe("No clips yet");
+    expect(clipsStrip({ kind: "list", count: 6 }).title).toBe("6 clips");
+    expect(clipsStrip({ kind: "list", count: 1 }).title).toBe("1 clip");
+    expect(clipsStrip({ kind: "open" }).title).toBe("1080×1920 · what Premiere gets");
+    expect(clipsStrip({ kind: "exported" }).title).toBe("Exported · in Premiere, File › Import");
     const first = clipsStrip({ kind: "no-analysis" });
-    expect(first.title).toBe("Find your drops first.");
+    expect(first.title).toBe("Find your drops first");
     expect(first.link).toBe("drops");
   });
   it("says a clip never changes the full set while listing", () => {

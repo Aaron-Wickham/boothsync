@@ -280,7 +280,7 @@ describe("Edit panel: Energy and the camera mix", () => {
     a.patchEditSettings.mockResolvedValue(mkView({ settings: { ...settings, energy: 2 } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("How often it cuts, for the whole set.")).toBeInTheDocument();
+    expect(p.queryByText(/How often it cuts/)).toBeNull();
     expect(p.getByRole("button", { name: "All drops · every 8 beats" })).toBeInTheDocument();
     fireEvent.click(p.getByRole("radio", { name: "Faster" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { energy: 2 }));
@@ -691,10 +691,13 @@ describe("Disabled controls name their reason for every control", () => {
     expect(within(screen.getByTestId("edit-head")).getByText(reason)).toBeInTheDocument();
     await press(75);
     const s = within(inspector());
-    for (const n of ["Lock", "Re-roll", "+ 1 beat", "Split at playhead", "Cam 2 DJ face"]) {
+    for (const n of ["Lock", "Re-roll", "Split at playhead", "Cam 2 DJ face"]) {
       expect(s.getByRole("button", { name: n })).toBeDisabled();
       expect(describedBy(s.getByRole("button", { name: n }))).toContain(reason);
     }
+    const length = s.getByRole("radiogroup", { name: "Cut length in beats" });
+    for (const r of within(length).getAllByRole("radio")) expect(r).toBeDisabled();
+    expect(describedBy(length)).toContain(reason);
     lockKey();
     rerollKey();
     expect(a.patchShots).not.toHaveBeenCalled();

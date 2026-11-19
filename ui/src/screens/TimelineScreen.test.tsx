@@ -975,7 +975,7 @@ describe("Timeline: rows follow the step", () => {
     };
     for (const [step, rows] of Object.entries(want)) {
       const { unmount } = renderAt(`/p/p1/${step}`);
-      await screen.findByText("No cuts yet");
+      await screen.findAllByText("No cuts yet"); // the Cuts row (and, on Cuts, the strip too)
       for (const [row, [lit, size]] of Object.entries(rows)) expect([row, ...look(row)]).toEqual([row, lit, size, lit, size]);
       unmount();
     }
@@ -1199,7 +1199,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const panel = await screen.findByRole("region", { name: "Export" });
     const go = await within(panel).findByRole("button", { name: "Export to Premiere" });
     expect(go).toHaveClass("primary");
-    expect(strip()).toHaveTextContent("Set where the video starts and ends, pick the room sound, then export.");
+    expect(strip()).toHaveTextContent("Set the start, end and room sound, then export");
     expect(strip()).toHaveTextContent("The picture fades up from black and the room sound rises, then hands over to your master as the music starts.");
     expect(within(strip()).queryByRole("button")).toBeNull();
     expect(primaries()).toHaveLength(1);
@@ -1211,7 +1211,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     await screen.findByRole("region", { name: "Export" });
-    await waitFor(() => expect(strip()).toHaveTextContent("Exported. Open Premiere and choose File › Import."));
+    await waitFor(() => expect(strip()).toHaveTextContent("Exported · in Premiere, File › Import"));
     expect(strip()).toHaveTextContent("Change anything and export again: each export is a new file.");
     fireEvent.click(within(strip()).getByRole("button", { name: "Show in Finder" }));
     expect(reveal).toHaveBeenCalledWith("p1", "/e/SET 012 full set.xml");
@@ -1476,9 +1476,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     const s = strip();
     expect(s).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
-    expect(s).toHaveTextContent("4 cuts on the beat. Watch a drop; change what you don't like.");
+    expect(s).toHaveTextContent("4 cuts on the beat");
     expect(within(s).getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
-    const watch = within(s).getByRole("button", { name: "▶ Watch Drop 1" });
+    const watch = within(s).getByRole("button", { name: "▶ Watch drop 1" });
     expect(watch).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
     fireEvent.click(watch);
@@ -1491,7 +1491,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     renderScreen("/p/p1/cuts");
     const panel = await screen.findByRole("region", { name: "Edit controls" });
     expect(within(panel).getByRole("button", { name: "Generate edit" })).toHaveClass("primary");
-    expect(strip()).toHaveTextContent("No cuts yet. Generate edit in the panel, then watch a drop.");
+    expect(strip()).toHaveTextContent("No cuts yet");
     expect(within(strip()).queryByRole("button")).toBeNull();
     expect(primaries()).toHaveLength(1);
   });
@@ -1505,16 +1505,16 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   it("Watch Drop {k} follows the playhead: the next found drop at or after it, else Drop 1", async () => {
     withEdit();
     renderScreen("/p/p1/cuts");
-    await within(await screen.findByRole("region", { name: "Next step" })).findByRole("button", { name: "▶ Watch Drop 1" });
+    await within(await screen.findByRole("region", { name: "Next step" })).findByRole("button", { name: "▶ Watch drop 1" });
     for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" }); // 50, 100, 550 s
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(550, 0);
-    const watch = await within(strip()).findByRole("button", { name: "▶ Watch Drop 2" });
+    const watch = await within(strip()).findByRole("button", { name: "▶ Watch drop 2" });
     fireEvent.click(watch);
     expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(806, 0); // 2 bars before 810
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     fireEvent.keyDown(window, { key: "End", code: "End" });
-    expect(await within(strip()).findByRole("button", { name: "▶ Watch Drop 1" })).toBeInTheDocument(); // past the last: wraps
+    expect(await within(strip()).findByRole("button", { name: "▶ Watch drop 1" })).toBeInTheDocument(); // past the last: wraps
   });
 
   it("with every drop set the strip has no Drops first line", async () => {
@@ -1522,7 +1522,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/cuts");
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    await within(strip()).findByRole("button", { name: "▶ Watch Drop 1" });
+    await within(strip()).findByRole("button", { name: "▶ Watch drop 1" });
     expect(strip()).not.toHaveTextContent("Drops first");
     expect(within(strip()).queryByRole("link", { name: "Go to Drops" })).toBeNull();
   });
@@ -1536,7 +1536,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(panel).queryByRole("button", { name: "Re-roll all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(strip()).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
-    expect(strip()).toHaveTextContent("Motion zooms in and out on every cut, bigger on drops.");
+    expect(strip()).toHaveTextContent("Zooms on every cut, bigger on drops");
     expect(within(strip()).queryByRole("button")).toBeNull();
     expect(primaries()).toHaveLength(0);
   });
@@ -1544,7 +1544,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   it("Motion with a stale edit: a plain Go to Cuts to update the cut", async () => {
     a.getEdit.mockResolvedValue({ status: "stale", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
     renderScreen("/p/p1/motion");
-    expect(await within(await screen.findByRole("region", { name: "Next step" })).findByRole("link", { name: "Go to Cuts to update the cut" })).toHaveAttribute("href", "/p/p1/cuts");
+    expect(await within(await screen.findByRole("region", { name: "Next step" })).findByRole("link", { name: "Update on Cuts" })).toHaveAttribute("href", "/p/p1/cuts");
     expect(primaries()).toHaveLength(0);
   });
 
@@ -1565,7 +1565,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const panel = await screen.findByRole("region", { name: "Clips" });
     expect(await within(panel).findByText(/^No clips yet\./)).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).toBeNull();
-    expect(strip()).toHaveTextContent("Make a clip for each drop, or drag across the timeline and press C.");
+    expect(strip()).toHaveTextContent("No clips yet");
     expect(within(strip()).queryByRole("button")).toBeNull();
     const add = within(panel).getByRole("button", { name: "+ Add a clip for every drop" });
     expect(add).toHaveClass("primary");

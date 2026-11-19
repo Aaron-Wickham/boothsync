@@ -124,7 +124,7 @@ describe("Cuts panel: whole set", () => {
     expect(current(p)).toHaveTextContent("Whole set");
     expect(p.getByText("Editing")).toBeInTheDocument();
     expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
-    expect(p.getByText("How often it cuts, for the whole set.")).toBeInTheDocument();
+    expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line under Energy
     expect(p.getByRole("slider", { name: "Cam 1 Wide target" })).toBeInTheDocument();
     const types = within(p.getByRole("list", { name: "Section types" })).getAllByRole("button").map((b) => b.textContent);
     expect(types).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
@@ -139,11 +139,13 @@ describe("Cuts panel: whole set", () => {
     const p = await panel();
     const plan = p.getByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Even" })).toBeChecked();
-    expect(p.getByText(/Every camera by the mix alone/)).toBeInTheDocument();
+    // what each plan does is its option's tooltip, not a line under it
+    expect(within(plan).getByRole("radio", { name: "Even" })).toHaveAttribute("title", expect.stringMatching(/Every camera by the mix alone/));
+    expect(within(plan).getByRole("radio", { name: "Club" })).toHaveAttribute("title", expect.stringMatching(/the room on every drop/));
     fireEvent.click(within(plan).getByRole("radio", { name: "Club" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { plan: "club" }));
-    expect(await p.findByText(/the room on every drop/)).toBeInTheDocument();
-    expect(p.getByText(/It goes by each camera's role, set on Sync./)).toBeInTheDocument();
+    // the cameras have roles, so the plan works as it says: no warning line
+    expect(p.queryByText(/No camera has a role yet/)).toBeNull();
   });
 
   it("a Section types row opens that kind; the Whole set crumb goes back", async () => {
@@ -350,8 +352,7 @@ describe("Cuts panel: one cut", () => {
     expect(p.getByText("0:06:50.000 – 0:08:20.000")).toBeInTheDocument();
     expect(p.getByText(/^180 beats · 90\.00 s · Liveliness/)).toBeInTheDocument();
     expect(p.getByText("Why here: On the drop")).toBeInTheDocument();
-    expect(p.getByText("180 beats")).toBeInTheDocument();
-    expect(p.getByText("Or drag its edges on the timeline. They snap to the beat.")).toBeInTheDocument();
+    expect(radio(p, "Cut length in beats", "180")).toHaveAttribute("aria-checked", "true");
     expect(p.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
     expect(p.getByRole("button", { name: "Cam 2 DJ face" })).toHaveAttribute("aria-pressed", "false");
     expect(p.getByText("Choosing a camera locks the cut.")).toBeInTheDocument();
@@ -361,19 +362,19 @@ describe("Cuts panel: one cut", () => {
     expect(current(p)).toHaveTextContent("Drop 1 · Song 1");
   });
 
-  it("+ 1 beat sends set_length and the cut reads Locked: set by hand (Review Focus 3)", async () => {
+  it("a length preset sends set_length and the cut reads Locked: set by hand (Review Focus 3)", async () => {
     a.patchShots.mockResolvedValue(mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, end: 500.5, locked: true, cut: "drop" } : i === 3 ? { ...s, start: 500.5, cut: "hand" } : s))));
     renderScreen();
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "+ 1 beat" }));
-    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_length", t: 455, beats: 181 }]));
+    fireEvent.click(radio(p, "Cut length in beats", "16"));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_length", t: 455, beats: 16 }]));
     expect(await p.findByText("Locked: set by hand")).toBeInTheDocument();
-    expect(p.getByText("181 beats")).toBeInTheDocument();
+    expect(radio(p, "Cut length in beats", "181")).toHaveAttribute("aria-checked", "true");
     expect(p.getByRole("button", { name: "Unlock" })).toHaveAttribute("aria-pressed", "true");
     expect(p.getByRole("button", { name: "Re-roll" })).toBeDisabled();
     expect(p.getByText("Unlock it to re-roll.")).toBeInTheDocument();
-    await waitFor(() => expect(live()).toHaveTextContent("Cut 3: 181 beats, locked."));
+    await waitFor(() => expect(live()).toHaveTextContent("Cut 3: 16 beats, locked."));
     // the locked cut carries the dot on the Cuts row
     expect((await shotButtons())[2]).toHaveAccessibleName(/has its own setting, selected\.$/);
   });
@@ -383,7 +384,7 @@ describe("Cuts panel: one cut", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "+ 1 beat" }));
+    fireEvent.click(radio(p, "Cut length in beats", "16"));
     expect(await p.findByRole("alert")).toHaveTextContent("The next cut would be shorter than a beat.");
     expect(screen.getByTestId("edit-head")).not.toHaveTextContent("Not saved");
     a.patchShots.mockResolvedValueOnce(mkView());
@@ -436,7 +437,7 @@ describe("Cuts panel: one cut", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "+ 1 beat" }));
+    fireEvent.click(radio(p, "Cut length in beats", "16"));
     expect(await p.findByText("Locked: set by hand")).toBeInTheDocument();
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
@@ -534,7 +535,7 @@ describe("Cuts panel: review fixes", () => {
     expect(p.getAllByText("Calmer energy starts at every 4 beats. Set Energy to Normal for 2.").length).toBe(2);
   });
 
-  it("a cut's beats are the grid's beats in it, across a tempo change, and +1 beat counts from there", async () => {
+  it("a cut's beats are the grid's beats in it, across a tempo change, and its length shows as a choice", async () => {
     const data = ready();
     const grid = data.grid!;
     // 0.25 s beats from 450 to 500: the drop's first cut (410–500) holds 80 + 200 beats
@@ -546,9 +547,9 @@ describe("Cuts panel: review fixes", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    expect(p.getByText("280 beats")).toBeInTheDocument();
-    fireEvent.click(p.getByRole("button", { name: "+ 1 beat" }));
-    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_length", t: 455, beats: 281 }]));
+    expect(radio(p, "Cut length in beats", "280")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(radio(p, "Cut length in beats", "8"));
+    await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_length", t: 455, beats: 8 }]));
   });
 
   it("the ⋯ menu's Reset camera mix asks like Reset to equal", async () => {
@@ -718,7 +719,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     renderScreen();
     await press(230);
     const p = await panel();
-    fireEvent.click(p.getByRole("button", { name: "+ 1 beat" }));
+    fireEvent.click(radio(p, "Cut length in beats", "16"));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
     const h = within(screen.getByRole("group", { name: "Cuts" })).getByRole("separator", { name: "End of cut" });
     fireEvent.pointerDown(h, { clientX: 250, pointerId: 1, button: 0 });

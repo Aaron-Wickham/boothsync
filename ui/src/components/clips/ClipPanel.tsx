@@ -11,10 +11,7 @@ import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes 
 import {
   exportableClips,
   exportThisWhy,
-  FADE_OUT_CEIL,
   FADE_OUT_FLOOR,
-  FADE_OUT_MAX_S,
-  FADE_OUT_STEP_S,
   NOTHING_TO_EXPORT,
 } from "../../lib/clipsStep";
 import { energyWord } from "../../lib/editPanel";
@@ -23,6 +20,7 @@ import { effectiveMotion, effectiveRate, inScope, scopeWords, type Level } from 
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
+import { Segmented, type RadioOption } from "../../ui/Segmented";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
 import { ClipCrowdSection } from "./ClipCrowd";
@@ -110,39 +108,41 @@ export function motionLine(view: EditView, level: Level, data: Data): string {
 }
 
 const STEPS: { d: number; label: string; name: string }[] = [
-  { d: -BEATS_PER_BAR, label: "− bar", name: "1 bar earlier" },
-  { d: -1, label: "− beat", name: "1 beat earlier" },
-  { d: 1, label: "+ beat", name: "1 beat later" },
-  { d: BEATS_PER_BAR, label: "+ bar", name: "1 bar later" },
+  { d: -BEATS_PER_BAR, label: "⏮ bar", name: "1 bar earlier" },
+  { d: -1, label: "◀ beat", name: "1 beat earlier" },
+  { d: 1, label: "beat ▶", name: "1 beat later" },
+  { d: BEATS_PER_BAR, label: "bar ⏭", name: "1 bar later" },
 ];
 
-/** "Fade out at the end": − value + in half seconds, 0 to 4 s, each a clips op (one undo step). */
+/** The fade out's presets (s); the engine takes 0 to 4 s in half seconds. */
+const FADE_OUT_PRESETS = [0, 1, 2, 3, 4];
+
+/** "Fade out at the end": Off, 1–4 s (and a half-second value in use), each a clips op (one undo step). */
 function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; blockedId?: string; off: boolean }) {
-  const uid = useId();
   const [failed, setFailed] = useState(false);
-  const fade = clip.fade_out_s;
-  const floor = fade <= 1e-6;
-  const ceil = fade >= FADE_OUT_MAX_S - 1e-6;
-  const step = async (d: number) => {
+  const fade = Math.round(clip.fade_out_s * 2) / 2;
+  const choose = async (to: number) => {
     setFailed(false);
-    const to = Math.min(FADE_OUT_MAX_S, Math.max(0, Math.round((fade + d) / FADE_OUT_STEP_S) * FADE_OUT_STEP_S));
     if (!(await hook.setFadeOut(clip.id, to))) setFailed(true);
   };
-  const why = (stopped: boolean, id: string) => [stopped ? id : null, blockedId].filter(Boolean).join(" ") || undefined;
+  const values = [...new Set([...FADE_OUT_PRESETS, fade])].sort((x, y) => x - y);
+  const options: RadioOption<number>[] = values.map((v) => (v === 0 ? { value: 0, label: "Off", title: FADE_OUT_FLOOR } : { value: v, label: secs(v) }));
   return (
     <div className="stack-tight clip-section clip-fade" role="group" aria-label="Fade out at the end">
       <div className="row">
         <span className="strong grow">Fade out at the end</span>
-        <button type="button" className="btn icon-btn export-step" aria-label="Half a second shorter" disabled={off || floor} aria-describedby={why(floor, `${uid}-floor`)} onClick={() => void step(-FADE_OUT_STEP_S)}>
-          −
-        </button>
-        <span className="mono export-value">{secs(fade)}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label="Half a second longer" disabled={off || ceil} aria-describedby={why(ceil, `${uid}-ceil`)} onClick={() => void step(FADE_OUT_STEP_S)}>
-          +
-        </button>
+        <Segmented
+          label="Fade out length"
+          size="sm"
+          options={options}
+          value={fade}
+          onChange={(v) => {
+            if (v !== fade) void choose(v);
+          }}
+          disabled={off}
+          describedBy={blockedId}
+        />
       </div>
-      {floor && <Why id={`${uid}-floor`}>{FADE_OUT_FLOOR}</Why>}
-      {ceil && <Why id={`${uid}-ceil`}>{FADE_OUT_CEIL}</Why>}
       {failed && (
         <p className="save-state danger-text" role="alert">
           Couldn't change the fade out. Try again.
@@ -195,17 +195,14 @@ export function ClipPanel(p: Props) {
       return (
         <div className="row clip-length-row" role="group" aria-label={name}>
           <span className="muted clip-length-name">{name}</span>
-          {STEPS.slice(0, 2).map((s) => (
-            <button key={s.d} type="button" className="btn sm" aria-label={`${name} ${s.name}`} disabled={off} aria-describedby={blockedId} onClick={() => p.onLength(edge, s.d)}>
-              {s.label}
-            </button>
-          ))}
           <span className="mono clip-length-time">{tenths(edge === "start" ? span.start : span.end)}</span>
-          {STEPS.slice(2).map((s) => (
-            <button key={s.d} type="button" className="btn sm" aria-label={`${name} ${s.name}`} disabled={off} aria-describedby={blockedId} onClick={() => p.onLength(edge, s.d)}>
-              {s.label}
-            </button>
-          ))}
+          <span className="clip-nudge">
+            {STEPS.map((s) => (
+              <button key={s.d} type="button" className="btn sm" aria-label={`${name} ${s.name}`} title={`${name} ${s.name}`} disabled={off} aria-describedby={blockedId} onClick={() => p.onLength(edge, s.d)}>
+                {s.label}
+              </button>
+            ))}
+          </span>
         </div>
       );
     };

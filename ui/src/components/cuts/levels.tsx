@@ -101,7 +101,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
             describedBy={c.oneCamera ? energyWhyId : blockedId}
           />
         </div>
-        {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : <p className="muted help">{`How often it cuts, for the whole ${clip ? "clip" : "set"}.`}</p>}
+        {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : null}
       </Asked>
       {!c.oneCamera && (
         <div className="stack-tight">
@@ -109,20 +109,19 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
             <span className="muted term">Shot plan</span>
             <Segmented
               label="Shot plan"
-              options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label }))}
+              options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))}
               value={planOf(s)}
               onChange={(v) => a.setPlan(v as ShotPlan)}
               disabled={!!blockedId}
               describedBy={blockedId ?? `${uid}-plan`}
             />
           </div>
-          <p className="muted help" id={`${uid}-plan`}>
-            {PLANS.find((p) => p.value === planOf(s))?.help}{" "}
-            {planOf(s) !== "even" &&
-              (c.project.cameras.some((m) => m.role && m.role !== "other")
-                ? "It goes by each camera's role, set on Sync."
-                : "No camera has a role yet, so this works like Even. Set roles on Sync.")}
-          </p>
+          {/* only when the plan can't do what it says: no camera has a role */}
+          {planOf(s) !== "even" && !c.project.cameras.some((m) => m.role && m.role !== "other") && (
+            <p className="muted help" id={`${uid}-plan`}>
+              No camera has a role yet, so this works like Even. Set roles on Import.
+            </p>
+          )}
         </div>
       )}
       {!c.oneCamera && c.cams.length > 0 && (
@@ -251,7 +250,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
         <ReasonButton label={`Re-roll ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-roll ${kindName(kind).toLowerCase()}`)} />
         {lockedNote(inKind)}
       </div>
-      <p className="muted help">{`Click a single ${one} or cut to change just that one.`}</p>
+      null
     </div>
   );
 }

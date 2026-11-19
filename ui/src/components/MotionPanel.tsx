@@ -89,7 +89,8 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
       <div className="stack cuts-ladder motion-ladder" data-testid="effects">
         <div className="stack-tight cuts-head">
           <div className="mix-head">
-            <span className="muted term grow">Editing</span>
+            <span className="sr-only">Editing</span>
+            <span className="grow" />
             <span className="save-state muted" data-testid="fx-save">
               {state ?? (
                 <>

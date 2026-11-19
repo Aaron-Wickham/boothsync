@@ -401,19 +401,19 @@ describe("plain words", () => {
     const z = { attention: 0, needsOffset: 0, failed: 0, running: 0, notSynced: 0, unreachable: 0, noMaster: false, etaMin: null };
     const body = "Play each one. If the master and the camera sound like one track, accept it.";
     // attention: no primary; Continue goes through the soft gate
-    expect(syncStrip({ ...z, attention: 1 })).toEqual({ title: "1 recording needs a listen.", body, action: null, enabled: true, reason: "" });
-    expect(syncStrip({ ...z, attention: 3 }).title).toBe("3 recordings need a listen.");
-    expect(syncStrip({ ...z, attention: 3, needsOffset: 1 }).title).toBe("1 recording needs lining up by hand, 2 need a listen.");
-    expect(syncStrip({ ...z, attention: 1, needsOffset: 1 }).title).toBe("1 recording needs lining up by hand.");
+    expect(syncStrip({ ...z, attention: 1 })).toEqual({ title: "1 recording needs a listen", body, action: null, enabled: true, reason: "" });
+    expect(syncStrip({ ...z, attention: 3 }).title).toBe("3 recordings need a listen");
+    expect(syncStrip({ ...z, attention: 3, needsOffset: 1 }).title).toBe("1 recording needs lining up by hand, 2 need a listen");
+    expect(syncStrip({ ...z, attention: 1, needsOffset: 1 }).title).toBe("1 recording needs lining up by hand");
     // failed syncs are not "a listen"
     const f = syncStrip({ ...z, attention: 2, failed: 1 });
-    expect(f.title).toBe("1 recording needs a listen, 1 couldn't sync.");
+    expect(f.title).toBe("1 recording needs a listen, 1 couldn't sync");
     expect(f.body).toBe("Play each one and accept it if it sounds right. For the ones that couldn't sync, press Try again.");
-    expect(syncStrip({ ...z, attention: 2, failed: 2 }).title).toBe("2 recordings couldn't sync.");
-    expect(syncStrip({ ...z, attention: 3, needsOffset: 1, failed: 1 }).title).toBe("1 recording needs lining up by hand, 1 needs a listen, 1 couldn't sync.");
+    expect(syncStrip({ ...z, attention: 2, failed: 2 }).title).toBe("2 recordings couldn't sync");
+    expect(syncStrip({ ...z, attention: 3, needsOffset: 1, failed: 1 }).title).toBe("1 recording needs lining up by hand, 1 needs a listen, 1 couldn't sync");
     // running or reachable-but-never-synced blocks Continue first, whatever needs attention
     const ar = syncStrip({ ...z, attention: 2, needsOffset: 1, running: 4, etaMin: 3 });
-    expect(ar).toMatchObject({ title: "1 recording needs lining up by hand, 1 needs a listen.", action: null, enabled: false, reason: "Waiting for sync" });
+    expect(ar).toMatchObject({ title: "1 recording needs lining up by hand, 1 needs a listen", action: null, enabled: false, reason: "Waiting for sync" });
     expect(ar.body).toBe(`${body} Syncing 4 recordings… About 3 min left.`);
     const an = syncStrip({ ...z, attention: 1, notSynced: 2 });
     expect(an).toMatchObject({ action: null, enabled: false, reason: "2 recordings not synced yet." });
@@ -422,19 +422,19 @@ describe("plain words", () => {
     expect(syncStrip({ ...z, running: 1, notSynced: 2 }).reason).toBe("Waiting for sync");
     expect(syncStrip({ ...z, running: 1 }).title).toBe("Syncing 1 recording…");
     // never synced and nothing running: Sync all is the strip's action
-    expect(syncStrip({ ...z, notSynced: 2 })).toEqual({ title: "2 recordings not synced yet.", body: "Sync all to start.", action: "sync", enabled: false, reason: "2 recordings not synced yet." });
+    expect(syncStrip({ ...z, notSynced: 2 })).toEqual({ title: "2 recordings not synced yet", body: "Sync all to start.", action: "sync", enabled: false, reason: "2 recordings not synced yet." });
     // never synced but out of reach: no block, the soft gate
     // with nothing left to listen to, the strip's Continue is the amber (still through the soft gate)
     expect(syncStrip({ ...z, unreachable: 1 })).toEqual({
-      title: "1 recording can't sync.",
+      title: "1 recording can't sync",
       body: "Its drive is offline or it has no files. Reconnect it on Import, or continue without it.",
       action: "continue",
       enabled: true,
       reason: "",
     });
     // no master: say so first; nothing blocks
-    expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Set the master audio first.", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
-    expect(syncStrip(z)).toEqual({ title: "All checked: continue to Drops.", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
+    expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
+    expect(syncStrip(z)).toEqual({ title: "Every camera synced", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
   });
   it("rerunConfirmText says Sync … again", () => {
     expect(rerunConfirmText({ count: 2, nudges: 1, manualKept: 1, needsConfirm: true })).toBe("Sync 2 recordings again? 1 recording's moves will be replaced. 1 offset set by hand is kept.");

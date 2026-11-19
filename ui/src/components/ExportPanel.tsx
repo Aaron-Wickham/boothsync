@@ -16,11 +16,8 @@ import {
   chaptersPath,
   endsNotes,
   type ErrorWords,
-  ENDS_DEFAULT_S,
   exportErrorText,
   FADE_DEFAULTS,
-  FADE_MIN_S,
-  FADE_STEP_S,
   fadeMax,
   fileName,
   reachText,
@@ -111,70 +108,6 @@ export function useRevealExport(projectId: string) {
   );
 }
 
-/** − value + in one named group, with the line that says why a button stopped. */
-function Stepper({
-  label,
-  term,
-  value,
-  more,
-  less,
-  stepWords,
-  unit,
-  onStep,
-  lessWhy,
-  moreWhy,
-  lessOff,
-  moreOff,
-  extra,
-}: {
-  label: string;
-  term: string;
-  value: number;
-  more: number;
-  less: number;
-  stepWords: string;
-  unit?: string;
-  onStep: (to: number) => void;
-  /** why − stopped (shown while it is disabled) */
-  lessWhy: string | null;
-  /** why + stopped, or why the value moved */
-  moreWhy: string | null;
-  lessOff: boolean;
-  moreOff: boolean;
-  extra?: ReactNode;
-}) {
-  const id = useId();
-  const lessNote = lessOff ? lessWhy : null;
-  const lessId = lessNote ? `${id}-less` : undefined;
-  const moreId = moreWhy ? `${id}-more` : undefined;
-  return (
-    <div className="export-stepper stack-tight" role="group" aria-label={label}>
-      <div className="row">
-        <span className="muted term">{term}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} less`} title={`${stepWords} less`} disabled={lessOff} aria-describedby={lessId} onClick={() => onStep(less)}>
-          −
-        </button>
-        <span className="mono export-value">{secs(value)}</span>
-        <button type="button" className="btn icon-btn export-step" aria-label={`${stepWords} more`} title={`${stepWords} more`} disabled={moreOff} aria-describedby={moreOff ? moreId : undefined} onClick={() => onStep(more)}>
-          +
-        </button>
-        {unit && <span className="muted help">{unit}</span>}
-        {extra}
-      </div>
-      {lessNote && (
-        <p id={lessId} className="muted disabled-reason">
-          {lessNote}
-        </p>
-      )}
-      {moreWhy && (
-        <p id={moreId} className="muted disabled-reason">
-          {moreWhy}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** "The music 0:12 – 33:34 · Change ▾": where MultiCut thinks the music starts and ends, which the start and end
  * count from; the menu moves either edge to the master's own edge or the playhead, or back. */
 function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
@@ -231,48 +164,59 @@ function fmtClock(t: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
-function Ends({ view, patch, music }: { view: ExportView; patch: ExportHook["patch"]; music?: MusicEdges }) {
+/** The start and end presets (whole seconds from the music; the engine takes 0–600). */
+const ENDS_PRESETS = [0, 5, 10, 15, 30];
+
+/** One end as a row of presets; the value in use is always a choice, and one the limits rule out says why in its tooltip. */
+function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"; patch: ExportHook["patch"] }) {
+  const id = useId();
   const eff = view.effective!;
   const lim = view.limits!;
-  const end = (edge: "start" | "end") => {
-    const start = edge === "start";
-    const key: keyof ExportSettings = start ? "lead_s" : "tail_s";
-    const got = start ? eff.lead_s : eff.tail_s;
-    const min = start ? lim.lead_min : lim.tail_min;
-    const max = start ? lim.lead_max : lim.tail_max;
-    const name = start ? "Start" : "End";
-    const why = endsNotes(view, edge);
-    return (
-      <Stepper
-        label={name}
-        term={name}
-        value={got}
-        less={got - 1}
-        more={got + 1}
-        stepWords="One second"
-        unit={start ? "before the music" : "after the music"}
-        onStep={(to) => void patch({ [key]: Math.round(to) })}
-        lessWhy={why.less}
-        moreWhy={why.more}
-        lessOff={got <= min}
-        moreOff={got >= max}
-        extra={
-          view.settings[key] !== ENDS_DEFAULT_S ? (
-            <button type="button" className="btn ghost sm export-reset" aria-label={`${name} back to ${secs(ENDS_DEFAULT_S)}`} onClick={() => void patch({ [key]: ENDS_DEFAULT_S })}>
-              {`↺ ${secs(ENDS_DEFAULT_S)}`}
-            </button>
-          ) : undefined
-        }
-      />
-    );
-  };
+  const start = edge === "start";
+  const key: keyof ExportSettings = start ? "lead_s" : "tail_s";
+  const got = start ? eff.lead_s : eff.tail_s;
+  const min = start ? lim.lead_min : lim.tail_min;
+  const max = start ? lim.lead_max : lim.tail_max;
+  const name = start ? "Start" : "End";
+  const why = endsNotes(view, edge);
+  const where = start ? "before the music" : "after the music";
+  const values = [...new Set([...ENDS_PRESETS, got])].sort((x, y) => x - y);
+  const options: RadioOption<number>[] = values.map((v) => {
+    const low = v < min;
+    const high = v > max;
+    return {
+      value: v,
+      label: secs(v),
+      disabled: low || high,
+      title: low ? `The fades need at least ${secs(min)}.` : high ? (why.more ?? `${secs(max)} at most.`) : `${secs(v)} ${where}`,
+    };
+  });
+  // the engine moved the value from the one asked for: say why (that one stays visible)
+  const moved = view.settings[key] !== got ? (got < view.settings[key] ? why.more : why.less) : null;
+  return (
+    <div className="export-stepper stack-tight" role="group" aria-label={name}>
+      <div className="row">
+        <span className="muted term">{name}</span>
+        <Segmented label={`${name}, seconds ${where}`} size="sm" options={options} value={got} onChange={(v) => void patch({ [key]: v })} describedBy={moved ? id : undefined} />
+      </div>
+      {moved && (
+        <p id={id} className="muted disabled-reason">
+          {moved}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Ends({ view, patch, music }: { view: ExportView; patch: ExportHook["patch"]; music?: MusicEdges }) {
   return (
     <div className="export-section export-ends stack-tight">
-      <h3 className="side-sub">Start and end</h3>
+      <h3 className="side-sub" title="How much of the room before and after the music. You can also drag the handles on the timeline.">
+        Start and end
+      </h3>
       {music && <MusicLine view={view} music={music} />}
-      {end("start")}
-      {end("end")}
-      <p className="muted help">Or drag the handles on the timeline.</p>
+      <EndRow view={view} edge="start" patch={patch} />
+      <EndRow view={view} edge="end" patch={patch} />
     </div>
   );
 }
@@ -349,8 +293,9 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
 
   return (
     <div className="export-section export-room stack-tight">
-      <h3 className="side-sub">Room sound</h3>
-      <p className="muted help">The camera mic you hear before the music starts and after it ends.</p>
+      <h3 className="side-sub" title="The camera mic you hear before the music starts and after it ends.">
+        Room sound
+      </h3>
       <div className={view.cameras.length > 5 ? "seg-wrap" : undefined}>
         <Segmented
           label="Room camera"
@@ -374,10 +319,9 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
           {noListen}
         </p>
       )}
-      <h4 className="export-crowd-title" id={`${why}-crowd`}>
-        Crowd under the music
+      <h4 className="export-crowd-title" id={`${why}-crowd`} title="Keeps a little of the room under your master the whole way through, so the set sounds live.">
+        Crowd
       </h4>
-      <p className="muted help">Keeps a little of the room under your master the whole way through, so the set sounds live.</p>
       <CrowdLevelControl
         label="Crowd under the music"
         level={crowd}
@@ -408,6 +352,9 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
   );
 }
 
+/** fade lengths offered side by side (the engine takes 0.5 to 10 s in half seconds) */
+const FADE_PRESETS = [0.5, 1, 2, 3, 5];
+
 const FADES: { key: keyof typeof FADE_DEFAULTS; label: string; term: string }[] = [
   { key: "picture_fade_s", label: "Picture fade", term: "Picture" },
   { key: "room_fade_s", label: "Room fade", term: "Room" },
@@ -424,25 +371,19 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
         {FADES.map((f) => {
           const v = s[f.key];
           const max = fadeMax(view, f.key);
-          const lessOff = v <= FADE_MIN_S;
-          const moreOff = v + FADE_STEP_S > max + 1e-9;
-          const moreWhy = moreOff ? (f.key === "crossfade_s" || max >= 10 ? `${secs(max)} at most.` : "No longer than the time before or after the music.") : null;
-          const lessWhy = lessOff ? `${secs(FADE_MIN_S)} at least.` : null;
+          const tooLong = f.key === "crossfade_s" || max >= 10 ? `${secs(max)} at most.` : "No longer than the time before or after the music.";
+          const values = FADE_PRESETS.includes(v) ? FADE_PRESETS : [...FADE_PRESETS, v].sort((x, y) => x - y);
           return (
-            <Stepper
-              key={f.key}
-              label={f.label}
-              term={f.term}
-              value={v}
-              less={v - FADE_STEP_S}
-              more={v + FADE_STEP_S}
-              stepWords="Half a second"
-              onStep={(to) => void patch({ [f.key]: Math.round(to * 2) / 2 })}
-              lessWhy={lessWhy}
-              moreWhy={moreWhy}
-              lessOff={lessOff}
-              moreOff={moreOff}
-            />
+            <div key={f.key} className="row export-fade-row">
+              <span className="muted term">{f.term}</span>
+              <Segmented
+                label={f.label}
+                size="sm"
+                value={v}
+                options={values.map((n) => ({ value: n, label: secs(n), disabled: n > max + 1e-9 && n !== v, title: n > max + 1e-9 ? tooLong : undefined }))}
+                onChange={(to) => void patch({ [f.key]: to })}
+              />
+            </div>
           );
         })}
         {changed && (
@@ -587,12 +528,11 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
   return (
     <section className="panel edit-panel export-panel" aria-label="Export">
       <div className="panel-head">
-        <h2 className="grow side-title" tabIndex={-1}>
+        <h2 className="grow side-title" tabIndex={-1} title="The whole set as one sequence, with your cuts, Motion and fades. Your original 4K files stay where they are.">
           Export to Premiere
         </h2>
       </div>
       <div className="panel-body export-body">
-        <p className="muted help">The whole set as one sequence, with your cuts, Motion and fades. Your original 4K files stay where they are.</p>
         {body}
       </div>
     </section>

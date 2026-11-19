@@ -23,7 +23,8 @@ interface Props {
   /** Seconds visible, for the slider's spoken value. */
   visibleS: number;
   onZoomPos: (pos: number) => void;
-  onZoomStep: (dir: 1 | -1) => void;
+  /** − / = step the zoom (the keyboard shortcuts call it; there are no buttons for it) */
+  onZoomStep?: (dir: 1 | -1) => void;
   onFit: () => void;
   canZoom: boolean;
   /** Program / Cameras: null (nothing rendered) until an edit exists. */
@@ -84,13 +85,11 @@ export default function Transport(p: Props) {
             Follow
           </button>
         )}
-        <button type="button" className="btn ghost" aria-label="Zoom out" title="Zoom out (−)" disabled={!p.canZoom} onClick={() => p.onZoomStep(-1)}>
-          −
-        </button>
         <input
           type="range"
           className="zoom-slider"
           aria-label="Zoom"
+          title="Zoom (− and = keys)"
           aria-valuetext={`${p.visibleS.toFixed(1)} s visible`}
           min={0}
           max={1000}
@@ -98,9 +97,6 @@ export default function Transport(p: Props) {
           disabled={!p.canZoom}
           onChange={(e) => p.onZoomPos(Number(e.target.value))}
         />
-        <button type="button" className="btn ghost" aria-label="Zoom in" title="Zoom in (=)" disabled={!p.canZoom} onClick={() => p.onZoomStep(1)}>
-          +
-        </button>
         {p.views}
         <button type="button" className="btn" disabled={!p.canZoom} onClick={p.onFit}>
           Fit

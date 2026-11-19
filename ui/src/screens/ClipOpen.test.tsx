@@ -252,7 +252,7 @@ describe("one clip open", () => {
     const crumbs = () => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
     expect(crumbs()).toEqual(["Whole clip"]);
     expect(p.queryByText("Section types")).toBeNull();
-    expect(p.getByText("How often it cuts, for the whole clip.")).toBeInTheDocument();
+    expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line: the Energy choices say it
     // one cut: Whole clip › its section › the cut, no "All drops" between
     const lane = within(screen.getByRole("group", { name: "Cuts" }));
     fireEvent.click(lane.getAllByRole("button", { name: /^Cut 3, / })[0]);
