@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
-import { describeError, plainJobError } from "../lib/errors";
+import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { checkedByUser, openWarn, reasonText } from "../lib/reasons";
@@ -665,13 +665,12 @@ export default function SyncInspector(props: Props) {
         {failedJob && (
           <div className="notice error sync-failed" role="alert">
             <div className="grow">
-              <p>{plainJobError("sync", failedJob.error)}</p>
-              {failedJob.error && (
-                <details className="reason-why warn-more">
-                  <summary>Details</summary>
-                  <pre className="mono">{failedJob.error}</pre>
-                </details>
-              )}
+              <p>{plainJobError("sync", failedJob.error, camera.label)}</p>
+              <details className="reason-why warn-more">
+                <summary>Details</summary>
+                <p>{jobErrorReason(failedJob.error)}</p>
+                {failedJob.error && <pre className="mono">{failedJob.error}</pre>}
+              </details>
             </div>
             {/* the row's one amber action, unless its old result can still be accepted */}
             <button type="button" className={stored === "needs_review" || lineUpShown ? "btn" : "btn primary"} disabled={readOnly || rerunning} onClick={() => void rerun()}>

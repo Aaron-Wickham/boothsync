@@ -132,7 +132,7 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
     };
   }
   if (recs.length === 0) {
-    return { ...base, action: "camera", title: "Add a camera's footage.", body: "One camera per GoPro you filmed with. Then add its files or its folder." };
+    return { ...base, action: "camera", title: "Add a camera's footage.", body: "One per camera you filmed with. Then add its files or its folder." };
   }
   if (online.length === 0) {
     return { ...base, action: "continue", enabled: false, reason: r.reason.text, title: "Connect your footage drive.", body: "All recordings are offline." };

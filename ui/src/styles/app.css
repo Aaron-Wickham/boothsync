@@ -1371,3 +1371,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .tracklist-sc > .term { min-width: 80px; line-height: var(--ctl-h); }
 .tracklist-sc .soundcloud-key { padding-top: 0; border-top: 0; }
 .tracklist-short { align-items: center; gap: var(--sp-2); }
+.job-row .job-line .progress-bar { flex: 1; min-width: 40px; }
+.job-row .job-title { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-amount { font-size: var(--fs-sm); flex: none; }
+.job-row .job-line .job-title + .btn { margin-left: auto; }

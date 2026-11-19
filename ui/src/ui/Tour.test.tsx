@@ -36,28 +36,28 @@ describe("Tour", () => {
     expect(ring!.style.width).toBe("108px");
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
   });
 
   it("auto-opens when unseen, steps through, Skip marks seen and it stays closed on remount", async () => {
     const { unmount } = render(<Host />);
-    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Skip tour" }));
-    expect(screen.queryByText("2 of 2")).toBeNull();
+    expect(screen.queryByText("Step 2 of 2")).toBeNull();
     expect(localStorage.getItem("setcut:tour:t1")).not.toBeNull();
     unmount();
     render(<Host />);
-    expect(screen.queryByText("1 of 2")).toBeNull();
+    expect(screen.queryByText("Step 1 of 2")).toBeNull();
   });
   it("auto-open leaves focus alone; Esc closes and marks seen; start() focuses the card", async () => {
     render(<Host />);
     expect(screen.getByRole("button", { name: "Next" })).not.toHaveFocus();
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByText("1 of 2")).toBeNull();
+    expect(screen.queryByText("Step 1 of 2")).toBeNull();
     expect(localStorage.getItem("setcut:tour:t1")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Replay" }));
     expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
@@ -74,7 +74,7 @@ describe("Tour", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
     expect(fn).toHaveBeenCalled();
-    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
   });
   it("still works when localStorage throws", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
@@ -84,8 +84,8 @@ describe("Tour", () => {
       throw new Error("blocked");
     });
     render(<Host />);
-    expect(screen.getByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Skip tour" }));
-    expect(screen.queryByText("1 of 2")).toBeNull();
+    expect(screen.queryByText("Step 1 of 2")).toBeNull();
   });
 });

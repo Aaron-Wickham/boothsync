@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { Link, useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
@@ -35,7 +34,6 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
   /** Nothing to list: jobs of removed recordings and cameras are already filtered out of the groups. */
   const empty = !groups.running.length && !groups.queued.length && !groups.failed.length && !groups.cancelled.length && !groups.doneCount;
   const title = `Jobs${project ? ` · ${project.name}` : ""}`;
-  const onImport = useLocation().pathname.endsWith("/import");
 
   // Keyboard users opening with ⇧J land inside the popover; Esc (the Popover) returns focus to the button.
   useEffect(() => {
@@ -59,33 +57,39 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
 
   const row = (j: Job) => {
     const title = jobTitle(j, project);
+    // "GOPRO 1 · proxy": the camera first, the job's kind after; the full title (with the file) on hover
+    const [kind, cam] = title.split(" · ");
+    const short = cam ? `${cam} · ${kind.toLowerCase()}` : kind;
     const live = j.status === "running" || j.status === "queued";
     const eta = stats.jobEta[j.id];
+    const pct = Math.round(Math.min(1, Math.max(0, j.progress)) * 100);
     return (
       <li key={j.id} className="job-row">
-        <span className="job-title">{title}</span>
-        {(live || j.status === "failed") && (
-          <div className="job-line">
-            <JobProgress job={j} label={title} />
-            {live && (
-              <span className="mono muted">
-                {Math.round(j.progress * 100)}%{eta != null && <span className="job-eta"> ~{eta} min</span>}
+        <div className="job-line">
+          <span className="job-title" title={title}>
+            {short}
+          </span>
+          {live && (
+            <>
+              <ProgressBar pct={j.status === "queued" ? 0 : pct} label={title} />
+              <span className="mono muted job-amount">
+                {j.status === "queued" ? (
+                  "waiting"
+                ) : (
+                  <>
+                    {pct}%{eta != null && <span className="job-eta"> · {eta} min</span>}
+                  </>
+                )}
               </span>
-            )}
-            {live && (
-              <button className="btn ghost" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(() => api.cancelJob(j.id))}>
+              <button className="btn ghost inline-btn" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(() => api.cancelJob(j.id))}>
                 Cancel
               </button>
-            )}
-            {j.status === "failed" && retryButton(j, title)}
-          </div>
-        )}
-        {j.status === "cancelled" && (
-          <div className="job-line">
-            <span className="progress-msg grow">Cancelled.</span>
-            {retryButton(j, title)}
-          </div>
-        )}
+            </>
+          )}
+          {j.status === "failed" && retryButton(j, title)}
+          {j.status === "cancelled" && retryButton(j, title)}
+        </div>
+        {j.status === "failed" && <JobProgress job={j} label={title} />}
       </li>
     );
   };
@@ -121,19 +125,7 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
         <h2 ref={heading} tabIndex={-1}>
           {title}
         </h2>
-        {empty && (
-          <p className="muted">
-            Nothing is running. Jobs show up here when you add footage
-            {project && !onImport ? (
-              <>
-                {" on Import. "}
-                <Link to={`/p/${project.id}/import`}>Go to Import</Link>
-              </>
-            ) : (
-              "."
-            )}
-          </p>
-        )}
+        {empty && <p className="muted">Nothing running</p>}
         {group("Running", groups.running)}
         {group(`Queued (${groups.queued.length})`, groups.queued)}
         {group("Failed", groups.failed)}

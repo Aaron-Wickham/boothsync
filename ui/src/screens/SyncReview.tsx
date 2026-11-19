@@ -12,9 +12,10 @@ import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { needsAttention } from "../lib/status";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { CONTINUE_GATE_TITLE, continueGateText, type GateNeed, nextToReview, rerunConfirmText, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
+import { continueGateLines, continueGateTitle, type GateNeed, nextToReview, rerunConfirmLines, rerunPlan, reviewOrder, rowStatus, syncStrip } from "../lib/syncReview";
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
+import { EmptyState } from "../ui/EmptyState";
 import { MenuButton } from "../ui/Menu";
 import { NextStepStrip } from "../ui/NextStepStrip";
 import { Tour, useTour } from "../ui/Tour";
@@ -257,6 +258,8 @@ export default function SyncReview() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // the file only when its camera has more than one recording (which one?)
+  const gateItems = gateRows.map((r) => ({ camera: r.camera.label, file: r.camera.recordings.length > 1 ? stemText(recordingLabel(r.recording, r.camera, project)) : null, need: gateNeed(r) }));
   const sel = rows.find((r) => r.recording.id === selected);
   const nextId = selected ? nextToReview(rows.map((r) => r.recording.id), selected, new Set(attentionRows.map((r) => r.recording.id))) : null;
   const nextRow = nextId ? rows.find((r) => r.recording.id === nextId) : undefined;
@@ -350,10 +353,16 @@ export default function SyncReview() {
       )}
 
       {noRecordings ? (
-        <div className="panel panel-body empty">
-          <p>
-            Nothing to review yet. <Link to={`/p/${project.id}/import`}>Add footage on Import</Link>.
-          </p>
+        <div className="panel panel-body">
+          <EmptyState
+            icon="footage"
+            title="No footage yet"
+            action={
+              <Link className="btn" to={`/p/${project.id}/import`}>
+                Go to Import
+              </Link>
+            }
+          />
         </div>
       ) : (
         <div ref={splitRef} className="sync-split" style={paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}>
@@ -412,14 +421,14 @@ export default function SyncReview() {
             setRerunError(null);
           }}
         >
-          {rerunConfirmText(plan)}
+          <Lines lines={rerunConfirmLines(plan)} />
         </ConfirmDialog>
       )}
       {gateOpen && (
         <ConfirmDialog
-          title={CONTINUE_GATE_TITLE}
-          confirmLabel="Continue anyway"
-          cancelLabel="Go back"
+          title={continueGateTitle(gateItems)}
+          confirmLabel="Continue"
+          cancelLabel="Check them"
           tone="default"
           onConfirm={() => {
             setGateOpen(false);
@@ -430,9 +439,23 @@ export default function SyncReview() {
             if (gateRows[0]) open(gateRows[0].recording.id);
           }}
         >
-          {continueGateText(gateRows.map((r) => ({ camera: r.camera.label, file: stemText(recordingLabel(r.recording, r.camera, project)), need: gateNeed(r) })))}
+          <Lines lines={continueGateLines(gateItems)} />
         </ConfirmDialog>
       )}
+    </>
+  );
+}
+
+/** Short lines in a dialog's body (one <p>): one per line, no sentences. */
+function Lines({ lines }: { lines: string[] }) {
+  return (
+    <>
+      {lines.map((l, i) => (
+        <span key={i} className="dialog-line">
+          {l}
+          {i < lines.length - 1 && <br />}
+        </span>
+      ))}
     </>
   );
 }

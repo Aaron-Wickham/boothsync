@@ -241,7 +241,7 @@ export default function ImportScreen() {
           <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
           {noCameras ? (
             <div className="panel panel-body empty import-empty">
-              <p>No cameras yet. Add one for each GoPro you filmed with.</p>
+              <p>No cameras yet. Add one for each camera you filmed with.</p>
               {addButton}
             </div>
           ) : (

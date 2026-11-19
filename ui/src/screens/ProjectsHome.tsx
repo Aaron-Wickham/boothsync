@@ -285,9 +285,7 @@ export default function ProjectsHome() {
 
         {empty && (
           <div className="panel panel-pad">
-            <EmptyState title="Start your first project">
-              Make one project per set, on the drive with your footage. You'll add the master audio and each camera next.
-            </EmptyState>
+            <EmptyState icon="project" title="Start your first project" hint="Make one project per set, on the drive with your footage. You'll add the master audio and each camera next." />
           </div>
         )}
 

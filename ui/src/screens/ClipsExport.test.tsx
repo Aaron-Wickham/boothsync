@@ -366,11 +366,11 @@ describe("the list's export (carried review fixes)", () => {
 });
 
 describe("the Clips tour", () => {
-  it("opens once with a clip open: the clips, the handles, framing and export", async () => {
+  it("opens once with a clip open: the clips, the length and framing", async () => {
     localStorage.removeItem("setcut:tour:clips");
     renderAt();
     expect(await screen.findByRole("dialog", { name: "Your clips" })).toBeInTheDocument();
-    for (const n of ["Length on the beat", "Framing", "Export"]) {
+    for (const n of ["Length", "Framing"]) {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Next" }));
       expect(await screen.findByRole("dialog", { name: n })).toBeInTheDocument();
     }

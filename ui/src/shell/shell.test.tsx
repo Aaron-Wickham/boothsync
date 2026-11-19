@@ -326,25 +326,21 @@ describe("jobs button and popover", () => {
     expect(await screen.findByRole("button", { name: /No jobs/ })).toBeInTheDocument();
   });
 
-  it("with no jobs the popover says Nothing is running, and off Import links to Import", async () => {
+  it("with no jobs the popover says only Nothing running", async () => {
     renderAt("/p/p1/sync");
     await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
-    let pop = screen.getByRole("dialog", { name: /Jobs/ });
-    expect(within(pop).getByText(/^Nothing is running\./)).toBeInTheDocument();
-    fireEvent.click(within(pop).getByRole("link", { name: "Go to Import" }));
-    expect(where()).toBe("/p/p1/import");
-    await userEvent.click(screen.getByRole("button", { name: /No jobs/ }));
-    pop = screen.getByRole("dialog", { name: /Jobs/ });
-    expect(within(pop).getByText(/^Nothing is running\./)).toBeInTheDocument();
-    expect(within(pop).queryByRole("link", { name: "Go to Import" })).toBeNull();
+    const pop = screen.getByRole("dialog", { name: /Jobs/ });
+    expect(within(pop).getByText("Nothing running")).toBeInTheDocument();
+    expect(within(pop).queryByRole("link")).toBeNull();
+    expect(within(pop).queryByText(/show up here/)).toBeNull();
   });
 
-  it("jobs of a removed recording leave the popover saying Nothing is running", async () => {
+  it("jobs of a removed recording leave the popover saying Nothing running", async () => {
     projectJobs.mockResolvedValue([job("old", { kind: "proxy", target: "removed-rec", status: "failed", error: "boom" })]);
     renderAt("/p/p1/import");
     await userEvent.click(await screen.findByRole("button", { name: /No jobs/ }));
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
-    expect(within(pop).getByText(/^Nothing is running\./)).toBeInTheDocument();
+    expect(within(pop).getByText("Nothing running")).toBeInTheDocument();
   });
 
   it("shows count and overall percent, no ETA before 20 s, ETA after", async () => {
@@ -382,7 +378,10 @@ describe("jobs button and popover", () => {
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
     expect(btn).toHaveAttribute("aria-controls", pop.id);
     for (const h of ["Running", "Queued (1)", "Failed", "Done (1)"]) expect(within(pop).getByText(h)).toBeInTheDocument();
-    expect(within(pop).getByText("Proxy · Cam 1 · r1")).toBeInTheDocument();
+    // one row each: "Cam 1 · proxy", the full title (with the file) on hover
+    const runRow = within(pop).getByRole("progressbar", { name: "Proxy · Cam 1 · r1" }).closest("li")!;
+    expect(within(runRow as HTMLElement).getByText("Cam 1 · proxy")).toHaveAttribute("title", "Proxy · Cam 1 · r1");
+    expect(within(pop).getByText("waiting")).toBeInTheDocument();
     expect(within(pop).getByText("moov atom not found")).toBeInTheDocument();
 
     await userEvent.click(within(pop).getAllByRole("button", { name: /^Cancel/ })[0]);
@@ -840,7 +839,6 @@ describe("review fixes", () => {
     const pop = screen.getByRole("dialog", { name: /Jobs/ });
     expect(within(pop).getByText("Cancelled (1)")).toBeInTheDocument();
     expect(within(pop).queryByText("Failed")).toBeNull();
-    expect(within(pop).getByText("Cancelled.")).toBeInTheDocument();
     expect(within(pop).getByRole("button", { name: /^Try again/ })).toBeInTheDocument();
   });
 
@@ -856,7 +854,7 @@ describe("review fixes", () => {
     expect(pop.querySelector(".job-eta")).toBeNull();
     vi.setSystemTime(new Date("2026-11-16T12:00:30Z"));
     await send({ type: "job", job: at(0.4) });
-    expect(pop.querySelector(".job-eta")).toHaveTextContent("~1 min");
+    expect(pop.querySelector(".job-eta")).toHaveTextContent("· 1 min");
   });
 
   it("announces every completion in order, including identical messages, with the error line (13)", async () => {

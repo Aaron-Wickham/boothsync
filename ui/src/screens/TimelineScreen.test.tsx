@@ -683,11 +683,11 @@ describe("Timeline: states", () => {
   it("no cameras: invites adding footage; the master lane still renders", async () => {
     a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
     renderScreen();
-    const empty = await screen.findByText(/Nothing on the timeline yet\./);
-    expect(empty.closest(".notice")).not.toBeNull();
+    const empty = await screen.findByRole("heading", { name: "No footage yet" });
+    expect(empty.closest('[role="status"]')).not.toBeNull();
     // above the transport
     expect(empty.compareDocumentPosition(screen.getByRole("timer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add footage on Import" })).toHaveAttribute("href", "/p/p1/import");
+    expect(screen.getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
     expect(screen.getByTestId("master-lane")).toBeInTheDocument();
   });
 
@@ -1631,9 +1631,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   });
 
   for (const [id, path, name, first, rest] of [
-    ["cuts", "cuts", "Cuts", "The Cuts row", ["Where you are", "Section types", "A cut's length", "Re-roll"]],
-    ["motion", "motion", "Motion", "The Motion row", ["Where you are", "Motion on or off, and how strong", "A cut's own Motion"]],
-    ["export", "export", "Export", "Where the video starts and ends", ["Room sound", "Export to Premiere"]],
+    ["cuts", "cuts", "Cuts", "The Cuts row", ["Section tiles", "A cut"]],
+    ["motion", "motion", "Motion", "The Motion row", ["Off / Low / Medium / High"]],
+    ["export", "export", "Export", "Start and end", ["Room sound", "Export to Premiere"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {
       localStorage.removeItem(`setcut:tour:${id}`);
