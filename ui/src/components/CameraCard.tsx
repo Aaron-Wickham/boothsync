@@ -17,7 +17,7 @@ import RecordingRow from "./RecordingRow";
 
 
 /** One frame of the camera's footage, once a recording has a proxy. */
-function CamPicture({ project, camera }: { project: Project; camera: Camera }) {
+export function CamPicture({ project, camera }: { project: Project; camera: Camera }) {
   const ready = camera.recordings.filter((r) => r.proxy_path);
   // changes when the footage does, so the browser asks again
   const v = ready.map((r) => r.id).join(".");
