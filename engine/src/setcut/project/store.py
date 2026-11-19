@@ -125,6 +125,14 @@ class ProjectStore:
         self.save(project)
         return project
 
+    def rename_in_registry(self, project_id: str, name: str) -> None:
+        """The registry's display name for a project (its folder on disk keeps its name)."""
+        registry = self._registry()
+        if project_id not in registry:
+            raise KeyError(f"unknown project: {project_id}")
+        registry[project_id]["name"] = name
+        _atomic_write(_registry_path(), json.dumps(registry, indent=2))
+
     def save(self, p: Project) -> None:
         _atomic_write(self.project_dir(p.id) / "project.json", p.model_dump_json(indent=2))
 

@@ -96,8 +96,9 @@ export default function SettingsScreen() {
         <div className="settings-row">
           <span className="term">Projects</span>
           {health && (
-            <span className="mono path grow" title={`${health.default_project_dir}\nNew projects are made here unless you pick another folder.`}>
-              {shortPath(health.default_project_dir)}
+            <span className="mono path path-tail grow" title={`${health.default_project_dir}\nNew projects are made here unless you pick another folder.`}>
+              {/* a long path gives way at its start: the folder's own name stays in view */}
+              <span dir="ltr">{shortPath(health.default_project_dir)}</span>
             </span>
           )}
           {health && app?.reveal && (

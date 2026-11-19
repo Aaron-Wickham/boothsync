@@ -115,6 +115,8 @@ export const api = {
   createProject: (name: string, folder?: string) =>
     request<Project>("POST", "/api/projects", folder ? { name, folder } : { name }),
   getProject: (id: string) => request<Project>("GET", base(id)),
+  /** the display name only: the project's folder on disk keeps its name */
+  renameProject: (id: string, name: string) => request<Project>("PATCH", base(id), { name }),
   projectJobs: (id: string) => request<Job[]>("GET", `${base(id)}/jobs`),
   setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */

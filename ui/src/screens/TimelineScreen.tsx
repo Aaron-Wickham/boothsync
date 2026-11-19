@@ -1993,6 +1993,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onSummary={openSummary}
           keyRef={dropsKey}
           announce={map.announce}
+          onUndo={history.undo}
         />
       )}
       {master !== "unset" && !shotSide && showSongMapSide && (

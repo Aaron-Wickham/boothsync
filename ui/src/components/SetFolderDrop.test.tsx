@@ -99,4 +99,14 @@ describe("SetFolderDrop", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Choose the folder instead.");
     expect(a.sortFolder).not.toHaveBeenCalled();
   });
+
+  it("a set folder from New project is sorted straight away, never imported until Start import", async () => {
+    render(<SetFolderDrop project={project} readOnly={false} onChanged={vi.fn()} initialFolder="/Volumes/T7/SET 014" />);
+    expect(await screen.findByRole("region", { name: /Found in “SET 014”/ })).toBeInTheDocument();
+    expect(a.sortFolder).toHaveBeenCalledTimes(1);
+    expect(a.sortFolder).toHaveBeenCalledWith("p1", "/Volumes/T7/SET 014");
+    expect(a.pick).not.toHaveBeenCalled();
+    expect(a.setMaster).not.toHaveBeenCalled();
+    expect(a.importFiles).not.toHaveBeenCalled();
+  });
 });

@@ -29,6 +29,9 @@ describe("Settings", () => {
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect SoundCloud…" })).toBeInTheDocument();
     expect(screen.getByText("~/.setcut/projects")).toBeInTheDocument();
+    // a long path gives way at its start (left ellipsis); the full path is the tooltip
+    expect(screen.getByText("~/.setcut/projects").parentElement).toHaveClass("path-tail");
+    expect(screen.getByText("~/.setcut/projects").parentElement).toHaveAttribute("title", expect.stringContaining("/Users/me/.setcut/projects"));
     expect(screen.getByText("Ready · Apple GPU")).toBeInTheDocument();
     expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
     expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();

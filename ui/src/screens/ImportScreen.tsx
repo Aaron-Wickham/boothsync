@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
@@ -135,6 +135,8 @@ export default function ImportScreen() {
   const noCameras = project.cameras.length === 0;
   // a new set: the folder drop is the way in (its button is the amber one)
   const fresh = noCameras && !project.master_audio;
+  // the set folder picked in New project (router state): sorted straight away by SetFolderDrop
+  const setFolder = (useLocation().state as { setFolder?: string } | null)?.setFolder ?? null;
   const addButton = (
     <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : "+ Add camera"}
@@ -235,7 +237,7 @@ export default function ImportScreen() {
         </p>
       )}
 
-      {fresh && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} />}
+      {fresh && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} />}
       <div className={`import-layout${project.master_audio ? " with-side" : ""}`}>
         <div className="stack-lg import-main">
           <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
