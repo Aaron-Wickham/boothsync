@@ -474,6 +474,14 @@ class Track(BaseModel):
     artist: str | None = None
     title: str
     t: float | None = None  # where it starts in the set (master seconds), when the list says
+    # from SoundCloud: the track's length and its public waveform (peak per 1/n of the track)
+    duration_s: float | None = None
+    waveform: list[int] | None = None
+    # where its waveform was found in the set (setcut.tracklist.locate): start and end (master s),
+    # how alike (0-1); None = not looked for, or not found clearly enough
+    found_t: float | None = None
+    found_end: float | None = None
+    found_score: float | None = None
 
 
 class Tracklist(BaseModel):
@@ -482,6 +490,11 @@ class Tracklist(BaseModel):
     tracks: list[Track] = Field(default_factory=list)
     source: str | None = None  # "paste" or the SoundCloud link it came from
     complete: bool = True  # False: some names are placeholders (SoundCloud shared only the first few)
+
+    def placeholder(self, i: int) -> bool:
+        """A "Track n" stand-in for a name SoundCloud didn't share."""
+        t = self.tracks[i]
+        return t.artist is None and t.title == f"Track {i + 1}" and not self.complete
 
     def name(self, i: int) -> str:
         t = self.tracks[i]

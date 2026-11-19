@@ -53,7 +53,7 @@ def test_soundcloud_names_come_from_the_page_and_missing_ones_are_placeholders()
         {"title": "Disclosure - Latch &amp; more", "user": {"username": "someone"}},
         {"id": 3},  # SoundCloud sends only ids after the first few
     ])
-    tracks, complete, title = tracks_from_hydration(page)
+    tracks, complete, title, _ = tracks_from_hydration(page)
     assert [(t.artist, t.title) for t in tracks] == [("Fred again..", "Delilah"), ("Disclosure", "Latch & more"), (None, "Track 3")]
     assert complete is False and title == "Live at the booth"
     with pytest.raises(TracklistError, match="public"):
@@ -143,3 +143,49 @@ def test_put_and_delete_the_tracklist(client):
     assert bad.status_code == 400 and bad.json()["error"] == "invalid_tracklist"
     assert client.delete(f"/api/projects/{pid}/tracklist").status_code == 200
     assert client.get(f"/api/projects/{pid}").json()["tracklist"] is None
+
+
+# ------------------------------------------------------------------ finding tracks by their waveform
+
+from setcut.analysis.effective import song_names  # noqa: E402
+from setcut.analysis.effective import EffectiveSong  # noqa: E402
+from setcut.tracklist import keep_waveforms, locate  # noqa: E402
+
+
+def shape(seconds, seed):
+    """A track's level over time: random sections of loud and quiet, each 8-24 s."""
+    rng = np.random.default_rng(seed)
+    out = []
+    while len(out) < seconds:
+        out += [float(rng.uniform(20, 140))] * int(rng.integers(8, 24))
+    return np.array(out[:seconds])
+
+
+def test_tracks_are_found_where_their_waveform_plays_even_out_of_list_order():
+    a, b, c = shape(240, 1), shape(300, 2), shape(200, 3)
+    env = np.concatenate([a, b, c]) / 140  # the set plays a, then b, then c
+    tracks = [Track(title="C", duration_s=200, waveform=[int(x) for x in np.interp(np.linspace(0, 199, 1800), np.arange(200), c)]),
+              Track(title="A", duration_s=240, waveform=[int(x) for x in np.interp(np.linspace(0, 239, 1800), np.arange(240), a)]),
+              Track(title="Unknown")]
+    out = locate(tracks, env)
+    assert abs(out[0].found_t - 540) <= 3 and abs(out[1].found_t - 0) <= 3
+    assert out[0].found_score > 0.9 and out[2].found_t is None
+
+
+def test_a_song_is_named_after_the_track_found_in_it_and_list_order_is_trusted_only_when_it_holds():
+    songs = [EffectiveSong(id=f"s{i}", start=i * 100.0, end=(i + 1) * 100.0, bpm=128) for i in range(3)]
+    # found: "Last" plays first; the list is not in play order, so "Middle" (not found) names nothing
+    tl = Tracklist(tracks=[Track(title="Middle"), Track(title="First", found_t=100, found_end=195),
+                           Track(title="Last", found_t=0, found_end=98)])
+    assert song_names(songs, tl) == ["Last", "First", None]
+    # found in list order: the one left takes its place by the list
+    tl = Tracklist(tracks=[Track(title="One", found_t=0, found_end=99), Track(title="Two"),
+                           Track(title="Three", found_t=205, found_end=300)])
+    assert song_names(songs, tl) == ["One", "Two", "Three"]
+
+
+def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
+    old = Tracklist(tracks=[Track(artist="A", title="x", duration_s=200, waveform=[1] * 100)], source="https://soundcloud.com/a/sets/b")
+    new = Tracklist(tracks=[Track(artist="a", title="X"), Track(artist="B", title="y")], source="paste")
+    kept = keep_waveforms(new, old)
+    assert kept.tracks[0].waveform == [1] * 100 and kept.tracks[0].duration_s == 200 and kept.tracks[1].waveform is None

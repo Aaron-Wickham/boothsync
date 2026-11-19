@@ -62,6 +62,8 @@ export default function TracklistPanel({ project, readOnly, onChanged }: { proje
   const fromSc = !!tl?.source && tl.source !== "paste";
   const timed = !!tl && tl.tracks.length > 1 && tl.tracks.every((t) => t.t != null);
   const shown = tl ? (more ? tl.tracks : tl.tracks.slice(0, SHOWN)) : [];
+  const listened = !!tl && tl.tracks.some((t) => t.waveform?.length);
+  const foundN = tl ? tl.tracks.filter((t) => t.found_t != null).length : 0;
   return (
     <section className="panel panel-body stack import-tracklist" aria-labelledby={titleId}>
       <div className="row">
@@ -90,13 +92,20 @@ export default function TracklistPanel({ project, readOnly, onChanged }: { proje
               ? "Each song starts at its track's time, and takes its name. The chapters are ready."
               : "The set is split into exactly this many songs by how they sound, each named from the list. Check the splits on Drops."}
           </p>
+          {listened && (
+            <p className="muted help">{`Found ${foundN} of ${tl.tracks.length} in the set by their sound; those name the song where they play, whatever the playlist order.`}</p>
+          )}
           {!tl.complete && (
             <p className="drops-chip">SoundCloud only shared the first few names; the rest read “Track n”. Edit to paste the full list.</p>
           )}
           <ol className="tracklist-rows">
             {shown.map((t, i) => (
               <li key={i}>
-                {t.t != null && <span className="mono muted">{fmt(t.t)}</span>} {trackName(t)}
+                {t.t != null && <span className="mono muted">{`${fmt(t.t)} `}</span>}
+                {trackName(t)}
+                {listened && (
+                  <span className="muted">{t.found_t != null ? ` · plays at ${fmt(t.found_t)}` : t.waveform?.length ? " · not found by sound" : ""}</span>
+                )}
               </li>
             ))}
           </ol>
