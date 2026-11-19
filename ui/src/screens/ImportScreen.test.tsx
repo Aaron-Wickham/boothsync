@@ -85,6 +85,25 @@ const masterCard = async () => within(await screen.findByRole("region", { name: 
 // a variable path: Vite rewrites a literal new URL(..., import.meta.url) into a served asset URL
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
 const appCss = read("../styles/app.css");
+type Scope = ReturnType<typeof within>;
+type User = Pick<typeof userEvent, "click">;
+/** a camera's ⋯ menu item (Add files…, Paste a path…, Details, Remove camera…) */
+const camMenu = async (c: Scope, camName: string, item: string, user: User = userEvent) => {
+  await user.click(c.getByRole("button", { name: `Actions for ${camName}` }));
+  await user.click(c.getByRole("menuitem", { name: item }));
+};
+/** the role palette, opened from the tag on the camera's picture */
+const rolePalette = async (c: Scope, user: User = userEvent) => {
+  await user.click(c.getByRole("button", { name: /^Role: / }));
+  return within(c.getByRole("dialog", { name: "Camera role" }));
+};
+const roleTag = (c: Scope) => c.getByRole("button", { name: /^Role: / });
+/** the master card's ⋯ menu item (Replace…, Paste a path…, Project format…) */
+const masterMenu = async (item: string, user: User = userEvent) => {
+  const m = within(screen.getByRole("region", { name: "Master audio" }));
+  await user.click(m.getByRole("button", { name: "Master audio actions" }));
+  await user.click(m.getByRole("menuitem", { name: item }));
+};
 const onePrimary = () => expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
 
 describe("Import screen", () => {
@@ -115,11 +134,14 @@ describe("Import screen", () => {
     expect(within(card("Cam 1")).queryByText("Weak match")).toBeNull();
   });
 
-  it("keeps a fine row quiet and notes a clock-placed one", async () => {
+  it("keeps a fine camera folded; its details note a clock-placed recording quietly", async () => {
     const quiet = { ...sync("ok", 0.9), reasons: [{ code: "placed_by_clock", short: "Placed by camera clock", detail: "d", level: "info" }, { code: "low_agreement", short: "Old doubt", detail: "d", level: "warn" }] } as const;
     a.getProject.mockResolvedValue(set012({ sync: { r1: { ...quiet, reasons: [...quiet.reasons] }, r2: sync("ok", 0.9) } }));
     renderScreen();
     const c1 = within(await screen.findByRole("region", { name: "Cam 1" }));
+    expect(c1.getByText("Synced")).toBeInTheDocument();
+    expect(c1.queryByText("r1.MP4")).toBeNull();
+    await camMenu(c1, "Cam 1", "Details");
     expect(c1.queryByText("Old doubt")).toBeNull();
     expect(c1.getByRole("img", { name: "Note: placed using camera clock" })).toBeInTheDocument();
   });
@@ -144,18 +166,20 @@ describe("Import screen", () => {
     });
     renderScreen();
     const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-    await userEvent.selectOptions(c.getByLabelText("Role"), "crowd");
+    expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
+    await userEvent.click((await rolePalette(c)).getByRole("button", { name: "Crowd" }));
     expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { role: "crowd" });
-    expect(c.getByLabelText("Role")).toHaveValue("crowd");
+    expect(c.queryByRole("dialog", { name: "Camera role" })).toBeNull();
+    expect(roleTag(c)).toHaveAccessibleName("Role: Crowd");
   });
 
   it("reverts the role and says why when saving fails", async () => {
     a.patchCamera.mockRejectedValue(new ApiError(500, "boom", "disk full"));
     renderScreen();
     const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-    await userEvent.selectOptions(c.getByLabelText("Role"), "crowd");
+    await userEvent.click((await rolePalette(c)).getByRole("button", { name: "Crowd" }));
     expect(await c.findByText("Couldn't save the role. disk full")).toBeInTheDocument();
-    expect(c.getByLabelText("Role")).toHaveValue("wide");
+    expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
   });
 
   it("renames a camera on Enter, reverts on Esc and on empty", async () => {
@@ -195,21 +219,23 @@ describe("Import screen", () => {
   });
 
   describe("role and motion", () => {
-    it("lists the presets, this project's custom roles, then New role…", async () => {
+    it("the palette shows the presets, this project's custom roles, then + New role; the current one is pressed", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [{ ...cam("Cam 1", [rec("r1")], "c1"), role: "Balcony" }, cam("Cam 2", [gp()], "c2")] }));
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      const opts = within(c.getByLabelText("Role")).getAllByRole("option").map((o) => o.textContent);
-      expect(opts).toEqual(["Wide", "Decks", "DJ face", "Crowd", "Booth side", "Behind the DJ", "Other", "Balcony", "New role…"]);
-      expect(c.getByLabelText("Role")).toHaveValue("Balcony");
+      expect(roleTag(c)).toHaveAccessibleName("Role: Balcony");
+      const p = await rolePalette(c);
+      expect(p.getAllByRole("button").map((o) => o.textContent)).toEqual(["Wide", "Decks", "DJ face", "Crowd", "Booth side", "Behind the DJ", "Other", "Balcony", "+ New role"]);
+      expect(p.getByRole("button", { name: "Balcony" })).toHaveAttribute("aria-pressed", "true");
+      expect(p.getByRole("button", { name: "Wide" })).toHaveAttribute("aria-pressed", "false");
     });
 
-    it("New role… opens a 40-character input; Enter saves the trimmed name", async () => {
+    it("+ New role opens a 40-character input; Enter saves the trimmed name", async () => {
       a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      await user.click((await rolePalette(c, user)).getByRole("button", { name: "+ New role" }));
       const input = c.getByLabelText("Role name");
       expect(input).toHaveFocus();
       expect(input).toHaveAttribute("maxlength", "40");
@@ -222,15 +248,17 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      const newRole = async () => user.click((await rolePalette(c, user)).getByRole("button", { name: "+ New role" }));
+      await newRole();
       await user.type(c.getByLabelText("Role name"), "Bal{Escape}");
-      expect(c.getByLabelText("Role")).toHaveValue("wide");
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
+      expect(roleTag(c)).toHaveFocus();
+      await newRole();
       await user.type(c.getByLabelText("Role name"), "   {Enter}");
-      expect(c.getByLabelText("Role")).toHaveValue("wide");
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
+      await newRole();
       await user.tab();
-      expect(c.getByLabelText("Role")).toHaveValue("wide");
+      expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
       expect(a.patchCamera).not.toHaveBeenCalled();
     });
 
@@ -238,7 +266,7 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      await user.click((await rolePalette(c, user)).getByRole("button", { name: "+ New role" }));
       const input = c.getByLabelText("Role name");
       await user.type(input, "Bal");
       // simulate a browser that blurs the input as it is removed
@@ -248,7 +276,7 @@ describe("Import screen", () => {
       await user.keyboard("{Escape}");
       fireEvent.blur(input);
       expect(a.patchCamera).not.toHaveBeenCalled();
-      expect(c.getByLabelText("Role")).toHaveFocus();
+      expect(roleTag(c)).toHaveFocus();
     });
 
     it("Tab out of the role input saves once and leaves focus on the next control", async () => {
@@ -256,12 +284,12 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      await user.click((await rolePalette(c, user)).getByRole("button", { name: "+ New role" }));
       await user.type(c.getByLabelText("Role name"), "Balcony");
       await user.tab();
       expect(a.patchCamera).toHaveBeenCalledTimes(1);
       expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { role: "Balcony" });
-      expect(c.getByLabelText("Motion")).toHaveFocus();
+      expect(c.getByRole("button", { name: "Rename Cam 1" })).toHaveFocus();
     });
 
     it("Enter saves once even if a blur follows", async () => {
@@ -269,7 +297,7 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      await user.click((await rolePalette(c, user)).getByRole("button", { name: "+ New role" }));
       const input = c.getByLabelText("Role name");
       await user.type(input, "Balcony{Enter}");
       fireEvent.blur(input);
@@ -281,20 +309,25 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.selectOptions(c.getByLabelText("Role"), "New role…");
+      await user.click((await rolePalette(c, user)).getByRole("button", { name: "+ New role" }));
       await user.type(c.getByLabelText("Role name"), "Balcony{Enter}");
       expect(await c.findByText("Couldn't save the role. Too long")).toBeInTheDocument();
-      expect(c.getByLabelText("Role")).toHaveValue("wide");
+      expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
     });
 
-    it("Motion offers gimbal and an info tip says it isn't the Motion effect", async () => {
+    it("Motion is Fixed, Handheld or Gimbal side by side in the details, each explained on hover, and saves at once", async () => {
+      a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      const opts = within(c.getByLabelText("Motion")).getAllByRole("option").map((o) => o.textContent);
-      expect(opts).toEqual(["Fixed (tripod or stand)", "Handheld or moving", "Gimbal or stabilised"]);
-      await user.click(c.getByRole("button", { name: "About Motion" }));
-      expect(screen.getByText("How steady this camera is. MultiCut uses it to judge shaky footage; it isn't the Motion effect.")).toBeInTheDocument();
+      expect(c.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
+      await camMenu(c, "Cam 1", "Details", user);
+      const motion = within(c.getByRole("radiogroup", { name: "Motion" }));
+      expect(motion.getAllByRole("radio").map((o) => o.textContent)).toEqual(["Fixed", "Handheld", "Gimbal"]);
+      expect(motion.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
+      expect(motion.getByRole("radio", { name: "Gimbal" })).toHaveAttribute("title", "On a gimbal or stabilised");
+      await user.click(motion.getByRole("radio", { name: "Handheld" }));
+      expect(a.patchCamera).toHaveBeenCalledWith("p1", "c1", { motion: "mobile" });
     });
   });
 
@@ -413,7 +446,7 @@ describe("Import screen", () => {
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
       expect(screen.getByText("master.wav")).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      await masterMenu("Replace…", user);
       const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
       expect(
         within(dlg).getByText(
@@ -435,7 +468,7 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
-      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      await masterMenu("Replace…", user);
       const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
       expect(
         within(dlg).getByText(
@@ -454,7 +487,7 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
-      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      await masterMenu("Replace…", user);
       const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
       expect(dlg).toHaveTextContent("Your 2 song map edits are kept with the old master and come back if you switch back.");
     });
@@ -465,12 +498,12 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
-      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      await masterMenu("Replace…", user);
       const dlg = await screen.findByRole("dialog", { name: "Replace master audio with Master 2.wav?" });
       expect(dlg).not.toHaveTextContent("song map edit");
     });
 
-    it("saves the project format straight away", async () => {
+    it("saves the project format straight away from side-by-side choices; the cameras' own rate is named on hover", async () => {
       const one = (settings = { width: 3840, height: 2160, fps: { num: 30000, den: 1001 } }) =>
         set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("ok") }, settings });
       a.getProject.mockResolvedValue(one());
@@ -480,13 +513,14 @@ describe("Import screen", () => {
       });
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
-      await userEvent.click(screen.getByRole("button", { name: /Project format/ }));
-      expect(screen.getByText("(from most common camera rate)")).toBeInTheDocument();
-      await userEvent.selectOptions(screen.getByLabelText("Frame rate"), "25");
+      await masterMenu("Project format…");
+      const rate = within(screen.getByRole("radiogroup", { name: "Frame rate" }));
+      expect(rate.getByRole("radio", { name: "29.97" })).toHaveAttribute("title", "Most of your cameras");
+      await userEvent.click(rate.getByRole("radio", { name: "25" }));
       expect(a.patchSettings).toHaveBeenCalledWith("p1", { fps: { num: 25, den: 1 } });
-      await userEvent.selectOptions(screen.getByLabelText("Resolution"), "1920×1080");
+      await userEvent.click(within(screen.getByRole("radiogroup", { name: "Resolution" })).getByRole("radio", { name: "1080p" }));
       expect(a.patchSettings).toHaveBeenCalledWith("p1", { width: 1920, height: 1080 });
-      expect(screen.queryByText("(from most common camera rate)")).not.toBeInTheDocument();
+      await waitFor(() => expect(within(screen.getByRole("radiogroup", { name: "Frame rate" })).getByRole("radio", { name: "25" })).toHaveAttribute("aria-checked", "true"));
     });
 
     it("an offline master shows a badge", async () => {
@@ -517,30 +551,34 @@ describe("Import screen", () => {
       expect(a.addCamera).toHaveBeenCalled();
     });
 
-    it("a camera with no footage shows its own empty state", async () => {
+    it("a camera with no footage shows its own empty state: its add buttons, out in the open", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 3", [], "c3")], sync: {} }));
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 3" }));
-      expect(c.getByText("Add files or a folder from this camera.")).toBeInTheDocument();
-      expect(c.getByText("No footage yet")).toBeInTheDocument();
+      expect(c.getByText("No footage").closest(".cam-status")).toHaveClass("tone-muted");
+      expect(c.getByRole("button", { name: "Add files…" })).toBeInTheDocument();
+      expect(c.getByRole("button", { name: "Add folder…" })).toBeInTheDocument();
     });
 
-    it("Add files picks and imports; the button reads Waiting for Finder meanwhile; cancel does nothing", async () => {
+    it("Add files (⋯) picks and imports; the add items wait while Finder is open; cancel does nothing", async () => {
       a.importFiles.mockResolvedValue(job("j9", { kind: "import", target: "c1" }));
       let finish: (v: { paths: string[] }) => void = () => {};
       a.pick.mockReturnValue(new Promise((r) => (finish = r)));
       renderScreen();
+      const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await userEvent.click(c.getByRole("button", { name: "Add files…" }));
-      expect(c.getByRole("button", { name: "Waiting for Finder…" })).toBeDisabled();
-      expect(c.getByRole("button", { name: "Add folder…" })).toBeDisabled();
+      await camMenu(c, "Cam 1", "Add files…", user);
       expect(c.getByText("The Finder picker may be behind this window.")).toBeInTheDocument();
+      await user.click(c.getByRole("button", { name: "Actions for Cam 1" }));
+      expect(c.getByRole("menuitem", { name: "Add files…" })).toBeDisabled();
+      expect(c.getByRole("menuitem", { name: "Add folder…" })).toBeDisabled();
+      await user.keyboard("{Escape}");
       await act(async () => finish({ paths: ["/a/GX010021.MP4", "/a/GX020021.MP4"] }));
       expect(a.pick).toHaveBeenCalledWith("files");
       expect(a.importFiles).toHaveBeenCalledWith("p1", "c1", ["/a/GX010021.MP4", "/a/GX020021.MP4"]);
       a.pick.mockResolvedValue({ paths: [] });
-      await userEvent.click(c.getByRole("button", { name: "Add folder…" }));
-      await waitFor(() => expect(c.getByRole("button", { name: "Add folder…" })).toBeEnabled());
+      await camMenu(c, "Cam 1", "Add folder…", user);
+      await waitFor(() => expect(c.queryByText("The Finder picker may be behind this window.")).toBeNull());
       expect(a.pick).toHaveBeenLastCalledWith("folder");
       expect(a.importFiles).toHaveBeenCalledTimes(1);
     });
@@ -550,7 +588,7 @@ describe("Import screen", () => {
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.queryByLabelText("Path for Cam 1")).not.toBeInTheDocument();
-      await userEvent.click(c.getByRole("button", { name: "Paste a path…" }));
+      await camMenu(c, "Cam 1", "Paste a path…");
       const input = c.getByLabelText("Path for Cam 1");
       expect(input).toHaveFocus();
       await userEvent.type(input, "/Volumes/T7/nope{Enter}");
@@ -561,17 +599,17 @@ describe("Import screen", () => {
       await userEvent.type(input, "/Volumes/T7/GOPRO 1{Enter}");
       expect(a.importFiles).toHaveBeenLastCalledWith("p1", "c1", ["/Volumes/T7/GOPRO 1"]);
       await waitFor(() => expect(c.queryByLabelText("Path for Cam 1")).not.toBeInTheDocument());
-      expect(c.getByRole("button", { name: "Paste a path…" })).toHaveFocus();
+      expect(c.getByRole("button", { name: "Actions for Cam 1" })).toHaveFocus();
     });
 
-    it("Esc in the revealed path field folds it and returns focus to Paste a path…", async () => {
+    it("Esc in the revealed path field folds it and returns focus to the camera's ⋯", async () => {
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await user.click(c.getByRole("button", { name: "Paste a path…" }));
+      await camMenu(c, "Cam 1", "Paste a path…", user);
       await user.type(c.getByLabelText("Path for Cam 1"), "/x{Escape}");
       expect(c.queryByLabelText("Path for Cam 1")).not.toBeInTheDocument();
-      expect(c.getByRole("button", { name: "Paste a path…" })).toHaveFocus();
+      expect(c.getByRole("button", { name: "Actions for Cam 1" })).toHaveFocus();
     });
 
     it("a camera with no recordings shows the path field straight away", async () => {
@@ -582,13 +620,12 @@ describe("Import screen", () => {
       expect(c.queryByRole("button", { name: "Paste a path…" })).not.toBeInTheDocument();
     });
 
-    it("an import in progress replaces the recording list with its progress", async () => {
+    it("an import in progress shows its progress; the card says it is reading", async () => {
       a.projectJobs.mockResolvedValue([job("j1", { kind: "import", target: "c1", progress: 0.4, message: "Reading 14 files…" })]);
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByText("Reading 14 files…")).toBeInTheDocument();
-      expect(c.getByText("r1.MP4")).toBeInTheDocument();
-      expect(c.getByText("Synced")).toBeInTheDocument();
+      expect(c.getByText("Reading files").closest(".cam-status")).toHaveClass("tone-running");
     });
 
     it("a failed import says so in plain words, keeps the engine text under Details, and Try again re-runs the same paths", async () => {
@@ -596,7 +633,7 @@ describe("Import screen", () => {
       a.pick.mockResolvedValue({ paths: ["/a/GX010021.MP4"] });
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await userEvent.click(c.getByRole("button", { name: "Add files…" }));
+      await camMenu(c, "Cam 1", "Add files…");
       await waitFor(() => expect(a.importFiles).toHaveBeenCalledTimes(1));
       const failed = job("j9", { kind: "import", target: "c1", status: "failed", error: "ffprobe exited 1" });
       a.projectJobs.mockResolvedValue([failed]);
@@ -626,15 +663,15 @@ describe("Import screen", () => {
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 2" });
       await user.click(screen.getByRole("button", { name: "Actions for Cam 2" }));
-      const menu = screen.getByRole("menu");
-      const item = within(menu).getByRole("menuitem", { name: "Remove camera" });
-      expect(item).toHaveFocus();
+      const menu = within(screen.getByRole("menu"));
+      expect(menu.getByRole("menuitem", { name: "Add files…" })).toHaveFocus();
       const spy = vi.fn();
       window.addEventListener("keydown", spy);
       await user.keyboard("{ArrowDown}");
+      expect(menu.getByRole("menuitem", { name: "Add folder…" })).toHaveFocus();
       await user.keyboard("{End}");
       window.removeEventListener("keydown", spy);
-      expect(item).toHaveFocus();
+      expect(menu.getByRole("menuitem", { name: "Remove camera" })).toHaveFocus();
       expect(spy).not.toHaveBeenCalled(); // the menu's keys never reach the screen
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("menu")).toBeNull();
@@ -708,7 +745,7 @@ describe("Import screen", () => {
       expect(appCss).toMatch(/\.warnings li \{[^}]*align-items: center/);
     });
 
-    it("a colour the user set reads in plain words; Change offers GP-Log, Normal colour and Let MultiCut decide", async () => {
+    it("a colour the user set reads in plain words; GP-Log, Normal colour and Let MultiCut decide sit side by side", async () => {
       const set = gp();
       set.color_override = "gp_log";
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Cam 2", [set], "c2")] }));
@@ -717,13 +754,11 @@ describe("Import screen", () => {
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 2" }));
       expect(c.getByText("Colour: GP-Log, set by you.")).toBeInTheDocument();
+      const profile = () => within(c.getByRole("radiogroup", { name: "Colour profile for GX010044" }));
       const choose = async (item: string) => {
-        await user.click(c.getByRole("button", { name: "Change colour for GX010044" }));
-        await user.click(screen.getByRole("menuitem", { name: item }));
+        await user.click(profile().getByRole("radio", { name: item }));
       };
-      await user.click(c.getByRole("button", { name: "Change colour for GX010044" }));
-      expect(screen.getByRole("menuitem", { name: "GP-Log" })).toHaveAttribute("aria-current", "true");
-      await user.keyboard("{Escape}");
+      expect(profile().getByRole("radio", { name: "GP-Log" })).toHaveAttribute("aria-checked", "true");
       await choose("Normal colour");
       expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard");
       await choose("Let MultiCut decide");
@@ -843,7 +878,7 @@ describe("Import screen", () => {
       expect(tryProxy).toHaveTextContent("Try again");
       const c2 = within(screen.getByRole("region", { name: "Cam 2" }));
       expect(c2.getByRole("button", { name: "Try again: sync for GX010044" })).toHaveTextContent("Try again");
-      expect(c2.getByRole("button", { name: "Change colour for GX010044" })).toHaveTextContent("Change");
+      expect(c2.getByRole("radiogroup", { name: "Colour profile for GX010044" })).toBeInTheDocument();
     });
 
     it("the row's ⋯ offers Try again for a failed job", async () => {
@@ -864,8 +899,11 @@ describe("Import screen", () => {
       expect(await screen.findByText("Synced 1 of 2")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "1 needs a listen ›" })).toHaveAttribute("href", "/p/p1/sync");
       expect(screen.getByRole("button", { name: "Continue to Sync" })).toBeEnabled();
-      // the row badge says it the same way (5)
-      expect(within(screen.getByRole("region", { name: "Cam 2" })).getByText("Needs a listen")).toHaveClass("badge", "review");
+      // the card and the row badge say it the same way (5)
+      const c2 = within(screen.getByRole("region", { name: "Cam 2" }));
+      const said = c2.getAllByText("Needs a listen");
+      expect(said.some((el) => el.classList.contains("badge") && el.classList.contains("review"))).toBe(true);
+      expect(said.some((el) => el.closest(".cam-status.tone-review"))).toBe(true);
       expect(screen.queryByText("Needs review")).toBeNull();
     });
 
@@ -873,6 +911,8 @@ describe("Import screen", () => {
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: sync("manual", 0) } }));
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      expect(c.getByText("Synced")).toBeInTheDocument(); // set by hand counts as synced; the card stays folded
+      await camMenu(c, "Cam 1", "Details");
       expect(c.getByText("Set by hand")).toBeInTheDocument();
       expect(c.queryByText(/confidence/)).not.toBeInTheDocument();
       expect(c.queryByText("0%")).not.toBeInTheDocument();
@@ -910,27 +950,30 @@ describe("Import screen", () => {
       expect(await c.findByText("Proxy queued")).toBeInTheDocument();
     });
 
-    it("an offline recording says Offline once and is muted", async () => {
+    it("an offline recording says Offline once on its row and is muted", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r9", { offline: true, proxy_path: null })], "c1")], sync: {} }));
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      expect(c.getAllByText("Offline")).toHaveLength(1);
-      expect(c.getByText("Not synced")).toBeInTheDocument();
+      const row = within(c.getByText("r9.MP4").closest("li")!);
+      expect(row.getAllByText("Offline")).toHaveLength(1);
+      expect(row.getByText("Not synced")).toBeInTheDocument();
+      expect(c.getAllByText("Offline").some((el) => el.closest(".cam-status.tone-muted"))).toBe(true); // the card's own line
       expect(screen.getByText(/All recordings are offline\. Connect the drive\./)).toBeInTheDocument();
     });
 
-    it("summarises a camera with a mono duration only", async () => {
+    it("summarises a camera with its length (mono) and a status, nothing more", async () => {
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByText("1:40")).toHaveClass("mono");
-      expect(c.getByText(/1 recording/).closest("span.grow")).not.toHaveClass("mono");
+      expect(c.queryByText(/1 recording/)).toBeNull();
+      expect(c.getByText("Synced").closest(".cam-status")).toHaveClass("tone-ok");
     });
 
     it("normalises a pasted path with quotes and escapes", async () => {
       a.importFiles.mockResolvedValue(job("j9", { kind: "import", target: "c1" }));
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
-      await userEvent.click(c.getByRole("button", { name: "Paste a path…" }));
+      await camMenu(c, "Cam 1", "Paste a path…");
       await userEvent.type(c.getByLabelText("Path for Cam 1"), "'/Volumes/T7/Sets/#012/Cam 1'{Enter}");
       expect(a.importFiles).toHaveBeenCalledWith("p1", "c1", ["/Volumes/T7/Sets/#012/Cam 1"]);
     });
@@ -958,12 +1001,13 @@ describe("Import screen", () => {
       expect(screen.getAllByRole("button", { name: "+ Add camera" }).filter((b) => b.classList.contains("primary"))).toHaveLength(1);
     });
 
-    it("hides the frame-rate hint when it is not the most common camera rate", async () => {
+    it("names no frame rate as the cameras' own when there are no cameras", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
       renderScreen();
       await screen.findByText("No cameras yet. Add one for each GoPro you filmed with.");
-      await userEvent.click(screen.getByRole("button", { name: /Project format/ }));
-      expect(screen.queryByText("(from most common camera rate)")).not.toBeInTheDocument();
+      await masterMenu("Project format…");
+      const rate = within(screen.getByRole("radiogroup", { name: "Frame rate" }));
+      expect(rate.getAllByRole("radio").filter((r) => r.getAttribute("title"))).toHaveLength(0);
     });
   });
 
@@ -978,7 +1022,7 @@ describe("Import screen", () => {
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
       const before = a.getProject.mock.calls.length;
-      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      await masterMenu("Replace…", user);
       await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Replace and re-sync" }));
       expect(await screen.findByText("Master audio set, but sync didn't start. queue full")).toBeInTheDocument();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -995,20 +1039,20 @@ describe("Import screen", () => {
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
-      await user.click(screen.getByRole("button", { name: "Replace…" }));
+      await masterMenu("Replace…", user);
       await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Replace and re-sync" }));
       expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Replacing…" })).toBeDisabled();
       await act(async () => done(set012()));
     });
 
-    it("a pasted replacement path survives Cancel and folds away after Replace", async () => {
+    it("a pasted replacement path (from ⋯) survives Cancel and folds away after Replace, focus back on ⋯", async () => {
       a.setMaster.mockResolvedValue(set012());
       renderScreen();
       const user = userEvent.setup();
       await screen.findByRole("region", { name: "Cam 1" });
       const m = await masterCard();
       expect(m.queryByLabelText("Path to a replacement master")).toBeNull();
-      await user.click(m.getByRole("button", { name: "Paste a path…" }));
+      await masterMenu("Paste a path…", user);
       const input = m.getByLabelText("Path to a replacement master");
       expect(input).toHaveFocus();
       await user.type(input, "/new/Master 2.wav{Enter}");
@@ -1018,17 +1062,17 @@ describe("Import screen", () => {
       await user.type(input, "{Enter}");
       await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Replace and re-sync" }));
       await waitFor(() => expect(m.queryByLabelText("Path to a replacement master")).toBeNull());
-      expect(m.getByRole("button", { name: "Paste a path…" })).toHaveFocus();
+      expect(m.getByRole("button", { name: "Master audio actions" })).toHaveFocus();
     });
 
-    it("the replacement path field folds on Esc; with no master it is always open (19)", async () => {
+    it("the replacement path field folds on Esc, focus back on ⋯ (19)", async () => {
       renderScreen();
       const user = userEvent.setup();
       const m = await masterCard();
-      await user.click(m.getByRole("button", { name: "Paste a path…" }));
+      await masterMenu("Paste a path…", user);
       await user.type(m.getByLabelText("Path to a replacement master"), "/x{Escape}");
       expect(m.queryByLabelText("Path to a replacement master")).toBeNull();
-      expect(m.getByRole("button", { name: "Paste a path…" })).toHaveFocus();
+      expect(m.getByRole("button", { name: "Master audio actions" })).toHaveFocus();
     });
 
     it("with no master the path field shows straight away (19)", async () => {
@@ -1036,10 +1080,10 @@ describe("Import screen", () => {
       renderScreen();
       const m = await masterCard();
       expect(m.getByLabelText("Path to the master audio")).toBeInTheDocument();
-      expect(m.queryByRole("button", { name: "Paste a path…" })).toBeNull();
+      expect(m.queryByRole("button", { name: "Master audio actions" })).toBeNull();
     });
 
-    it("after a first master is pasted, focus lands on Paste a path…, not the page", async () => {
+    it("after a first master is pasted, focus lands on the master's ⋯, not the page", async () => {
       a.getProject.mockResolvedValueOnce(set012({ master_audio: null, sync: {} })).mockResolvedValue(set012());
       a.setMaster.mockResolvedValue(set012());
       a.resync.mockResolvedValue([]);
@@ -1047,7 +1091,7 @@ describe("Import screen", () => {
       renderScreen();
       const m = await masterCard();
       await user.type(m.getByLabelText("Path to the master audio"), "/m.wav{Enter}");
-      await waitFor(() => expect(m.getByRole("button", { name: "Paste a path…" })).toHaveFocus());
+      await waitFor(() => expect(within(screen.getByRole("region", { name: "Master audio" })).getByRole("button", { name: "Master audio actions" })).toHaveFocus());
     });
 
     it("the button reads Setting master… (not Waiting for Finder) while the master is applied", async () => {
@@ -1259,22 +1303,25 @@ describe("Import screen", () => {
       expect(appCss).toMatch(/\.counts-link\s*\{[^}]*min-height:\s*var\(--hit-min\)/);
     });
 
-    it("the strip is sticky inside the workspace", () => {
-      expect(appCss).toMatch(/\.import-strip\s*\{[^}]*position:\s*sticky/);
+    it("the top line (title, progress, next step) is sticky inside the workspace", () => {
+      expect(appCss).toMatch(/\.import-top\s*\{[^}]*position:\s*sticky/);
     });
   });
 
   describe("project format", () => {
-    it("is folded into a closed Project format disclosure with a summary", async () => {
+    it("is folded behind a short summary on the master line that toggles it", async () => {
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
-      const toggle = screen.getByRole("button", { name: /Project format/ });
+      const toggle = screen.getByRole("button", { name: "4K · 29.97" });
       expect(toggle).toHaveAttribute("aria-expanded", "false");
-      expect(toggle).toHaveTextContent("3840×2160 · 29.97 fps");
-      expect(screen.getByLabelText("Resolution")).not.toBeVisible();
+      expect(toggle).toHaveAttribute("title", "Project format");
+      expect(screen.queryByRole("radiogroup", { name: "Resolution" })).toBeNull();
       await userEvent.click(toggle);
-      expect(screen.getByLabelText("Resolution")).toBeVisible();
-      expect(screen.getByLabelText("Frame rate")).toBeVisible();
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(within(screen.getByRole("radiogroup", { name: "Resolution" })).getByRole("radio", { name: "4K" })).toHaveAttribute("title", "3840×2160");
+      expect(screen.getByRole("radiogroup", { name: "Frame rate" })).toBeVisible();
+      await userEvent.click(toggle);
+      expect(screen.queryByRole("radiogroup", { name: "Resolution" })).toBeNull();
     });
   });
 
@@ -1339,7 +1386,7 @@ describe("Import screen", () => {
       expect(a.addCamera).toHaveBeenCalled();
       await userEvent.keyboard("M");
       expect(a.pick).toHaveBeenCalledWith("audio");
-      await waitFor(() => expect(screen.getByRole("button", { name: "Replace…" })).toBeEnabled());
+      await waitFor(() => expect(within(screen.getByRole("region", { name: "Master audio" })).queryByText("Waiting for Finder…")).toBeNull());
       await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
       expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
     });

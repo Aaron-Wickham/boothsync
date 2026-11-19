@@ -158,6 +158,45 @@ def add_camera(project_id: str, body: CameraCreate | None = None, svc: Services 
     return svc.mutate(project_id, add)
 
 
+@router.get("/{project_id}/cameras/{cam_id}/thumb")
+def camera_thumb(project_id: str, cam_id: str, svc: Services = Depends(get_services)):
+    """One frame of the camera's footage for its Import card (setcut.home): 404 no_picture until a
+    recording has a proxy. Sent no-cache: the browser revalidates (it changes when footage does)."""
+    from fastapi.responses import FileResponse
+
+    from setcut import home as home_mod
+
+    project = svc.load(project_id)
+    find_camera(project, cam_id)
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.camera_thumb_source(project, cam_id, pdir)
+    path = home_mod.render_thumb(pdir, src, prefix=f"cam-{cam_id}") if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No footage to show yet."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+class FolderBody(BaseModel):
+    path: str
+
+
+@router.post("/{project_id}/sort-folder")
+def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(get_services)) -> dict:
+    """What a dropped set folder holds, sorted (setcut.setfolder): the master, a camera per device
+    with its files, the track files. Changes nothing; Import shows it, then adds them with the usual
+    routes. 400 not_a_folder / no_media."""
+    from setcut.setfolder import FolderError, sort_folder
+
+    svc.load(project_id)
+    path = require_path(body.path)
+    if not path.is_dir():
+        raise ApiError(400, {"error": "not_a_folder", "detail": "Drop a folder, or add files to a camera."})
+    try:
+        return sort_folder(path)
+    except FolderError as exc:
+        raise ApiError(400, {"error": "no_media", "detail": str(exc)}) from None
+
+
 @router.patch("/{project_id}/cameras/{cam_id}")
 def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
     changes = body.model_dump(exclude_none=True)

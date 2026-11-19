@@ -141,15 +141,30 @@ def thumb_key(src: tuple[str, Path, float]) -> str:
     return hashlib.sha1(f"{rec}|{proxy}|{_mtime(proxy)}|{t}".encode()).hexdigest()[:16]
 
 
-def render_thumb(project_dir: Path, src: tuple[str, Path, float]) -> Path | None:
-    """The cached frame (made first when missing; older ones removed). None when ffmpeg gave none."""
+def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> tuple[str, Path, float] | None:
+    """One camera's picture for Import: a third of the way into its first recording with a proxy
+    (synced or not). None without one."""
+    proxies = (project_dir / "proxies").resolve()
+    cam = next((c for c in project.cameras if c.id == cam_id), None)
+    for rec in cam.recordings if cam else []:
+        if not rec.proxy_path:
+            continue
+        proxy = Path(rec.proxy_path).resolve()
+        if proxy.is_relative_to(proxies) and proxy.is_file():
+            return rec.id, proxy, round(rec.duration_s / 3, 2)
+    return None
+
+
+def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = "home") -> Path | None:
+    """The cached frame (made first when missing; the same prefix's older ones removed). None when
+    ffmpeg gave none."""
     key = thumb_key(src)
     d = project_dir / "analysis" / "thumbs"
-    path = d / f"home-{key}.jpg"
+    path = d / f"{prefix}-{key}.jpg"
     if path.is_file():
         return path
     d.mkdir(parents=True, exist_ok=True)
-    tmp = d / f".home-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
+    tmp = d / f".{prefix}-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
     try:
         run_ffmpeg(["-ss", f"{src[2]:.3f}", "-i", str(src[1]), "-an", "-frames:v", "1",
                     "-vf", f"scale={THUMB_W}:-2", "-q:v", "4", "-f", "image2", str(tmp)])
@@ -160,7 +175,7 @@ def render_thumb(project_dir: Path, src: tuple[str, Path, float]) -> Path | None
         return None
     finally:
         tmp.unlink(missing_ok=True)
-    for old in d.glob("home-*.jpg"):
+    for old in d.glob(f"{prefix}-*.jpg"):
         if old != path:
             old.unlink(missing_ok=True)
     return path

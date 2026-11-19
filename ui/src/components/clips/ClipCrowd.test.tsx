@@ -29,7 +29,7 @@ beforeEach(() => {
 describe("Clip panel: crowd sound", () => {
   it("starts Off on the full set's room camera; Hear the crowd waits for a level", () => {
     mount();
-    expect(screen.getByRole("button", { name: "Crowd camera: GOPRO 2" })).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Crowd camera" })).getByRole("radio", { name: "GOPRO 2" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("radiogroup", { name: "Crowd sound" })).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("button", { name: "▶ Hear the crowd" })).toBeDisabled();
   });
@@ -38,9 +38,9 @@ describe("Clip panel: crowd sound", () => {
     mount();
     fireEvent.click(screen.getByRole("radio", { name: "Low" }));
     expect(setCrowd).toHaveBeenCalledWith({ level: "low" });
-    fireEvent.click(screen.getByRole("button", { name: "Crowd camera: GOPRO 2" }));
-    expect(screen.getByRole("menuitem", { name: /Phone/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole("menuitem", { name: /GOPRO 1/ }));
+    const cams = within(screen.getByRole("radiogroup", { name: "Crowd camera" }));
+    expect(cams.getByRole("radio", { name: "Phone" })).toBeDisabled();
+    fireEvent.click(cams.getByRole("radio", { name: "GOPRO 1" }));
     expect(setCrowd).toHaveBeenCalledWith({ camera_id: "c1" });
   });
 

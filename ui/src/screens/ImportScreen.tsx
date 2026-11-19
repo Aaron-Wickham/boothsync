@@ -4,6 +4,7 @@ import { api, ApiError } from "../api/client";
 import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
+import SetFolderDrop from "../components/SetFolderDrop";
 import TracklistPanel from "../components/TracklistPanel";
 import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
 import { useHelpTour } from "../lib/help";
@@ -12,7 +13,6 @@ import { baseName } from "../lib/mediaWarnings";
 import { nextStep, readiness, type NextStep } from "../lib/readiness";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
-import { NextStepStrip } from "../ui/NextStepStrip";
 import { Tour, useTour } from "../ui/Tour";
 import { useProjectContext } from "../lib/useProject";
 import { IMPORT_TOUR } from "./importTour";
@@ -22,6 +22,9 @@ const openJobs = () => {
   const btn = document.querySelector<HTMLButtonElement>(".jobs-btn");
   if (btn && btn.getAttribute("aria-expanded") !== "true") btn.click();
 };
+
+/** A stage's dot: done (all of them), review (some need the DJ), else running. */
+const stageTone = (done: number, total: number, review = 0) => (review > 0 ? "review" : total > 0 && done >= total ? "done" : total === 0 ? "idle" : "running");
 
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
@@ -130,6 +133,8 @@ export default function ImportScreen() {
   }, []);
 
   const noCameras = project.cameras.length === 0;
+  // a new set: the folder drop is the way in (its button is the amber one)
+  const fresh = noCameras && !project.master_audio;
   const addButton = (
     <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : "+ Add camera"}
@@ -141,7 +146,7 @@ export default function ImportScreen() {
     switch (s.action) {
       case "master":
         return (
-          <button type="button" className="btn primary" disabled={readOnly} onClick={() => master.current?.choose()}>
+          <button type="button" className={`btn${fresh ? "" : " primary"}`} disabled={readOnly} onClick={() => master.current?.choose()}>
             Choose master audio…
           </button>
         );
@@ -194,21 +199,35 @@ export default function ImportScreen() {
 
   return (
     <>
-      <h1>Import</h1>
-      <div className="import-strip">
-        <NextStepStrip title={step.title} action={stripAction(step)} secondary={secondary}>
-          {step.body}
-        </NextStepStrip>
-      </div>
-      <div className="import-counts">
-        <span>{`Proxies ${r.proxyDone} of ${r.proxyTotal}`}</span>
-        <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
-        {reviewLink && (
-          <Link to={`/p/${project.id}/sync`} className="counts-link">
-            {`${reviewLink} ›`}
-          </Link>
-        )}
-        {r.reason.note && <span>{r.reason.note}</span>}
+      <div className="import-top">
+        <h1>Import</h1>
+        <ol className="import-progress" aria-label="Progress">
+          <li className={`stage ${stageTone(r.proxyDone, r.proxyTotal)}`}>
+            <span className="dot" aria-hidden="true" />
+            <span>{`Proxies ${r.proxyDone} of ${r.proxyTotal}`}</span>
+          </li>
+          <li className={`stage ${stageTone(r.syncDone, r.syncTotal, r.needsReview + r.needsOffset)}`}>
+            <span className="dot" aria-hidden="true" />
+            <span>{`Synced ${r.syncDone} of ${r.syncTotal}`}</span>
+          </li>
+          {reviewLink && (
+            <li className="stage review">
+              <Link to={`/p/${project.id}/sync`} className="counts-link">
+                {`${reviewLink} ›`}
+              </Link>
+            </li>
+          )}
+          {r.reason.note && <li className="stage note">{r.reason.note}</li>}
+        </ol>
+        <div className="next-step compact" role="region" aria-label="Next step">
+          <div className="next-step-text grow">
+            {/* "Ready: continue to Sync." says no more than its button: read out, not shown */}
+            <strong className={step.action === "continue" && step.enabled ? "sr-only" : undefined}>{step.title}</strong>
+            <span className="sr-only">{step.body}</span>
+          </div>
+          {secondary}
+          {stripAction(step)}
+        </div>
       </div>
       {startErrors.length > 0 && (
         <p className="field-error" role="alert">
@@ -216,43 +235,52 @@ export default function ImportScreen() {
         </p>
       )}
 
-      <div className="stack-lg">
-        <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
-        {project.master_audio && <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} jobs={jobs} />}
-        {noCameras ? (
-          <div className="panel panel-body empty import-empty">
-            <p>No cameras yet. Add one for each GoPro you filmed with.</p>
-            {addButton}
-          </div>
-        ) : (
-          <>
-            {project.cameras.map((c) => (
-              <CameraCard
-                key={c.id}
-                project={project}
-                camera={c}
-                jobs={jobs}
-                jobEta={stats.jobEta}
-                env={env}
-                readOnly={readOnly}
-                autoEdit={focusCam === c.id}
-                onEditStarted={clearFocus}
-                checkingLut={checking}
-                onCheckLut={() => void checkLut()}
-                onChanged={refetch}
-                upsertJob={upsertJob}
-              />
-            ))}
-            <div className="row">
+      {fresh && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} />}
+      <div className={`import-layout${project.master_audio ? " with-side" : ""}`}>
+        <div className="stack-lg import-main">
+          <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
+          {noCameras ? (
+            <div className="panel panel-body empty import-empty">
+              <p>No cameras yet. Add one for each GoPro you filmed with.</p>
               {addButton}
-              {project.cameras.length >= 5 && <span className="hint">Most sets use 2–5 cameras.</span>}
             </div>
-          </>
-        )}
-        {addError && (
-          <p className="field-error" role="alert">
-            {addError}
-          </p>
+          ) : (
+            <section className="stack" aria-label="Cameras">
+              <div className="cam-grid">
+                {project.cameras.map((c) => (
+                  <CameraCard
+                    key={c.id}
+                    project={project}
+                    camera={c}
+                    jobs={jobs}
+                    jobEta={stats.jobEta}
+                    env={env}
+                    readOnly={readOnly}
+                    autoEdit={focusCam === c.id}
+                    onEditStarted={clearFocus}
+                    checkingLut={checking}
+                    onCheckLut={() => void checkLut()}
+                    onChanged={refetch}
+                    upsertJob={upsertJob}
+                  />
+                ))}
+                <div className="cam-add">
+                  {addButton}
+                  {project.cameras.length >= 5 && <span className="hint">Most sets use 2–5 cameras.</span>}
+                </div>
+              </div>
+            </section>
+          )}
+          {addError && (
+            <p className="field-error" role="alert">
+              {addError}
+            </p>
+          )}
+        </div>
+        {project.master_audio && (
+          <aside className="import-side">
+            <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} jobs={jobs} />
+          </aside>
         )}
       </div>
       <Tour id="import" steps={IMPORT_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { api } from "../api/client";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError, plainImportError } from "../lib/errors";
@@ -7,12 +7,90 @@ import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
 import { formatDuration } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
-import { MenuButton } from "../ui/Menu";
-import { InfoTip } from "../ui/InfoTip";
+import { MenuButton, type MenuItem } from "../ui/Menu";
+import { Popover } from "../ui/Popover";
+import { Segmented } from "../ui/Segmented";
+import { isFailedRecording } from "../lib/readiness";
 import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
 import RecordingRow from "./RecordingRow";
 
+
+/** One frame of the camera's footage, once a recording has a proxy. */
+function CamPicture({ project, camera }: { project: Project; camera: Camera }) {
+  const ready = camera.recordings.filter((r) => r.proxy_path);
+  // changes when the footage does, so the browser asks again
+  const v = ready.map((r) => r.id).join(".");
+  const [broken, setBroken] = useState<string | null>(null);
+  const show = ready.length > 0 && broken !== v;
+  return (
+    <div className={`cam-pic${show ? "" : " none"}`} aria-hidden="true">
+      {show && <img src={`/api/projects/${project.id}/cameras/${camera.id}/thumb?v=${v}`} alt="" loading="lazy" decoding="async" onError={() => setBroken(v)} />}
+    </div>
+  );
+}
+
+const MOTION_SHORT: Record<string, string> = { fixed: "Fixed", mobile: "Handheld", gimbal: "Gimbal" };
+const MOTION_TIPS: Record<string, string> = {
+  fixed: "On a tripod or stand",
+  mobile: "Held or moving: MultiCut is gentler with shaky footage",
+  gimbal: "On a gimbal or stabilised",
+};
+
+/** The camera's state in a few words, for its card: what needs the DJ first, then what is running. */
+function cameraStatus(project: Project, camera: Camera, jobs: Job[], importing: boolean): { label: string; tone: "ok" | "review" | "running" | "muted" | "failed" } {
+  const recs = camera.recordings;
+  if (importing) return { label: "Reading files", tone: "running" };
+  if (!recs.length) return { label: "No footage", tone: "muted" };
+  if (recs.some((r) => isFailedRecording(r, jobs))) return { label: "Needs attention", tone: "failed" };
+  if (recs.every((r) => r.offline)) return { label: "Offline", tone: "muted" };
+  const st = recs.map((r) => project.sync[r.id]?.status ?? "pending");
+  if (st.some((x) => x === "needs_review" || x === "manual_required")) return { label: "Needs a listen", tone: "review" };
+  if (recs.some((r) => !r.proxy_path && !r.offline)) return { label: "Making proxy", tone: "running" };
+  if (st.some((x) => x === "pending")) return { label: "Syncing", tone: "running" };
+  return { label: "Synced", tone: "ok" };
+}
+
+/** The role tag on the camera's picture: a palette of roles, not a list. */
+function RolePicker({ value, roles, disabled, onPick, onNew, tagRef: ref }: { value: string; roles: [string, string][]; disabled: boolean; onPick: (v: string) => void; onNew: () => void; tagRef: RefObject<HTMLButtonElement | null> }) {
+  const [show, setShow] = useState(false);
+  const label = roles.find(([v]) => v === value)?.[1] ?? value;
+  return (
+    <>
+      <button ref={ref} type="button" className="cam-role-tag" aria-label={`Role: ${label}`} aria-expanded={show} disabled={disabled} onClick={() => setShow((o) => !o)}>
+        {label}
+      </button>
+      <Popover anchorRef={ref} open={show} onClose={() => setShow(false)} label="Camera role">
+        <div className="role-palette">
+          {roles.map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              className="btn role-tile"
+              aria-pressed={v === value}
+              onClick={() => {
+                setShow(false);
+                if (v !== value) onPick(v);
+              }}
+            >
+              {l}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn ghost role-tile"
+            onClick={() => {
+              setShow(false);
+              onNew();
+            }}
+          >
+            + New role
+          </button>
+        </div>
+      </Popover>
+    </>
+  );
+}
 
 interface Props {
   project: Project;
@@ -30,7 +108,6 @@ interface Props {
   upsertJob: (job: Job) => void;
 }
 
-const NEW_ROLE = "__new__";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export default function CameraCard({ project, camera, jobs, jobEta, env, readOnly, autoEdit, onEditStarted, checkingLut, onCheckLut, onChanged, upsertJob }: Props) {
@@ -47,10 +124,12 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
 
   const [newRole, setNewRole] = useState<string | null>(null);
   const [pathOpen, setPathOpen] = useState(false);
+  /** recordings, motion and file details: folded away until asked for (or a recording needs attention) */
+  const [open, setOpen] = useState(false);
   const roleDone = useRef(false);
-  const roleSelectRef = useRef<HTMLSelectElement>(null);
+  /** the role tag: focus comes back to it when the New role input closes */
+  const roleSelectRef = useRef<HTMLButtonElement>(null);
   const refocusRole = useRef(false);
-  const pasteRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   /** After a recording is removed its row is gone: focus this camera's ⋯ button. */
   const focusActions = () => {
@@ -124,7 +203,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   useEffect(() => {
     if (!pathOpen && refocusPaste.current) {
       refocusPaste.current = false;
-      pasteRef.current?.focus();
+      focusActions(); // the field came from the ⋯ menu: focus goes back to it
     }
   }, [pathOpen]);
 
@@ -189,9 +268,60 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     </button>
   );
 
+  const recStatus = cameraStatus(project, camera, jobs, importing);
+  // a recording that needs the DJ (or is still on its way) shows itself; a camera that is all fine stays folded
+  const attention = recs.some((r) => {
+    const st = project.sync[r.id]?.status ?? "pending";
+    const busy = jobs.some((j) => j.target === r.id && (j.status === "queued" || j.status === "running"));
+    return r.offline || !r.proxy_path || r.warnings.length > 0 || busy || isFailedRecording(r, jobs) || !(st === "ok" || st === "manual");
+  });
+  const showRecs = open || recs.length === 0 || attention;
+  const menuItems: MenuItem[] = [
+    { label: "Add files…", disabled: picking !== null, onSelect: () => void pickAndImport("files") },
+    { label: "Add folder…", disabled: picking !== null, onSelect: () => void pickAndImport("folder") },
+    { label: "Paste a path…", onSelect: () => setPathOpen(true) },
+    ...(recs.length && !attention ? [{ label: open ? "Hide details" : "Details", onSelect: () => setOpen((o) => !o), divider: true }] : []),
+    { label: "Remove camera", danger: true, divider: true, onSelect: () => setRemoving(true) },
+  ];
+
   return (
     <section ref={cardRef} className="panel cam-card" aria-labelledby={labelId}>
-      <div className="panel-head">
+      <div className="cam-pic-wrap">
+        <CamPicture project={project} camera={camera} />
+        {newRole === null ? (
+          <RolePicker
+            value={view.role}
+            roles={roles}
+            disabled={readOnly}
+            tagRef={roleSelectRef}
+            onPick={(v) => void save({ role: v as Role }, "role")}
+            onNew={() => {
+              roleDone.current = false;
+              setNewRole("");
+            }}
+          />
+        ) : (
+          <input
+            className="input cam-role-input cam-role-new"
+            aria-label="Role name"
+            maxLength={40}
+            autoFocus
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitRole(true);
+              } else if (e.key === "Escape") {
+                e.stopPropagation();
+                commitRole(false);
+              }
+            }}
+            onBlur={() => !roleDone.current && commitRole(true, false)}
+          />
+        )}
+      </div>
+      <div className="cam-foot">
         {editing ? (
           <input
             className="input cam-label-input"
@@ -218,7 +348,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             <h2 id={labelId} className="cam-label">
               {view.label}
             </h2>
-            <button ref={renameRef} type="button" className="btn ghost" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
+            <button ref={renameRef} type="button" className="btn ghost cam-rename" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
               ✎
             </button>
           </>
@@ -228,149 +358,101 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             {view.label}
           </span>
         )}
-        {newRole === null ? (
-          <label className="inline-field">
-            Role
-            <select
-              ref={roleSelectRef}
-              className="input"
-              value={view.role}
-              disabled={readOnly}
-              onChange={(e) => (e.target.value === NEW_ROLE ? (roleDone.current = false, setNewRole("")) : void save({ role: e.target.value as Role }, "role"))}
-            >
-              {roles.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-              {!roles.some(([v]) => v === view.role) && <option value={view.role}>{view.role}</option>}
-              <option value={NEW_ROLE}>New role…</option>
-            </select>
-          </label>
-        ) : (
-          <input
-            className="input cam-role-input"
-            aria-label="Role name"
-            maxLength={40}
-            autoFocus
-            value={newRole}
-            onChange={(e) => setNewRole(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitRole(true);
-              } else if (e.key === "Escape") {
-                e.stopPropagation();
-                commitRole(false);
-              }
-            }}
-            onBlur={() => !roleDone.current && commitRole(true, false)}
-          />
-        )}
-        <label className="inline-field">
-          Motion
-          <select className="input" value={view.motion} disabled={readOnly} onChange={(e) => void save({ motion: e.target.value as Motion }, "motion")}>
-            {MOTIONS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
-        <InfoTip label="Motion">How steady this camera is. MultiCut uses it to judge shaky footage; it isn't the Motion effect.</InfoTip>
-        <span className="grow muted">
-          {recs.length ? (
-            <>
-              {plural(recs.length, "recording", "recordings")} · <span className="mono">{formatDuration(total)}</span>
-            </>
-          ) : (
-            "No footage yet"
-          )}
+        {recs.length > 0 && <span className="mono muted">{formatDuration(total)}</span>}
+        <span className="grow" />
+        <span className={`cam-status tone-${recStatus.tone}`}>
+          <span className="dot" aria-hidden="true" />
+          {recStatus.label}
         </span>
-        {pickBtn("files", "Add files…")}
-        {pickBtn("folder", "Add folder…")}
-        <MenuButton
-          label={`Actions for ${view.label}`}
-          trigger="⋯"
-          triggerClass="btn ghost"
-          disabled={readOnly}
-          items={[{ label: "Remove camera", danger: true, onSelect: () => setRemoving(true) }]}
-        />
+        <MenuButton label={`Actions for ${view.label}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={menuItems} />
       </div>
       {saveError && (
-        <p className="field-error panel-body" role="alert">
+        <p className="field-error cam-body" role="alert">
           {saveError}
         </p>
       )}
-      <div className="panel-body stack">
-        {picking && <p className="hint">The Finder picker may be behind this window.</p>}
-        {pickError && (
-          <p className="field-error" role="alert">
-            {pickError}
-          </p>
-        )}
-        {!importing && recs.length === 0 && !importFailed && <p className="muted">Add files or a folder from this camera.</p>}
-        {recs.length > 0 && !pathOpen ? (
-          <div>
-            <button ref={pasteRef} type="button" className="btn ghost paste-path" disabled={readOnly} onClick={() => setPathOpen(true)}>
-              Paste a path…
-            </button>
-          </div>
-        ) : (
-          <PathInput
-            label={`Path for ${view.label}`}
-            placeholder="/Volumes/… paste a path to a file or folder"
-            disabled={readOnly}
-            autoFocus={pathOpen}
-            onCancel={
-              recs.length > 0
-                ? () => {
-                    refocusPaste.current = true;
-                    setPathOpen(false);
-                  }
-                : undefined
-            }
-            onSubmit={async (p) => {
-              await startImport([p]);
-              if (recs.length > 0) {
-                refocusPaste.current = true;
-                setPathOpen(false);
+      {(showRecs || picking || pickError || pathOpen || importing || importFailed) && (
+        <div className="cam-body stack">
+          {picking && <p className="hint">The Finder picker may be behind this window.</p>}
+          {pickError && (
+            <p className="field-error" role="alert">
+              {pickError}
+            </p>
+          )}
+          {recs.length === 0 && !importing && (
+            <div className="row">
+              {pickBtn("files", "Add files…")}
+              {pickBtn("folder", "Add folder…")}
+            </div>
+          )}
+          {(pathOpen || (recs.length === 0 && !importing)) && (
+            <PathInput
+              label={`Path for ${view.label}`}
+              placeholder="/Volumes/… paste a path to a file or folder"
+              disabled={readOnly}
+              autoFocus={pathOpen}
+              onCancel={
+                recs.length > 0
+                  ? () => {
+                      refocusPaste.current = true;
+                      setPathOpen(false);
+                    }
+                  : undefined
               }
-            }}
-          />
-        )}
-        {importing && importJob && (
-          <JobProgress job={{ ...importJob, message: importJob.message || "Reading files…" }} label={`Import for ${view.label}`} />
-        )}
-        {importFailed && (
-          <div className="notice error" role="alert">
-            <div className="grow">
-              <span>
-                {plainImportError(importFailed.error, lastPaths.current.length > 0)}
-                {lastPaths.current.length === 0 && " Add the files again."}
-              </span>
-              {importFailed.error && (
-                <details className="reason-why">
-                  <summary>Details</summary>
-                  <pre className="mono">{importFailed.error}</pre>
-                </details>
+              onSubmit={async (p) => {
+                await startImport([p]);
+                if (recs.length > 0) {
+                  refocusPaste.current = true;
+                  setPathOpen(false);
+                }
+              }}
+            />
+          )}
+          {importing && importJob && (
+            <JobProgress job={{ ...importJob, message: importJob.message || "Reading files…" }} label={`Import for ${view.label}`} />
+          )}
+          {importFailed && (
+            <div className="notice error" role="alert">
+              <div className="grow">
+                <span>
+                  {plainImportError(importFailed.error, lastPaths.current.length > 0)}
+                  {lastPaths.current.length === 0 && " Add the files again."}
+                </span>
+                {importFailed.error && (
+                  <details className="reason-why">
+                    <summary>Details</summary>
+                    <pre className="mono">{importFailed.error}</pre>
+                  </details>
+                )}
+              </div>
+              {lastPaths.current.length > 0 && (
+                <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
+                  Try again
+                </button>
               )}
             </div>
-            {lastPaths.current.length > 0 && (
-              <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
-                Try again
-              </button>
-            )}
-          </div>
-        )}
-        {recs.length > 0 && (
-          <ul className="rows recs">
-            {recs.map((r) => (
-              <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} onRemoved={focusActions} />
-            ))}
-          </ul>
-        )}
-      </div>
+          )}
+          {showRecs && recs.length > 0 && (
+            <>
+              <div className="cam-motion">
+                <Segmented
+                  label="Motion"
+                  size="sm"
+                  value={view.motion}
+                  disabled={readOnly}
+                  options={MOTIONS.map(([v]) => ({ value: v, label: MOTION_SHORT[v] ?? v, title: MOTION_TIPS[v] }))}
+                  onChange={(v) => void save({ motion: v as Motion }, "motion")}
+                />
+              </div>
+              <ul className="rows recs">
+                {recs.map((r) => (
+                  <RecordingRow key={r.id} rec={r} project={project} jobs={jobs} jobEta={jobEta} env={env} readOnly={readOnly} checkingLut={checkingLut} onChanged={onChanged} upsertJob={upsertJob} onCheckLut={onCheckLut} onRemoved={focusActions} />
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       {removing && (
         <ConfirmDialog
           title={`Remove ${view.label}?`}

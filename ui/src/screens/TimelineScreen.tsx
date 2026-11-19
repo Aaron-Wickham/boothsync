@@ -1342,7 +1342,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const cameras: MenuItem[] = project.cameras.map((c) => ({
       id: c.id,
       icon: <CamChip n={cameraNumber(project.cameras, c.id)} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
-      label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · no footage for part of it"}`,
+      label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · gaps"}`,
+      checked: c.id === s.camera_id,
       edit: true,
       run: () => actions.setCamera(s, c.id),
     }));
@@ -1350,7 +1351,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       { label: s.locked ? "Unlock cut" : "Lock cut", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
       { label: "Re-roll cut", edit: true, disabled: s.locked, hint: "Unlock it to re-roll.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
       // the label is verbatim: the primitive adds no ▸ of its own
-      { label: "Camera ▸", edit: true, submenu: cameras, run: () => {} }, // the submenu opens instead
+      { label: "Camera ▸", edit: true, submenu: cameras, tiles: "Camera for this shot", run: () => {} }, // the tiles open instead
       { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
     ];
   };

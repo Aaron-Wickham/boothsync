@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
+import { MenuButton, type MenuItem } from "../ui/Menu";
 
 /** The tracks shown before "+{n} more". */
 const SHOWN = 12;
@@ -90,8 +91,6 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
     }
   }
 
-  const fromSc = !!scLink;
-  const timed = !!tl && tl.tracks.length > 1 && tl.tracks.every((t) => t.t != null);
   // every track found: listed in the order they play (a playlist isn't always), with their number in it
   const allFound = !!tl && tl.tracks.length > 0 && tl.tracks.every((t) => t.found_t != null);
   const ordered = tl ? (allFound ? [...tl.tracks].sort((x, y) => (x.found_t ?? 0) - (y.found_t ?? 0)) : tl.tracks) : [];
@@ -150,75 +149,55 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
       setError(describeError(e, "Couldn't start finding the tracks. Try again."));
     }
   }
+  const dragProps = project.master_audio
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (readOnly || finding || copying) return;
+          e.preventDefault();
+          setOver(true);
+        },
+        onDragLeave: () => setOver(false),
+        onDrop: (e: React.DragEvent) => void dropped(e),
+      }
+    : {};
+  const menu: MenuItem[] = tl
+    ? [
+        { label: "Edit…", disabled: busy, onSelect: () => { setText(asText(tl)); setEditing(true); } },
+        ...(project.master_audio ? [{ label: byFile ? "Add more track files…" : "Add the track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }] : []),
+        ...(!tl.complete && sc?.connected && scLink ? [{ label: "Read the playlist again", disabled: busy, onSelect: () => void reread() }] : []),
+        { label: "Remove tracklist", danger: true, divider: true, disabled: busy, onSelect: () => void remove() },
+      ]
+    : [];
+  const count = tl ? (listened ? `${foundN}/${tl.tracks.length}` : String(tl.tracks.length)) : null;
+
   return (
-    <section className="panel panel-body stack import-tracklist" aria-labelledby={titleId}>
-      <div className="row">
+    <section className={`panel panel-body stack import-tracklist${over ? " drop-over" : ""}`} aria-labelledby={titleId} {...dragProps}>
+      <div className="row tracklist-head">
         <h2 id={titleId} className="grow">
-          Tracklist <span className="muted tracklist-optional">Optional</span>
+          Tracklist {count ? <span className="muted tracklist-count" title={listened ? `${foundN} of ${tl!.tracks.length} found in the set` : undefined}>{count}</span> : <span className="muted tracklist-optional">Optional</span>}
         </h2>
-        {tl && !editing && (
-          <>
-            <button type="button" className="btn" disabled={readOnly || busy} onClick={() => { setText(asText(tl)); setEditing(true); }}>
-              Edit
-            </button>
-            <button type="button" className="btn ghost danger-text" disabled={readOnly || busy} onClick={() => void remove()}>
-              Remove
-            </button>
-          </>
-        )}
+        {tl && !editing && <MenuButton label="Tracklist actions" trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={menu} />}
       </div>
       {tl && !editing ? (
         <>
-          <p>
-            {`${tl.tracks.length} ${tl.tracks.length === 1 ? "track" : "tracks"}`}
-            <span className="muted">{` · ${fromSc ? "from SoundCloud" : tl.source === "links" ? "from SoundCloud links" : "pasted"}${timed ? " · with start times" : ""}`}</span>
-          </p>
-          {!allFound && (
-            <p className="muted help">
-              {timed
-                ? "Each song starts at its track's time, and takes its name. The chapters are ready."
-                : "The set is split into exactly this many songs by how they sound, each named from the list. Check the splits on Drops."}
-            </p>
-          )}
-          {listened && (
-            <p className="muted help">
-              {byFile === tl.tracks.length
-                ? `All ${tl.tracks.length} found in the set by their own files, listed in the order they play: each song starts where its track takes over, and takes its name.`
-                : `Found ${foundN} of ${tl.tracks.length} in the set by their sound; those name the song where they play, whatever the playlist order.`}
-            </p>
-          )}
           {!tl.complete && (
             <div className="stack-tight">
               <p className="drops-chip">
-                {sc?.connected
-                  ? "Read before SoundCloud was connected: only the first few names came. Read it again for every track."
-                  : "SoundCloud's public page shares only the first few tracks; the rest read “Track n”. Connect SoundCloud below to read them all, Go+ tracks too."}
+                {sc?.connected ? "Only the first few names came. Read the playlist again from ⋯." : "SoundCloud shares only the first few tracks. Connect SoundCloud to read them all."}
               </p>
-              {sc?.connected && scLink && (
-                <button type="button" className="btn" disabled={readOnly || busy} onClick={() => void reread()}>
-                  {busy ? "Reading…" : "Read the playlist again"}
-                </button>
-              )}
             </div>
           )}
-          <ol className="tracklist-rows">
-            {shown.map((t, i) => (
-              <li key={i}>
-                {t.t != null && <span className="mono muted">{`${fmt(t.t)} `}</span>}
-                {trackName(t)}
-                {listened && (
-                  <span className="muted">
-                    {t.found_t != null
-                      ? ` · plays at ${fmt(t.found_t)}${t.found_by === "file" ? " (its file)" : ""}`
-                      : t.file
-                        ? " · its file wasn't found in the set"
-                        : t.waveform?.length
-                          ? " · not found by sound"
-                          : ""}
-                  </span>
-                )}
-              </li>
-            ))}
+          <ol className="tracklist-rows calm">
+            {shown.map((t, i) => {
+              const at = t.found_t ?? t.t;
+              const missing = listened && t.found_t == null;
+              return (
+                <li key={i} className={missing ? "missing" : undefined} title={missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : undefined}>
+                  <span className="mono muted tl-time">{at != null ? fmt(at) : "–"}</span>
+                  <span className="tl-name">{trackName(t)}</span>
+                </li>
+              );
+            })}
           </ol>
           {tl.tracks.length > SHOWN && (
             <button type="button" className="btn ghost" onClick={() => setMore(!more)}>
@@ -228,8 +207,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         </>
       ) : (
         <p className="muted help" id={helpId}>
-          Paste what you played, one track per line (“Artist – Title”; add start times like 12:34 if you have them), a SoundCloud playlist link, or SoundCloud track links, one per line.
-          MultiCut then splits the set into exactly that many songs and names every chapter.
+          Paste the tracks you played, or a SoundCloud link. The set splits into that many songs, each named.
         </p>
       )}
       {open && (
@@ -264,50 +242,30 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           {error}
         </p>
       )}
-      {project.master_audio && (
-        <div
-          className={`stack-tight tracklist-files${over ? " drop-over" : ""}`}
-          onDragOver={(e) => {
-            if (readOnly || finding || copying) return;
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => void dropped(e)}
-        >
-          <div className="row">
-            <span className="muted grow">
-              {byFile && tl
-                ? `${byFile} of ${tl.tracks.length} tracks placed from their files.`
-                : "Have the tracks you played? MultiCut finds each one in the set by its sound: every song placed and named, surer than SoundCloud's waveforms."}
-            </span>
-            <button type="button" className="btn" disabled={readOnly || !!finding || !!copying} onClick={() => void addFiles()}>
-              {finding ? "Finding…" : byFile ? "Add more track files…" : "Add the track files…"}
-            </button>
-          </div>
-          {copying && (
-            <p className="muted" role="status" aria-live="polite">
-              {copying}
-            </p>
-          )}
-          {finding && (
-            <p className="muted" role="status" aria-live="polite">
-              {`${finding.message || "Finding the tracks"} · ${Math.round(finding.progress * 100)}%`}
-            </p>
-          )}
-          {!finding && failed?.status === "failed" && (
-            <p className="field-error" role="alert">
-              {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
-            </p>
-          )}
-          <p className="muted help">
-            {desktop()
-              ? "Or drop the files, or their folder, here. Only read, on this Mac."
-              : "Or drop the files, or their folder, here. Only read, on this Mac (dropped files are copied into the project)."}
-          </p>
+      {project.master_audio && !tl && (
+        <div className="row">
+          <button type="button" className="btn" disabled={readOnly || !!finding || !!copying} onClick={() => void addFiles()}>
+            {finding ? "Finding…" : "Add the track files…"}
+          </button>
         </div>
       )}
-      {sc && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} />}
+      {over && <p className="muted help">Drop the track files to place them in the set.</p>}
+      {copying && (
+        <p className="muted" role="status" aria-live="polite">
+          {copying}
+        </p>
+      )}
+      {finding && (
+        <p className="muted" role="status" aria-live="polite">
+          {`${finding.message || "Finding the tracks"} · ${Math.round(finding.progress * 100)}%`}
+        </p>
+      )}
+      {!finding && failed?.status === "failed" && (
+        <p className="field-error" role="alert">
+          {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
+        </p>
+      )}
+      {sc && (!sc.connected || !tl || !tl.complete) && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} />}
     </section>
   );
 }
