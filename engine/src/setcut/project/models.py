@@ -484,6 +484,11 @@ class Track(BaseModel):
     found_score: float | None = None
     found_by: Literal["waveform", "file"] | None = None  # its SoundCloud waveform, or its own file
     file: str | None = None  # the user's own copy of the track (setcut.trackfiles), when given
+    # from its own file: where it is heard at all (master s), its drops and its sung stretches there
+    heard: tuple[float, float] | None = None
+    drops: list[float] = Field(default_factory=list)
+    sung: list[tuple[float, float]] = Field(default_factory=list)
+    vocals_checked: bool = False  # its own vocals were separated and `sung` read from them
 
 
 class Tracklist(BaseModel):

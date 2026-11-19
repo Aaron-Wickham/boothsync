@@ -72,10 +72,36 @@ def _prefix(a: np.ndarray) -> np.ndarray:
     return np.concatenate(([0.0], np.cumsum(a)))
 
 
-def _presence(pa, r0: np.ndarray, r1: np.ndarray) -> np.ndarray:
-    """Per beat: the fraction of people samples in recording time [r0, r1) with someone in frame
-    (1 where no sample falls in it)."""
-    has = np.array([any(b.conf >= PRESENT_CONF for b in s) for s in pa.samples], dtype=float)
+DJ_REACH = {"dj_face": 0.15, "behind_dj": 0.2, "booth": 0.25}  # how far (picture widths) the DJ moves from their spot
+DJ_SIZE = 0.6  # ... and at least this share of their usual size (someone further back is not the DJ)
+
+
+def dj_spot(pa) -> tuple[float, float] | None:
+    """(centre across, height) of the DJ in this recording: the median of the largest person in each
+    sample (the DJ is the one in front of the camera all set long). None: nobody seen."""
+    xs, hs = [], []
+    for s in pa.samples:
+        sure = [b for b in s if b.conf >= PRESENT_CONF]
+        if sure:
+            b = max(sure, key=lambda b: b.w * b.h)
+            xs.append(b.x)
+            hs.append(b.h)
+    return (float(np.median(xs)), float(np.median(hs))) if xs else None
+
+
+def _presence(pa, r0: np.ndarray, r1: np.ndarray, role: str = "dj_face") -> np.ndarray:
+    """Per beat: the fraction of people samples in recording time [r0, r1) with the DJ in frame: a
+    person at the DJ's spot (dj_spot, within DJ_REACH for the role) at nearly their size; anyone
+    else (a friend at the side, the crowd behind) doesn't count. 1 where no sample falls in it."""
+    spot = dj_spot(pa)
+    reach = DJ_REACH.get(role, 0.25)
+
+    def dj_in(s) -> bool:
+        if spot is None:
+            return False
+        return any(b.conf >= PRESENT_CONF and abs(b.x - spot[0]) <= reach and b.h >= DJ_SIZE * spot[1] for b in s)
+
+    has = np.array([dj_in(s) for s in pa.samples], dtype=float)
     cs, m = _prefix(has), len(has)
     s0 = np.clip(np.floor(r0 * pa.rate).astype(int), 0, m)
     s1 = np.clip(np.maximum(np.ceil(r1 * pa.rate).astype(int), s0 + 1), 0, m)
@@ -150,7 +176,7 @@ def footage_tracks(
             alive[idx] = np.where(uc > 0, (ca[np.minimum(s1, m)] - ca[np.minimum(s0, m)]) / np.maximum(uc, 1.0), 0.0)
             pa = (people or {}).get(rec.id) if cam.role in PERSON_ROLES else None
             if pa is not None and pa.samples:
-                alive[idx] *= PRESENT_FLOOR + (1.0 - PRESENT_FLOOR) * _presence(pa, r0, r1)
+                alive[idx] *= PRESENT_FLOOR + (1.0 - PRESENT_FLOOR) * _presence(pa, r0, r1, cam.role)
         usable = covered & (ufrac >= BEAT_USABLE_MIN)
         alive = np.where(usable, alive, 0.0)
         codes = {rid: j for j, rid in enumerate(sorted({r for r in rec_at if r}))}

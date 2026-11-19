@@ -38,6 +38,7 @@ from setcut.analysis.store import (
     save_analysis, stamp_for,
 )
 from setcut import trackfiles
+from setcut.analysis import stems as stems_mod
 from setcut.edit import people as people_mod
 from setcut.edit import video as video_mod
 from setcut.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn
@@ -345,14 +346,31 @@ class Services:
         beats = np.array([b.t for b in effective_analysis(stored, project.analysis_overrides).grid.beats])
         master = Path(project.master_audio.path)
 
+        project_dir = self.store.project_dir(project_id)
+
         def run(progress: ProgressFn) -> None:
             current = self.load(project_id).tracklist
-            tl = trackfiles.match_files(current, paths, master, beats, progress)
+            found: list = []
+            # 1: place each track and find its drops (seconds): saved at once, the song map updates
+            tl = trackfiles.match_files(current, paths, master, beats, lambda f, m: progress(0.4 * f, m), found)
 
             def put(p: Project) -> None:
                 p.tracklist = tl
 
             self.mutate(project_id, put)
+            # 2: where each is sung, from its own vocals (about 15 s a track; separated once, then cached)
+            trackfiles.sing_pass(found, project_dir / "analysis" / "trackstems", stems_mod.separate,
+                                 lambda f, m: progress(0.4 + 0.6 * f, m))
+            sung = {str(tr.file): (tr.sung, tr.vocals_checked) for tr, *_ in found}
+
+            def put_sung(p: Project) -> None:
+                if p.tracklist is None:
+                    return
+                for t in p.tracklist.tracks:
+                    if t.file in sung and t.found_by == "file":
+                        t.sung, t.vocals_checked = sung[t.file]
+
+            self.mutate(project_id, put_sung)
 
         for old in self.jobs.list(project_id):
             if old.kind == "tracks" and old.status in ("queued", "running"):

@@ -194,6 +194,22 @@ def test_stale_after_analysis_override(client, rig):
     assert client.get(url(pid)).json()["status"] == "stale"
 
 
+def test_with_auto_update_a_changed_song_map_brings_the_edit_up_to_date_keeping_its_seed_and_locks(client, rig, monkeypatch):
+    pid, _ = rig
+    v = gen(client, pid)
+    seed = v["edit"]["seed"]
+    target = shots(v)[3]
+    assert ops(client, pid, {"op": "lock", "start": target["start"], "end": target["end"]}).status_code == 200
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": 33 * 4 * 60 / 128 - 4 * 60 / 128}]})
+    assert r.status_code == 200
+    assert client.get(url(pid)).json()["status"] == "stale"  # off: as before
+    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "1")
+    v = client.get(url(pid)).json()
+    assert v["status"] == "ready" and v["edit"]["seed"] == seed
+    kept = [s for s in shots(v) if s["locked"]]
+    assert len(kept) == 1 and kept[0]["start"] == target["start"] and kept[0]["camera_id"] == target["camera_id"]
+
+
 def test_camera_deleted_after_generating_is_stale_and_update_does_not_crash(client, rig):
     pid, cams = rig
     gen(client, pid)

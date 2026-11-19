@@ -122,3 +122,89 @@ def test_a_file_fills_a_track_soundcloud_left_unnamed(made):
     out = T.match_files(tl, [str(b_file)], set_file, beats)
     assert [(t.artist, t.title) for t in out.tracks] == [("A", "Known"), ("Artist B", "Middle Song")]
     assert out.complete is True and out.tracks[1].found_by == "file"
+
+
+# ------------------------------------------------------------------ drops and vocals from the files
+
+def bassless(seconds_on, seconds_off, bpm=BPM):
+    """A track: kick and bass for `seconds_on`, then a breakdown without them, then back (the drop)."""
+    beat = 60.0 / bpm
+    out = []
+    for b in range(int((2 * seconds_on + seconds_off) / beat)):
+        n = int(beat * SR)
+        t = np.arange(n) / SR
+        on = not (seconds_on <= b * beat < seconds_on + seconds_off)
+        pad = 0.3 * np.sin(2 * np.pi * 440 * t)
+        kick = (np.sin(2 * np.pi * 55 * t) * np.exp(-t * 20)) if on else 0 * t
+        out.append((pad + kick).astype(np.float32))
+    return np.concatenate(out)
+
+
+def test_a_track_files_drop_is_where_its_kick_and_bass_come_back():
+    y = bassless(30, 20)
+    beats, bpm = T.steady_beats(y, BPM)
+    prof = T.Profile(beats, np.zeros((len(beats), 2)), bpm, y)
+    drops = T.file_drops(prof)
+    assert len(drops) == 1 and abs(beats[drops[0]] - 50.0) < 1.0
+
+
+def test_a_tracks_drops_and_vocals_map_to_the_set_through_the_beat_alignment():
+    s = T.Profile(np.arange(0, 600, 0.5), np.zeros((1200, 2)), 120.0)
+    t = T.Profile(np.arange(0, 200, 0.5), np.zeros((400, 2)), 120.0, np.zeros(10))
+    detail = {"offset": 100, "heard": (50.0, 250.0)}  # track beat i plays at set beat i + 100
+    vocals = np.zeros(int(200 * SR), np.float32)
+    total = np.full(int(200 * SR), 0.1, np.float32)
+    vocals[int(20 * SR):int(40 * SR)] = 0.09  # sung from 20 s to 40 s of the track
+    sung = T.sung_in_set(s, t, detail, vocals, total)
+    assert len(sung) == 1 and abs(sung[0][0] - (20 + 50)) <= 2 and abs(sung[0][1] - (40 + 50)) <= 2  # within a bar
+
+
+def test_file_drops_confirm_the_sets_own_drops_add_missing_ones_and_settle_the_maybes():
+    st = make_stored(song_bounds=())  # a shown drop at bar 33, a possible one at bar 81
+    tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
+                                 drops=[bar_t(34), bar_t(100)])])  # one bar from the shown drop; one new
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    shown = [d for d in eff.drops if d.visible]
+    assert [round(d.t, 3) for d in shown] == [round(bar_t(33), 3), round(bar_t(100), 3)]
+    assert all(d.confirmed and d.from_file for d in shown) and shown[1].source == "file"
+    maybe = next(d for d in eff.drops if not d.visible)
+    assert maybe.dismissed and maybe.from_file  # the file has no drop there
+    # the user's word wins: a drop they removed stays removed
+    ov = AnalysisOverrides(drops_removed=[{"t": bar_t(33)}])
+    assert [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible] == [round(bar_t(100), 3)]
+
+
+def test_vocals_read_from_the_files_name_the_sung_stretch_a_verse_and_unread_ones_change_nothing():
+    from setcut.analysis.structure import _file_vocal
+    from test_analysis_structure import section_feats
+    feats = section_feats(16, vocal=[-30.0] * 16)
+    base = np.zeros(16, bool)
+    out = _file_vocal(feats, base, [(4.0, 8.0)], [(0.0, 12.0)])
+    assert list(np.flatnonzero(out)) == [4, 5, 6, 7]  # bars 12-15 are outside what the files cover: the set's guess
+    assert _file_vocal(feats, base, [], []) is base
+
+
+def test_a_dropped_file_is_kept_in_the_project_and_only_audio_is_taken(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from conftest import TEST_HOSTS
+    from setcut.app import create_app
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
+        pid = c.post("/api/projects", json={"name": "Set"}).json()["id"]
+        r = c.put(f"/api/projects/{pid}/tracklist/upload", params={"name": "../Artist - Song.mp3"}, content=b"ID3data")
+        assert r.status_code == 200
+        p = r.json()["path"]
+        assert p.endswith("/tracks/Artist - Song.mp3") and open(p, "rb").read() == b"ID3data"
+        assert c.put(f"/api/projects/{pid}/tracklist/upload", params={"name": "notes.txt"}, content=b"x").status_code == 400
+        assert c.put(f"/api/projects/{pid}/tracklist/upload", params={"name": "empty.wav"}, content=b"").status_code == 400
+
+
+def test_only_a_person_at_the_djs_spot_counts_as_the_dj():
+    from setcut.edit.footage import _presence, dj_spot
+    from setcut.edit.people import Box, PeopleAnalysis
+    dj, friend = Box(x=0.5, w=0.3, h=0.6, conf=0.9), Box(x=0.9, w=0.2, h=0.5, conf=0.9)
+    samples = [[dj]] * 8 + [[friend]] * 4  # 3 s of the DJ, then 1 s with only a friend at the side
+    pa = PeopleAnalysis(rec_id="r", proxy_mtime_ns=1, rate=4.0, samples=samples)
+    assert dj_spot(pa) == (0.5, 0.6)
+    pr = _presence(pa, np.array([0.0, 1.0, 2.0]), np.array([1.0, 2.0, 3.0]), "dj_face")
+    assert list(pr) == [1.0, 1.0, 0.0]

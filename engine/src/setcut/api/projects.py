@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from setcut.api.services import (
@@ -221,6 +221,39 @@ def add_track_files(project_id: str, body: TrackFilesBody, svc: Services = Depen
     """Find the user's own track files in the set (a job): each pairs with its track on the list by
     name, or becomes one; songs then start and are named where each plays (setcut.trackfiles)."""
     return svc.submit_track_files(project_id, [str(require_path(p)) for p in body.paths][:200])
+
+
+UPLOAD_MAX = 400 * 1024 * 1024  # bytes: one track file
+
+
+@router.put("/{project_id}/tracklist/upload")
+async def upload_track_file(project_id: str, name: str, request: Request, svc: Services = Depends(get_services)) -> dict:
+    """A track file dropped on the Tracklist card (a browser can't say where a file is): its bytes,
+    kept in the project's tracks/ folder under its own name; {path} for tracklist/files."""
+    from setcut.trackfiles import AUDIO_EXT
+
+    svc.load(project_id)
+    base = Path(name).name.strip()
+    if not base or base.startswith(".") or Path(base).suffix.lower() not in AUDIO_EXT:
+        raise ApiError(400, {"error": "not_audio", "detail": f"{base or 'That file'} isn't an audio file MultiCut reads."})
+    folder = svc.store.project_dir(project_id) / "tracks"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / base
+    tmp = folder / f".{base}.part"
+    size = 0
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > UPLOAD_MAX:
+                    raise ApiError(413, {"error": "too_big", "detail": f"{base} is over 400 MB."})
+                f.write(chunk)
+        if size == 0:
+            raise ApiError(400, {"error": "empty", "detail": f"{base} is empty."})
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"path": str(dest)}
 
 
 @router.delete("/{project_id}/tracklist")

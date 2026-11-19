@@ -223,6 +223,13 @@ def _isolated_home(request, tmp_path, monkeypatch):
     monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
 
 
+@pytest.fixture(autouse=True)
+def _no_auto_update(monkeypatch):
+    """Edits are brought up to date on read in the app (edit_service._keep_current); tests of the
+    stale state keep it off. Tests of the auto-update set SETCUT_AUTO_UPDATE=1 themselves."""
+    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "0")
+
+
 def pytest_collection_modifyitems(config, items):
     if os.environ.get("SETCUT_SLOW_TESTS") == "1":
         return

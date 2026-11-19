@@ -88,7 +88,8 @@ class EffectiveDrop(BaseModel):
     promoted: bool = False
     timed: bool = True
     visible: bool  # shown as a drop (and makes parts): full + high, promoted, or user-added
-    source: Literal["auto", "user"] = "auto"
+    source: Literal["auto", "user", "file"] = "auto"  # "file": found in a track's own file
+    from_file: bool = False  # what the track files said decided it (made a drop, or marked not one)
     moved: bool = False
     anchor_t: float | None = None  # an analysed drop's own time (what overrides refer to)
     # an analysed drop a user bar shift left off the effective downbeat: untimed (the generator
@@ -396,6 +397,77 @@ def _place(d: EffectiveDrop, g: Grid, db: GridBeat) -> None:
     d.phase_contested = _inside(db.t, g.contested)
 
 
+def _file_sung(songs: list[EffectiveSong], tl: Tracklist | None) -> tuple[list, list]:
+    """(sung stretches, songs they cover): from the tracks placed by their own files whose vocals
+    were found (setcut.trackfiles.sing_pass), each kept to the song its track names."""
+    if tl is None or not songs:
+        return [], []
+    sung, cover = [], []
+    for s, i in zip(songs, song_tracks(songs, tl)):
+        if i is None:
+            continue
+        t = tl.tracks[i]
+        if t.found_by != "file" or not t.vocals_checked:  # vocals not read yet (or unreadable): the set's guess stands
+            continue
+        cover.append((s.start, s.end))
+        sung += [(max(a, s.start), min(b, s.end)) for a, b in t.sung if b > s.start and a < s.end]
+    return sung, cover
+
+
+FILE_SHOWN_BONUS = 4  # bars: a drop already shown is preferred to a possible one this much further
+FILE_DROP_BARS = 8  # a drop found in a track's file stands for the set's own drop this close to it (drops of one track are 16+ bars apart)
+
+
+def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl: Tracklist | None,
+                     ov: AnalysisOverrides, g: Grid) -> list[EffectiveDrop]:
+    """The drops with what the track files say (setcut.trackfiles), in each song a track placed by
+    its own file names: a drop found in its clean file is a drop, confirmed (a possible drop there is
+    made one; none there, one is added, `source` "file"), and a possible drop in such a song with no
+    file drop near is marked not a drop. The user's own word wins: a drop they removed stays
+    removed, a possible drop they said isn't one stays so."""
+    if tl is None or not songs:
+        return drops
+    tol = MATCH_BEATS * _period(g)
+    file_ts: list[float] = []
+    covered: list[tuple[float, float]] = []
+    for s, i in zip(songs, song_tracks(songs, tl)):
+        if i is None or tl.tracks[i].found_by != "file":
+            continue
+        covered.append((s.start, s.end))
+        file_ts += [x for x in tl.tracks[i].drops if s.start - _EPS <= x < s.end - _EPS]
+    if not covered:
+        return drops
+    removed = [e.t for e in ov.drops_removed]
+    out = [d.model_copy() for d in drops]
+    near = FILE_DROP_BARS * BEATS_PER_BAR * _period(g)
+    for x in file_ts:
+        db = snap_downbeat(g, x)
+        if db is None or any(abs(db.t - r) <= near for r in removed):
+            continue
+        # the set's own drop near it is the one heard (the DJ brings the bass back on the decks, not
+        # always where the track does): the nearest, a shown one counting FILE_SHOWN_BONUS bars nearer
+        bonus = FILE_SHOWN_BONUS * BEATS_PER_BAR * _period(g)
+        pool = [d for d in out if abs(d.t - db.t) <= near + (bonus if d.visible else 0.0) and not d.dismissed]
+        m = min(pool, key=lambda d: abs(d.t - db.t) - (bonus if d.visible else 0.0), default=None)
+        if m is not None:
+            if m.dismissed:  # the user said it isn't one
+                continue
+            m.visible, m.from_file = True, True
+            m.confirmed = m.confirmed or not m.off_downbeat
+            continue
+        d = EffectiveDrop(id="", t=db.t, bar=db.bar, confidence="high", kind="full", visible=True, source="file",
+                          score=1.0, confirmed=True, from_file=True)
+        _place(d, g, db)
+        out.append(d)
+    for d in out:  # in a song its track's file accounts for, a possible drop not made one isn't one
+        if not d.visible and not d.dismissed and any(a - _EPS <= d.t < b - _EPS for a, b in covered):
+            d.dismissed, d.from_file = True, True
+    out.sort(key=lambda d: d.t)
+    for j, d in enumerate(out):
+        d.id = f"d{j + 1}"
+    return out
+
+
 def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict) -> list[EffectiveDrop]:
     tol = MATCH_BEATS * _period(g)
     auto = [_as_effective(d) for d in stored.drops]
@@ -522,12 +594,16 @@ FOUND_COVER = 0.4  # a found track names the song when they share this much of t
 
 
 def song_names(songs: list, tl: Tracklist) -> list[str | None]:
+    return [tl.name(i) if i is not None else None for i in song_tracks(songs, tl)]
+
+
+def song_tracks(songs: list, tl: Tracklist) -> list[int | None]:
     """A name per song from the tracklist. A track found in the set by its waveform names the song
     it covers most (when it covers at least FOUND_COVER of it), wherever it is in the list:
     playlists are not always in play order. When there are as many songs as tracks and the found
     tracks play in list order (so the list can be trusted as the play order), the songs left take
     the tracks left, in list order (a placeholder "Track n" names nothing)."""
-    out: list[str | None] = [None] * len(songs)
+    out: list[int | None] = [None] * len(songs)
     used: set[int] = set()
     pairs = []
     times = sorted(float(t.t) for t in tl.tracks if t.t is not None)
@@ -546,7 +622,7 @@ def song_names(songs: list, tl: Tracklist) -> list[str | None]:
                 pairs.append((cover, i, j))
     for _, i, j in sorted(pairs, key=lambda p: (-p[0], p[2], p[1])):  # most covered first; a tie: the earlier song
         if i not in used and out[j] is None:
-            out[j] = tl.name(i)
+            out[j] = i
             used.add(i)
     played = [i for i in sorted(used, key=lambda i: tl.tracks[i].found_t if tl.tracks[i].found_t is not None else float(tl.tracks[i].t))]
     in_order = played == sorted(played)
@@ -554,7 +630,7 @@ def song_names(songs: list, tl: Tracklist) -> list[str | None]:
         rest = [i for i in range(len(tl.tracks)) if i not in used and not tl.placeholder(i)]
         empty = [j for j in range(len(songs)) if out[j] is None]
         if len(rest) == 1 and len(empty) == 1:  # one track left for one song: it plays there
-            out[empty[0]] = tl.name(rest[0])
+            out[empty[0]] = rest[0]
             return out
     if len(songs) == len(tl.tracks) and in_order:
         rest = [i for i in range(len(tl.tracks)) if i not in used]
@@ -562,7 +638,7 @@ def song_names(songs: list, tl: Tracklist) -> list[str | None]:
             if out[j] is None and rest:
                 i = rest.pop(0)
                 if not tl.placeholder(i):
-                    out[j] = tl.name(i)
+                    out[j] = i
     return out
 
 
@@ -717,6 +793,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
     flags["bar_shifts"] = shift_orphans
     drops = _effective_drops(stored, ov, g, flags)
     songs = _effective_songs(stored, ov, g, flags, drops, tracklist)
+    drops = _with_file_drops(drops, songs, tracklist, ov, g)
     span = music_span_of(stored, ov)
     # the songs stay the analysis' own: the export stretches the first and last cuts to its start and end, and
     # leaving the songs alone keeps every cut current (the edit's inputs don't include the music span)
@@ -725,8 +802,10 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
         d.promoted = e.visible  # every shown drop makes parts
     song_list = [Song(id=s.id, start=s.start, end=s.end, bpm=s.bpm) for s in songs]
     shifted = _applied(ov, flags)
+    sung, cover = _file_sung(songs, tracklist)
     parts = _snap_parts([EffectivePart(**p.model_dump()) for p in
-                         make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix)],
+                         make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix,
+                                    sung=sung, sung_cover=cover)],
                         g, shifted)
     parts = apply_part_edits(parts, ov.part_edits, g, songs, flags["part_edits"])
     note = None

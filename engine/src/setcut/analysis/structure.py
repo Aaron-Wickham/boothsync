@@ -691,7 +691,10 @@ def song_bounds_k(features: list[BarFeatures], k: int) -> list[int] | None:
 # ------------------------------------------------------------------ parts
 
 def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_list: list[Song] | None = None,
-          mix: list[tuple[float, float]] | None = None) -> list[Part]:
+          mix: list[tuple[float, float]] | None = None, sung: list[tuple[float, float]] | None = None,
+          sung_cover: list[tuple[float, float]] | None = None) -> list[Part]:
+    """... `sung` / `sung_cover`: where the set is sung, known from the tracks' own files, and the
+    stretches that knowledge covers (there it replaces the guess from the set's own vocals stem)."""
     n = len(features)
     if not n:
         return []
@@ -732,7 +735,7 @@ def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_li
         for i, f in enumerate(features):
             s_ = next((x for x in song_list if x.start - 1e-6 <= f.start < x.end - 1e-6), song_list[-1])
             song_of[i] = s_.id
-    label = _sections(out_label, features, song_of, e)
+    label = _sections(out_label, features, song_of, e, sung, sung_cover)
     # boundaries: kind changes and song starts
     cuts = [0] + [i for i in range(1, n) if label[i] != label[i - 1]]
     if song_list:
@@ -753,7 +756,21 @@ def _vocal_mask(features: list[BarFeatures]) -> np.ndarray | None:
     return np.convolve(np.pad(v, (1, 2), mode="edge"), k, mode="valid") >= VOCAL_REL_DB
 
 
-def _sections(label: np.ndarray, features: list[BarFeatures], song_of: list, energy: np.ndarray) -> np.ndarray:
+def _file_vocal(features: list[BarFeatures], base: np.ndarray | None, sung, cover) -> np.ndarray | None:
+    """The vocal mask with the tracks' own files where they speak: a bar inside `cover` is sung when
+    half of it is in a `sung` stretch; elsewhere the set's own guess (`base`; none: not sung)."""
+    if not cover:
+        return base
+    out = base.copy() if base is not None else np.zeros(len(features), bool)
+    for i, f in enumerate(features):
+        if any(a - 1e-6 <= f.start and f.end <= b + 1e-6 for a, b in cover) or any(
+                min(f.end, b) - max(f.start, a) > 0.5 * (f.end - f.start) for a, b in cover):
+            out[i] = any(min(f.end, b) - max(f.start, a) >= 0.5 * (f.end - f.start) for a, b in sung or [])
+    return out
+
+
+def _sections(label: np.ndarray, features: list[BarFeatures], song_of: list, energy: np.ndarray,
+              sung: list | None = None, sung_cover: list | None = None) -> np.ndarray:
     """The song-section names over the energy labels (calm / groove / build / drop / mix), song by
     song: calm or groove before a song's first build or drop is its intro, after its last drop its
     outro (a song with no drop: a calm start / end); calm anywhere else is a breakdown; in the
@@ -763,7 +780,7 @@ def _sections(label: np.ndarray, features: list[BarFeatures], song_of: list, ene
     analysis before 3.0) the groove stays groove; without tone there are no hooks."""
     n = len(label)
     out = label.copy()
-    vocal = _vocal_mask(features)
+    vocal = _file_vocal(features, _vocal_mask(features), sung, sung_cover)
     sim = _tone_sim(features) if vocal is not None else None
     ids = list(dict.fromkeys(song_of))
     for sid in ids:

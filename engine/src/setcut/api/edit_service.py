@@ -5,6 +5,7 @@ Every route answers with the same view (`EditService.view`).
 """
 from __future__ import annotations
 
+import os
 import secrets
 import threading
 from dataclasses import dataclass, replace
@@ -257,12 +258,30 @@ class EditService:
         """The project, its current analysis and the inputs hash, whatever the edit's state."""
         return self._ctx(pid, clip)
 
+    def _keep_current(self, pid: str, clip: str | None, c: Ctx, edit: Edit | None) -> tuple[Edit | None, Ctx]:
+        """The set's edit brought up to date when its inputs changed (songs, drops, sync, settings):
+        made again from its own seed, locked cuts kept, as Update edit does. A clip's edit keeps its
+        own rules (its range may have moved). Off with SETCUT_AUTO_UPDATE=0."""
+        if (clip is not None or edit is None or c.blocked or c.a is None or edit.inputs_hash == c.hash
+                or os.environ.get("SETCUT_AUTO_UPDATE", "1") == "0"):
+            return edit, c
+        with self._lock(pid):
+            c = self._ctx(pid, clip)
+            prev, unreadable = store.read_edit(c.project_dir, c.clip_id)
+            if prev is not None and not c.blocked and c.a is not None and prev.inputs_hash != c.hash and not unreadable:
+                fixed, notes = self._fixed(prev, c, None)
+                self._make(pid, c, prev.seed, fixed, notes)
+            edit, _ = store.read_edit(c.project_dir, c.clip_id)
+        return edit, c
+
     def current(self, pid: str, clip: str | None = None) -> tuple[Edit, Ctx]:
-        """The edit as the view shows it (effects placed again when out of date), with its context.
-        409 no_analysis / no_synced_camera / no_edit / edit_stale otherwise."""
+        """The edit as the view shows it (effects placed again when out of date; the set's brought up
+        to date, _keep_current), with its context. 409 no_analysis / no_synced_camera / no_edit /
+        edit_stale otherwise."""
         c = self._ctx(pid, clip)
         self.require_ready(c)
         edit, _ = store.read_edit(c.project_dir, c.clip_id)
+        edit, c = self._keep_current(pid, clip, c, edit)
         if edit is None:
             raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
         if self._effects_stale(edit, c):
@@ -331,6 +350,8 @@ class EditService:
             self.svc.video_if_needed(pid, skip_failed=True)
         c = self._ctx(pid, clip)
         edit, unreadable = store.read_edit(c.project_dir, c.clip_id)
+        if not unreadable:
+            edit, c = self._keep_current(pid, clip, c, edit)
         if edit is not None and c.a is not None and self._effects_stale(edit, c):
             edit, c = self._replace_effects(pid, edit, c)
         if c.blocked:

@@ -118,6 +118,20 @@ export const api = {
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body),
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
+  /** a dropped track file's bytes, kept in the project's tracks/ folder; its path for addTrackFiles */
+  uploadTrackFile: async (id: string, file: File): Promise<{ path: string }> => {
+    let res: Response;
+    try {
+      res = await fetch(`${base(id)}/tracklist/upload?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file });
+    } catch (e) {
+      throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+    }
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      throw new ApiError(res.status, typeof data?.error === "string" ? data.error : `http_${res.status}`, typeof data?.detail === "string" ? data.detail : res.statusText);
+    }
+    return (await res.json()) as { path: string };
+  },
   /** find the user's own track files in the set (a job) */
   addTrackFiles: (id: string, paths: string[]) => request<Job>("POST", `${base(id)}/tracklist/files`, { paths }),
   /** the user's own SoundCloud API key (Artist Pro): whether one is set; the secret never comes back */

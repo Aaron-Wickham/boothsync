@@ -1087,3 +1087,4 @@ select.input option { background: var(--surface); color: var(--text); }
 .soundcloud-key { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .soundcloud-fields { display: grid; grid-template-columns: max-content minmax(0, 420px); gap: var(--sp-2) var(--sp-3); align-items: center; }
 .tracklist-files { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.tracklist-files.drop-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--r-sm); }

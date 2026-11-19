@@ -38,6 +38,7 @@ class Profile:
     beats: np.ndarray  # beat times (s)
     feats: np.ndarray  # beats x (CHROMA + MFCC - 1), normalised (see module docstring)
     bpm: float
+    audio: np.ndarray | None = None  # the decoded file (a track's), for its drops
 
 
 def audio_files(paths: list[str]) -> list[Path]:
@@ -145,7 +146,7 @@ def track_profile(path: Path, set_bpm: float) -> Profile:
     if len(y) < SR * 20:
         raise ValueError(f"{path.name} is too short to find.")
     beats, bpm = steady_beats(y, set_bpm)
-    return Profile(beats, _features(y, beats), bpm)
+    return Profile(beats, _features(y, beats), bpm, y)
 
 
 WINDOW = 64  # beats: a track is compared with the set over 16-bar stretches
@@ -168,6 +169,14 @@ def _windowed(v: np.ndarray, w: int) -> np.ndarray:
 
 
 def match(s: Profile, t: Profile) -> tuple[float, float, float, float] | None:
+    d = match_detail(s, t)
+    return None if d is None else (d["start"], d["end"], d["score"], d["other"])
+
+
+HEARD_SCORE = 0.35  # an 8-bar stretch this alike is still the track (under a blend, EQ'd): it is heard there
+
+
+def match_detail(s: Profile, t: Profile) -> dict | None:
     """(set start s, set end s, score, best score at another offset) where the track plays, or None.
     Both profiles' features are detrended here. The score is the best WINDOW-beat mean similarity
     along one diagonal (set beat = track beat + offset); where it plays runs from the first to the
@@ -203,7 +212,63 @@ def match(s: Profile, t: Profile) -> tuple[float, float, float, float] | None:
     # the best fit elsewhere in the set: further than the track's own length from where it plays (a
     # track that repeats its drop, or plays on past the span found, fits there too: not "elsewhere")
     other = max((p[0] for p in per_off if not (first - m <= p[1] + p[2] <= last + m)), default=0.0)
-    return float(s.beats[max(0, first)]), float(s.beats[last]), score, other
+    # where it is heard at all: the same diagonal, while 8-bar stretches stay HEARD_SCORE alike
+    hlo, hhi = lo, hi
+    while hlo > 0 and h[hlo - 1] >= HEARD_SCORE:
+        hlo -= 1
+    while hhi + 1 < len(h) and h[hhi + 1] >= HEARD_SCORE:
+        hhi += 1
+    heard_first = j0 + hlo + off
+    heard_last = min(n - 1, j0 + hhi + min(HOLD, len(j)) - 1 + off)
+    return {"start": float(s.beats[max(0, first)]), "end": float(s.beats[last]), "score": score, "other": other,
+            "offset": off, "heard": (float(s.beats[max(0, heard_first)]), float(s.beats[heard_last]))}
+
+
+# ------------------------------------------------------------------ a track's drops, from its own file
+
+DROP_LOW_HZ = 150.0
+DROP_QUIET = 0.35  # the low band (kick + bass) under this share of the track's loud level ...
+DROP_LOUD = 0.6  # ... for DROP_BEFORE beats, then at least this for DROP_AFTER beats, is a drop
+DROP_BEFORE = 16
+DROP_AFTER = 16
+DROP_STEP = 0.25  # and it comes back as a step: the drop beat this much above the beat before it
+DROP_APART = 32  # beats between two drops of one track
+
+
+def file_drops(t: Profile) -> list[int]:
+    """The beats of the track's drops (indices into t.beats), found in its clean file: the kick and
+    bass gone for DROP_BEFORE beats, then back as a step and sustained."""
+    if t.audio is None or len(t.beats) < DROP_BEFORE + DROP_AFTER + 1:
+        return []
+    from scipy.signal import butter, sosfiltfilt
+
+    low = sosfiltfilt(butter(4, DROP_LOW_HZ, "low", fs=SR, output="sos"), t.audio).astype(np.float32)
+    edges = np.append((t.beats * SR).astype(int), len(low))
+    lvl = np.array([np.sqrt(np.mean(low[a:b] ** 2)) if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])])
+    top = float(np.percentile(lvl, 95)) or 1.0
+    x = np.clip(lvl / top, 0.0, 1.5)
+    out: list[int] = []
+    for i in range(DROP_BEFORE, len(x) - DROP_AFTER):
+        if (x[i - DROP_BEFORE:i].mean() < DROP_QUIET and x[i:i + DROP_AFTER].mean() >= DROP_LOUD
+                and x[i] - x[i - 1] >= DROP_STEP and (not out or i - out[-1] >= DROP_APART)):
+            out.append(i)
+    return out
+
+
+DROP_REACH_S = 180.0  # its drops are kept this far either side of where it is heard (the song it names filters them)
+
+
+def drops_in_set(s: Profile, t: Profile, detail: dict) -> list[float]:
+    """The track's drops at their set times, through the beat alignment: those within DROP_REACH_S
+    of where it is heard (setcut.analysis.effective keeps the ones inside the song it names)."""
+    a, b = detail["heard"]
+    a, b = a - DROP_REACH_S, b + DROP_REACH_S
+    out = []
+    for i in file_drops(t):
+        k = i + detail["offset"]
+        if 0 <= k < len(s.beats) and a - 1e-6 <= s.beats[k] <= b + 1e-6:
+            out.append(round(float(s.beats[k]), 3))
+    return out
 
 
 # ------------------------------------------------------------------ pairing files with the tracklist
@@ -243,7 +308,7 @@ def pair_files(tracks: list, files: list[tuple[str | None, str, str]]) -> dict[i
 PAIR_MIN = 0.5
 
 
-def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, progress=None):
+def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, progress=None, sung: list | None = None):
     """A Tracklist with the user's files placed in the set (setcut.project.models.Tracklist). A file
     pairs with the list's track of its name (pair_files); a file that pairs with none is added as a
     track of its own. With no list yet, the tracks are the files, in the order they play. Raises
@@ -278,13 +343,19 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
         t = tracks[ti]
         t.file = str(f)
         try:
-            r = match(sp, track_profile(f, sp.bpm))
+            tp = track_profile(f, sp.bpm)
+            d = match_detail(sp, tp)
         except ValueError:
-            r = None
-        if r is not None and r[2] >= MIN_SCORE and r[2] - r[3] >= MIN_MARGIN:
-            t.found_t, t.found_end, t.found_score, t.found_by = round(r[0], 2), round(r[1], 2), round(r[2], 3), "file"
+            tp, d = None, None
+        if d is not None and d["score"] >= MIN_SCORE and d["score"] - d["other"] >= MIN_MARGIN:
+            t.found_t, t.found_end, t.found_score, t.found_by = round(d["start"], 2), round(d["end"], 2), round(d["score"], 3), "file"
+            t.heard = (round(d["heard"][0], 2), round(d["heard"][1], 2))
+            t.drops = drops_in_set(sp, tp, d)
+            if sung is not None:
+                sung.append((t, f, tp, d, sp))
         elif t.found_by == "file":
             t.found_t = t.found_end = t.found_score = t.found_by = None
+            t.heard, t.drops, t.sung, t.vocals_checked = None, [], [], False
     if tl is None:  # the files alone: in the order they play, the ones not found last
         tracks.sort(key=lambda t: (t.found_t is None, t.found_t or 0.0))
     say(1.0, "Tracks found")
@@ -292,3 +363,66 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     # complete once no "Track n" is left
     left = tl is not None and any(t.artist is None and t.title == f"Track {i + 1}" for i, t in enumerate(tracks))
     return Tracklist(tracks=tracks, source=source, complete=not left)
+
+
+# ------------------------------------------------------------------ where a track is sung, from its own file
+
+SUNG_DB = -12.0  # the vocals stem this close to the whole track (dB, over a bar) is singing: clean tracks
+# read about -4 to -9 dB there and -40 dB or less elsewhere
+SUNG_MIN_BEATS = 8
+
+
+def sung_in_set(s: Profile, t: Profile, detail: dict, vocals: np.ndarray, total: np.ndarray) -> list[tuple[float, float]]:
+    """The track's sung stretches at their set times (within DROP_REACH_S of where it is heard),
+    from its own vocals stem: bars where the vocals are at least SUNG_DB of the whole, runs of at
+    least SUNG_MIN_BEATS beats."""
+    n = min(len(vocals), len(total))
+    edges = np.append((t.beats * SR).astype(int), n)
+    sung = np.zeros(len(t.beats), bool)
+    for i in range(len(t.beats)):  # a bar from each beat: the 4 beats from it
+        a, b = edges[i], edges[min(i + 4, len(t.beats))]
+        if b > a:
+            v = float(np.mean(vocals[a:b].astype(np.float64) ** 2))
+            w = float(np.mean(total[a:b].astype(np.float64) ** 2))
+            sung[i] = 10 * np.log10((v + 1e-10) / (w + 1e-10)) >= SUNG_DB
+    lo, hi = detail["heard"][0] - DROP_REACH_S, detail["heard"][1] + DROP_REACH_S
+    out = []
+    i = 0
+    while i < len(sung):
+        if not sung[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(sung) and sung[j]:
+            j += 1
+        if j - i >= SUNG_MIN_BEATS:
+            a, b = i + detail["offset"], j + detail["offset"]
+            if 0 <= a < len(s.beats) and 0 < b <= len(s.beats):
+                x, y = float(s.beats[a]), float(s.beats[min(b, len(s.beats) - 1)])
+                if y > lo and x < hi:
+                    out.append((round(x, 2), round(y, 2)))
+        i = j
+    return out
+
+
+def sing_pass(found: list, cache_dir: Path, separate, progress=None) -> None:
+    """Fill each found track's `sung` from its own vocals stem (`separate(path, out_dir, progress)`,
+    setcut.analysis.stems.separate, cached per file in `cache_dir`). `found`: (track, file, track
+    profile, match detail, set profile) from match_files."""
+    import hashlib
+
+    say = progress or (lambda f, msg: None)
+    for k, (tr, f, tp, d, sp) in enumerate(found):
+        say(k / max(1, len(found)), f"Finding the vocals in {tr.title}")
+        key = hashlib.sha1(f"{Path(f).resolve()}".encode()).hexdigest()[:16]
+        try:
+            st = separate(Path(f), cache_dir / key, lambda p, m: None)
+            vocals = decode(Path(st.paths["vocals"]))
+            total = sum(decode(Path(st.paths[x])) for x in ("drums", "bass", "other")) 
+            m = min(len(vocals), len(total))
+            total = total[:m] + vocals[:m]
+            tr.sung = sung_in_set(sp, tp, d, vocals[:m], total)
+            tr.vocals_checked = True
+        except Exception:  # noqa: BLE001 - a track whose vocals can't be had: the set's own guess stands there
+            tr.sung, tr.vocals_checked = [], False
+    say(1.0, "Vocals found")
