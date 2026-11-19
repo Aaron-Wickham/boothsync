@@ -1532,7 +1532,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     renderScreen("/p/p1/motion");
     const panel = await screen.findByRole("region", { name: "Motion controls" });
     const fx = within(await within(panel).findByTestId("effects"));
-    expect(fx.getByRole("switch", { name: "Motion" })).toBeInTheDocument();
+    expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Re-roll all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(strip()).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");

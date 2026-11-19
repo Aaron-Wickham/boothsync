@@ -95,7 +95,11 @@ afterEach(() => {
 });
 
 const effects = async () => within(await screen.findByTestId("effects"));
-const sw = async (name: string) => (await effects()).getByRole("switch", { name });
+/** the Motion row: Off / Low / Medium / High */
+const motion = async () => within((await effects()).getByRole("radiogroup", { name: "Motion" }));
+const opt = async (name: string) => (await motion()).getByRole("radio", { name });
+/** Show in preview: the eye in the Motion panel's head */
+const eye = async () => within(await screen.findByRole("region", { name: "Motion controls" })).getByRole("switch", { name: "Show in preview" });
 const motionEv = (start: number, end: number, dir: "in" | "out" = "in"): ShotEffect =>
   ev("motion", start, { end, ...(dir === "in" ? { scale_from: 1, scale_to: 1.06 } : { scale_from: 1.06, scale_to: 1 }) });
 /** every shot carries a Motion event, alternating in and out, as the engine places them */
@@ -114,87 +118,85 @@ const selectPart = async (kind: RegExp) => {
 };
 
 describe("Motion section", () => {
-  it("the whole set shows Motion, its strength and the zoom line, then Show in preview", async () => {
+  it("the whole set shows Motion as presets and the zoom line; Show in preview is the eye in the head", async () => {
     a.getEdit.mockResolvedValue(mkView(withMotion(BASE)));
     renderScreen();
     const e = await effects();
-    expect(e.getAllByRole("switch").map((s) => s.textContent)).toEqual(["Motion", "Show in preview"]);
+    expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
+    expect(await opt("Medium")).toBeChecked();
     expect(e.getAllByTestId("fx-motion")).toHaveLength(1);
     expect(e.getByText("Zoom in up to 6% on drops")).toBeInTheDocument();
-    expect(await sw("Motion")).toHaveAttribute("aria-checked", "true");
-    expect(e.getByRole("slider", { name: "Motion strength" })).toBeEnabled();
+    expect(e.queryByRole("slider")).toBeNull();
+    expect(e.queryByRole("switch")).toBeNull();
+    expect(await eye()).toHaveAttribute("aria-checked", "true");
   });
 
-  it("an off Motion says so and disables its slider", async () => {
+  it("an off Motion checks Off and says so", async () => {
     a.getEdit.mockResolvedValue(mkView(BASE, MOTION_OFF));
     renderScreen();
     const e = await effects();
-    expect(await sw("Motion")).toHaveAttribute("aria-checked", "false");
+    expect(await opt("Off")).toBeChecked();
     expect(e.getByText("Motion off")).toBeInTheDocument();
-    expect(e.getByRole("slider", { name: "Motion strength" })).toBeDisabled();
   });
 
-  it("switching Motion off sends only that change, and the lane's shots do not move", async () => {
+  it("Off sends only that change (the strength kept), and the lane's shots do not move", async () => {
     const before = withMotion(BASE);
     a.getEdit.mockResolvedValue(mkView(before));
     a.patchEffects.mockResolvedValue(mkView(BASE, MOTION_OFF));
     renderScreen();
     const boxes = await shotBoxes();
-    fireEvent.click(await sw("Motion"));
+    fireEvent.click(await opt("Off"));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: false, intensity: 50 } }));
     expect(a.generateEdit).not.toHaveBeenCalled();
     expect(a.patchShots).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion off."));
     expect(await shotBoxes()).toEqual(boxes);
-    expect(await sw("Motion")).toHaveAttribute("aria-checked", "false");
+    await waitFor(async () => expect(await opt("Off")).toBeChecked());
   });
 
-  it("a slider commits on release, not while dragging, and rounds to 5", async () => {
-    a.patchEffects.mockResolvedValue(mkView());
+  it("a preset commits on click, once", async () => {
+    a.patchEffects.mockResolvedValue(mkView(BASE, { ...FX, motion: { on: true, intensity: 75 } }));
     renderScreen();
-    const s = (await effects()).getByRole("slider", { name: "Motion strength" });
-    fireEvent.pointerDown(s);
-    fireEvent.change(s, { target: { value: "72" } });
-    fireEvent.change(s, { target: { value: "70" } });
-    expect(a.patchEffects).not.toHaveBeenCalled();
-    fireEvent.pointerUp(window);
+    fireEvent.click(await opt("High"));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 70 } });
-    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion strength 70."));
+    expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 75 } });
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion strength 75."));
   });
 
-  it("an arrow-key change commits 400 ms after the last key", async () => {
+  it("an arrow key on the row picks the next preset at once", async () => {
     a.patchEffects.mockResolvedValue(mkView());
     renderScreen();
-    const s = (await effects()).getByRole("slider", { name: "Motion strength" });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    fireEvent.change(s, { target: { value: "55" } });
-    act(() => void vi.advanceTimersByTime(300));
-    expect(a.patchEffects).not.toHaveBeenCalled();
-    await act(async () => void vi.advanceTimersByTime(150));
-    expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 55 } });
+    fireEvent.keyDown(await opt("Medium"), { key: "ArrowLeft" });
+    await waitFor(() => expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 25 } }));
+  });
+
+  it("a strength that is no preset shows as its own option", async () => {
+    a.getEdit.mockResolvedValue(mkView(BASE, { ...FX, motion: { on: true, intensity: 40 } }));
+    renderScreen();
+    expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "40", "Medium", "High"]);
+    expect(await opt("40")).toBeChecked();
   });
 
   it("undo puts the previous Motion setting back", async () => {
     a.getEdit.mockResolvedValue(mkView());
     a.patchEffects.mockResolvedValueOnce(mkView(BASE, MOTION_OFF)).mockResolvedValueOnce(mkView());
     renderScreen();
-    fireEvent.click(await sw("Motion"));
+    fireEvent.click(await opt("Off"));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Motion" })).toHaveAttribute("aria-checked", "false"));
+    await waitFor(async () => expect(await opt("Off")).toBeChecked());
     key("KeyZ", { key: "z", metaKey: true });
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(2));
     expect(a.patchEffects.mock.calls[1][1]).toMatchObject({ motion: { on: true, intensity: 50 } });
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Motion" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(async () => expect(await opt("Medium")).toBeChecked());
   });
 
   it("a failed save puts the control back and says what to do", async () => {
     a.patchEffects.mockRejectedValue(new ApiError(0, "network", "down"));
     renderScreen();
-    fireEvent.click(await sw("Motion"));
+    fireEvent.click(await opt("Off"));
     await waitFor(() => expect(within(screen.getByTestId("fx-save")).getByText(/Not saved/)).toBeInTheDocument());
     expect(within(screen.getByTestId("fx-save")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    expect(await sw("Motion")).toHaveAttribute("aria-checked", "true");
+    expect(await opt("Medium")).toBeChecked();
   });
 
   it("without an edit the row is drawn but disabled, with the reason in text", async () => {
@@ -202,11 +204,10 @@ describe("Motion section", () => {
     renderScreen();
     const e = await effects();
     const reason = e.getByText("Generate an edit to use Motion.");
-    const s = e.getByRole("switch", { name: "Motion" });
-    expect(s).toBeDisabled();
-    expect(s.getAttribute("aria-describedby")).toBe(reason.id);
-    expect(e.getByRole("slider", { name: "Motion strength" })).toBeDisabled();
-    expect(e.getByRole("switch", { name: "Show in preview" })).toBeEnabled();
+    const row = e.getByRole("radiogroup", { name: "Motion" });
+    for (const r of within(row).getAllByRole("radio")) expect(r).toBeDisabled();
+    expect(row.getAttribute("aria-describedby")).toBe(reason.id);
+    expect(await eye()).toBeEnabled();
   });
 
   it("a stale edit says Motion already follows the song map", async () => {
@@ -214,7 +215,7 @@ describe("Motion section", () => {
     renderScreen();
     const e = await effects();
     expect(e.getByText("Motion already follows the song map. Cuts update when you click Update edit.")).toBeInTheDocument();
-    expect(e.getByRole("switch", { name: "Motion" })).toBeEnabled();
+    expect(await opt("High")).toBeEnabled();
   });
 
   it("the engine being away disables the rows with its reason", async () => {
@@ -226,23 +227,27 @@ describe("Motion section", () => {
       vi.advanceTimersByTime(3100);
     });
     vi.useRealTimers();
-    const s = await sw("Motion");
-    await waitFor(() => expect(s).toBeDisabled());
+    await waitFor(async () => expect(await opt("High")).toBeDisabled());
     expect(screen.getAllByText("Reconnecting to the engine…").length).toBeGreaterThan(0);
-    expect(s.getAttribute("aria-describedby")).toBeTruthy();
+    expect((await effects()).getByRole("radiogroup", { name: "Motion" }).getAttribute("aria-describedby")).toBeTruthy();
   });
 });
 
 describe("Use these settings for new projects", () => {
-  it("saves, then reads Saved for new projects.", async () => {
+  const menuItem = async () => {
+    await effects();
+    const panel = screen.getByTestId("effects").closest(".edit-panel") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("button", { name: "Panel actions" }));
+    return within(panel).getByRole("menuitem", { name: /Use these settings for new projects/ });
+  };
+
+  it("is in the ⋯ menu, not the panel; it saves and says Saved for new projects.", async () => {
     a.saveDefaultsFromProject.mockResolvedValue({ energy: 1, effects: FX } as never);
     renderScreen();
-    const e = await effects();
-    expect(e.queryByText("Saved for new projects.")).toBeNull();
-    fireEvent.click(e.getByRole("button", { name: "Use these settings for new projects" }));
-    await waitFor(() => expect(e.getByText("Saved for new projects.")).toBeInTheDocument());
-    expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1");
-    expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects.");
+    expect((await effects()).queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
+    fireEvent.click(await menuItem());
+    await waitFor(() => expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1"));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects."));
   });
 
   it("the Edit actions menu item turns off when the engine goes away", async () => {
@@ -266,14 +271,15 @@ describe("Use these settings for new projects", () => {
     expect(item()).toBeDisabled();
   });
 
-  it("a failure says Not saved with Retry, which tries again", async () => {
+  it("a failure says Not saved in the panel with Try again, which tries again", async () => {
     a.saveDefaultsFromProject.mockRejectedValueOnce(new ApiError(0, "network", "down")).mockResolvedValueOnce({ energy: 1, effects: FX } as never);
     renderScreen();
+    fireEvent.click(await menuItem());
     const e = await effects();
-    fireEvent.click(e.getByRole("button", { name: "Use these settings for new projects" }));
-    const retry = await waitFor(() => e.getAllByRole("button", { name: "Try again" }).find((b) => b.closest(".save-state.danger-text"))!);
-    fireEvent.click(retry);
-    await waitFor(() => expect(e.getByText("Saved for new projects.")).toBeInTheDocument());
+    await waitFor(() => expect(e.getByText(/Not saved for new projects/)).toBeInTheDocument());
+    fireEvent.click(within(e.getByText(/Not saved for new projects/)).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(a.saveDefaultsFromProject).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(e.queryByText(/Not saved for new projects/)).toBeNull());
   });
 });
 
@@ -348,9 +354,9 @@ describe("EDIT lane: shot names", () => {
 });
 
 describe("Effects in preview", () => {
-  it("the switch is on by default, ⇧E flips it and says so, and the help line names the reason", async () => {
+  it("the eye is on by default, ⇧E flips it and says so", async () => {
     renderScreen();
-    const s = await sw("Show in preview");
+    const s = await eye();
     expect(s).toHaveAttribute("aria-checked", "true");
     key("KeyE", { key: "E", shiftKey: true });
     await waitFor(() => expect(s).toHaveAttribute("aria-checked", "false"));
@@ -364,7 +370,7 @@ describe("Effects in preview", () => {
 
   it("is not a project change: nothing is sent, and it is not in the undo history", async () => {
     renderScreen();
-    fireEvent.click(await sw("Show in preview"));
+    fireEvent.click(await eye());
     expect(a.patchEffects).not.toHaveBeenCalled();
     key("KeyZ", { key: "z", metaKey: true });
     expect(a.patchShots).not.toHaveBeenCalled();

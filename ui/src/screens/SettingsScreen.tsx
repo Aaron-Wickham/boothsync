@@ -4,30 +4,15 @@
  */
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { EffectSetting, Health, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
+import type { Health, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
 import { SoundCloudKey } from "../components/TracklistPanel";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
 import { Segmented } from "../ui/Segmented";
+import { motionChoice, motionPick } from "../lib/motionPresets";
 
-/** Motion strength presets; a saved strength that is none of them shows as its own option. */
-export const MOTION_PRESETS = [
-  { value: 25, label: "Low" },
-  { value: 50, label: "Medium" },
-  { value: 75, label: "High" },
-];
-
-/** The Motion row's options and value: 0 is Off. */
-export function motionChoice(m: EffectSetting): { value: number; options: { value: number; label: string; title?: string }[] } {
-  const value = m.on && m.intensity > 0 ? m.intensity : 0;
-  const options: { value: number; label: string; title?: string }[] = [{ value: 0, label: "Off" }, ...MOTION_PRESETS];
-  if (value && !MOTION_PRESETS.some((p) => p.value === value)) {
-    options.push({ value, label: String(value), title: `Strength ${value}, saved from a project` });
-    options.sort((x, y) => x.value - y.value);
-  }
-  return { value, options };
-}
+export { motionChoice };
 
 /** /Users/me/… → ~/… */
 export const shortPath = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
@@ -94,7 +79,7 @@ export default function SettingsScreen() {
             </div>
             <div className="settings-row">
               <span className="term">Motion</span>
-              <Segmented label="Motion" options={mc.options} value={mc.value} onChange={(v) => void change({ motion: v === 0 ? { ...motion, on: false } : { on: true, intensity: v } })} />
+              <Segmented label="Motion" options={mc.options} value={mc.value} onChange={(v) => void change({ motion: motionPick(motion, v) })} />
             </div>
           </>
         )}
