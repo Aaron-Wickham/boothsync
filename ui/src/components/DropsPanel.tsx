@@ -448,6 +448,7 @@ function DropsPanel(props: Props) {
                   <span aria-hidden="true">▲</span> {chip}
                 </p>
               )}
+              {cur.from_file && <p className="drops-chip likely">Confirmed by its track's own file.</p>}
               {hear(cur.t)}
               <h4 className="drops-ask">Does the drop hit here?</h4>
               {allConfirmed ? (

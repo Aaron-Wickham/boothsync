@@ -310,7 +310,8 @@ export interface EffectiveDrop {
   timed: boolean;
   /** shown as a drop (and makes parts): full + high, promoted, or user-added; else a possible drop */
   visible: boolean;
-  source: "auto" | "user";
+  /** "file": found in a track's own file */
+  source: "auto" | "user" | "file";
   moved: boolean;
   /** an analysed drop's own time (what overrides refer to) */
   anchor_t: number | null;
@@ -322,6 +323,8 @@ export interface EffectiveDrop {
   dismissed: boolean;
   /** how likely a possible drop is a real one, 0–1 (engine structure.SCORE); 1 for one you added. Missing before analysis 3.0. */
   score?: number;
+  /** the track files decided it (made a drop, or marked it not one) */
+  from_file?: boolean;
 }
 
 /** A downbeat where the bass comes back away from any drop or possible drop: maybe a missed drop. */

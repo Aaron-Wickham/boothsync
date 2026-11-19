@@ -6,7 +6,7 @@ import { project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn() } };
+  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn() } };
 });
 
 import { api } from "../api/client";
@@ -123,5 +123,19 @@ describe("Tracklist", () => {
     expect(screen.getByText(/All 2 found in the set by their own files/)).toBeInTheDocument();
     expect(screen.getByText(/plays at 11:04 \(its file\)/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add more track files…" })).toBeEnabled();
+  });
+
+  it("dropped track files are copied into the project, then found; anything else is refused with what to drop", async () => {
+    a.uploadTrackFile.mockImplementation(async (_id: string, f: File) => ({ path: `/p/tracks/${f.name}` }));
+    a.addTrackFiles.mockResolvedValue({ id: "j" } as never);
+    render(<TracklistPanel project={project({ master_audio: { path: "/m.wav" } as never })} readOnly={false} onChanged={vi.fn()} />);
+    const zone = screen.getByRole("button", { name: "Add the track files…" }).closest(".tracklist-files")!;
+    const mp3 = new File(["x"], "A - One.mp3");
+    const txt = new File(["x"], "notes.txt");
+    fireEvent.drop(zone, { dataTransfer: { items: [], files: [mp3, txt] } });
+    await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/p/tracks/A - One.mp3"]));
+    expect(a.uploadTrackFile).toHaveBeenCalledTimes(1);
+    fireEvent.drop(zone, { dataTransfer: { items: [], files: [txt] } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("No audio files there.");
   });
 });

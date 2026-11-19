@@ -100,6 +100,33 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const byFile = tl ? tl.tracks.filter((t) => t.found_by === "file").length : 0;
   const finding = jobs.find((j) => j.kind === "tracks" && (j.status === "queued" || j.status === "running")) ?? null;
   const failed = jobs.filter((j) => j.kind === "tracks").at(-1);
+  // drag and drop: files or a folder dropped on the card are copied into the project, then found
+  const [over, setOver] = useState(false);
+  const [copying, setCopying] = useState<string | null>(null);
+  async function dropped(e: React.DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    if (readOnly || finding || copying) return;
+    setError(null);
+    const files = await droppedFiles(e.dataTransfer);
+    const audio = files.filter((f) => AUDIO.test(f.name));
+    if (!audio.length) {
+      setError("No audio files there. Drop the tracks you played (MP3, WAV, AIFF, FLAC or M4A), or their folder.");
+      return;
+    }
+    try {
+      const paths: string[] = [];
+      for (const [i, f] of audio.entries()) {
+        setCopying(`Copying ${i + 1} of ${audio.length}: ${f.name}`);
+        paths.push((await api.uploadTrackFile(project.id, f)).path);
+      }
+      setCopying(null);
+      await api.addTrackFiles(project.id, paths);
+    } catch (err) {
+      setCopying(null);
+      setError(describeError(err, "Couldn't copy the track files. Try again."));
+    }
+  }
   async function addFiles() {
     setError(null);
     try {
@@ -225,17 +252,31 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         </p>
       )}
       {project.master_audio && (
-        <div className="stack-tight tracklist-files">
+        <div
+          className={`stack-tight tracklist-files${over ? " drop-over" : ""}`}
+          onDragOver={(e) => {
+            if (readOnly || finding || copying) return;
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => void dropped(e)}
+        >
           <div className="row">
             <span className="muted grow">
               {byFile && tl
                 ? `${byFile} of ${tl.tracks.length} tracks placed from their files.`
                 : "Have the tracks you played? MultiCut finds each one in the set by its sound: every song placed and named, surer than SoundCloud's waveforms."}
             </span>
-            <button type="button" className="btn" disabled={readOnly || !!finding} onClick={() => void addFiles()}>
+            <button type="button" className="btn" disabled={readOnly || !!finding || !!copying} onClick={() => void addFiles()}>
               {finding ? "Finding…" : byFile ? "Add more track files…" : "Add the track files…"}
             </button>
           </div>
+          {copying && (
+            <p className="muted" role="status" aria-live="polite">
+              {copying}
+            </p>
+          )}
           {finding && (
             <p className="muted" role="status" aria-live="polite">
               {`${finding.message || "Finding the tracks"} · ${Math.round(finding.progress * 100)}%`}
@@ -246,7 +287,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
               {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
             </p>
           )}
-          <p className="muted help">They're only read, on this Mac. Select them all in the picker (⌘A).</p>
+          <p className="muted help">Or drop the files, or their folder, here. Only read, on this Mac (dropped files are copied into the project).</p>
         </div>
       )}
       {sc && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} />}
@@ -341,4 +382,28 @@ function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundCloudStatu
       )}
     </div>
   );
+}
+
+const AUDIO = /\.(mp3|wav|aif|aiff|flac|m4a|aac|ogg|alac|mp4)$/i;
+
+/** The files of a drop, a dropped folder's own files included (one level, as the picker's folder pick). */
+async function droppedFiles(dt: DataTransfer): Promise<File[]> {
+  const entries = [...dt.items].map((it) => it.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
+  if (!entries.length) return [...dt.files];
+  const out: File[] = [];
+  const file = (e: FileSystemFileEntry) => new Promise<File>((ok, no) => e.file(ok, no));
+  for (const e of entries) {
+    if (e.isFile) out.push(await file(e as FileSystemFileEntry));
+    else if (e.isDirectory) {
+      const reader = (e as FileSystemDirectoryEntry).createReader();
+      const kids: FileSystemEntry[] = [];
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((ok, no) => reader.readEntries(ok, no));
+        if (!batch.length) break;
+        kids.push(...batch);
+      }
+      for (const k of kids) if (k.isFile && !k.name.startsWith(".")) out.push(await file(k as FileSystemFileEntry));
+    }
+  }
+  return out;
 }
