@@ -9,6 +9,10 @@ MultiCut is a local macOS app for editing multi-camera live-set recordings. You 
 - [`uv`](https://docs.astral.sh/uv/): `brew install uv`
 - Node.js: `brew install node`
 
+## Desktop app
+
+MultiCut also runs as a Mac app (Electron) that starts and stops its own engine: `cd desktop && npm install && npm run install-local` puts **MultiCut.app** in `~/Applications`. See [desktop/README.md](desktop/README.md), including what sharing or selling it will take.
+
 ## Setup
 
 ```sh

@@ -1,0 +1,47 @@
+{
+  "name": "multicut-desktop",
+  "productName": "MultiCut",
+  "version": "0.1.0",
+  "description": "MultiCut: multicam DJ set editing",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "npm --prefix ../ui run build && electron .",
+    "pack": "npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir",
+    "install-local": "npm run pack && node scripts/install-local.js"
+  },
+  "build": {
+    "appId": "app.multicut.desktop",
+    "productName": "MultiCut",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/engine.json",
+        "to": "engine.json"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.video",
+      "icon": "build/icon.png",
+      "target": [
+        "dir"
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSRequiresAquaSystemAppearance": false
+      }
+    }
+  },
+  "devDependencies": {
+    "electron": "45.2.3",
+    "electron-builder": "26.18.1"
+  }
+}

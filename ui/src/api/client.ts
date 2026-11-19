@@ -1,3 +1,4 @@
+import { desktop } from "../lib/desktop";
 import type {
   AnalysisView,
   OverrideOp,
@@ -264,7 +265,7 @@ export const api = {
   peopleSamples: (id: string, recId: string) => request<PeopleSamples>("GET", `${base(id)}/people/${seg(recId)}`),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
-  pick: (kind: PickKind) => request<PickResult>("POST", "/api/system/pick", { kind }),
+  pick: (kind: PickKind): Promise<PickResult> => desktop()?.pick(kind) ?? request<PickResult>("POST", "/api/system/pick", { kind }),
 };
 
 /** The audio of the first or last seconds of the export (for a play button); the answer carries X-Window-Start. */
