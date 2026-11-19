@@ -320,6 +320,73 @@ describe("Drops panel: Maybe", () => {
   });
 });
 
+describe("Drops panel: likelihood and answering at once", () => {
+  // scores as the engine gives them: full high 0.95 (likely), bass only 0.5 (could be), kick only 0.2 (unlikely)
+  const scored = () =>
+    answer((d) => {
+      setDrop(d, 600, { score: 0.15 });
+      d.drops.push(
+        drop(1200, { visible: false, confidence: "medium", kind: "full", score: 0.7 }),
+        drop(1300, { visible: false, confidence: "medium", kind: "full", score: 0.75 }),
+        drop(1500, { visible: false, confidence: "low", kind: "kick_only", score: 0.15 }),
+        drop(1600, { visible: false, confidence: "medium", kind: "bass_only", score: 0.5 }),
+      );
+    });
+
+  it("most likely first, with a chip that says how likely and why", async () => {
+    a.getAnalysis.mockResolvedValue(scored());
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    expect(panel()).toHaveTextContent("0:21:40 · Song 2"); // 0.75 before 0.7
+    expect(panel()).toHaveTextContent("Likely a drop · the kick and bass come back.");
+    fireEvent.click(btn("Next maybe"));
+    await waitFor(() => expect(panel()).toHaveTextContent("0:20:00"));
+    fireEvent.click(btn("Next maybe"));
+    await waitFor(() => expect(panel()).toHaveTextContent("Could be · the bass comes back, the kick doesn't."));
+  });
+
+  it("makes the likely ones drops in one step, and marks the unlikely ones not drops in one step", async () => {
+    a.getAnalysis.mockResolvedValue(scored());
+    a.patchOverrides.mockResolvedValue(scored()); // the engine's answer is not under test: the list stays
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    expect(panel()).toHaveTextContent("Answer them all at once");
+    fireEvent.click(btn("Make the 2 likely ones drops"));
+    await waitFor(() =>
+      expect(a.patchOverrides).toHaveBeenCalledWith("p1", [
+        { op: "promote_drop", t: 1300 }, { op: "confirm_drop", t: 1300 },
+        { op: "promote_drop", t: 1200 }, { op: "confirm_drop", t: 1200 },
+      ]),
+    );
+    fireEvent.click(btn("Mark the 2 unlikely ones not drops"));
+    await waitFor(() =>
+      expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "dismiss_possible", t: 600 }, { op: "dismiss_possible", t: 1500 }]),
+    );
+  });
+
+  it("offers no batch for a single likely or unlikely one, and none without scores", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(tab(/^Maybe/));
+    expect(panel()).not.toHaveTextContent("Answer them all at once");
+    expect(panel()).toHaveTextContent("MultiCut heard a big change here but isn't sure it's a drop.");
+  });
+});
+
+describe("Drops panel: Watch every drop", () => {
+  it("plays each found drop from 2 bars before; Stop watching ends it", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.click(btn(/▶ Watch every drop \(\d+\)/));
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(btn("■ Stop watching")).toBeInTheDocument();
+    fireEvent.click(btn("■ Stop watching"));
+    await waitFor(() => expect(btn(/▶ Watch every drop/)).toBeInTheDocument());
+  });
+});
+
 describe("Drops panel: Missed one?", () => {
   const withMissed = () =>
     ready({ missed: [{ t: 722, bar: 357, song_id: "s1" }, { t: 1302, bar: 647, song_id: "s2" }] });
@@ -465,7 +532,7 @@ describe("Drops strip and tour", () => {
   it("shows the counts; Continue to Cuts is plain and enabled while anything is left", async () => {
     renderScreen();
     await loaded();
-    expect(strip()).toHaveTextContent("First, set every drop. Then the cuts and Motion follow them.");
+    expect(strip()).toHaveTextContent("The cuts already follow these drops. Check them so every cut lands right.");
     expect(strip()).toHaveTextContent("Found: 0 of 3 confirmed · Maybe: 1 of 1 left to check · Missed any? Add your own.");
     const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
     expect(go).toBeEnabled();
@@ -694,7 +761,7 @@ describe("Drops panel: final review", () => {
     await loaded();
     expect(strip()).toHaveTextContent("No drops found.");
     expect(strip()).toHaveTextContent("Missed any? Add your own.");
-    expect(strip()).not.toHaveTextContent("First, set every drop");
+    expect(strip()).not.toHaveTextContent("The cuts already follow these drops");
     const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(go);

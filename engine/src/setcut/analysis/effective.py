@@ -50,13 +50,15 @@ from datetime import datetime
 from typing import Annotated, Literal, Union
 
 import numpy as np
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from setcut.analysis.grid import BEATS_PER_BAR, CONF_THRESHOLD, Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, GridStats, StoredAnalysis
-from setcut.analysis.structure import Drop, Song, parts as make_parts
+from setcut.analysis.structure import (
+    BUILD_MAX, BUILD_MIN, MIN_SONG_BARS, SONG_SNAP_BARS, Drop, Song, parts as make_parts, song_bounds_k,
+)
 from setcut.project.models import (
-    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, MusicBound, NameOverride, PartEdit, PartKind, SongCut,
+    AnalysisOverrides, BarRange, BarShift, DropMove, DropRef, MusicBound, NameOverride, PartEdit, PartKind, SongCut, Tracklist, legacy_kind,
 )
 
 MATCH_BEATS = 2.0  # an override names a drop within this many beats of it
@@ -94,6 +96,7 @@ class EffectiveDrop(BaseModel):
     off_downbeat: bool = False
     confirmed: bool = False  # the user confirmed its time (drops_confirmed)
     dismissed: bool = False  # a possible drop the user said is "not a drop" (drops_dismissed)
+    score: float = 0.0  # how likely a possible drop is real, 0-1 (structure.SCORE); a user drop is 1
 
 
 class EffectiveSong(BaseModel):
@@ -106,7 +109,7 @@ class EffectiveSong(BaseModel):
 
 class EffectivePart(BaseModel):
     id: str
-    kind: Literal["calm", "build", "drop", "groove", "mix"]
+    kind: Annotated[PartKind, BeforeValidator(legacy_kind)]
     start: float
     end: float
     song_id: str | None = None
@@ -140,6 +143,10 @@ class EffectiveAnalysis(BaseModel):
     timings: dict[str, float]
     kick_cuts: list[float] | None = None  # stored as analysed; None = analysis made before 2b
     missed: list[MissedMoment] = Field(default_factory=list)  # loudest jump first, at most MISSED_MAX
+    # possible song changes (downbeat times): faint tone boundaries, none where a song starts or the user said no
+    song_maybes: list[float] = Field(default_factory=list)
+    # the tracklist and the songs disagree on how many there are (what to do about it), else None
+    tracklist_note: str | None = None
 
 
 # ------------------------------------------------------------------ grid helpers
@@ -433,7 +440,7 @@ def _effective_drops(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
         clash = _match(auto, db.t, tol, anchor=False)
         if clash is not None:  # a re-analysis found a drop where the user put one: the user's wins
             auto.remove(clash)
-        d = EffectiveDrop(id="", t=db.t, bar=db.bar, confidence="high", kind="full", visible=True, source="user")
+        d = EffectiveDrop(id="", t=db.t, bar=db.bar, confidence="high", kind="full", visible=True, source="user", score=1.0)
         _place(d, g, db)
         user.append(d)
     out = sorted(auto + user, key=lambda d: d.t)
@@ -465,24 +472,103 @@ def _song_bpm(g: Grid, a: float, b: float) -> float:
     return round(float(np.median(v)), 1) if v else 0.0
 
 
-def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict) -> list[EffectiveSong]:
+def _song_maybes(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, songs: list[EffectiveSong],
+                 flags: dict) -> list[float]:
+    """The analysed possible song changes on the effective downbeats, minus any within a bar of a
+    song start (accepted, or a split the user made) or of a dismissal."""
+    bar_s = BEATS_PER_BAR * _period(g)
+    starts = [s.start for s in songs]
+    out, hit = [], [False] * len(ov.song_maybes_dismissed)
+    for t in stored.song_maybes:
+        db = snap_downbeat(g, t)
+        x = db.t if db is not None else t
+        no = [i for i, e in enumerate(ov.song_maybes_dismissed) if abs(e.t - t) <= bar_s + _EPS]
+        for i in no:
+            hit[i] = True
+        if no or any(abs(x - b) <= bar_s + 1e-3 for b in starts):  # 1 ms: beat times are rounded
+            continue
+        out.append(round(x, 4))
+    flags["song_maybes_dismissed"] = [not h for h in hit]
+    return out
+
+
+def _snap_to_builds(bounds: list[float], g: Grid, drops: list[EffectiveDrop]) -> list[tuple[float, float]]:
+    """(analysed, now) for each analysed song boundary: one near a shown drop moves to the start of
+    its build (structure SONG_SNAP_BARS, BUILD_MIN..BUILD_MAX bars before the drop), with the drops as
+    they are now (the analysis placed them knowing only its own sure drops): a track's first drop
+    belongs to it. A move that would leave a song shorter than MIN_SONG_BARS keeps the boundary."""
+    downs = _downbeats(g)
+    if not downs or not drops:
+        return [(b, b) for b in bounds]
+    dt = np.array([b.t for b in downs])
+    bar_s = BEATS_PER_BAR * _period(g)
+    shown = sorted((d for d in drops if d.visible), key=lambda d: d.t)
+    out: list[tuple[float, float]] = []
+    for b in bounds:
+        to = b
+        near = [d for d in shown if abs(d.t - b) <= SONG_SNAP_BARS * bar_s + _EPS]
+        if near:
+            d = min(near, key=lambda d: abs(d.t - b))
+            i = int(np.argmin(np.abs(dt - d.t)))  # the nearer bar line, as structure.song_bounds
+            back = int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))
+            to = float(dt[max(0, i - back)])
+            if any(abs(to - x) < MIN_SONG_BARS * bar_s - _EPS for _, x in out):
+                to = b
+        out.append((b, to))
+    return out
+
+
+_K_CACHE: dict[tuple, list[int] | None] = {}
+
+
+def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> tuple[list[float], bool] | None:
+    """Song starts from a tracklist: (times, timed). Timed: each track's own time, snapped to a
+    downbeat. Else the set cut into exactly as many songs as tracks by their tone (structure
+    song_bounds_k, cached per analysis). None: no tracklist, one track, or no tone to cut by."""
+    if tl is None or len(tl.tracks) < 2 or not stored.features:
+        return None
+    if tl.timed:
+        out = []
+        for t in tl.tracks[1:]:
+            db = snap_downbeat(g, float(t.t))
+            out.append(db.t if db is not None else float(t.t))
+        return out, True
+    key = (stored.stamp.master_path, stored.stamp.master_mtime_ns, stored.created_at, len(stored.features), len(tl.tracks))
+    if key not in _K_CACHE:
+        if len(_K_CACHE) > 16:
+            _K_CACHE.clear()
+        _K_CACHE[key] = song_bounds_k(stored.features, len(tl.tracks))
+    idx = _K_CACHE[key]
+    return ([stored.features[i].start for i in idx], False) if idx else None
+
+
+def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict,
+                     drops: list[EffectiveDrop] | None = None, tl: Tracklist | None = None) -> list[EffectiveSong]:
     if not stored.songs:
         for k in ("song_splits", "song_merges"):
             flags[k] = [True] * len(flags[k])
         return []
     start, end = stored.songs[0].start, stored.songs[-1].end
     bounds = [s.start for s in stored.songs[1:]]
+    from_list = _tracklist_bounds(stored, g, tl)
+    timed = False
+    if from_list is not None:  # the tracklist says how many songs (and maybe where)
+        bounds, timed = from_list
     shifted = _applied(ov, flags)
     downs = np.array([b.t for b in _downbeats(g)])
     if shifted and len(downs):  # like _snap_parts: analysed bounds sat on the analysed bar lines
         snapped = [float(downs[int(np.argmin(np.abs(downs - b)))]) if _inside(b, shifted) else b for b in bounds]
         bounds = sorted({b for b in snapped if start + _EPS < b < end - _EPS})
+    snapped_pairs = [(b, b) for b in bounds] if timed else _snap_to_builds(bounds, g, drops or [])
+    pairs = [(a0, b) for a0, b in snapped_pairs if start + _EPS < b < end - _EPS]
     bar_s = BEATS_PER_BAR * _period(g)
     for i, e in enumerate(ov.song_merges):
-        near = [b for b in bounds if abs(b - e.t) <= bar_s + _EPS]
+        # a merge names the boundary where it was when merged: as analysed, or where a drop moved it
+        near = [p for p in pairs if min(abs(p[0] - e.t), abs(p[1] - e.t)) <= bar_s + _EPS]
         flags["song_merges"][i] = not near
         if near:
-            bounds.remove(min(near, key=lambda b: abs(b - e.t)))
+            pairs.remove(min(near, key=lambda p: min(abs(p[0] - e.t), abs(p[1] - e.t))))
+    bounds = sorted({b for _, b in pairs})
     for i, e in enumerate(ov.song_splits):
         db = snap_downbeat(g, e.t)
         ok = db is not None and start + _EPS < db.t < end - _EPS and all(abs(db.t - b) > _EPS for b in bounds)
@@ -555,7 +641,7 @@ def music_span_of(stored: StoredAnalysis, ov: AnalysisOverrides) -> tuple[float,
     return (m0, m1)
 
 
-def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> EffectiveAnalysis:
+def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist: Tracklist | None = None) -> EffectiveAnalysis:
     flags = {k: [False] * len(getattr(ov, k)) for k in AnalysisOverrides.model_fields}
     # confirms first, on the analysed contested stretches: a later bar shift over a confirmed range
     # (which also clears contested there) must not make the confirm look orphaned
@@ -564,7 +650,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
     g, shift_orphans = apply_bar_shifts(g0, ov.bar_shifts)
     flags["bar_shifts"] = shift_orphans
     drops = _effective_drops(stored, ov, g, flags)
-    songs = _effective_songs(stored, ov, g, flags)
+    songs = _effective_songs(stored, ov, g, flags, drops, tracklist)
     span = music_span_of(stored, ov)
     # the songs stay the analysis' own: the export stretches the first and last cuts to its start and end, and
     # leaving the songs alone keeps every cut current (the edit's inputs don't include the music span)
@@ -577,11 +663,21 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
                          make_parts(stored.features, g, as_drops, song_list=song_list or None, mix=stored.mix)],
                         g, shifted)
     parts = apply_part_edits(parts, ov.part_edits, g, songs, flags["part_edits"])
+    note = None
+    if tracklist is not None and tracklist.tracks and songs:
+        if len(songs) == len(tracklist.tracks):  # the songs take the tracks' names, in order
+            for s, i in zip(songs, range(len(songs))):
+                s.name = tracklist.name(i)
+        else:
+            k, n_ = len(tracklist.tracks), len(songs)
+            note = (f"The tracklist has {k} tracks and the song map has {n_} songs. "
+                    f"{'Split' if n_ < k else 'Merge'} songs until they match, and the names follow.")
     for i, n in enumerate(ov.names):
         target = _containing(songs if n.target == "song" else parts, n.t)
         flags["names"][i] = target is None
         if target is not None:
             target.name = n.name
+    maybes = [] if tracklist is not None and len(tracklist.tracks) > 1 else _song_maybes(stored, ov, g, songs, flags)
     overrides = {k: [{**e.model_dump(), "orphaned": flags[k][i]} for i, e in enumerate(getattr(ov, k))]
                  for k in AnalysisOverrides.model_fields}
     return EffectiveAnalysis(
@@ -591,6 +687,8 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides) -> Effecti
         overrides=overrides, timings=stored.timings, kick_cuts=stored.kick_cuts,
         missed=_missed(stored, g, drops, songs,
                        [e.t for e, o in zip(ov.drops_removed, flags["drops_removed"]) if not o]),
+        song_maybes=maybes,
+        tracklist_note=note,
     )
 
 
@@ -679,6 +777,13 @@ class DismissPossible(_Op):
     t: float
 
 
+class DismissSongMaybe(_Op):
+    """"Not a new song": hide a possible song change (by its time)."""
+
+    op: Literal["dismiss_song_maybe"]
+    t: float
+
+
 class MovePartEdge(_Op):
     """Move the section boundary at t (within half a beat) to `to`, clamped so both keep a bar."""
 
@@ -739,7 +844,7 @@ class Restore(_Op):
 
 Op = Annotated[
     Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset,
-          ConfirmBars, ConfirmDrop, DismissPossible, SetMusicEdge, MovePartEdge, SplitPart, DeletePart, SetPartKind,
+          ConfirmBars, ConfirmDrop, DismissPossible, DismissSongMaybe, SetMusicEdge, MovePartEdge, SplitPart, DeletePart, SetPartKind,
           Restore],
     Field(discriminator="op"),
 ]
@@ -788,13 +893,13 @@ def _restore(stored: StoredAnalysis, ov: AnalysisOverrides, snap: AnalysisOverri
         setattr(ov, k, [x.model_copy() for x in getattr(snap, k)])
 
 
-def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
+def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tracklist | None = None) -> None:
     for k in ("t", "to", "start", "end"):
         _check_time(stored, k, getattr(op, k, None))
     if isinstance(op, Restore):
         _restore(stored, ov, op.overrides)
         return
-    eff = effective_analysis(stored, ov)
+    eff = effective_analysis(stored, ov, tracklist)
     g = eff.grid
     tol = MATCH_BEATS * _period(g)
 
@@ -952,6 +1057,13 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             raise ValueError(f"the drop at {_fmt(d.t)} is not a possible drop")
         if not d.dismissed:
             ov.drops_dismissed.append(DropRef(t=d.anchor_t))
+    elif isinstance(op, DismissSongMaybe):
+        bar_s = BEATS_PER_BAR * _period(g)
+        t = next((t for t in stored.song_maybes if abs(t - op.t) <= bar_s + _EPS), None)
+        if t is None:
+            raise ValueError(f"no possible song change near {_fmt(op.t)}")
+        if not any(abs(e.t - t) <= _EPS for e in ov.song_maybes_dismissed):
+            ov.song_maybes_dismissed.append(SongCut(t=t))
     elif isinstance(op, MovePartEdge):
         parts = eff.parts
         j = _edge_near(parts, op.t, 0.5 * _period(g))
@@ -980,13 +1092,13 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op) -> None:
             ov.part_edits.append(PartEdit(op="set_kind", t=mid, kind=op.kind))
 
 
-def apply_ops(stored: StoredAnalysis, ov: AnalysisOverrides, ops: list) -> AnalysisOverrides:
+def apply_ops(stored: StoredAnalysis, ov: AnalysisOverrides, ops: list, tracklist: Tracklist | None = None) -> AnalysisOverrides:
     """New overrides with `ops` applied in order (inputs untouched). InvalidOp(index, detail)
     on the first op that cannot apply; then nothing applies."""
     out = ov.model_copy(deep=True)
     for i, op in enumerate(ops):
         try:
-            _apply_one(stored, out, op)
+            _apply_one(stored, out, op, tracklist)
         except ValueError as exc:
             raise InvalidOp(i, str(exc)) from None
     return out

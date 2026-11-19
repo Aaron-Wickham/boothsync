@@ -121,6 +121,7 @@ function changed<T extends { id: string; start: number; end: number }>(items: T[
  */
 export function settingsLabel(patch: EditSettingsPatch, ctx?: SettingsContext): string {
   if (patch.energy !== undefined) return "Change Energy";
+  if (patch.plan !== undefined) return "Change shot plan";
   if (patch.ratios !== undefined) return "Change camera mix";
   if (patch.kind_overrides !== undefined) {
     if (!ctx) return "Change section types";

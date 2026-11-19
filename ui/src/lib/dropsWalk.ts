@@ -30,11 +30,25 @@ const KIND: Record<DropKind, number> = { full: 0, bass_only: 1, kick_only: 2 };
 /** The visible drops, in time order. */
 export const foundList = (a: Drops): EffectiveDrop[] => a.drops.filter((d) => d.visible).sort((x, y) => x.t - y.t);
 
-/** Possible drops not marked "not a drop", strongest first: confidence, then kind, then time. */
+/** Possible drops not marked "not a drop", most likely first: the engine's score, then confidence, kind and time. */
 export const maybeList = (a: Drops): EffectiveDrop[] =>
   a.drops
     .filter((d) => !d.visible && !d.dismissed)
-    .sort((x, y) => CONFIDENCE[x.confidence] - CONFIDENCE[y.confidence] || KIND[x.kind] - KIND[y.kind] || x.t - y.t);
+    .sort((x, y) => (y.score ?? 0) - (x.score ?? 0) || CONFIDENCE[x.confidence] - CONFIDENCE[y.confidence] || KIND[x.kind] - KIND[y.kind] || x.t - y.t);
+
+/** A maybe this likely (engine Drop.score) is offered in "Make the likely ones drops". */
+export const LIKELY = 0.6;
+/** ... and one under this in "Mark the unlikely ones not drops". */
+export const UNLIKELY = 0.3;
+export type Likelihood = "Likely a drop" | "Could be" | "Unlikely";
+/** How likely a maybe is, in words (null: an analysis made before scores). */
+export function likelihood(d: EffectiveDrop): Likelihood | null {
+  if (d.score === undefined || d.score === null) return null;
+  return d.score >= LIKELY ? "Likely a drop" : d.score < UNLIKELY ? "Unlikely" : "Could be";
+}
+/** What MultiCut heard there, in a few words (the sound, not the verdict). */
+export const likelihoodWhy = (d: EffectiveDrop) =>
+  d.kind === "full" ? "the kick and bass come back" : d.kind === "bass_only" ? "the bass comes back, the kick doesn't" : "the kick comes back, the bass doesn't";
 
 export function dropsProgress(a: Drops): DropsProgress {
   const found = a.drops.filter((d) => d.visible);

@@ -126,7 +126,8 @@ def test_a_range_reroll_between_two_drops_keeps_every_direction_outside_that_str
     assert [b for b in base if b < 32] == [b for b in other if b < 32]
 
 
-@pytest.mark.parametrize("kind,f", [("drop", 1.0), ("build", 0.85), ("groove", 0.6), ("mix", 0.5), ("calm", 0.4)])
+@pytest.mark.parametrize("kind,f", [("drop", 1.0), ("build", 0.85), ("hook", 0.75), ("verse", 0.6), ("groove", 0.6),
+                                    ("mix", 0.5), ("intro", 0.45), ("breakdown", 0.4), ("outro", 0.4)])
 def test_zoom_amount_follows_the_part_kind(kind, f):
     a = make(200, parts=[(kind, 0, 200)])
     full = place_effects(shots_for(200), a, bars_for(200), fx(motion=EffectSetting(on=True, intensity=100)))
@@ -135,13 +136,13 @@ def test_zoom_amount_follows_the_part_kind(kind, f):
     assert mshots(half)[0][0].amount == pytest.approx(0.06 * f, abs=1e-9)
 
 
-def test_z_at_50_is_6_percent_in_a_drop_part_and_2_4_in_a_calm_part_and_the_midpoint_picks_the_part():
-    a = make(200, parts=[("calm", 0, 36), ("drop", 36, 200)])
+def test_z_at_50_is_6_percent_in_a_drop_part_and_2_4_in_a_breakdown_part_and_the_midpoint_picks_the_part():
+    a = make(200, parts=[("breakdown", 0, 36), ("drop", 36, 200)])
     out = place_effects(shots_for(200, every=8, cuts=(36,)), a, bars_for(200), fx(motion=ON))
     amounts = {round(s.start / P): m[0].amount for s, m in zip(out, mshots(out))}
     assert amounts[0] == pytest.approx(0.024, abs=1e-9) and amounts[32] == pytest.approx(0.024, abs=1e-9)
     assert amounts[36] == pytest.approx(0.06, abs=1e-9)
-    straddle = place_effects(shots_for(200, every=40), make(200, parts=[("calm", 0, 15), ("drop", 15, 200)]),
+    straddle = place_effects(shots_for(200, every=40), make(200, parts=[("breakdown", 0, 15), ("drop", 15, 200)]),
                              bars_for(200), fx(motion=ON))
     assert mshots(straddle)[0][0].amount == pytest.approx(0.06, abs=1e-9)  # midpoint 20 is in the drop
 
@@ -394,7 +395,7 @@ def _hash_with_salt(salt, a, bars, f, shots):
 
 
 def test_motion_events_for_a_whole_set_fixture_are_unchanged():
-    kinds = ["drop", "build", "groove", "mix", "calm"]
+    kinds = ["drop", "build", "groove", "mix", "breakdown"]
     parts = [(k, i * 20, i * 20 + 20) for i, k in enumerate(kinds)]
     a = make(200, parts=parts, drops=[dict(beat=0)])
     out = place_effects(shots_for(200, every=20), a, bars_for(200), fx(motion=ON))
@@ -416,8 +417,8 @@ def S(intensity, on=True):
     return EffectSetting(on=on, intensity=intensity)
 
 
-# two songs (0-100, 100-200); parts: drop 0-40, groove 40-100, drop 100-160, calm 160-200
-LADDER_PARTS = [("drop", 0, 40), ("groove", 40, 100), ("drop", 100, 160), ("calm", 160, 200)]
+# two songs (0-100, 100-200); parts: drop 0-40, groove 40-100, drop 100-160, breakdown 160-200
+LADDER_PARTS = [("drop", 0, 40), ("groove", 40, 100), ("drop", 100, 160), ("breakdown", 160, 200)]
 
 
 def ladder():
@@ -425,7 +426,7 @@ def ladder():
 
 
 def test_review_focus_1_a_whole_set_only_project_places_the_same_zooms_with_empty_kinds_and_songs():
-    kinds = ["drop", "build", "groove", "mix", "calm"]
+    kinds = ["drop", "build", "groove", "mix", "breakdown"]
     a = make(200, parts=[(k, i * 20, i * 20 + 20) for i, k in enumerate(kinds)], drops=[dict(beat=0)])
     f = EffectSettings(motion=ON, kinds={}, songs=[])
     out = place_effects(shots_for(200, every=20), a, bars_for(200), f)
@@ -452,7 +453,7 @@ def test_review_focus_2_each_level_wins_over_the_ones_below():
     f = f.model_copy(update={"kinds": {"drop": S(25)}})  # all drops at 25: absolute
     z = z_by_start(place_effects(shots, a, bars_for(200), f))
     assert z[100] == pytest.approx(0.03) and z[0] == pytest.approx(0.03)
-    assert z[160] == pytest.approx(0.048)  # calm: the song still
+    assert z[160] == pytest.approx(0.048)  # breakdown: the song still
 
     f = f.model_copy(update={"parts": [PartEffects(t=110 * P, effects={"motion": S(75)})]})  # the second drop at 75
     z = z_by_start(place_effects(shots, a, bars_for(200), f))
@@ -487,7 +488,7 @@ def test_review_focus_2_on_off_follows_the_level_that_supplies_the_setting():
     z = z_by_start(place_effects(shots, a, bars_for(200), f))
     assert z[100] is None and z[140] is None and z[0] == pytest.approx(0.096)
     # a kind switched off beats a song and the whole set switched on
-    f = EffectSettings(motion=ON, kinds={"calm": S(50, on=False)}, songs=[SongEffects(t=1.0, motion=S(100))])
+    f = EffectSettings(motion=ON, kinds={"breakdown": S(50, on=False)}, songs=[SongEffects(t=1.0, motion=S(100))])
     z = z_by_start(place_effects(shots, a, bars_for(200), f))
     assert z[160] is None and z[0] == pytest.approx(0.12)
     # a song switched off beats the whole set; a cut switched on beats them all

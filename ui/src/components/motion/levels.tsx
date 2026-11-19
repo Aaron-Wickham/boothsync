@@ -5,6 +5,7 @@
  * (cuts/Ask, Review Focus 3); a cut's own Motion locks it (Review Focus 4).
  */
 import { useId, type ReactNode } from "react";
+import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, Edit, EditRange, EditView, EffectSetting, EffectSettings, PartKind, Shot } from "../../api/types";
 import { plural } from "../../lib/editPanel";
 import { cutLabel, effectiveMotion, kindName, kindPlural, motionBeneath, rangeTargets, sectionName, type Level, type MotionResult } from "../../lib/ladder";
@@ -36,7 +37,7 @@ export interface MotionCtx {
   onLevel: (l: Level) => void;
 }
 
-const KIND_ORDER: PartKind[] = ["drop", "build", "groove", "calm", "mix"];
+const KIND_ORDER: PartKind[] = PART_KINDS;
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
 const words = (s: EffectSetting) => (s.on ? `Motion ${s.intensity}` : "Motion off");

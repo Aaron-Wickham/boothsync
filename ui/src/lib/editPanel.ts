@@ -1,5 +1,5 @@
 /** Pure helpers for the generator controls, the shot inspector and the part additions (UX spec: Edit panel, Copy). */
-import type { Camera, CameraShare, CutKind, EditNote, EditView, PartOverride, PartRate, PartKind, Project } from "../api/types";
+import type { Camera, CameraShare, CutKind, EditNote, EditView, PartOverride, PartRate, PartKind, Project, ShotPlan } from "../api/types";
 import { spanTime } from "../components/Lane";
 import type { CoverageBlock } from "./timeline";
 
@@ -9,12 +9,22 @@ export const ENERGIES = [
   { value: 2, label: "Faster" },
 ] as const;
 export type Energy = (typeof ENERGIES)[number]["value"];
+
+/** Shot plans (engine edit/plans.py): which camera roles each kind of section favours. */
+export const PLANS = [
+  { value: "club", label: "Club", help: "The DJ in builds and verses, the room on every drop, the decks while tracks blend." },
+  { value: "crowd", label: "Crowd", help: "Like Club, with more of the room and wide shots everywhere." },
+  { value: "dj", label: "DJ", help: "Like Club, with more of the DJ's face and hands everywhere." },
+  { value: "even", label: "Even", help: "Every camera by the mix alone; the type of section doesn't change who's on." },
+] as const;
+export const planOf = (s: { plan?: ShotPlan }): ShotPlan => s.plan ?? "even";
+export const planWord = (p: ShotPlan) => PLANS.find((x) => x.value === p)?.label ?? "Even";
 export const energyWord = (e: number) => ENERGIES.find((x) => x.value === e)?.label ?? "Normal";
 
 const EDGE_BEATS = { min: 2, max: 32 };
 const clampBeats = (n: number) => Math.min(EDGE_BEATS.max, Math.max(EDGE_BEATS.min, Math.round(n)));
 /** The engine's rates at Normal (cadence.RATE), divided by Energy. */
-export const KIND_RATE: Record<PartKind, number> = { drop: 8, groove: 8, build: 16, calm: 16, mix: 16 };
+export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 8, groove: 8, build: 16, drop: 8, breakdown: 16, outro: 16, mix: 16 };
 /** Beats per shot outside any section, at Normal (cadence.RATE["outside"]). */
 export const OUTSIDE_RATE = 16;
 /** A build's default quarters, earliest first (cadence.BUILD_STEPS): the ramp 16 → 2. */

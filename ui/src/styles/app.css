@@ -524,8 +524,14 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .song-name { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
 .song-bpm { font-size: var(--fs-xs); flex: none; }
 .song.clip-r, .part.clip-r { border-right-width: 0; }
-.part.calm { background: var(--surface); }
-.part.groove { background: var(--surface-2); }
+/* sections by energy: quiet (intro, breakdown, outro) on the base surface, the body (verse, groove, hook) a step up, drops
+   the top step; the label names each one. An intro fades in, an outro fades out, a hook carries a thin line on top. */
+.part.breakdown { background: var(--surface); }
+.part.intro { background: linear-gradient(to right, var(--surface), var(--surface-2)); }
+.part.outro { background: linear-gradient(to right, var(--surface-2), var(--surface)); }
+.part.verse, .part.groove { background: var(--surface-2); }
+.part.hook { background: var(--surface-2); box-shadow: inset 0 2px 0 var(--border-strong); }
+.part.hook .part-label { color: var(--text); }
 .part.build { background: linear-gradient(to right, var(--surface-2), var(--surface-3)); }
 .part.drop { background: var(--surface-3); }
 .part.drop .part-label { color: var(--text); font-weight: 600; }
@@ -540,6 +546,15 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .song-boundary::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; transform: translateX(-50%); background: var(--border-strong); }
 .song-map:not(.read-only) .song-boundary:hover::after, .song-boundary:focus-visible::after { width: 2px; background: var(--text-muted); }
 .song-boundary.selected { background: var(--selected-bg); }
+/* a possible song change: a dashed line over the songs row, above the song it would split */
+.song-maybe-mark {
+  position: absolute; top: 0; bottom: 0; z-index: var(--z-2); width: var(--hit-min); transform: translateX(-50%); padding: 0;
+  background: transparent; border: 0; cursor: pointer;
+}
+.song-maybe-mark::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed var(--st-review); }
+.song-maybe-mark:hover::after, .song-maybe-mark:focus-visible::after { border-left-width: 2px; }
+.drops-chip.unlikely { background: var(--surface-2); color: var(--text-muted); }
+.song-maybe { gap: var(--sp-1); align-items: center; }
 
 .grid-span { position: absolute; top: 0; bottom: 0; pointer-events: none; }
 .grid-span.unsure { background: var(--hatch-unsure); }
@@ -857,6 +872,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .drops-title .muted { font-weight: 500; }
 .drops-at { font-size: var(--fs-sm); }
 .drops-chip { align-self: flex-start; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: color-mix(in oklab, var(--st-review) 16%, transparent); color: var(--st-review); font-size: var(--fs-sm); font-weight: 500; }
+.drops-chip.likely { background: color-mix(in oklab, var(--st-ok) 16%, transparent); color: var(--st-ok); }
+.drops-batch { padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .drops-ask { margin: var(--sp-1) 0 0; font-weight: 600; }
 .drops-done { color: var(--st-ok); font-weight: 600; }
 .drops-pair { gap: var(--sp-2); }
@@ -1056,3 +1073,14 @@ select.input option { background: var(--surface); color: var(--text); }
 .edit-panel > .panel-body, .tl-side > .panel-body { padding: var(--sp-4); }
 .edit-panel .side-sub, .tl-side .side-sub { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); letter-spacing: 0.01em; }
 .edit-panel .help, .tl-side .help { line-height: 1.45; }
+
+/* Import › Tracklist */
+.tracklist-optional { font-size: var(--fs-sm); font-weight: 400; margin-left: var(--sp-2); }
+.tracklist-field {
+  width: 100%; min-height: calc(6 * 1.4em); resize: vertical; padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  font: 400 var(--fs-md)/1.4 var(--font-ui);
+}
+.tracklist-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tracklist-rows { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); }
+.tracklist-rows .mono { margin-right: var(--sp-2); }

@@ -264,7 +264,7 @@ def test_markers():
         EffectiveSong(id="s1", start=100.0, end=250.0, bpm=128.0, name="Opener"),
         EffectiveSong(id="s2", start=250.0, end=400.0, bpm=128.0),
     ]
-    kinds = ["calm", "build", "drop", "groove", "drop", "mix"]
+    kinds = ["intro", "build", "drop", "groove", "drop", "mix"]
     parts = [
         EffectivePart(id=f"p{i}", kind=k, start=100.0 + i * 50, end=150.0 + i * 50) for i, k in enumerate(kinds)
     ]
@@ -278,7 +278,7 @@ def test_markers():
     assert ("Opener", f(100.0)) in by and ("Song 2", f(250.0)) in by
     # drops are named as the app names them: per song, "{song} · Drop {k}"; a drop section starting on a
     # drop is that one marker
-    for name, t in [("Calm", 100), ("Build", 150), ("Opener · Drop 1", 200), ("Groove", 250),
+    for name, t in [("Intro", 100), ("Build", 150), ("Opener · Drop 1", 200), ("Groove", 250),
                     ("Song 2 · Drop 1", 300), ("Mix", 350)]:
         assert (name, f(float(t))) in by
     drop_markers = [m for m in seq.markers if "Drop" in m.name]
@@ -442,6 +442,13 @@ def test_room_fade_end_keys_land_inside_their_items():
         assert it.src_out - it.src_in == it.end - it.start
 
 
+def test_every_part_kind_has_a_marker_label():
+    from setcut.export.common import _LABEL
+    from setcut.project.models import PART_KINDS
+    assert set(_LABEL) == set(PART_KINDS)
+    assert _LABEL["breakdown"] == "Breakdown" and _LABEL["outro"] == "Outro"
+
+
 def test_drop_markers_use_the_apps_names_and_never_collide():
     # five drops over two songs; drop sections start at drops 1 and 4
     p = _basic()
@@ -452,7 +459,7 @@ def test_drop_markers_use_the_apps_names_and_never_collide():
     drops = [EffectiveDrop.model_construct(id=f"d{i}", t=t, visible=True)
              for i, t in enumerate([120.0, 160.0, 200.0, 280.0, 330.0], start=1)]
     parts = [
-        EffectivePart(id="p1", kind="calm", start=100.0, end=120.0, name="Warm-up"),
+        EffectivePart(id="p1", kind="intro", start=100.0, end=120.0, name="Warm-up"),
         EffectivePart(id="p2", kind="drop", start=120.0, end=250.0),
         EffectivePart(id="p3", kind="build", start=250.0, end=280.0),
         EffectivePart(id="p4", kind="drop", start=280.0, end=400.0, name="Big one"),

@@ -20,7 +20,8 @@ from setcut.analysis.effective import EffectiveAnalysis, _containing
 from setcut.analysis.grid import CONF_THRESHOLD
 from setcut.project.models import EditSettings
 
-RATE = {"drop": 8, "groove": 8, "build": 16, "calm": 16, "mix": 16, "outside": 16}  # beats per shot at Normal
+RATE = {"intro": 16, "verse": 8, "hook": 8, "groove": 8, "build": 16, "drop": 8, "breakdown": 16, "outro": 16, "mix": 16,
+        "outside": 16}  # beats per shot at Normal
 BUILD_STEPS = (16, 8, 4, 2)  # a build's quarters, earliest first (counted back from the drop)
 MIN_BEATS = 2
 MAX_BEATS = 32

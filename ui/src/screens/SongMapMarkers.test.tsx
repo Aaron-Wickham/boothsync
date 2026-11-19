@@ -25,7 +25,7 @@ let emit: (e: EngineEvent) => void = () => {};
 void emit;
 const TRACK_W = 1000;
 
-/** Master 2000 s over 1000 px: 1 px = 2 s. Sections: calm 10–300, build 300–410, drop 410–600, groove 600–900, mix 900–1100, groove 1100–1990. */
+/** Master 2000 s over 1000 px: 1 px = 2 s. Sections: intro 10–300, build 300–410, drop 410–600, groove 600–900, mix 900–1100, groove 1100–1990. */
 const withMaster = (over: Partial<Project> = {}) => project({ master_audio: { ...media("/Volumes/T7/012/master.wav"), duration_s: 2000 }, ...over });
 
 function renderScreen() {
@@ -74,7 +74,7 @@ describe("Song map markers: section edges", () => {
   it("a section edge has a named grip; dragging it sends move_part_edge on the bar line", async () => {
     renderScreen();
     await loaded();
-    expect(within(parts()).getByRole("button", { name: /^Edge between Calm and Build, .*\. Drag to move\.$/ })).toBeInTheDocument();
+    expect(within(parts()).getByRole("button", { name: /^Edge between Intro and Build, .*\. Drag to move\.$/ })).toBeInTheDocument();
     // the edge where a drop starts its drop section has no grip of its own: the drop drags it
     expect(within(parts()).queryByRole("button", { name: /^Edge between Build and Drop/ })).toBeNull();
     fireEvent.pointerDown(parts(), { clientX: 150, pointerId: 1, button: 0 }); // the edge at 300 s
@@ -108,11 +108,11 @@ describe("Song map markers: section edges", () => {
   it("a focused edge grip moves a bar with ← →, a beat with ⌥, and the playhead stays", async () => {
     renderScreen();
     await loaded();
-    const grip = within(parts()).getByRole("button", { name: /^Edge between Calm and Build/ });
+    const grip = within(parts()).getByRole("button", { name: /^Edge between Intro and Build/ });
     grip.focus();
     fireEvent.keyDown(grip, { key: "ArrowRight" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "move_part_edge", t: 300, to: 302 }]));
-    fireEvent.keyDown(within(parts()).getByRole("button", { name: /^Edge between Calm and Build/ }), { key: "ArrowLeft", altKey: true });
+    fireEvent.keyDown(within(parts()).getByRole("button", { name: /^Edge between Intro and Build/ }), { key: "ArrowLeft", altKey: true });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
     expect(lastOps()).toEqual([{ op: "move_part_edge", t: 300, to: 299.5 }]);
     expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBe(0);

@@ -140,6 +140,23 @@ export interface Project {
   settings: ProjectSettings;
   /** The song map edits on the current master (engine AnalysisOverrides; absent in older payloads). */
   analysis_overrides?: OverridesSnapshot;
+  /** What was played, in order: sets the song count and names the songs (engine setcut/tracklist.py). */
+  tracklist?: Tracklist | null;
+}
+
+export interface Track {
+  artist: string | null;
+  title: string;
+  /** where it starts in the set (seconds), when the list said */
+  t: number | null;
+}
+
+export interface Tracklist {
+  tracks: Track[];
+  /** "paste" or the SoundCloud link it came from */
+  source: string | null;
+  /** false: some names are placeholders (SoundCloud shared only the first few) */
+  complete: boolean;
 }
 
 export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people";
@@ -286,6 +303,8 @@ export interface EffectiveDrop {
   confirmed: boolean;
   /** a possible drop the user said is "Not a drop": still a possible drop, just marked */
   dismissed: boolean;
+  /** how likely a possible drop is a real one, 0–1 (engine structure.SCORE); 1 for one you added. Missing before analysis 3.0. */
+  score?: number;
 }
 
 /** A downbeat where the bass comes back away from any drop or possible drop: maybe a missed drop. */
@@ -303,7 +322,10 @@ export interface EffectiveSong {
   name: string | null;
 }
 
-export type PartKind = "calm" | "build" | "drop" | "groove" | "mix";
+/** A song's sections, in the order they usually come (engine project/models.py PartKind). */
+export type PartKind = "intro" | "verse" | "hook" | "groove" | "build" | "drop" | "breakdown" | "outro" | "mix";
+/** Every kind, in song order. */
+export const PART_KINDS: PartKind[] = ["intro", "verse", "hook", "groove", "build", "drop", "breakdown", "outro", "mix"];
 
 export interface EffectivePart {
   id: string;
@@ -329,6 +351,7 @@ export type OverrideKey =
   | "bars_confirmed"
   | "drops_confirmed"
   | "drops_dismissed"
+  | "song_maybes_dismissed"
   | "music_bounds"
   /** section edits: {op: "move_edge" | "split" | "delete" | "set_kind", t, to?, kind?} */
   | "part_edits";
@@ -338,7 +361,7 @@ export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unkno
 
 /** PATCH /analysis/overrides ops (engine analysis/effective.py). Times are seconds on the master. */
 export type OverrideOp =
-  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "split_song" | "merge_songs"; t: number }
+  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "split_song" | "merge_songs" | "dismiss_song_maybe"; t: number }
   | { op: "move_drop"; t: number; to: number }
   | { op: "rename_song" | "rename_part"; t: number; name: string | null }
   | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
@@ -373,6 +396,10 @@ export interface AnalysisData {
   timings: Record<string, number>;
   /** maybe-missed drops (bass comes back away from any drop), loudest jump first, at most 8 */
   missed: MissedMoment[];
+  /** possible song changes (downbeat times): a change in sound too faint to split on its own. Missing before analysis 3.0. */
+  song_maybes?: number[];
+  /** the tracklist and the songs disagree on how many there are: what to do about it */
+  tracklist_note?: string | null;
 }
 
 export type AnalysisStatus = "pending" | "running" | "failed" | "stale" | "ready";
@@ -396,6 +423,8 @@ export type AnalysisView = AnalysisJobState & {
   status: AnalysisStatus;
   /** with data only: true when it is an analysis of the current master (editable even if a re-run failed) */
   current?: boolean;
+  /** why a stale analysis is out of date: "version" (MultiCut's analysis improved; same master) or "master" */
+  stale_reason?: "version" | "master" | null;
 } & Partial<AnalysisData>;
 
 // ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
@@ -608,8 +637,12 @@ export interface SongOverride {
 }
 
 /** Most specific wins: section (part_overrides) > kind > song > whole set. */
+export type ShotPlan = "club" | "crowd" | "dj" | "even";
+
 export interface EditSettings {
   energy: 0.5 | 1 | 2;
+  /** which camera roles each kind of section favours (engine edit/plans.py); "even" = the mix alone. Missing = "even". */
+  plan?: ShotPlan;
   /** camera id -> shot-size target, percent */
   ratios: Record<string, number>;
   part_overrides: PartOverride[];

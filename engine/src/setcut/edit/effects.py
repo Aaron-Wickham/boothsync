@@ -29,7 +29,8 @@ from setcut.project.models import EffectKind, EffectSetting, EffectSettings
 
 _EPS = 1e-6
 MOTION_MAX = 0.12  # zoom at intensity 100 on a drop part
-PART_FACTOR = {"drop": 1.0, "build": 0.85, "groove": 0.6, "mix": 0.5, "calm": 0.4}
+PART_FACTOR = {"drop": 1.0, "build": 0.85, "hook": 0.75, "verse": 0.6, "groove": 0.6, "mix": 0.5,
+               "intro": 0.45, "breakdown": 0.4, "outro": 0.4}
 OUTSIDE_FACTOR = 0.5  # a shot whose midpoint is in no part
 
 

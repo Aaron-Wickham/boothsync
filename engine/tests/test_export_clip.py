@@ -36,7 +36,7 @@ def _rich_full_set() -> str:
     p = _project([c1, c2, c3], {"r1": _sync(95.0, drift=-17.8), "r2": _sync(50.0), "r3": _sync(0.0)})
     songs = [EffectiveSong(id="s1", start=100.0, end=250.0, bpm=128.0, name="Opener"),
              EffectiveSong(id="s2", start=250.0, end=400.0, bpm=128.0)]
-    parts = [EffectivePart(id="p1", kind="calm", start=100.0, end=200.0, name="Warm-up"),
+    parts = [EffectivePart(id="p1", kind="breakdown", start=100.0, end=200.0, name="Warm-up"),
              EffectivePart(id="p2", kind="drop", start=200.0, end=300.0),
              EffectivePart(id="p3", kind="groove", start=300.0, end=400.0)]
     drops = [EffectiveDrop.model_construct(id="d1", t=200.0, visible=True),

@@ -40,8 +40,10 @@ const EPS = 1e-6;
 
 // ---- labels -------------------------------------------------------------------------------------------
 
-const KIND_WORD: Record<PartKind, string> = { calm: "Calm", groove: "Groove", build: "Build", drop: "Drop", mix: "Mix" };
-const KIND_GLYPH: Record<PartKind, string> = { calm: "", groove: "", build: "↗", drop: "", mix: "⇄" };
+const KIND_WORD: Record<PartKind, string> = {
+  intro: "Intro", verse: "Verse", hook: "Hook", groove: "Groove", build: "Build", drop: "Drop", breakdown: "Breakdown", outro: "Outro", mix: "Mix",
+};
+const KIND_GLYPH: Record<PartKind, string> = { intro: "", verse: "", hook: "", groove: "", build: "↗", drop: "", breakdown: "", outro: "", mix: "⇄" };
 
 export const kindWord = (k: PartKind) => KIND_WORD[k];
 /** "Build ↗", "Mix ⇄"; a user name replaces the word and keeps the glyph ("Riser ↗"). */
@@ -533,6 +535,9 @@ export const COPY = {
   modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied.",
+  staleUpgrade: "MultiCut's analysis got better: re-analysing to find songs and sections. Showing the previous one until then.",
+  staleUpgradeIdle: "MultiCut's analysis got better.",
+  staleUpgradeNotice: "MultiCut can now find songs and name each section. Re-analysing; your drops and edits are kept and re-applied.",
   rerunOffline: "Connect the drive to re-run.",
   cancelled: "Music analysis was cancelled.",
   engineLost: "Can't reach the engine. Start it with MultiCut.command, then try again.",
@@ -574,6 +579,8 @@ export interface MapState {
   /** flagged drops + bar start unsure stretches */
   toCheck: number;
   /** what the to-check count is made of, in words ("1 drop off the beat and 6 stretches where the bar start is unsure") */
+  /** the stale notice: the master changed, or MultiCut's analysis improved */
+  staleNotice?: string;
   toCheckWhat: string;
   noBeats: boolean;
   failure?: { text: string; detail: string; action: "retry" | "rerun" };
@@ -653,7 +660,10 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
     if (data)
       return {
         ...s, phase: "stale", dim: true, readOnly: true, badge: "Out of date", head: pct !== null ? `Re-analysing… ${pct}%` : "",
-        note: live ? { text: COPY.stale } : { text: COPY.staleIdle, action: "rerun" },
+        note: v.stale_reason === "version"
+          ? live ? { text: COPY.staleUpgrade } : { text: COPY.staleUpgradeIdle, action: "rerun" }
+          : live ? { text: COPY.stale } : { text: COPY.staleIdle, action: "rerun" },
+        staleNotice: v.stale_reason === "version" ? COPY.staleUpgradeNotice : COPY.staleNotice,
       };
     // another master path: the engine queues the new analysis
     if (ctx.masterOffline && !live) return { ...s, phase: "offline", head: "Master offline", note: { text: COPY.offline } };

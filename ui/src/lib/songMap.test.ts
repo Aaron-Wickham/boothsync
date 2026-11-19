@@ -33,7 +33,7 @@ const FIT = { start: 0, end: 2000 };
 
 describe("labels", () => {
   it("names part kinds in sentence case, with ↗ and ⇄ as glyphs; a user name keeps the glyph", () => {
-    expect(partLabel(part("p", "calm", 0, 1))).toBe("Calm");
+    expect(partLabel(part("p", "breakdown", 0, 1))).toBe("Breakdown");
     expect(partLabel(part("p", "groove", 0, 1))).toBe("Groove");
     expect(partLabel(part("p", "build", 0, 1))).toBe("Build ↗");
     expect(partLabel(part("p", "drop", 0, 1))).toBe("Drop");

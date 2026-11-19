@@ -8,6 +8,12 @@ feature is not blown up into noise). Features:
 - vocal: vocals stem; loudness: all stems summed (~ the master)
 - other: the "other" stem, broadband (synths, pads, leads, fx): the arrangement layer a DJ
   low-cut leaves alone, so a breakdown shows here and a lows kill does not
+- vocal_rel: the vocals stem's level against the whole mix, in dB (not normalised): Demucs leaks
+  leads into the vocals stem at about -15 dB, so a sung part is the bars well above that
+  (VOCAL_REL_DB in structure), whatever the set's own spread
+- tone: TONE_CHROMA chroma bins of the harmonic stems (vocals + other + half the bass) then
+  TONE_MFCC MFCCs of the whole mix, each a mean over the bar: what the bar sounds like, for telling
+  songs apart and finding sections that repeat (structure.song_bounds / parts)
 - riser: how steeply the "other" stem's 2-5 kHz band rose over the 4 bars ending at this bar
   (dB per bar, only rises count; 0 = no rise, 1 = the set's p95 or more, at least
   RISER_MIN_RANGE): noise sweeps and builds before a drop
@@ -19,7 +25,7 @@ one or two filtered float32 copies at a time.
 from __future__ import annotations
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from scipy.signal import butter, sosfiltfilt
 
 from setcut.analysis.beats import decode_mono
@@ -33,7 +39,10 @@ RISER_BARS = 4
 LEVEL_MIN_RANGE = 6.0  # dB: a level spread smaller than this is treated as flat
 FLOOR_DB = 30.0  # dB below the set's p95: quieter is "absent" (filter tails, bleed)
 RISER_MIN_RANGE = 1.5  # dB per bar
-SILENT_DB = -60.0  # a flat feature this quiet (dBFS) is "absent" (0), otherwise "present" (1)
+SILENT_DB = -60.0
+TONE_CHROMA = 12
+TONE_MFCC = 13
+TONE_HOP = 512  # a flat feature this quiet (dBFS) is "absent" (0), otherwise "present" (1)
 
 
 class BarFeatures(BaseModel):
@@ -47,6 +56,8 @@ class BarFeatures(BaseModel):
     vocal: float
     loudness: float
     other: float = 0.0
+    vocal_rel: float | None = None  # dB; None = analysed before 3.0
+    tone: list[float] = Field(default_factory=list)  # chroma then MFCC; empty = analysed before 3.0
     unsure: bool = False
     contested: bool = False
 
@@ -98,6 +109,23 @@ def _riser(db: np.ndarray) -> np.ndarray:
     return out
 
 
+def _bar_tone(harm: np.ndarray, total: np.ndarray, edges: list[tuple[int, float, float]], sr: int) -> np.ndarray:
+    """Per bar: mean chroma of `harm` and mean MFCC of `total` (n_bars x 25). Lazy librosa import."""
+    import librosa
+
+    chroma = librosa.feature.chroma_stft(y=harm, sr=sr, hop_length=TONE_HOP, n_fft=4096, n_chroma=TONE_CHROMA)
+    mfcc = librosa.feature.mfcc(y=total, sr=sr, hop_length=TONE_HOP, n_mfcc=TONE_MFCC)
+    m = min(chroma.shape[1], mfcc.shape[1])
+    x = np.vstack([chroma[:, :m], mfcc[:, :m]])
+    cs = np.concatenate([np.zeros((x.shape[0], 1)), np.cumsum(x, axis=1, dtype=np.float64)], axis=1)
+    out = np.zeros((len(edges), x.shape[0]))
+    for i, (_, s, e) in enumerate(edges):
+        a, b = min(m, int(s * sr / TONE_HOP)), min(m, int(e * sr / TONE_HOP))
+        if b > a:
+            out[i] = (cs[:, b] - cs[:, a]) / (b - a)
+    return out
+
+
 def _overlaps(s: float, e: float, spans) -> bool:
     return any(a < e and b > s for a, b in spans)
 
@@ -111,11 +139,14 @@ def bar_features(stems: Stems, grid: Grid) -> list[BarFeatures]:
     if not edges:
         return []
     levels = {"vocal": _bar_db(sig["vocals"], edges, FEAT_SR)}
+    harm = sig["vocals"] + sig["other"] + 0.5 * sig["bass"]
     total = sig.pop("vocals")
     for x in sig.values():
         total = total + x
     levels["loudness"] = _bar_db(total, edges, FEAT_SR)
-    del total
+    vocal_rel = levels["vocal"] - levels["loudness"]
+    tone = _bar_tone(harm, total, edges, FEAT_SR)
+    del total, harm
     low = butter(4, LOW_HZ, "low", fs=FEAT_SR, output="sos")
     kick_lp = sosfiltfilt(low, sig.pop("drums")).astype(np.float32)
     bass_lp = sosfiltfilt(low, sig.pop("bass")).astype(np.float32)
@@ -135,6 +166,7 @@ def bar_features(stems: Stems, grid: Grid) -> list[BarFeatures]:
     return [
         BarFeatures(bar=bar, start=round(s, 4), end=round(e, 4),
                     **{k: round(float(v[i]), 4) for k, v in norm.items()},
+                    vocal_rel=round(float(vocal_rel[i]), 2), tone=[round(float(x), 4) for x in tone[i]],
                     unsure=_overlaps(s, e, grid.unsure), contested=_overlaps(s, e, grid.contested))
         for i, (bar, s, e) in enumerate(edges)
     ]

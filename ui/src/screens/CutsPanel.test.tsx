@@ -42,7 +42,7 @@ const shot = (start: number, end: number, camera_id: string, over: Partial<Shot>
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
 /**
- * The analysis fixture's sections, one or two cuts each (px = t / 2): calm 10–300, build 300–410,
+ * The analysis fixture's sections, one or two cuts each (px = t / 2): intro 10–300, build 300–410,
  * drop 410–600 (two cuts), groove 600–900, mix 900–1100 (Song 2), groove 1100–1990.
  */
 const SHOTS: Shot[] = [
@@ -127,11 +127,23 @@ describe("Cuts panel: whole set", () => {
     expect(p.getByText("How often it cuts, for the whole set.")).toBeInTheDocument();
     expect(p.getByRole("slider", { name: "Cam 1 Wide target" })).toBeInTheDocument();
     const types = within(p.getByRole("list", { name: "Section types" })).getAllByRole("button").map((b) => b.textContent);
-    expect(types).toEqual(["All drops · every 8 beats", "All builds · speed up 16 → 2", "All grooves · every 8 beats", "All calm · every 16 beats", "All mixes · every 16 beats"]);
+    expect(types).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
     expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
     // the panel has no amber of its own while an edit is ready: the strip's ▶ Watch Drop is it
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+  });
+
+  it("Shot plan: a project without one reads Even; Club sends the plan alone and says what it does", async () => {
+    renderScreen();
+    const p = await panel();
+    const plan = p.getByRole("radiogroup", { name: "Shot plan" });
+    expect(within(plan).getByRole("radio", { name: "Even" })).toBeChecked();
+    expect(p.getByText(/Every camera by the mix alone/)).toBeInTheDocument();
+    fireEvent.click(within(plan).getByRole("radio", { name: "Club" }));
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { plan: "club" }));
+    expect(await p.findByText(/the room on every drop/)).toBeInTheDocument();
+    expect(p.getByText(/It goes by each camera's role, set on Sync./)).toBeInTheDocument();
   });
 
   it("a Section types row opens that kind; the Whole set crumb goes back", async () => {

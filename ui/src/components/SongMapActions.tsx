@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { PART_KINDS } from "../api/types";
 import type { AnalysisData, EffectiveDrop, EffectivePart, PartKind } from "../api/types";
 import { describeError } from "../lib/errors";
 import { editCount, kindWord, needsCheck, songName, type Resolved, type Selection } from "../lib/songMap";
@@ -13,7 +14,7 @@ import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem }
 
 const SPLIT_BLOCKED = "Move the playhead into this song to split it.";
 const SPLIT_PART_BLOCKED = "Move the playhead into this section to split it.";
-const KINDS: PartKind[] = ["calm", "build", "drop", "groove", "mix"];
+const KINDS: PartKind[] = PART_KINDS;
 const MOVE_HELP = "Use when the bar lines are a beat off from where the phrase starts.";
 
 /** What the song map's edit controls need. */

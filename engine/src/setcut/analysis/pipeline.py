@@ -11,7 +11,8 @@ Order (each stage needs the ones before it):
               refined after a JSON round trip: refine needs build_grid's working state), then
               `kick_cuts` (R12) on the final grid
 6. features   `bar_features` from the stems on the final grid
-7. structure  `find_drops` (kick envelope required), `energy_curve`, `mix_spans`, `songs`, `parts`
+7. structure  `find_drops` (kick envelope required), `energy_curve`, `mix_spans`, `song_bounds`
+              (tone), `songs`, `parts`; the tone boundaries too faint for a song are `song_maybes`
 
 Progress is reported at every stage boundary (and inside beats / stems), and the job's
 ProgressFn raises JobCancelled there, so a cancel lands at the next boundary. The I/O-heavy and
@@ -72,7 +73,7 @@ STAGE_LABEL = {
     "envelopes": "Measuring kicks",
     "refine": "Checking the grid against the kicks",
     "features": "Measuring bars",
-    "structure": "Finding drops and parts",
+    "structure": "Finding drops, songs and sections",
 }
 
 
@@ -144,7 +145,11 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
     drops = ST.find_drops(feats, grid, kick_env=kick, env_rate=kick_rate)
     energy = ST.energy_curve(feats)
     mix = ST.mix_spans(grid, feats) if feats else []
-    song_list = ST.songs(grid, feats, mix)
+    tone = ST.song_bounds(feats, drops)
+    song_list = ST.songs(grid, feats, mix, tone=tone)
+    starts = {s.start for s in song_list}
+    song_maybes = [round(feats[i].start, 4) for i, c in tone
+                   if ST.SONG_MAYBE <= c < ST.SONG_SURE and feats[i].start not in starts]
     part_list = ST.parts(feats, grid, drops, song_list=song_list, mix=mix)
     st.end()
     timings = {**st.timings, "total": round(time.monotonic() - t_all, 3)}
@@ -162,6 +167,7 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
         mix=mix,
         drops=drops,
         songs=song_list,
+        song_maybes=song_maybes,
         parts=part_list,
         timings=timings,
         kick_cuts=cuts,

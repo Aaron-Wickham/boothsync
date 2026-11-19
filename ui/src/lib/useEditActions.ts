@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, PartKind, PartRate, Project, Shot, ShotOp } from "../api/types";
+import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
 import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindChange, type SectionChange, type SongChange } from "./cutsEdit";
 import { settingsLabel } from "./edit";
 import { cutLabel, kindName, sectionName } from "./ladder";
 import { cutMotionOp, kindMotionChange, partsMotionChange, setMotionChange, songMotionChange, type MotionChange } from "./motionEdit";
 import { songName } from "./songMap";
-import { clockWords, clampTyped, generateBlock, plural, withPartOverride, type AnalysisBrief, type Energy } from "./editPanel";
+import { clockWords, clampTyped, generateBlock, plural, withPartOverride, planWord, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
 
 export const ENGINE_WAIT = "Reconnecting to the engine…";
@@ -62,6 +62,8 @@ export interface EditActions {
   cancelUnlock: () => void;
   /** `cover`: "Change them too" (also clears what the change would not reach); one request, one undo step */
   setEnergy: (e: Energy, cover?: boolean) => void;
+  /** the shot plan for the whole set (or clip) */
+  setPlan: (p: ShotPlan) => void;
   setRatios: (r: Record<string, number>, cover?: boolean) => void;
   /** a kind's cut rate, build ramp or camera mix ("All drops") */
   setKind: (kind: PartKind, change: KindChange, cover?: boolean) => void;
@@ -348,6 +350,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   );
   const clampMix = (r: Record<string, number>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clampTyped(v)]));
   const setEnergy = useCallback((e: Energy, cover = false) => ladder((s, d) => energyPatch(s, d, e, cover), "Energy changed."), [ladder]);
+  const setPlan = useCallback((p: ShotPlan) => settings({ plan: p }, `Shot plan: ${planWord(p)}.`, "Change shot plan"), [settings]);
   const setRatios = useCallback((r: Record<string, number>, cover = false) => ladder((s, d) => setMixPatch(s, d, clampMix(r), cover), "Camera mix changed."), [ladder]);
   const setKindV = useCallback<EditActions["setKind"]>(
     (k, change, cover = false) => ladder((s, d) => kindPatch(s, d, k, change.ratios ? { ...change, ratios: clampMix(change.ratios) } : change, cover)),
@@ -546,9 +549,9 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   return useMemo(
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
-      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say,
+      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say,
       setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
+    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
   );
 }

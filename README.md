@@ -142,7 +142,7 @@ cd ui && npx vitest run
 |---|---|---|
 | 2c data loads (settings, part overrides, shot events) | yes, no warning, 0 old effect kinds left | yes, no warning, 0 old effect kinds left |
 | One Motion event per shot, spanning the shot exactly | 331 / 331 | 266 / 266 |
-| Zoom size matches the part (drop 1.0, build 0.85, groove 0.6, mix 0.5, calm 0.4) | 0 mismatches | 0 mismatches |
+| Zoom size matches the part (drop 1.0, build 0.85, hook 0.75, verse and groove 0.6, mix 0.5, intro 0.45, breakdown and outro 0.4) | 0 mismatches | 0 mismatches |
 | Drop shot zooms out, shot before zooms in | 6 of 6 drops | 5 of 5 drops that start a shot (2 drops have only one camera, so no cut there) |
 | Cuts where the zoom matches on both sides (within 1 %) | 310 of 330 (94 %) | 248 of 265 (94 %) |
 | Largest step at a cut | 5.1 % (a build start, by design) | 5.1 % (a build start, by design) |

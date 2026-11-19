@@ -1,4 +1,4 @@
-"""What a new project starts from: Energy and effect settings, kept in `paths.app_dir()/defaults.json`.
+"""What a new project starts from: Energy, the shot plan and effect settings, kept in `paths.app_dir()/defaults.json`.
 
 Part overrides and shot-size ratios belong to one song map and one set of cameras, so they never
 carry over: `parts` (and Motion's `songs` and `kinds`: only the whole set's Motion carries over) is
@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 class ProjectDefaults(BaseModel):
     energy: Literal[0.5, 1, 2] = 1
+    plan: Literal["club", "crowd", "dj", "even"] = "club"  # roles, not cameras: it carries over
     effects: EffectSettings = Field(default_factory=EffectSettings)
 
     @field_validator("effects")

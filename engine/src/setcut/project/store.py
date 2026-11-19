@@ -112,9 +112,9 @@ class ProjectStore:
         folder.mkdir(parents=True, exist_ok=False)
         for sub in SUBDIRS:
             (folder / sub).mkdir(exist_ok=True)
-        start = load_defaults()  # Energy and effects only: ratios and part overrides never carry over
+        start = load_defaults()  # Energy, the shot plan and effects only: ratios and part overrides never carry over
         project = Project(id=project_id, name=name, created_at=datetime.now(timezone.utc),
-                          edit_settings=EditSettings(energy=start.energy), effect_settings=start.effects)
+                          edit_settings=EditSettings(energy=start.energy, plan=start.plan), effect_settings=start.effects)
         registry = self._registry()
         registry[project_id] = {
             "folder": str(folder),

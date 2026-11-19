@@ -14,6 +14,6 @@ def defaults_from_project(project_id: str, svc: Services = Depends(get_services)
     """Save the project's Energy and effect settings (not part overrides or ratios) as what new
     projects start from; answers the saved ProjectDefaults. 404 for an unknown project."""
     project = svc.load(project_id)
-    d = ProjectDefaults(energy=project.edit_settings.energy, effects=project.effect_settings)
+    d = ProjectDefaults(energy=project.edit_settings.energy, plan=project.edit_settings.plan, effects=project.effect_settings)
     save_defaults(d)
     return d.model_dump(mode="json")

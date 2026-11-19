@@ -1,6 +1,7 @@
 """Effective analysis = stored analysis + overrides (pure), and the PATCH ops that edit overrides."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -631,3 +632,65 @@ def test_missed_clearance_boundary_is_8_bars():
     assert effective_analysis(s, at8).missed == []
     at9 = apply(s, EMPTY, {"op": "add_drop", "t": bar_t(114)})
     assert [m.bar for m in effective_analysis(s, at9).missed] == [105]
+
+
+# ------------------------------------------------------------------ possible song changes (3.0)
+
+def with_maybes(*ts):
+    return make_stored().model_copy(update={"song_maybes": list(ts)})
+
+
+def test_song_maybes_snap_to_downbeats_and_hide_near_a_song_start():
+    s = with_maybes(bar_t(97) + 0.1, bar_t(65) + 0.5, bar_t(20), bar_t(69))
+    eff = effective_analysis(s, EMPTY)
+    # the one within a bar of song 2's start (bar 65) is that song: hidden
+    assert eff.song_maybes == [bar_t(97), bar_t(20), bar_t(69)]
+    assert effective_analysis(make_stored(), EMPTY).song_maybes == []
+    # an accepted one (split there) is a song start: hidden
+    ov = apply(s, EMPTY, {"op": "split_song", "t": bar_t(97)})
+    assert effective_analysis(s, ov).song_maybes == [bar_t(20), bar_t(69)]
+
+
+def test_dismiss_song_maybe_hides_it_and_is_idempotent():
+    s = with_maybes(bar_t(97), bar_t(20))
+    ov = apply(s, EMPTY, {"op": "dismiss_song_maybe", "t": bar_t(97) + 0.5})
+    assert ov.song_maybes_dismissed == [SongCut(t=bar_t(97))]  # by the analysed time
+    eff = effective_analysis(s, ov)
+    assert eff.song_maybes == [bar_t(20)]
+    assert [e["orphaned"] for e in eff.overrides["song_maybes_dismissed"]] == [False]
+    assert apply(s, ov, {"op": "dismiss_song_maybe", "t": bar_t(97)}) == ov
+    with pytest.raises(InvalidOp, match="no possible song change"):
+        apply(s, EMPTY, {"op": "dismiss_song_maybe", "t": bar_t(50)})
+    # a re-analysis without it: the dismissal is kept but orphaned
+    again = with_maybes(bar_t(20))
+    eff = effective_analysis(again, ov)
+    assert eff.song_maybes == [bar_t(20)]
+    assert [e["orphaned"] for e in eff.overrides["song_maybes_dismissed"]] == [True]
+    # reset clears it
+    assert apply(s, ov, {"op": "reset"}).song_maybes_dismissed == []
+
+
+def test_an_analysis_before_3_0_has_no_song_maybes_and_scores_drops():
+    d = json.loads(make_stored().model_dump_json())
+    d.pop("song_maybes")
+    for x in d["drops"]:
+        x.pop("score")
+    old = StoredAnalysis.model_validate(d)
+    assert old.song_maybes == [] and all(x.score == 0.0 for x in old.drops)
+    eff = effective_analysis(old, AnalysisOverrides.model_validate({}))
+    assert eff.song_maybes == []
+    ov = apply(old, EMPTY, {"op": "add_drop", "t": bar_t(97)})
+    assert next(x for x in effective_analysis(old, ov).drops if x.source == "user").score == 1.0
+
+
+def test_a_song_boundary_near_a_shown_drop_moves_to_its_build_and_a_merge_follows_it():
+    # boundary at bar 65; a drop at bar 70 with an 8-bar build: the song starts at bar 62 (the build start)
+    st = make_stored(drops=[Drop(id="d1", t=bar_t(70), bar=70, confidence="high", kind="full", absence_bars=8)])
+    eff = effective_analysis(st, EMPTY)
+    assert [s.start for s in eff.songs] == [0.0, bar_t(62)]
+    # a merge saved where the boundary was analysed, and one saved where it is shown, both still merge
+    for t in (bar_t(65), bar_t(62)):
+        ov = AnalysisOverrides(song_merges=[SongCut(t=t)])
+        e = effective_analysis(st, ov)
+        assert [s.start for s in e.songs] == [0.0]
+        assert e.overrides["song_merges"][0]["orphaned"] is False

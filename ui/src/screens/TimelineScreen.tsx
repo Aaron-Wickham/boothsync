@@ -43,7 +43,7 @@ import { programState, type ProgramState } from "../components/ProgramMonitor";
 import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
-import TimelineSide, { sidePrimary } from "../components/TimelineSide";
+import TimelineSide, { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
 import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
@@ -1357,6 +1357,17 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const editSettings = editView?.settings;
   // a part's own Cut every and Cameras show on Drops; on Cuts and Motion a section is a level of the panel
   const partCuts = step === "drops";
+  const songMaybe = useMemo<SongMaybeActions | null>(
+    () =>
+      mapData
+        ? {
+            play: (t: number) => map.playFrom(t),
+            accept: (t: number) => map.edit(edits.acceptSongMaybe(mapData, t)),
+            dismiss: (t: number) => map.edit(edits.dismissSongMaybe(mapData, t)),
+          }
+        : null,
+    [mapData, map.playFrom, map.edit],
+  );
   const partExtras = useMemo(
     () =>
       (editView && editSettings) || mapData
@@ -1905,6 +1916,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               hidePossible={!showSuggested}
               hideWarnings={!showWarnings}
               marks={marks}
+              onSongMaybe={map.playFrom}
             />
           ),
           masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
@@ -1954,6 +1966,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           editsAction={mapUi.editsAction}
           headerMenu={mapUi.headerMenu}
           partExtras={partExtras}
+          songMaybe={songMaybe}
         />
       )}
       {mapUi.dialog}

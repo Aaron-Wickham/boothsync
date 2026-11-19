@@ -8,6 +8,7 @@ import {
   chipLayout,
   dropAccessibleName,
   fitLabel,
+  fmtShort,
   fmtTime,
   HIT_PX,
   hiddenPossible,
@@ -103,6 +104,8 @@ interface StripProps {
   hideWarnings?: boolean;
   /** Cuts: songs and sections with their own setting (lib/ladder customMarks): an amber dot and ", has its own setting" */
   marks?: CustomMark[];
+  /** a possible new song's mark was clicked: play from 2 bars before it */
+  onSongMaybe?: (t: number) => void;
 }
 
 interface RowEdit {
@@ -176,7 +179,7 @@ const selectedDrop = (sel: Resolved | null, d: EffectiveDrop) => (sel?.kind === 
 const ownSuffix = (label: string, own: boolean) => (own ? `${label.slice(0, -1)}, has its own setting.` : label);
 const hasMark = (marks: CustomMark[] | undefined, level: CustomMark["level"], t: number) => !!marks?.some((m) => m.level === level && Math.abs(m.t - t) < 1e-6);
 
-function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect" | "marks">) {
+function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSongMaybe }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect" | "marks" | "onSongMaybe">) {
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return; // a right-click opens the menu for what's under it: it never selects or drags
     if (e.button !== 0 || widthPx <= 0) return;
@@ -246,6 +249,19 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks }: { d
     <div className="tl-songs" data-testid="songs-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
       {(edit.drag?.kind === "boundary" || edit.drag?.kind === "music") && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
       {musicGrip("start")}
+      {(data.song_maybes ?? []).filter((t) => inView(t, t, view)).map((t) => (
+        // a possible song change: click to hear it (it is answered in the summary panel's Possible new songs)
+        <button
+          key={`m${t}`}
+          type="button"
+          className="song-maybe-mark"
+          style={{ left: `${timeToX(t, view, widthPx)}px` }}
+          title={`Possible new song at ${fmtShort(t)}. Click to hear it.`}
+          aria-label={`Possible new song at ${fmtShort(t)}. Play from 2 bars before.`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onSongMaybe?.(t)}
+        />
+      ))}
       {data.songs.map((s, i) => {
         // in time order: the boundary at a song's start comes before the song (it sits above it by z-index)
         const bar = i > 0 ? barsIn(data.grid, s.start, s.end)?.[0] : undefined;

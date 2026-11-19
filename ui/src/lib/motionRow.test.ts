@@ -9,8 +9,8 @@ const shot = (start: number, end: number, effects: ShotEffect[] = [], over: Part
 });
 const song = (id: string, start: number, end: number): EffectiveSong => ({ id, start, end, bpm: 128, name: null });
 const part = (id: string, kind: PartKind, start: number, end: number, song_id: string): EffectivePart => ({ id, kind, start, end, song_id, name: null });
-// Song 1: Drop 1 0–50, Calm 1 50–100
-const DATA = { drops: [], songs: [song("s1", 0, 100)], parts: [part("d1", "drop", 0, 50, "s1"), part("c1", "calm", 50, 100, "s1")] } as unknown as AnalysisData;
+// Song 1: Drop 1 0–50, Breakdown 1 50–100
+const DATA = { drops: [], songs: [song("s1", 0, 100)], parts: [part("d1", "drop", 0, 50, "s1"), part("c1", "breakdown", 50, 100, "s1")] } as unknown as AnalysisData;
 
 describe("motionWedges", () => {
   const view = { start: 0, end: 100 };
@@ -23,18 +23,18 @@ describe("motionWedges", () => {
     const w = motionWedges(shots, view, 1000, FX, DATA, { shots });
     expect(w.map(({ key, left, width, height, dir }) => ({ key, left, width, height, dir }))).toEqual([
       { key: "0", left: 0, width: 100, height: 0.5, dir: "in" }, // a drop at 50: 6% of 12%
-      { key: "50", left: 500, width: 100, height: 0.2, dir: "out" }, // calm × 0.4: 2.4%
+      { key: "50", left: 500, width: 100, height: 0.2, dir: "out" }, // breakdown × 0.4: 2.4%
     ]);
   });
 
   it("says what each cut zooms and where that comes from (the ladder's words)", () => {
     const shots = [shot(0, 10), shot(10, 20, [], { motion: { on: true, intensity: 20 }, locked: true }), shot(50, 60)];
-    const fx = { ...FX, kinds: { calm: { on: false, intensity: 50 } } };
+    const fx = { ...FX, kinds: { breakdown: { on: false, intensity: 50 } } };
     const w = motionWedges(shots, view, 1000, fx, DATA, { shots });
     expect(w.map((x) => [x.label, x.text, x.own])).toEqual([
       ["Cut 1", "Zoom in 6% · from Whole set", false],
       ["Cut 2", "Zoom in 2% · this cut's own", true],
-      ["Cut 3", "Motion off · from All calm", false],
+      ["Cut 3", "Motion off · from All breakdowns", false],
     ]);
     expect(w[2].height).toBe(0);
   });

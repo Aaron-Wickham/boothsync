@@ -4,6 +4,7 @@ import { api, ApiError } from "../api/client";
 import type { Health } from "../api/types";
 import CameraCard from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
+import TracklistPanel from "../components/TracklistPanel";
 import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
 import { useHelpTour } from "../lib/help";
 import { useJobStats } from "../lib/jobs";
@@ -217,6 +218,7 @@ export default function ImportScreen() {
 
       <div className="stack-lg">
         <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
+        {project.master_audio && <TracklistPanel project={project} readOnly={readOnly} onChanged={refetch} />}
         {noCameras ? (
           <div className="panel panel-body empty import-empty">
             <p>No cameras yet. Add one for each GoPro you filmed with.</p>

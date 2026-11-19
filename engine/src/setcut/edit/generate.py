@@ -28,6 +28,7 @@ from numpy.random import PCG64, Generator
 
 from setcut.analysis.effective import EffectiveAnalysis, _containing
 from setcut.edit.cadence import MIN_BEATS, RATE, Candidate, candidates, rate_per_beat
+from setcut.edit import plans
 from setcut.edit.footage import CamTrack, covers
 from setcut.edit.models import (
     CameraShare,
@@ -88,8 +89,9 @@ class MixTargets:
     """The ratio targets in force at a time. Most specific wins: the section's (part override),
     the part kind's, the containing song's, then the whole set's."""
 
-    def __init__(self, a: EffectiveAnalysis, s: EditSettings, camera_ids: list[str]):
+    def __init__(self, a: EffectiveAnalysis, s: EditSettings, camera_ids: list[str], roles: dict[str, str] | None = None):
         self.a = a
+        self.plan, self.roles = s.plan, roles or {}
         self.whole = targets(s.ratios, camera_ids)
         self.part: dict[str, dict[str, float]] = {}
         for o in s.part_overrides:
@@ -105,15 +107,19 @@ class MixTargets:
         self.kind_of = {p.id: p.kind for p in a.parts}
 
     def at(self, part_id: str | None, t: float) -> dict[str, float]:
+        """The section's or the kind's own ratios as set; else the song's or the whole set's,
+        weighted by the shot plan for the part's kind."""
         if part_id in self.part:
             return self.part[part_id]
-        if self.kind_of.get(part_id) in self.kind:
-            return self.kind[self.kind_of[part_id]]
+        kind = self.kind_of.get(part_id)
+        if kind in self.kind:
+            return self.kind[kind]
+        base = self.whole
         if self.song:
             song = _containing(self.a.songs, t)
             if song is not None and song.id in self.song:
-                return self.song[song.id]
-        return self.whole
+                base = self.song[song.id]
+        return plans.apply(base, self.roles, self.plan, kind)
 
 
 class BeatGrid:
@@ -259,7 +265,7 @@ class _Gen:
         self.rng = Generator(PCG64(seed))
         self.beats = _Beats(a, s)
         self.cands = candidates(a, s)
-        self.mix = MixTargets(a, s, self.ids)
+        self.mix = MixTargets(a, s, self.ids, {t.camera_id: t.role for t in self.tracks})
         self.global_t = self.mix.whole
         self.vis_t = np.sort([d.t for d in a.drops if d.visible])
         self.glob: dict[str, float] = {c: 0.0 for c in self.ids}
@@ -302,10 +308,18 @@ class _Gen:
             out[c] = 0.5 * (targ[c] - g) + 0.5 * (targ[c] - sc)
         return out
 
-    def pick(self, choices: list[str], t0: float, t1: float, targ: dict[str, float], ncover: int) -> str:
+    def pick(self, choices: list[str], t0: float, t1: float, targ: dict[str, float], ncover: int,
+             opener: bool = False) -> str:
         u = self.rng.uniform(*JITTER, size=len(self.ids))
         if len(choices) == 1:
             return choices[0]
+        # the first shot of a drop: the camera the plan favours most in drops, when it can
+        fav = None
+        if opener and self.s.plan != "even":
+            w = {c: plans.weight(self.s.plan, "drop", self.by_id[c].role) for c in choices}
+            top = max(w.values())
+            if sum(1 for v in w.values() if v >= top) < len(choices):
+                fav = {c for c in choices if w[c] >= top}
         two_ago = self.seq[-2] if len(self.seq) >= 2 else None
         d = self.deficits(t0, choices, targ, t1 - t0)
         scores = {}
@@ -314,6 +328,8 @@ class _Gen:
             sc *= u[self.ids.index(c)]
             if ncover >= 3 and c == two_ago:
                 sc *= REPEAT_PENALTY
+            if fav and c in fav:
+                sc *= plans.OPENER_GAIN
             scores[c] = sc
         best = max(scores.values())
         tied = [c for c in choices if scores[c] >= best * (1 - TIE)]
@@ -454,7 +470,7 @@ class _Gen:
                   and self.beats.pos(q) - self.beats.pos(open_.start) <= 2 * open_.rate + _EPS):
                 cut = False  # one camera to cut to: the seed varies where the cuts fall instead
             elif others:
-                cam = self.pick(others, p, q, targ, len(cov))
+                cam = self.pick(others, p, q, targ, len(cov), opener=kind == "drop")
             elif can_hold:
                 cut = False  # nobody else (but the next fixed shot's camera) has footage: hold
                 open_.flags.discard("held_ratio")  # its length is now down to coverage, not ratios

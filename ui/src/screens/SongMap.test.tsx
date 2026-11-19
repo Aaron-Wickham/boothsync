@@ -10,7 +10,7 @@ vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
   return {
     ...actual,
-    api: { ...actual.api, getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), getEdit: vi.fn(), reanalyze: vi.fn() },
+    api: { ...actual.api, getProject: vi.fn(), projectJobs: vi.fn(), health: vi.fn(), waveform: vi.fn(), getAnalysis: vi.fn(), getEdit: vi.fn(), reanalyze: vi.fn(), patchOverrides: vi.fn() },
     subscribe: vi.fn(),
   };
 });
@@ -266,6 +266,23 @@ describe("Song map: summary and keys", () => {
     expect(side()).toHaveTextContent("Beat unsure: 0:31 in 1 stretch");
     expect(side()).toHaveTextContent("Analysed 17 Nov, 21:14 · took 2:31");
     expect(side()).not.toHaveTextContent("Your edits");
+  });
+
+  it("lists possible new songs: a dashed mark on the songs row; ▶ plays, New song here splits, Not one dismisses", async () => {
+    const d = analysisData();
+    a.getAnalysis.mockResolvedValue({ ...ready(), song_maybes: [1500] });
+    a.patchOverrides.mockResolvedValue({ ...ready(), song_maybes: [1500] });
+    void d;
+    await renderSummary();
+    await loaded();
+    const list = within(side()).getByRole("list", { name: "Possible new songs" });
+    expect(side()).toHaveTextContent("The sound changes here, but not clearly enough to start a song. New songs become chapters.");
+    expect(within(list).getByText("0:25:00")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Possible new song at 0:25:00. Play from 2 bars before." })).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: "New song here" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "split_song", t: 1500 }]));
+    fireEvent.click(within(list).getByRole("button", { name: "Not a new song" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "dismiss_song_maybe", t: 1500 }]));
   });
 
   it("a To check row selects and seeks (Drops summary); on Cuts ⇧N walks the list and opens the song map's panel", async () => {

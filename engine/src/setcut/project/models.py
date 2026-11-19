@@ -210,7 +210,31 @@ class MusicBound(BaseModel):
     t: float
 
 
-PartKind = Literal["calm", "build", "drop", "groove", "mix"]  # time outside every part has no kind level
+# a song's sections, in the order they usually come; time outside every part has no kind level
+PartKind = Literal["intro", "verse", "hook", "groove", "build", "drop", "breakdown", "outro", "mix"]
+PART_KINDS: tuple[str, ...] = ("intro", "verse", "hook", "groove", "build", "drop", "breakdown", "outro", "mix")
+# kinds saved before 3.0: "calm" was every quiet stretch, now an intro, a breakdown or an outro
+LEGACY_KIND = {"calm": "breakdown"}
+LEGACY_KIND_SPREAD = {"calm": ("intro", "breakdown", "outro")}
+
+
+def legacy_kind(v):
+    """A single kind saved before 3.0, read as today's (a before-validator)."""
+    return LEGACY_KIND.get(v, v) if isinstance(v, str) else v
+
+
+def legacy_kind_keys(v):
+    """A per-kind dict saved before 3.0: a "calm" setting becomes the setting of every kind calm
+    covered (unless that kind has its own); any other unknown kind is left to fail validation (a
+    before-validator)."""
+    if not isinstance(v, dict) or not any(k in LEGACY_KIND_SPREAD for k in v):
+        return v
+    out = {k: x for k, x in v.items() if k not in LEGACY_KIND_SPREAD}
+    for old, new in LEGACY_KIND_SPREAD.items():
+        if old in v:
+            for k in new:
+                out.setdefault(k, v[old])
+    return out
 
 
 class PartEdit(BaseModel):
@@ -223,7 +247,7 @@ class PartEdit(BaseModel):
     op: Literal["move_edge", "split", "delete", "set_kind"]
     t: float
     to: float | None = None
-    kind: PartKind | None = None
+    kind: Annotated[PartKind | None, BeforeValidator(legacy_kind)] = None
 
 
 class AnalysisOverrides(BaseModel):
@@ -238,6 +262,8 @@ class AnalysisOverrides(BaseModel):
     drops_promoted: list[DropRef] = Field(default_factory=list)
     song_splits: list[SongCut] = Field(default_factory=list)
     song_merges: list[SongCut] = Field(default_factory=list)
+    # possible song changes the user said are not one (by the analysed time)
+    song_maybes_dismissed: list[SongCut] = Field(default_factory=list)
     names: list[NameOverride] = Field(default_factory=list)
     bar_shifts: list[BarShift] = Field(default_factory=list)
     bars_confirmed: list[BarRange] = Field(default_factory=list)
@@ -284,9 +310,13 @@ class EditSettings(BaseModel):
     """Most specific wins: section (part_overrides) > kind > song > whole set."""
 
     energy: Literal[0.5, 1, 2] = 1  # Calmer / Normal / Faster: divides the beats per shot
+    # shot plan: which camera roles each kind of section favours (setcut.edit.plans); "even" = ratios
+    # only. A project saved before plans existed reads "even" (its cuts stay as made); a new one
+    # starts from the defaults ("club")
+    plan: Literal["club", "crowd", "dj", "even"] = "even"
     ratios: dict[str, int] = Field(default_factory=dict)  # global shot-size targets
     part_overrides: list[PartOverride] = Field(default_factory=list)
-    kind_overrides: dict[PartKind, KindOverride] = Field(default_factory=dict)
+    kind_overrides: Annotated[dict[PartKind, KindOverride], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     song_overrides: list[SongOverride] = Field(default_factory=list)
 
 
@@ -329,7 +359,7 @@ class EffectSettings(BaseModel):
 
     motion: EffectSetting = Field(default_factory=lambda: EffectSetting(on=True))
     parts: list[PartEffects] = Field(default_factory=list)
-    kinds: dict[PartKind, EffectSetting] = Field(default_factory=dict)
+    kinds: Annotated[dict[PartKind, EffectSetting], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     songs: list[SongEffects] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -440,6 +470,28 @@ class ColourMatch(BaseModel):
     reference_id: str | None = None
 
 
+class Track(BaseModel):
+    artist: str | None = None
+    title: str
+    t: float | None = None  # where it starts in the set (master seconds), when the list says
+
+
+class Tracklist(BaseModel):
+    """What was played, in order (setcut.tracklist): sets the song count and names the songs."""
+
+    tracks: list[Track] = Field(default_factory=list)
+    source: str | None = None  # "paste" or the SoundCloud link it came from
+    complete: bool = True  # False: some names are placeholders (SoundCloud shared only the first few)
+
+    def name(self, i: int) -> str:
+        t = self.tracks[i]
+        return f"{t.artist} – {t.title}" if t.artist else t.title
+
+    @property
+    def timed(self) -> bool:
+        return len(self.tracks) > 1 and all(t.t is not None for t in self.tracks)
+
+
 class Project(BaseModel):
     schema_version: Literal[1] = 1
     id: str
@@ -461,6 +513,7 @@ class Project(BaseModel):
     vertical_framing: dict[str, Framing] = Field(default_factory=dict)  # per camera id
     clip_crowd: ClipCrowd = Field(default_factory=ClipCrowd)
     colour_match: ColourMatch = Field(default_factory=ColourMatch)
+    tracklist: Tracklist | None = None
 
 
 def framing_for(project: Project, camera_id: str) -> Framing:

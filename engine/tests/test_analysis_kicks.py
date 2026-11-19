@@ -134,7 +134,7 @@ def test_stored_analysis_without_the_field_loads_with_none_and_passes_through():
 
 def test_version_bump_makes_an_old_analysis_non_current():
     from test_analysis_pipeline import _media
-    assert ANALYSIS_VERSION == "2b.1"
+    assert ANALYSIS_VERSION == "3.0"
     m = _media("/nonexistent/m.wav")
     stamp = AnalysisStamp(master_path=m.path, master_mtime_ns=None)
     assert is_current(StoredAnalysis.model_construct(stamp=stamp), m)

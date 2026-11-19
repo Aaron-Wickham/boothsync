@@ -71,7 +71,7 @@ def test_energy_scales_rate_and_clamps():
     a = make(100, parts=[("drop", 16, 100)], drops=[dict(beat=16)])
     assert [x for x in beats_of(candidates(a, EditSettings(energy=2))) if x >= 16][:4] == [16, 20, 24, 28]
     assert [x for x in beats_of(candidates(a, EditSettings(energy=0.5))) if x >= 16][:3] == [16, 32, 48]
-    r = rate_per_beat(make(10, parts=[("calm", 0, 10)]), EditSettings(energy=0.5))
+    r = rate_per_beat(make(10, parts=[("breakdown", 0, 10)]), EditSettings(energy=0.5))
     assert set(r) == {32}  # 16 x 2, at the cap
     b = make(80, parts=[("build", 0, 64)])
     assert rate_per_beat(b, EditSettings(energy=2)).min() == 2  # 2 / 2 clamped to MIN_BEATS
@@ -91,9 +91,13 @@ def test_part_override_replaces_rate_and_ignores_energy():
 
 
 def test_rates_for_every_part_kind_and_outside():
-    a = make(60, parts=[("calm", 0, 10), ("groove", 10, 20), ("mix", 20, 30)])
+    a = make(60, parts=[("breakdown", 0, 10), ("groove", 10, 20), ("mix", 20, 30)])
     r = rate_per_beat(a, EditSettings())
     assert r[5] == 16 and r[15] == 8 and r[25] == 16 and r[45] == 16
+    # (a build ramps: its own tests)
+    want = {"intro": 16, "verse": 8, "hook": 8, "groove": 8, "drop": 8, "breakdown": 16, "outro": 16, "mix": 16}
+    for kind, rate in want.items():
+        assert set(rate_per_beat(make(10, parts=[(kind, 0, 10)]), EditSettings())) == {rate}, kind
 
 
 def test_contested_phase_does_not_shift_the_drop_rhythm():
@@ -248,7 +252,7 @@ def test_rate_precedence_section_kind_song_whole_set():
 
 
 def test_kind_and_song_rates_scale_with_energy_but_section_does_not():
-    a = make(200, parts=[("drop", 0, 50), ("calm", 50, 100), ("groove", 100, 150)], songs=[(0, 100), (100, 200)])
+    a = make(200, parts=[("drop", 0, 50), ("breakdown", 50, 100), ("groove", 100, 150)], songs=[(0, 100), (100, 200)])
     s = EditSettings(energy=2, kind_overrides={"drop": KindOverride(rate=16)},
                      song_overrides=[SongOverride(t=120 * P, rate=8)],
                      part_overrides=[PartOverride(t=60 * P, rate=8)])

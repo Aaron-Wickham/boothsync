@@ -280,7 +280,7 @@ describe("Use these settings for new projects", () => {
 describe("Part inspector: no Motion of its own (Motion is set on the Motion step's panel)", () => {
   it("on Cuts the part's Cut every is in the Cuts panel, and the panel has no Motion", async () => {
     renderScreen("/p/p1/cuts");
-    const side = await selectPart(/^Calm, Song 1/);
+    const side = await selectPart(/^Intro, Song 1/);
     expect(side.queryByText("Motion here")).toBeNull();
     expect(screen.queryByTestId("effects")).toBeNull();
     const cuts = within(screen.getByRole("region", { name: "Edit controls" }));
@@ -290,11 +290,11 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
 
   it("on Motion the part has neither Motion here nor Cut every: the section is a level of the panel", async () => {
     renderScreen();
-    const side = await selectPart(/^Calm, Song 1/);
+    const side = await selectPart(/^Intro, Song 1/);
     expect(side.queryByText("Motion here")).toBeNull();
     expect(side.queryByRole("radiogroup", { name: "Cut every" })).toBeNull();
     const p = within(screen.getByRole("region", { name: "Motion controls" }));
-    expect(within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true })).toHaveTextContent("Calm 1 · Song 1");
+    expect(within(p.getByRole("navigation", { name: "Editing level" })).getByRole("button", { current: true })).toHaveTextContent("Intro 1 · Song 1");
   });
 });
 

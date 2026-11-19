@@ -11,7 +11,8 @@ from test_api import client, media, new_project, wait_for  # noqa: F401  (fixtur
 from test_api_analysis import fake, patch, wait_status, with_master  # noqa: F401
 
 EMPTY = AnalysisOverrides()
-# make_stored's parts: groove bars 1-25 | build 25-33 | drop 33-65 (song 1) | groove 65-129 (song 2)
+# make_stored's parts: intro bars 1-25 | build 25-33 | drop 33-65 (song 1) | groove 65-129 (song 2: no drop,
+# no calm, so no intro / outro)
 
 
 @pytest.fixture
@@ -45,7 +46,7 @@ def test_move_edge_changes_both_neighbours(stored):
     ov = apply(stored, EMPTY, {"op": "move_part_edge", "t": bar_t(25) + 0.1, "to": bar_t(21)})
     assert ov.part_edits == [PartEdit(op="move_edge", t=bar_t(25), to=bar_t(21))]
     eff = view(stored, ov)
-    assert spans(eff)[:2] == [("groove", 1, 21, "s1"), ("build", 21, 33, "s1")]
+    assert spans(eff)[:2] == [("intro", 1, 21, "s1"), ("build", 21, 33, "s1")]
     assert [p.id for p in eff.parts] == [p.id for p in before.parts]  # ids survive the move
     assert_contiguous(eff)
 
@@ -80,9 +81,9 @@ def test_split_keeps_the_kind_by_default(stored):
 
 
 def test_split_with_a_kind(stored):
-    ov = apply(stored, EMPTY, {"op": "split_part", "t": bar_t(97), "kind": "calm"})
-    assert ov.part_edits == [PartEdit(op="split", t=bar_t(97), kind="calm")]
-    assert spans(view(stored, ov))[4] == ("calm", 97, 129, "s2")
+    ov = apply(stored, EMPTY, {"op": "split_part", "t": bar_t(97), "kind": "breakdown"})
+    assert ov.part_edits == [PartEdit(op="split", t=bar_t(97), kind="breakdown")]
+    assert spans(view(stored, ov))[4] == ("breakdown", 97, 129, "s2")
 
 
 def test_split_refuses_a_piece_shorter_than_a_bar(stored):
@@ -95,7 +96,7 @@ def test_split_refuses_a_piece_shorter_than_a_bar(stored):
 def test_delete_joins_the_part_before(stored):
     ov = apply(stored, EMPTY, {"op": "delete_part", "t": bar_t(28)})
     eff = view(stored, ov)
-    assert spans(eff) == [("groove", 1, 33, "s1"), ("drop", 33, 65, "s1"), ("groove", 65, 129, "s2")]
+    assert spans(eff) == [("intro", 1, 33, "s1"), ("drop", 33, 65, "s1"), ("groove", 65, 129, "s2")]
     assert [p.id for p in eff.parts] == ["p1", "p3", "p4"]
     assert_contiguous(eff)
 
@@ -125,14 +126,14 @@ def test_set_kind(stored):
 
 def test_edits_apply_in_order_and_names_follow(stored):
     ov = apply(stored, EMPTY,
-               {"op": "split_part", "t": bar_t(97), "kind": "calm"},
+               {"op": "split_part", "t": bar_t(97), "kind": "breakdown"},
                {"op": "move_part_edge", "t": bar_t(97), "to": bar_t(105)},
                {"op": "set_part_kind", "t": bar_t(110), "kind": "drop"},
                {"op": "delete_part", "t": bar_t(28)},
                {"op": "rename_part", "t": bar_t(110), "name": "Last drop"})
     assert [e.op for e in ov.part_edits] == ["split", "move_edge", "set_kind", "delete"]
     eff = view(stored, ov)
-    assert spans(eff) == [("groove", 1, 33, "s1"), ("drop", 33, 65, "s1"), ("groove", 65, 105, "s2"),
+    assert spans(eff) == [("intro", 1, 33, "s1"), ("drop", 33, 65, "s1"), ("groove", 65, 105, "s2"),
                           ("drop", 105, 129, "s2")]
     assert eff.parts[-1].name == "Last drop"
     assert all(not e["orphaned"] for e in eff.overrides["part_edits"])
@@ -155,7 +156,7 @@ def test_an_edit_whose_target_is_gone_is_kept_but_orphaned(stored):
 
 def test_reset_and_restore(stored):
     ov = apply(stored, EMPTY, {"op": "split_part", "t": bar_t(97)},
-               {"op": "set_part_kind", "t": bar_t(100), "kind": "calm"})
+               {"op": "set_part_kind", "t": bar_t(100), "kind": "breakdown"})
     assert apply(stored, ov, {"op": "reset"}).part_edits == []
     snap = view(stored, ov).overrides  # GET shape, with orphaned flags
     back = apply(stored, EMPTY, {"op": "restore", "overrides": snap})
@@ -177,15 +178,16 @@ def test_patch_route_edits_sections(client, media, fake):
     pid = with_master(client, master)
     a = wait_status(client, pid, "ready")
     assert a["overrides"]["part_edits"] == [] and len(a["parts"]) == 4
-    r = patch(client, pid, {"op": "split_part", "t": bar_t(97), "kind": "calm"},
+    r = patch(client, pid, {"op": "split_part", "t": bar_t(97), "kind": "breakdown"},
               {"op": "move_part_edge", "t": bar_t(25), "to": bar_t(21)})
     assert r.status_code == 200, r.text
     a = r.json()
     assert [(p["kind"], p["start"]) for p in a["parts"]] == [
-        ("groove", 0.0), ("build", bar_t(21)), ("drop", bar_t(33)), ("groove", bar_t(65)), ("calm", bar_t(97))]
+        ("intro", 0.0), ("build", bar_t(21)), ("drop", bar_t(33)), ("groove", bar_t(65)), ("breakdown", bar_t(97))]
     assert [(e["op"], e["orphaned"]) for e in a["overrides"]["part_edits"]] == [("split", False), ("move_edge", False)]
     assert client.app.state.store.load(pid).analysis_overrides.part_edits
     r = patch(client, pid, {"op": "delete_part", "t": bar_t(129) + 1})
     assert r.status_code == 400 and r.json()["error"] == "invalid_op" and "no section" in r.json()["detail"]
-    r = patch(client, pid, {"op": "set_part_kind", "t": 1.0, "kind": "loud"})
-    assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+    for kind in ("loud", "calm"):  # "calm" is a kind saved before 3.0: read, never written
+        r = patch(client, pid, {"op": "set_part_kind", "t": 1.0, "kind": kind})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_op", kind
