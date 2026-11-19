@@ -1655,3 +1655,115 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     });
   }
 });
+
+describe("Timeline: the workspace (resize, fold, move, layouts)", () => {
+  const settings: EditSettings = { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] };
+  const shot = (start: number, end: number, camera_id: string): Shot => ({
+    start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [],
+  });
+  const SHOTS = [shot(100, 300, "c1"), shot(300, 410, "c2"), shot(410, 500, "c1")];
+  const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: SHOTS, stats: { alive: 50, shots: 3, median_shot_beats: 8, shares: [] }, notes: [] };
+  const clearLayouts = () => Object.keys(localStorage).filter((k) => k.startsWith("multicut:layout:")).forEach((k) => localStorage.removeItem(k));
+  beforeEach(() => {
+    clearLayouts();
+    a.getAnalysis.mockResolvedValue(ready());
+    vi.spyOn(api, "getClips").mockResolvedValue({ clips: [] });
+    a.getEdit.mockResolvedValue({ status: "ready", edit, settings, effects: FX, footage: {}, blocked_reason: null, warning: null });
+  });
+  afterEach(clearLayouts);
+  const tlScreen = () => document.querySelector<HTMLElement>(".tl-screen")!;
+  const openPicker = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
+    return within(await screen.findByRole("dialog", { name: "Layout" }));
+  };
+
+  it("folds the side panel to a named rail and opens it again (rail, button and ⇧\\)", async () => {
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Cuts" }));
+    const rail = screen.getByRole("button", { name: "Show Cuts" });
+    expect(rail).toHaveAttribute("aria-expanded", "false");
+    expect(rail).toHaveTextContent("Cuts");
+    expect(screen.queryByRole("region", { name: "Edit controls" })).toBeNull();
+    expect(tlScreen()).toHaveAttribute("data-panels", "folded");
+    fireEvent.click(rail);
+    expect(await screen.findByRole("region", { name: "Edit controls" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "|", code: "Backslash", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Show Cuts" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "|", code: "Backslash", shiftKey: true });
+    expect(await screen.findByRole("region", { name: "Edit controls" })).toBeInTheDocument();
+  });
+
+  it("the panel's divider is a separator: arrow keys widen it, a double-click puts it back", async () => {
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    const div = screen.getAllByRole("separator", { name: "Panel width" })[0];
+    expect(div).toHaveAttribute("aria-valuenow", "320");
+    fireEvent.keyDown(div, { key: "ArrowLeft" }); // the panel is on the right: moving left widens it
+    expect(tlScreen().style.getPropertyValue("--side-w")).toBe("336px");
+    fireEvent.doubleClick(div);
+    expect(tlScreen().style.getPropertyValue("--side-w")).toBe("320px");
+    const h = screen.getByRole("separator", { name: "Video height" });
+    expect(h).toHaveAttribute("aria-orientation", "horizontal");
+  });
+
+  it("the Layout picker: Watch folds the panel, Timeline makes the picture short, Edit puts it back", async () => {
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    let pick = await openPicker();
+    expect(pick.getByRole("radio", { name: "Edit" })).toHaveAttribute("aria-checked", "true");
+    expect(pick.getByRole("radio", { name: "My layout" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(pick.getByRole("radio", { name: "Watch" }));
+    expect(screen.getByRole("button", { name: "Show Cuts" })).toBeInTheDocument();
+    fireEvent.click(pick.getByRole("radio", { name: "Timeline" }));
+    expect(await screen.findByRole("region", { name: "Edit controls" })).toBeInTheDocument();
+    expect(tlScreen().style.getPropertyValue("--program-max-h")).toBe("180px");
+    fireEvent.click(pick.getByRole("radio", { name: "Edit" }));
+    expect(tlScreen().style.getPropertyValue("--program-max-h")).toBe("");
+    pick = within(screen.getByRole("dialog", { name: "Layout" }));
+    fireEvent.click(pick.getByRole("button", { name: "Reset layout" }));
+    expect(pick.getByRole("radio", { name: "Edit" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("Side: Left puts the panel before the picture, and the arrangement is My layout", async () => {
+    renderScreen("/p/p1/cuts");
+    const panel = await screen.findByRole("region", { name: "Edit controls" });
+    const pick = await openPicker();
+    fireEvent.click(within(pick.getByRole("radiogroup", { name: "Side" })).getByRole("radio", { name: "Left" }));
+    expect(tlScreen()).toHaveAttribute("data-side", "left");
+    const video = document.querySelector(".ws-video")!;
+    const slot = panel.closest(".ws-side-slot")!;
+    expect(slot.compareDocumentPosition(video) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pick.getByRole("radio", { name: "My layout" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(pick.getByRole("radio", { name: "Edit" }));
+    expect(tlScreen()).toHaveAttribute("data-side", "left"); // a preset keeps the side
+    fireEvent.click(pick.getByRole("radio", { name: "My layout" }));
+    expect(pick.getByRole("radio", { name: "My layout" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("each step remembers its own: Cuts folded stays folded, Drops is untouched", async () => {
+    const { unmount } = renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Cuts" }));
+    unmount();
+    const r = renderScreen("/p/p1/drops");
+    expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Show / })).toBeNull();
+    r.unmount();
+    renderScreen("/p/p1/cuts");
+    expect(await screen.findByRole("button", { name: "Show Cuts" })).toBeInTheDocument();
+  });
+
+  it("folding the picture leaves a Video rail and moves the panel beside the timeline", async () => {
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("region", { name: "Edit controls" });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse video" }));
+    const rail = screen.getByRole("button", { name: "Show video" });
+    expect(rail).toHaveAttribute("aria-expanded", "false");
+    const panel = screen.getByRole("region", { name: "Edit controls" });
+    expect(panel.closest(".tl-body")).not.toBeNull();
+    expect(document.querySelector(".ws-video")).toHaveClass("ws-hidden"); // still mounted: playback goes on
+    fireEvent.click(rail);
+    expect(screen.getByRole("region", { name: "Edit controls" }).closest(".tl-top")).not.toBeNull();
+  });
+});

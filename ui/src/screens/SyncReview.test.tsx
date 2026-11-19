@@ -1480,6 +1480,54 @@ describe("Sync review: beats view", () => {
   });
 });
 
+describe("Sync: the recordings list folds and remembers", () => {
+  beforeEach(() => localStorage.removeItem("multicut:layout:sync"));
+
+  it("hides to a rail with the count, comes back, and is remembered on the next visit", async () => {
+    const first = renderScreen();
+    await screen.findByRole("grid", { name: "Recordings" });
+    await userEvent.click(screen.getByRole("button", { name: "Hide the recordings" }));
+    expect(screen.queryByRole("grid", { name: "Recordings" })).toBeNull();
+    const rail = screen.getByRole("button", { name: "Show the recordings" });
+    expect(rail).toHaveAttribute("aria-expanded", "false");
+    expect(rail).toHaveTextContent(/Recordings · \d+/);
+    expect(screen.queryByRole("separator", { name: "Resize the recordings list" })).toBeNull();
+    first.unmount();
+
+    renderScreen();
+    expect(await screen.findByRole("button", { name: "Show the recordings" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show the recordings" }));
+    expect(await screen.findByRole("grid", { name: "Recordings" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("multicut:layout:sync")!)).toMatchObject({ collapsed: false });
+  });
+
+  it("keeps a dragged width, and a double-click on the divider puts it back", async () => {
+    localStorage.setItem("multicut:layout:sync", JSON.stringify({ paneW: 420, collapsed: false }));
+    renderScreen();
+    await screen.findByRole("grid", { name: "Recordings" });
+    const split = document.querySelector(".sync-split") as HTMLElement;
+    expect(split.style.gridTemplateColumns).toMatch(/^420px auto/);
+    fireEvent.doubleClick(screen.getByRole("separator", { name: "Resize the recordings list" }));
+    expect(split.style.gridTemplateColumns).toBe("");
+    expect(JSON.parse(localStorage.getItem("multicut:layout:sync")!)).toMatchObject({ paneW: null });
+  });
+
+  it("works with storage switched off", async () => {
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("off");
+    });
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("off");
+    });
+    renderScreen();
+    await screen.findByRole("grid", { name: "Recordings" });
+    await userEvent.click(screen.getByRole("button", { name: "Hide the recordings" }));
+    expect(screen.getByRole("button", { name: "Show the recordings" })).toBeInTheDocument();
+    get.mockRestore();
+    set.mockRestore();
+  });
+});
+
 describe("Sync: tour", () => {
   beforeEach(() => localStorage.removeItem("setcut:tour:sync"));
 

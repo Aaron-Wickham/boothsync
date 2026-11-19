@@ -26,6 +26,25 @@ const PANE_STEP = 16;
 /** A px length token from DESIGN.md (`--sync-pane-min`, `--inspector-min`); 0 when the stylesheet isn't loaded. */
 const pxToken = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
 
+const SYNC_LAYOUT_KEY = "multicut:layout:sync";
+type SyncLayout = { paneW: number | null; collapsed: boolean };
+function readSyncLayout(): SyncLayout {
+  try {
+    const raw = localStorage.getItem(SYNC_LAYOUT_KEY);
+    const v = raw ? (JSON.parse(raw) as Partial<SyncLayout>) : {};
+    return { paneW: typeof v.paneW === "number" && v.paneW > 0 ? v.paneW : null, collapsed: v.collapsed === true };
+  } catch {
+    return { paneW: null, collapsed: false };
+  }
+}
+function writeSyncLayout(v: SyncLayout) {
+  try {
+    localStorage.setItem(SYNC_LAYOUT_KEY, JSON.stringify(v));
+  } catch {
+    /* storage off: the layout lasts this session only */
+  }
+}
+
 export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
@@ -181,7 +200,17 @@ export default function SyncReview() {
   }, [noRecordings, continueMode, toDrops]);
 
   // ---- resizable split ----
-  const [paneW, setPaneW] = useState<number | null>(null);
+  // the list's width and whether it is folded away, kept on this Mac (storage may be off: then defaults)
+  const [paneW, setPaneWRaw] = useState<number | null>(() => readSyncLayout().paneW);
+  const [listCollapsed, setListCollapsedRaw] = useState<boolean>(() => readSyncLayout().collapsed);
+  const setPaneW = (w: number | null) => {
+    setPaneWRaw(w);
+    writeSyncLayout({ paneW: w, collapsed: listCollapsed });
+  };
+  const setListCollapsed = (c: boolean) => {
+    setListCollapsedRaw(c);
+    writeSyncLayout({ paneW, collapsed: c });
+  };
   const splitRef = useRef<HTMLDivElement>(null);
   // the recordings list sticks under the sticky strip, whose height follows its words: measure it
   const stripRef = useRef<HTMLDivElement>(null);
@@ -365,22 +394,45 @@ export default function SyncReview() {
           />
         </div>
       ) : (
-        <div ref={splitRef} className="sync-split" style={paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}>
-          <div className="panel sync-pane">
-            <SyncTable rows={rows} project={project} selected={selected} onSelect={select} onOpen={open} />
-          </div>
-          <div
-            className="divider"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize the recordings list"
-            aria-valuemin={Math.round(pxToken("--sync-pane-min"))}
-            aria-valuemax={Number.isFinite(paneLimits().max) ? Math.round(paneLimits().max) : undefined}
-            aria-valuenow={Math.round(paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? pxToken("--sync-pane-min"))}
-            tabIndex={0}
-            onKeyDown={onDividerKey}
-            onPointerDown={onDividerDown}
-          />
+        <div
+          ref={splitRef}
+          className={listCollapsed ? "sync-split list-collapsed" : "sync-split"}
+          style={!listCollapsed && paneW ? { gridTemplateColumns: `${paneW}px auto minmax(0, 1fr)` } : undefined}
+        >
+          {listCollapsed ? (
+            <button type="button" className="pane-rail" aria-expanded={false} aria-label="Show the recordings" title="Show the recordings" onClick={() => setListCollapsed(false)}>
+              <span className="pane-rail-chev" aria-hidden="true">
+                ›
+              </span>
+              <span className="pane-rail-name">{`Recordings · ${rows.length}`}</span>
+            </button>
+          ) : (
+            <div className="panel sync-pane">
+              <div className="row sync-pane-head">
+                <span className="muted grow">Recordings</span>
+                <button type="button" className="btn ghost icon-btn sm" aria-expanded={true} aria-label="Hide the recordings" title="Hide the recordings" onClick={() => setListCollapsed(true)}>
+                  ‹
+                </button>
+              </div>
+              <SyncTable rows={rows} project={project} selected={selected} onSelect={select} onOpen={open} />
+            </div>
+          )}
+          {!listCollapsed && (
+            <div
+              className="divider"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the recordings list"
+              title="Drag to resize · double-click to reset"
+              aria-valuemin={Math.round(pxToken("--sync-pane-min"))}
+              aria-valuemax={Number.isFinite(paneLimits().max) ? Math.round(paneLimits().max) : undefined}
+              aria-valuenow={Math.round(paneW ?? splitRef.current?.querySelector(".sync-pane")?.clientWidth ?? pxToken("--sync-pane-min"))}
+              tabIndex={0}
+              onKeyDown={onDividerKey}
+              onPointerDown={onDividerDown}
+              onDoubleClick={() => setPaneW(null)}
+            />
+          )}
           {sel && (
             <SyncInspector
               key={sel.recording.id}

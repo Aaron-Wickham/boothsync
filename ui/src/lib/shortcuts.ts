@@ -69,6 +69,7 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "⇧Home ⇧End", action: "Master start or end" },
   { keys: "= −", action: "Zoom in or out around the playhead" },
   { keys: "\\", action: "Zoom to fit" },
+  { keys: "⇧\\", action: "Hide or show the side panels" },
   { keys: "T", action: "Speak the timecode" },
   { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },
   { keys: "⇧ wheel", action: "Pan" },
