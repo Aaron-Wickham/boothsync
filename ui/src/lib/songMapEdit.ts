@@ -5,7 +5,7 @@
  * state helpers stay in ./songMap.
  */
 import type { AnalysisData, EffectiveDrop, EffectivePart, Grid, GridBeat, OverrideOp, OverridesSnapshot, PartKind } from "../api/types";
-import { beatPeriod, downbeats, dropNumber, fmtTime, kindWord, MATCH_BEATS, songName, type Selection } from "./songMap";
+import { beatPeriod, downbeats, dropNumber, fmtShort, fmtTime, kindWord, MATCH_BEATS, songName, type Selection } from "./songMap";
 import type { View } from "./timeline";
 import { timeToX } from "./timeline";
 
@@ -241,6 +241,31 @@ export const edits = {
     const e = edits.promote(a, d);
     return d.off_downbeat ? e : { ...e, ops: [...e.ops, { op: "confirm_drop", t: d.t }] };
   },
+  /** Drops › Maybe "Make the likely ones drops": every one made a drop with its time confirmed, one undo step */
+  promoteMany: (_a: AnalysisData, ds: EffectiveDrop[]): Edit => ({
+    ops: ds.flatMap((d) => [{ op: "promote_drop" as const, t: d.t }, ...(d.off_downbeat ? [] : [{ op: "confirm_drop" as const, t: d.t }])]),
+    label: `Make ${ds.length} drops`,
+    done: `Made ${ds.length} likely ${ds.length === 1 ? "one a drop" : "ones drops"}.`,
+  }),
+  /** Drops › Maybe "Mark the unlikely ones not drops": one undo step */
+  dismissMany: (_a: AnalysisData, ds: EffectiveDrop[]): Edit => ({
+    ops: ds.map((d) => ({ op: "dismiss_possible" as const, t: d.t })),
+    label: `Not drops (${ds.length})`,
+    done: `Marked ${ds.length} unlikely ${ds.length === 1 ? "one" : "ones"} not a drop.`,
+  }),
+  /** A possible song change: start a new song there (a split), or say it isn't one */
+  acceptSongMaybe: (_a: AnalysisData, t: number): Edit => ({
+    ops: [{ op: "split_song", t }],
+    label: "New song",
+    done: `New song from ${fmtShort(t)}.`,
+    target: t,
+  }),
+  dismissSongMaybe: (_a: AnalysisData, t: number): Edit => ({
+    ops: [{ op: "dismiss_song_maybe", t }],
+    label: "Not a new song",
+    done: `Not a new song at ${fmtShort(t)}.`,
+    target: t,
+  }),
   /** Drops › Maybe "No, not a drop": it stays a possible drop, marked (and off the Maybe list) */
   dismiss: (_a: AnalysisData, d: EffectiveDrop): Edit => ({
     ops: [{ op: "dismiss_possible", t: d.t }],

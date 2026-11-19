@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, EffectivePart, Job } from "../api/types";
 import {
   analysedFooter,
@@ -13,6 +13,7 @@ import {
   editCount,
   energyLevel,
   fmtRange,
+  fmtShort,
   fmtTime,
   nearestBeat,
   orphanLines,
@@ -58,6 +59,51 @@ interface Props {
   partExtras?: (part: EffectivePart) => ReactNode;
   /** Drops step: a song or section is shown here instead of the Drops panel; this goes back to it */
   onBack?: () => void;
+  /** possible song changes in the summary: hear one, start a song there, or say it isn't one (null: read-only) */
+  songMaybe?: SongMaybeActions | null;
+}
+
+export interface SongMaybeActions {
+  play: (t: number) => void;
+  accept: (t: number) => void;
+  dismiss: (t: number) => void;
+}
+
+/** The change-of-sound points too faint to split songs on their own: each one heard, then a song or not. */
+function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null }) {
+  const list = a.song_maybes ?? [];
+  const head = useRef<HTMLHeadingElement>(null);
+  if (!list.length) return null;
+  // the row goes once answered: focus waits on the heading, never on the page
+  const answer = (fn: (t: number) => void, t: number) => {
+    fn(t);
+    head.current?.focus();
+  };
+  return (
+    <div className="stack-tight">
+      <h3 className="side-sub" ref={head} tabIndex={-1}>
+        Possible new songs
+      </h3>
+      <p className="muted help">The sound changes here, but not clearly enough to start a song. New songs become chapters.</p>
+      <ul className="rows song-maybes" aria-label="Possible new songs">
+        {list.map((t) => (
+          <li key={t} className="row song-maybe">
+            <button type="button" className="btn ghost" onClick={() => act?.play(t)} aria-label={`Play from 2 bars before ${fmtShort(t)}`}>
+              <span aria-hidden="true">▶</span> <span className="mono">{fmtShort(t)}</span>
+            </button>
+            <span className="grow" />
+            <button type="button" className="btn" disabled={!act} onClick={() => act && answer(act.accept, t)}>
+              New song here
+            </button>
+            <button type="button" className="btn ghost" disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
+              Not a new song
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!act && <p className="muted disabled-reason">Re-run the analysis to answer these.</p>}
+    </div>
+  );
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -225,7 +271,7 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
 }
 
 /** `onCheckNext` null: the queue belongs to an out-of-date analysis; list it, but offer no walk through it. */
-function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; onSelect: SelectFn; onCheckNext: (() => void) | null; editsAction?: ReactNode }) {
+function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: AnalysisData; onSelect: SelectFn; onCheckNext: (() => void) | null; editsAction?: ReactNode; songMaybe?: SongMaybeActions | null }) {
   const items = toCheck(a);
   const visible = a.drops.filter((d) => d.visible).length;
   const unsure = unsureSummary(a.grid);
@@ -240,7 +286,9 @@ function Summary({ a, onSelect, onCheckNext, editsAction }: { a: AnalysisData; o
         <p>{`${plural(visible, "drop")} · ${a.drops.length - visible} possible`}</p>
       </div>
       {visible === 0 && <p className="muted">{COPY.noDrops}</p>}
-      {a.songs.length === 1 && <p className="muted">{COPY.oneSong}</p>}
+      {a.songs.length === 1 && !(a.song_maybes ?? []).length && !a.tracklist_note && <p className="muted">{COPY.oneSong}</p>}
+      {a.tracklist_note && <p className="drops-chip">{a.tracklist_note}</p>}
+      <SongMaybes a={a} act={songMaybe} />
       {items.length > 0 && (
         <div>
           <h3 className="side-sub">To check</h3>
@@ -316,7 +364,7 @@ export function sidePrimary(state: MapState, job: Job | null, selection: Resolve
 
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack, songMaybe } = props;
   const a = state.data;
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
@@ -367,7 +415,7 @@ function TimelineSide(props: Props) {
     status = (
       <div className="stack">
         <div className="notice">
-          <p className="grow">{COPY.staleNotice}</p>
+          <p className="grow">{state.staleNotice ?? COPY.staleNotice}</p>
         </div>
         {state.live && job ? <Progress job={job} etaMin={etaMin} /> : rerunBtn("Re-run analysis", true)}
       </div>
@@ -394,7 +442,7 @@ function TimelineSide(props: Props) {
         {sel.kind === "part" && partExtras?.(sel.part)}
       </>
     );
-  else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} />;
+  else if (a) body = <Summary a={a} onSelect={onSelect} onCheckNext={state.dim ? null : onCheckNext} editsAction={editsAction} songMaybe={state.dim || state.readOnly ? null : songMaybe} />;
 
   return (
     <section className="tl-side panel" aria-label="Song map details">

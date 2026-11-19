@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 # Bump when the pipeline's output changes meaningfully: older analyses then read as stale.
-ANALYSIS_VERSION = "2b.1"
+ANALYSIS_VERSION = "3.0"  # 3.0: tone + vocal level per bar, songs from the tone, section names
 FILE_NAME = "analysis.json"
 
 
@@ -68,6 +68,8 @@ class StoredAnalysis(BaseModel):
     mix: list[tuple[float, float]] = Field(default_factory=list)
     drops: list[Drop] = Field(default_factory=list)  # visible and possible
     songs: list[Song] = Field(default_factory=list)
+    # possible song changes (times): tone boundaries too faint to split on their own (structure.song_bounds)
+    song_maybes: list[float] = Field(default_factory=list)
     parts: list[Part] = Field(default_factory=list)  # as analysed (no user edits)
     timings: dict[str, float] = Field(default_factory=dict)  # seconds per pipeline stage
     # master times of trustworthy kicks inside beat-unsure spans (R12); None = made before 2b

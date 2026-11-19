@@ -58,7 +58,7 @@ describe("copy", () => {
   it("Cut every: Auto help line per part kind", () => {
     expect(autoRateText("build", 1)).toBe("Auto: 16 → 2, faster toward the drop.");
     expect(autoRateText("drop", 1)).toBe("Auto: 8 beats at Normal.");
-    expect(autoRateText("calm", 2)).toBe("Auto: 8 beats at Faster.");
+    expect(autoRateText("breakdown", 2)).toBe("Auto: 8 beats at Faster.");
   });
   it("why it cut", () => {
     expect(whyCut("beat")).toBe("On the beat");
@@ -107,7 +107,7 @@ describe("the engine's ramp_steps, kind defaults and Energy", () => {
   });
   it("gives each kind's default, a build's as its ramp", () => {
     expect(kindDefault("drop", 1)).toBe(8);
-    expect(kindDefault("calm", 2)).toBe(8);
+    expect(kindDefault("breakdown", 2)).toBe(8);
     expect(kindDefault("build", 1)).toEqual([16, 2]);
     expect(kindDefault("build", 0.5)).toEqual([32, 4]);
     expect(kindDefault("build", 2)).toEqual([8, 2]);

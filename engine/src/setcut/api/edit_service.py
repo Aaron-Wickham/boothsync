@@ -23,7 +23,8 @@ from setcut.api.services import ApiError, Services
 from setcut.edit import store
 from setcut.edit.clip_edit import clip_inputs_hash
 from setcut.edit.effects import effects_hash, place_effects
-from setcut.edit.footage import CamTrack, covers, footage_tracks, most_overlap, recording_spans
+from setcut.edit import people as people_mod
+from setcut.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans
 from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.edit.video import VideoAnalysis, load_video
@@ -34,6 +35,20 @@ KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
 UNREADABLE = {"code": "edit_unreadable",
               "text": "The saved edit could not be read. Update the edit to make a new one; the old file is kept."}
 
+
+
+def _people(c) -> dict:
+    """The people checks already made for the recordings of person cameras (dj_face, booth, ...)."""
+    out = {}
+    for cam in c.project.cameras:
+        if cam.role not in PERSON_ROLES:
+            continue
+        for rec in cam.recordings:
+            if rec.id in c.recs and rec.proxy_path:
+                pa = people_mod.load_people(c.project_dir, rec.id, Path(rec.proxy_path))
+                if pa is not None:
+                    out[rec.id] = pa
+    return out
 
 class InvalidOp(Exception):
     """`reason`: a plain-words refusal the UI can show as it is (None for a malformed op)."""
@@ -183,7 +198,7 @@ class EditService:
         master = project.master_audio
         a = None
         if stored is not None and master is not None and is_current(stored, master):
-            a = effective_analysis(stored, project.analysis_overrides)
+            a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
         videos: dict[str, VideoAnalysis | None] = {}
         if load_videos:
             for cam in project.cameras:
@@ -271,7 +286,7 @@ class EditService:
     @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
         assert c.a is not None
-        return footage_tracks(c.project, c.videos, np.array([b.t for b in c.a.grid.beats], float))
+        return footage_tracks(c.project, c.videos, np.array([b.t for b in c.a.grid.beats], float), _people(c))
 
     @staticmethod
     def require_ready(c: Ctx) -> None:
@@ -427,7 +442,20 @@ class EditService:
             else:
                 fixed, notes = self._fixed(prev, c, window)
                 self._make(pid, c, seed, fixed, notes, unreadable)
+        self._queue_people(pid)
         return self.view(pid, clip, check_footage=True)
+
+    def _queue_people(self, pid: str) -> None:
+        """Start the people check (in the background) for every person camera that hasn't had one:
+        the next Generate, Update or Re-roll keeps the DJ in frame. Best effort: never fails the edit."""
+        try:
+            failed = {j.target for j in self.svc.jobs.list(pid) if j.kind == "people" and j.status == "failed"}
+            for cam in self.svc.load(pid).cameras:
+                # a check that failed is not retried on every Generate (Follow the DJ can still run it by hand)
+                if cam.role in PERSON_ROLES and not any(r.id in failed for r in cam.recordings):
+                    self.svc.find_people(pid, cam.id)
+        except (ApiError, OSError):
+            pass
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False) -> None:

@@ -82,4 +82,6 @@ def chapter_list(project: Project, a: EffectiveAnalysis, settings: ExportSetting
     if not ok:
         notes.append(FEW_NOTE)
     text = "".join(f"{ln.time} {ln.title}\n" for ln in lines)
+    if a.tracklist_note:
+        notes.append(a.tracklist_note)
     return Chapters(lines=lines, text=text, ok=ok, notes=notes)

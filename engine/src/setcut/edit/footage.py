@@ -17,6 +17,11 @@ from setcut.project.models import Motion, Project, Role
 from setcut.sync.service import to_master
 
 PLACED = frozenset({"ok", "manual", "needs_review"})
+# roles whose picture is a person: where the people check has run (setcut.edit.people), a beat with
+# nobody in frame (the DJ stepped away, the booth is empty) is that much less alive
+PERSON_ROLES = frozenset({"dj_face", "behind_dj", "booth"})
+PRESENT_FLOOR = 0.2  # alive x this when nobody is in frame for the whole beat
+PRESENT_CONF = 0.5  # a person box at least this sure counts
 UNMEASURED_ALIVE = 0.5
 MOTION_WEIGHT, STEADY_WEIGHT = 0.75, 0.25
 MOBILE_SHAKE_W, GIMBAL_SHAKE_W, FIXED_SHAKE_W = 0.4, 0.7, 1.0
@@ -67,9 +72,22 @@ def _prefix(a: np.ndarray) -> np.ndarray:
     return np.concatenate(([0.0], np.cumsum(a)))
 
 
+def _presence(pa, r0: np.ndarray, r1: np.ndarray) -> np.ndarray:
+    """Per beat: the fraction of people samples in recording time [r0, r1) with someone in frame
+    (1 where no sample falls in it)."""
+    has = np.array([any(b.conf >= PRESENT_CONF for b in s) for s in pa.samples], dtype=float)
+    cs, m = _prefix(has), len(has)
+    s0 = np.clip(np.floor(r0 * pa.rate).astype(int), 0, m)
+    s1 = np.clip(np.maximum(np.ceil(r1 * pa.rate).astype(int), s0 + 1), 0, m)
+    cnt = s1 - s0
+    return np.where(cnt > 0, (cs[s1] - cs[s0]) / np.maximum(cnt, 1), 1.0)
+
+
 def footage_tracks(
-    project: Project, videos: dict[str, VideoAnalysis | None], beat_times: np.ndarray
+    project: Project, videos: dict[str, VideoAnalysis | None], beat_times: np.ndarray,
+    people: dict | None = None,
 ) -> list[CamTrack]:
+    """`people`: recording id -> PeopleAnalysis for the cameras in PERSON_ROLES (missing = not checked)."""
     beats = np.asarray(beat_times, dtype=float)
     n = len(beats)
     if n > 1:
@@ -130,6 +148,9 @@ def footage_tracks(
             uc = cu[np.minimum(s1, m)] - cu[np.minimum(s0, m)]
             ufrac[idx] = uc / cnt
             alive[idx] = np.where(uc > 0, (ca[np.minimum(s1, m)] - ca[np.minimum(s0, m)]) / np.maximum(uc, 1.0), 0.0)
+            pa = (people or {}).get(rec.id) if cam.role in PERSON_ROLES else None
+            if pa is not None and pa.samples:
+                alive[idx] *= PRESENT_FLOOR + (1.0 - PRESENT_FLOOR) * _presence(pa, r0, r1)
         usable = covered & (ufrac >= BEAT_USABLE_MIN)
         alive = np.where(usable, alive, 0.0)
         codes = {rid: j for j, rid in enumerate(sorted({r for r in rec_at if r}))}

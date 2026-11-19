@@ -82,12 +82,12 @@ describe("kind patches", () => {
 
 describe("song patches", () => {
   it("sets a song's rate; Change them too clears its sections and the section types in it, in every song", () => {
-    const s = settings({ kind_overrides: { drop: { rate: 4, ratios: { a: 1 } }, calm: { rate: 32 } }, part_overrides: [{ t: 100, rate: 2 }, { t: 20, rate: 2 }] });
+    const s = settings({ kind_overrides: { drop: { rate: 4, ratios: { a: 1 } }, breakdown: { rate: 32 } }, part_overrides: [{ t: 100, rate: 2 }, { t: 20, rate: 2 }] });
     const keep = songPatch(s, DATA, "s2", { rate: 16 }, false);
     expect(keep).toEqual({ song_overrides: [{ t: 150, rate: 16 }] });
     const p = songPatch(s, DATA, "s2", { rate: 16 }, true);
-    // no pins: the drop kind's rate goes (its mix stays), calm isn't in Song 2; Song 2's build loses its own rate
-    expect(p.kind_overrides).toEqual({ drop: { ratios: { a: 1 } }, calm: { rate: 32 } });
+    // no pins: the drop kind's rate goes (its mix stays), breakdown isn't in Song 2; Song 2's build loses its own rate
+    expect(p.kind_overrides).toEqual({ drop: { ratios: { a: 1 } }, breakdown: { rate: 32 } });
     expect(p.part_overrides).toEqual([{ t: 20, rate: 2 }]);
     const cover = apply(s, p);
     expect(effectiveRate({ kind: "section", partId: "b2" }, cover, DATA).beats).toBe(16);

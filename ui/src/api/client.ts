@@ -33,8 +33,7 @@ import type {
   Recording,
   SyncResult,
   EnvelopeResult,
-  WaveformResult,
-} from "./types";
+  WaveformResult, Tracklist } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -116,6 +115,9 @@ export const api = {
   getProject: (id: string) => request<Project>("GET", base(id)),
   projectJobs: (id: string) => request<Job[]>("GET", `${base(id)}/jobs`),
   setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
+  /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
+  setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body),
+  clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
   addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
   patchCamera: (id: string, camId: string, patch: CameraPatch) =>
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),

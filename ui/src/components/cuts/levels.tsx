@@ -1,8 +1,9 @@
 /** The Cuts panel's levels above one cut: the whole set, a section type, a song, a section, a range (spec §5.2). */
 import { useId, type ReactNode } from "react";
-import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot } from "../../api/types";
+import { PART_KINDS } from "../../api/types";
+import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, type Field } from "../../lib/cutsEdit";
-import { ENERGIES, equalPercent, kindDefault, plural, type Energy } from "../../lib/editPanel";
+import { ENERGIES, PLANS, equalPercent, kindDefault, planOf, plural, type Energy } from "../../lib/editPanel";
 import { effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
 import { kindWord, partSong, songName } from "../../lib/songMap";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
@@ -33,7 +34,7 @@ export interface LevelCtx {
   onLevel: (l: Level) => void;
 }
 
-const KIND_ORDER: PartKind[] = ["drop", "build", "groove", "calm", "mix"];
+const KIND_ORDER: PartKind[] = PART_KINDS;
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
 const mixWords = (r: Ratios) => (Object.keys(r).length ? Object.values(r).join(" / ") : "even");
@@ -102,6 +103,28 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
         </div>
         {c.oneCamera ? <Why id={energyWhyId}>Needs two cameras with footage.</Why> : <p className="muted help">{`How often it cuts, for the whole ${clip ? "clip" : "set"}.`}</p>}
       </Asked>
+      {!c.oneCamera && (
+        <div className="stack-tight">
+          <div className="row">
+            <span className="muted term">Shot plan</span>
+            <Segmented
+              label="Shot plan"
+              options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label }))}
+              value={planOf(s)}
+              onChange={(v) => a.setPlan(v as ShotPlan)}
+              disabled={!!blockedId}
+              describedBy={blockedId ?? `${uid}-plan`}
+            />
+          </div>
+          <p className="muted help" id={`${uid}-plan`}>
+            {PLANS.find((p) => p.value === planOf(s))?.help}{" "}
+            {planOf(s) !== "even" &&
+              (c.project.cameras.some((m) => m.role && m.role !== "other")
+                ? "It goes by each camera's role, set on Sync."
+                : "No camera has a role yet, so this works like Even. Set roles on Sync.")}
+          </p>
+        </div>
+      )}
       {!c.oneCamera && c.cams.length > 0 && (
         <Asked id="mix" asker={asker}>
           <MixEditor

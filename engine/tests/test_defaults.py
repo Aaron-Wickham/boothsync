@@ -54,7 +54,7 @@ def test_new_projects_start_from_the_saved_defaults_without_ratios_or_parts(clie
     defaults.save_defaults(defaults.ProjectDefaults(
         energy=0.5, effects=EffectSettings(motion=EffectSetting(on=True, intensity=30))))
     p = client.app.state.store.load(new_project(client))
-    assert p.edit_settings == EditSettings(energy=0.5)
+    assert p.edit_settings == EditSettings(energy=0.5, plan="club")  # the default plan, not the model's "even"
     assert p.edit_settings.ratios == {} and p.edit_settings.part_overrides == []
     assert p.effect_settings.motion == EffectSetting(on=True, intensity=30) and p.effect_settings.parts == []
 
@@ -62,6 +62,30 @@ def test_new_projects_start_from_the_saved_defaults_without_ratios_or_parts(clie
 def test_new_projects_without_saved_defaults_get_the_built_ins(client):
     p = client.app.state.store.load(new_project(client))
     assert p.edit_settings.energy == 1 and p.effect_settings == EffectSettings()
+    assert p.edit_settings.plan == "club"
+
+
+def test_the_shot_plan_carries_over_to_new_projects(client):
+    assert defaults.ProjectDefaults().plan == "club" and EditSettings().plan == "even"
+    defaults.save_defaults(defaults.ProjectDefaults(plan="dj"))
+    assert client.app.state.store.load(new_project(client)).edit_settings.plan == "dj"
+    pid = new_project(client, "Crowd")
+
+    def apply(p):
+        p.edit_settings = EditSettings(energy=1, plan="crowd")
+
+    client.app.state.services.mutate(pid, apply)
+    r = client.post(f"/api/defaults/from-project/{pid}")
+    assert r.status_code == 200 and r.json()["plan"] == "crowd"
+    assert defaults.load_defaults().plan == "crowd"
+    assert client.app.state.store.load(new_project(client, "Next")).edit_settings.plan == "crowd"
+
+
+def test_a_defaults_file_without_a_plan_gives_club():
+    app_dir().mkdir(parents=True, exist_ok=True)
+    (app_dir() / "defaults.json").write_text(json.dumps({"energy": 2}))
+    d = defaults.load_defaults()
+    assert d.energy == 2 and d.plan == "club"
 
 
 def test_from_project_copies_energy_and_effects_but_not_part_overrides_or_ratios(client):

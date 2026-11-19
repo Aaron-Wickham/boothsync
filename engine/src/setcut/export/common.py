@@ -19,7 +19,8 @@ from setcut.project.models import Fps, MediaInfo, Project, Recording
 from setcut.sync.service import to_master, to_recording
 
 NO_FOOTAGE = "No footage here"
-_LABEL = {"calm": "Calm", "build": "Build", "groove": "Groove", "drop": "Drop", "mix": "Mix"}
+_LABEL = {"intro": "Intro", "verse": "Verse", "hook": "Hook", "groove": "Groove", "build": "Build",
+          "drop": "Drop", "breakdown": "Breakdown", "outro": "Outro", "mix": "Mix"}
 _COLOUR = {
     "standard": "no LUT",
     "gp_log": "GP-Log: apply GoPro's Log to Rec.709 LUT",

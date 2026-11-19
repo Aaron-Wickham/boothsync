@@ -50,7 +50,7 @@ const shot = (start: number, end: number, camera_id: string, over: Partial<Shot>
   start, end, camera_id, recording_id: camera_id === "c1" ? "r1" : "r2", locked: false, part_id: null, cut: "beat", alive: 0.5, flags: [], effects: [], ...over,
 });
 /**
- * The analysis fixture's sections (px = t / 2): calm 10–300, build 300–410, drop 410–600 (Cuts 3 and 4),
+ * The analysis fixture's sections (px = t / 2): intro 10–300, build 300–410, drop 410–600 (Cuts 3 and 4),
  * groove 600–900, mix 900–1100 (Song 2), groove 1100–1990 (Cuts 7, 8, 9). Song 1 is 10–1000.
  */
 const SHOTS: Shot[] = [
@@ -173,7 +173,7 @@ describe("Motion panel: whole set", () => {
     expect(slider(p)).toHaveValue("50");
     expect(p.getByText("Zoom in up to 6% on drops")).toBeInTheDocument();
     const types = within(p.getByRole("list", { name: "Section types" })).getAllByRole("button").map((b) => b.textContent);
-    expect(types).toEqual(["All drops · zoom in 6%", "All builds · zoom in 5%", "All grooves · zoom in 4%", "All calm · zoom in 2%", "All mixes · zoom in 3%"]);
+    expect(types).toEqual(["All intros · zoom in 3%", "All grooves · zoom in 4%", "All builds · zoom in 5%", "All drops · zoom in 6%", "All mixes · zoom in 3%"]);
     expect(p.getByRole("switch", { name: "Show in preview" })).toBeInTheDocument();
     expect(p.getByRole("button", { name: "Use these settings for new projects" })).toBeInTheDocument();
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
@@ -449,12 +449,12 @@ describe("Motion panel: the timeline", () => {
 
   it("the Motion row: each cut's wedge says what it zooms and where from; a click selects the cut as the Motion level", async () => {
     const shots = SHOTS.map((s) => (s.start === 500 ? { ...s, motion: ON(20), locked: true } : s));
-    begin({ kinds: { calm: OFF(50) } }, shots);
+    begin({ kinds: { intro: OFF(50) } }, shots);
     renderScreen();
     const row = within(await screen.findByRole("group", { name: "Motion" }));
     const cut3 = await row.findByRole("button", { name: "Cut 3: Zoom in 6% · from Whole set." });
     expect(cut3).toHaveAttribute("title", "Zoom in 6% · from Whole set");
-    expect(row.getByRole("button", { name: "Cut 1: Motion off · from All calm." })).toBeInTheDocument();
+    expect(row.getByRole("button", { name: "Cut 1: Motion off · from All intros." })).toBeInTheDocument();
     const cut4 = row.getByRole("button", { name: "Cut 4: Zoom in 2% · this cut's own, has its own Motion." });
     expect(cut4.querySelector(".custom-dot")).not.toBeNull();
     expect(cut3.querySelector(".custom-dot")).toBeNull();

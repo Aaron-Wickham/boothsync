@@ -230,10 +230,10 @@ def test_per_part_ratios_replace_global_targets():
 
 
 def test_mix_precedence_section_kind_song_whole_set():
-    a = make(200, parts=[("drop", 0, 50), ("drop", 50, 100), ("calm", 100, 150)], songs=[(0, 100), (100, 200)])
+    a = make(200, parts=[("drop", 0, 50), ("drop", 50, 100), ("breakdown", 100, 150)], songs=[(0, 100), (100, 200)])
     ids = ["a", "b"]
     s = EditSettings(ratios={"a": 90, "b": 10},
-                     kind_overrides={"drop": KindOverride(ratios={"a": 20, "b": 80}), "calm": KindOverride(rate=4)},
+                     kind_overrides={"drop": KindOverride(ratios={"a": 20, "b": 80}), "breakdown": KindOverride(rate=4)},
                      song_overrides=[SongOverride(t=120 * P, ratios={"a": 40, "b": 60}),
                                      SongOverride(t=10 * P, ratios={"a": 70, "b": 30})],
                      part_overrides=[PartOverride(t=60 * P, ratios={"a": 50, "b": 50})])
@@ -244,7 +244,7 @@ def test_mix_precedence_section_kind_song_whole_set():
 
     assert at(s, 10) == pytest.approx(0.2)  # kind beats song
     assert at(s, 60) == pytest.approx(0.5)  # section beats kind
-    assert at(s, 120) == pytest.approx(0.4)  # calm has only a rate: the song's mix
+    assert at(s, 120) == pytest.approx(0.4)  # breakdown has only a rate: the song's mix
     assert at(s, 170) == pytest.approx(0.4)  # outside a part: the song
     no_kind = s.model_copy(update={"kind_overrides": {}})
     assert at(no_kind, 10) == pytest.approx(0.7) and at(no_kind, 60) == pytest.approx(0.5)
@@ -256,9 +256,9 @@ def test_mix_precedence_section_kind_song_whole_set():
 
 
 def test_kind_ratios_steer_the_cut():
-    a = make(1600, parts=[("drop", 0, 800), ("calm", 800, 1600)], drops=[dict(beat=0)])
+    a = make(1600, parts=[("drop", 0, 800), ("breakdown", 800, 1600)], drops=[dict(beat=0)])
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
-    s = EditSettings(ratios={"a": 70, "b": 30}, kind_overrides={"calm": KindOverride(ratios={"a": 30, "b": 70})})
+    s = EditSettings(ratios={"a": 70, "b": 30}, kind_overrides={"breakdown": KindOverride(ratios={"a": 30, "b": 70})})
     e = gen(a, tracks, recs, s)
     mid = 800 * P
 
@@ -289,7 +289,7 @@ def test_grid_contract_randomised():
         n = int(rng.integers(200, 900))
         cuts = sorted(set(rng.integers(8, n - 8, size=int(rng.integers(2, 8))).tolist()))
         bounds = [0, *cuts, n]
-        kinds = rng.choice(["calm", "build", "drop", "groove", "mix"], size=len(bounds) - 1)
+        kinds = rng.choice(["breakdown", "build", "drop", "groove", "mix"], size=len(bounds) - 1)
         parts = [(str(k), a, b) for k, a, b in zip(kinds, bounds, bounds[1:])]
         drops = [dict(beat=b, timed=bool(rng.random() < 0.8), off_downbeat=bool(rng.random() < 0.1))
                  for k, b in zip(kinds, bounds) if k == "drop"]
@@ -681,7 +681,7 @@ def test_custom_role_ranks_like_other():
 
 
 def test_every_cut_knows_the_level_and_rate_that_placed_it():
-    a = make(800, parts=[("drop", 0, 200), ("drop", 200, 400), ("calm", 400, 600), ("groove", 600, 800)],
+    a = make(800, parts=[("drop", 0, 200), ("drop", 200, 400), ("breakdown", 400, 600), ("groove", 600, 800)],
              drops=[dict(beat=0), dict(beat=200)], songs=[(0, 600), (600, 800)])
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
     s = EditSettings(part_overrides=[PartOverride(t=250 * P, rate=4)],
@@ -694,7 +694,7 @@ def test_every_cut_knows_the_level_and_rate_that_placed_it():
 
     assert {(x.level, x.rate) for x in placed(0, 200)} == {("kind", 16)}  # kind beats song
     assert {(x.level, x.rate) for x in placed(200, 400)} == {("section", 4)}
-    assert {(x.level, x.rate) for x in placed(400, 600)} == {("song", 2)}  # calm has no kind rate
+    assert {(x.level, x.rate) for x in placed(400, 600)} == {("song", 2)}  # breakdown has no kind rate
     assert {(x.level, x.rate) for x in placed(600, 800)} == {("set", 8)}  # groove at Normal
     for x in e.shots:
         if x.cut not in ("beat", "kick"):
@@ -717,7 +717,7 @@ def test_an_old_shot_has_no_rate_or_level():
 
 
 def test_an_empty_override_mix_is_not_set_and_the_next_level_applies():
-    a = make(200, parts=[("drop", 0, 100), ("calm", 100, 200)], songs=[(0, 200)])
+    a = make(200, parts=[("drop", 0, 100), ("breakdown", 100, 200)], songs=[(0, 200)])
     s = EditSettings(ratios={"a": 90, "b": 10}, kind_overrides={"drop": KindOverride(ratios={})},
                      song_overrides=[SongOverride(t=1.0, ratios={})],
                      part_overrides=[PartOverride(t=150 * P, ratios={})])

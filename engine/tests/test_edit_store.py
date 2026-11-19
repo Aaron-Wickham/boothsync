@@ -111,8 +111,15 @@ OLD_SETTINGS = {"energy": 2, "ratios": {"c1": 60, "c2": 40},
                 "part_overrides": [{"t": 20.0, "rate": 4, "ratios": {"c1": 100}}, {"t": 30.0, "rate": None, "ratios": None}]}
 
 
-def test_old_settings_load_and_keep_their_inputs_hash():
+def _old_analysis():
+    """The test analysis stamped as made before 3.0 (the stamp's version is hashed too, so a newer
+    analysis always gives a new hash; what is pinned here is that old settings hash as they did)."""
     a = make(100, parts=[("drop", 16, 80)], drops=[dict(beat=16)])
+    return a.model_copy(update={"stamp": a.stamp.model_copy(update={"analysis_version": "2b.1"})})
+
+
+def test_old_settings_load_and_keep_their_inputs_hash():
+    a = _old_analysis()
     assert store.inputs_hash(a, project(), {}) == OLD_HASH_DEFAULT
     p = project()
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
@@ -127,6 +134,34 @@ def test_old_settings_load_and_keep_their_inputs_hash():
     assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"song_overrides": [{"t": 1.0, "rate": 4}]})
     assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED
+
+
+def test_settings_without_a_plan_read_even_and_keep_their_hash_a_plan_moves_it():
+    a = _old_analysis()
+    p = project()
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
+    assert p.edit_settings.plan == "even"
+    assert store.inputs_hash(a, p, {}) == OLD_HASH_SAVED
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"plan": "even"})
+    assert store.inputs_hash(a, p, {}) == OLD_HASH_SAVED  # "even" is hashed as no plan
+    for plan in ("club", "crowd", "dj"):
+        p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"plan": plan})
+        assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED, plan
+    assert store.project_settings(p).plan == "dj"  # clean_settings keeps the plan
+
+
+def test_old_settings_with_a_calm_kind_load_as_its_three_kinds_and_change_the_hash():
+    a = _old_analysis()
+    p = project()
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"kind_overrides": {"calm": {"rate": 32}}})
+    assert set(p.edit_settings.kind_overrides) == {"intro", "breakdown", "outro"}
+    assert all(o.rate == 32 for o in p.edit_settings.kind_overrides.values())
+    calm = store.inputs_hash(a, p, {})
+    assert calm != OLD_HASH_SAVED
+    # the same as saving the three kinds today
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"kind_overrides": {
+        k: {"rate": 32} for k in ("intro", "breakdown", "outro")}})
+    assert store.inputs_hash(a, p, {}) == calm
 
 
 def test_kind_and_song_ratios_of_unknown_cameras_are_dropped_at_read_time():

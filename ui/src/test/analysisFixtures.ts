@@ -64,7 +64,7 @@ export function analysisData(over: Partial<AnalysisData> = {}): AnalysisData {
     drops,
     songs: [song("s1", 10, 1000, 120), song("s2", 1000, 1990, 122)],
     parts: [
-      part("p1", "calm", 10, 300),
+      part("p1", "intro", 10, 300),
       part("p2", "build", 300, 410),
       part("p3", "drop", 410, 600),
       part("p4", "groove", 600, 900),

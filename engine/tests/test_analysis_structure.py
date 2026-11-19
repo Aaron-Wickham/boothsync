@@ -497,8 +497,9 @@ def test_parts_build_and_drop_around_a_drop():
     assert all(isinstance(p, Part) for p in ps)
     assert_contiguous(ps, feats)
     k = kinds(ps)
-    # 24-bar breakdown: the last 16 bars are the build, the 8 before it are calm
-    assert [x[0] for x in k] == ["groove", "calm", "build", "drop"]
+    # 24-bar breakdown: the last 16 bars are the build, the 8 before it are calm (a breakdown);
+    # the 32 groove bars before the song's first build are its intro
+    assert [x[0] for x in k] == ["intro", "breakdown", "build", "drop"]
     assert k[2][1] == pytest.approx(feats[40].start) and k[2][2] == pytest.approx(feats[56].start)
     assert k[3][1] == pytest.approx(drops[0].t)
     assert len({p.id for p in ps}) == len(ps)
@@ -507,7 +508,8 @@ def test_parts_build_and_drop_around_a_drop():
 def test_drop_part_is_at_most_drop_max_bars_then_groove():
     grid, feats = make(build_drop(post=48))
     ps = parts(feats, grid, fd(feats, grid))
-    assert [p.kind for p in ps] == ["groove", "build", "drop", "groove"]
+    # the groove before the first build is the intro, the groove after the last drop the outro
+    assert [p.kind for p in ps] == ["intro", "build", "drop", "outro"]
     assert ps[2].start == pytest.approx(feats[48].start)
     assert ps[2].end == pytest.approx(feats[48 + DROP_MAX_BARS].start)
 
@@ -518,7 +520,7 @@ def test_drop_part_ends_early_when_energy_falls():
     ps = parts(feats, grid, fd(feats, grid))
     d = next(p for p in ps if p.kind == "drop")
     assert feats[56].start <= d.end <= feats[62].start  # around the fall, far before 32 bars
-    assert [p.kind for p in ps][-2:] == ["drop", "calm"]
+    assert [p.kind for p in ps][-2:] == ["drop", "outro"]  # the calm after the last drop
 
 
 def test_possible_drops_make_no_drop_or_build_parts():
@@ -528,7 +530,7 @@ def test_possible_drops_make_no_drop_or_build_parts():
     grid, feats = make(bars)
     drops = fd(feats, grid)
     assert drops and not any(d.visible for d in drops)
-    assert {p.kind for p in parts(feats, grid, drops)} <= {"groove", "calm"}
+    assert {p.kind for p in parts(feats, grid, drops)} <= {"intro", "groove", "breakdown", "outro"}
     # promoted by the user, it gets its parts
     assert "drop" in {p.kind for p in parts(feats, grid, promoted(drops))}
 
@@ -570,8 +572,8 @@ def test_techno_without_drops_gets_energy_parts_only():
     assert drops == []
     ps = parts(feats, grid, drops)
     assert_contiguous(ps, feats)
-    assert {p.kind for p in ps} <= {"calm", "groove"}
-    calm = [p for p in ps if p.kind == "calm"]
+    assert {p.kind for p in ps} <= {"breakdown", "groove"}  # calm mid-song (not at its start / end)
+    calm = [p for p in ps if p.kind == "breakdown"]
     assert len(calm) == 1
     assert calm[0].start <= feats[41].start and calm[0].end >= feats[54].end
 
@@ -722,3 +724,159 @@ def test_music_span_of_all_music_is_the_whole_file():
 def test_music_span_of_silence_is_empty():
     s, e = music_span(np.zeros(10 * SR), SR)
     assert e <= s
+
+
+# ---------------------------------------------------------------- section names (3.0)
+
+from setcut.analysis.structure import (  # noqa: E402
+    INTRO_MAX_BARS, MIN_SONG_BARS, SONG_MAYBE, SONG_SURE, VOCAL_REL_DB, _sections, song_bounds,
+)
+
+
+def section_feats(n, vocal=None, tone=None):
+    """n bars of plain features; `vocal` = per-bar vocal_rel (dB) or None (analysed before 3.0)."""
+    return [BarFeatures(bar=i + 1, start=float(i), end=float(i + 1), kick=0.8, bass=0.8, low=0.8, riser=0.0,
+                        vocal=0.0, loudness=0.8, other=0.8,
+                        vocal_rel=None if vocal is None else vocal[i], tone=[] if tone is None else tone[i])
+               for i in range(n)]
+
+
+def labels(*runs):
+    return np.array([k for k, n in runs for _ in range(n)], dtype=object)
+
+
+def run_kinds(out):
+    res = []
+    for k in out:
+        if res and res[-1][0] == k:
+            res[-1][1] += 1
+        else:
+            res.append([k, 1])
+    return [tuple(r) for r in res]
+
+
+def sections(lab, song_of=None, vocal=None, tone=None):
+    n = len(lab)
+    return run_kinds(_sections(lab, section_feats(n, vocal, tone), song_of or ["s1"] * n, np.full(n, 0.6)))
+
+
+def test_sections_intro_breakdown_outro_around_the_drops():
+    lab = labels(("groove", 8), ("calm", 8), ("build", 8), ("drop", 16), ("calm", 8), ("drop", 8), ("groove", 8))
+    # soft bars before the first build: intro; calm between drops: breakdown; after the last drop: outro
+    assert sections(lab) == [("intro", 16), ("build", 8), ("drop", 16), ("breakdown", 8), ("drop", 8), ("outro", 8)]
+
+
+def test_sections_intro_and_outro_are_at_most_32_bars():
+    lab = labels(("groove", 40), ("build", 8), ("drop", 16), ("calm", 40))
+    assert INTRO_MAX_BARS == 32
+    assert sections(lab) == [("intro", 32), ("groove", 8), ("build", 8), ("drop", 16), ("breakdown", 8), ("outro", 32)]
+
+
+def test_sections_of_a_song_without_a_drop_name_only_its_calm_start_and_end():
+    lab = labels(("calm", 8), ("groove", 32), ("calm", 8), ("groove", 16), ("calm", 8))
+    assert sections(lab) == [("intro", 8), ("groove", 32), ("breakdown", 8), ("groove", 16), ("outro", 8)]
+    assert sections(labels(("groove", 64))) == [("groove", 64)]  # no calm: no intro or outro
+
+
+def test_sections_are_named_song_by_song():
+    lab = labels(("groove", 8), ("build", 8), ("drop", 16), ("groove", 8),
+                 ("groove", 8), ("build", 8), ("drop", 16), ("groove", 8))
+    song_of = ["s1"] * 40 + ["s2"] * 40
+    assert sections(lab, song_of) == [("intro", 8), ("build", 8), ("drop", 16), ("outro", 8),
+                                      ("intro", 8), ("build", 8), ("drop", 16), ("outro", 8)]
+
+
+def test_a_sung_stretch_of_the_groove_is_a_verse():
+    lab = labels(("groove", 8), ("build", 8), ("drop", 8), ("groove", 40), ("drop", 8), ("groove", 8))
+    vocal = [-20.0] * 80
+    vocal[40:52] = [-3.0] * 12  # sung bars 41-52, well above VOCAL_REL_DB
+    assert VOCAL_REL_DB > -20.0 and VOCAL_REL_DB < -3.0
+    out = sections(lab, vocal=vocal)
+    # the 4-bar mean (one bar before, two after) is over the line on bars 40-50
+    assert out == [("intro", 8), ("build", 8), ("drop", 8), ("groove", 16), ("verse", 11), ("groove", 13),
+                   ("drop", 8), ("outro", 8)]
+    # too short to be a verse
+    short = [-20.0] * 80
+    short[40:45] = [-3.0] * 5
+    assert ("verse" in {k for k, _ in sections(lab, vocal=short)}) is False
+    # analysed before 3.0 (no vocal level): the groove stays groove
+    assert "verse" not in {k for k, _ in sections(lab)}
+
+
+def test_a_sliver_joins_its_neighbour():
+    # a 2-bar groove between drops joins the drop before it; a 2-bar intro (first run) joins the build after it
+    lab = labels(("groove", 2), ("build", 8), ("drop", 16), ("groove", 2), ("drop", 8), ("groove", 8))
+    assert sections(lab) == [("build", 10), ("drop", 26), ("outro", 8)]
+    # a sliver of an outro before the next song joins the drop before it
+    lab = labels(("build", 8), ("drop", 16), ("groove", 1), ("groove", 8), ("build", 8), ("drop", 16))
+    song_of = ["s1"] * 25 + ["s2"] * 32
+    assert sections(lab, song_of) == [("build", 8), ("drop", 17), ("intro", 8), ("build", 8), ("drop", 16)]
+
+
+def test_parts_name_sections_from_the_vocal_level():
+    bars = [dict(FULL, vocal_rel=-20.0) for _ in range(32)] + [dict(BREAK, vocal_rel=-20.0) for _ in range(16)]
+    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(40)] + [dict(FULL, vocal_rel=-3.0) for _ in range(12)]
+    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(12)] + [dict(BREAK, vocal_rel=-20.0) for _ in range(16)]
+    bars += [dict(FULL, vocal_rel=-20.0) for _ in range(16)]
+    grid, feats = make(bars)
+    ps = parts(feats, grid, promoted(fd(feats, grid)))
+    assert_contiguous(ps, feats)
+    # the sung bars after the first drop's 32 are a verse inside the groove between the drops
+    assert [p.kind for p in ps] == ["intro", "build", "drop", "groove", "verse", "groove", "build", "drop"]
+    v = ps[4]
+    assert v.start == pytest.approx(feats[88].start) and v.end == pytest.approx(feats[99].start)
+    # the same set analysed before 3.0 (no vocal level): no verse
+    old = [f.model_copy(update={"vocal_rel": None}) for f in feats]
+    assert [p.kind for p in parts(old, grid, promoted(fd(old, grid)))] == ["intro", "build", "drop", "groove", "build", "drop"]
+
+
+# ---------------------------------------------------------------- song bounds from the tone
+
+def two_tracks(n_a=128, n_b=128, seed=3):
+    rng = np.random.default_rng(seed)
+    base_a, base_b = rng.normal(0, 1, 25), rng.normal(0, 1, 25)
+    tone = [list(base_a + 0.3 * rng.standard_normal(25)) for _ in range(n_a)]
+    tone += [list(base_b + 0.3 * rng.standard_normal(25)) for _ in range(n_b)]
+    return tone
+
+
+def test_song_bounds_splits_two_tracks_by_their_tone():
+    tone = two_tracks()
+    feats = section_feats(len(tone), tone=tone)
+    b = song_bounds(feats)
+    assert len(b) == 1
+    i, clarity = b[0]
+    assert i == 128 and clarity >= SONG_SURE
+
+
+def test_song_bounds_moves_a_boundary_to_the_start_of_a_nearby_drops_build():
+    tone = two_tracks()
+    feats = section_feats(len(tone), tone=tone)
+    drop = Drop(id="d", t=feats[134].start, bar=135, confidence="high", kind="full", absence_bars=8)
+    assert song_bounds(feats, [drop])[0][0] == 126  # the drop at bar index 134 less its 8-bar build
+    hidden = drop.model_copy(update={"confidence": "low", "kind": "kick_only"})  # a possible drop: no snap
+    assert not hidden.visible and song_bounds(feats, [hidden])[0][0] == 128
+
+
+def test_song_bounds_one_track_or_no_tone_is_no_boundary():
+    rng = np.random.default_rng(4)
+    base = rng.normal(0, 1, 25)
+    one = [list(base + 0.3 * rng.standard_normal(25)) for _ in range(256)]
+    # longer than a song (SONG_MAX_BARS) so it must be cut somewhere, but the cut is faint
+    assert all(c < SONG_MAYBE for _, c in song_bounds(section_feats(256, tone=one)))
+    assert song_bounds(section_feats(256)) == []  # analysed before 3.0
+    assert song_bounds(section_feats(MIN_SONG_BARS, tone=one[:MIN_SONG_BARS])) == []  # shorter than two songs
+
+
+def test_song_bounds_splits_two_short_different_tracks():
+    # under SONG_MAX_BARS together: nothing forces a cut, the tone alone must
+    tone = two_tracks(96, 96)
+    b = song_bounds(section_feats(len(tone), tone=tone))
+    assert len(b) == 1 and abs(b[0][0] - 96) <= 1 and b[0][1] >= SONG_SURE  # within a bar: the tone is smoothed over 4
+
+
+def test_a_sliver_opening_a_song_never_takes_the_last_songs_kind():
+    lab = labels(("build", 8), ("drop", 16), ("groove", 2), ("build", 8), ("drop", 16))
+    song_of = ["s1"] * 24 + ["s2"] * 26
+    # the 2 groove bars open song 2: they join its build, not song 1's drop
+    assert sections(lab, song_of) == [("build", 8), ("drop", 16), ("build", 10), ("drop", 16)]

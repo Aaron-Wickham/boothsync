@@ -111,7 +111,7 @@ describe("crumbs", () => {
   it("walks from the whole set down to the level", () => {
     expect(labels(SET)).toEqual(["Whole set"]);
     expect(labels(DROPS)).toEqual(["Whole set", "All drops"]);
-    expect(labels({ kind: "kind", part: "calm" })).toEqual(["Whole set", "All calm"]);
+    expect(labels({ kind: "kind", part: "breakdown" })).toEqual(["Whole set", "All breakdowns"]);
     expect(labels(SONG2)).toEqual(["Whole set", "Song 2"]);
     expect(labels(DROP2)).toEqual(["Whole set", "All drops", "Drop 1 · Song 2"]);
     expect(labels({ kind: "cut", t: 125 })).toEqual(["Whole set", "All drops", "Drop 1 · Song 2", "Cut 5"]);
@@ -373,7 +373,7 @@ const SONG1: Level = { kind: "song", songId: "s1" };
 describe("Motion constants mirror the engine (edit/effects.py)", () => {
   it("MOTION_MAX, PART_FACTOR and OUTSIDE_FACTOR", () => {
     expect(MOTION_MAX).toBe(0.12);
-    expect(PART_FACTOR).toEqual({ drop: 1, build: 0.85, groove: 0.6, mix: 0.5, calm: 0.4 });
+    expect(PART_FACTOR).toEqual({ drop: 1, build: 0.85, hook: 0.75, verse: 0.6, groove: 0.6, mix: 0.5, intro: 0.45, breakdown: 0.4, outro: 0.4 });
     expect(OUTSIDE_FACTOR).toBe(0.5);
   });
 });
@@ -454,7 +454,7 @@ describe("effectiveMotion: the value a level shows and where it comes from", () 
     expect(at("build")).toMatchObject({ setting: ON(43), zoomPct: 5, text: "Motion: zoom in 5% · from Whole set" });
     expect(at("groove")).toMatchObject({ setting: ON(30), zoomPct: 4 });
     expect(at("mix")).toMatchObject({ setting: ON(25), zoomPct: 3 });
-    expect(at("calm")).toMatchObject({ setting: ON(20), zoomPct: 2 });
+    expect(at("breakdown")).toMatchObject({ setting: ON(20), zoomPct: 2 });
     // songs never feed a kind's display; a note says some songs differ
     const songs = fxs({ songs: [{ t: 150, motion: ON(80) }] });
     expect(effectiveMotion(DROPS, songs, DATA, MEDIT)).toMatchObject({ setting: ON(50), note: "Some songs set their own Motion" });

@@ -129,19 +129,21 @@ def clean_settings(s: EditSettings, camera_ids) -> EditSettings:
     kinds = {k: KindOverride(rate=o.rate, ramp=o.ramp if k == "build" else None, ratios=keep(o.ratios))
              for k, o in s.kind_overrides.items()}
     return EditSettings(
-        energy=s.energy, ratios={k: v for k, v in s.ratios.items() if k in ids},
+        energy=s.energy, plan=s.plan, ratios={k: v for k, v in s.ratios.items() if k in ids},
         part_overrides=[PartOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.part_overrides],
         kind_overrides={k: o for k, o in kinds.items() if (o.rate, o.ramp, o.ratios) != (None, None, None)},
         song_overrides=[SongOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.song_overrides])
 
 
 def _settings_doc(s: EditSettings) -> dict:
-    """Settings as hashed: the kind and song levels (Phase 4b) only when set, so an edit made
+    """Settings as hashed: the kind and song levels (Phase 4b) and the plan only when set, so an edit made
     before they existed keeps its hash and does not go stale."""
     doc = s.model_dump(mode="json")
     for key in ("kind_overrides", "song_overrides"):
         if not doc[key]:
             del doc[key]
+    if doc.get("plan") == "even":  # no plan, as before plans existed
+        del doc["plan"]
     return doc
 
 

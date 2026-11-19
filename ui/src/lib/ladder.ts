@@ -5,6 +5,7 @@
  * Motion (edit/effects.motion_at) adds the cut on top: cut › section › kind › song › whole set.
  * A range is not a stored level: it writes to the sections it covers.
  */
+import { PART_KINDS } from "../api/types";
 import type { AnalysisData, Edit, EditSettings, EffectivePart, EffectiveSong, EffectSetting, EffectSettings, PartKind, Shot } from "../api/types";
 import { energyWord, kindDefault, OUTSIDE_RATE, scaleRate, whyCut } from "./editPanel";
 import { motionDirection } from "./effects";
@@ -64,8 +65,10 @@ const SET: Level = { kind: "set" };
 
 // ---- names --------------------------------------------------------------------------------------------
 
-const KIND_PLURAL: Record<PartKind, string> = { drop: "drops", build: "builds", groove: "grooves", calm: "calm", mix: "mixes" };
-/** "drops", "calm", "mixes" */
+const KIND_PLURAL: Record<PartKind, string> = {
+  intro: "intros", verse: "verses", hook: "hooks", groove: "grooves", build: "builds", drop: "drops", breakdown: "breakdowns", outro: "outros", mix: "mixes",
+};
+/** "drops", "breakdowns", "mixes" */
 export const kindPlural = (k: PartKind) => KIND_PLURAL[k];
 /** "All drops" */
 export const kindName = (k: PartKind) => `All ${KIND_PLURAL[k]}`;
@@ -381,7 +384,7 @@ export type LadderScope = "set" | "clip";
 export const inScope = (level: Level, scope: LadderScope): Level => (scope === "clip" && (level.kind === "song" || level.kind === "kind") ? SET : level);
 
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const ALL_KINDS: PartKind[] = ["drop", "build", "groove", "calm", "mix"];
+const ALL_KINDS: PartKind[] = PART_KINDS;
 
 /**
  * The ladder's words for the scope. In a clip's ladder "whole set" reads "whole clip", and a value that comes
@@ -491,7 +494,7 @@ export function customMarks(s: EditSettings, edit: Shots | null, a: Data): Custo
  * and kind strengths are absolute.
  */
 export const MOTION_MAX = 0.12;
-export const PART_FACTOR: Record<PartKind, number> = { drop: 1, build: 0.85, groove: 0.6, mix: 0.5, calm: 0.4 };
+export const PART_FACTOR: Record<PartKind, number> = { drop: 1, build: 0.85, hook: 0.75, verse: 0.6, groove: 0.6, mix: 0.5, intro: 0.45, breakdown: 0.4, outro: 0.4 };
 export const OUTSIDE_FACTOR = 0.5;
 
 /** Where a Motion value comes from: the ladder's sources plus a cut's own. */

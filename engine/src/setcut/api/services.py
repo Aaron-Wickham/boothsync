@@ -32,7 +32,8 @@ from setcut.analysis import pipeline as analysis_pipeline
 from setcut.analysis.effective import EffectiveAnalysis, apply_ops, effective_analysis
 from setcut.analysis.stems import delete_stems, stems_dir
 from setcut.analysis.store import (
-    AnalysisStamp, StoredAnalysis, analysis_path, is_current, load_analysis, save_analysis, stamp_for,
+    ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, _mtime_ns as _mtime_now, analysis_path, is_current, load_analysis,
+    save_analysis, stamp_for,
 )
 from setcut.edit import people as people_mod
 from setcut.edit import video as video_mod
@@ -917,13 +918,18 @@ class Services:
                     "detail": "analysis.json could not be read; re-run the analysis"}
         same_master = stored is not None and stored.stamp.master_path == master.path
         if current or same_master:
-            out = effective_analysis(stored, project.analysis_overrides).model_dump(mode="json")
+            out = effective_analysis(stored, project.analysis_overrides, project.tracklist).model_dump(mode="json")
             if not current:
                 status = "failed" if failed else "stale"
             else:
                 status = "running" if live else ("failed" if failed else "ready")
-            # `current`: the data is of the current master (editable, even when a re-run failed)
-            return {**out, "status": status, "current": current, **state}
+            # `current`: the data is of the current master (editable, even when a re-run failed);
+            # `stale_reason`: "version" when only MultiCut's analysis changed (same master file), else "master"
+            reason = None
+            if not current:
+                same_file = stored.stamp.master_mtime_ns is None or _mtime_now(master.path) in (None, stored.stamp.master_mtime_ns)
+                reason = "version" if same_file and stored.stamp.analysis_version != ANALYSIS_VERSION else "master"
+            return {**out, "status": status, "current": current, "stale_reason": reason, **state}
         if failed:
             status = "failed"
         elif stored is not None:
@@ -947,8 +953,8 @@ class Services:
                 raise ApiError(409, {"error": "no_analysis"})
             if not is_current(stored, p.master_audio):
                 raise ApiError(409, {"error": "stale"})
-            p.analysis_overrides = apply_ops(stored, p.analysis_overrides, ops)
-            return effective_analysis(stored, p.analysis_overrides)
+            p.analysis_overrides = apply_ops(stored, p.analysis_overrides, ops, p.tracklist)
+            return effective_analysis(stored, p.analysis_overrides, p.tracklist)
 
         return self.mutate(project_id, apply)
 

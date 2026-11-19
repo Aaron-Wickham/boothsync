@@ -61,7 +61,7 @@ def test_view_before_generating_is_none_with_footage_status(client, rig):
     pid, cams = rig
     v = client.get(url(pid)).json()
     assert v["status"] == "none" and v["edit"] is None and v["blocked_reason"] is None and v["warning"] is None
-    assert v["settings"] == {"energy": 1, "ratios": {}, "part_overrides": [], "kind_overrides": {}, "song_overrides": []}
+    assert v["settings"] == {"energy": 1, "plan": "club", "ratios": {}, "part_overrides": [], "kind_overrides": {}, "song_overrides": []}
     assert v["footage"] == {f"{c}-r": "no_proxy" for c in cams}
 
 
@@ -109,7 +109,7 @@ def test_settings_round_trip_and_partial_patch(client, rig):
     assert r.status_code == 200 and r.json()["status"] == "none"  # nothing to regenerate yet
     client.patch(url(pid, "/settings"), json={"energy": 0.5})
     s = client.get(url(pid)).json()["settings"]
-    assert s == {"energy": 0.5, "ratios": {cams[0]: 70, cams[1]: 30}, "part_overrides": [],
+    assert s == {"energy": 0.5, "plan": "club", "ratios": {cams[0]: 70, cams[1]: 30}, "part_overrides": [],
                  "kind_overrides": {}, "song_overrides": []}
     assert client.get(f"/api/projects/{pid}").json()["edit_settings"]["energy"] == 0.5
     client.patch(url(pid, "/settings"), json={"part_overrides": [{"t": 70.0, "rate": 4, "ratios": {cams[0]: 100}}]})
@@ -133,11 +133,11 @@ def test_kind_and_song_overrides_round_trip_and_replace_whole(client, rig):
     assert client.get(f"/api/projects/{pid}").json()["edit_settings"]["kind_overrides"]["drop"]["ratios"] == {
         cams[0]: 80, "ghost": 20}  # kept on disk, dropped at read time
     # a partial patch replaces the whole dict / list and leaves the other keys alone
-    s = client.patch(url(pid, "/settings"), json={"kind_overrides": {"calm": {"rate": 32}}}).json()["settings"]
-    assert s["kind_overrides"] == {"calm": {"rate": 32, "ramp": None, "ratios": None}}
+    s = client.patch(url(pid, "/settings"), json={"kind_overrides": {"breakdown": {"rate": 32}}}).json()["settings"]
+    assert s["kind_overrides"] == {"breakdown": {"rate": 32, "ramp": None, "ratios": None}}
     assert s["song_overrides"] == [{"t": 30.0, "rate": 16, "ratios": None}]
     s = client.patch(url(pid, "/settings"), json={"song_overrides": []}).json()["settings"]
-    assert s["song_overrides"] == [] and "calm" in s["kind_overrides"]
+    assert s["song_overrides"] == [] and "breakdown" in s["kind_overrides"]
     for bad in ({"kind_overrides": {"outside": {"rate": 4}}}, {"kind_overrides": {"build": {"ramp": [16, 5]}}},
                 {"kind_overrides": [1]}, {"song_overrides": [{"rate": 4}]}, {"song_overrides": [{"t": 1, "rate": 3}]}):
         r = client.patch(url(pid, "/settings"), json=bad)
@@ -459,7 +459,7 @@ def test_a_shot_op_never_rewrites_settings_saved_while_blocked(client, rig):
         {f"{c}-r": p.sync[f"{c}-r"].model_copy(update={"status": "ok"}) for c in cams}))
     assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).status_code == 200
     saved = client.get(f"/api/projects/{pid}").json()["edit_settings"]
-    assert saved == {"energy": 2, "ratios": {cams[0]: 60, "ghost": 40}, "part_overrides": [],
+    assert saved == {"energy": 2, "plan": "club", "ratios": {cams[0]: 60, "ghost": 40}, "part_overrides": [],
                      "kind_overrides": {}, "song_overrides": []}
 
 
@@ -987,7 +987,7 @@ def test_an_edit_saved_before_cut_reasons_opens_ready_with_none(client, rig):
 def test_empty_or_reset_overrides_do_not_change_the_hash(client, rig):
     pid, cams = rig
     h0 = gen(client, pid)["edit"]["inputs_hash"]
-    v = client.patch(url(pid, "/settings"), json={"kind_overrides": {"drop": {}, "calm": {"rate": None}}}).json()
+    v = client.patch(url(pid, "/settings"), json={"kind_overrides": {"drop": {}, "breakdown": {"rate": None}}}).json()
     assert v["settings"]["kind_overrides"] == {} and v["edit"]["inputs_hash"] == h0 and v["status"] == "ready"
     v = client.patch(url(pid, "/settings"), json={"kind_overrides": {"drop": {"ratios": {"ghost": 100}}}}).json()
     assert v["settings"]["kind_overrides"] == {} and v["edit"]["inputs_hash"] == h0

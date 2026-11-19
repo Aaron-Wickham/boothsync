@@ -10,9 +10,12 @@ from setcut.api.services import (
 from setcut.jobs.queue import Job
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
-from setcut.project.models import AnalysisOverrides, Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role
+from setcut.project.models import (
+    AnalysisOverrides, Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+)
 from setcut.project.store import ProjectExistsError
 from setcut.project.sync_state import pending_result
+from setcut.tracklist import TracklistError, make_tracklist
 
 router = APIRouter(prefix="/api/projects")
 
@@ -176,3 +179,34 @@ def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_s
 @router.post("/{project_id}/recordings/{rec_id}/process")
 def process_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> list[Job]:
     return svc.process_recording(project_id, rec_id)
+
+
+class TracklistBody(BaseModel):
+    text: str | None = None
+    url: str | None = None
+
+
+@router.put("/{project_id}/tracklist")
+def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(get_services)) -> Tracklist:
+    """The set's tracklist from pasted text or a SoundCloud playlist link (setcut.tracklist). The
+    song map then has as many songs as tracks, named from it. 400 invalid_tracklist says what to do."""
+    svc.load(project_id)  # 404 first: never fetch for a project that isn't there
+    try:
+        tl = make_tracklist(body.text, body.url)  # outside the lock: a fetch can take seconds
+    except TracklistError as exc:
+        raise ApiError(400, {"error": "invalid_tracklist", "detail": str(exc)}) from None
+
+    def put(p: Project) -> Tracklist:
+        p.tracklist = tl
+        return tl.model_copy(deep=True)
+
+    return svc.mutate(project_id, put)
+
+
+@router.delete("/{project_id}/tracklist")
+def clear_tracklist(project_id: str, svc: Services = Depends(get_services)) -> dict:
+    def clear(p: Project) -> None:
+        p.tracklist = None
+
+    svc.mutate(project_id, clear)
+    return {"ok": True}

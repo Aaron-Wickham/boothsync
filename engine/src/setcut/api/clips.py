@@ -38,7 +38,7 @@ def _current(svc: Services, pid: str, project: Project) -> EffectiveAnalysis | N
     master = project.master_audio
     if stored is None or master is None or not is_current(stored, master):
         return None
-    return effective_analysis(stored, project.analysis_overrides)
+    return effective_analysis(stored, project.analysis_overrides, project.tracklist)
 
 
 @router.get("")

@@ -5,7 +5,11 @@ import {
   dropsProgress,
   dropStatus,
   foundList,
+  likelihood,
+  likelihoodWhy,
+  LIKELY,
   maybeList,
+  UNLIKELY,
   maybePosition,
   nextIndex,
   nextUnconfirmed,
@@ -23,6 +27,8 @@ import { Tour, useTour, type TourStep } from "../ui/Tour";
 
 /** ◂ 8 bars / 8 bars ▸ on Missed one?. */
 const SKIP_BARS = 8;
+/** Watch every drop: plays each from 2 bars before (playFrom's pre-roll) to this many bars after. */
+const WATCH_AFTER = 4;
 const EPS = 1e-6;
 
 const tabKey = (projectId: string) => `setcut:drops-tab:${projectId}`;
@@ -50,7 +56,7 @@ export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0 &&
 
 /** The Drops strip's title. */
 export const dropsStripTitle = (p: DropsProgress | null) =>
-  noDropsFound(p) ? "No drops found." : "First, set every drop. Then the cuts and Motion follow them.";
+  noDropsFound(p) ? "No drops found." : "The cuts already follow these drops. Check them so every cut lands right.";
 
 /** The Drops strip's counts line. */
 export const dropsStripBody = (p: DropsProgress | null) =>
@@ -154,7 +160,7 @@ function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "stat
     case "stale":
       return (
         <>
-          <p>{COPY.staleNotice}</p>
+          <p>{state.staleNotice ?? COPY.staleNotice}</p>
           {state.live ? <p className="muted">{`Analysing the new master… ${state.pct ?? 0}%`}</p> : retry(onRerun, rerunBlocked)}
         </>
       );
@@ -267,6 +273,42 @@ function DropsPanel(props: Props) {
     setMaybeT(d.t);
     select({ kind: "possible", t: d.t }, d.t);
   }, [select]);
+
+  const likely = useMemo(() => maybes.filter((d) => (d.score ?? 0) >= LIKELY), [maybes]);
+  const unlikely = useMemo(() => maybes.filter((d) => d.score !== undefined && d.score < UNLIKELY), [maybes]);
+
+  // ---- Watch every drop: each found drop from WATCH_BEFORE bars before to WATCH_AFTER after, back to back ----
+  const [watching, setWatching] = useState(false);
+  const watchRef = useRef({ found, fi, playing, now, playFrom, pickFound: (_d: EffectiveDrop) => {}, period: 0.5, announce: props.announce });
+  watchRef.current = { found, fi, playing, now, playFrom, pickFound, period: a ? beatPeriod(a.grid) : 0.5, announce: props.announce };
+  const stopWatch = useCallback(() => setWatching(false), []);
+  const batchHead = useRef<HTMLHeadingElement>(null);
+  const startWatch = () => {
+    if (!found.length) return;
+    const first = found[fi] ?? found[0];
+    pickFound(first);
+    playFrom(first.t);
+    setWatching(true);
+  };
+  useEffect(() => {
+    if (!watching) return;
+    let started = false;
+    const id = window.setInterval(() => {
+      const w = watchRef.current;
+      if (w.playing) started = true;
+      else if (started) return setWatching(false); // paused by hand: the watch ends there
+      const d = w.found[w.fi];
+      if (!d || w.now() < d.t + WATCH_AFTER * 4 * w.period) return;
+      const next = w.found[w.fi + 1];
+      if (!next) {
+        setWatching(false);
+        return w.announce(`Watched all ${w.found.length} drops.`);
+      }
+      w.pickFound(next);
+      w.playFrom(next.t);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [watching]);
 
   const done = !!progress?.done;
   const allConfirmed = !!progress && progress.confirmed === progress.found;
@@ -455,6 +497,18 @@ function DropsPanel(props: Props) {
         ) : (
           <p className="muted">{COPY.noDrops}</p>
         )}
+        {found.length > 1 && (
+          <div className="stack-tight">
+            {watching ? (
+              <Button onClick={() => { stopWatch(); if (playing) onToggle(); }}>■ Stop watching</Button>
+            ) : (
+              <Button onClick={startWatch}>{`▶ Watch every drop (${found.length})`}</Button>
+            )}
+            <p className="muted help" aria-live="polite">
+              {watching ? `Watching Drop ${fi + 1} of ${found.length}. Say yes or move it as it plays.` : "Plays each drop from 2 bars before to 4 after, one after another. Say yes or move it as it plays."}
+            </p>
+          </div>
+        )}
         {allConfirmed && !done && (
           <Button variant="primary" onClick={() => chooseTab("maybe")}>
             Go to Maybe
@@ -515,7 +569,13 @@ function DropsPanel(props: Props) {
           onNext={() => stepMaybe(1)}
         />
         <div className="stack drops-card">
-          <p className="muted">MultiCut heard a big change here but isn't sure it's a drop. Strongest first.</p>
+          {likelihood(maybe) ? (
+            <p className={`drops-chip${likelihood(maybe) === "Likely a drop" ? " likely" : likelihood(maybe) === "Unlikely" ? " unlikely" : ""}`}>
+              {likelihood(maybe)} · {likelihoodWhy(maybe)}.
+            </p>
+          ) : (
+            <p className="muted">MultiCut heard a big change here but isn't sure it's a drop. Strongest first.</p>
+          )}
           {hear(maybe.t)}
           <h4 className="drops-ask">Is this a drop?</h4>
           <Button variant="primary" size="lg" disabled={locked} onClick={yesMaybe}>
@@ -525,6 +585,22 @@ function DropsPanel(props: Props) {
           <p className="muted help">“Not a drop” hides it from this list. You can still find it under View › Suggested drops.</p>
           {lockedNote}
         </div>
+        {(likely.length > 1 || unlikely.length > 1) && (
+          <div className="stack-tight drops-batch">
+            <h3 className="side-sub" ref={batchHead} tabIndex={-1}>Answer them all at once</h3>
+            {likely.length > 1 && (
+              <Button disabled={locked} onClick={() => { edit(edits.promoteMany(a, likely)); clearSelection(); batchHead.current?.focus(); }}>
+                <span aria-hidden="true">+</span> {`Make the ${likely.length} likely ones drops`}
+              </Button>
+            )}
+            {unlikely.length > 1 && (
+              <Button disabled={locked} onClick={() => { edit(edits.dismissMany(a, unlikely)); clearSelection(); batchHead.current?.focus(); }}>
+                {`Mark the ${unlikely.length} unlikely ones not drops`}
+              </Button>
+            )}
+            <p className="muted help">Sorted by how strongly the kick and bass come back. One undo puts them all back.</p>
+          </div>
+        )}
       </>
     ) : (
       <>
