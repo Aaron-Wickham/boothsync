@@ -158,6 +158,12 @@ export interface Track {
   found_score?: number | null;
 }
 
+export interface SoundCloudStatus {
+  connected: boolean;
+  /** where to get a key (SoundCloud's developer page) */
+  key_help: string;
+}
+
 export interface Tracklist {
   tracks: Track[];
   /** "paste" or the SoundCloud link it came from */

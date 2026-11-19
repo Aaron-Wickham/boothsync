@@ -29,6 +29,7 @@ import urllib.request
 
 import numpy as np
 
+from setcut import soundcloud
 from setcut.project.models import Track, Tracklist
 
 MAX_TRACKS = 200
@@ -126,10 +127,39 @@ def tracks_from_hydration(page: str) -> tuple[list[Track], bool, str | None, lis
     return out, complete, pl.get("title"), waves
 
 
+def track_from_api(t: dict) -> tuple[Track, str | None]:
+    """A Track (and its waveform image URL) from a SoundCloud API track object."""
+    title = html.unescape(str(t.get("title") or "Untitled"))
+    artist = t.get("metadata_artist") or (t.get("publisher_metadata") or {}).get("artist") or (t.get("user") or {}).get("username")
+    ms = t.get("full_duration") or t.get("duration")
+    dur = round(ms / 1000, 3) if isinstance(ms, (int, float)) and ms > 0 else None
+    parsed = parse_line(title)
+    if parsed is not None and parsed.artist:
+        return Track(artist=parsed.artist, title=parsed.title, duration_s=dur), t.get("waveform_url")
+    return Track(artist=str(artist)[:120] if artist else None, title=title[:200], duration_s=dur), t.get("waveform_url")
+
+
+def _with_waveforms(pairs: list[tuple[Track, str | None]], timeout: float) -> list[Track]:
+    for tr, url_ in pairs:
+        if url_ and tr.duration_s:
+            tr.waveform = fetch_waveform(url_, timeout)
+    return [tr for tr, _ in pairs]
+
+
 def fetch_soundcloud(url: str, timeout: float = 10.0) -> tuple[list[Track], bool]:
+    """A playlist's tracks: every one through the official API when SoundCloud is connected
+    (setcut.soundcloud), else the few the public page names."""
     url = url.strip()
     if not is_soundcloud_set(url):
         raise TracklistError("Paste a SoundCloud playlist link (soundcloud.com/…/sets/…), or the list itself.")
+    if soundcloud.status()["connected"]:
+        try:
+            items = soundcloud.playlist_tracks(url)
+        except soundcloud.SoundCloudError as exc:
+            raise TracklistError(str(exc)) from None
+        if not items:
+            raise TracklistError("That playlist has no tracks.")
+        return _with_waveforms([track_from_api(t) for t in items[:MAX_TRACKS]], timeout), True
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) MultiCut"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -140,10 +170,41 @@ def fetch_soundcloud(url: str, timeout: float = 10.0) -> tuple[list[Track], bool
     except (urllib.error.URLError, TimeoutError, OSError):
         raise TracklistError("Couldn't reach SoundCloud. Check the connection, or paste the list instead.") from None
     tracks, complete, _, waves = tracks_from_hydration(page)
-    for tr, url_ in zip(tracks, waves):
-        if url_ and tr.duration_s:
-            tr.waveform = fetch_waveform(url_, timeout)
-    return tracks, complete
+    return _with_waveforms(list(zip(tracks, waves)), timeout), complete
+
+
+_SC_TRACK = re.compile(r"^https?://(?:www\.|m\.)?soundcloud\.com/[^/\s]+/(?!sets/)[^/\s?#]+/?(?:\?\S*)?$", re.I)
+
+
+def is_soundcloud_track(url: str) -> bool:
+    return bool(_SC_TRACK.match(url.strip()))
+
+
+def fetch_track_links(links: list[str], timeout: float = 10.0) -> list[Track]:
+    """One Track per SoundCloud track link, in the order pasted: through the API when connected,
+    else from each track's public page."""
+    pairs = []
+    for link in links[:MAX_TRACKS]:
+        if soundcloud.status()["connected"]:
+            try:
+                t = soundcloud.resolve(link)
+            except soundcloud.SoundCloudError as exc:
+                raise TracklistError(f"{link}: {exc}") from None
+            pairs.append(track_from_api(t))
+            continue
+        req = urllib.request.Request(link.split("?")[0], headers={"User-Agent": "Mozilla/5.0 (Macintosh) MultiCut"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                page = r.read(4_000_000).decode("utf-8", errors="replace")
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise TracklistError(f"Couldn't read {link}. Is it public?") from None
+        m = _HYDRATION.search(page)
+        data = json.loads(m.group(1)) if m else []
+        snd = next((d.get("data") for d in data if isinstance(d, dict) and d.get("hydratable") == "sound"), None)
+        if not isinstance(snd, dict):
+            raise TracklistError(f"Couldn't read {link}. Is it a public SoundCloud track?")
+        pairs.append(track_from_api(snd))
+    return _with_waveforms(pairs, timeout)
 
 
 def fetch_waveform(png_url: str, timeout: float = 10.0) -> list[int] | None:
@@ -241,8 +302,11 @@ def make_tracklist(text: str | None, url: str | None) -> Tracklist:
     """A Tracklist from pasted text or a SoundCloud link (TracklistError with what to do instead)."""
     if text and text.strip():
         stripped = text.strip()
+        lines = [l.strip() for l in stripped.splitlines() if l.strip()]
         if is_soundcloud_set(stripped) and "\n" not in stripped:
             url = stripped
+        elif lines and all(is_soundcloud_track(l) for l in lines):
+            return Tracklist(tracks=fetch_track_links(lines), source="links", complete=True)
         else:
             return Tracklist(tracks=parse_text(text), source="paste", complete=True)
     if url and url.strip():

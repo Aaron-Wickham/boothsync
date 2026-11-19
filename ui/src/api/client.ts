@@ -33,7 +33,7 @@ import type {
   Recording,
   SyncResult,
   EnvelopeResult,
-  WaveformResult, Tracklist } from "./types";
+  WaveformResult, SoundCloudStatus, Tracklist } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -118,6 +118,10 @@ export const api = {
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body),
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
+  /** the user's own SoundCloud API key (Artist Pro): whether one is set; the secret never comes back */
+  soundcloudStatus: () => request<SoundCloudStatus>("GET", "/api/soundcloud"),
+  connectSoundcloud: (client_id: string, client_secret: string) => request<SoundCloudStatus>("PUT", "/api/soundcloud", { client_id, client_secret }),
+  disconnectSoundcloud: () => request<SoundCloudStatus>("DELETE", "/api/soundcloud"),
   addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
   patchCamera: (id: string, camId: string, patch: CameraPatch) =>
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),
