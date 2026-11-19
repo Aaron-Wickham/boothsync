@@ -597,7 +597,6 @@ Sizes kept from Phase 1–2c, each with its reason. They are tokens unless marke
 - `--proxy-max-w` 480px: the proxy frame stops there so the waveform and nudge controls stay above the fold on a 1440×900 display.
 - `--strip-h` 72px: room for ±1 frame with ±½ frame gridlines in the spots strip.
 - `--wave-h` 120px: two overlaid traces read at 1.5px.
-- `--nudge-btn-w` 56px: no longer used (the Nudge buttons are gone); remove it in the next token clean-up.
 - `--offset-input-w` 160px for `-H:MM:SS.mmm` plus a margin; `--time-input-w` 120px for `H:MM:SS.mmm`.
 - Spots strip: 6px dots, agreeing spots filled muted, ones that disagree hollow, the chosen spot an amber ring (it marks the playhead). Spots beyond ±1 frame are triangles at the edge, so a clamp never reads as exactly one frame. Visited spots dim.
 - Waveform: master `--wave-master` filled, camera a 1.5px `--wave-cam` line, an amber playhead while auditioning. Beats mode (the default view at every span) draws each trace's onset envelope. The legend is the waveform's title ("Filled: the master · line: {camera} · drag the line to move it"), not a line under it. Draggable (`.waveform.draggable`, ew-resize) while a result can be nudged. At 250 ms frames are 1px `--border` gridlines.
@@ -644,7 +643,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
   - ⌫ / Delete removes the selected drop, song (joins the one before), section (joins the one before) or song boundary (merge).
 
 ### Edit lane (the cut)
-- `--edit-lane-h` 40px, `--program-max-h` 45dvh (smaller on Drops, as the grid), `--cam-chip` 16px, `--pct-input-w` 48px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
+- `--edit-lane-h` 40px, `--program-max-h` 45dvh (smaller on Drops, as the grid), `--cam-chip` 16px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
 - No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole cut. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
 - Drop lines run through the edit lane above the cuts.
 

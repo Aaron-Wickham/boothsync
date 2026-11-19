@@ -182,7 +182,9 @@ describe("Timeline: lanes", () => {
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r1: placed(100, { status: "manual" }) } }));
     renderCuts();
     const head = await screen.findByTestId("lane-head-c1");
-    expect(within(head).getByText("Set by hand")).toHaveClass("badge", "ok");
+    // a dot beside the name, its word for screen readers and on hover
+    expect(within(head).getByText("Set by hand").parentElement).toHaveClass("lane-dot", "ok");
+    expect(within(head).getByText("Set by hand").parentElement).toHaveAttribute("title", "Set by hand");
     expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveClass("edge-ok");
   });
 
@@ -191,7 +193,9 @@ describe("Timeline: lanes", () => {
     const head = await screen.findByTestId("lane-head-c2");
     expect(head).toHaveTextContent("Cam 2");
     expect(head).toHaveTextContent("DJ face");
-    expect(within(head).getByText("Needs review")).toHaveClass("badge", "review");
+    // a dot beside the name, its word for screen readers and on hover
+    expect(within(head).getByText("Needs review").parentElement).toHaveClass("lane-dot", "review");
+    expect(within(head).getByText("Needs review").parentElement).toHaveAttribute("title", "Needs review");
     expect(within(screen.getByTestId("lane-head-c1")).queryByText(/Synced|review|offset/)).toBeNull();
     expect(within(screen.getByTestId("lane-head-c3")).getByText("Needs offset")).toBeInTheDocument();
   });
@@ -214,7 +218,9 @@ describe("Timeline: lanes", () => {
     a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "running" })]);
     renderCuts();
     const head = await screen.findByTestId("lane-head-c1");
-    expect(within(head).getByText("Running")).toHaveClass("badge", "running");
+    // a dot beside the name, its word for screen readers and on hover
+    expect(within(head).getByText("Running").parentElement).toHaveClass("lane-dot", "running");
+    expect(within(head).getByText("Running").parentElement).toHaveAttribute("title", "Running");
   });
 
   it("draws ruler ticks adapted to the zoom", async () => {

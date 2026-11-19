@@ -704,20 +704,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .edit-panel .help, .tl-side .help { font-size: var(--fs-sm); }
 .edit-panel .term { min-width: 56px; font-size: var(--fs-sm); }
 .edit-panel .save-state { font-size: var(--fs-sm); min-height: var(--sp-4); }
-.edit-panel .alive { font-size: var(--fs-lg); font-weight: 600; }
 .row.wrap { flex-wrap: wrap; }
 .mix-head { display: flex; align-items: baseline; gap: var(--sp-2); }
 .mix-head .side-sub { margin: 0; }
-.mix-col { font-size: var(--fs-xs); width: var(--pct-input-w); text-align: right; }
 .mix-rows { list-style: none; margin: 0; padding: 0; }
 .rows > li.mix-item { display: block; padding: 0; }
-.mix-row { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--row-h); }
-.mix-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--text); }
-.mix-label { width: 56px; flex: none; font-size: var(--fs-sm); }
-.pct-input { width: var(--pct-input-w); flex: none; padding: 0 var(--sp-1); text-align: right; }
-.mix-actual { width: var(--pct-input-w); flex: none; text-align: right; font-size: var(--fs-sm); }
 .mix-reason { font-size: var(--fs-xs); color: var(--text-muted); margin: 0 0 var(--sp-1); padding-left: calc(var(--cam-chip) + var(--sp-1)); }
-.mix-foot { font-size: var(--fs-sm); }
 .shares { flex-wrap: wrap; }
 .share { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .camera-menu .menu { right: auto; left: 0; min-width: 100%; }
@@ -733,11 +725,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .switch[aria-checked="true"] .switch-knob { background: var(--bg); transform: translateX(calc(var(--switch-w) - var(--switch-travel))); }
 @media (prefers-reduced-motion: reduce) { .switch-knob { transition: none; } }
 .fx-row { display: flex; flex-direction: column; gap: 0; }
-.fx-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.fx-slider { flex: 1; min-width: 0; accent-color: var(--text); }
-.fx-row.off .fx-slider, .fx-row.off .fx-value { opacity: var(--disabled-opacity); }
-.fx-value { width: var(--pct-input-w); flex: none; text-align: right; font-size: var(--fs-sm); }
-.fx-key { font-size: var(--fs-xs); }
 /* edit panel tabs and the clip bank */
 .edit-panel [hidden] { display: none; }
 .panel-tabs { display: flex; align-items: stretch; gap: var(--sp-3); align-self: stretch; margin: calc(-1 * var(--sp-2)) 0; }
@@ -903,8 +890,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .cuts-title { margin: 0; font-size: var(--fs-md); font-weight: 600; }
 .cuts-level .side-sub { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
 .cuts-level .source { gap: var(--sp-1); }
-.kind-list { display: flex; flex-direction: column; gap: 2px; }
-.kind-row { width: 100%; justify-content: flex-start; text-align: left; font-size: var(--fs-sm); }
 .ask { border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: var(--sp-2); background: var(--surface-2); }
 .refused { color: var(--text); font-size: var(--fs-sm); }
 .cut-beats { min-width: 64px; text-align: center; }
@@ -1519,3 +1504,20 @@ body.ws-dragging-y { cursor: row-resize; user-select: none; }
 .ws-schem-watch .p { display: none; }
 .ws-schem-custom { grid-template: "p v" 1fr "t t" 1fr / 1fr 2fr; }
 @media (prefers-reduced-motion: reduce) { .ws-divider::after { transition: none; } }
+/* a camera lane's status as a dot beside its name (the word is its tooltip and screen-reader text) */
+.lane-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: none; margin-left: auto; background: var(--st-offline); }
+.lane-dot.ok { background: var(--st-ok); }
+.lane-dot.review { background: var(--st-review); }
+.lane-dot.manual { background: var(--st-manual); }
+.lane-dot.failed { background: var(--st-failed); }
+.lane-dot.running { background: var(--text); }
+/* a side panel that scrolls inside its row says so: a soft shadow at an edge only while there is more that way
+   (the classic local/scroll background pair; macOS hides the scrollbar until you scroll) */
+.tl-top .edit-panel, .tl-body > .panel {
+  background:
+    linear-gradient(var(--surface) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text) 16%, transparent), transparent) top / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 16%, transparent), transparent) bottom / 100% 10px no-repeat scroll,
+    var(--surface);
+}

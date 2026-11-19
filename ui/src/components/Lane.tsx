@@ -70,9 +70,10 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip
         <span className="clamp">
           <span className="strong">{camera.label}</span> <span className="muted">{roleLabel(camera.role)}</span>
         </span>
+        {/* a dot, not a word badge: the camera's name keeps the room, the line below says what isn't synced */}
         {badge && (
-          <span className={`badge ${statusClass(badge)}`}>
-            {statusLabel(badge)}
+          <span className={`lane-dot ${statusClass(badge)}`} title={statusLabel(badge)}>
+            <span className="sr-only">{statusLabel(badge)}</span>
           </span>
         )}
       </div>

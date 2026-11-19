@@ -79,7 +79,6 @@
   --sync-pane-min: 240px;
   --sync-pane-w: 300px; /* the recordings list's width until it is dragged: cards fit; the inspector gets the rest */
   --inspector-min: 480px;
-  --nudge-btn-w: 56px;
   --offset-input-w: 160px;
   --time-input-w: 120px;
   --proxy-max-w: 480px;
@@ -89,7 +88,6 @@
   --program-max-h: 45dvh;
   --edit-lane-h: 40px;
   --cam-chip: 16px;
-  --pct-input-w: 48px;
   --selected-bar: 2px;
   --tile-tool-rest: 0.6;
   --reason-max-w: 24ch;
