@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api/client";
 import type { Camera, Fps, Job, Project, Recording, SyncResult } from "../api/types";
 import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
@@ -34,6 +34,7 @@ import {
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import { formatOffset, formatTimecode } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
+import { MenuButton } from "../ui/Menu";
 import LineUpByHand, { timeAndTc } from "./ManualOffset";
 import RecSuffix from "./RecSuffix";
 import ProxyFrame from "./ProxyFrame";
@@ -150,7 +151,6 @@ export default function SyncInspector(props: Props) {
     },
     [sync, windows],
   );
-  const nudgeLabelId = useId();
   const [zoom, setZoom] = useState<Zoom>(ZOOMS[0]);
   const win = windowAround(masterT, zoom);
   const [pickedMode, setPickedMode] = useState<WaveMode | null>(chosenWaveMode);
@@ -551,13 +551,6 @@ export default function SyncInspector(props: Props) {
 
   // ---- render ----------------------------------------------------------------
   const effective = sync ? sync.offset_s + sync.nudge_s : 0;
-  // earlier = a negative nudge (the camera plays earlier on the master), later = positive
-  const moveBtns: [number, string, string, string][] = [
-    [-frame, "◀◀", "1 frame earlier", "⌥←"],
-    [-MS10, "◀", "a little earlier", "⌥⇧←"],
-    [MS10, "▶", "a little later", "⌥⇧→"],
-    [frame, "▶▶", "1 frame later", "⌥→"],
-  ];
   const showResultBody = hasResult || needsOffset;
   const failedJob = syncJob?.status === "failed" ? syncJob : null;
   const warnReason = openWarn(sync);
@@ -568,6 +561,14 @@ export default function SyncInspector(props: Props) {
   const details: [string, string][] = [
     ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${offsetText(effective)}`] as [string, string]] : []),
     ...(showResultBody ? [["Listening span", `${offsetText(win.start)} – ${offsetText(win.end)} (master)`] as [string, string]] : []),
+  ];
+
+  // how sure the engine is, for a fitted result that isn't a placement by hand
+  const sure = fitted && sync && (stored === "ok" || stored === "needs_review") ? Math.round(sync.confidence * 100) : null;
+  const menuItems = [
+    { label: "Reset my moves", disabled: !(canNudge && hasNudge), onSelect: resetNudge },
+    ...(lineUpShown ? [] : [{ label: "Line up by hand", disabled: locked, onSelect: openLineUp }]),
+    ...(needsOffset ? [] : [{ label: rerunning ? "Starting…" : "Sync this recording again…", disabled: locked || rerunning || !project.master_audio, onSelect: askRerun }]),
   ];
 
   const frameView = (
@@ -583,7 +584,7 @@ export default function SyncInspector(props: Props) {
     />
   );
   const waveView = (
-    <div>
+    <div className="sync-nudge">
       {waveErrorText && (
         <div className="notice error wave-error">
           <span className="grow">{waveErrorText}</span>
@@ -609,36 +610,41 @@ export default function SyncInspector(props: Props) {
         label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
         playhead={playheadOnWindow}
         onWidth={onWidth}
+        onDrag={hasResult && sync && canNudge && !lineUpShown ? nudge : undefined}
+        title={`Filled: the master · line: ${camera.label}${ticks.length > 0 ? " · gridlines are frames" : ""}${hasResult && !lineUpShown ? " · drag the line to move it" : ""}`}
       />
-      <div className="row legend">
-        <span className="swatch master" aria-hidden="true" />
-        <span className="muted">master (filled)</span>
-        <span className="swatch cam" aria-hidden="true" />
-        <span className="muted">{camera.label} (line)</span>
-        {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
-
-        {camSilent && <span className="muted">No camera audio in this window</span>}
-      </div>
+      {camSilent && (
+        <div className="row legend">
+          <span className="muted">No camera audio in this window</span>
+        </div>
+      )}
     </div>
   );
 
   return (
     <section ref={sectionRef} className={`panel inspector${running ? " dim-result" : ""}`} aria-label={`Inspector, ${camera.label}`}>
       <div className="panel-head">
-        <h2 ref={headingRef} tabIndex={-1}>
+        <h2 ref={headingRef} tabIndex={-1} title={`${label.name}${label.suffix ? ` ${label.suffix}` : ""}`}>
           {camera.label} · {role}
         </h2>
-        <span className="mono muted">
-          {label.name}
-          {label.suffix && (
-            <>
-              {" "}
-              <RecSuffix suffix={label.suffix} />
-            </>
-          )}
+        {camera.recordings.length > 1 && (
+          <span className="mono muted">
+            {label.name}
+            {label.suffix && (
+              <>
+                {" "}
+                <RecSuffix suffix={label.suffix} />
+              </>
+            )}
+          </span>
+        )}
+        <span className={`badge ${statusClass(status)}`}>
+          {syncStatusLabel(status)}
+          {sure !== null && <span className="badge-extra">{` · ${sure}% sure`}</span>}
         </span>
-        <span className={`badge ${statusClass(status)}`}>{syncStatusLabel(status)}</span>
         {rec.offline && <span className="badge offline">Offline</span>}
+        <span className="grow" />
+        {showResultBody && menuItems.length > 0 && <MenuButton label="Recording actions" trigger={<span aria-hidden="true">⋯</span>} items={menuItems} />}
       </div>
 
       <div className="panel-body stack">
@@ -719,6 +725,13 @@ export default function SyncInspector(props: Props) {
                     <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Stop" : "Play"}
                   </button>
                   {auditionReason ? <span className="muted">{auditionReason}</span> : null}
+                  <span className="grow" />
+                  {hasResult && sync && Math.abs(sync.nudge_s) >= 5e-4 && <span className="muted moved-line">{movedText(sync.nudge_s, fps)}</span>}
+                  {hasResult && sync && (
+                    <span className="muted nudge-hint" title="Drag the camera's line on the waveform, or ⌥← ⌥→ one frame, ⌥⇧← ⌥⇧→ 10 ms">
+                      ⌥← ⌥→ nudge
+                    </span>
+                  )}
                 </div>
                 {auditionError && (
                   <p className="field-error" role="alert">
@@ -726,21 +739,6 @@ export default function SyncInspector(props: Props) {
                   </p>
                 )}
 
-                {hasResult && sync && (
-                  <div className="row moves">
-                    <span className="moves-label" id={nudgeLabelId}>
-                      Nudge
-                    </span>
-                    <div className="nudge sync-nudge" role="group" aria-labelledby={nudgeLabelId}>
-                      {moveBtns.map(([d, text, words, key]) => (
-                        <button key={text} type="button" className="btn" data-space="audition" title={`Move ${words} (${key})`} aria-label={`Move ${camera.label} ${words}`} disabled={!canNudge} onClick={() => nudge(d)}>
-                          <span aria-hidden="true">{text}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {Math.abs(sync.nudge_s) >= 5e-4 && <p className="muted moved-line">{movedText(sync.nudge_s, fps)}</p>}
-                  </div>
-                )}
                 {waveView}
               </>
             )}
@@ -825,10 +823,6 @@ export default function SyncInspector(props: Props) {
               onZoom={setZoom}
               loop={loop}
               onLoop={() => setLoop((l) => !l)}
-              canReset={canNudge && hasNudge}
-              onReset={resetNudge}
-              rerun={needsOffset ? null : { disabled: locked || rerunning || !project.master_audio, busy: rerunning, onClick: askRerun }}
-              lineUp={lineUpShown ? null : { disabled: locked, onClick: openLineUp }}
             />
             <SyncDetails project={project} reasons={orderedReasons} checked={checked} decided={stored === "ok" || stored === "manual"} rows={details} />
           </>

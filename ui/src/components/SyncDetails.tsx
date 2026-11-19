@@ -1,6 +1,5 @@
 import type { Project, SyncReason } from "../api/types";
 import { reasonText } from "../lib/reasons";
-import { Disclosure } from "../ui/Panel";
 
 interface Props {
   project: Project;
@@ -12,56 +11,66 @@ interface Props {
   rows: [string, string][];
 }
 
-/** The engine's own words and numbers, folded: reasons with their Why?, then the numbers as a two-column list. */
+/**
+ * The engine's words and numbers, quietly: a warning that still needs you shows with its Why?; the rest is
+ * one footer line ("Drift about 1 frame · 60 of 63 spots agree") with every number in its tooltip.
+ */
 export default function SyncDetails({ project, reasons, checked, decided, rows }: Props) {
+  const get = (k: string) => rows.find(([key]) => key === k)?.[1];
+  const drift = get("Drift");
+  const spots = get("Spots checked");
+  const line = [
+    drift && (drift.startsWith("About") ? `Drift ${drift.replace(/^About/, "about").replace(/ over the whole recording$/, "")}` : "No drift"),
+    spots && `${spots} spots agree`,
+    checked ? "checked by you" : null,
+  ].filter(Boolean) as string[];
+  const warns = reasons.filter((r) => r.level === "warn" && !checked && !decided);
+  const notes = reasons.filter((r) => !warns.includes(r));
+  const tip = [...rows.map(([k, v]) => `${k}: ${v}`), ...notes.map((r) => reasonText(r, project))].join("\n");
   return (
-    <Disclosure title="Details">
-      <div className="stack sync-details">
-        {reasons.length > 0 && (
-          <ul className="reasons plain" aria-label="Why this needs a look">
-            {checked && (
-              <li className="reason info">
-                <span className="reason-short">Checked by you</span>
+    <div className="stack-tight sync-details">
+      {warns.length > 0 && (
+        <ul className="reasons plain" aria-label="Why this needs a look">
+          {warns.map((r, i) => {
+            const text = reasonText(r, project);
+            return (
+              <li key={`${r.code}:${i}`} className="reason warn">
+                <span className="wi warn" aria-hidden="true">
+                  ▲
+                </span>
+                <span className="sr-only">Warning: </span>
+                <span className="reason-short">{text}</span>
+                {r.detail && (
+                  <details className="reason-why">
+                    <summary aria-label={`Why: ${text}`}>Why?</summary>
+                    <p>{r.detail}</p>
+                  </details>
+                )}
               </li>
-            )}
-            {reasons.map((r, i) => {
-              const warn = r.level === "warn" && !checked && !decided;
-              const text = reasonText(r, project);
-              return (
-                <li key={`${r.code}:${i}`} className={`reason ${warn ? "warn" : "info"}`}>
-                  {warn ? (
-                    <>
-                      <span className="wi warn" aria-hidden="true">
-                        ▲
-                      </span>
-                      <span className="sr-only">Warning: </span>
-                    </>
-                  ) : (
-                    <span className="sr-only">Note: </span>
-                  )}
-                  <span className="reason-short">{text}</span>
-                  {r.detail && (
-                    <details className="reason-why">
-                      <summary aria-label={`Why: ${text}`}>Why?</summary>
-                      <p>{r.detail}</p>
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {rows.length > 0 && (
-          <dl className="details-list" aria-label="The numbers">
-            {rows.map(([k, v]) => (
-              <div key={k} className="details-row">
-                <dt className="muted">{k}</dt>
-                <dd className="mono">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
-    </Disclosure>
+            );
+          })}
+        </ul>
+      )}
+      {(line.length > 0 || rows.length > 0) && (
+        <p className="muted sync-foot" title={tip}>
+          {line.length ? line.join(" · ") : rows[0] ? `${rows[0][0]}: ${rows[0][1]}` : null}
+        </p>
+      )}
+      {/* every number and note, for screen readers (the line's tooltip for the mouse) */}
+      <dl className="sr-only" aria-label="The numbers">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+        {notes.map((r, i) => (
+          <div key={`n${i}`}>
+            <dt>Note</dt>
+            <dd>{reasonText(r, project)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }

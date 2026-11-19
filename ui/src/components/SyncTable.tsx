@@ -7,6 +7,7 @@ import { checkText, rowStatus, startsText } from "../lib/syncReview";
 import RecSuffix from "./RecSuffix";
 import { roleLabel as presetRoleLabel } from "../lib/cameraOptions";
 import { ProgressBar } from "./JobProgress";
+import { CamPicture } from "./CameraCard";
 
 export interface SyncRow {
   camera: Camera;
@@ -25,9 +26,7 @@ interface Props {
   onOpen: (recId: string) => void;
 }
 
-const NONE = <span className="muted">—</span>;
-
-/** Recordings in frozen attention-first order, in plain words. A real table inside role="grid" with a roving tabindex. */
+/** Recordings in frozen attention-first order, as cards: picture, camera, a status dot and how it sits. A real table inside role="grid" (headers for screen readers) with a roving tabindex. */
 export default function SyncTable({ rows, project, selected, onSelect, onOpen }: Props) {
   const focusIdx = Math.max(0, rows.findIndex((r) => r.recording.id === selected));
   // Check speaks only for a row that needs you ("Weak match", "No sound on this camera"); a settled row stays quiet,
@@ -46,8 +45,8 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
   };
 
   return (
-    <table className="sync-table sync-list" role="grid" aria-label="Recordings">
-      <thead>
+    <table className="sync-table sync-list sync-cards" role="grid" aria-label="Recordings">
+      <thead className="sr-only">
         <tr>
           <th scope="col">Camera</th>
           <th scope="col">Recording</th>
@@ -65,6 +64,9 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
           const label = recordingLabel(rec, camera, project);
           const isSel = rec.id === selected;
           const active = syncJob?.status === "running" || syncJob?.status === "queued";
+          const offset = sync && placed ? sync.offset_s + sync.nudge_s : null;
+          // the file only when a camera has more than one recording (which one is this?)
+          const many = camera.recordings.length > 1;
           return (
             <tr
               key={rec.id}
@@ -72,39 +74,60 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
               aria-selected={isSel}
               tabIndex={i === focusIdx ? 0 : -1}
               className={`${isSel ? "selected" : ""}${rec.offline ? " offline" : ""}`}
+              title={`${camera.label} · ${label.name}${offset !== null ? ` · starts ${startsText(offset).toLowerCase()}` : ""}`}
               onClick={() => onSelect(rec.id)}
               onKeyDown={(e) => onKey(e, rec.id)}
             >
-              <td>
-                <span className="strong">{camera.label}</span> <span className="muted">{role}</span>
+              <td className="sync-card-pic">
+                <CamPicture project={project} camera={camera} />
               </td>
-              <td className="mono">
-                {label.name}
-                {label.suffix && (
-                  <>
+              <td className="sync-card-main">
+                <span className="strong">{camera.label}</span>
+                {many ? (
+                  <span className="mono muted sync-card-file">
                     {" "}
-                    <RecSuffix suffix={label.suffix} />
-                  </>
+                    {label.name}
+                    {label.suffix && (
+                      <>
+                        {" "}
+                        <RecSuffix suffix={label.suffix} />
+                      </>
+                    )}
+                  </span>
+                ) : (
+                  <span className="sr-only">
+                    {" "}
+                    {label.name}
+                    {label.suffix ? ` ${label.suffix}` : ""}
+                  </span>
                 )}
-              </td>
-              <td>
-                <span className="row status-cell">
-                  <span className={`badge ${statusClass(status)}`}>{syncStatusLabel(status)}</span>
+                <span className="sync-card-line">
+                  <span className={`dot ${statusClass(status)}`} aria-hidden="true" />
+                  <span className="sr-only">{syncStatusLabel(status)} </span>
+                  <span className="muted" aria-hidden="true">
+                    {[role, status === "ok" || status === "manual" ? (offset !== null ? earlyLate(offset) : null) : syncStatusLabel(status)].filter(Boolean).join(" · ")}
+                  </span>
+                  {offset !== null && <span className="sr-only">{`, ${startsText(offset)}`}</span>}
                   {placedByClock(sync) && (
-                    <span className="muted" role="img" aria-label="Note: placed using camera clock">
-                      ⓘ
+                    <span className="muted" role="img" aria-label="Note: placed using camera clock" title="Placed using the camera clock">
+                      {" "}ⓘ
                     </span>
                   )}
                   {rec.offline && <span className="badge offline">Offline</span>}
                 </span>
+                {!active && checks[i] && <span className="muted check-cell">{checks[i]}</span>}
                 {active && syncJob && <ProgressBar pct={syncJob.progress * 100} label={`Sync progress for ${camera.label}`} />}
               </td>
-              <td>{sync && placed ? startsText(sync.offset_s + sync.nudge_s) : NONE}</td>
-              {showCheck && <td className="muted check-cell">{active ? null : checks[i]}</td>}
             </tr>
           );
         })}
       </tbody>
     </table>
   );
+}
+
+/** "1:04.7 early" / "0:02.0 late" / "With the master": how a synced camera sits, short. */
+function earlyLate(offsetS: number): string {
+  const t = startsText(offsetS);
+  return t.replace(/ before the master$/, " early").replace(/ after the master$/, " late");
 }

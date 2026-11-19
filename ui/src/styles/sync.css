@@ -27,9 +27,6 @@
 /* Nudge: one segmented group with short arrows; the full words are each button's name and title */
 .inspector .moves { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
 .moves-label { font-size: var(--fs-sm); color: var(--text-muted); }
-.sync-nudge { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--r-sm); overflow: hidden; }
-.sync-nudge .btn { min-width: var(--nudge-btn-w); border: 0; border-radius: 0; font-size: var(--fs-sm); letter-spacing: -0.05em; }
-.sync-nudge .btn + .btn { border-left: 1px solid var(--border); }
 .inspector .moved-line { font-size: var(--fs-sm); }
 
 /* header: the ⋯ Sync actions trigger */
