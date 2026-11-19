@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks" };
 
 export interface EtaSample {
   /** ms timestamp */

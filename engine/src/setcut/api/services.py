@@ -24,6 +24,8 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
+
+import numpy as np
 from typing import Callable, TypeVar
 
 from fastapi import Request
@@ -35,6 +37,7 @@ from setcut.analysis.store import (
     ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, _mtime_ns as _mtime_now, analysis_path, is_current, load_analysis,
     save_analysis, stamp_for,
 )
+from setcut import trackfiles
 from setcut.edit import people as people_mod
 from setcut.edit import video as video_mod
 from setcut.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn
@@ -327,6 +330,36 @@ class Services:
             job = self.jobs.submit("people", project_id, rec_id, run)
         return self._register(job, {"kind": "people", "project_id": project_id, "rec_id": rec_id})
 
+    # -- the set's own track files (setcut.trackfiles) ------------------------------------------
+    def submit_track_files(self, project_id: str, paths: list[str]) -> Job:
+        """Find each of the user's track files in the set and keep it on the tracklist (one live job
+        per project: a newer one cancels the older). Needs a current analysis (its beats)."""
+        project = self.load(project_id)
+        if project.master_audio is None:
+            raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
+        stored = self.stored_analysis(project_id)
+        if stored is None or not is_current(stored, project.master_audio) or not stored.grid.beats:
+            raise ApiError(409, {"error": "analysis_not_ready", "detail": "Wait for the music analysis to finish, then add the track files."})
+        if not trackfiles.audio_files(paths):
+            raise ApiError(400, {"error": "no_audio_files", "detail": "No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A)."})
+        beats = np.array([b.t for b in effective_analysis(stored, project.analysis_overrides).grid.beats])
+        master = Path(project.master_audio.path)
+
+        def run(progress: ProgressFn) -> None:
+            current = self.load(project_id).tracklist
+            tl = trackfiles.match_files(current, paths, master, beats, progress)
+
+            def put(p: Project) -> None:
+                p.tracklist = tl
+
+            self.mutate(project_id, put)
+
+        for old in self.jobs.list(project_id):
+            if old.kind == "tracks" and old.status in ("queued", "running"):
+                self.jobs.cancel(old.id)
+        job = self.jobs.submit("tracks", project_id, None, run)
+        return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(paths)})
+
     def _people_current(self, project_id: str, rec: Recording) -> bool:
         """Whether the recording has boxes of its current proxy. The file is parsed only when it
         or the proxy changed since the last look (the status is read on every framing call)."""
@@ -533,6 +566,8 @@ class Services:
             return self.submit_place(spec["project_id"], spec["cam_id"])
         if spec["kind"] == "analyze":
             return self.reanalyze(spec["project_id"])  # 409 while another analysis runs
+        if spec["kind"] == "tracks":
+            return self.submit_track_files(spec["project_id"], spec["paths"])
         return self.resync(spec["project_id"], spec["rec_id"])
 
     def sync_recordings(

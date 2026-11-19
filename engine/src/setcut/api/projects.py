@@ -212,6 +212,17 @@ def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(
     return svc.mutate(project_id, put)
 
 
+class TrackFilesBody(BaseModel):
+    paths: list[str]
+
+
+@router.post("/{project_id}/tracklist/files")
+def add_track_files(project_id: str, body: TrackFilesBody, svc: Services = Depends(get_services)) -> Job:
+    """Find the user's own track files in the set (a job): each pairs with its track on the list by
+    name, or becomes one; songs then start and are named where each plays (setcut.trackfiles)."""
+    return svc.submit_track_files(project_id, [str(require_path(p)) for p in body.paths][:200])
+
+
 @router.delete("/{project_id}/tracklist")
 def clear_tracklist(project_id: str, svc: Services = Depends(get_services)) -> dict:
     def clear(p: Project) -> None:

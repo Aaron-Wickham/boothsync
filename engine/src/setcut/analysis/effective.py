@@ -518,7 +518,7 @@ def _snap_to_builds(bounds: list[float], g: Grid, drops: list[EffectiveDrop]) ->
     return out
 
 
-FOUND_COVER = 0.4  # a found track names the song it covers at least this share of
+FOUND_COVER = 0.4  # a found track names the song when they share this much of the shorter of the two
 
 
 def song_names(songs: list, tl: Tracklist) -> list[str | None]:
@@ -540,7 +540,8 @@ def song_names(songs: list, tl: Tracklist) -> list[str | None]:
         else:
             continue
         for j, s in enumerate(songs):
-            cover = max(0.0, min(s.end, hi) - max(s.start, lo)) / max(s.end - s.start, 1e-6)
+            # of the shorter: a song mostly heard as the track, or a track found mostly inside the song
+            cover = max(0.0, min(s.end, hi) - max(s.start, lo)) / max(min(s.end - s.start, hi - lo), 1e-6)
             if cover >= FOUND_COVER:
                 pairs.append((cover, i, j))
     for _, i, j in sorted(pairs, key=lambda p: (-p[0], p[2], p[1])):  # most covered first; a tie: the earlier song
@@ -587,7 +588,24 @@ def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> 
             _K_CACHE.clear()
         _K_CACHE[key] = song_bounds_k(stored.features, len(tl.tracks))
     idx = _K_CACHE[key]
-    return ([stored.features[i].start for i in idx], False) if idx else None
+    tone = [stored.features[i].start for i in idx] if idx else []
+    played = sorted((t for t in tl.tracks if t.found_t is not None and t.found_end is not None), key=lambda t: t.found_t)
+    if len(played) == len(tl.tracks):  # every track placed: a song from each, ending where the next takes over
+        out = []
+        for a_, b_ in zip(played, played[1:]):
+            lo, hi = a_.found_end, b_.found_t
+            if hi <= lo:  # they overlap: the next one has taken over by where it was found
+                out.append(hi)
+                continue
+            # between the two: where the sound changes (song_bounds_k), the one nearest the middle; else the next's start
+            inside = [x for x in tone if lo <= x <= hi]
+            out.append(min(inside, key=lambda x: abs(x - (lo + hi) / 2)) if inside else hi)
+        snapped = []
+        for x in out:
+            db = snap_downbeat(g, x)
+            snapped.append(db.t if db is not None else x)
+        return snapped, True
+    return (tone, False) if tone else None
 
 
 def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict,

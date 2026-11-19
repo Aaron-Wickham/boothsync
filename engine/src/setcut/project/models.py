@@ -482,6 +482,8 @@ class Track(BaseModel):
     found_t: float | None = None
     found_end: float | None = None
     found_score: float | None = None
+    found_by: Literal["waveform", "file"] | None = None  # its SoundCloud waveform, or its own file
+    file: str | None = None  # the user's own copy of the track (setcut.trackfiles), when given
 
 
 class Tracklist(BaseModel):

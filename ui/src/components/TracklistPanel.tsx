@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../api/client";
-import type { Project, SoundCloudStatus, Tracklist } from "../api/types";
+import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
 import { describeError } from "../lib/errors";
 
 /** The tracks shown before "+{n} more". */
@@ -20,7 +20,7 @@ const asText = (tl: Tracklist) => tl.tracks.map((t) => `${t.t != null ? `${fmt(t
  * Import's optional Tracklist card: paste what was played (or a SoundCloud playlist link) and the
  * song map gets exactly that many songs, each named from the list, so the chapters are ready.
  */
-export default function TracklistPanel({ project, readOnly, onChanged }: { project: Project; readOnly: boolean; onChanged: () => Promise<unknown> }) {
+export default function TracklistPanel({ project, readOnly, onChanged, jobs = [] }: { project: Project; readOnly: boolean; onChanged: () => Promise<unknown>; jobs?: Job[] }) {
   const titleId = useId();
   const fieldId = useId();
   const helpId = useId();
@@ -91,9 +91,25 @@ export default function TracklistPanel({ project, readOnly, onChanged }: { proje
 
   const fromSc = !!scLink;
   const timed = !!tl && tl.tracks.length > 1 && tl.tracks.every((t) => t.t != null);
-  const shown = tl ? (more ? tl.tracks : tl.tracks.slice(0, SHOWN)) : [];
-  const listened = !!tl && tl.tracks.some((t) => t.waveform?.length);
+  // every track found: listed in the order they play (a playlist isn't always), with their number in it
+  const allFound = !!tl && tl.tracks.length > 0 && tl.tracks.every((t) => t.found_t != null);
+  const ordered = tl ? (allFound ? [...tl.tracks].sort((x, y) => (x.found_t ?? 0) - (y.found_t ?? 0)) : tl.tracks) : [];
+  const shown = more ? ordered : ordered.slice(0, SHOWN);
+  const listened = !!tl && tl.tracks.some((t) => t.waveform?.length || t.file);
   const foundN = tl ? tl.tracks.filter((t) => t.found_t != null).length : 0;
+  const byFile = tl ? tl.tracks.filter((t) => t.found_by === "file").length : 0;
+  const finding = jobs.find((j) => j.kind === "tracks" && (j.status === "queued" || j.status === "running")) ?? null;
+  const failed = jobs.filter((j) => j.kind === "tracks").at(-1);
+  async function addFiles() {
+    setError(null);
+    try {
+      const picked = await api.pick("tracks");
+      if (!picked.paths.length) return;
+      await api.addTrackFiles(project.id, picked.paths);
+    } catch (e) {
+      setError(describeError(e, "Couldn't start finding the tracks. Try again."));
+    }
+  }
   return (
     <section className="panel panel-body stack import-tracklist" aria-labelledby={titleId}>
       <div className="row">
@@ -117,13 +133,19 @@ export default function TracklistPanel({ project, readOnly, onChanged }: { proje
             {`${tl.tracks.length} ${tl.tracks.length === 1 ? "track" : "tracks"}`}
             <span className="muted">{` · ${fromSc ? "from SoundCloud" : tl.source === "links" ? "from SoundCloud links" : "pasted"}${timed ? " · with start times" : ""}`}</span>
           </p>
-          <p className="muted help">
-            {timed
-              ? "Each song starts at its track's time, and takes its name. The chapters are ready."
-              : "The set is split into exactly this many songs by how they sound, each named from the list. Check the splits on Drops."}
-          </p>
+          {!allFound && (
+            <p className="muted help">
+              {timed
+                ? "Each song starts at its track's time, and takes its name. The chapters are ready."
+                : "The set is split into exactly this many songs by how they sound, each named from the list. Check the splits on Drops."}
+            </p>
+          )}
           {listened && (
-            <p className="muted help">{`Found ${foundN} of ${tl.tracks.length} in the set by their sound; those name the song where they play, whatever the playlist order.`}</p>
+            <p className="muted help">
+              {byFile === tl.tracks.length
+                ? `All ${tl.tracks.length} found in the set by their own files, listed in the order they play: each song starts where its track takes over, and takes its name.`
+                : `Found ${foundN} of ${tl.tracks.length} in the set by their sound; those name the song where they play, whatever the playlist order.`}
+            </p>
           )}
           {!tl.complete && (
             <div className="stack-tight">
@@ -145,7 +167,15 @@ export default function TracklistPanel({ project, readOnly, onChanged }: { proje
                 {t.t != null && <span className="mono muted">{`${fmt(t.t)} `}</span>}
                 {trackName(t)}
                 {listened && (
-                  <span className="muted">{t.found_t != null ? ` · plays at ${fmt(t.found_t)}` : t.waveform?.length ? " · not found by sound" : ""}</span>
+                  <span className="muted">
+                    {t.found_t != null
+                      ? ` · plays at ${fmt(t.found_t)}${t.found_by === "file" ? " (its file)" : ""}`
+                      : t.file
+                        ? " · its file wasn't found in the set"
+                        : t.waveform?.length
+                          ? " · not found by sound"
+                          : ""}
+                  </span>
                 )}
               </li>
             ))}
@@ -193,6 +223,31 @@ export default function TracklistPanel({ project, readOnly, onChanged }: { proje
         <p className="field-error" role="alert">
           {error}
         </p>
+      )}
+      {project.master_audio && (
+        <div className="stack-tight tracklist-files">
+          <div className="row">
+            <span className="muted grow">
+              {byFile && tl
+                ? `${byFile} of ${tl.tracks.length} tracks placed from their files.`
+                : "Have the tracks you played? MultiCut finds each one in the set by its sound: every song placed and named, surer than SoundCloud's waveforms."}
+            </span>
+            <button type="button" className="btn" disabled={readOnly || !!finding} onClick={() => void addFiles()}>
+              {finding ? "Finding…" : byFile ? "Add more track files…" : "Add the track files…"}
+            </button>
+          </div>
+          {finding && (
+            <p className="muted" role="status" aria-live="polite">
+              {`${finding.message || "Finding the tracks"} · ${Math.round(finding.progress * 100)}%`}
+            </p>
+          )}
+          {!finding && failed?.status === "failed" && (
+            <p className="field-error" role="alert">
+              {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
+            </p>
+          )}
+          <p className="muted help">They're only read, on this Mac. Select them all in the picker (⌘A).</p>
+        </div>
       )}
       {sc && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} />}
     </section>

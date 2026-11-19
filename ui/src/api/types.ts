@@ -156,6 +156,10 @@ export interface Track {
   found_t?: number | null;
   found_end?: number | null;
   found_score?: number | null;
+  /** how it was found: its SoundCloud waveform, or its own file (surer, and it sets where songs start) */
+  found_by?: "waveform" | "file" | null;
+  /** the user's own copy of the track */
+  file?: string | null;
 }
 
 export interface SoundCloudStatus {
@@ -172,7 +176,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "tracks";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {
@@ -186,7 +190,7 @@ export interface Job {
   error: string | null;
 }
 
-export type PickKind = "files" | "folder" | "audio";
+export type PickKind = "files" | "folder" | "audio" | "tracks";
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
