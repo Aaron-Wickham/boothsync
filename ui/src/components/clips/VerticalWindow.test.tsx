@@ -114,6 +114,21 @@ describe("VerticalWindow", () => {
     expect(onCommit).toHaveBeenCalledWith(0.5);
   });
 
+  it("← → move the focused window a twentieth of the picture, sent at once; blocked, it takes no focus or keys", () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<VerticalWindow view={VIEW} phone={false} startX={0.4} xAfterDrag={(x, dx) => Math.round((x + dx) * 100) / 100} onPreview={vi.fn()} onCommit={onCommit} blocked={null} />);
+    const el = screen.getByTestId("vertical-window");
+    expect(el).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(el, { key: "ArrowRight" });
+    fireEvent.keyDown(el, { key: "ArrowLeft" });
+    fireEvent.keyDown(el, { key: "ArrowLeft", altKey: true });
+    expect(onCommit.mock.calls).toEqual([[0.45], [0.35]]);
+    rerender(<VerticalWindow view={VIEW} phone={false} startX={0.4} xAfterDrag={(x, dx) => x + dx} onPreview={vi.fn()} onCommit={onCommit} blocked="The engine isn't running." />);
+    expect(el).toHaveAttribute("tabindex", "-1");
+    fireEvent.keyDown(el, { key: "ArrowRight" });
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
   it("shows who is followed, and says so when nobody is there", () => {
     const { rerender } = render(
       <VerticalWindow view={{ ...VIEW, followed: { left: 0.3, width: 0.05, height: 0.3 } }} phone={false} startX={0.4} xAfterDrag={(x) => x} onPreview={vi.fn()} onCommit={vi.fn()} blocked={null} />,

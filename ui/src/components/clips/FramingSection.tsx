@@ -44,7 +44,7 @@ interface Props {
   problem?: FramingProblem | null;
 }
 
-export function FramingSection({ target, chip, note, blocked, onMode, onStep, onBack, onFindPeople, problem = null }: Props) {
+export function FramingSection({ target, chip, note, blocked, onMode, onBack, onFindPeople, problem = null }: Props) {
   const uid = useId();
   const blockedId = blocked ? `${uid}-blocked` : undefined;
   const label = target.cameraLabel;
@@ -70,13 +70,12 @@ export function FramingSection({ target, chip, note, blocked, onMode, onStep, on
 
   return (
     <div className="stack-tight clip-section framing-section" role="group" aria-labelledby={`${uid}-title`}>
-      <h3 className="side-sub" id={`${uid}-title`}>
+      <h3 className="side-sub" id={`${uid}-title`} title={note}>
         Framing
       </h3>
       <div className="row framing-camera">
         {chip && <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} />}
         <span>{label}</span>
-        <span className="muted">· for every clip</span>
       </div>
       {target.cut && (
         <div className="row framing-cut">
@@ -110,19 +109,11 @@ export function FramingSection({ target, chip, note, blocked, onMode, onStep, on
         </div>
       )}
       <Segmented label={target.cut ? "This cut's framing mode" : "Framing mode"} options={MODES} value={target.framing.mode} onChange={onMode} disabled={off} describedBy={blockedId} />
-      <div className="row framing-slider">
-        <button type="button" className="btn sm" aria-label="Move the window left" disabled={off} aria-describedby={blockedId} onClick={() => onStep(-1)}>
-          ◀
-        </button>
-        <div className="framing-strip" aria-hidden="true">
-          <span className="framing-strip-window" data-testid="strip-window" style={{ left: `${target.strip.left * 100}%`, width: `${target.strip.width * 100}%` }} />
-        </div>
-        <button type="button" className="btn sm" aria-label="Move the window right" disabled={off} aria-describedby={blockedId} onClick={() => onStep(1)}>
-          ▶
-        </button>
+      {/* where the window sits across the picture: drag it on the video (or ← → with it focused) */}
+      <div className="framing-strip" aria-hidden="true">
+        <span className="framing-strip-window" data-testid="strip-window" style={{ left: `${target.strip.left * 100}%`, width: `${target.strip.width * 100}%` }} />
       </div>
       {people}
-      <p className="muted help">{note}</p>
     </div>
   );
 }

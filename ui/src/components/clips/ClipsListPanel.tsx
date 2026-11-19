@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { addEveryDropError, addEveryDropText, exportableClips, leftOutLine, NO_DROPS_YET, NOTHING_TO_EXPORT } from "../../lib/clipsStep";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
+import { MenuButton } from "../../ui/Menu";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
 
@@ -53,7 +54,7 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
 
   const addButton = (
     <Button variant={clips.length || quiet ? "secondary" : "primary"} busy={adding} busyLabel="Adding…" disabled={!!blocked} aria-describedby={blockedId} onClick={() => void addEvery()}>
-      + Add a clip for every drop
+      A clip for every drop
     </Button>
   );
 
@@ -63,15 +64,23 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
         <h2 className="grow side-title" tabIndex={-1}>
           Clips
         </h2>
-        {clips.length > 0 && <span className="muted mono">{clips.length === 1 ? "1 clip" : `${clips.length} clips`}</span>}
+        {clips.length > 0 && <span className="muted">{clips.length}</span>}
+        {ready && clips.length > 0 && (
+          <MenuButton
+            label="Clips actions"
+            trigger="⋯"
+            triggerClass="btn ghost"
+            disabled={!!blocked || adding}
+            items={[{ label: adding ? "Adding…" : "Add a clip for every drop", onSelect: () => void addEvery() }]}
+          />
+        )}
       </div>
       <div className="panel-body clips-body">
-        <p className="muted clips-intro">Vertical Reels and TikToks, 15 to 60 s. Each has its own length, cuts and Motion: changing one never changes your full set.</p>
         {children}
         {ready && blocked && <Why id={blockedId!}>{blocked}</Why>}
-        {ready && (
+        {ready && (!clips.length || addNote) && (
           <div className="clips-add stack-tight">
-            {addButton}
+            {!clips.length && addButton}
             {addNote?.failed && (
               <p className="save-state danger-text" role="alert">
                 {addNote.text}
@@ -89,7 +98,6 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
         )}
         {ready && clips.length > 0 && (
           <div className="export-foot clips-foot stack-tight">
-            <p className="muted clips-note">One Premiere file, one 1080×1920 sequence per clip.</p>
             {leftOut.length > 0 && (
               <ul className="clips-left-out muted" aria-label="Left out">
                 {leftOut.map((l) => (
@@ -107,9 +115,10 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
               busyLabel="Exporting…"
               disabled={!goes.length || !!blocked}
               aria-describedby={[blockedId, noneId].filter(Boolean).join(" ") || undefined}
+              title="One Premiere file, one 1080×1920 sequence per clip"
               onClick={() => void exp.run("all")}
             >
-              {`Export all clips (${goes.length})`}
+              {`Export all ${goes.length}`}
             </Button>
           </div>
         )}

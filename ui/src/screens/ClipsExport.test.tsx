@@ -140,7 +140,7 @@ describe("Export this clip", () => {
     const p = await clipPanel();
     const go = await p.findByRole("button", { name: "Export this clip" });
     expect(go).toHaveClass("primary");
-    expect(p.getByRole("button", { name: "Export all clips (1)" })).not.toHaveClass("primary");
+    expect(p.queryByRole("button", { name: /^Export all/ })).toBeNull(); // on the list, not on an open clip
     expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(1);
     a.getClips.mockResolvedValue({ clips: [exported()] });
     fireEvent.click(go);
@@ -159,7 +159,7 @@ describe("Export this clip", () => {
     // back on the list, its row says Exported
     fireEvent.click(p.getByRole("link", { name: "‹ All clips" }));
     const l = await listPanel();
-    expect(await within(await l.findByRole("listitem", { name: "Song 1 · Drop 1" })).findByText("Exported")).toBeInTheDocument();
+    expect(await within(await l.findByRole("listitem", { name: "Song 1 · Drop 1" })).findByTitle("Exported")).toHaveClass("clip-dot", "ok");
   });
 
   it("is off with the reason shown when the clip is too long", async () => {
@@ -213,7 +213,13 @@ describe("Export this clip", () => {
   });
 });
 
-describe("Export all clips with a clip open", () => {
+/** with clips, Add a clip for every drop is in the list panel's ⋯ */
+async function addEvery(l: ReturnType<typeof within>) {
+  fireEvent.click(await l.findByRole("button", { name: "Clips actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add a clip for every drop" }));
+}
+
+describe("Export all from the list", () => {
   it("exports every clip and lists the ones it left out, in plain words", async () => {
     a.getClips.mockResolvedValue({ clips: [clip(), tooLong, tooShort] });
     a.exportClips.mockResolvedValue(
@@ -225,14 +231,15 @@ describe("Export all clips with a clip open", () => {
         ],
       }),
     );
-    renderAt();
-    const p = await clipPanel();
-    fireEvent.click(await p.findByRole("button", { name: "Export all clips (1)" }));
+    renderAt("/p/p1/clips");
+    const p = await listPanel();
+    fireEvent.click(await p.findByRole("button", { name: "Export all 1" }));
     await waitFor(() => expect(a.exportClips).toHaveBeenCalledWith("p1", "all"));
     const res = within(await p.findByRole("status", { name: "Export result" }));
     expect(res.getByText("SET 012 clips 2026-11-18 2141.xml")).toBeInTheDocument();
-    expect(res.getByText("“Song 1 · 0:12–1:36” is left out (Too long for a Reel: 1:24).")).toBeInTheDocument();
-    expect(res.getByText("“Song 2 · 3:00–3:11” is left out (Too short: 0:11).")).toBeInTheDocument();
+    // the list already names what's left out and why: the result doesn't say it twice
+    expect(p.getByText("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.")).toBeInTheDocument();
+    expect(res.queryByText(/Song 1 · 0:12–1:36/)).toBeNull();
   });
 });
 
@@ -277,11 +284,11 @@ describe("the list's export (carried review fixes)", () => {
     a.exportClips.mockResolvedValueOnce(answer({ path: ALL_FILE, exported: ["c", "d"] }));
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "Export all clips (2)" }));
+    fireEvent.click(await l.findByRole("button", { name: "Export all 2" }));
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
     // a second export: the old result goes as it starts
     a.exportClips.mockImplementationOnce(() => new Promise<ClipsExportResult>((r) => (finish = r)));
-    fireEvent.click(l.getByRole("button", { name: /Export all clips/ }));
+    fireEvent.click(l.getByRole("button", { name: /^Export all/ }));
     await waitFor(() => expect(l.queryByRole("status", { name: "Export result" })).toBeNull());
     act(() => finish(answer({ path: ALL_FILE, exported: ["c", "d"] })));
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
@@ -297,9 +304,9 @@ describe("the list's export (carried review fixes)", () => {
     renderAt("/p/p1/clips");
     const l = await listPanel();
     a.getClips.mockResolvedValue({ clips: two.map((x) => ({ ...x, export_state: "current" as const, has_edit: true, last_export: { path: ALL_FILE, at: "t", fingerprint: "f" } })) });
-    fireEvent.click(await l.findByRole("button", { name: "Export all clips (2)" }));
+    fireEvent.click(await l.findByRole("button", { name: "Export all 2" }));
     expect(await l.findByRole("status", { name: "Export result" })).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Song 2 · Drop 1" })).getByText("Exported")).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("listitem", { name: "Song 2 · Drop 1" })).getByTitle("Exported")).toBeInTheDocument());
     expect(l.getByRole("status", { name: "Export result" })).toBeInTheDocument();
   });
 
@@ -307,11 +314,11 @@ describe("the list's export (carried review fixes)", () => {
     a.getClips.mockResolvedValue({ clips: two });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    const go = await l.findByRole("button", { name: "Export all clips (2)" });
+    const go = await l.findByRole("button", { name: "Export all 2" });
     loseEngine();
     await waitFor(() => expect(go).toBeDisabled());
     expect(go).toHaveAccessibleDescription("Reconnecting to the engine…");
-    expect(l.getByRole("button", { name: "+ Add a clip for every drop" })).toHaveAccessibleDescription("Reconnecting to the engine…");
+    expect(l.getByRole("button", { name: "Clips actions" })).toBeDisabled(); // Add a clip for every drop is in it
     expect(l.getByText("Reconnecting to the engine…")).toBeVisible();
   });
 
@@ -320,7 +327,7 @@ describe("the list's export (carried review fixes)", () => {
     a.patchClips.mockResolvedValueOnce({ clips: two, added: [], existing: null });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "+ Add a clip for every drop" }));
+    await addEvery(l);
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Every drop already has a clip."));
   });
 
@@ -329,7 +336,7 @@ describe("the list's export (carried review fixes)", () => {
     a.patchClips.mockResolvedValueOnce({ clips: [], added: [], existing: null });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "+ Add a clip for every drop" }));
+    fireEvent.click(await l.findByRole("button", { name: "A clip for every drop" }));
     expect(await l.findByText("No drops yet. Find drops first.", { exact: false })).toBeVisible();
     expect(l.getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
     expect(screen.getByTestId("tl-live")).not.toHaveTextContent("Every drop already has a clip.");
@@ -340,7 +347,7 @@ describe("the list's export (carried review fixes)", () => {
     a.patchClips.mockRejectedValueOnce(new ApiError(409, "no_analysis", "Wait for the music analysis to finish, then try again."));
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "+ Add a clip for every drop" }));
+    await addEvery(l);
     const alert = await l.findByRole("alert");
     expect(alert).toHaveTextContent("Wait for the music analysis to finish, then add the clips.");
     expect(alert).not.toHaveTextContent("Try again");
@@ -351,7 +358,7 @@ describe("the list's export (carried review fixes)", () => {
     a.patchClips.mockResolvedValueOnce({ clips: two, added: null, existing: null });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "+ Add a clip for every drop" }));
+    await addEvery(l);
     await waitFor(() => expect(a.patchClips).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.getByTestId("tl-live")).not.toHaveTextContent("Every drop already has a clip.");

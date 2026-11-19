@@ -9,10 +9,8 @@ import { Link } from "react-router-dom";
 import type { AnalysisData, Camera, Clip, EditNote, EditView } from "../../api/types";
 import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
 import {
-  exportableClips,
   exportThisWhy,
   FADE_OUT_FLOOR,
-  NOTHING_TO_EXPORT,
 } from "../../lib/clipsStep";
 import { energyWord } from "../../lib/editPanel";
 import { secs } from "../../lib/exportPanel";
@@ -107,12 +105,9 @@ export function motionLine(view: EditView, level: Level, data: Data): string {
   return [what, r.source === "cut" ? "this cut" : from ? `from ${from}` : null].filter(Boolean).join(" · ");
 }
 
-const STEPS: { d: number; label: string; name: string }[] = [
-  { d: -BEATS_PER_BAR, label: "⏮ bar", name: "1 bar earlier" },
-  { d: -1, label: "◀ beat", name: "1 beat earlier" },
-  { d: 1, label: "beat ▶", name: "1 beat later" },
-  { d: BEATS_PER_BAR, label: "bar ⏭", name: "1 bar later" },
-];
+/** the Length choices, in bars (the current length joins them when it is none of these) */
+const LENGTH_BARS = [8, 12, 16, 24];
+
 
 /** The fade out's presets (s); the engine takes 0 to 4 s in half seconds. */
 const FADE_OUT_PRESETS = [0, 1, 2, 3, 4];
@@ -189,23 +184,7 @@ export function ClipPanel(p: Props) {
     const thisWhy = reason === STALE_TEXT && stale ? null : reason;
     const waitWhy = edit || p.blocked ? null : p.making ? `${uid}-making` : p.loadFailed ? `${uid}-loadfail` : p.failed ? `${uid}-failed` : `${uid}-loading`;
     const thisIds = [thisWhy ? `${uid}-this` : null, reason && !thisWhy ? `${uid}-stale` : null, waitWhy, blockedId].filter(Boolean).join(" ") || undefined;
-    const goes = exportableClips(p.hook.clips).length;
-    const row = (edge: ClipEdge) => {
-      const name = edge === "start" ? "Start" : "End";
-      return (
-        <div className="row clip-length-row" role="group" aria-label={name}>
-          <span className="muted clip-length-name">{name}</span>
-          <span className="mono clip-length-time">{tenths(edge === "start" ? span.start : span.end)}</span>
-          <span className="clip-nudge">
-            {STEPS.map((s) => (
-              <button key={s.d} type="button" className="btn sm" aria-label={`${name} ${s.name}`} title={`${name} ${s.name}`} disabled={off} aria-describedby={blockedId} onClick={() => p.onLength(edge, s.d)}>
-                {s.label}
-              </button>
-            ))}
-          </span>
-        </div>
-      );
-    };
+    const bars = p.bars ?? clip.bars ?? null;
     const section = (which: "cuts" | "motion", title: string, line: string | null, ladder: ReactNode) => (
       <div className="stack-tight">
         <button type="button" className="btn ghost clip-ladder-toggle" aria-expanded={open === which} aria-controls={`${uid}-${which}`} onClick={() => setOpen((o) => (o === which ? null : which))}>
@@ -226,7 +205,7 @@ export function ClipPanel(p: Props) {
           <h2 className="side-title" tabIndex={-1}>
             {clip.name}
           </h2>
-          <p className="muted mono-times">{clipOpenLine(span, p.bars ?? clip.bars, p.dropT)}</p>
+          <p className="muted mono-times">{clipOpenLine(span, p.bars ?? clip.bars, null)}</p>
         </div>
         {p.blocked && <Why id={blockedId!}>{p.blocked}</Why>}
         {p.loadFailed && (
@@ -271,9 +250,25 @@ export function ClipPanel(p: Props) {
           </Notice>
         ))}
         <div className="stack-tight clip-section">
-          <h3 className="side-sub">Length</h3>
-          {row("start")}
-          {row("end")}
+          <h3 className="side-sub" title="Or drag the clip's ends on the timeline; [ and ] move them a bar">
+            Length
+          </h3>
+          {bars !== null ? (
+            <div className="row clip-length-pick">
+              <Segmented
+                label="Length in bars"
+                size="sm"
+                value={bars}
+                disabled={off}
+                describedBy={blockedId}
+                options={[...new Set([...LENGTH_BARS, bars])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: `${n} bars` }))}
+                onChange={(n) => p.onLength("end", (n - bars) * BEATS_PER_BAR)}
+              />
+              <span className="muted">bars</span>
+            </div>
+          ) : (
+            <p className="mono muted">{`${tenths(span.start)} – ${tenths(span.end)}`}</p>
+          )}
           {p.stopNote && (
             <p className="muted help" role="status">
               {p.stopNote}
@@ -306,16 +301,6 @@ export function ClipPanel(p: Props) {
             onClick={() => void exp.run([clip.id])}
           >
             Export this clip
-          </Button>
-          {!goes && <Why id={`${uid}-none`}>{NOTHING_TO_EXPORT}</Why>}
-          <Button
-            busy={exp.exporting === "all"}
-            busyLabel="Exporting…"
-            disabled={!goes || !!p.blocked || !!exp.exporting}
-            aria-describedby={[goes ? null : `${uid}-none`, blockedId].filter(Boolean).join(" ") || undefined}
-            onClick={() => void exp.run("all")}
-          >
-            {`Export all clips (${goes})`}
           </Button>
         </div>
       </>

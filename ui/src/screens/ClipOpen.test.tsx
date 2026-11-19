@@ -124,7 +124,7 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     expect(await p.findByRole("heading", { name: "Song 1 · Drop 1" })).toBeInTheDocument();
-    expect(await p.findByText("0:42 · 21 bars · drop at 0:04")).toBeInTheDocument();
+    expect(await p.findByText("0:42 · 21 bars")).toBeInTheDocument();
     expect(a.clipEdit).toHaveBeenCalledWith("p1", "c");
     expect(await screen.findByText("This clip’s cuts")).toBeInTheDocument();
     expect(screen.getByText("This clip’s Motion")).toBeInTheDocument();
@@ -150,7 +150,7 @@ describe("one clip open", () => {
     await screen.findByText("This clip’s cuts");
     fireEvent.keyDown(end, { key: "ArrowRight" });
     await waitFor(() => expect(spanOps()).toEqual([[{ op: "set_span", start: 406, end: 448.5 }]]));
-    expect(await screen.findByText("0:42 · 21.25 bars · drop at 0:04")).toBeInTheDocument();
+    expect(await screen.findByText("0:42 · 21.25 bars")).toBeInTheDocument();
     fireEvent.keyDown(await handle("Start"), { key: "ArrowLeft", shiftKey: true });
     await waitFor(() => expect(spanOps()[1]).toEqual([{ op: "set_span", start: 404, end: 448.5 }]));
   });
@@ -162,9 +162,22 @@ describe("one clip open", () => {
     const p = await panel();
     fireEvent.keyDown(await handle("End"), { key: "ArrowRight" });
     expect(await p.findByText("A Reel is 60 s at most")).toBeInTheDocument();
-    fireEvent.click(p.getByRole("button", { name: "Start 1 beat earlier" }));
+    key("BracketLeft", { key: "[" }); // [ : the start a beat earlier
     await act(async () => {});
     expect(c.patchShots).not.toHaveBeenCalled();
+  });
+
+  it("Length is a choice of bars: the current 21 shows chosen among 8 12 16 24, and 24 moves the end by 3 bars", async () => {
+    renderAt();
+    const p = await panel();
+    await screen.findByText("This clip’s cuts");
+    const g = within(await p.findByRole("radiogroup", { name: "Length in bars" }));
+    expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["8", "12", "16", "21", "24"]);
+    expect(g.getByRole("radio", { name: "21" })).toHaveAttribute("aria-checked", "true");
+    expect(p.queryByRole("button", { name: /1 (bar|beat) (earlier|later)/ })).toBeNull();
+    fireEvent.click(g.getByRole("radio", { name: "24" }));
+    await waitFor(() => expect(spanOps()[0]).toEqual([{ op: "set_span", start: 406, end: 454 }]));
+    expect(await p.findByText("0:48 · 24 bars")).toBeInTheDocument();
   });
 
   it("[ and ] move the start and end handle a beat, ⇧ a bar", async () => {
@@ -181,14 +194,14 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "End 1 bar later" }));
-    expect(await p.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
+    expect(await p.findByText("0:44 · 22 bars")).toBeInTheDocument();
     key("KeyZ", { key: "z", metaKey: true });
     await waitFor(() => expect(spanOps()).toHaveLength(2));
     const [restore] = spanOps()[1];
     expect(restore.op).toBe("restore");
     expect(restore.op === "restore" && restore.edit.shots).toEqual(SHOTS);
-    expect(await p.findByText("0:42 · 21 bars · drop at 0:04")).toBeInTheDocument();
+    expect(await p.findByText("0:42 · 21 bars")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Undid: Change the clip's length."));
   });
 
@@ -196,8 +209,8 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "End 1 bar later" }));
-    expect(await p.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
+    expect(await p.findByText("0:44 · 22 bars")).toBeInTheDocument();
     c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value); // the clip's edit as the change left it
     key("Escape");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
@@ -213,15 +226,15 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "End 1 bar later" }));
-    expect(await p.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    key("BracketRight", { key: "}", shiftKey: true }); // ⇧] : the end a bar later
+    expect(await p.findByText("0:44 · 22 bars")).toBeInTheDocument();
     c.getEdit.mockReturnValue(c.patchShots.mock.results[0].value);
     key("Escape");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
-    fireEvent.click(await screen.findByRole("button", { name: "Open Song 1 · Drop 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open Song 1 · Drop 1, / }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips\/c$/));
     const back = await panel();
-    expect(await back.findByText("0:44 · 22 bars · drop at 0:04")).toBeInTheDocument();
+    expect(await back.findByText("0:44 · 22 bars")).toBeInTheDocument();
     key("KeyZ", { key: "z", metaKey: true });
     await waitFor(() => expect(spanOps()).toHaveLength(2));
     expect(spanOps()[1][0].op).toBe("restore");
@@ -230,10 +243,10 @@ describe("one clip open", () => {
 
   it("a clip op does not ask for the set's edit again or change it", async () => {
     renderAt();
-    const p = await panel();
+    await panel();
     await screen.findByText("This clip’s cuts");
     const loads = a.getEdit.mock.calls.length;
-    fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
+    key("BracketRight", { key: "]" }); // ] : the end a beat later
     await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
     await act(async () => {});
     expect(a.getEdit.mock.calls.length).toBe(loads);
@@ -288,7 +301,7 @@ describe("one clip open", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "Start 1 beat later" }));
+    fireEvent.keyDown(await handle("Start"), { key: "ArrowRight" }); // the start a beat later
     expect(await p.findByText("Cut 1 was set by hand and is now outside the clip. Undo to keep it.")).toBeInTheDocument();
   });
 });
@@ -319,7 +332,7 @@ describe("the 15 s stop", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "End 1 beat earlier" }));
+    fireEvent.keyDown(await handle("End"), { key: "ArrowLeft" }); // the end a beat earlier
     expect(await p.findByText("A Reel is at least 15 s")).toBeInTheDocument();
     await act(async () => {});
     expect(c.patchShots).not.toHaveBeenCalled();
@@ -338,7 +351,7 @@ describe("review fixes", () => {
     await waitFor(() => expect(c.generateEdit).toHaveBeenCalledTimes(2));
     expect(c.generateEdit.mock.calls[1][0]).toEqual({ copy: true });
     await waitFor(() => expect(p.queryByText("Couldn't make this clip's cuts.")).toBeNull());
-    expect(await p.findByRole("button", { name: "End 1 beat later" })).toBeEnabled();
+    for (const r of within(await p.findByRole("radiogroup", { name: "Length in bars" })).getAllByRole("radio")) expect(r).toBeEnabled();
   });
 
   it("a failed Re-cut says so and Try again re-cuts again", async () => {
@@ -358,7 +371,7 @@ describe("review fixes", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
+    key("BracketRight", { key: "]" }); // ] : the end a beat later
     expect(await p.findByText("There's no beat there.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("There's no beat there."));
   });
@@ -370,7 +383,7 @@ describe("review fixes", () => {
     renderAt();
     const p = await panel();
     await screen.findByText("This clip’s cuts");
-    fireEvent.click(p.getByRole("button", { name: "End 1 beat later" }));
+    key("BracketRight", { key: "]" }); // ] : the end a beat later
     await waitFor(() => expect(c.patchShots).toHaveBeenCalledTimes(1));
     const lane = await screen.findByRole("group", { name: "Cuts" });
     fireEvent.pointerDown(lane, { clientX: 500, pointerId: 1 });
@@ -421,16 +434,21 @@ describe("review fixes", () => {
     await waitFor(() => expect(a.getFraming).toHaveBeenCalledWith("p1"));
   });
 
-  it("has a Framing section for the camera on screen, and F shows the phone buttons", async () => {
+  it("has a Framing section for the camera on screen; ← → on the focused window frame it; F shows the phone buttons", async () => {
     renderAt();
     const p = await panel();
     const framing = within(await p.findByRole("group", { name: "Framing" }));
     expect(framing.getByText("Cam 1")).toBeInTheDocument();
-    expect(framing.getByText("· for every clip")).toBeInTheDocument();
+    expect(framing.queryByRole("button", { name: /Move the window/ })).toBeNull();
     expect(framing.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
-    a.patchFraming.mockResolvedValue({ framing: { c1: { mode: "fixed", x: 0.52 } }, people: {} });
-    fireEvent.click(framing.getByRole("button", { name: "Move the window right" }));
-    await waitFor(() => expect(a.patchFraming).toHaveBeenCalledWith("p1", { c1: { x: 0.52 } }));
+    a.patchFraming.mockResolvedValue({ framing: { c1: { mode: "fixed", x: 0.55 } }, people: {} });
+    const win = await screen.findByTestId("vertical-window");
+    win.focus();
+    fireEvent.keyDown(win, { key: "ArrowRight" });
+    await waitFor(() => expect(a.patchFraming).toHaveBeenCalledTimes(1));
+    const [pid, body] = a.patchFraming.mock.calls[0] as [string, Record<string, { x: number }>];
+    expect(pid).toBe("p1");
+    expect(body.c1.x).toBeGreaterThan(0.5);
     const box = screen.getByRole("checkbox", { name: "Show phone buttons" });
     expect(box).not.toBeChecked();
     key("KeyF", { key: "f" });
@@ -442,7 +460,7 @@ describe("review fixes", () => {
     const p = await panel();
     const framing = within(await p.findByRole("group", { name: "Framing" }));
     a.patchFraming.mockRejectedValue(new ApiError(409, "refused", "", "Cam 1 is not in this project."));
-    fireEvent.click(framing.getByRole("button", { name: "Move the window right" }));
+    fireEvent.keyDown(await screen.findByTestId("vertical-window"), { key: "ArrowRight" });
     expect(await framing.findByRole("alert")).toHaveTextContent("Couldn't change the framing.");
     expect(framing.getByText("Cam 1 is not in this project.")).toBeInTheDocument();
   });
@@ -469,7 +487,7 @@ describe("review fixes", () => {
     key("ArrowRight", { key: "ArrowRight", shiftKey: true }); // 5 frames on, still inside the clip
     await waitFor(() => expect(ph()).toBeGreaterThan(406));
     const inside = ph();
-    fireEvent.click(await screen.findByRole("button", { name: "Open Song 1 · Drop 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Open Song 1 · Drop 1, / }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/c"));
     await panel();
     await screen.findByTestId("clip-handles");

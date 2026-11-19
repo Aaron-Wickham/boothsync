@@ -24,17 +24,16 @@ function mount(t: FramingTarget, blocked: string | null = null) {
 }
 
 describe("FramingSection", () => {
-  it("frames the camera for every clip: Fixed | Follow the DJ, ◀ ▶ and the strip", () => {
+  it("frames the camera: Fixed | Follow the DJ and the strip; no ◀ ▶ (the window is dragged on the video), the note is the heading's tip", () => {
     const f = mount(target());
-    expect(screen.getByText("· for every clip")).toBeInTheDocument();
+    expect(screen.queryByText("· for every clip")).toBeNull();
     expect(screen.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Follow the DJ" }));
     expect(f.onMode).toHaveBeenCalledWith("follow");
-    fireEvent.click(screen.getByRole("button", { name: "Move the window left" }));
-    fireEvent.click(screen.getByRole("button", { name: "Move the window right" }));
-    expect(f.onStep.mock.calls).toEqual([[-1], [1]]);
+    expect(screen.queryByRole("button", { name: /Move the window/ })).toBeNull();
     expect(screen.getByTestId("strip-window").style.left).toBe("34%");
-    expect(screen.getByText("Dragging the picture frames GOPRO 2 in every clip.")).toBeInTheDocument();
+    expect(screen.queryByText("Dragging the picture frames GOPRO 2 in every clip.")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Framing" })).toHaveAttribute("title", "Dragging the picture frames GOPRO 2 in every clip.");
     expect(screen.queryByText(/This cut/)).toBeNull();
   });
 
@@ -84,7 +83,7 @@ describe("FramingSection", () => {
 
   it("is off with the reason while framing can't change", () => {
     mount(target(), "The engine isn't running.");
-    expect(screen.getByRole("button", { name: "Move the window left" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Fixed" })).toBeDisabled();
     expect(screen.getByText("The engine isn't running.")).toBeInTheDocument();
   });
 

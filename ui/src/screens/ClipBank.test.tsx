@@ -147,7 +147,7 @@ describe("Add as clip", () => {
     expect(playhead()).toBe(before);
     // the list shows the row, with its length
     const tab = await openClips();
-    expect(tab.getByRole("button", { name: /^Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22, Not exported yet$/ })).toBeInTheDocument();
+    expect(tab.getByRole("button", { name: /^Open Song 1 · Drop 1, Song 1, 24 bars, 0:06:34 to 0:07:22, Not exported yet$/ })).toBeInTheDocument();
     expect(tab.getByRole("listitem")).toHaveAttribute("aria-current", "true"); // the new row is the current one
   });
 
@@ -164,7 +164,7 @@ describe("Add as clip", () => {
     fireEvent.click(s.getByRole("button", { name: "Show in clips" }));
     expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     await waitFor(() => expect(stepLink("Clips")).toHaveAttribute("aria-current", "page"));
-    await waitFor(() => expect(list().getByRole("button", { name: /^Song 1 · Drop 1, / })).toHaveFocus());
+    await waitFor(() => expect(list().getByRole("button", { name: /^Open Song 1 · Drop 1, / })).toHaveFocus());
   });
 
   it("when the engine answers existing (a race), the row is selected and the announcement says so", async () => {
@@ -269,7 +269,8 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     // Clips spec §5.1: clips are vertical Reels now, not kept for later; the way in is Add a clip for every drop
-    expect(await tab.findByText("No clips yet. Add a clip for every drop below, or select a drop and press C.")).toBeInTheDocument();
+    expect(await tab.findByText("No clips yet.")).toBeInTheDocument();
+    expect(tab.getByRole("button", { name: "A clip for every drop" })).toBeInTheDocument();
     expect(stepLink("Clips")).toHaveAttribute("aria-current", "page");
   });
 
@@ -279,7 +280,7 @@ describe("Clips step", () => {
     const tab = await openClips();
     expect(await tab.findByText("Couldn't load clips.")).toBeInTheDocument();
     fireEvent.click(tab.getByRole("button", { name: "Try again" }));
-    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1/ })).toBeInTheDocument();
+    expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1/ })).toBeInTheDocument();
   });
 
   it("the step is in the address, and ⇧C flips between Clips and the step it came from", async () => {
@@ -311,11 +312,10 @@ describe("Clips step", () => {
     const tab = await openClips();
     const rows = await tab.findAllByRole("listitem");
     // Clips spec §5.1: each row reads its name, "0:48 · 24 bars" and its state; the song and times stay in its accessible name
-    expect(rows.map((r) => within(r).getByRole("button", { name: /,/ }).textContent)).toEqual([
-      "Song 1 · Drop 10:48 · 24 barsNot exported yet",
-      "Late0:48 · 24 barsNot exported yet",
-    ]);
-    expect(within(rows[1]).getByRole("button", { name: "Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
+    // each tile reads its name and "0:48 · 24 bars"; the state is its dot (title) and ends its button's name
+    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1 · Drop 10:48 · 24 bars", "Late0:48 · 24 bars"]);
+    expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
+    expect(within(rows[1]).getByTitle("Not exported yet")).toHaveClass("clip-dot");
     expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();
     expect(within(rows[1]).queryByText(/drop is gone/)).toBeNull();
   });
@@ -334,14 +334,14 @@ describe("Clips step", () => {
     expect(tab.queryByRole("textbox")).toBeNull();
     expect(a.patchClips).not.toHaveBeenCalled();
     // R on the focused row
-    list().getByRole("button", { name: /^Song 1 · Drop 1/ }).focus();
-    fireEvent.keyDown(list().getByRole("button", { name: /^Song 1 · Drop 1/ }), { key: "r", code: "KeyR" });
+    list().getByRole("button", { name: /^Open Song 1 · Drop 1/ }).focus();
+    fireEvent.keyDown(list().getByRole("button", { name: /^Open Song 1 · Drop 1/ }), { key: "r", code: "KeyR" });
     input = tab.getByRole("textbox", { name: "Clip name" });
     fireEvent.change(input, { target: { value: "Warehouse opener" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "rename", id: "c1", name: "Warehouse opener" }]));
     await waitFor(() => expect(live()).toHaveTextContent("Renamed clip to Warehouse opener."));
-    expect(await tab.findByRole("button", { name: /^Warehouse opener, / })).toBeInTheDocument();
+    expect(await tab.findByRole("button", { name: /^Open Warehouse opener, / })).toBeInTheDocument();
   });
 
   it("a renamed drop clip whose drop is gone hints the name the engine would give", async () => {
@@ -373,7 +373,7 @@ describe("Clips step", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "rename", id: "c1", name: null }]));
     await waitFor(() => expect(live()).toHaveTextContent("Renamed clip to Song 1 · Drop 1."));
-    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+    expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeInTheDocument();
   });
 
   it("a name over 80 characters is refused with the reason and the old name stays", async () => {
@@ -389,7 +389,7 @@ describe("Clips step", () => {
     expect(a.patchClips).not.toHaveBeenCalled();
     expect(tab.getByRole("textbox", { name: "Clip name" })).toBeInTheDocument(); // stays open
     fireEvent.keyDown(tab.getByRole("textbox", { name: "Clip name" }), { key: "Escape" });
-    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+    expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeInTheDocument();
   });
 
   it("a 400 from the engine reads the same, and the old name is back", async () => {
@@ -404,7 +404,7 @@ describe("Clips step", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(await tab.findByText("Not saved. Names can be up to 80 characters.")).toBeInTheDocument();
     fireEvent.keyDown(tab.getByRole("textbox", { name: "Clip name" }), { key: "Escape" });
-    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+    expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeInTheDocument();
   });
 
   it("delete takes the row, announces it, moves focus on; ⌘Z brings it back", async () => {
@@ -414,31 +414,33 @@ describe("Clips step", () => {
     a.patchClips.mockResolvedValueOnce(result([c2])).mockResolvedValueOnce(result([c1, c2]));
     renderScreen();
     const tab = await openClips();
-    const row = await tab.findByRole("button", { name: /^Song 1 · Drop 1, / });
+    const row = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
     row.focus();
     fireEvent.keyDown(row, { key: "Delete", code: "Delete" });
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "remove", id: "c1" }]));
     await waitFor(() => expect(live()).toHaveTextContent("Deleted clip Song 1 · Drop 1. ⌘Z brings it back."));
-    expect(tab.queryByRole("button", { name: /^Song 1 · Drop 1, / })).toBeNull();
-    await waitFor(() => expect(tab.getByRole("button", { name: /^Late, / })).toHaveFocus());
+    expect(tab.queryByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeNull();
+    await waitFor(() => expect(tab.getByRole("button", { name: /^Open Late, / })).toHaveFocus());
     undoKey();
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(2));
     expect((a.patchClips.mock.calls[1][1][0] as { op: string; clips: { id: string }[] }).op).toBe("restore");
     expect((a.patchClips.mock.calls[1][1][0] as { clips: { id: string }[] }).clips.map((c) => c.id)).toEqual(["c1", "c2"]);
-    expect(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / })).toBeInTheDocument();
+    expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeInTheDocument();
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Delete clip."));
   });
 
-  it("↑ ↓ move through the rows without moving the playhead", async () => {
+  it("← → move through the tiles without moving the playhead (↑ ↓ go a row of two)", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
     renderScreen();
     const tab = await openClips();
-    const first = await tab.findByRole("button", { name: /^Song 1 · Drop 1, / });
+    const first = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
     first.focus();
     const before = playhead();
-    fireEvent.keyDown(first, { key: "ArrowDown", code: "ArrowDown" });
-    expect(tab.getByRole("button", { name: /^Late, / })).toHaveFocus();
-    fireEvent.keyDown(tab.getByRole("button", { name: /^Late, / }), { key: "ArrowUp", code: "ArrowUp" });
+    fireEvent.keyDown(first, { key: "ArrowDown", code: "ArrowDown" }); // no tile a row below
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowRight", code: "ArrowRight" });
+    expect(tab.getByRole("button", { name: /^Open Late, / })).toHaveFocus();
+    fireEvent.keyDown(tab.getByRole("button", { name: /^Open Late, / }), { key: "ArrowLeft", code: "ArrowLeft" });
     expect(first).toHaveFocus();
     expect(playhead()).toBe(before);
   });
@@ -448,7 +450,8 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     expect(playhead()).toBe(0);
-    fireEvent.click(await tab.findByRole("button", { name: /^Opener, / }));
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Opener" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Jump to" }));
     await waitFor(() => expect(playhead()).toBe(150));
     const insp = await screen.findByRole("region", { name: "Cut details" });
     expect(within(insp).getByRole("heading", { level: 2 })).toHaveTextContent("2 cuts selected");
@@ -462,7 +465,8 @@ describe("Clips step", () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1", { start: 320, end: 500 })] });
     renderScreen();
     const tab = await openClips();
-    fireEvent.click(await tab.findByRole("button", { name: /^Song 1 · Drop 1, / }));
+    fireEvent.click(await tab.findByRole("button", { name: "Actions for Song 1 · Drop 1" }));
+    fireEvent.click(tab.getByRole("menuitem", { name: "Jump to" }));
     await waitFor(() => expect(playhead()).toBe(320));
     expect(await screen.findByRole("heading", { level: 2, name: "2 parts selected" })).toBeInTheDocument();
   });

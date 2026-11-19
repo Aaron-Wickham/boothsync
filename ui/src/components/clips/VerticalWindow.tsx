@@ -27,6 +27,9 @@ interface Props {
 
 const pct = (f: number) => `${f * 100}%`;
 
+/** ← → move the window this share of the picture */
+const KEY_STEP = 0.05;
+
 export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onCommit, blocked }: Props) {
   const { window: w, followed, holding, dragNote } = view;
   const drag = useRef<{ id: number; x0: number; width: number; from: number; x: number } | null>(null);
@@ -47,6 +50,16 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       data-testid="vertical-window"
       role="img"
       aria-label={`${PREMIERE_CHIP}. ${blocked ?? dragNote}`}
+      aria-keyshortcuts="ArrowLeft ArrowRight"
+      // the window moves with ← → too (a twentieth of the picture), so framing needs no buttons
+      tabIndex={blocked ? -1 : 0}
+      onKeyDown={(e) => {
+        if (blocked || e.altKey || e.metaKey || e.ctrlKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const x = xAfterDrag(startX, (e.key === "ArrowRight" ? 1 : -1) * KEY_STEP);
+        if (x !== startX) onCommit(x);
+      }}
       onPointerDown={(e) => {
         if (blocked || e.button !== 0) return;
         const r = e.currentTarget.getBoundingClientRect();
