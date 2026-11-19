@@ -1567,7 +1567,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(strip()).toHaveTextContent("No clips yet");
     expect(within(strip()).queryByRole("button")).toBeNull();
-    const add = within(panel).getByRole("button", { name: "+ Add a clip for every drop" });
+    const add = within(panel).getByRole("button", { name: "A clip for every drop" });
     expect(add).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
     fireEvent.click(within(await screen.findByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
@@ -1587,7 +1587,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Song map details" })).getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument());
     expect(within(strip()).queryByRole("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "+ Add a clip for every drop" })).not.toHaveClass("primary");
+    expect(screen.getByRole("button", { name: "A clip for every drop" })).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 
@@ -1601,10 +1601,13 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     vi.spyOn(api, "getClips").mockResolvedValueOnce({ clips: [c("a", 100)] }).mockResolvedValue({ clips: [c("a", 100), c("b", 300)] });
     const { unmount } = renderScreen("/p/p1/clips");
     const panel = await screen.findByRole("region", { name: "Clips" });
-    expect(await within(panel).findByText("1 clip")).toBeInTheDocument();
+    const head = () => screen.getByRole("heading", { name: "Clips" }).parentElement!;
+    await within(panel).findByRole("listitem", { name: "Clip a" });
+    expect(head()).toHaveTextContent(/^Clips1/);
     unmount();
     renderScreen("/p/p1/clips");
-    expect(await within(await screen.findByRole("region", { name: "Clips" })).findByText("2 clips")).toBeInTheDocument();
+    await within(await screen.findByRole("region", { name: "Clips" })).findByRole("listitem", { name: "Clip b" });
+    expect(head()).toHaveTextContent(/^Clips2/);
   });
 
   it("⇧C works while the edit is still loading", async () => {

@@ -10,7 +10,6 @@ import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
 import { clipLengthLine, clipRowState } from "../lib/clipsStep";
 import type { ClipUi } from "../lib/useClipBank";
 import type { ClipsHook } from "../lib/useClips";
-import { Button } from "../ui/Button";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
 // ---- the Clips list ---------------------------------------------------------------------------------------
@@ -115,6 +114,9 @@ function ClipThumb({ projectId, clip, color }: { projectId: string; clip: Clip; 
   );
 }
 
+/** The tile grid is two across (styles: .clip-list). */
+const GRID_COLS = 2;
+
 export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay, onOpen, thumbColor, say, focusReq }: ListProps) {
   const rows = [...hook.clips].sort(byStart);
   const root = useRef<HTMLDivElement>(null);
@@ -166,10 +168,12 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
     const id = row?.dataset.clipId;
     const c = rows.find((r) => r.id === id);
     if (!c) return;
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       e.stopPropagation();
-      const n = rows[rows.indexOf(c) + (e.key === "ArrowDown" ? 1 : -1)];
+      // a grid of tiles, two across: ← → move one, ↑ ↓ a row
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? GRID_COLS : -GRID_COLS;
+      const n = rows[rows.indexOf(c) + step];
       if (n) focusRow(n.id);
     } else if (e.key === "Enter") {
       e.stopPropagation(); // the button's own click jumps
@@ -203,7 +207,7 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
   if (!rows.length)
     return (
       <p ref={empty} tabIndex={-1} className="muted clip-empty">
-        No clips yet. Add a clip for every drop below, or select a drop and press C.
+        No clips yet.
       </p>
     );
   return (
@@ -212,13 +216,14 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
         const cur = isCurrent(c);
         const state = clipRowState(c);
         const menu: MenuItem[] = [
+          { label: "Open", run: () => onOpen(c) },
           { label: "Jump to", run: () => onJump(c) },
           { label: "Play from start", run: () => onPlay(c) },
           { label: "Rename", edit: true, run: () => startRename(c) },
           { label: "Delete", edit: true, danger: true, run: () => void del(c) },
         ];
         return (
-          <div key={c.id} role="listitem" aria-label={c.name} className={`clip-row${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
+          <div key={c.id} role="listitem" aria-label={c.name} className={`clip-row clip-tile${cur ? " current" : ""}`} data-clip-id={c.id} aria-current={cur ? "true" : undefined}>
             <div className="clip-line">
               <ClipThumb projectId={projectId} clip={c} color={thumbColor(c)} />
               {renaming === c.id ? (
@@ -233,16 +238,16 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
                   }}
                 />
               ) : (
-                <button type="button" className="clip-main" aria-label={`${clipLabel(c, data)}, ${state.text}`} onClick={() => onJump(c)} onDoubleClick={() => startRename(c)}>
-                  <span className="clip-name clamp">{c.name}</span>
-                  <span className="clip-facts muted mono-times">{clipLengthLine(c)}</span>
-                  <span className={`clip-state ${state.tone}`}>{state.text}</span>
+                // the whole tile opens the clip (↵ too); Jump to is in its ⋯
+                <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}, ${state.text}`} onClick={() => onOpen(c)} onDoubleClick={() => startRename(c)}>
+                  <span className="clip-cap">
+                    <span className="clip-name clamp">{c.name}</span>
+                    <span className="clip-facts muted mono-times">
+                      {clipLengthLine(c)}
+                      <span className={`clip-dot ${state.tone}`} title={state.text} />
+                    </span>
+                  </span>
                 </button>
-              )}
-              {renaming !== c.id && (
-                <Button size="sm" className="clip-open" aria-label={`Open ${c.name}`} onClick={() => onOpen(c)}>
-                  Open
-                </Button>
               )}
               <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label={`Actions for ${c.name}`} />
             </div>
