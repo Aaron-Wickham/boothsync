@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { ProjectSummary } from "../api/types";
+import type { ProjectHome, ProjectSummary } from "../api/types";
+import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
 import { projectFolder, truncateMiddle } from "../lib/path";
@@ -10,55 +11,99 @@ import { topLayerOpen } from "../ui/layers";
 import { Dialog } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Field } from "../ui/Field";
-import { NextStepStrip } from "../ui/NextStepStrip";
+import { ContextMenu, type MenuItem } from "../ui/Menu";
+import { useToast } from "../ui/Toast";
 
 type Load = { state: "loading" } | { state: "error"; error: ApiError } | { state: "ready"; projects: ProjectSummary[] };
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "unknown", String(e)));
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const PATH_CHARS = 38; // about 280px of 12px mono
+/** Above this many projects the grid gets a name filter. */
+const SEARCH_FROM = 9;
+const PATH_CHARS = 44;
 
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+const STEP_NAME: Record<string, string> = { import: "Import", sync: "Sync", drops: "Drops", cuts: "Cuts", motion: "Motion", export: "Export", clips: "Clips" };
 
-function SyncBadge({ p }: { p: ProjectSummary }) {
-  const s = p.sync_summary;
-  if (!s) return null;
-  const needs = (n: number) => (n === 1 ? "1 needs" : `${n} need`);
-  // "a listen", as Import and the step bar say it (and now Sync)
-  const badges = [
-    s.manual_required > 0 && <span key="o" className="badge manual">{needs(s.manual_required)} offset</span>,
-    s.review > 0 && <span key="r" className="badge review">{needs(s.review)} a listen</span>,
-    s.pending > 0 && <span key="p" className="badge offline">{s.pending} not synced</span>,
-  ].filter(Boolean);
-  if (badges.length) return <>{badges}</>;
-  return s.ok > 0 ? <span className="badge ok">Synced</span> : null;
+/** "just now", "12 min ago", "3 h ago", "yesterday", "5 days ago", else the date. */
+export function ago(iso: string, now = Date.now()): string {
+  const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  if (d === 1) return "yesterday";
+  if (d < 7) return `${d} days ago`;
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-const needsListen = (p: ProjectSummary) => (p.sync_summary ? p.sync_summary.review + p.sync_summary.manual_required : 0);
-
-const PICK_UP = "Pick up where you left off.";
-
-/** The one next move on Projects home: open the newest project, or start one when it can't be opened. */
-function nextStep(projects: ProjectSummary[]) {
-  const newest = projects[0];
-  const online = projects.find((p) => !p.offline);
-  if (!newest.offline) {
-    const n = needsListen(newest);
-    const listen = n > 0 ? ` ${n === 1 ? "1 recording needs" : `${n} recordings need`} a listen.` : "";
-    return { title: PICK_UP, body: `${newest.name} is your newest project.${listen}`, open: newest, primaryIsOpen: true };
-  }
-  if (online) {
-    return { title: PICK_UP, body: `${newest.name} is offline. Connect its drive, or open ${online.name}.`, open: online, primaryIsOpen: false };
-  }
-  return { title: "Your projects are offline.", body: "Connect their drive to open them, or start a new project.", open: null, primaryIsOpen: false };
+/** 1:02:05 or 31:24 */
+export function clock(seconds: number): string {
+  const t = Math.round(seconds);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const ss = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
+
+const lastTouched = (p: ProjectSummary) => p.home?.modified_at ?? p.created_at;
+const openPath = (p: ProjectSummary) => `/p/${p.id}/${p.home?.stage.step ?? "import"}`;
+const thumbUrl = (p: ProjectSummary) => (p.home?.thumb_key ? `/api/projects/${p.id}/thumb?k=${p.home.thumb_key}` : null);
+
+/** The set at a glance: songs as alternating blocks along the music, shown drops as ticks. */
+function SetStrip({ home }: { home: ProjectHome }) {
+  if (!home.strip || !home.strip.songs.length) return <div className="set-strip empty" aria-hidden="true" />;
+  return (
+    <div className="set-strip" aria-hidden="true">
+      {home.strip.songs.map(([a, b], i) => (
+        <span key={`s${i}`} className={`song${i % 2 ? " alt" : ""}`} style={{ left: `${a * 100}%`, width: `${Math.max(0, b - a) * 100}%` }} />
+      ))}
+      {home.strip.drops.map((t, i) => (
+        <span key={`d${i}`} className="drop" style={{ left: `${t * 100}%` }} />
+      ))}
+    </div>
+  );
+}
+
+function Thumb({ p, big }: { p: ProjectSummary; big?: boolean }) {
+  const url = thumbUrl(p);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [url]);
+  const d = p.home?.duration_s;
+  return (
+    <div className={`thumb${big ? " big" : ""}${url && !broken ? "" : " none"}`}>
+      {url && !broken && <img src={url} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+      {d ? <span className="thumb-time mono">{clock(d)}</span> : null}
+    </div>
+  );
+}
+
+function Status({ home }: { home: ProjectHome }) {
+  return (
+    <span className={`home-status tone-${home.stage.tone}`}>
+      <span className="dot" aria-hidden="true" />
+      {home.stage.label}
+    </span>
+  );
+}
+
+const facts = (p: ProjectSummary) => {
+  const h = p.home;
+  const out: string[] = [];
+  if (h?.songs) out.push(plural(h.songs, "song"));
+  if (h?.drops) out.push(plural(h.drops, "drop"));
+  if (p.camera_count) out.push(plural(p.camera_count, "camera"));
+  return out;
+};
 
 export default function ProjectsHome() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; p: ProjectSummary } | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
   const lost = useEngineLost();
+  const toast = useToast();
   // the app bar's project menu sends "New project…" here as ?new=1
   const [search, setSearch] = useSearchParams();
   useEffect(() => {
@@ -67,8 +112,16 @@ export default function ProjectsHome() {
     if (!lost) setCreating(true);
   }, [search, setSearch, lost]);
   const newBtn = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
   const idBase = useId();
+
+  useEffect(() => {
+    let live = true;
+    desktop()?.version().then((v) => live && setVersion(v), () => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   /** `silent` keeps the current list on screen (focus and reconnect refetches). */
   const refresh = useCallback((silent = false) => {
@@ -88,9 +141,15 @@ export default function ProjectsHome() {
   useEngineEvents((e) => e.type === "reconnected" && refresh(true));
 
   const projects = useMemo(
-    () => (load.state === "ready" ? [...load.projects].sort((a, b) => b.created_at.localeCompare(a.created_at)) : []),
+    () => (load.state === "ready" ? [...load.projects].sort((a, b) => lastTouched(b).localeCompare(lastTouched(a))) : []),
     [load],
   );
+  const searchable = projects.length >= SEARCH_FROM;
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return searchable && q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : projects;
+  }, [projects, query, searchable]);
+  const current = projects.find((p) => !p.offline && p.home) ?? null;
 
   // After the dialog closes (opened with N, so nothing to restore focus to), land on "New project".
   const wasCreating = useRef(false);
@@ -105,13 +164,15 @@ export default function ProjectsHome() {
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setCreating(true);
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        // roving focus over the open rows; Enter then follows the focused link natively
-        const links = [...(list.current?.querySelectorAll<HTMLElement>("a.row-link") ?? [])];
+      } else if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        // roving focus over the open cards in reading order; Enter then follows the focused link natively
+        const links = [...(grid.current?.querySelectorAll<HTMLElement>("a.card-link") ?? [])];
         if (!links.length) return;
         e.preventDefault();
         const at = links.indexOf(document.activeElement as HTMLElement);
-        const to = at < 0 ? 0 : Math.min(links.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)));
+        const cols = Math.max(1, getComputedStyle(grid.current!).gridTemplateColumns.split(" ").length);
+        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? cols : -cols;
+        const to = at < 0 ? 0 : Math.min(links.length - 1, Math.max(0, at + step));
         links[to].focus();
       }
     };
@@ -119,130 +180,198 @@ export default function ProjectsHome() {
     return () => window.removeEventListener("keydown", onKey);
   }, [creating, lost, projects]);
 
-  const empty = load.state === "ready" && projects.length === 0;
-  const step = load.state === "ready" && projects.length > 0 ? nextStep(projects) : null;
+  const navigate = useNavigate();
+  const app = desktop();
+  const menuItems = (p: ProjectSummary): MenuItem[] => [
+    ...(!p.offline ? [{ label: "Open", onSelect: () => navigate(openPath(p)) }] : []),
+    ...(app?.reveal ? [{ label: "Show in Finder", disabled: p.offline, onSelect: () => void app.reveal!(p.folder) }] : []),
+    {
+      label: "Copy folder path",
+      onSelect: () =>
+        void navigator.clipboard?.writeText(p.folder).then(
+          () => toast("Folder path copied."),
+          () => toast("Couldn't copy the path."),
+        ),
+    },
+  ];
+  const onContext = (p: ProjectSummary) => (e: ReactMouseEvent) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, p });
+  };
+
   const reasonId = `${idBase}-lost`;
-  const newProject = (primary: boolean) => (
-    <>
-      <button
-        ref={newBtn}
-        className={`btn${primary ? " primary" : ""}`}
-        disabled={lost}
-        aria-describedby={lost ? reasonId : undefined}
-        onClick={() => setCreating(true)}
-      >
-        New project
-      </button>
-      {lost && (
-        <span id={reasonId} className="muted">
-          Can't reach the engine.
-        </span>
-      )}
-    </>
+  const empty = load.state === "ready" && projects.length === 0;
+  const settings = app?.openSettings ? (
+    <button type="button" className="rail-link" onClick={() => void app.openSettings!()}>
+      Settings
+    </button>
+  ) : (
+    <Link className="rail-link" to="/settings">
+      Settings
+    </Link>
   );
 
   return (
-    <main className="screen projects-home">
-      <div className="screen-head">
-        <h1>Projects</h1>
-        {(load.state === "loading" || load.state === "error") && newProject(false)}
+    <main className="screen home">
+      <nav className="home-rail" aria-label="Projects home">
+        <button
+          ref={newBtn}
+          className={`btn lg rail-new${empty ? " primary" : ""}`}
+          disabled={lost}
+          aria-describedby={lost ? reasonId : undefined}
+          aria-keyshortcuts="N"
+          onClick={() => setCreating(true)}
+        >
+          <span aria-hidden="true">＋</span> New project
+          <kbd aria-hidden="true">N</kbd>
+        </button>
+        <div className="rail-links">
+          <span className="rail-link current" aria-current="page">
+            Projects
+          </span>
+          {settings}
+        </div>
+        <div className="rail-foot">
+          <span className={`home-status ${lost ? "tone-review" : "tone-ok"}`} id={reasonId}>
+            <span className="dot" aria-hidden="true" />
+            {lost ? "Can't reach the engine" : "Engine running"}
+          </span>
+          {version && <span className="muted mono">MultiCut {version}</span>}
+        </div>
+      </nav>
+
+      <div className="home-main">
+        <div className="home-head">
+          <h1>Projects</h1>
+          {searchable && (
+            <input
+              className="input home-find"
+              type="search"
+              aria-label="Find a set"
+              placeholder="Find a set"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+        </div>
+
+        {load.state === "loading" && (
+          <div aria-busy="true">
+            <span className="sr-only" role="status">
+              Loading projects
+            </span>
+            <div className="continue sk" aria-hidden="true">
+              <span className="skeleton thumb big" />
+              <span className="skeleton skeleton-row" />
+            </div>
+            <div className="card-grid sk" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="skeleton card-sk" />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {load.state === "error" && !(lost && load.error.status === 0) && (
+          <div className="notice error" role="alert">
+            <span className="grow">
+              {load.error.status === 0 ? describeError(load.error, "") : `Couldn't load projects. ${describeError(load.error, "Try again.", { plainOnly: true })}`}
+            </span>
+            <button className="btn" onClick={() => refresh()}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {empty && (
+          <div className="panel panel-pad">
+            <EmptyState title="Start your first project">
+              Make one project per set, on the drive with your footage. You'll add the master audio and each camera next.
+            </EmptyState>
+          </div>
+        )}
+
+        {current && !query && (
+          <section className="continue" aria-labelledby={`${idBase}-cont`} onContextMenu={onContext(current)}>
+            <Thumb p={current} big />
+            <div className="continue-body">
+              <span className="eyebrow">Continue</span>
+              <h2 id={`${idBase}-cont`} className="continue-name">
+                {current.name}
+              </h2>
+              <p className="muted continue-facts">
+                {[...facts(current), `edited ${ago(lastTouched(current))}`].join(" · ")}
+              </p>
+              <SetStrip home={current.home!} />
+              <div className="continue-foot">
+                <Status home={current.home!} />
+                <Link className="btn primary lg" to={openPath(current)}>
+                  Continue to {STEP_NAME[current.home!.stage.step] ?? "the project"}
+                </Link>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {load.state === "ready" && projects.length > 0 && (
+          <section aria-labelledby={`${idBase}-all`}>
+            <h2 id={`${idBase}-all`} className="home-sub">
+              All projects <span className="muted">{shown.length === projects.length ? projects.length : `${shown.length} of ${projects.length}`}</span>
+            </h2>
+            {shown.length === 0 && <p className="muted">No set called “{query.trim()}”.</p>}
+            <div ref={grid} className="card-grid">
+              {shown.map((p) => {
+                const descId = `${idBase}-${p.id}`;
+                const body = (
+                  <>
+                    <Thumb p={p} />
+                    <div className="card-body">
+                      <span className="card-name">{p.name}</span>
+                      {p.home ? <SetStrip home={p.home} /> : <div className="set-strip empty" aria-hidden="true" />}
+                      <span className="card-foot">
+                        {p.offline ? (
+                          <span className="home-status tone-muted">
+                            <span className="dot" aria-hidden="true" />
+                            Drive offline
+                          </span>
+                        ) : (
+                          p.home && <Status home={p.home} />
+                        )}
+                        <span className="muted card-when">{ago(lastTouched(p))}</span>
+                      </span>
+                    </div>
+                  </>
+                );
+                return p.offline ? (
+                  <div key={p.id} className="card offline" aria-describedby={descId} onContextMenu={onContext(p)}>
+                    {body}
+                    <span id={descId} className="card-path mono" title={p.folder}>
+                      Connect the drive with {truncateMiddle(p.folder, PATH_CHARS)}
+                    </span>
+                  </div>
+                ) : (
+                  <Link
+                    key={p.id}
+                    className="card card-link"
+                    to={openPath(p)}
+                    title={p.folder}
+                    aria-label={p.name}
+                    aria-describedby={descId}
+                    onContextMenu={onContext(p)}
+                  >
+                    {body}
+                    <span id={descId} className="sr-only">
+                      {[p.home?.stage.label, ...facts(p), `edited ${ago(lastTouched(p))}`, `Folder ${p.folder}`].filter(Boolean).join(", ")}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
 
-      {step && (
-        <NextStepStrip
-          title={step.title}
-          action={step.primaryIsOpen ? (
-            <Link className="btn primary" to={`/p/${step.open!.id}/import`}>
-              Open {step.open!.name}
-            </Link>
-          ) : (
-            newProject(true)
-          )}
-          secondary={step.primaryIsOpen ? newProject(false) : step.open && (
-            <Link className="btn" to={`/p/${step.open.id}/import`}>
-              Open {step.open.name}
-            </Link>
-          )}
-        >
-          {step.body}
-        </NextStepStrip>
-      )}
-
-      {load.state === "loading" && (
-        <div className="panel" aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading projects
-          </span>
-          <ul className="rows sk" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
-              <li key={i}>
-                <span className="skeleton skeleton-row" />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {load.state === "error" && !(lost && load.error.status === 0) && (
-        <div className="notice error" role="alert">
-          <span className="grow">
-            {load.error.status === 0 ? describeError(load.error, "") : `Couldn't load projects. ${describeError(load.error, "Try again.", { plainOnly: true })}`}
-          </span>
-          <button className="btn" onClick={() => refresh()}>
-            Try again
-          </button>
-        </div>
-      )}
-
-      {empty && (
-        <div className="panel panel-pad">
-          <EmptyState
-            title="Start your first project"
-            action={newProject(true)}
-          >
-            Make one project per set, on the drive with your footage. You'll add the master audio and each camera next.
-          </EmptyState>
-        </div>
-      )}
-
-      {load.state === "ready" && projects.length > 0 && (
-        <div className="panel">
-          <ul ref={list} className="rows projects">
-            {projects.map((p) => {
-              const descId = `${idBase}-${p.id}`;
-              return (
-                <li key={p.id} className={p.offline ? "offline" : undefined} aria-describedby={p.offline ? descId : undefined}>
-                  {p.offline ? (
-                    <span className="name grow">{p.name}</span>
-                  ) : (
-                    <span className="name grow">
-                      <Link className="row-link" to={`/p/${p.id}/import`} aria-describedby={descId}>
-                        {p.name}
-                      </Link>
-                    </span>
-                  )}
-                  {p.offline && (
-                    <span className="badge offline">
-                      <span aria-hidden="true">⊘ </span>Offline
-                    </span>
-                  )}
-                  <SyncBadge p={p} />
-                  <span className="meta">{plural(p.camera_count, "camera")}</span>
-                  <span className="meta mono">{formatDate(p.created_at)}</span>
-                  <span className="mono path" title={p.folder}>
-                    {truncateMiddle(p.folder, PATH_CHARS)}
-                  </span>
-                  <span id={descId} className="sr-only">
-                    {p.offline ? `Offline. Connect the drive with ${p.folder} to open.` : `Folder ${p.folder}`}
-                  </span>
-                  {p.offline && <span className="meta">Connect drive</span>}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
+      {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.p.name} items={menuItems(menu.p)} onClose={() => setMenu(null)} />}
       {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
     </main>
   );

@@ -37,6 +37,7 @@ from setcut.analysis.store import (
     ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, _mtime_ns as _mtime_now, analysis_path, is_current, load_analysis,
     save_analysis, stamp_for,
 )
+from setcut import home as home_mod
 from setcut import trackfiles
 from setcut.analysis import stems as stems_mod
 from setcut.edit import people as people_mod
@@ -158,6 +159,7 @@ class Services:
         self._cache_guard = threading.Lock()
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
+        self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
 
     # -- project access ----------------------------------------------------
     def _lock(self, project_id: str) -> threading.Lock:
@@ -842,6 +844,34 @@ class Services:
         with self._cache_guard:
             self._analysis_cache[project_id] = (key, stored)
         return stored, stored is None
+
+    def home_overview(self, project_id: str) -> dict | None:
+        """setcut.home.overview for the Projects home, cached by the files it reads (project, analysis,
+        edit, exports). None when the project can't be read (offline)."""
+        pdir = self.store.project_dir(project_id)
+
+        def mt(p: Path) -> float | None:
+            try:
+                return p.stat().st_mtime_ns
+            except OSError:
+                return None
+
+        try:
+            exports = max((e.stat().st_mtime_ns for e in (pdir / "exports").iterdir()), default=None)
+        except OSError:
+            exports = None
+        key = (mt(pdir / "project.json"), mt(pdir / "analysis" / "analysis.json"), mt(pdir / "edit" / "edit.json"), exports)
+        hit = self._home_cache.get(project_id)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        try:
+            project = self.store.load(project_id)
+            stored = self.stored_analysis(project_id)
+        except (OSError, ValueError, ApiError):
+            return None
+        out = home_mod.overview(project, pdir, stored)
+        self._home_cache[project_id] = (key, out)
+        return out
 
     def stored_analysis(self, project_id: str) -> StoredAnalysis | None:
         return self._read_analysis(project_id)[0]

@@ -2,9 +2,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { ApiError } from "../api/client";
-import type { Health, Project, ProjectSummary } from "../api/types";
+import type { Health, Project, ProjectHome, ProjectSummary } from "../api/types";
 import { truncateMiddle } from "../lib/path";
 import { useEngineLost } from "../lib/engine";
 
@@ -19,7 +18,7 @@ vi.mock("../lib/engine", async (orig) => {
 });
 
 import { api } from "../api/client";
-import ProjectsHome from "./ProjectsHome";
+import ProjectsHome, { ago, clock } from "./ProjectsHome";
 
 const listProjects = vi.mocked(api.listProjects);
 const createProject = vi.mocked(api.createProject);
@@ -49,7 +48,7 @@ function renderHome() {
   );
 }
 
-const newProjectButtons = () => screen.getAllByRole("button", { name: "New project" });
+const newProjectButtons = () => screen.getAllByRole("button", { name: /New project/ });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -68,108 +67,131 @@ describe("truncateMiddle", () => {
   });
 });
 
-describe("ProjectsHome list", () => {
-  it("lists newest first with camera count, date and path", async () => {
+const NOW = Date.parse("2026-11-19T12:00:00Z");
+
+const home = (over: Partial<ProjectHome> = {}): ProjectHome => ({
+  modified_at: "2026-11-19T11:48:00Z",
+  exported_at: null,
+  duration_s: 1884,
+  songs: 8,
+  drops: 13,
+  strip: { songs: [[0, 0.5], [0.5, 1]], drops: [0.25, 0.75] },
+  stage: { key: "export", label: "Ready to export", tone: "ok", step: "export" },
+  thumb_key: "k1",
+  ...over,
+});
+
+describe("ago and clock", () => {
+  it("says how long ago, then the date", () => {
+    expect(ago("2026-11-19T11:59:30Z", NOW)).toBe("just now");
+    expect(ago("2026-11-19T11:48:00Z", NOW)).toBe("12 min ago");
+    expect(ago("2026-11-19T09:00:00Z", NOW)).toBe("3 h ago");
+    expect(ago("2026-11-18T09:00:00Z", NOW)).toBe("yesterday");
+    expect(ago("2026-11-14T09:00:00Z", NOW)).toBe("5 days ago");
+    expect(ago("2026-10-02T09:00:00Z", NOW)).toBe("2 Oct 2026");
+  });
+  it("formats a set's length", () => {
+    expect(clock(1884)).toBe("31:24");
+    expect(clock(3725)).toBe("1:02:05");
+  });
+});
+
+describe("ProjectsHome", () => {
+  it("puts the newest-edited project in Continue, with one amber button to its next step", async () => {
     listProjects.mockResolvedValue([
-      summary({ id: "old", name: "Basement", created_at: "2026-10-19T09:00:00", camera_count: 1, folder: "/Volumes/T7/Sets/010" }),
-      summary({ id: "new", name: "Warehouse set", created_at: "2026-11-16T09:00:00" }),
+      summary({ id: "old", name: "Basement", created_at: "2026-11-18T09:00:00", home: home({ modified_at: "2026-11-01T09:00:00Z" }) }),
+      summary({ id: "new", name: "Warehouse set", created_at: "2026-10-01T09:00:00", camera_count: 2, home: home() }),
     ]);
     renderHome();
-    await screen.findByText("Warehouse set");
-    const rows = screen.getAllByRole("listitem");
-    expect(within(rows[0]).getByText("Warehouse set")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Basement")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("3 cameras")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("1 camera")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("16 Nov 2026")).toHaveClass("mono");
-    expect(within(rows[0]).getByText("/Volumes/T7/Sets/012")).toHaveAttribute("title", "/Volumes/T7/Sets/012");
-    expect(within(rows[0]).getByRole("link", { name: "Warehouse set" })).toHaveAttribute("href", "/p/new/import");
+    const cont = await screen.findByRole("region", { name: "Warehouse set" });
+    expect(cont).toHaveTextContent("8 songs · 13 drops · 2 cameras · edited");
+    expect(within(cont).getByText("Ready to export")).toBeInTheDocument();
+    expect(within(cont).getByText("31:24")).toBeInTheDocument();
+    const go = within(cont).getByRole("link", { name: "Continue to Export" });
+    expect(go).toHaveAttribute("href", "/p/new/export");
+    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /New project/ })).not.toHaveClass("primary");
+    expect(cont.querySelector("img")).toHaveAttribute("src", "/api/projects/new/thumb?k=k1");
   });
 
-  it("middle-truncates a long folder path but keeps the full path in title", async () => {
-    const long = "/Volumes/Samsung T7 Shield/Sets/2026/#012 Warehouse Panorama Bar";
-    listProjects.mockResolvedValue([summary({ folder: long })]);
-    renderHome();
-    const path = await screen.findByTitle(long);
-    expect(path.textContent).toContain("…");
-    expect(path.textContent!.endsWith("Panorama Bar")).toBe(true);
-  });
-
-  it("shows offline rows as Connect drive with a description, not a disabled button", async () => {
-    listProjects.mockResolvedValue([summary({ id: "b2", name: "Rooftop", offline: true, folder: "/Volumes/T7/Sets/011", sync_summary: null })]);
-    renderHome();
-    const row = (await screen.findByText("Rooftop", { selector: ".rows .name" })).closest("li") as HTMLElement;
-    expect(within(row).getByText("Connect drive")).toBeInTheDocument();
-    expect(within(row).queryByRole("link")).toBeNull();
-    expect(within(row).queryByRole("button")).toBeNull();
-    expect(within(row).getByText("Offline")).toHaveClass("badge", "offline");
-    const desc = document.getElementById(row.getAttribute("aria-describedby")!)!;
-    expect(desc).toHaveTextContent("Offline. Connect the drive with /Volumes/T7/Sets/011 to open.");
-    expect(row).toHaveClass("offline");
-  });
-
-  it("makes each row one link named by the project, described by its folder", async () => {
-    listProjects.mockResolvedValue([summary({ id: "new", name: "Warehouse set" })]);
-    renderHome();
-    const link = await screen.findByRole("link", { name: "Warehouse set" });
-    expect(link).toHaveAttribute("href", "/p/new/import");
-    expect(document.getElementById(link.getAttribute("aria-describedby")!)).toHaveTextContent("Folder /Volumes/T7/Sets/012");
-    const row = link.closest("li") as HTMLElement;
-    expect(within(row).getAllByRole("link")).toHaveLength(1);
-    expect(within(row).queryByRole("button")).toBeNull();
-  });
-
-  it("shows one sync badge per row", async () => {
+  it("shows every project as a card, newest edit first, each opening at its next step", async () => {
     listProjects.mockResolvedValue([
-      summary({ id: "1", name: "A", created_at: "2026-11-05T00:00:00", sync_summary: { ok: 1, review: 1, manual_required: 1, pending: 2 } }),
-      summary({ id: "2", name: "B", created_at: "2026-11-04T00:00:00", sync_summary: { ok: 1, review: 0, manual_required: 0, pending: 2 } }),
-      summary({ id: "3", name: "C", created_at: "2026-11-03T00:00:00", sync_summary: { ok: 2, review: 0, manual_required: 0, pending: 0 } }),
-      summary({ id: "4", name: "D", created_at: "2026-11-02T00:00:00", sync_summary: { ok: 0, review: 1, manual_required: 0, pending: 0 } }),
-      summary({ id: "5", name: "E", created_at: "2026-11-01T00:00:00", sync_summary: { ok: 0, review: 0, manual_required: 0, pending: 0 } }),
+      summary({ id: "a", name: "Basement", home: home({ modified_at: "2026-11-01T09:00:00Z", stage: { key: "drops", label: "3 drops to check", tone: "review", step: "drops" } }) }),
+      summary({ id: "b", name: "Warehouse set", home: home() }),
     ]);
     renderHome();
-    await screen.findByText("A");
-    const badge = (n: string) => (screen.getByText(n).closest("li") as HTMLElement).querySelectorAll(".badge:not(.offline-flag)");
-    const a = within(screen.getByText("A").closest("li")!);
-    expect(a.getByText("1 needs offset")).toHaveClass("manual");
-    expect(a.getByText("1 needs a listen")).toHaveClass("review");
-    expect(a.getByText("2 not synced")).toBeInTheDocument();
-    expect(within(screen.getByText("B").closest("li")!).getByText("2 not synced")).toHaveClass("offline");
-    expect(within(screen.getByText("C").closest("li")!).getByText("Synced")).toHaveClass("ok");
-    expect(within(screen.getByText("D").closest("li")!).getByText("1 needs a listen")).toHaveClass("review");
-    expect(badge("E")).toHaveLength(0);
+    const all = await screen.findByRole("region", { name: /All projects/ });
+    const links = within(all).getAllByRole("link");
+    expect(links.map((l) => l.getAttribute("aria-label"))).toEqual(["Warehouse set", "Basement"]);
+    expect(links[1]).toHaveAttribute("href", "/p/a/drops");
+    expect(within(links[1]).getByText("3 drops to check").closest(".home-status")).toHaveClass("tone-review");
+    expect(document.getElementById(links[1].getAttribute("aria-describedby")!)).toHaveTextContent(
+      "3 drops to check, 8 songs, 13 drops, 3 cameras, edited",
+    );
+    expect(all.querySelectorAll(".set-strip .drop")).toHaveLength(4);
   });
 
-  it("the path sits above the stretched row link (its tooltip shows); the name link has no underline at rest (18)", () => {
-    // a variable path: Vite rewrites a literal new URL(..., import.meta.url) into a served asset URL
-    const file = "../styles/app.css";
-    const css = readFileSync(new URL(file, import.meta.url), "utf8");
-    expect(css).toMatch(/\.rows\.projects \.path \{[^}]*position: relative;[^}]*z-index: var\(--z-1\);/);
-    expect(css).toMatch(/\.rows\.projects \.row-link \{[^}]*text-decoration: none;/);
-  });
-
-  it("says need a listen in the plural (5)", async () => {
-    listProjects.mockResolvedValue([summary({ name: "A", sync_summary: { ok: 0, review: 2, manual_required: 0, pending: 0 } })]);
+  it("shows a project without a picture or songs plainly", async () => {
+    listProjects.mockResolvedValue([
+      summary({ home: home({ thumb_key: null, strip: null, songs: 0, drops: 0, duration_s: null, stage: { key: "footage", label: "Add footage", tone: "muted", step: "import" } }) }),
+    ]);
     renderHome();
-    expect(await screen.findByText("2 need a listen")).toHaveClass("badge", "review");
-    expect(screen.queryByText(/review/)).toBeNull();
+    const cont = await screen.findByRole("region", { name: "Warehouse set" });
+    expect(cont.querySelector("img")).toBeNull();
+    expect(cont.querySelector(".thumb.none")).not.toBeNull();
+    expect(within(cont).getByRole("link", { name: "Continue to Import" })).toHaveAttribute("href", "/p/a1/import");
+    expect(cont).toHaveTextContent("3 cameras · edited");
   });
 
-  it("shows 3 skeleton rows while loading", () => {
+  it("dims an offline project: no link, the drive to connect", async () => {
+    listProjects.mockResolvedValue([summary({ id: "b2", name: "Rooftop", offline: true, folder: "/Volumes/T7/Sets/011", sync_summary: null, home: null })]);
+    renderHome();
+    const card = (await screen.findByText("Rooftop")).closest(".card") as HTMLElement;
+    expect(card).toHaveClass("offline");
+    expect(within(card).queryByRole("link")).toBeNull();
+    expect(within(card).getByText("Drive offline")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Connect the drive with /Volumes/T7/Sets/011");
+    expect(screen.queryByRole("region", { name: "Rooftop" })).toBeNull();
+  });
+
+  it("adds Find a set only past 8 projects", async () => {
+    const many = Array.from({ length: 9 }, (_, i) => summary({ id: `p${i}`, name: `Set ${i}`, home: home({ modified_at: `2026-11-1${i}T09:00:00Z` }) }));
+    listProjects.mockResolvedValue(many.slice(0, 8));
+    const { unmount } = renderHome();
+    await screen.findByRole("region", { name: /All projects/ });
+    expect(screen.queryByRole("searchbox", { name: "Find a set" })).toBeNull();
+    unmount();
+    listProjects.mockResolvedValue(many);
+    renderHome();
+    const find = await screen.findByRole("searchbox", { name: "Find a set" });
+    await userEvent.type(find, "set 3");
+    const all = screen.getByRole("region", { name: /All projects/ });
+    expect(within(all).getAllByRole("link").map((l) => l.getAttribute("aria-label"))).toEqual(["Set 3"]);
+    expect(all).toHaveTextContent("1 of 9");
+  });
+
+  it("offers Copy folder path on right-click", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    listProjects.mockResolvedValue([summary({ home: home() })]);
+    renderHome();
+    const all = await screen.findByRole("region", { name: /All projects/ });
+    await userEvent.pointer({ keys: "[MouseRight]", target: within(all).getByRole("link") });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Copy folder path" }));
+    expect(writeText).toHaveBeenCalledWith("/Volumes/T7/Sets/012");
+  });
+
+  it("shows skeletons while loading", () => {
     listProjects.mockReturnValue(new Promise(() => {}));
     renderHome();
-    expect(document.querySelectorAll(".rows .skeleton")).toHaveLength(3);
-    expect(screen.queryByText("Loading projects...")).toBeNull();
+    expect(document.querySelectorAll(".card-grid .skeleton")).toHaveLength(3);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
   });
 
-  it("shows the empty state with its primary New project and no strip", async () => {
+  it("shows the empty state with New project as the one amber button", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     expect(await screen.findByRole("heading", { name: "Start your first project" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Make one project per set, on the drive with your footage. You'll add the master audio and each camera next."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
     const buttons = newProjectButtons();
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveClass("primary");
@@ -177,11 +199,11 @@ describe("ProjectsHome list", () => {
 
   it("shows an error with Try again and the MultiCut.command hint", async () => {
     listProjects.mockRejectedValueOnce(new ApiError(0, "network", "down"));
-    listProjects.mockResolvedValueOnce([summary({})]);
+    listProjects.mockResolvedValueOnce([summary({ home: home() })]);
     renderHome();
     expect(await screen.findByRole("alert")).toHaveTextContent("Start it with MultiCut.command");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Warehouse set")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Warehouse set" })).toBeInTheDocument();
   });
 
   it("a load error from the engine says it plainly, never the engine's own text", async () => {
@@ -193,117 +215,59 @@ describe("ProjectsHome list", () => {
   });
 
   it("refetches on window focus without blanking the list", async () => {
-    listProjects.mockResolvedValue([summary({ offline: true })]);
+    listProjects.mockResolvedValue([summary({ offline: true, home: null })]);
     renderHome();
-    await screen.findByText("Connect drive");
-    listProjects.mockResolvedValue([summary({ offline: false })]);
+    await screen.findByText("Drive offline");
+    listProjects.mockResolvedValue([summary({ offline: false, home: home() })]);
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(screen.getAllByText(/Warehouse set/).length).toBeGreaterThan(0);
-    expect(await screen.findByRole("link", { name: "Warehouse set" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Warehouse set" })).toBeInTheDocument();
   });
 
-  it("opens a project through its row link", async () => {
-    listProjects.mockResolvedValue([summary({})]);
-    renderHome();
-    await userEvent.click(await screen.findByRole("link", { name: "Warehouse set" }));
-    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
-  });
-});
-
-describe("ProjectsHome next step", () => {
-  it("offers to open the newest project, with New project secondary and one amber button", async () => {
-    listProjects.mockResolvedValue([
-      summary({ id: "old", name: "Basement", created_at: "2026-10-19T09:00:00" }),
-      summary({ id: "new", name: "Warehouse set", created_at: "2026-11-16T09:00:00", sync_summary: { ok: 1, review: 1, manual_required: 1, pending: 0 } }),
-    ]);
-    renderHome();
-    const strip = await screen.findByRole("region", { name: "Next step" });
-    expect(within(strip).getByText("Pick up where you left off.")).toBeInTheDocument();
-    expect(strip).toHaveTextContent("Warehouse set is your newest project. 2 recordings need a listen.");
-    expect(within(strip).getByRole("link", { name: "Open Warehouse set" })).toHaveClass("btn", "primary");
-    expect(within(strip).getByRole("button", { name: "New project" })).not.toHaveClass("primary");
-    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
-    expect(screen.queryByRole("heading", { name: "Start your first project" })).toBeNull();
-  });
-
-  it("says 1 recording needs a listen, and nothing when none do", async () => {
-    listProjects.mockResolvedValue([summary({ sync_summary: { ok: 2, review: 1, manual_required: 0, pending: 0 } })]);
-    renderHome();
-    expect(await screen.findByRole("region", { name: "Next step" })).toHaveTextContent("Warehouse set is your newest project. 1 recording needs a listen.");
-  });
-
-  it("with the newest offline, makes New project primary and offers the newest online one", async () => {
-    listProjects.mockResolvedValue([
-      summary({ id: "off", name: "Rooftop", offline: true, created_at: "2026-11-16T09:00:00" }),
-      summary({ id: "on", name: "Basement", created_at: "2026-11-02T09:00:00" }),
-      summary({ id: "on2", name: "Cellar", created_at: "2026-10-02T09:00:00" }),
-    ]);
-    renderHome();
-    const strip = await screen.findByRole("region", { name: "Next step" });
-    expect(within(strip).getByText("Pick up where you left off.")).toBeInTheDocument();
-    expect(strip).toHaveTextContent("Rooftop is offline. Connect its drive, or open Basement.");
-    expect(within(strip).getByRole("button", { name: "New project" })).toHaveClass("primary");
-    const open = within(strip).getByRole("link", { name: "Open Basement" });
-    expect(open).toHaveClass("btn");
-    expect(open).not.toHaveClass("primary");
-    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
-  });
-
-  it("with every project offline, has only New project", async () => {
-    listProjects.mockResolvedValue([summary({ name: "Rooftop", offline: true, sync_summary: null })]);
-    renderHome();
-    const strip = await screen.findByRole("region", { name: "Next step" });
-    expect(within(strip).getByText("Your projects are offline.")).toBeInTheDocument();
-    expect(within(strip).getByText("Connect their drive to open them, or start a new project.")).toBeInTheDocument();
-    expect(within(strip).queryByText("Pick up where you left off.")).toBeNull();
-    expect(within(strip).getByRole("button", { name: "New project" })).toHaveClass("primary");
-    expect(within(strip).queryByRole("link")).toBeNull();
-  });
-
-  it("disables New project with a visible reason when the engine is lost", async () => {
+  it("disables New project with the engine's state as its reason when the engine is lost", async () => {
     engineLost.mockReturnValue(true);
-    listProjects.mockResolvedValue([summary({})]);
+    listProjects.mockResolvedValue([summary({ home: home() })]);
     renderHome();
-    const btn = await screen.findByRole("button", { name: "New project" });
+    const btn = await screen.findByRole("button", { name: /New project/ });
     expect(btn).toBeDisabled();
-    const reason = screen.getByText("Can't reach the engine.");
-    expect(btn.getAttribute("aria-describedby")).toBe(reason.id);
+    expect(document.getElementById(btn.getAttribute("aria-describedby")!)).toHaveTextContent("Can't reach the engine");
     await userEvent.keyboard("n");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
 describe("ProjectsHome keyboard", () => {
-  it("moves focus between row links with the arrows; offline rows are skipped", async () => {
+  it("moves focus between open cards with the arrows; offline cards are skipped", async () => {
     listProjects.mockResolvedValue([
-      summary({ id: "new", name: "Warehouse set", created_at: "2026-11-16T09:00:00" }),
-      summary({ id: "off", name: "Rooftop", offline: true, created_at: "2026-11-10T09:00:00" }),
-      summary({ id: "old", name: "Basement", created_at: "2026-11-02T09:00:00" }),
+      summary({ id: "new", name: "Warehouse set", home: home({ modified_at: "2026-11-16T09:00:00Z" }) }),
+      summary({ id: "off", name: "Rooftop", offline: true, created_at: "2026-11-10T09:00:00", home: null }),
+      summary({ id: "old", name: "Basement", home: home({ modified_at: "2026-11-02T09:00:00Z" }) }),
     ]);
     renderHome();
-    await screen.findByRole("link", { name: "Warehouse set" });
-    await userEvent.keyboard("{ArrowDown}");
-    expect(screen.getByRole("link", { name: "Warehouse set" })).toHaveFocus();
-    await userEvent.keyboard("{ArrowDown}");
-    expect(screen.getByRole("link", { name: "Basement" })).toHaveFocus();
-    await userEvent.keyboard("{ArrowUp}");
-    expect(screen.getByRole("link", { name: "Warehouse set" })).toHaveFocus();
+    const all = await screen.findByRole("region", { name: /All projects/ });
+    const card = (name: string) => within(all).getByRole("link", { name });
+    await userEvent.keyboard("{ArrowRight}");
+    expect(card("Warehouse set")).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(card("Basement")).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(card("Warehouse set")).toHaveFocus();
   });
 
-  it("opens the focused row with Enter", async () => {
-    listProjects.mockResolvedValue([summary({ id: "new", name: "Warehouse set" })]);
+  it("opens the focused card with Enter", async () => {
+    listProjects.mockResolvedValue([summary({ id: "new", name: "Warehouse set", home: home({ stage: { key: "footage", label: "Add footage", tone: "muted", step: "import" } }) })]);
     renderHome();
-    await screen.findByRole("link", { name: "Warehouse set" });
+    await screen.findByRole("region", { name: /All projects/ });
     await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
   it("opens the dialog with N, but not while typing", async () => {
-    listProjects.mockResolvedValue([summary({})]);
+    listProjects.mockResolvedValue([summary({ home: home() })]);
     renderHome();
-    await screen.findByText("Warehouse set");
+    await screen.findByRole("region", { name: "Warehouse set" });
     await userEvent.keyboard("n");
     const dialog = screen.getByRole("dialog");
     const name = within(dialog).getByLabelText("Name");
@@ -364,12 +328,12 @@ describe("New project dialog", () => {
     expect(within(dialog).queryByRole("button", { name: "Use default folder" })).toBeNull();
   });
 
-  it("returns focus to the New project button in the strip after N and Esc", async () => {
-    listProjects.mockResolvedValue([summary({})]);
+  it("returns focus to the rail's New project button after N and Esc", async () => {
+    listProjects.mockResolvedValue([summary({ home: home() })]);
     renderHome();
-    await screen.findByRole("region", { name: "Next step" });
+    await screen.findByRole("region", { name: "Warehouse set" });
     await userEvent.keyboard("n{Escape}");
-    expect(screen.getByRole("button", { name: "New project" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /New project/ })).toHaveFocus();
   });
 
   it("shows a picker-busy state while Finder is open", async () => {

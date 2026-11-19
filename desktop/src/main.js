@@ -50,6 +50,7 @@ ipcMain.handle("app:reveal", (_e, p) => {
   if (typeof p === "string" && fs.existsSync(p)) shell.showItemInFolder(p);
 });
 ipcMain.handle("app:logs", () => shell.openPath(app.getPath("logs")));
+ipcMain.handle("app:settings", () => openSettings());
 ipcMain.on("menu:state", (e, state) => {
   if (!win || e.sender !== win.webContents || typeof state !== "object" || !state) return;
   const projectChanged = state.projectId !== menuState.projectId;
