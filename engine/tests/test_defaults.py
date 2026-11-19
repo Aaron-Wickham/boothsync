@@ -124,3 +124,19 @@ def test_defaults_keep_whole_set_motion_only_never_kinds_or_songs():
     defaults.save_defaults(defaults.ProjectDefaults(energy=1, effects=fx))
     d = defaults.load_defaults()
     assert d.effects == EffectSettings(motion=EffectSetting(on=True, intensity=70))
+
+
+def test_settings_read_and_change_what_new_projects_start_from(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from conftest import TEST_HOSTS
+    from setcut.app import create_app
+    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
+        d = c.get("/api/defaults").json()
+        assert d["energy"] == 1 and d["plan"] == "club" and d["effects"]["motion"]["on"] is True
+        d = c.patch("/api/defaults", json={"plan": "dj", "energy": 2, "motion": {"on": True, "intensity": 70}}).json()
+        assert (d["plan"], d["energy"], d["effects"]["motion"]["intensity"]) == ("dj", 2, 70)
+        pid = c.post("/api/projects", json={"name": "New"}).json()["id"]
+        p = c.get(f"/api/projects/{pid}").json()
+        assert p["edit_settings"]["plan"] == "dj" and p["effect_settings"]["motion"]["intensity"] == 70
+        assert c.patch("/api/defaults", json={"plan": "nope"}).status_code == 422

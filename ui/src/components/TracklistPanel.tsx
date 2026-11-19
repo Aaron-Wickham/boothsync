@@ -313,7 +313,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
 }
 
 /** Connect SoundCloud with the user's own API key, so whole playlists come through (Go+ tracks too). */
-function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void }) {
+export function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void }) {
   const idField = useId();
   const secretField = useId();
   const [open, setOpen] = useState(false);

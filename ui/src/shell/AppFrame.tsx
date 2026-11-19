@@ -10,6 +10,7 @@ import { HelpContext, type HelpContextValue, type HelpTour } from "../lib/help";
 import { STEP_PATHS } from "../lib/steps";
 import { useDocumentTitle } from "../lib/title";
 import { useNoSwipeBack } from "../lib/useNoSwipeBack";
+import { useAppMenu } from "../lib/useAppMenu";
 import type { ProjectState } from "../lib/useProject";
 import HelpMenu from "./HelpMenu";
 import JobsButton from "./JobsButton";
@@ -47,6 +48,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const [tour, setTour] = useState<HelpTour | null>(null);
   const help = useMemo<HelpContextValue>(() => ({ setTour }), []);
   const jobsBtn = useRef<HTMLButtonElement>(null);
+  useAppMenu({ projectId, project, pathname, tour });
   const open = useRef({ jobs: false, help: false });
   open.current = { jobs: jobsOpen, help: helpOpen };
 

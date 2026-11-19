@@ -504,6 +504,8 @@ export type EffectSettingsPatch = Partial<EffectSettings>;
 /** engine/src/setcut/defaults.py ProjectDefaults (parts is always empty) */
 export interface ProjectDefaults {
   energy: 0.5 | 1 | 2;
+  /** the shot plan new projects start on (older engines: absent) */
+  plan?: ShotPlan;
   effects: EffectSettings;
 }
 

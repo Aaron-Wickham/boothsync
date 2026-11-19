@@ -13,6 +13,14 @@ export interface DesktopBridge {
   pathForFile: (file: File) => string;
   /** a notification while the window is in the background */
   notify: (title: string, body: string) => Promise<void>;
+  /** the menu bar's choices (an action id, maybe an argument); returns the unsubscribe */
+  onMenu?: (cb: (id: string, arg?: string) => void) => () => void;
+  /** what is open and selected, for the menu bar (lib/appMenu.ts) */
+  setMenuState?: (state: object) => void;
+  /** show a file or folder in Finder */
+  reveal?: (path: string) => Promise<void>;
+  /** open the app's logs folder */
+  showLogs?: () => Promise<void>;
 }
 
 declare global {

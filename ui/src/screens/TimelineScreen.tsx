@@ -1,3 +1,4 @@
+import { useMenuHandler, useMenuState } from "../lib/appMenu";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
@@ -1445,6 +1446,25 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const [showWarnings, setShowWarnings] = useState(false);
   const suggested = mapData ? mapData.drops.filter((d) => !d.visible).length : 0;
   const shows = { suggested, showSuggested, onSuggested: setShowSuggested, showWarnings, onWarnings: setShowWarnings };
+  // the desktop app's menu bar: what's open and selected here, and the actions only this screen has
+  const typing = () => {
+    const a = document.activeElement as HTMLElement | null;
+    return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable);
+  };
+  useMenuState("timeline", {
+    hasEdit,
+    selection: editSel ? "cut" : (map.resolved?.kind ?? null),
+    undoLabel: history.undoLabel,
+    redoLabel: history.redoLabel,
+    showSuggested,
+    showWarnings,
+    program: hasEdit && videoView === "program",
+    effects: fxPreview.on,
+  });
+  useMenuHandler("edit.undo", () => (typing() ? void document.execCommand("undo") : history.undoLabel ? history.undo() : undefined));
+  useMenuHandler("edit.redo", () => (typing() ? void document.execCommand("redo") : history.redoLabel ? history.redo() : undefined));
+  useMenuHandler("view.suggested", () => setShowSuggested((v) => !v));
+  useMenuHandler("view.warnings", () => setShowWarnings((v) => !v));
 
   // ---- the Drops step: the strip, the panel (a song or section selected shows the song map tools instead) ----
   const onDrops = step === "drops";

@@ -34,7 +34,7 @@ import type {
   Recording,
   SyncResult,
   EnvelopeResult,
-  WaveformResult, SoundCloudStatus, Tracklist } from "./types";
+  WaveformResult, SoundCloudStatus, Tracklist, EffectSetting as EffectSettingT } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -119,6 +119,9 @@ export const api = {
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
   setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body),
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
+  /** what new projects start from (Settings) */
+  getDefaults: () => request<ProjectDefaults>("GET", "/api/defaults"),
+  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan">> & { motion?: EffectSettingT }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
   /** a dropped track file's bytes, kept in the project's tracks/ folder; its path for addTrackFiles */
   uploadTrackFile: async (id: string, file: File): Promise<{ path: string }> => {
     let res: Response;

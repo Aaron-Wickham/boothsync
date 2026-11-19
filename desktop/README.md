@@ -26,6 +26,23 @@ folder's `engine/.venv` (scripts/setup.sh) and picks up engine changes on its ne
 `MultiCut.command`, the app uses that engine instead of starting a second one on the same projects.
 Logs: Help › Show MultiCut's logs (`~/Library/Logs/MultiCut/engine.log`).
 
+## The menu bar
+
+MultiCut · File · Edit · View · Go · Playback · Timeline · Window · Help (`src/menu.js`). Every item is an
+action the screens already have: the menu sends its id to the page (`ui/src/lib/appMenu.ts`,
+`useAppMenu.ts`), which presses the same key the screens answer, or calls the screen's own handler (Undo
+and Redo, Show Suggested Drops, Show Beat Warnings) or does it in place (open a project, a step, add track
+files, copy the YouTube chapters, a step's tour). Keys the page answers (Space, Y, D, ⌥1 …) are shown in
+the menus but not taken from the page, so typing in a field still types; ⌘ shortcuts the page doesn't use
+(⌘N, ⌘O, ⌘E, ⌘,, ⇧⌘C, ⇧⌘W) and ⌘Z / ⇧⌘Z are the menu's. The page reports what is open and selected, so
+items grey out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
+`/settings` in its own window: new-project defaults (Energy, Shot plan, Motion), SoundCloud, the projects
+folder, the engine. The window's title bar is MultiCut's own top bar (`titleBarStyle: hiddenInset`;
+`html.is-app` styles make room for the window buttons and let the bar drag the window).
+
+The app uses the engine's usual port (8765) when it is free, so the page keeps what it remembers (tours
+seen, tabs, view choices) from launch to launch; a random port only when something else has 8765.
+
 ## Later: sharing or selling
 
 Built so these are additions, not rewrites:

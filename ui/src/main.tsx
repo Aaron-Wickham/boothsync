@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { desktop } from "./lib/desktop";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/app.css";
@@ -9,6 +10,9 @@ import "./styles/ui.css";
 import "./styles/sync.css";
 import "./styles/panels.css";
 import "./styles/markers.css";
+
+// the desktop app: MultiCut's top bar is the window's title bar (styles: html.is-app)
+if (desktop()) document.documentElement.classList.add("is-app");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,0 +1,137 @@
+/**
+ * The desktop app's menu bar, page side (desktop/src/menu.js is the other side). The menu sends an
+ * action id here; most press the key the screens already answer (one way to do each thing), the
+ * rest are done here or by the screen that registered them (useMenuHandler). The page reports what
+ * is open and selected (useMenuState), and the menu greys out what doesn't apply and names Undo.
+ * In a browser (no window.multicut) all of this is inert.
+ */
+import { useEffect, useRef } from "react";
+import { desktop } from "./desktop";
+
+/** What the menu needs to know. Each screen reports its part; they are merged. */
+export interface MenuState {
+  projectId?: string | null;
+  projectName?: string | null;
+  /** import | sync | drops | cuts | motion | export | clips | home | settings */
+  screen?: string | null;
+  hasEdit?: boolean;
+  /** drop | possible | song | boundary | part | range | unsure | contested | cut | null */
+  selection?: string | null;
+  cameras?: number;
+  undoLabel?: string | null;
+  redoLabel?: string | null;
+  showSuggested?: boolean;
+  showWarnings?: boolean;
+  program?: boolean;
+  effects?: boolean;
+  tour?: string | null;
+}
+
+const parts = new Map<string, MenuState>();
+let timer: ReturnType<typeof setTimeout> | null = null;
+let last = "";
+
+function publish() {
+  if (timer) return;
+  timer = setTimeout(() => {
+    timer = null;
+    const merged = Object.assign({}, ...parts.values()) as MenuState;
+    const json = JSON.stringify(merged);
+    if (json === last) return;
+    last = json;
+    desktop()?.setMenuState?.(merged);
+  }, 50);
+}
+
+/** Report `state` (this screen's part) while mounted. */
+export function useMenuState(key: string, state: MenuState) {
+  const json = JSON.stringify(state);
+  useEffect(() => {
+    if (!desktop()) return;
+    parts.set(key, JSON.parse(json) as MenuState);
+    publish();
+  }, [key, json]);
+  useEffect(
+    () => () => {
+      parts.delete(key);
+      publish();
+    },
+    [key],
+  );
+}
+
+const handlers = new Map<string, () => void>();
+
+/** Run `fn` for menu action `id` while mounted (the screen that owns the action). */
+export function useMenuHandler(id: string, fn: (() => void) | null) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!desktop()) return;
+    const run = () => ref.current?.();
+    handlers.set(id, run);
+    return () => {
+      if (handlers.get(id) === run) handlers.delete(id);
+    };
+  }, [id]);
+}
+
+export function handlerFor(id: string): (() => void) | undefined {
+  return handlers.get(id);
+}
+
+interface KeySpec {
+  key: string;
+  code: string;
+  shift?: boolean;
+  alt?: boolean;
+  meta?: boolean;
+}
+
+/** Press a key the screens answer, as if typed: focus leaves a text field first (a menu choice isn't typing). */
+export function pressKey(k: KeySpec) {
+  const active = document.activeElement as HTMLElement | null;
+  if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable)) active.blur();
+  const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+  target.dispatchEvent(
+    new KeyboardEvent("keydown", { key: k.key, code: k.code, shiftKey: !!k.shift, altKey: !!k.alt, metaKey: !!k.meta, bubbles: true, cancelable: true }),
+  );
+}
+
+const K = (key: string, code: string, mods: Partial<KeySpec> = {}): KeySpec => ({ key, code, ...mods });
+
+/** Menu actions that are a key the screens already answer: id -> (key, the step it belongs to, if any). */
+export const KEY_ACTIONS: Record<string, { key: KeySpec; step?: string }> = {
+  "view.program": { key: K("p", "KeyP") },
+  "view.effects": { key: K("E", "KeyE", { shift: true }) },
+  "view.zoomIn": { key: K("=", "Equal") },
+  "view.zoomOut": { key: K("-", "Minus") },
+  "view.zoomFit": { key: K("\\", "Backslash") },
+  "view.jobs": { key: K("J", "KeyJ", { shift: true }) },
+  "go.check": { key: K("N", "KeyN", { shift: true }) },
+  "go.prevDrop": { key: K("[", "BracketLeft") },
+  "go.nextDrop": { key: K("]", "BracketRight") },
+  "go.prevMaybe": { key: K("[", "BracketLeft", { alt: true }) },
+  "go.nextMaybe": { key: K("]", "BracketRight", { alt: true }) },
+  "go.prevCut": { key: K(",", "Comma") },
+  "go.nextCut": { key: K(".", "Period") },
+  "play.toggle": { key: K(" ", "Space") },
+  "play.preroll": { key: K("a", "KeyA") },
+  "play.back5": { key: K("j", "KeyJ") },
+  "play.frameBack": { key: K("ArrowLeft", "ArrowLeft") },
+  "play.frameFwd": { key: K("ArrowRight", "ArrowRight") },
+  "play.start": { key: K("Home", "Home", { shift: true }) },
+  "play.end": { key: K("End", "End", { shift: true }) },
+  "play.timecode": { key: K("t", "KeyT") },
+  "tl.confirm": { key: K("y", "KeyY"), step: "drops" },
+  "tl.notDrop": { key: K("n", "KeyN"), step: "drops" },
+  "tl.addDrop": { key: K("d", "KeyD"), step: "drops" },
+  "tl.removeDrop": { key: K("Backspace", "Backspace") },
+  "tl.split": { key: K("s", "KeyS") },
+  "tl.rename": { key: K("r", "KeyR") },
+  "tl.lock": { key: K("L", "KeyL", { shift: true }) },
+  "tl.reroll": { key: K("R", "KeyR", { shift: true }) },
+  "tl.addClip": { key: K("c", "KeyC") },
+  "help.shortcuts": { key: K("?", "Slash", { shift: true }) },
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`tl.camera${n}`, { key: K(String(n), `Digit${n}`), step: "cuts" }])),
+};

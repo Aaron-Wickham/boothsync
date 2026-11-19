@@ -10,7 +10,7 @@ const { spawn } = require("node:child_process");
 const { app } = require("electron");
 const { engineCommand } = require("./config");
 
-const BROWSER_PORT = 8765; // scripts/start.sh
+const BROWSER_PORT = 8765; // scripts/start.sh, and the app's own when free
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -21,6 +21,15 @@ function freePort() {
       const { port } = srv.address();
       srv.close(() => resolve(port));
     });
+  });
+}
+
+function portFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.once("error", () => resolve(false));
+    srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
   });
 }
 
@@ -66,7 +75,10 @@ class Engine {
       this.shared = true;
       return this.port;
     }
-    this.port = await freePort();
+    // the usual port when it's free: the page's address stays the same from launch to launch, so what
+    // it remembers (tours seen, tabs, view choices: stored per address) is kept from one launch to the
+    // next; a random one only when something else has it
+    this.port = (await portFree(BROWSER_PORT)) ? BROWSER_PORT : await freePort();
     const { cmd, args, cwd, env } = engineCommand(this.cfg, this.port);
     if (!fs.existsSync(cmd)) throw new Error(`MultiCut's engine isn't set up at ${cmd}. Run scripts/setup.sh in the MultiCut folder.`);
     fs.mkdirSync(path.dirname(this.logPath), { recursive: true });
