@@ -149,6 +149,13 @@ export interface Track {
   title: string;
   /** where it starts in the set (seconds), when the list said */
   t: number | null;
+  /** SoundCloud: its length and public waveform */
+  duration_s?: number | null;
+  waveform?: number[] | null;
+  /** where its waveform was found in the set (seconds) and how alike (0–1); null = not found clearly */
+  found_t?: number | null;
+  found_end?: number | null;
+  found_score?: number | null;
 }
 
 export interface Tracklist {

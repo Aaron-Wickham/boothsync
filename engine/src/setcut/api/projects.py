@@ -15,7 +15,8 @@ from setcut.project.models import (
 )
 from setcut.project.store import ProjectExistsError
 from setcut.project.sync_state import pending_result
-from setcut.tracklist import TracklistError, make_tracklist
+from setcut.analysis.beats import decode_mono
+from setcut.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope
 
 router = APIRouter(prefix="/api/projects")
 
@@ -190,11 +191,19 @@ class TracklistBody(BaseModel):
 def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(get_services)) -> Tracklist:
     """The set's tracklist from pasted text or a SoundCloud playlist link (setcut.tracklist). The
     song map then has as many songs as tracks, named from it. 400 invalid_tracklist says what to do."""
-    svc.load(project_id)  # 404 first: never fetch for a project that isn't there
+    project = svc.load(project_id)  # 404 first: never fetch for a project that isn't there
     try:
         tl = make_tracklist(body.text, body.url)  # outside the lock: a fetch can take seconds
     except TracklistError as exc:
         raise ApiError(400, {"error": "invalid_tracklist", "detail": str(exc)}) from None
+    tl = keep_waveforms(tl, project.tracklist)
+    master = project.master_audio
+    if master is not None and not project.master_offline and any(t.waveform for t in tl.tracks):
+        try:  # find each track in the set by its waveform (about a second for a 30-minute set)
+            env = master_envelope(decode_mono(Path(master.path), LOCATE_SR), LOCATE_SR)
+            tl = tl.model_copy(update={"tracks": locate(tl.tracks, env)})
+        except (FFmpegError, OSError):
+            pass  # the list still counts and names the songs; nothing is found by sound
 
     def put(p: Project) -> Tracklist:
         p.tracklist = tl

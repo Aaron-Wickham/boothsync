@@ -518,6 +518,41 @@ def _snap_to_builds(bounds: list[float], g: Grid, drops: list[EffectiveDrop]) ->
     return out
 
 
+FOUND_COVER = 0.4  # a found track names the song it covers at least this share of
+
+
+def song_names(songs: list, tl: Tracklist) -> list[str | None]:
+    """A name per song from the tracklist. A track found in the set by its waveform names the song
+    it covers most (when it covers at least FOUND_COVER of it), wherever it is in the list:
+    playlists are not always in play order. When there are as many songs as tracks and the found
+    tracks play in list order (so the list can be trusted as the play order), the songs left take
+    the tracks left, in list order (a placeholder "Track n" names nothing)."""
+    out: list[str | None] = [None] * len(songs)
+    used: set[int] = set()
+    pairs = []
+    for i, t in enumerate(tl.tracks):
+        if t.found_t is None or t.found_end is None:
+            continue
+        for j, s in enumerate(songs):
+            cover = max(0.0, min(s.end, t.found_end) - max(s.start, t.found_t)) / max(s.end - s.start, 1e-6)
+            if cover >= FOUND_COVER:
+                pairs.append((cover, i, j))
+    for _, i, j in sorted(pairs, reverse=True):
+        if i not in used and out[j] is None:
+            out[j] = tl.name(i)
+            used.add(i)
+    played = [i for i in sorted(used, key=lambda i: tl.tracks[i].found_t)]
+    in_order = played == sorted(played)
+    if len(songs) == len(tl.tracks) and in_order:
+        rest = [i for i in range(len(tl.tracks)) if i not in used]
+        for j in range(len(songs)):
+            if out[j] is None and rest:
+                i = rest.pop(0)
+                if not tl.placeholder(i):
+                    out[j] = tl.name(i)
+    return out
+
+
 _K_CACHE: dict[tuple, list[int] | None] = {}
 
 
@@ -665,13 +700,21 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
     parts = apply_part_edits(parts, ov.part_edits, g, songs, flags["part_edits"])
     note = None
     if tracklist is not None and tracklist.tracks and songs:
-        if len(songs) == len(tracklist.tracks):  # the songs take the tracks' names, in order
-            for s, i in zip(songs, range(len(songs))):
-                s.name = tracklist.name(i)
-        else:
+        for s, name in zip(songs, song_names(songs, tracklist)):
+            if name:
+                s.name = name
+        if len(songs) != len(tracklist.tracks):
             k, n_ = len(tracklist.tracks), len(songs)
             note = (f"The tracklist has {k} tracks and the song map has {n_} songs. "
                     f"{'Split' if n_ < k else 'Merge'} songs until they match, and the names follow.")
+        else:
+            named = {s.name for s in songs if s.name}
+            missing = [tracklist.name(i) for i in range(len(tracklist.tracks))
+                       if not tracklist.placeholder(i) and tracklist.name(i) not in named]
+            if missing:
+                quoted = ", ".join(f"“{m}”" for m in missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
+                note = (f"Couldn't tell by sound where {quoted} {'plays' if len(missing) == 1 else 'play'}, and the "
+                        f"playlist isn't in play order. Name {'its song' if len(missing) == 1 else 'their songs'} on the song map.")
     for i, n in enumerate(ov.names):
         target = _containing(songs if n.target == "song" else parts, n.t)
         flags["names"][i] = target is None

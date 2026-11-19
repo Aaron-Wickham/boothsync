@@ -7,10 +7,17 @@ track starts in the set. `fetch_soundcloud` reads the track names of a public So
 (set) page; SoundCloud puts only the first few tracks' names in the page, so the rest come back
 as "Track n" placeholders with `complete` False.
 
+A track read from SoundCloud also brings its length and its public waveform (a peak level per
+1/1800 of the track). `locate` finds each such track in the set by sliding the shape of its
+waveform (its middle 60 %: a DJ trims intros and outros) along the master's level at one value
+per second, at tempos from -8 % to +8 %; the best match is kept when it is clearly better than the
+next one elsewhere. Playlists are not always in play order, so this is where each song's name
+comes from (setcut.analysis.effective names a song after the found track that covers most of it).
+
 How the analysis uses it (setcut.analysis.effective): with times on every track, the songs start
 at those times (snapped to downbeats); without, the set is cut into exactly that many songs by
-how they sound (structure.song_bounds_k). The songs then take the tracks' names, in order, when
-there are as many songs as tracks.
+how they sound (structure.song_bounds_k). Songs are named from the tracks found there, the rest
+in list order.
 """
 from __future__ import annotations
 
@@ -19,6 +26,8 @@ import json
 import re
 import urllib.error
 import urllib.request
+
+import numpy as np
 
 from setcut.project.models import Track, Tracklist
 
@@ -79,8 +88,9 @@ def is_soundcloud_set(url: str) -> bool:
     return bool(_SC.match(url.strip()))
 
 
-def tracks_from_hydration(page: str) -> tuple[list[Track], bool, str | None]:
-    """(tracks, complete, playlist title) from a SoundCloud set page's hydration data."""
+def tracks_from_hydration(page: str) -> tuple[list[Track], bool, str | None, list[str | None]]:
+    """(tracks, complete, playlist title, each track's waveform image URL) from a SoundCloud set
+    page's hydration data."""
     m = _HYDRATION.search(page)
     if not m:
         raise TracklistError("SoundCloud didn't share that playlist's tracks. Is it public? You can paste the list instead.")
@@ -91,25 +101,29 @@ def tracks_from_hydration(page: str) -> tuple[list[Track], bool, str | None]:
     pl = next((d.get("data") for d in data if isinstance(d, dict) and d.get("hydratable") == "playlist"), None)
     if not isinstance(pl, dict) or not isinstance(pl.get("tracks"), list):
         raise TracklistError("That link isn't a SoundCloud playlist. Paste the list instead.")
-    out, complete = [], True
+    out, complete, waves = [], True, []
     for i, t in enumerate(pl["tracks"][:MAX_TRACKS]):
         title = (t or {}).get("title") if isinstance(t, dict) else None
         if not title:
             complete = False
             out.append(Track(artist=None, title=f"Track {i + 1}"))
+            waves.append(None)
             continue
         meta = t.get("publisher_metadata") or {}
         artist = meta.get("artist") or (t.get("user") or {}).get("username")
         title = html.unescape(str(title))
+        ms = t.get("full_duration") or t.get("duration")
+        dur = round(ms / 1000, 3) if isinstance(ms, (int, float)) and ms > 0 else None
         # a title that already reads "Artist - Title" keeps its own artist
         parsed = parse_line(title)
         if parsed is not None and parsed.artist:
-            out.append(Track(artist=parsed.artist, title=parsed.title))
+            out.append(Track(artist=parsed.artist, title=parsed.title, duration_s=dur))
         else:
-            out.append(Track(artist=str(artist)[:120] if artist else None, title=title[:200]))
+            out.append(Track(artist=str(artist)[:120] if artist else None, title=title[:200], duration_s=dur))
+        waves.append(t.get("waveform_url"))
     if not out:
         raise TracklistError("That playlist has no tracks.")
-    return out, complete, pl.get("title")
+    return out, complete, pl.get("title"), waves
 
 
 def fetch_soundcloud(url: str, timeout: float = 10.0) -> tuple[list[Track], bool]:
@@ -125,8 +139,102 @@ def fetch_soundcloud(url: str, timeout: float = 10.0) -> tuple[list[Track], bool
                              else f"SoundCloud said no ({e.code}). Paste the list instead.") from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise TracklistError("Couldn't reach SoundCloud. Check the connection, or paste the list instead.") from None
-    tracks, complete, _ = tracks_from_hydration(page)
+    tracks, complete, _, waves = tracks_from_hydration(page)
+    for tr, url_ in zip(tracks, waves):
+        if url_ and tr.duration_s:
+            tr.waveform = fetch_waveform(url_, timeout)
     return tracks, complete
+
+
+def fetch_waveform(png_url: str, timeout: float = 10.0) -> list[int] | None:
+    """The public waveform of a SoundCloud track (its .json twin of the waveform image), or None."""
+    url = re.sub(r"\.png$", ".json", png_url)
+    if not re.match(r"^https://wave\.sndcdn\.com/[\w-]+_m\.json$", url):
+        return None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MultiCut"}), timeout=timeout) as r:
+            data = json.loads(r.read(1_000_000))
+        samples = data.get("samples")
+        return [int(x) for x in samples][:4000] if isinstance(samples, list) and len(samples) >= 100 else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
+# ------------------------------------------------------------------ locating tracks in the set
+
+ENV_RATE = 1.0  # master level samples per second
+LOCATE_SR = 4000  # the master is decoded at this rate to measure its level
+LOCATE_STRETCH = np.arange(0.92, 1.0801, 0.01)  # track time per set second: DJ tempo -8 % .. +8 %
+LOCATE_MIDDLE = (0.2, 0.8)  # the part of the track compared (a DJ trims intros and outros)
+LOCATE_MIN = 0.6  # a match at least this alike ...
+LOCATE_MARGIN = 0.05  # ... and this much better than its best match elsewhere (> 2 min away)
+OVERLAP_MAX = 0.5  # two found tracks may overlap by at most this share of the shorter one (a blend)
+
+
+def master_envelope(audio: np.ndarray, sr: int) -> np.ndarray:
+    """The master's peak level per 1/ENV_RATE s."""
+    hop = int(sr / ENV_RATE)
+    n = len(audio) // hop
+    return np.abs(audio[: n * hop]).reshape(n, hop).max(axis=1) if n else np.zeros(0)
+
+
+def _match(env: np.ndarray, track: Track) -> tuple[float, float, float, float] | None:
+    """(start, end, score, best score elsewhere) of the track's best fit in `env`, or None."""
+    if not track.waveform or not track.duration_s or len(env) < 30:
+        return None
+    w = np.asarray(track.waveform, float)
+    tt = np.arange(len(w)) * track.duration_s / len(w)
+    n = len(env)
+    csum, csq = np.concatenate([[0.0], np.cumsum(env)]), np.concatenate([[0.0], np.cumsum(env * env)])
+    curve = np.full(n, -1.0)  # best score by start second
+    span = np.zeros(n)
+    for k in LOCATE_STRETCH:
+        L = int(track.duration_s / k * ENV_RATE)
+        if L < 20:
+            continue
+        trk = np.interp(np.arange(L) * k / ENV_RATE, tt, w)
+        a, b = int(L * LOCATE_MIDDLE[0]), int(L * LOCATE_MIDDLE[1])
+        seg = trk[a:b]
+        m = len(seg)
+        if m < 10 or m >= n:
+            continue
+        seg = (seg - seg.mean()) / (seg.std() + 1e-9)
+        dots = np.correlate(env, seg, mode="valid")  # sum over the window of env * seg
+        mu = (csum[m:] - csum[:-m]) / m
+        sd = np.sqrt(np.maximum((csq[m:] - csq[:-m]) / m - mu * mu, 0.0)) + 1e-9
+        score = dots / (m * sd)  # Pearson: seg is centred, so the window's mean drops out
+        starts = np.arange(len(score)) - a
+        ok = (starts >= -a) & (starts < n)
+        idx = np.clip(starts, 0, n - 1)
+        better = ok & (score > curve[idx])
+        curve[idx[better]] = score[better]
+        span[idx[better]] = L / ENV_RATE
+    i = int(np.argmax(curve))
+    if curve[i] <= -1:
+        return None
+    away = np.abs(np.arange(n) - i) > 120 * ENV_RATE
+    second = float(curve[away].max()) if away.any() else -1.0
+    start = (i - 0) / ENV_RATE
+    return start, start + float(span[i]), float(curve[i]), second
+
+
+def locate(tracks: list[Track], env: np.ndarray) -> list[Track]:
+    """The tracks with `found_*` set where each was clearly found in the set (see the module
+    docstring); the most alike first, and none overlapping one already placed by more than
+    OVERLAP_MAX of the shorter."""
+    out = [t.model_copy(update={"found_t": None, "found_end": None, "found_score": None}) for t in tracks]
+    hits = []
+    for i, t in enumerate(out):
+        r = _match(env, t)
+        if r is not None and r[2] >= LOCATE_MIN and r[2] - r[3] >= LOCATE_MARGIN:
+            hits.append((r[2], i, r[0], r[1]))
+    placed: list[tuple[float, float]] = []
+    for score, i, s, e in sorted(hits, reverse=True):
+        clash = any(min(e, z) - max(s, a) > OVERLAP_MAX * min(e - s, z - a) for a, z in placed)
+        if not clash:
+            placed.append((s, e))
+            out[i].found_t, out[i].found_end, out[i].found_score = round(max(0.0, s), 2), round(e, 2), round(score, 3)
+    return out
 
 
 def make_tracklist(text: str | None, url: str | None) -> Tracklist:
@@ -141,3 +249,16 @@ def make_tracklist(text: str | None, url: str | None) -> Tracklist:
         tracks, complete = fetch_soundcloud(url)
         return Tracklist(tracks=tracks, source=url.strip(), complete=complete)
     raise TracklistError("Paste the tracklist, or a SoundCloud playlist link.")
+
+
+def keep_waveforms(new: Tracklist, old: Tracklist | None) -> Tracklist:
+    """`new` with each track's SoundCloud length and waveform carried over from `old` when the same
+    artist and title are there (editing a list read from SoundCloud as text keeps what it brought)."""
+    if old is None:
+        return new
+    by = {((t.artist or "").lower(), t.title.lower()): t for t in old.tracks if t.waveform}
+    tracks = []
+    for t in new.tracks:
+        o = by.get(((t.artist or "").lower(), t.title.lower()))
+        tracks.append(t.model_copy(update={"waveform": o.waveform, "duration_s": o.duration_s}) if o and not t.waveform else t)
+    return new.model_copy(update={"tracks": tracks})

@@ -30,6 +30,18 @@ const show = (p: Project, onChanged = vi.fn().mockResolvedValue(undefined)) => {
 beforeEach(() => vi.resetAllMocks());
 
 describe("Tracklist", () => {
+  it("says where each SoundCloud track was found by its sound", () => {
+    show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", tracks: [
+      { artist: "K.ONE", title: "TTML", t: null, waveform: [1, 2], found_t: 597 },
+      { artist: "Empire Of The Sun", title: "Alive", t: null, waveform: [1, 2], found_t: null },
+      { artist: null, title: "Track 3", t: null },
+    ] }) }));
+    expect(screen.getByText(/Found 1 of 3 in the set by their sound/)).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "K.ONE – TTML · plays at 9:57", "Empire Of The Sun – Alive · not found by sound", "Track 3",
+    ]);
+  });
+
   it("is optional: says what it does, and sends what was pasted", async () => {
     a.setTracklist.mockResolvedValue(list());
     const changed = show(project());
