@@ -32,6 +32,8 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  // a short playlist's Connect SoundCloud… opens the key form under the list
+  const [scOpen, setScOpen] = useState(false);
   const open = !tl || editing;
   const [sc, setSc] = useState<SoundCloudStatus | null>(null);
   useEffect(() => {
@@ -181,11 +183,22 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
       {tl && !editing ? (
         <>
           {!tl.complete && (
-            <div className="stack-tight">
-              <p className="drops-chip">
-                {sc?.connected ? "Only the first few names came. Read the playlist again from ⋯." : "SoundCloud shares only the first few tracks. Connect SoundCloud to read them all."}
-              </p>
-            </div>
+            <p className="drops-chip row tracklist-short" title="SoundCloud shares only the first few tracks without your own key.">
+              <span className="grow">{`Only the first ${tl.tracks.length} came`}</span>
+              {sc?.connected && scLink ? (
+                <button type="button" className="btn ghost inline-btn" disabled={readOnly || busy} onClick={() => void reread()}>
+                  {busy ? "Reading…" : "Read again"}
+                </button>
+              ) : (
+                sc &&
+                !sc.connected &&
+                !scOpen && (
+                  <button type="button" className="btn ghost inline-btn" disabled={readOnly} onClick={() => setScOpen(true)}>
+                    Connect SoundCloud…
+                  </button>
+                )
+              )}
+            </p>
           )}
           <ol className="tracklist-rows calm">
             {shown.map((t, i) => {
@@ -206,13 +219,13 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           )}
         </>
       ) : (
-        <p className="muted help" id={helpId}>
+        <p className="sr-only" id={helpId}>
           Paste the tracks you played, or a SoundCloud link. The set splits into that many songs, each named.
         </p>
       )}
       {open && (
         <div className="stack-tight">
-          <label htmlFor={fieldId} className="term">
+          <label htmlFor={fieldId} className="sr-only">
             Tracks or link
           </label>
           <textarea
@@ -220,7 +233,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
             className="tracklist-field"
             rows={6}
             value={text}
-            placeholder={"Fred again.. – Delilah\nDisclosure – Latch\n…or https://soundcloud.com/you/sets/your-set"}
+            placeholder={"Fred again.. – Delilah\nDisclosure – Latch\n…or a SoundCloud link"}
             aria-describedby={helpId}
             disabled={readOnly || busy}
             onChange={(e) => setText(e.target.value)}
@@ -234,6 +247,11 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
                 Cancel
               </button>
             )}
+            {project.master_audio && !tl && (
+              <button type="button" className="btn" disabled={readOnly || !!finding || !!copying} onClick={() => void addFiles()}>
+                {finding ? "Finding…" : "Add track files…"}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -241,13 +259,6 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         <p className="field-error" role="alert">
           {error}
         </p>
-      )}
-      {project.master_audio && !tl && (
-        <div className="row">
-          <button type="button" className="btn" disabled={readOnly || !!finding || !!copying} onClick={() => void addFiles()}>
-            {finding ? "Finding…" : "Add the track files…"}
-          </button>
-        </div>
       )}
       {over && <p className="muted help">Drop the track files to place them in the set.</p>}
       {copying && (
@@ -265,17 +276,24 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
         </p>
       )}
-      {sc && (!sc.connected || !tl || !tl.complete) && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} />}
+      {sc && (!tl || (!tl.complete && !sc.connected && scOpen)) && (
+        <div className="row tracklist-sc">
+          <span className="muted term">SoundCloud</span>
+          <div className="grow">
+            <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} compact startOpen={!!tl} />
+          </div>
+        </div>
+      )}
     </section>
   );
 }
 
 /** Connect SoundCloud with the user's own API key, so whole playlists come through (Go+ tracks too). */
 /** `compact` (Settings): one row, a dot and "Connected" / "Not connected", no helper sentence. */
-export function SoundCloudKey({ status, readOnly, onStatus, compact = false }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void; compact?: boolean }) {
+export function SoundCloudKey({ status, readOnly, onStatus, compact = false, startOpen = false }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void; compact?: boolean; startOpen?: boolean }) {
   const idField = useId();
   const secretField = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [cid, setCid] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
