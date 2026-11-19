@@ -1153,6 +1153,7 @@ select.input option { background: var(--surface); color: var(--text); }
 .tracklist-rows { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); }
 .tracklist-rows .mono { margin-right: var(--sp-2); }
 .soundcloud-key { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.settings-group .soundcloud-key { padding-top: 0; border-top: 0; }
 .soundcloud-fields { display: grid; grid-template-columns: max-content minmax(0, 420px); gap: var(--sp-2) var(--sp-3); align-items: center; }
 .tracklist-files { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .tracklist-files.drop-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--r-sm); }
@@ -1162,6 +1163,14 @@ select.input option { background: var(--surface); color: var(--text); }
 .settings-group h2 { font-size: var(--fs-lg); }
 .settings-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .settings-row .term { min-width: 88px; }
+.settings-group { padding-block: var(--sp-3); }
+.settings-state { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.settings-state .dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: none; background: var(--st-offline); }
+.settings-state.tone-ok .dot { background: var(--st-ok); }
+.settings-state.tone-review .dot { background: var(--st-review); }
+.settings-saved { font-size: var(--fs-sm); }
+.settings-foot { text-align: center; font-size: var(--fs-sm); margin: 0; }
+.settings-row .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the desktop app: the top bar is the title bar. Room for the window buttons (hidden in full screen), and
    it drags the window like one; its controls stay clickable */

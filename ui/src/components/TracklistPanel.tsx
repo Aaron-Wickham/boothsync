@@ -271,7 +271,8 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
 }
 
 /** Connect SoundCloud with the user's own API key, so whole playlists come through (Go+ tracks too). */
-export function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void }) {
+/** `compact` (Settings): one row, a dot and "Connected" / "Not connected", no helper sentence. */
+export function SoundCloudKey({ status, readOnly, onStatus, compact = false }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void; compact?: boolean }) {
   const idField = useId();
   const secretField = useId();
   const [open, setOpen] = useState(false);
@@ -306,10 +307,17 @@ export function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundClo
   if (status.connected)
     return (
       <div className="row soundcloud-key">
-        <span className="grow">
-          <span className="ok-text">SoundCloud connected</span>
-          <span className="muted"> · whole playlists, Go+ tracks too</span>
-        </span>
+        {compact ? (
+          <span className="grow settings-state tone-ok">
+            <span className="dot" aria-hidden="true" />
+            Connected
+          </span>
+        ) : (
+          <span className="grow">
+            <span className="ok-text">SoundCloud connected</span>
+            <span className="muted"> · whole playlists, Go+ tracks too</span>
+          </span>
+        )}
         <button type="button" className="btn ghost" disabled={readOnly || busy} onClick={() => void disconnect()}>
           Disconnect
         </button>
@@ -320,7 +328,14 @@ export function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundClo
     <div className="stack-tight soundcloud-key">
       {!open ? (
         <div className="row">
-          <span className="muted grow">Read whole SoundCloud playlists, Go+ tracks too, with your own API key.</span>
+          {compact ? (
+            <span className="grow settings-state" title="Your own API key reads whole playlists, Go+ tracks too.">
+              <span className="dot" aria-hidden="true" />
+              Not connected
+            </span>
+          ) : (
+            <span className="muted grow">Read whole SoundCloud playlists, Go+ tracks too, with your own API key.</span>
+          )}
           <button type="button" className="btn" disabled={readOnly} onClick={() => setOpen(true)}>
             Connect SoundCloud…
           </button>
