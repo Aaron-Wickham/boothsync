@@ -4,8 +4,8 @@ import { cam, job, project, rec, sync } from "../test/fixtures";
 import { reasonText } from "./reasons";
 import {
   cameraRange,
-  CONTINUE_GATE_TITLE,
-  continueGateText,
+  continueGateLines,
+  continueGateTitle,
   defaultCheckPoint,
   driftFrames,
   driftText,
@@ -20,7 +20,7 @@ import {
   startsSentence,
   startsText,
   syncStrip,
-  rerunConfirmText,
+  rerunConfirmLines,
   offsetFromMarks,
   optimistic,
   queueBusy,
@@ -206,18 +206,18 @@ describe("review order and statuses", () => {
     });
   });
 
-  it("continue gate names each recording and what it still needs, with no 'review'", () => {
-    const text = continueGateText([
-      { camera: "Cam 3", file: "GX010051", need: "offset" },
+  it("continue gate names each recording and what it still needs, short, with no 'review'", () => {
+    const lines = continueGateLines([
+      { camera: "Cam 3", file: null, need: "offset" },
       { camera: "Cam 2", file: "GX010044", need: "listen" },
-      { camera: "Cam 4", file: "GX010060", need: "failed" },
-      { camera: "Cam 5", file: "GX010070", need: "unreachable" },
+      { camera: "Cam 4", file: null, need: "failed" },
+      { camera: "Cam 5", file: null, need: "unreachable" },
     ]);
-    expect(text).toBe(
-      "Cam 3 GX010051 needs lining up by hand. Cam 2 GX010044 needs a listen. Cam 4 GX010060 couldn't sync. Cam 5 GX010070 can't sync: drive offline or no files.",
-    );
-    expect(text).not.toMatch(/review/i);
-    expect(CONTINUE_GATE_TITLE).toBe("Some recordings still need you");
+    expect(lines).toEqual(["Cam 3 · line up", "Cam 2 GX010044 · listen", "Cam 4 · couldn't sync", "Cam 5 · offline"]);
+    expect(lines.join(" ")).not.toMatch(/review/i);
+    expect(continueGateTitle([{ camera: "Cam 3" }, { camera: "Cam 2" }])).toBe("2 cameras still need you");
+    expect(continueGateTitle([{ camera: "Cam 3" }])).toBe("1 camera still needs you");
+    expect(continueGateTitle([{ camera: "Cam 2" }, { camera: "Cam 2" }])).toBe("2 recordings still need you");
   });
 });
 
@@ -436,10 +436,10 @@ describe("plain words", () => {
     expect(syncStrip({ ...z, noMaster: true, unreachable: 3, attention: 1 })).toEqual({ title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" });
     expect(syncStrip(z)).toEqual({ title: "Every camera synced", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" });
   });
-  it("rerunConfirmText says Sync … again", () => {
-    expect(rerunConfirmText({ count: 2, nudges: 1, manualKept: 1, needsConfirm: true })).toBe("Sync 2 recordings again? 1 recording's moves will be replaced. 1 offset set by hand is kept.");
-    expect(rerunConfirmText({ count: 3, nudges: 2, manualKept: 0, needsConfirm: true })).toBe("Sync 3 recordings again? 2 recordings' moves will be replaced.");
-    expect(rerunConfirmText({ count: 1, nudges: 0, manualKept: 0, needsConfirm: false })).toBe("Sync 1 recording again?");
+  it("rerunConfirmLines says what a re-run does, one short line each", () => {
+    expect(rerunConfirmLines({ count: 2, nudges: 1, manualKept: 1, needsConfirm: true })).toEqual(["2 recordings", "1 recording's moves replaced", "1 offset set by hand kept"]);
+    expect(rerunConfirmLines({ count: 3, nudges: 2, manualKept: 0, needsConfirm: true })).toEqual(["3 recordings", "2 recordings' moves replaced"]);
+    expect(rerunConfirmLines({ count: 1, nudges: 0, manualKept: 0, needsConfirm: false })).toEqual(["1 recording"]);
   });
   it("nextToReview", () => {
     const order = ["a", "b", "c", "d"];

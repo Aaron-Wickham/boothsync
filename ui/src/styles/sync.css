@@ -31,3 +31,8 @@
 
 /* header: the ⋯ Sync actions trigger */
 .sync-head .right .menu-wrap .btn { font-size: var(--fs-md); }
+
+/* Line up by hand: the two steps side by side, stacked when narrow */
+.line-up-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+@media (max-width: 520px) { .line-up-steps { grid-template-columns: minmax(0, 1fr); } }
+.line-up-ask { margin: 0; }

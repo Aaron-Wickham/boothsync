@@ -29,12 +29,21 @@ const JOB_ERRORS: Array<[string[], string]> = [
   [["no master audio"], "there's no master audio yet."],
 ];
 
-/** One plain sentence for a failed proxy or sync job; the raw engine text belongs only in a Details disclosure. */
-export function plainJobError(kind: "proxy" | "sync", raw: string | null): string {
+/**
+ * A failed proxy or sync job, short: "Couldn't sync GOPRO 2." / "Couldn't make GOPRO 2's proxy." (camera-less
+ * when the caller has no camera). Why it failed and what to do is `jobErrorReason`, for the Details disclosure.
+ */
+export function plainJobError(kind: "proxy" | "sync", _raw: string | null, camera?: string | null): string {
+  if (kind === "sync") return camera ? `Couldn't sync ${camera}.` : "Couldn't sync it.";
+  return camera ? `Couldn't make ${camera}'s proxy.` : "Couldn't make the proxy.";
+}
+
+/** Why a proxy or sync job failed, in plain words, and what to do ("The disk is full. Free some space, then Try again."). */
+export function jobErrorReason(raw: string | null): string {
   const low = (raw ?? "").toLowerCase();
   const hit = JOB_ERRORS.find(([needles]) => needles.some((n) => low.includes(n)));
   const mapped = hit?.[1] ?? "something went wrong. Try again; if it keeps failing, remove this recording.";
-  return `${kind === "proxy" ? "Couldn't make the proxy" : "Couldn't sync it"}: ${mapped}`;
+  return mapped.charAt(0).toUpperCase() + mapped.slice(1);
 }
 
 const IMPORT_ERRORS: Array<[string[], string]> = [

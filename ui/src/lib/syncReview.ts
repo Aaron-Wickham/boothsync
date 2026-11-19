@@ -267,27 +267,34 @@ export function rerunPlan(project: Project): RerunPlan {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function rerunConfirmText(plan: RerunPlan): string {
-  const parts = [`Sync ${plural(plan.count, "recording", "recordings")} again?`];
-  if (plan.nudges) parts.push(`${plan.nudges === 1 ? "1 recording's moves" : `${plan.nudges} recordings' moves`} will be replaced.`);
-  if (plan.manualKept) parts.push(`${plural(plan.manualKept, "offset set by hand is", "offsets set by hand are")} kept.`);
-  return parts.join(" ");
+/** The Sync all again confirm, one short line each: "2 recordings", "1 recording's moves replaced", "1 offset set by hand kept". */
+export function rerunConfirmLines(plan: RerunPlan): string[] {
+  const lines = [plural(plan.count, "recording", "recordings")];
+  if (plan.nudges) lines.push(`${plan.nudges === 1 ? "1 recording's moves" : `${plan.nudges} recordings' moves`} replaced`);
+  if (plan.manualKept) lines.push(`${plural(plan.manualKept, "offset set by hand", "offsets set by hand")} kept`);
+  return lines;
 }
 
 /** What a recording behind the soft gate still needs. */
 export type GateNeed = "listen" | "offset" | "failed" | "unreachable";
 const GATE_NEED: Record<GateNeed, string> = {
-  listen: "needs a listen",
-  offset: "needs lining up by hand",
+  listen: "listen",
+  offset: "line up",
   failed: "couldn't sync",
-  unreachable: "can't sync: drive offline or no files",
+  unreachable: "offline",
 };
 
-export const CONTINUE_GATE_TITLE = "Some recordings still need you";
+/** "2 cameras still need you"; "recordings" when two of them are the same camera. */
+export function continueGateTitle(items: { camera: string }[]): string {
+  const n = items.length;
+  const sameCamera = new Set(items.map((x) => x.camera)).size < n;
+  const noun = sameCamera ? (n === 1 ? "recording" : "recordings") : n === 1 ? "camera" : "cameras";
+  return `${n} ${noun} still ${n === 1 ? "needs" : "need"} you`;
+}
 
-/** The soft gate's body: one sentence per recording, saying what it needs. */
-export function continueGateText(items: { camera: string; file: string; need: GateNeed }[]): string {
-  return items.map((x) => `${x.camera} ${x.file} ${GATE_NEED[x.need]}.`).join(" ");
+/** The soft gate's lines, one per recording: "GOPRO 2 · listen" ("GOPRO 2 GX010044 · line up" when its camera has more than one recording). */
+export function continueGateLines(items: { camera: string; file: string | null; need: GateNeed }[]): string[] {
+  return items.map((x) => `${x.camera}${x.file ? ` ${x.file}` : ""} · ${GATE_NEED[x.need]}`);
 }
 
 /** "48% confidence · +38.1 ppm · 1.7 f drift · 51/63 windows": what to weigh against what he hears. */

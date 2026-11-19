@@ -1,5 +1,6 @@
 import { useMenuHandler, useMenuState } from "../lib/appMenu";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EmptyState } from "../ui/EmptyState";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { EditPanel, PartControls, projectMix, UnlockDialog } from "../components/EditControls";
@@ -1835,10 +1836,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         </div>
       )}
       {lanes.length === 0 && (
-        <div className="notice stack-gap" role="status">
-          <span className="grow">
-            Nothing on the timeline yet. <Link to={`/p/${project.id}/import`}>Add footage on Import</Link>.
-          </span>
+        <div className="panel panel-body stack-gap" role="status">
+          <EmptyState
+            icon="footage"
+            title="No footage yet"
+            action={
+              <Link className="btn" to={`/p/${project.id}/import`}>
+                Go to Import
+              </Link>
+            }
+          />
         </div>
       )}
 

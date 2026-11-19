@@ -361,8 +361,8 @@ describe("Shot inspector, lock and re-roll", () => {
     expect(s.getByRole("heading", { name: "Cut 1" })).toBeInTheDocument();
     expect(s.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
     expect(s.getByText(/0:01:40\.000 – 0:06:40\.000/)).toBeInTheDocument();
-    expect(s.getByText("Why here:", { exact: false })).toHaveTextContent("On the beat");
-    expect(s.getByText(/300\.00 s · Liveliness 50$/)).toBeInTheDocument();
+    expect(s.getByText(/Why here: On the beat$/)).toHaveTextContent(/300\.00 s · Liveliness 50 · Why here/);
+    expect(s.getByText(/· on the beat$/)).toBeInTheDocument();
     expect(s.getByText(/Recording GX010021/)).toBeInTheDocument();
     expect(s.getByText("Choosing a camera locks the cut.")).toBeInTheDocument();
     expect(s.getByRole("button", { name: "Lock" })).toHaveAttribute("aria-pressed", "false");

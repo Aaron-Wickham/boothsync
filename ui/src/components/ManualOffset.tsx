@@ -13,6 +13,10 @@ const SAVE_ERROR = "Couldn't save the offset. Try again.";
 /** PageUp/PageDown on the two scrubs: one second, to get close before stepping frames. */
 const BIG_STEP_S = 1;
 
+/** "1:04.7 early" / "0:02.0 late" / "with the master". */
+const earlyLate = (offsetS: number) =>
+  startsText(offsetS).replace(/ before the master$/, " early").replace(/ after the master$/, " late").replace(/^With/, "with");
+
 /** "0:18:42.300 · 00:18:42;09": ms for the value, drop-frame timecode for the frame it lands on. */
 export const timeAndTc = (t: number, fps: Fps) => `${formatOffset(t)} · ${formatTimecode(Math.max(0, t), fps)}`;
 
@@ -56,7 +60,9 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
       }}
     >
       <div className="field">
-        <label htmlFor={inputId}>Offset (master time at recording start)</label>
+        <label htmlFor={inputId} title="Offset: the master time at the recording's start">
+          Offset<span className="sr-only"> (master time at recording start)</span>
+        </label>
         {replacesFit && <p className="hint">{REPLACE_COPY}</p>}
         <div className="row">
           <input
@@ -67,6 +73,7 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
             placeholder="-0:00:07.250"
             inputMode="decimal"
             autoComplete="off"
+            title="Negative if the camera started before the master."
             disabled={disabled}
             aria-invalid={formatError || undefined}
             aria-describedby={describedBy}
@@ -77,7 +84,7 @@ function TypedOffset({ replacesFit, current, disabled, inputRef, onSubmit, savin
             {saving ? "Saving…" : "Set offset"}
           </button>
         </div>
-        <p id={helpId} className="hint">
+        <p id={helpId} className="sr-only">
           Negative if the camera started before the master.
         </p>
         {formatError && (
@@ -158,12 +165,11 @@ export default function LineUpByHand(props: Props) {
   }
   const submitWith = (typed: boolean) => (t: number) => (replacesFit ? setConfirming({ t, typed }) : void save(t));
   const submit = submitWith(false);
-  const stepCam = (d: number) => props.onCamT(Math.max(0, Math.min(props.camDurationS, camT + d)));
 
   return (
     <div className="line-up stack">
-      <p className="line-up-ask">
-        Find one thing you can <b>see</b> happen on this camera and <b>hear</b> on the master: a clap, a hand hitting the deck, the drop landing on the lights.
+      <p className="line-up-ask" title="Find one thing you can see happen on this camera and hear on the master: a clap, a hand hitting the deck, the drop landing on the lights.">
+        Find one moment you can <b>see</b> and <b>hear</b>: a clap, a drop.
       </p>
       <div className="line-up-steps">
         <div className="line-up-step stack">
@@ -171,28 +177,19 @@ export default function LineUpByHand(props: Props) {
             <span className="step-num" aria-hidden="true">
               1
             </span>
-            Step this camera to the moment
+            Camera<span className="sr-only">: step this camera to the moment</span>
           </h3>
           {props.frame}
-          <div className="row scrub">
-            <button type="button" className="btn" data-space="audition" aria-label="Camera back 1 frame" disabled={disabled} onClick={() => stepCam(-frame)}>
-              ◀
-            </button>
-            <div className="grow">
-              <TimeBar value={camT} durationS={props.camDurationS} label="Camera time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(camT)} disabled={disabled} onPick={props.onCamT} />
-            </div>
-            <button type="button" className="btn" data-space="audition" aria-label="Camera forward 1 frame" disabled={disabled} onClick={() => stepCam(frame)}>
-              ▶
-            </button>
+          <div className="scrub" title="Click to get close, then step frame by frame (← →).">
+            <TimeBar value={camT} durationS={props.camDurationS} label="Camera time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(camT)} disabled={disabled} onPick={props.onCamT} />
           </div>
-          <p className="hint">Click to get close, then step frame by frame (← →).</p>
         </div>
         <div className="line-up-step stack">
           <h3 className="step-head">
             <span className="step-num" aria-hidden="true">
               2
             </span>
-            Move the master to where you hear it
+            Master<span className="sr-only">: move the master to where you hear it</span>
           </h3>
           {props.masterView}
           <TimeBar value={masterT} durationS={props.masterDurationS} label="Master time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} disabled={disabled} onPick={props.onMasterT} />
@@ -214,7 +211,14 @@ export default function LineUpByHand(props: Props) {
         <button type="button" className="btn primary" disabled={!ready || disabled || saving} onClick={() => submit(offset)}>
           {saving && confirming === null ? "Saving…" : "These line up"}
         </button>
-        {ready ? <span className="muted">{`The camera will start ${startsText(offset).replace(/^With/, "with")}.`}</span> : <span className="muted">Move both to the same moment first.</span>}
+        {ready ? (
+          <span className="muted" title={`The camera will start ${startsText(offset).replace(/^With/, "with")}.`}>
+            <span aria-hidden="true">{`Starts ${earlyLate(offset)}`}</span>
+            <span className="sr-only">{`The camera will start ${startsText(offset).replace(/^With/, "with")}.`}</span>
+          </span>
+        ) : (
+          <span className="muted">Move both to the same moment first.</span>
+        )}
         {props.onBack && (
           <button type="button" className="btn ghost" onClick={props.onBack.onClick}>
             {props.onBack.label}

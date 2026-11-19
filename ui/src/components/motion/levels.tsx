@@ -17,6 +17,7 @@ import { Why } from "../EditControls";
 import { Asked, type Asker } from "../cuts/Ask";
 import { KindTiles, Refused, Source, useLadderScope } from "../cuts/controls";
 import { Info, MotionControl, PreviewSwitch } from "./controls";
+import { LockIcon } from "../cuts/CutLevel";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -265,11 +266,17 @@ export function CutLevel({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
   const r = resultAt(c, { kind: "cut", t: s.start });
   const own = s.motion != null;
   const fail = c.actions.opFail;
+  const lockWhy = own && !s.locked ? "Changing Motion locks the cut. A re-roll replaces this cut's Motion." : "Changing Motion locks the cut.";
   return (
     <div className="stack cuts-level motion-level cut-level">
       <div className="stack-tight">
-        <h3 className="cuts-title">{cutLabel(s, { shots: c.shots })}</h3>
-        <p className="mono">{fmtRange(s.start, s.end)}</p>
+        <div className="row cut-head">
+          <h3 className="cuts-title grow">{cutLabel(s, { shots: c.shots })}</h3>
+          <span className={`cut-lock-mark${s.locked ? " on" : ""}`} title={s.locked ? `Locked · ${lockWhy}` : lockWhy} aria-hidden="true">
+            <LockIcon open={!s.locked} />
+          </span>
+        </div>
+        <p className="mono muted cut-range">{fmtRange(s.start, s.end)}</p>
       </div>
       <LevelControl c={c} r={r} label="Motion on this cut" onChange={(next) => c.actions.motionCuts([s], () => next)} source={<Source text={r.text} />} />
       {own && (
@@ -279,8 +286,8 @@ export function CutLevel({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
           </button>
         </div>
       )}
-      <p className="muted help">Changing Motion locks the cut.</p>
-      {own && !s.locked && <p className="muted help">A re-roll replaces this cut's Motion.</p>}
+      <p className="sr-only">Changing Motion locks the cut.</p>
+      {own && !s.locked && <p className="sr-only">A re-roll replaces this cut's Motion.</p>}
       <Refused reason={fail && fail.op === "set_motion" ? fail.reason : null} />
     </div>
   );

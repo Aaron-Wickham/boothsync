@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { ColorProfile, Job, Project, Recording } from "../api/types";
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
-import { describeError, plainJobError } from "../lib/errors";
+import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
 import { importStatusLabel, statusClass } from "../lib/status";
@@ -176,7 +176,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
     );
   }
 
-  const failureLines = failedJobs.map((j) => ({ job: j, text: plainJobError(j.kind === "sync" ? "sync" : "proxy", j.error) }));
+  const failureLines = failedJobs.map((j) => ({ job: j, text: plainJobError(j.kind === "sync" ? "sync" : "proxy", j.error, camera?.label) }));
   const rowItems: MenuItem[] = [
     ...(failedJobs.length > 0 ? [{ label: "Try again", onSelect: () => void retry(...failedJobs) }] : []),
     { label: "Remove recording…", danger: true, onSelect: () => setRemoving(true) },
@@ -211,12 +211,11 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
               </span>
               <span className="sr-only">{PREFIX.error}</span>
               <span>{text}</span>
-              {job.error && (
-                <details className="reason-why warn-more">
-                  <summary>Details</summary>
-                  <pre className="mono">{job.error}</pre>
-                </details>
-              )}
+              <details className="reason-why warn-more">
+                <summary>Details</summary>
+                <p>{jobErrorReason(job.error)}</p>
+                {job.error && <pre className="mono">{job.error}</pre>}
+              </details>
             </li>
           ))}
           {warnings.map((w, i) => (

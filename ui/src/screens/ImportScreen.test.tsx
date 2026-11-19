@@ -536,7 +536,7 @@ describe("Import screen", () => {
       a.getProject.mockResolvedValueOnce(set012({ cameras: [], sync: {} }));
       a.addCamera.mockResolvedValue(cam("Cam 1", [], "c9"));
       renderScreen();
-      expect(await screen.findByText("No cameras yet. Add one for each GoPro you filmed with.")).toBeInTheDocument();
+      expect(await screen.findByText("No cameras yet. Add one for each camera you filmed with.")).toBeInTheDocument();
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [], "c9")], sync: {} }));
       await userEvent.click(strip().getByRole("button", { name: "+ Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");
@@ -707,7 +707,8 @@ describe("Import screen", () => {
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByRole("progressbar", { name: "Proxy for r1" })).toHaveAttribute("aria-valuenow", "62");
       expect(c.getByText("Proxy failed")).toHaveClass("badge", "failed");
-      expect(c.getByText("Couldn't make the proxy: something went wrong. Try again; if it keeps failing, remove this recording.")).toBeInTheDocument();
+      expect(c.getByText("Couldn't make Cam 1's proxy.")).toBeInTheDocument();
+      expect(c.getByText("Something went wrong. Try again; if it keeps failing, remove this recording.")).toBeInTheDocument(); // under Details
       expect(c.getByText("Proxy ready")).toBeInTheDocument();
       expect(c.getByText("Synced")).toHaveClass("badge", "ok");
       expect(c.getByText("91% sure")).toBeInTheDocument();
@@ -776,14 +777,14 @@ describe("Import screen", () => {
       expect(c.getByText("Proxy failed")).toHaveClass("badge", "failed");
       expect(c.getByRole("button", { name: "Try again: proxy for r1" })).toBeInTheDocument();
       const list = c.getByRole("list", { name: "Warnings for r1" });
-      expect(
-        within(list).getByText(
-          "Couldn't make the proxy: the file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording.",
-        ),
-      ).toBeInTheDocument();
+      expect(within(list).getByText("Couldn't make Cam 1's proxy.")).toBeInTheDocument();
+      // why and what to do, then the engine's words, both under Details
+      const why = within(list).getByText("The file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording.");
       const raw = within(list).getByText(/moov atom not found/, { selector: "pre" });
+      expect(why).not.toBeVisible();
       expect(raw).not.toBeVisible();
       await user.click(within(list).getByText("Details"));
+      expect(why).toBeVisible();
       expect(raw).toBeVisible();
       // the raw text is nowhere else
       expect(c.getAllByText(/moov atom/)).toHaveLength(1);
@@ -938,7 +939,7 @@ describe("Import screen", () => {
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByText("Sync failed")).toHaveClass("badge", "failed");
       expect(c.queryByText("Not synced")).not.toBeInTheDocument();
-      expect(c.getByText("Couldn't sync it: something went wrong. Try again; if it keeps failing, remove this recording.")).toBeInTheDocument();
+      expect(c.getByText("Couldn't sync Cam 1.")).toBeInTheDocument();
       expect(c.getByRole("button", { name: "Try again: sync for r1" })).toBeInTheDocument();
     });
 
@@ -996,7 +997,7 @@ describe("Import screen", () => {
     it("the strip's Add camera button is primary when the master is set and there are no cameras", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
       renderScreen();
-      expect(await screen.findByText("No cameras yet. Add one for each GoPro you filmed with.")).toBeInTheDocument();
+      expect(await screen.findByText("No cameras yet. Add one for each camera you filmed with.")).toBeInTheDocument();
       expect(strip().getByRole("button", { name: "+ Add camera" })).toHaveClass("primary");
       expect(screen.getAllByRole("button", { name: "+ Add camera" }).filter((b) => b.classList.contains("primary"))).toHaveLength(1);
     });
@@ -1004,7 +1005,7 @@ describe("Import screen", () => {
     it("names no frame rate as the cameras' own when there are no cameras", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
       renderScreen();
-      await screen.findByText("No cameras yet. Add one for each GoPro you filmed with.");
+      await screen.findByText("No cameras yet. Add one for each camera you filmed with.");
       await masterMenu("Project format…");
       const rate = within(screen.getByRole("radiogroup", { name: "Frame rate" }));
       expect(rate.getAllByRole("radio").filter((r) => r.getAttribute("title"))).toHaveLength(0);
@@ -1142,7 +1143,7 @@ describe("Import screen", () => {
       a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
       a.addCamera.mockResolvedValue(cam("Cam 1", [], "c9"));
       renderScreen();
-      await screen.findByText("No cameras yet. Add one for each GoPro you filmed with.");
+      await screen.findByText("No cameras yet. Add one for each camera you filmed with.");
       expect(strip().getByText("Add a camera's footage.")).toBeInTheDocument();
       onePrimary();
       await userEvent.click(strip().getByRole("button", { name: "+ Add camera" }));
@@ -1331,25 +1332,26 @@ describe("Import screen", () => {
     it("opens on a first visit; Skip tour remembers it", async () => {
       renderScreen();
       const card = await screen.findByRole("dialog", { name: "Master audio" });
-      expect(card).toHaveTextContent("1 of 4");
+      expect(card).toHaveTextContent("Step 1 of 3");
+      expect(card.querySelectorAll(".tour-dots span")).toHaveLength(3);
       await userEvent.click(within(card).getByRole("button", { name: "Skip tour" }));
       expect(screen.queryByRole("dialog", { name: "Master audio" })).not.toBeInTheDocument();
       expect(localStorage.getItem("setcut:tour:import")).not.toBeNull();
     });
 
-    it("walks the four steps", () => {
+    it("walks the three steps, one short line each", () => {
       expect(IMPORT_TOUR.map((s) => [s.target, s.title])).toEqual([
         [".import-master", "Master audio"],
         [".cam-card, .import-empty", "One card per camera"],
         [".next-step", "What to do next"],
-        [".jobs-btn", "Jobs"],
       ]);
+      expect(IMPORT_TOUR.every((s) => s.body.length <= 90)).toBe(true);
     });
 
     it("step 2 anchors on the no-cameras panel when there are no cameras yet (14)", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
       renderScreen();
-      await screen.findByText("No cameras yet. Add one for each GoPro you filmed with.");
+      await screen.findByText("No cameras yet. Add one for each camera you filmed with.");
       expect(document.querySelector(IMPORT_TOUR[1].target)).toHaveClass("import-empty");
     });
 

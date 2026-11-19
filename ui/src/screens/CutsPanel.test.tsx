@@ -356,14 +356,16 @@ describe("Cuts panel: one cut", () => {
     expect(crumbNames(p)).toEqual(["Whole set", "All drops", "Drop 1 · Song 1", "Cut 3"]);
     expect(p.getByRole("heading", { name: "Cut 3" })).toBeInTheDocument();
     expect(p.getByText("0:06:50.000 – 0:08:20.000")).toBeInTheDocument();
-    expect(p.getByText(/^180 beats · 90\.00 s · Liveliness/)).toBeInTheDocument();
-    expect(p.getByText("Why here: On the drop")).toBeInTheDocument();
+    // one short fact line; the full one (seconds, liveliness, why) is its tooltip and screen-reader text
+    expect(p.getByText("180 beats · on the drop")).toBeInTheDocument();
+    expect(p.getByText(/^180 beats · 90\.00 s · Liveliness \d+ · Why here: On the drop$/)).toHaveClass("sr-only");
     expect(radio(p, "Cut length in beats", "180")).toHaveAttribute("aria-checked", "true");
     expect(p.getByRole("button", { name: "Cam 1 Wide" })).toHaveAttribute("aria-pressed", "true");
     expect(p.getByRole("button", { name: "Cam 2 DJ face" })).toHaveAttribute("aria-pressed", "false");
     expect(p.getByText("Choosing a camera locks the cut.")).toBeInTheDocument();
     expect(p.getByRole("button", { name: "Lock" })).toHaveAttribute("aria-pressed", "false");
-    expect(p.getByText("Motion on this cut")).toBeInTheDocument();
+    expect(p.getByTestId("shot-effects").parentElement).toHaveTextContent(/^Motion · /);
+    expect(p.getByRole("button", { name: "Split at playhead" })).toHaveClass("ghost");
     fireEvent.click(p.getByRole("button", { name: "Drop 1 · Song 1" }));
     expect(current(p)).toHaveTextContent("Drop 1 · Song 1");
   });

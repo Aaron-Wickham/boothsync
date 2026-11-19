@@ -11,6 +11,7 @@ import { shotLabel } from "../../lib/shotLabel";
 import { fmtRange } from "../../lib/songMap";
 import type { CoverageBlock } from "../../lib/timeline";
 import CamChip from "../CamChip";
+import { CamPicture } from "../CameraCard";
 import { uncovered } from "../EditLane";
 import { roleLabel } from "../Lane";
 import { Segmented } from "../../ui/Segmented";
@@ -74,13 +75,36 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
   const fail = a.opFail;
   // changed by hand (length, split, merge, a moved edge, a camera), not just locked: an edge it placed, or one done this session
   const byHand = a.handCuts.some((t) => Math.abs(t - s.start) < 1e-6) || s.cut === "hand" || shots[i + 1]?.cut === "hand";
+  const why = whyText(s, c.data);
+  // the line says the beats once: "Every 8 beats in Song 2" → "in Song 2" after "8 beats"
+  const shortWhy = (beats ? why.replace(/^Every \d+ beats(?: in | · )?/, "") : why) || "on the beat";
+  const fact = [beats ? plural(beats, "beat") : `${(s.end - s.start).toFixed(2)} s`, shortWhy.charAt(0).toLowerCase() + shortWhy.slice(1)].join(" · ");
+  const full = `${beats ? `${plural(beats, "beat")} · ` : ""}${(s.end - s.start).toFixed(2)} s · Liveliness ${Math.round(s.alive * 100)} · Why here: ${why}`;
+  const recLine = l.camera && rec ? `Recording ${recordingLabel(rec, l.camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}` : null;
   return (
     <div className="stack cuts-level cut-level">
       <div className="stack-tight">
-        <h3 className="cuts-title">{cutLabel(s, c.view.edit!)}</h3>
-        <p className="mono">{fmtRange(s.start, s.end)}</p>
-        <p className="muted help">{`${beats ? `${plural(beats, "beat")} · ` : ""}${(s.end - s.start).toFixed(2)} s · Liveliness ${Math.round(s.alive * 100)}`}</p>
-        <p>{`Why here: ${whyText(s, c.data)}`}</p>
+        <div className="row cut-head">
+          <h3 className="cuts-title grow">{cutLabel(s, c.view.edit!)}</h3>
+          <button
+            type="button"
+            className={`btn ghost icon-btn cut-lock${s.locked ? " on" : ""}`}
+            aria-pressed={s.locked}
+            aria-label={s.locked ? "Unlock" : "Lock"}
+            title={s.locked ? (byHand ? "Locked: set by hand" : "Locked") : "Lock this cut"}
+            disabled={!!blockedId}
+            aria-describedby={blockedId}
+            onClick={() => a.toggleLock(range)}
+          >
+            <LockIcon open={!s.locked} />
+          </button>
+        </div>
+        <p className="mono muted cut-range">{fmtRange(s.start, s.end)}</p>
+        <p className="muted cut-fact" title={full}>
+          <span aria-hidden="true">{fact}</span>
+          <span className="sr-only">{full}</span>
+        </p>
+        {s.locked && <span className="sr-only">{byHand ? "Locked: set by hand" : "Locked"}</span>}
       </div>
       {s.flags.length > 0 && (
         <ul className="reasons">
@@ -93,10 +117,10 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
 
       {beats !== null && (
         <div className="stack-tight">
-          <h3 className="side-sub" title="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
-            Length
-          </h3>
           <div className="row cut-length-pick">
+            <span className="muted term" title="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
+              Length
+            </span>
             <Segmented
               label="Cut length in beats"
               size="sm"
@@ -108,30 +132,32 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
               disabled={!!blockedId}
               describedBy={blockedId}
             />
-            <span className="muted help">beats</span>
           </div>
           <Refused reason={fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null} />
         </div>
       )}
 
       <div className="stack-tight">
-        <h3 className="side-sub" id={`${uid}-cam`}>
+        <span className="muted term" id={`${uid}-cam`}>
           Camera
-        </h3>
-        <div className="cam-tiles" role="group" aria-labelledby={`${uid}-cam`}>
+        </span>
+        <div className="cam-tiles cut-cams" role="group" aria-labelledby={`${uid}-cam`} title="Choosing a camera locks the cut.">
           {project.cameras.map((cam, n) => {
             const partial = !covers(blocks[cam.id], s);
+            const on = cam.id === s.camera_id;
             return (
               <button
                 key={cam.id}
                 type="button"
                 className="cam-tile"
-                aria-pressed={cam.id === s.camera_id}
+                aria-pressed={on}
                 aria-label={`${cam.label} ${roleLabel(cam.role)}${partial ? " · no footage for part of it" : ""}`}
+                title={on && recLine ? recLine : partial ? "No footage for part of it" : undefined}
                 disabled={!!blockedId}
                 aria-describedby={blockedId}
-                onClick={() => cam.id !== s.camera_id && a.setCamera(s, cam.id)}
+                onClick={() => !on && a.setCamera(s, cam.id)}
               >
+                <CamPicture project={project} camera={cam} />
                 <span className="row cam-tile-head">
                   <CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
                   <span className="clamp">{cam.label}</span>
@@ -141,43 +167,34 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
             );
           })}
         </div>
-        <p className="muted help">Choosing a camera locks the cut.</p>
-        {l.camera && rec && <p className="muted help">{`Recording ${recordingLabel(rec, l.camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}`}</p>}
+        <span className="sr-only">Choosing a camera locks the cut.</span>
+        {recLine && <span className="sr-only">{recLine}</span>}
       </div>
 
       <div className="stack-tight">
-        <div className="row wrap" data-tour="reroll">
-          <ReasonButton label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
-          <ReasonButton label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
-          <ReasonButton label="Re-roll" reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+        <div className="row wrap cut-actions" data-tour="reroll">
+          <ReasonButton quiet label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
+          <ReasonButton quiet label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
+          <ReasonButton quiet label="Re-roll" reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
         </div>
         <Refused reason={fail && (fail.op === "split" || fail.op === "merge_next") ? fail.reason : null} />
       </div>
 
-      <div className="stack-tight">
-        <div className="row wrap">
-          <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blockedId} aria-describedby={blockedId} onClick={() => a.toggleLock(range)}>
-            {s.locked ? "Unlock" : "Lock"}
-          </button>
-          {s.locked && (
-            <span className="row locked-note">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <rect x="5" y="11" width="14" height="10" rx="2" />
-                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-              </svg>
-              {byHand ? "Locked: set by hand" : "Locked"}
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="stack-tight">
-        <h3 className="side-sub">Motion on this cut</h3>
-        <p data-testid="shot-effects">
-          {fx.length ? fx.join(", ") : "None"}
+      <p className="muted panel-foot cut-motion">
+        <span>Motion · </span>
+        <span data-testid="shot-effects">
+          {fx.length ? fx.map((l) => l.replace(/^Motion \((.*)\)$/, "$1")).join(", ") : "none"}
           {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
-        </p>
-      </div>
+        </span>
+      </p>
     </div>
   );
 }
+
+/** A padlock, shut or open. */
+export const LockIcon = ({ open = false }: { open?: boolean }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d={open ? "M8 11V7a4 4 0 0 1 7.5-2" : "M8 11V7a4 4 0 0 1 8 0v4"} />
+  </svg>
+);

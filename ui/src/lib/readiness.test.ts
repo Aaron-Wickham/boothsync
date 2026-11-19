@@ -117,7 +117,7 @@ describe("nextStep", () => {
     for (const p of [project(), project({ cameras: [cam("Cam 1", [])] })]) {
       expect(nextStep(p, [], null)).toMatchObject({
         title: "Add a camera's footage.",
-        body: "One camera per GoPro you filmed with. Then add its files or its folder.",
+        body: "One per camera you filmed with. Then add its files or its folder.",
         action: "camera", enabled: true,
       });
     }

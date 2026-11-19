@@ -69,3 +69,16 @@
 .preview-eye.on { color: var(--text); }
 .fx-row .term, .cuts-level .row > .term { min-width: 64px; }
 .fx-row.row { flex-direction: row; align-items: center; gap: var(--sp-2); }
+
+/* One cut: a head with the lock, one fact line, camera pictures, quiet actions */
+.cut-head { align-items: center; gap: var(--sp-2); }
+.cut-head .cuts-title { margin: 0; }
+.cut-lock, .cut-lock-mark { color: var(--text-muted); display: inline-flex; align-items: center; }
+.cut-lock.on, .cut-lock-mark.on { color: var(--accent); }
+.cut-range { margin: 0; font-size: var(--fs-sm); }
+.cut-fact { margin: 0; font-size: var(--fs-sm); }
+.cut-length-pick .term, .cut-level > .stack-tight > .term { min-width: 64px; }
+.cut-cams .cam-tile { padding-top: 0; overflow: hidden; }
+.cut-cams .cam-pic { height: 44px; margin: 0 calc(-1 * var(--sp-2)) var(--sp-1); background: var(--surface-2); overflow: hidden; }
+.cut-cams .cam-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cut-actions { gap: var(--sp-1); }

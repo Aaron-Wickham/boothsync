@@ -100,10 +100,14 @@
   background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
 }
 .tour-card p, .tour-card h3 { margin: 0; }
-.tour-count { font-size: var(--fs-xs); }
-.tour-title { margin-top: var(--sp-1); font-size: var(--fs-md); font-weight: 600; }
+.tour-skip { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 0; padding: 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-md); line-height: 1; }
+.tour-skip:hover { color: var(--text); }
+.tour-dots { display: flex; align-items: center; gap: 4px; }
+.tour-dots span { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--border-strong); }
+.tour-dots span.on { background: var(--accent); }
+.tour-title { margin-top: 0; padding-right: var(--sp-5); font-size: var(--fs-md); font-weight: 600; }
 .tour-body { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
-.tour-actions { display: flex; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
+.tour-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3); }
 .tour-nav { display: flex; gap: var(--sp-2); }
 /* the ring round the step's target: fixed like the card, under it, never catching the pointer */
 .tour-ring {
@@ -133,3 +137,5 @@
 @media (prefers-reduced-motion: reduce) {
   .song, .part, .drop-flag, .disclosure-btn { transition: none; }
 }
+.empty.with-icon { align-items: center; text-align: center; padding: var(--sp-5) var(--sp-4); }
+.empty-icon { color: var(--text-muted); }

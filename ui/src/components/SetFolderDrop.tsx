@@ -121,7 +121,7 @@ export default function SetFolderDrop({ project, readOnly, onChanged }: { projec
           </span>
           <h2 id={titleId}>{reading ? "Reading the folder…" : "Drop the whole set folder"}</h2>
           <p className="muted">
-            MultiCut finds the master audio, a camera for each GoPro or phone, and any track files, then syncs everything by itself.
+            MultiCut finds the master audio, each camera's footage and any track files, then syncs everything by itself.
           </p>
           <div className="row">
             <button type="button" className="btn primary lg" disabled={readOnly || reading} onClick={() => void choose()}>

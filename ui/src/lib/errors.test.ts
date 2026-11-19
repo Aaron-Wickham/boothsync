@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { describeError, plainImportError, plainJobError } from "./errors";
+import { describeError, jobErrorReason, plainImportError, plainJobError } from "./errors";
 
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
@@ -35,21 +35,30 @@ describe("describeError", () => {
 });
 
 describe("plainJobError", () => {
+  it("says what failed, short, naming the camera when it can", () => {
+    expect(plainJobError("sync", "encoder busy", "GOPRO 2")).toBe("Couldn't sync GOPRO 2.");
+    expect(plainJobError("proxy", null, "GOPRO 2")).toBe("Couldn't make GOPRO 2's proxy.");
+    expect(plainJobError("sync", "x")).toBe("Couldn't sync it.");
+    expect(plainJobError("proxy", "x")).toBe("Couldn't make the proxy.");
+  });
+});
+
+describe("jobErrorReason", () => {
   it.each([
-    ["proxy", "[mov,mp4] moov atom not found", "Couldn't make the proxy: the file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."],
-    ["proxy", "write failed: No space left on device", "Couldn't make the proxy: the disk is full. Free some space, then Try again."],
-    ["proxy", "/Volumes/T7/x.MP4: No such file or directory", "Couldn't make the proxy: the file isn't where it was. Connect its drive, then Try again."],
-    ["sync", "path does not exist", "Couldn't sync it: the file isn't where it was. Connect its drive, then Try again."],
-    ["proxy", "Invalid data found when processing input", "Couldn't make the proxy: MultiCut can't read this file. Remove it, or convert it and add it again."],
-    ["proxy", "Could not find codec parameters", "Couldn't make the proxy: MultiCut can't read this file. Remove it, or convert it and add it again."],
-    ["proxy", "unsupported codec hevc_foo", "Couldn't make the proxy: MultiCut can't read this file. Remove it, or convert it and add it again."],
-    ["sync", "No master audio set", "Couldn't sync it: there's no master audio yet."],
-    ["sync", "encoder busy", "Couldn't sync it: something went wrong. Try again; if it keeps failing, remove this recording."],
-  ] as const)("%s: %s", (kind, raw, line) => {
-    expect(plainJobError(kind, raw)).toBe(line);
+    ["[mov,mp4] moov atom not found", "The file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."],
+    ["write failed: No space left on device", "The disk is full. Free some space, then Try again."],
+    ["/Volumes/T7/x.MP4: No such file or directory", "The file isn't where it was. Connect its drive, then Try again."],
+    ["path does not exist", "The file isn't where it was. Connect its drive, then Try again."],
+    ["Invalid data found when processing input", "MultiCut can't read this file. Remove it, or convert it and add it again."],
+    ["Could not find codec parameters", "MultiCut can't read this file. Remove it, or convert it and add it again."],
+    ["unsupported codec hevc_foo", "MultiCut can't read this file. Remove it, or convert it and add it again."],
+    ["No master audio set", "There's no master audio yet."],
+    ["encoder busy", "Something went wrong. Try again; if it keeps failing, remove this recording."],
+  ] as const)("%s", (raw, line) => {
+    expect(jobErrorReason(raw)).toBe(line);
   });
   it("says something went wrong when there is no error text", () => {
-    expect(plainJobError("proxy", null)).toBe("Couldn't make the proxy: something went wrong. Try again; if it keeps failing, remove this recording.");
+    expect(jobErrorReason(null)).toBe("Something went wrong. Try again; if it keeps failing, remove this recording.");
   });
 });
 
