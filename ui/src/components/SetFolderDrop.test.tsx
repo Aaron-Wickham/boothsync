@@ -47,6 +47,28 @@ async function showPlan() {
 }
 
 describe("SetFolderDrop", () => {
+  it("says while its list is the one way forward: shown, then not once the import starts cleanly", async () => {
+    const shown = vi.fn();
+    const changed = vi.fn(() => Promise.resolve());
+    render(<SetFolderDrop project={project} readOnly={false} onChanged={changed} onPlanShown={shown} />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose set folder…" }));
+    await screen.findByRole("region", { name: /Found in “SET 014”/ });
+    expect(shown).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole("button", { name: "Start import" }));
+    await waitFor(() => expect(shown).toHaveBeenLastCalledWith(false));
+  });
+
+  it("a part that couldn't be added brings the manual parts back (they're added by hand)", async () => {
+    a.importFiles.mockRejectedValueOnce(new Error("boom"));
+    const shown = vi.fn();
+    render(<SetFolderDrop project={project} readOnly={false} onChanged={vi.fn(() => Promise.resolve())} onPlanShown={shown} />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose set folder…" }));
+    await screen.findByRole("region", { name: /Found in “SET 014”/ });
+    await userEvent.click(screen.getByRole("button", { name: "Start import" }));
+    await screen.findByRole("alert");
+    expect(shown).toHaveBeenLastCalledWith(false);
+  });
+
   it("asks for the whole set folder", () => {
     render(<SetFolderDrop project={project} readOnly={false} onChanged={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "Drop the whole set folder" })).toBeInTheDocument();

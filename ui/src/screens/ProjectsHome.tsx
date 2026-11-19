@@ -219,7 +219,8 @@ export default function ProjectsHome() {
       <nav className="home-rail" aria-label="Projects home">
         <button
           ref={newBtn}
-          className={`btn lg rail-new${empty ? " primary" : ""}`}
+          // plain: with no projects the empty card holds the one amber New project
+          className="btn lg rail-new"
           disabled={lost}
           aria-describedby={lost ? reasonId : undefined}
           aria-keyshortcuts="N"
@@ -288,7 +289,16 @@ export default function ProjectsHome() {
 
         {empty && (
           <div className="panel panel-pad">
-            <EmptyState icon="project" title="Start your first project" hint="Make one project per set, on the drive with your footage. You'll add the master audio and each camera next." />
+            <EmptyState
+              icon="project"
+              title="Start your first project"
+              hint="Make one project per set, on the drive with your footage. You'll add the master audio and each camera next."
+              action={
+                <button type="button" className="btn primary empty-new" disabled={lost} aria-keyshortcuts="N" onClick={() => setCreating(true)}>
+                  New project <kbd aria-hidden="true">N</kbd>
+                </button>
+              }
+            />
           </div>
         )}
 

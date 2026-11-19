@@ -34,6 +34,8 @@ export interface EditCtx {
   clip?: ClipUi;
   /** the playhead now */
   now: () => number;
+  /** off the Drops step: the screen has its own amber, so Make it a drop is a plain button */
+  quiet?: boolean;
 }
 
 export interface MenuItem {
@@ -492,7 +494,7 @@ export function ItemActions({ item, c, focus }: { item: Resolved; c: EditCtx; fo
       return <DropActions d={item.drop} item={item} c={c} />;
     case "possible":
       return (
-        <button type="button" className="btn primary" onClick={() => c.onEdit(edits.promote(a, item.drop))}>
+        <button type="button" className={c.quiet ? "btn" : "btn primary"} onClick={() => c.onEdit(edits.promote(a, item.drop))}>
           Make it a drop
         </button>
       );

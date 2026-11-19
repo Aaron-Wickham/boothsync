@@ -53,6 +53,23 @@ export function specLine(rec: Recording): string {
   return parts.join(" · ");
 }
 
+/** "5.3K · 29.97 · 33:07" (plus "GP-Log" or HDR when it isn't normal colour): the card's one line; specLine is its tooltip. */
+export function specShort(rec: Recording): string {
+  const m = rec.media[0];
+  if (!m) return "No media details yet";
+  const w = Math.max(m.width, m.height);
+  const h = Math.min(m.width, m.height);
+  const res = w >= 4500 ? `${(w / 1000).toFixed(1)}K` : w >= 3800 ? "4K" : w >= 2600 ? "2.7K" : `${h}p`;
+  const parts = [res];
+  if (m.fps) parts.push(`${fpsLabel(m.fps)}${m.variable_fps ? " (variable)" : ""}`);
+  const colour = colorLabel(rec, m);
+  if (!/^(standard|normal colour)$/i.test(colour)) parts.push(colour);
+  const t = Math.max(0, Math.round(rec.duration_s));
+  const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = String(t % 60).padStart(2, "0");
+  parts.push(hh ? `${hh}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`);
+  return parts.join(" · ");
+}
+
 /** The colour the user chose, in plain words. */
 const OVERRIDE_LABEL: Record<ColorProfile, string> = {
   gp_log: "GP-Log",

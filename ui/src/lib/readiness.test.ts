@@ -152,7 +152,7 @@ describe("nextStep", () => {
     const p = project({ cameras: rs(rec("r1", { proxy_path: null })) });
     const s = nextStep(p, [job("j", { kind: "proxy", target: "r1", status: "running" })], null);
     expect(s.action).toBe("continue");
-    expect(s.title).toBe("Building proxies and syncing.");
+    expect(s.title).toBe("Making proxies");
   });
 
   it("a batch with one proxy done and another still running is waiting, not stuck", () => {
@@ -160,7 +160,7 @@ describe("nextStep", () => {
     const p = project({ cameras: rs(rec("r1"), rec("r2", { proxy_path: null })) });
     const running = [job("p1", { kind: "proxy", target: "r1", status: "done" }), job("p2", { kind: "proxy", target: "r2", status: "running" })];
     expect(readiness(p, running).stuckIds).toEqual([]);
-    expect(nextStep(p, running, null)).toMatchObject({ action: "continue", title: "Building proxies and syncing.", enabled: false });
+    expect(nextStep(p, running, null)).toMatchObject({ action: "continue", title: "Making proxies", enabled: false });
     // an import still running for another camera also counts; an analysis job does not
     expect(readiness(p, [job("i", { kind: "import", target: "c1", status: "queued" })]).stuckIds).toEqual([]);
     const idle = [job("p1", { kind: "proxy", target: "r1", status: "done" }), job("a", { kind: "analyze", target: "master", status: "running" })];
@@ -187,15 +187,18 @@ describe("nextStep", () => {
     expect(r).toMatchObject({ ready: true, failed: 0, failedSkipped: 0 });
   });
 
-  it("waiting, with eta and plurals", () => {
+  it("waiting: one short fact (what runs now · the time left), the counts in the reason", () => {
     const p = project({ cameras: rs(rec("r1", { proxy_path: null }), rec("r2", { proxy_path: null }), rec("r3", { proxy_path: null })) });
     const jobs = ["r1", "r2", "r3"].map((t) => job(`j${t}`, { kind: "proxy", target: t }));
     expect(nextStep(p, jobs, 4)).toEqual({
-      title: "Building proxies and syncing. About 4 minutes left.", body: "3 recordings to go.",
+      title: "Making proxies · ~4 min", body: "3 recordings to go.",
       action: "continue", secondary: null, enabled: false, reason: "Waiting on 3 proxies and 3 syncs",
     });
-    expect(nextStep(p, jobs, 1).title).toBe("Building proxies and syncing. About 1 minute left.");
-    expect(nextStep(p, jobs, null).title).toBe("Building proxies and syncing.");
+    expect(nextStep(p, jobs, 1).title).toBe("Making proxies · ~1 min");
+    expect(nextStep(p, jobs, null).title).toBe("Making proxies");
+    // every proxy done, the syncs still to run
+    const syncing = project({ cameras: rs(rec("r1"), rec("r2")), sync: { r1: sync("pending"), r2: sync("pending") } });
+    expect(nextStep(syncing, [job("s", { kind: "sync", target: "r1", status: "running" })], 2).title).toBe("Syncing · ~2 min");
     const one = project({ cameras: rs(rec("r1", { proxy_path: null })) });
     expect(nextStep(one, [jobs[0]], null).body).toBe("1 recording to go.");
   });

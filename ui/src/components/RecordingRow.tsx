@@ -5,7 +5,7 @@ import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
-import { baseName, recordingWarnings, specLine, type WarningEnv } from "../lib/mediaWarnings";
+import { baseName, recordingWarnings, specLine, specShort, type WarningEnv } from "../lib/mediaWarnings";
 import { importStatusLabel, statusClass } from "../lib/status";
 import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
@@ -127,7 +127,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
           <JobProgress job={{ ...pj, message: "" }} label={`Proxy for ${stem}`} />
         </div>
         <span className="mono">
-          {Math.round(pj.progress * 100)}%{eta != null ? ` ~${eta} min` : ""}
+          {Math.round(pj.progress * 100)}%{eta != null ? ` · ~${eta} min` : ""}
         </span>
       </>
     );
@@ -138,7 +138,10 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
 
   const res = project.sync[rec.id];
   let syncCell;
+  // while the proxy is made, the bar is the one status: no "Not synced" badge beside it
+  const proxyPending = !rec.proxy_path && (pj?.status === "running" || pj?.status === "queued" || rebuilding);
   if (!project.master_audio) syncCell = <span className="muted">Waits for master audio</span>;
+  else if (proxyPending && (project.sync[rec.id]?.status ?? "pending") === "pending" && sj?.status !== "running" && sj?.status !== "failed") syncCell = null;
   else {
     const shown = res?.status ?? "pending";
     const failed = sj?.status === "failed";
@@ -201,7 +204,10 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         <div className="rec-cell syncc">{syncCell}</div>
         <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} />
       </div>
-      <div className="mono rec-spec">{specLine(rec)}</div>
+      <div className="mono rec-spec" title={specLine(rec)}>
+        {specShort(rec)}
+        <span className="sr-only">{` · ${specLine(rec)}`}</span>
+      </div>
       {warnings.length + failureLines.length > 0 && (
         <ul className="warnings" aria-label={`Warnings for ${stem}`}>
           {failureLines.map(({ job, text }) => (

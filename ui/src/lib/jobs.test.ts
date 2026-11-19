@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec } from "../test/fixtures";
-import { estimateEta, groupJobs, jobsForProject, jobTitle, overallPct } from "./jobs";
+import { estimateEta, groupJobs, jobsForProject, jobTitle, overallEta, overallPct, useJobStats } from "./jobs";
 
 describe("estimateEta", () => {
   it("shows nothing before 20 s of data", () => {
@@ -97,5 +98,32 @@ describe("jobsForProject", () => {
     const jobs = [job("p1", { kind: "proxy", target: "r1" })];
     expect(jobsForProject(jobs, project({ cameras: [cam("Cam 1", [rec("r1")])] }))).toBe(jobs);
     expect(jobsForProject(jobs, null)).toBe(jobs);
+  });
+});
+
+describe("overall time left", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("is the slowest running job's own estimate, null with none", () => {
+    expect(overallEta({})).toBeNull();
+    expect(overallEta({ a: 3, b: 14, c: 1 })).toBe(14);
+  });
+
+  it("a job that finishes in seconds can't make two slow proxies look nearly done", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const at = (importP: number, importS: "running" | "done", proxyP: number) => [
+      job("imp", { kind: "import", status: importS, progress: importP }),
+      job("ana", { kind: "analyze", status: importS, progress: importP }),
+      job("p1", { kind: "proxy", status: "running", progress: proxyP }),
+      job("p2", { kind: "proxy", status: "running", progress: proxyP }),
+    ];
+    const { result, rerender } = renderHook(({ jobs }) => useJobStats(jobs), { initialProps: { jobs: at(0.1, "running", 0.01) } });
+    expect(result.current.etaMin).toBeNull(); // no per-job rate yet: no made-up number
+    vi.setSystemTime(30_000);
+    rerender({ jobs: at(1, "done", 0.035) });
+    // each proxy moves 2.5% in 30 s: about 19 minutes for the 96.5% left
+    expect(result.current.jobEta.p1).toBe(19);
+    expect(result.current.etaMin).toBe(19);
   });
 });

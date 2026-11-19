@@ -6,7 +6,7 @@ import { project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn() } };
+  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn() } };
 });
 
 import { api } from "../api/client";
@@ -40,6 +40,15 @@ const menuItem = async (name: string) => {
 };
 
 describe("Tracklist", () => {
+  it("a track with no time of its own shows where the song map starts the song it named", async () => {
+    a.getAnalysis.mockResolvedValue({ songs: [{ id: "s1", start: 5, end: 280, bpm: 128, name: "Fred again.. – Delilah" }, { id: "s2", start: 288, end: 600, bpm: 128, name: "Disclosure – Latch" }] } as never);
+    show(project({ tracklist: list() }));
+    await waitFor(() => expect(rows()).toEqual(["0:05Fred again.. – Delilah", "4:48Disclosure – Latch"]));
+    expect(screen.getAllByRole("listitem")[1]).toHaveAttribute("title", "Where the song map starts this song");
+    // not found by listening: the count stays the plain number
+    expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent(/^Tracklist 2$/);
+  });
+
   it("shows each SoundCloud track at the time it was found by its sound; one not found is muted", () => {
     show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", tracks: [
       { artist: "K.ONE", title: "TTML", t: null, waveform: [1, 2], found_t: 597 },

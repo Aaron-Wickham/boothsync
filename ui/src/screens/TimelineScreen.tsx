@@ -723,6 +723,19 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   if (step !== "clips" && step !== "export") lastEditStep.current = step;
   const stepRef = useRef(step);
   stepRef.current = step;
+  // a drop picked on Drops stays there: leaving the step clears it, so the next step's panel stands alone
+  // (a fresh click on the Song map lane still opens its details, without an amber of its own)
+  const leftStep = useRef(step);
+  useEffect(() => {
+    const from = leftStep.current;
+    leftStep.current = step;
+    if (from === "drops" && step !== "drops") {
+      const k = map.resolved?.kind;
+      if (k === "drop" || k === "possible") setSelection(null);
+    }
+    // only on a step change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
   /** Go to Clips (⇧C, a clip shown), or back to the step you were on (else Drops). */
   const goClips = useCallback(
     (clips: boolean) => {
@@ -935,7 +948,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     if (f.clearClipEditRedo) clearClipEditRedo();
     if (f.clearFramingRedo) clearFramingRedo();
   }, [mUndo, mRedo, eUndo, eRedo, cUndo, cRedo, xUndo, xRedo, ceUndo, ceRedo, fUndo, fRedo, clearEditRedo, clearMapRedo, clearClipsRedo, clearExportRedo, clearClipEditRedo, clearFramingRedo]);
-  const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history, clip: clipUi });
+  const mapUi = useSongMapUi(map, { onDragActive, onPan: panView, now, engineLost: readOnly, history, clip: clipUi, quiet: step !== "drops" });
 
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
@@ -1539,7 +1552,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the side panel below shows its own amber (Re-run analysis, Make it a drop): the strip then has none
   // the shot inspector beside the timeline (not on Cuts or Motion: a cut is a level of the panel there)
   const shotSide = !!editSel && hasEdit && step !== "cuts" && step !== "motion";
-  const sideAmber = master !== "unset" && !shotSide && showSongMapSide && sidePrimary(ms, map.analysisJob, map.resolved);
+  // off Drops the panel's Make it a drop is a plain button: only its Re-run analysis can be amber there
+  const sideAmber = master !== "unset" && !shotSide && showSongMapSide && sidePrimary(ms, map.analysisJob, onDrops ? map.resolved : null);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
       ? `Drops first: ${progress.found - progress.confirmed} to confirm, ${progress.maybeLeft} ${progress.maybeLeft === 1 ? "maybe" : "maybes"} left`

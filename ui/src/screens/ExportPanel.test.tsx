@@ -268,7 +268,7 @@ describe("Export panel: export", () => {
     expect(amber[0]).toHaveTextContent("Export to Premiere");
   });
 
-  it("exporting shows where it saved, how to open it in Premiere, Show in Finder, the warnings, and a toast", async () => {
+  it("exporting shows where it saved in one line that opens Finder (the strip says how to open it in Premiere), the warnings, and a toast", async () => {
     a.exportPremiere.mockImplementation(async () => {
       exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
       return { path: FILE, warnings: ["GOPRO 2's files are offline: Premiere will ask you to find them."] };
@@ -277,10 +277,12 @@ describe("Export panel: export", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
     const box = await within(panel()).findByRole("status", { name: "Export result" });
     expect(box).toHaveTextContent("Saved SET 012 full set 2026-11-18 2140.xml");
-    expect(box).toHaveTextContent("In Premiere: File › Import, then pick this file.");
+    // one line: no repeat of the strip's "In Premiere: File › Import", no second Show in Finder button
+    expect(box).not.toHaveTextContent("In Premiere");
+    expect(within(box).getByRole("button", { name: /show in Finder/ })).toHaveAttribute("title", expect.stringContaining("in Premiere: File › Import"));
     expect(within(panel()).getByText("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBeInTheDocument();
     expect(await screen.findByText("Exported: SET 012 full set 2026-11-18 2140.xml")).toBeInTheDocument();
-    fireEvent.click(within(box).getByRole("button", { name: "Show in Finder" }));
+    fireEvent.click(within(box).getByRole("button", { name: "Saved SET 012 full set 2026-11-18 2140.xml, show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
     expect(within(panel()).getByRole("button", { name: "Export again" })).toHaveClass("primary");
     expect(panel().querySelectorAll(".btn.primary")).toHaveLength(1);
@@ -523,15 +525,15 @@ describe("Export panel: YouTube chapters", () => {
     await mountChapters();
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
     const box = await within(panel()).findByRole("status", { name: "Export result" });
-    expect(box).toHaveTextContent("and its YouTube chapters beside it");
-    expect(within(box).getByText("SET 012 full set 2026-11-18 2140 YouTube chapters.txt")).toHaveClass("mono");
+    expect(box).toHaveTextContent("+ YouTube chapters");
+    expect(within(box).getByText("+ YouTube chapters", { exact: false })).toHaveAttribute("title", "SET 012 full set 2026-11-18 2140 YouTube chapters.txt, beside it");
   });
 
   it("after a reload the result still names the chapters file", async () => {
     exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
     await mountChapters();
     const box = within(panel()).getByRole("status", { name: "Export result" });
-    expect(within(box).getByText("SET 012 full set 2026-11-18 2140 YouTube chapters.txt")).toHaveClass("mono");
+    expect(box).toHaveTextContent("SET 012 full set 2026-11-18 2140 YouTube chapters.txt"); // sr-only, and the tooltip
   });
 
   it("Copy is not amber: the panel still has one primary", async () => {

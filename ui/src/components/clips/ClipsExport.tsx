@@ -9,10 +9,10 @@ import type { ClipsExportResult } from "../../api/types";
 import { clipsChangedSince, clipsExportErrorText, skippedLine } from "../../lib/clipsStep";
 import { fileName, type ErrorWords } from "../../lib/exportPanel";
 import type { ClipsHook } from "../../lib/useClips";
-import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 import { useToast } from "../../ui/Toast";
 import { ErrorLine, useRevealExport } from "../ExportPanel";
+import { SavedLine } from "../SavedLine";
 
 export interface ClipsExport {
   /** what is being exported now: every clip, or the ones asked for */
@@ -59,29 +59,12 @@ export function ClipsExportOutcome({ projectId, exp, named = [] }: { projectId: 
   const skipped = result ? result.skipped.filter((s) => !named.includes(s.id)) : [];
   return (
     <>
-      {result && (
-        <div className="export-result stack-tight" role="status" aria-label="Export result">
-          <p className="row">
-            <span className="ok-text" aria-hidden="true">
-              ✓
-            </span>
-            <span>
-              Saved <span className="mono">{fileName(result.path)}</span>
-            </span>
-          </p>
-          <p className="muted">In Premiere: File › Import, then pick this file.</p>
-          {skipped.map((s) => (
-            <p key={s.id} className="muted">
-              {skippedLine(s)}
-            </p>
-          ))}
-          <div className="row">
-            <Button size="sm" onClick={() => reveal(result.path)}>
-              Show in Finder
-            </Button>
-          </div>
-        </div>
-      )}
+      {result && <SavedLine name={fileName(result.path)} onReveal={() => reveal(result.path)} />}
+      {skipped.map((s) => (
+        <p key={s.id} className="muted">
+          {skippedLine(s)}
+        </p>
+      ))}
       {result?.warnings.map((w) => (
         <Notice key={w} tone="warning">
           {w}
