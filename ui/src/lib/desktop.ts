@@ -21,6 +21,8 @@ export interface DesktopBridge {
   reveal?: (path: string) => Promise<void>;
   /** open the app's logs folder */
   showLogs?: () => Promise<void>;
+  /** open the Settings window */
+  openSettings?: () => Promise<void>;
 }
 
 declare global {

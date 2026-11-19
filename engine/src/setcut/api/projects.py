@@ -56,7 +56,38 @@ class SettingsPatch(BaseModel):
 
 @router.get("")
 def list_projects(svc: Services = Depends(get_services)) -> list[ProjectSummary]:
-    return svc.store.list()
+    """Every project, newest first, each with what the Projects home shows (`home`, setcut.home)."""
+    out = []
+    for s in svc.store.list():
+        home = None if s.offline else svc.home_overview(s.id)
+        if home and home["stage"]["key"] == "analysing" and not svc.analysis_running(s.id):
+            # out of date, not running: it runs when the project is opened
+            home = {**home, "stage": {**home["stage"], "label": "Music to analyse", "tone": "muted"}}
+        out.append(s.model_copy(update={"home": home}))
+    return out
+
+
+@router.get("/{project_id}/thumb")
+def project_thumb(project_id: str, svc: Services = Depends(get_services)):
+    """The Projects home's picture of the project (setcut.home): a cached JPEG, 404 when there is none
+    yet (no footage). The list's `home.thumb_key` names the current one, so the page can cache it."""
+    from fastapi.responses import FileResponse
+
+    from setcut import home as home_mod
+    from setcut.analysis.effective import effective_analysis
+    from setcut.analysis.store import is_current
+
+    project = svc.load(project_id)
+    stored = svc.stored_analysis(project_id)
+    a = None
+    if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
+        a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.thumb_source(project, a, pdir)
+    path = home_mod.render_thumb(pdir, src) if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No footage to show yet."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("")

@@ -118,6 +118,26 @@ export interface ProjectSummary {
   offline: boolean;
   /** null when the project folder is offline and could not be read. */
   sync_summary: SyncSummary | null;
+  /** What the Projects home shows (engine setcut.home); null for an offline project. */
+  home?: ProjectHome | null;
+}
+
+export type HomeTone = "ok" | "review" | "running" | "muted";
+
+export interface ProjectHome {
+  /** the latest save of the project, its edit or an export */
+  modified_at: string | null;
+  exported_at: string | null;
+  /** the music's length (else the master's), s */
+  duration_s: number | null;
+  songs: number;
+  drops: number;
+  /** songs and shown drops as fractions of the music */
+  strip: { songs: [number, number][]; drops: number[] } | null;
+  /** the one next move, and the step it opens */
+  stage: { key: string; label: string; tone: HomeTone; step: string };
+  /** changes when the picture does; null without footage to show */
+  thumb_key: string | null;
 }
 
 export interface ProjectSettings {

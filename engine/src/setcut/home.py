@@ -1,0 +1,166 @@
+"""What the Projects home shows of each project: what's next, the set at a glance, a picture.
+
+`overview(project, project_dir, stored)` is pure-ish (reads the edit and exports folders); the API
+caches it per project by the files it reads (setcut.api.services.home_overview), so the home list
+stays fast.
+
+The stage is the one next move, in the order the steps go: the drive offline, no footage yet, sync
+needing a listen or still running, music being analysed, drops to check (shown drops not confirmed,
+plus possible drops not answered), no edit yet (ready to cut), an edit not exported since it was last
+made (ready to export), else exported. Each carries the step it opens and a tone the UI colours
+(ok / review / running / muted).
+
+The picture is one frame from the footage: the camera whose role faces the DJ or the room first (the
+DJ's face, the booth, behind the DJ, the crowd, wide, then the decks), at the set's first shown drop
+when that camera has it (else a third of the way into its recording), 640 px wide, cached under
+analysis/thumbs/home-<key>.jpg; the key changes when what it is made of does.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+
+from setcut.analysis.effective import effective_analysis
+from setcut.analysis.store import StoredAnalysis, is_current
+from setcut.edit import store as edit_store
+from setcut.media.ffmpeg import FFmpegError, run_ffmpeg
+from setcut.project.models import Project
+from setcut.sync.service import to_recording
+
+PLACED = {"ok", "manual", "needs_review"}
+ROLE_ORDER = ["dj_face", "booth", "behind_dj", "crowd", "wide", "decks"]
+THUMB_W = 640
+
+
+def _mtime(p: Path) -> float | None:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _latest_export(project_dir: Path) -> float | None:
+    d = project_dir / "exports"
+    try:
+        times = [e.stat().st_mtime for e in d.iterdir() if e.suffix.lower() == ".xml"]
+    except OSError:
+        return None
+    return max(times) if times else None
+
+
+def stage(project: Project, a, edit_mtime: float | None, export_mtime: float | None) -> dict:
+    def s(key, label, tone, step):
+        return {"key": key, "label": label, "tone": tone, "step": step}
+
+    recs = [r for c in project.cameras for r in c.recordings]
+    if project.master_offline or any(r.offline for r in recs):
+        return s("offline", "Drive offline", "muted", "import")
+    if project.master_audio is None or not recs:
+        return s("footage", "Add footage", "muted", "import")
+    results = [project.sync.get(r.id) for r in recs]
+    listen = sum(1 for x in results if x is not None and x.status in ("needs_review", "manual_required"))
+    pending = sum(1 for x in results if x is None or x.status == "pending")
+    if pending:
+        return s("syncing", f"Syncing {len(recs) - pending} of {len(recs)}", "running", "sync")
+    if listen:
+        return s("listen", f"{listen} {'needs' if listen == 1 else 'need'} a listen", "review", "sync")
+    if a is None:
+        return s("analysing", "Analysing music", "running", "drops")
+    check = sum(1 for d in a.drops if d.visible and not d.confirmed) + sum(1 for d in a.drops if not d.visible and not d.dismissed)
+    if check:
+        return s("drops", f"{check} {'drop' if check == 1 else 'drops'} to check", "review", "drops")
+    if edit_mtime is None:
+        return s("cut", "Ready to cut", "ok", "cuts")
+    if export_mtime is not None and export_mtime >= edit_mtime:
+        return s("exported", "Exported", "muted", "export")
+    return s("export", "Ready to export", "ok", "export")
+
+
+def overview(project: Project, project_dir: Path, stored: StoredAnalysis | None) -> dict:
+    """The home's extra fields for one project (see the module docstring)."""
+    a = None
+    if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
+        a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+    edit_mtime = _mtime(edit_store.edit_path(project_dir))
+    export_mtime = _latest_export(project_dir)
+    times = [t for t in (_mtime(project_dir / "project.json"), edit_mtime, export_mtime) if t is not None]
+    out: dict = {
+        "modified_at": datetime.fromtimestamp(max(times), timezone.utc).isoformat() if times else None,
+        "exported_at": datetime.fromtimestamp(export_mtime, timezone.utc).isoformat() if export_mtime else None,
+        "duration_s": None, "songs": 0, "drops": 0, "strip": None,
+        "stage": stage(project, a, edit_mtime, export_mtime),
+    }
+    if project.master_audio is not None:
+        out["duration_s"] = round(project.master_audio.duration_s, 1)
+    if a is not None:
+        lo, hi = a.music_span
+        span = max(hi - lo, 1e-6)
+        out["duration_s"] = round(hi - lo, 1)
+        frac = lambda t: round(min(1.0, max(0.0, (t - lo) / span)), 4)  # noqa: E731
+        shown = [d for d in a.drops if d.visible]
+        out["songs"], out["drops"] = len(a.songs), len(shown)
+        out["strip"] = {"songs": [[frac(s.start), frac(s.end)] for s in a.songs], "drops": [frac(d.t) for d in shown]}
+    src = thumb_source(project, a, project_dir)
+    out["thumb_key"] = thumb_key(src) if src else None
+    return out
+
+
+# ------------------------------------------------------------------ the picture
+
+def thumb_source(project: Project, a, project_dir: Path) -> tuple[str, Path, float] | None:
+    """(recording id, proxy, proxy time) of the home's frame, or None without footage to show. Only a
+    proxy inside the project's own proxies folder is used."""
+    proxies = (project_dir / "proxies").resolve()
+    rank = {r: i for i, r in enumerate(ROLE_ORDER)}
+    cams = sorted(project.cameras, key=lambda c: rank.get(c.role, len(ROLE_ORDER)))
+    first_drop = next((d.t for d in (a.drops if a is not None else []) if d.visible), None)
+    for cam in cams:
+        for rec in cam.recordings:
+            sync = project.sync.get(rec.id)
+            if not rec.proxy_path or sync is None or sync.status not in PLACED:
+                continue
+            proxy = Path(rec.proxy_path).resolve()
+            if not proxy.is_relative_to(proxies) or not proxy.is_file():
+                continue
+            t = None
+            if first_drop is not None:
+                rt = to_recording(sync, first_drop + 1.0)  # a beat into the drop: the room moving
+                if 0 <= rt < rec.duration_s:
+                    t = rt
+            if t is None:
+                t = rec.duration_s / 3
+            return rec.id, proxy, round(t, 2)
+    return None
+
+
+def thumb_key(src: tuple[str, Path, float]) -> str:
+    rec, proxy, t = src
+    return hashlib.sha1(f"{rec}|{proxy}|{_mtime(proxy)}|{t}".encode()).hexdigest()[:16]
+
+
+def render_thumb(project_dir: Path, src: tuple[str, Path, float]) -> Path | None:
+    """The cached frame (made first when missing; older ones removed). None when ffmpeg gave none."""
+    key = thumb_key(src)
+    d = project_dir / "analysis" / "thumbs"
+    path = d / f"home-{key}.jpg"
+    if path.is_file():
+        return path
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f".home-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
+    try:
+        run_ffmpeg(["-ss", f"{src[2]:.3f}", "-i", str(src[1]), "-an", "-frames:v", "1",
+                    "-vf", f"scale={THUMB_W}:-2", "-q:v", "4", "-f", "image2", str(tmp)])
+        if not tmp.is_file() or tmp.stat().st_size == 0:
+            return path if path.is_file() else None
+        os.replace(tmp, path)
+    except (FFmpegError, OSError):  # an unreadable proxy, or no ffmpeg: no picture
+        return None
+    finally:
+        tmp.unlink(missing_ok=True)
+    for old in d.glob("home-*.jpg"):
+        if old != path:
+            old.unlink(missing_ok=True)
+    return path

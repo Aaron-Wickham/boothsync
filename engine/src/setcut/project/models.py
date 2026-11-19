@@ -159,6 +159,8 @@ class ProjectSummary(BaseModel):
     camera_count: int
     offline: bool
     sync_summary: SyncSummary | None = None
+    # the Projects home's view of it (setcut.home.overview): stage, set length, songs, drops, strip, picture
+    home: dict | None = None
 
 
 class ProjectSettings(BaseModel):
