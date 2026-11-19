@@ -168,8 +168,10 @@ describe("Drops panel: the cards", () => {
     fireEvent.click(within(answers()).getByRole("button", { name: "1 bar earlier" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "move_drop", t: 410, to: 408 }]));
     await waitFor(() => expect(screen.getByTestId("song-map-head")).toHaveTextContent("Saved"));
+    expect(screen.queryByText(/removed$/)).toBeNull(); // moving a drop says nothing over the cards
     fireEvent.click(within(answers()).getByRole("button", { name: /^Not a drop/ }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "remove_drop", t: 410 }]));
+    expect(screen.getByText("Drop at 0:06:50 removed")).toBeInTheDocument();
   });
 
   it("[ ] still step through the drops on the timeline; the open card follows", async () => {
@@ -268,6 +270,27 @@ describe("Drops panel: maybes", () => {
     fireEvent.click(within(answers()).getByRole("button", { name: /^Not a drop/ }));
     await waitFor(() => expect(within(list()).queryByRole("button", { name: /^Maybe at/ })).toBeNull());
     key("z", { code: "KeyZ", metaKey: true });
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
+    expect(a.patchOverrides.mock.calls[1][1]).toEqual([{ op: "restore", overrides: expect.objectContaining({ drops_dismissed: [] }) }]);
+    await waitFor(() => expect(card("0:10:00")).toBeInTheDocument());
+  });
+
+  it("Not a drop says so over the cards; its Undo is ⌘Z: the maybe comes back and the note goes", async () => {
+    const dismissed = answer((d) => {
+      setDrop(d, 600, { dismissed: true });
+      d.overrides.drops_dismissed = [{ t: 600, orphaned: false }];
+    });
+    a.patchOverrides.mockResolvedValueOnce(dismissed).mockResolvedValueOnce(ready());
+    renderScreen();
+    await loaded();
+    fireEvent.click(card("0:10:00"));
+    await waitFor(() => expect(openAt()).toBe("Answer the maybe at 0:10:00"));
+    fireEvent.click(within(answers()).getByRole("button", { name: /^Not a drop/ }));
+    const note = await screen.findByText("0:10:00: not a drop");
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    await waitFor(() => expect(within(list()).queryByRole("button", { name: /^Maybe at/ })).toBeNull());
+    fireEvent.click(within(note.closest('[role="status"]') as HTMLElement).getByRole("button", { name: "Undo the removal" }));
+    expect(screen.queryByText("0:10:00: not a drop")).toBeNull();
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
     expect(a.patchOverrides.mock.calls[1][1]).toEqual([{ op: "restore", overrides: expect.objectContaining({ drops_dismissed: [] }) }]);
     await waitFor(() => expect(card("0:10:00")).toBeInTheDocument());

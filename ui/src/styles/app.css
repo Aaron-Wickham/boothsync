@@ -251,7 +251,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* ---- Sync ---- */
 .stack-gap { margin-bottom: var(--sp-4); }
 .sync-split {
-  display: grid; grid-template-columns: minmax(var(--sync-pane-min), auto) auto minmax(0, 1fr);
+  display: grid; grid-template-columns: var(--sync-pane-w) auto minmax(0, 1fr);
   align-items: start; gap: 0;
 }
 /* the recordings list stays in view while the inspector beside it scrolls: it sticks under the strip and scrolls itself */
@@ -348,7 +348,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .details-list dd { margin: 0; }
 .wave-error { margin-bottom: var(--sp-1); }
 .cell-note { font-size: var(--fs-xs); }
-.inspector { min-width: var(--inspector-min); }
+.inspector { min-width: min(var(--inspector-min), 100%); }
+.sync-split > * { min-width: 0; }
 
 /* ---- Timeline ---- */
 .stack-gap-top { margin-top: var(--sp-4); }
@@ -980,6 +981,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   position: absolute; top: calc(var(--sp-5) + var(--btn-h-lg) + var(--sp-1)); left: 50%; transform: translateX(-50%);
   padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-xs); white-space: nowrap;
 }
+.export-chip.to-left { left: auto; right: calc(50% + var(--sp-2)); transform: none; }
+.export-chip.to-right { left: calc(50% + var(--sp-2)); transform: none; }
 .export-tour-mark { position: absolute; top: var(--sp-5); width: 1px; height: var(--btn-h-lg); }
 /* the picture fading from black while Play the intro / outro runs */
 .video-grid.fading .program-fx { opacity: var(--picture-opacity); }
@@ -1167,7 +1170,10 @@ select.input option { background: var(--surface); color: var(--text); }
 .tracklist-files.drop-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--r-sm); }
 
 /* Settings (its own window in the desktop app) */
-.settings-screen { max-width: 640px; margin: 0 auto; padding: var(--sp-5) var(--sp-4); display: grid; gap: var(--sp-4); }
+.settings-screen { max-width: 640px; margin: 0 auto; padding: var(--sp-5) var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+.settings-screen > *, .settings-row > * { min-width: 0; }
+/* left ellipsis: the start of a long path gives way, its end (the folder) stays */
+.path-tail { direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-group h2 { font-size: var(--fs-lg); }
 .settings-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .settings-row .term { min-width: 88px; }
@@ -1392,3 +1398,44 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .chip-toggle:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 /* names show whole: up to two lines, then they scroll */
 .name-input { resize: none; field-sizing: content; min-height: var(--ctl-h); max-height: calc(2lh + 2 * var(--sp-1) + 2px); line-height: 1.35; padding-block: var(--sp-1); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* a picture on its way: a soft shimmer in the box it will fill (no layout shift); the img fades in over it */
+.pic-loading { background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3, var(--border)) 50%, var(--surface-2) 70%); background-size: 300% 100%; animation: pic-shimmer 1.4s ease-in-out infinite; }
+.pic-loading img { opacity: 0; }
+@keyframes pic-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .pic-loading { animation: none; background: var(--surface-2); } }
+/* Drops: the note after a drop is removed, with Undo; it stays on top of the cards while they scroll */
+.drops-undo { position: sticky; top: 0; z-index: var(--z-1); align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+
+/* Project card (the project name in the app bar) */
+.project-card { width: 320px; display: grid; gap: var(--sp-2); }
+.pm-current { display: flex; gap: var(--sp-3); align-items: flex-start; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--border); }
+.pm-pic { flex: none; width: 72px; aspect-ratio: 16 / 9; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); display: block; }
+.pm-pic.sm { width: 44px; }
+.pm-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pm-current-text { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.pm-name { font-weight: 600; overflow-wrap: anywhere; }
+.pm-fact { font-size: var(--fs-sm); }
+.pm-actions { gap: var(--sp-1); margin-top: var(--sp-1); flex-wrap: wrap; }
+.pm-rename { width: 100%; }
+.pm-head { margin: 0 0 2px; font-size: var(--fs-xs); }
+.pm-note { margin: 0; font-size: var(--fs-sm); }
+.pm-row { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.pm-row:hover:not(:disabled), .pm-row:focus-visible { background: var(--surface-2); }
+.pm-row:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.pm-row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pm-row-when { flex: none; font-size: var(--fs-xs); }
+.pm-foot { border-top: 1px solid var(--border); padding-top: var(--sp-2); }
+
+/* New project */
+.new-project { gap: var(--sp-3); }
+.new-project-drop { border: 1px dashed var(--border-strong); border-radius: var(--r-md); padding: var(--sp-3); text-align: center; }
+.new-project-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.new-project-drop.chosen { text-align: left; border-style: solid; }
+.new-project-drop p { margin: 0; justify-content: center; gap: var(--sp-2); }
+.new-project-sub { margin-top: var(--sp-1) !important; font-size: var(--fs-sm); }
+.new-project-where { margin: 0; gap: var(--sp-2); font-size: var(--fs-sm); }
+.new-project-saved { flex: none; }
+/* a path that gives way at its start (the end, the folder's own name, stays readable) */
+.path-tail { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.path-tail > span { unicode-bidi: plaintext; }

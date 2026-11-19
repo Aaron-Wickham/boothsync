@@ -26,6 +26,10 @@ class NewProject(BaseModel):
     folder: str | None = None
 
 
+class ProjectPatch(BaseModel):
+    name: str
+
+
 class MasterBody(BaseModel):
     path: str
 
@@ -101,6 +105,23 @@ def create_project(body: NewProject, svc: Services = Depends(get_services)) -> P
 
 @router.get("/{project_id}")
 def get_project(project_id: str, svc: Services = Depends(get_services)) -> Project:
+    return project_view(svc.load(project_id))
+
+
+@router.patch("/{project_id}")
+def rename_project(project_id: str, body: ProjectPatch, svc: Services = Depends(get_services)) -> Project:
+    """Rename a project: its display name only (project.json and the registry), never its folder."""
+    name = " ".join(body.name.split())
+    if not name:
+        raise ApiError(400, {"error": "invalid_name", "detail": "Give the project a name."})
+    if len(name) > 120:
+        raise ApiError(400, {"error": "invalid_name", "detail": "That name is too long."})
+
+    def set_it(p: Project) -> None:
+        p.name = name
+
+    svc.mutate(project_id, set_it)
+    svc.store.rename_in_registry(project_id, name)
     return project_view(svc.load(project_id))
 
 

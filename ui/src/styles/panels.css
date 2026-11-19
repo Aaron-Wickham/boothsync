@@ -25,6 +25,12 @@
   margin: var(--sp-4) calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); padding: var(--sp-3) var(--sp-4) var(--sp-4);
   background: var(--surface); border-top: 1px solid var(--border);
 }
+/* the Clips list's one amber button stays in view: the tiles scroll above it (as Export's does) */
+.clips-panel .clips-foot {
+  position: sticky; bottom: calc(-1 * var(--sp-3)); z-index: var(--z-1);
+  margin: auto calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-3);
+  background: var(--surface); border-top: 1px solid var(--border);
+}
 .mix-row .mix-label { flex: 0 0 88px; }
 .mix-row input[type="range"] { min-width: 64px; }
 

@@ -1,4 +1,4 @@
-import { useId, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { api } from "../api/client";
 import type { FolderPlan, Project } from "../api/types";
 import { desktop } from "../lib/desktop";
@@ -13,7 +13,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * a camera per device and the track files; the DJ checks the list, then Start import adds them
  * with the usual routes (master first, so every camera syncs to it).
  */
-export default function SetFolderDrop({ project, readOnly, onChanged }: { project: Project; readOnly: boolean; onChanged: () => Promise<unknown> }) {
+export default function SetFolderDrop({ project, readOnly, onChanged, initialFolder }: { project: Project; readOnly: boolean; onChanged: () => Promise<unknown>; /** a set folder picked in New project: sorted straight away (never imported until Start import) */ initialFolder?: string | null }) {
   const titleId = useId();
   const [plan, setPlan] = useState<FolderPlan | null>(null);
   const [include, setInclude] = useState<boolean[]>([]);
@@ -39,6 +39,15 @@ export default function SetFolderDrop({ project, readOnly, onChanged }: { projec
       setReading(false);
     }
   }
+
+  // New project's set folder: read once, so the plan is there when Import opens
+  const readInitial = useRef(false);
+  useEffect(() => {
+    if (!initialFolder || readInitial.current) return;
+    readInitial.current = true;
+    void read(initialFolder);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFolder]);
 
   async function choose() {
     setError(null);

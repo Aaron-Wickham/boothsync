@@ -76,7 +76,8 @@
   --lane-h: 40px;
   --appbar-h: 40px;
   --bar-h: 44px;
-  --sync-pane-min: 560px;
+  --sync-pane-min: 240px;
+  --sync-pane-w: 300px; /* the recordings list's width until it is dragged: cards fit; the inspector gets the rest */
   --inspector-min: 480px;
   --nudge-btn-w: 56px;
   --offset-input-w: 160px;

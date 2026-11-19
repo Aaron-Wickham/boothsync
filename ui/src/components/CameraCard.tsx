@@ -22,10 +22,12 @@ export function CamPicture({ project, camera }: { project: Project; camera: Came
   // changes when the footage does, so the browser asks again
   const v = ready.map((r) => r.id).join(".");
   const [broken, setBroken] = useState<string | null>(null);
+  // the picture that has arrived (by its version): until then a soft shimmer says it's coming
+  const [loaded, setLoaded] = useState<string | null>(null);
   const show = ready.length > 0 && broken !== v;
   return (
-    <div className={`cam-pic${show ? "" : " none"}`} aria-hidden="true">
-      {show && <img src={`/api/projects/${project.id}/cameras/${camera.id}/thumb?v=${v}`} alt="" loading="lazy" decoding="async" onError={() => setBroken(v)} />}
+    <div className={`cam-pic${show ? "" : " none"}${show && loaded !== v ? " pic-loading" : ""}`} aria-hidden="true">
+      {show && <img src={`/api/projects/${project.id}/cameras/${camera.id}/thumb?v=${v}`} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(v)} onError={() => setBroken(v)} />}
     </div>
   );
 }

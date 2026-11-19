@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => {
       // the Sync route renders the real screen
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
-      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(),
+      listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), renameProject: vi.fn(),
     },
     subscribe: vi.fn(),
   };
@@ -226,43 +226,71 @@ describe("project menu", () => {
     ]);
   });
 
-  it("shows the mark (home) and the project name as a menu button, no slash", async () => {
+  const projectButton = () => screen.findByRole("button", { name: "#012 Warehouse, project" });
+  const card = () => screen.getByRole("dialog", { name: "Project" });
+
+  it("shows the mark (home) and the project name as a button that opens a card, no slash", async () => {
     renderAt();
-    const btn = await screen.findByRole("button", { name: "#012 Warehouse, switch project" });
-    expect(btn).toHaveAttribute("aria-haspopup", "menu");
+    const btn = await projectButton();
+    expect(btn).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.getByRole("link", { name: "MultiCut, all projects" })).toHaveAttribute("href", "/");
     expect(document.querySelector(".app-bar .sep")).toBeNull();
   });
 
-  it("lists the open project checked, the others newest first, an offline one disabled", async () => {
+  it("the card: this project with Rename, then recent others newest first (an offline one off), All projects and New project; no checked list", async () => {
     const user = userEvent.setup();
     renderAt();
-    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
-    const menu = screen.getByRole("menu", { name: "Projects" });
-    await waitFor(() => expect(within(menu).queryByText("Loading projects…")).toBeNull());
-    const items = within(menu).getAllByRole("menuitem").map((b) => b.textContent);
-    expect(items).toEqual(["All projects", "✓#012 Warehouse", "#013 Boiler", "#011 Old · drive not connected", "New project…"]);
-    expect(within(menu).getByRole("menuitem", { name: /#011 Old/ })).toBeDisabled();
-    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+    await user.click(await projectButton());
+    const c = within(card());
+    expect(c.getByText("#012 Warehouse")).toBeInTheDocument();
+    expect(c.getByRole("button", { name: "Rename" })).toBeInTheDocument();
+    await waitFor(() => expect(c.getAllByRole("listitem")).toHaveLength(2));
+    const rows = c.getAllByRole("listitem").map((li) => li.querySelector(".pm-row-name")?.textContent);
+    expect(rows).toEqual(["#013 Boiler", "#011 Old"]);
+    expect(c.getByRole("button", { name: /#011 Old/ })).toBeDisabled();
+    expect(c.getByRole("button", { name: "All projects" })).toBeInTheDocument();
+    expect(c.getByRole("button", { name: "＋ New project" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemradio")).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("switches to another project, and All projects goes home", async () => {
+  it("opens another project, and All projects goes home", async () => {
     const user = userEvent.setup();
     renderAt();
-    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
-    await user.click(await screen.findByRole("menuitem", { name: "#013 Boiler" }));
+    await user.click(await projectButton());
+    await user.click(await within(card()).findByRole("button", { name: /#013 Boiler/ }));
     expect(where()).toBe("/p/p2/import");
-    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
-    await user.click(screen.getByRole("menuitem", { name: "All projects" }));
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "All projects" }));
     expect(where()).toBe("/");
   });
 
-  it("New project… opens the new project dialog on the projects home", async () => {
+  it("Rename edits the name in place: Enter saves through the engine, Esc cancels", async () => {
+    vi.mocked(api.renameProject).mockResolvedValue(twoCams({ name: "#012 Warehouse (live)" }));
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "Rename" }));
+    const field = within(card()).getByRole("textbox", { name: "Project name" }) as HTMLInputElement;
+    // the old name starts selected, so typing replaces it
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    await user.clear(field);
+    await user.type(field, "#012 Warehouse (live){Enter}");
+    await waitFor(() => expect(api.renameProject).toHaveBeenCalledWith("p1", "#012 Warehouse (live)"));
+    expect(await screen.findByRole("button", { name: "#012 Warehouse (live), project" })).toBeInTheDocument();
+    vi.mocked(api.renameProject).mockClear();
+    await user.click(within(card()).getByRole("button", { name: "Rename" }));
+    await user.type(within(card()).getByRole("textbox", { name: "Project name" }), "x{Escape}");
+    expect(within(card()).queryByRole("textbox", { name: "Project name" })).toBeNull();
+    expect(api.renameProject).not.toHaveBeenCalled();
+  });
+
+  it("＋ New project opens the new project dialog on the projects home", async () => {
     vi.mocked(api.health).mockResolvedValue({ default_project_dir: "/Users/dj/.setcut/projects" } as unknown as Awaited<ReturnType<typeof api.health>>);
     const user = userEvent.setup();
     renderAt();
-    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
-    await user.click(screen.getByRole("menuitem", { name: "New project…" }));
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "＋ New project" }));
     expect(await screen.findByRole("dialog", { name: "New project" })).toBeInTheDocument();
     expect(where()).toBe("/");
   });
@@ -271,8 +299,8 @@ describe("project menu", () => {
     vi.mocked(api.listProjects).mockRejectedValue(new Error("down"));
     const user = userEvent.setup();
     renderAt();
-    await user.click(await screen.findByRole("button", { name: "#012 Warehouse, switch project" }));
-    expect(await screen.findByRole("menuitem", { name: "Couldn't load your projects." })).toBeDisabled();
+    await user.click(await projectButton());
+    expect(await within(card()).findByText("Couldn't load your projects.")).toBeInTheDocument();
   });
 });
 

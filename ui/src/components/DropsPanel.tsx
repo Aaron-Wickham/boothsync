@@ -84,7 +84,12 @@ interface Props {
   keyRef: { current: ((e: KeyboardEvent) => boolean) | null };
   /** speak through the song map's live region */
   announce: (text: string) => void;
+  /** the screen's undo (⌘Z): offered in the note after a drop is removed */
+  onUndo?: () => void;
 }
+
+/** How long the "Drop at … removed · Undo" note stays (it also goes on the next answer or on Undo). */
+const REMOVED_NOTE_MS = 6000;
 
 const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
 
@@ -228,11 +233,26 @@ function DropsPanel(props: Props) {
     return () => window.clearInterval(id);
   }, [watching]);
 
+  // ---- the note after a drop is removed, with Undo (Keep stays quiet) ----
+  const [removed, setRemoved] = useState<string | null>(null);
+  const removedTimer = useRef(0);
+  const clearRemoved = () => {
+    window.clearTimeout(removedTimer.current);
+    setRemoved(null);
+  };
+  const noteRemoved = (text: string) => {
+    window.clearTimeout(removedTimer.current);
+    setRemoved(text);
+    removedTimer.current = window.setTimeout(() => setRemoved(null), REMOVED_NOTE_MS);
+  };
+  useEffect(() => () => window.clearTimeout(removedTimer.current), []);
+
   // ---- answers (also the keys: Y keep, N not a drop, ⌥← ⌥→ a bar, D a drop at the playhead) ----
   const snap = a && cur?.kind === "found" && cur.d.off_downbeat ? edits.snapConfirm(a, cur.d) : null;
   const cantKeep = cur?.kind === "found" && !!cur.d.off_downbeat && !snap;
   const keep = () => {
     if (!a || !cur || locked || cantKeep) return;
+    clearRemoved();
     if (cur.kind === "maybe") edit({ ...edits.promoteConfirmed(a, cur.d), select: undefined });
     else if (snap) edit(snap);
     else if (!cur.d.confirmed) edit({ ...edits.confirmDrop(a, cur.d), select: undefined });
@@ -241,10 +261,12 @@ function DropsPanel(props: Props) {
   const notDrop = () => {
     if (!a || !cur || locked) return;
     edit(cur.kind === "maybe" ? edits.dismiss(a, cur.d) : edits.removeDrop(a, cur.d));
+    noteRemoved(cur.kind === "maybe" ? `${fmtShort(cur.d.t)}: not a drop` : `Drop at ${fmtShort(cur.d.t)} removed`);
     if (!watching) advance(ci);
   };
   const move = (dir: 1 | -1) => {
     if (!a || !cur || cur.kind !== "found" || locked) return;
+    clearRemoved();
     const to = stepDownbeat(a.grid, cur.d.t, dir);
     if (to) {
       setPickedT(to.t);
@@ -254,6 +276,7 @@ function DropsPanel(props: Props) {
   // on the Drops step a drop you add is one you heard: added with its time confirmed, one step
   const dropHere = () => {
     if (!a || locked) return;
+    clearRemoved();
     const e = edits.addConfirmed(a, now());
     if (e) edit(e);
   };
@@ -348,6 +371,25 @@ function DropsPanel(props: Props) {
           </div>
         )}
         {!items.length && <p className="muted">{COPY.noDrops}</p>}
+        {removed && (
+          <div className="drops-undo row" role="status">
+            <span className="grow">{removed}</span>
+            {props.onUndo && (
+              <button
+                type="button"
+                className="btn ghost sm"
+                title="Undo (⌘Z)"
+                aria-label="Undo the removal"
+                onClick={() => {
+                  clearRemoved();
+                  props.onUndo?.();
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
         <ul ref={listRef} className="drops-cards" aria-label="Drops and maybes">
           {items.map((it, i) => {
             const on = i === ci;
@@ -441,9 +483,19 @@ function DropsPanel(props: Props) {
 /** A small frame of the set at the drop (a beat in: the room moving), from the camera the edit shows there. */
 function DropFrame({ projectId, t }: { projectId: string; t: number }) {
   const [broken, setBroken] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   return (
-    <span className="drop-frame" aria-hidden="true">
-      {!broken && <img src={`/api/projects/${projectId}/frame?t=${(t + 0.5).toFixed(2)}`} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+    <span className={`drop-frame${!broken && !loaded ? " pic-loading" : ""}`} aria-hidden="true">
+      {!broken && (
+        <img
+          src={`/api/projects/${projectId}/frame?t=${(t + 0.5).toFixed(2)}`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setLoaded(true)}
+          onError={() => setBroken(true)}
+        />
+      )}
     </span>
   );
 }

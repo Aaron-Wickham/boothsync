@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectHome, ProjectSummary } from "../api/types";
@@ -68,11 +68,14 @@ function SetStrip({ home }: { home: ProjectHome }) {
 function Thumb({ p, big }: { p: ProjectSummary; big?: boolean }) {
   const url = thumbUrl(p);
   const [broken, setBroken] = useState(false);
+  // the picture can take a few seconds the first time: a soft shimmer until it arrives
+  const [loaded, setLoaded] = useState<string | null>(null);
   useEffect(() => setBroken(false), [url]);
   const d = p.home?.duration_s;
+  const loading = !!url && !broken && loaded !== url;
   return (
-    <div className={`thumb${big ? " big" : ""}${url && !broken ? "" : " none"}`}>
-      {url && !broken && <img src={url} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+    <div className={`thumb${big ? " big" : ""}${url && !broken ? "" : " none"}${loading ? " pic-loading" : ""}`}>
+      {url && !broken && <img src={url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(url)} onError={() => setBroken(true)} />}
       {d ? <span className="thumb-time mono">{clock(d)}</span> : null}
     </div>
   );
@@ -375,14 +378,24 @@ export default function ProjectsHome() {
   );
 }
 
+/** /Users/me/… → ~/… */
+const homeShort = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+/** The last part of a folder path: a set folder's name becomes the project's. */
+const folderBase = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
+
+/**
+ * New project: the set folder first (its name becomes the project's, and Import sorts it straight
+ * away), then the name, then where the project is saved. Only the name is needed to create one.
+ */
 function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const formId = useId();
-  const reasonId = `${formId}-reason`;
   const [name, setName] = useState("");
+  const [setDir, setSetDir] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | undefined>();
   const [defaultDir, setDefaultDir] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"set" | "save" | null>(null);
+  const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -397,17 +410,40 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  async function chooseFolder() {
+  /** a set folder: its name fills the Name unless one was typed */
+  const takeSetFolder = (path: string) => {
+    setSetDir(path);
+    setName((cur) => (cur.trim() ? cur : folderBase(path)));
+  };
+
+  async function pick(which: "set" | "save") {
     setError(null);
-    setPicking(true);
+    setPicking(which);
     try {
       const { paths } = await api.pick("folder");
-      if (paths[0]) setFolder(paths[0]);
+      if (paths[0]) {
+        if (which === "set") takeSetFolder(paths[0]);
+        else setFolder(paths[0]);
+      }
     } catch (e) {
       setError(describeError(e, "The folder picker failed."));
     } finally {
-      setPicking(false);
+      setPicking(null);
     }
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    const app = desktop();
+    if (!app) {
+      setError("A browser can't tell where a dropped folder is. Choose it instead.");
+      return;
+    }
+    setError(null);
+    takeSetFolder(app.pathForFile(file));
   }
 
   async function submit(e: FormEvent) {
@@ -417,7 +453,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     setError(null);
     try {
       const project = await api.createProject(name.trim(), folder);
-      navigate(`/p/${project.id}/import`);
+      navigate(`/p/${project.id}/import`, setDir ? { state: { setFolder: setDir } } : undefined);
     } catch (err) {
       setError(describeError(err, "Couldn't create the project. Try again."));
       setBusy(false);
@@ -432,57 +468,81 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       title="New project"
       onClose={onClose}
-      dismissible={!busy && name === ""}
+      dismissible={!busy && name === "" && !setDir}
       actions={
         <>
-          {noName && (
-            <span id={reasonId} className="muted grow">
-              Give the project a name to create it.
-            </span>
-          )}
           <button type="button" className="btn" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" form={formId} className="btn primary" disabled={noName || busy} aria-describedby={noName ? reasonId : undefined}>
-            {busy ? "Creating…" : "Create project"}
+          <button type="submit" form={formId} className="btn primary" disabled={noName || busy} title={noName ? "Give the project a name to create it." : undefined}>
+            {busy ? "Creating…" : "Create"}
           </button>
         </>
       }
     >
-      <form id={formId} onSubmit={submit}>
-        <Field label="Name" hint="For example: #013 Panorama Bar">
-          {({ id, describedBy }) => (
-            <input id={id} className="input" autoFocus aria-describedby={describedBy} value={name} onChange={(e) => setName(e.target.value)} />
-          )}
-        </Field>
-        <div className="field">
-          <span className="field-label">Folder</span>
-          <div className="row">
-            <span className={`grow mono path${folder ? "" : " muted"}`} title={shown ?? undefined}>
-              {shown ?? "Default location"}
-            </span>
-            <button type="button" className="btn" disabled={picking} onClick={chooseFolder}>
-              {picking ? "Choose folder…" : "Choose folder"}
-            </button>
-            {folder && !picking && (
-              <button type="button" className="btn" onClick={() => setFolder(undefined)}>
-                Use default folder
+      <form id={formId} className="stack new-project" onSubmit={submit}>
+        <div
+          className={`new-project-drop${over ? " over" : ""}${setDir ? " chosen" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={onDrop}
+        >
+          {setDir ? (
+            <div className="row">
+              <span className="grow path-tail" title={setDir}>
+                <span dir="ltr">{homeShort(setDir)}</span>
+              </span>
+              <button type="button" className="btn ghost sm" disabled={!!picking} onClick={() => void pick("set")}>
+                Change
               </button>
-            )}
-          </div>
-          {picking ? (
-            <p className="hint">Finder picker is open. It may be behind this window.</p>
-          ) : folder ? (
-            <p className="hint">MultiCut makes the project folder inside the folder you choose.</p>
+              <button type="button" className="btn ghost sm" onClick={() => setSetDir(null)}>
+                Clear
+              </button>
+            </div>
           ) : (
-            <p className="hint">Put it on the drive with your footage.</p>
-          )}
-          {target && (
-            <p className="hint">
-              Project folder: <span className="mono path-preview">{target}</span>
-            </p>
+            <>
+              <p className="row">
+                <span>Drop the set folder here, or</span>
+                <button type="button" className="btn sm" disabled={!!picking} onClick={() => void pick("set")}>
+                  {picking === "set" ? "Choosing…" : "Choose…"}
+                </button>
+              </p>
+              <p className="muted new-project-sub">Names the project after it</p>
+            </>
           )}
         </div>
+        <Field label="Name">
+          {({ id, describedBy }) => (
+            <input
+              id={id}
+              className="input"
+              autoFocus
+              placeholder="#013 Panorama Bar"
+              title="The set's name, for example #013 Panorama Bar"
+              aria-describedby={describedBy}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          )}
+        </Field>
+        <p className="row new-project-where muted" title={[target ? `Project folder: ${target}` : shown, "Put it on the drive with your footage."].filter(Boolean).join("\n")}>
+          <span className="new-project-saved">Saved in</span>
+          <span className="grow path-tail">
+            <span dir="ltr" className="mono">{shown ? homeShort(shown) : "the default folder"}</span>
+          </span>
+          <button type="button" className="btn ghost sm" disabled={!!picking} onClick={() => void pick("save")}>
+            {picking === "save" ? "Choosing…" : "Change"}
+          </button>
+          {folder && !picking && (
+            <button type="button" className="btn ghost sm" onClick={() => setFolder(undefined)}>
+              Default
+            </button>
+          )}
+        </p>
+        {picking && <p className="sr-only" role="status">Finder picker is open. It may be behind this window.</p>}
         {error && (
           <p className="field-error" role="alert">
             {error}

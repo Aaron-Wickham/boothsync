@@ -285,47 +285,79 @@ describe("New project dialog", () => {
     return screen.getByRole("dialog", { name: "New project" });
   }
 
-  it("shows the real default folder and the hint, then closes on Esc returning focus", async () => {
+  it("shows where it's saved (short, full path on hover), then closes on Esc returning focus", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
-    expect(await within(dialog).findByText("/Users/dj/MultiCut/projects")).toHaveClass("mono", "path");
-    expect(within(dialog).getByText("Put it on the drive with your footage.")).toBeInTheDocument();
+    const where = await within(dialog).findByText("~/MultiCut/projects");
+    expect(where).toHaveClass("mono");
+    expect(where.closest(".new-project-where")).toHaveAttribute("title", expect.stringContaining("Put it on the drive with your footage."));
+    expect(within(dialog).queryByText("Put it on the drive with your footage.")).toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(newProjectButtons()[0]).toHaveFocus();
   });
 
-  it("hints the name instead of a placeholder, and explains why Create is disabled", async () => {
+  it("the name has an example placeholder; Create is off until there's a name, with the reason on hover, no extra line", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
     const name = within(dialog).getByLabelText("Name");
-    expect(name).not.toHaveAttribute("placeholder");
-    expect(within(dialog).getByText("For example: #013 Panorama Bar")).toBeInTheDocument();
-    const create = within(dialog).getByRole("button", { name: "Create project" });
-    const reason = within(dialog).getByText("Give the project a name to create it.");
+    expect(name).toHaveAttribute("placeholder", "#013 Panorama Bar");
+    expect(within(dialog).queryByText(/For example/)).toBeNull();
+    const create = within(dialog).getByRole("button", { name: "Create" });
     expect(create).toBeDisabled();
-    expect(create.getAttribute("aria-describedby")).toBe(reason.id);
+    expect(create).toHaveAttribute("title", "Give the project a name to create it.");
+    expect(within(dialog).queryByText("Give the project a name to create it.")).toBeNull();
     await userEvent.type(name, "Friday");
     expect(create).toBeEnabled();
-    expect(within(dialog).queryByText("Give the project a name to create it.")).toBeNull();
+    expect(create).not.toHaveAttribute("title");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveClass("btn");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).not.toHaveClass("ghost");
   });
 
-  it("resets a chosen folder with Use default folder", async () => {
+  it("the set folder first: choosing it names the project after it, and Create opens Import with it", async () => {
+    listProjects.mockResolvedValue([]);
+    pick.mockResolvedValue({ paths: ["/Volumes/T7/SET 014"] });
+    createProject.mockResolvedValue({ id: "new1" } as Project);
+    renderHome();
+    const dialog = await openDialog();
+    expect(within(dialog).getByText("Drop the set folder here, or")).toBeInTheDocument();
+    expect(within(dialog).getByText("Names the project after it")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    expect(await within(dialog).findByText("/Volumes/T7/SET 014")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("SET 014");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("SET 014", undefined));
+    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
+  });
+
+  it("a typed name is kept when a set folder is chosen after it; Clear forgets the folder", async () => {
+    listProjects.mockResolvedValue([]);
+    pick.mockResolvedValue({ paths: ["/Volumes/T7/SET 014"] });
+    renderHome();
+    const dialog = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Friday");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await within(dialog).findByText("/Volumes/T7/SET 014");
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Friday");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
+    expect(within(dialog).queryByText("/Volumes/T7/SET 014")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Choose…" })).toBeInTheDocument();
+  });
+
+  it("Change picks where it's saved; Default goes back to the default folder", async () => {
     listProjects.mockResolvedValue([]);
     pick.mockResolvedValue({ paths: ["/Volumes/set"] });
     renderHome();
     const dialog = await openDialog();
-    expect(within(dialog).queryByRole("button", { name: "Use default folder" })).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
+    expect(within(dialog).queryByRole("button", { name: "Default" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
     expect(await within(dialog).findByText("/Volumes/set")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Use default folder" }));
-    expect(await within(dialog).findByText("/Users/dj/MultiCut/projects")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Default" }));
+    expect(await within(dialog).findByText("~/MultiCut/projects")).toBeInTheDocument();
     expect(within(dialog).queryByText("/Volumes/set")).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "Use default folder" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Default" })).toBeNull();
   });
 
   it("returns focus to the rail's New project button after N and Esc", async () => {
@@ -342,13 +374,14 @@ describe("New project dialog", () => {
     pick.mockReturnValue(new Promise((r) => (resolve = r)));
     renderHome();
     const dialog = await openDialog();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
-    const busy = within(dialog).getByRole("button", { name: "Choose folder…" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+    const busy = within(dialog).getByRole("button", { name: "Choosing…" });
     expect(busy).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Choose…" })).toBeDisabled();
     expect(within(dialog).getByText("Finder picker is open. It may be behind this window.")).toBeInTheDocument();
     await act(async () => resolve({ paths: ["/Volumes/set"] }));
     expect(within(dialog).getByText("/Volumes/set")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Choose folder" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Change" })).toBeEnabled();
   });
 
   it("ignores Esc and Cancel while creating (minor)", async () => {
@@ -375,26 +408,25 @@ describe("New project dialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("previews the project folder inside the default location", async () => {
+  it("the project folder it will make is in the line's tooltip", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
-    await within(dialog).findByText("/Users/dj/MultiCut/projects");
-    expect(within(dialog).queryByText(/Project folder:/)).toBeNull();
+    const where = (await within(dialog).findByText("~/MultiCut/projects")).closest(".new-project-where")!;
+    expect(where.getAttribute("title")).not.toMatch(/Project folder:/);
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday: set");
-    expect(within(dialog).getByText("/Users/dj/MultiCut/projects/Friday- set")).toHaveClass("mono");
-    expect(within(dialog).getByText(/Project folder:/)).toBeInTheDocument();
+    expect(where).toHaveAttribute("title", expect.stringContaining("Project folder: /Users/dj/MultiCut/projects/Friday- set"));
   });
 
-  it("previews the project folder inside a picked folder", async () => {
+  it("the tooltip follows a picked save folder", async () => {
     listProjects.mockResolvedValue([]);
     pick.mockResolvedValue({ paths: ["/Volumes/T7/Sets"] });
     renderHome();
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday set");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
-    expect(await within(dialog).findByText("/Volumes/T7/Sets/Friday set")).toBeInTheDocument();
-    expect(within(dialog).getByText("MultiCut makes the project folder inside the folder you choose.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+    const shown = await within(dialog).findByText("/Volumes/T7/Sets");
+    expect(shown.closest(".new-project-where")).toHaveAttribute("title", expect.stringContaining("Project folder: /Volumes/T7/Sets/Friday set"));
   });
 
   it("maps project_exists to plain copy", async () => {
@@ -417,16 +449,16 @@ describe("New project dialog", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder already has a MultiCut project. Choose another.");
   });
 
-  it("creates a project with a picked folder and navigates to import", async () => {
+  it("creates a project in a picked save folder and navigates to import", async () => {
     listProjects.mockResolvedValue([]);
     pick.mockResolvedValue({ paths: ["/Volumes/set"] });
     createProject.mockResolvedValue({ id: "new1" } as Project);
     renderHome();
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday set");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
     expect(await within(dialog).findByText("/Volumes/set")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => expect(createProject).toHaveBeenCalledWith("Friday set", "/Volumes/set"));
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
@@ -437,13 +469,13 @@ describe("New project dialog", () => {
     createProject.mockReturnValue(new Promise((_, r) => (reject = r)));
     renderHome();
     const dialog = await openDialog();
-    const create = within(dialog).getByRole("button", { name: "Create project" });
+    const create = within(dialog).getByRole("button", { name: "Create" });
     expect(create).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
     expect(within(dialog).getByRole("button", { name: "Creating…" })).toBeDisabled();
     await act(async () => reject(new ApiError(500, "boom", "disk full")));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("disk full");
     expect(createProject).toHaveBeenCalledWith("X", undefined);
-    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Create" })).toBeEnabled();
   });
 });

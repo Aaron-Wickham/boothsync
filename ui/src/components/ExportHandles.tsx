@@ -24,6 +24,14 @@ const EDGES: Edge[] = ["start", "end"];
  * and the Export button are). A handle drags in whole seconds from the music, within the limits;
  * focused, ← → move it a second and ⇧ five.
  */
+/** The chip sits centred under its handle; near an edge of the lane it moves to the handle's inner side, so it never hangs off. */
+export function chipSide(px: number, text: string, widthPx: number): "" | " to-left" | " to-right" {
+  const half = (text.length * 7 + 16) / 2; // ~7 px a character at --fs-xs, plus padding
+  if (px + half > widthPx) return " to-left";
+  if (px - half < 0) return " to-right";
+  return "";
+}
+
 export default function ExportHandles({ view, widthPx, plan, limits, onChange, onReveal }: Props) {
   const box = useRef<HTMLDivElement>(null);
   // a value the engine hasn't answered yet (keys) or a drag in progress, per edge
@@ -152,7 +160,7 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
             >
               <span aria-hidden="true">⋮</span>
             </button>
-            <span className="export-chip" aria-hidden="true">
+            <span className={`export-chip${chipSide(px, handleChip(edge, fromMusic[edge]), widthPx)}`} aria-hidden="true">
               {handleChip(edge, fromMusic[edge])}
             </span>
           </div>
