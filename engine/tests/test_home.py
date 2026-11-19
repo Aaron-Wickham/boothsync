@@ -212,3 +212,25 @@ def test_a_proxy_outside_the_project_is_not_read(client, pictured, tmp_path):
 def test_unknown_project_thumb_is_404(client):
     assert client.get("/api/projects/nope/thumb").status_code == 404
 
+
+
+def test_frame_route_shows_the_set_at_a_time(client, pictured):
+    pid, _, _ = pictured
+    p = project_with(client, pid)
+    from setcut.sync.service import to_recording
+    t = next(x / 10 for x in range(-6000, 6000) if 0.5 < to_recording(p.sync["r-loud"], x / 10) < 3.5)
+    r = client.get(f"/api/projects/{pid}/frame", params={"t": t})
+    assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
+    assert any(f.name.startswith("frame-") for f in (pdir(client, pid) / "analysis" / "thumbs").iterdir())
+    assert client.get(f"/api/projects/{pid}/frame", params={"t": 99999}).status_code == 404
+
+
+def test_frame_cache_keeps_the_newest(client, pictured, monkeypatch):
+    pid, _, _ = pictured
+    monkeypatch.setattr(home, "FRAME_KEEP", 2)
+    p = project_with(client, pid)
+    from setcut.sync.service import to_recording
+    ts = [x / 10 for x in range(-6000, 6000) if 0.5 < to_recording(p.sync["r-loud"], x / 10) < 3.5][:4]
+    for t in ts:
+        assert client.get(f"/api/projects/{pid}/frame", params={"t": t}).status_code == 200
+    assert len(list((pdir(client, pid) / "analysis" / "thumbs").glob("frame-*.jpg"))) == 2

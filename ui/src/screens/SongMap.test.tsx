@@ -42,7 +42,8 @@ async function renderSummary() {
       <App />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Song map summary" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
 }
 
 beforeEach(() => {

@@ -1618,7 +1618,8 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   it("the song map summary opened on Drops closes when the step changes", async () => {
     noEdit();
     renderScreen("/p/p1/drops");
-    fireEvent.click(await screen.findByRole("button", { name: "Song map summary" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
     expect(await screen.findByRole("button", { name: "Back to drops" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Cuts" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));

@@ -33,6 +33,7 @@ from setcut.sync.service import to_recording
 PLACED = {"ok", "manual", "needs_review"}
 ROLE_ORDER = ["dj_face", "booth", "behind_dj", "crowd", "wide", "decks"]
 THUMB_W = 640
+FRAME_KEEP = 300  # Drops card frames kept per project
 
 
 def _mtime(p: Path) -> float | None:
@@ -155,7 +156,32 @@ def camera_thumb_source(project: Project, cam_id: str, project_dir: Path) -> tup
     return None
 
 
-def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = "home") -> Path | None:
+def frame_source(project: Project, project_dir: Path, t: float, rec_id: str | None = None) -> tuple[str, Path, float] | None:
+    """The frame of the set at master time `t` for a Drops card: the recording the edit shows there
+    (else `rec_id`, else the first placed proxy by role, as the home's picture), at its own time."""
+    proxies = (project_dir / "proxies").resolve()
+    recs = {r.id: r for c in project.cameras for r in c.recordings}
+    if rec_id is None:
+        edit, _ = edit_store.read_edit(project_dir)
+        shot = next((sh for sh in (edit.shots if edit else []) if sh.start <= t < sh.end and sh.recording_id), None)
+        rec_id = shot.recording_id if shot else None
+    rank = {r: i for i, r in enumerate(ROLE_ORDER)}
+    order = ([rec_id] if rec_id else []) + [r.id for c in sorted(project.cameras, key=lambda c: rank.get(c.role, len(ROLE_ORDER))) for r in c.recordings]
+    for rid in order:
+        rec, sync = recs.get(rid), project.sync.get(rid)
+        if rec is None or sync is None or sync.status not in PLACED or not rec.proxy_path:
+            continue
+        proxy = Path(rec.proxy_path).resolve()
+        if not proxy.is_relative_to(proxies) or not proxy.is_file():
+            continue
+        rt = to_recording(sync, t)
+        if 0 <= rt < rec.duration_s:
+            return rec.id, proxy, round(rt, 2)
+    return None
+
+
+def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = "home", width: int = THUMB_W,
+                 keep_others: bool = False) -> Path | None:
     """The cached frame (made first when missing; the same prefix's older ones removed). None when
     ffmpeg gave none."""
     key = thumb_key(src)
@@ -167,7 +193,7 @@ def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = 
     tmp = d / f".{prefix}-{os.getpid()}-{secrets.token_hex(4)}.tmp.jpg"
     try:
         run_ffmpeg(["-ss", f"{src[2]:.3f}", "-i", str(src[1]), "-an", "-frames:v", "1",
-                    "-vf", f"scale={THUMB_W}:-2", "-q:v", "4", "-f", "image2", str(tmp)])
+                    "-vf", f"scale={width}:-2", "-q:v", "4", "-f", "image2", str(tmp)])
         if not tmp.is_file() or tmp.stat().st_size == 0:
             return path if path.is_file() else None
         os.replace(tmp, path)
@@ -175,6 +201,11 @@ def render_thumb(project_dir: Path, src: tuple[str, Path, float], prefix: str = 
         return None
     finally:
         tmp.unlink(missing_ok=True)
+    if keep_others:  # a cache of many (the Drops frames): keep the newest FRAME_KEEP
+        frames = sorted(d.glob(f"{prefix}-*.jpg"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for old in frames[FRAME_KEEP:]:
+            old.unlink(missing_ok=True)
+        return path
     for old in d.glob(f"{prefix}-*.jpg"):
         if old != path:
             old.unlink(missing_ok=True)

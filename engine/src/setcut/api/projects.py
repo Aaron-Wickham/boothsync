@@ -176,6 +176,23 @@ def camera_thumb(project_id: str, cam_id: str, svc: Services = Depends(get_servi
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/{project_id}/frame")
+def set_frame(project_id: str, t: float, svc: Services = Depends(get_services)):
+    """A small picture of the set at master time `t` (the camera the edit shows there): the Drops cards'
+    frames (setcut.home.frame_source). Cached by recording and time; 404 no_picture without footage."""
+    from fastapi.responses import FileResponse
+
+    from setcut import home as home_mod
+
+    project = svc.load(project_id)
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.frame_source(project, pdir, t)
+    path = home_mod.render_thumb(pdir, src, prefix="frame", width=320, keep_others=True) if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No footage there."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
 class FolderBody(BaseModel):
     path: str
 
