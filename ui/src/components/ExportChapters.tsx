@@ -17,11 +17,16 @@ export interface ExportChaptersProps {
   off: string | null;
 }
 
+const HELP = "For your YouTube description. Times count from the video's Start.";
+/** chapters shown before "+N more" */
+const SHOWN = 3;
+
 export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps) {
   const toast = useToast();
   const why = useId();
   // a refused Copy: the text in a read-only box, selected, so ⌘C works at once (until a Copy works)
   const [byHand, setByHand] = useState(false);
+  const [more, setMore] = useState(false);
   const [refusals, setRefusals] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -46,19 +51,21 @@ export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps)
   return (
     <div className="export-section export-chapters stack-tight">
       <div className="row">
-        <h3 className="side-sub grow">YouTube chapters</h3>
+        <h3 className="side-sub grow" title={HELP}>
+          YouTube chapters
+        </h3>
         <Button size="sm" onClick={copy}>
           Copy
         </Button>
       </div>
-      <p className="muted help">For your YouTube description. Times count from the video's Start.</p>
+      <p className="sr-only">{HELP}</p>
       {chapters.notes.map((n, i) => (
         <p key={i} className="muted">
           {n}
         </p>
       ))}
       <ol className="export-chapter-list" aria-label="YouTube chapters">
-        {chapters.lines.map((l) => (
+        {(more ? chapters.lines : chapters.lines.slice(0, SHOWN)).map((l) => (
           <li key={l.song_index} className="export-chapter">
             <span className="mono export-chapter-time">{l.time}</span>
             <NameField
@@ -74,6 +81,11 @@ export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps)
           </li>
         ))}
       </ol>
+      {chapters.lines.length > SHOWN && (
+        <button type="button" className="btn ghost sm export-chapters-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? "Show fewer" : `+${chapters.lines.length - SHOWN} more`}
+        </button>
+      )}
       {byHand && (
         <textarea
           ref={box}

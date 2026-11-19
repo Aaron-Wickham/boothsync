@@ -846,7 +846,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
 
   it("the shortcut sheet lists ⌥← ⌥→ under Cuts", async () => {
     const { CUTS_SHORTCUTS } = await import("../lib/shortcuts");
-    expect(CUTS_SHORTCUTS).toContainEqual({ keys: "⌥← ⌥→", action: "Move the selected cut's end one beat (locks it)" });
+    expect(CUTS_SHORTCUTS).toContainEqual({ keys: "⌥← ⌥→", action: "Move the cut's end a beat (locks it)", hint: "Move the selected cut's end one beat (locks it)" });
   });
 });
 

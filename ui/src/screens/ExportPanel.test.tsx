@@ -126,44 +126,44 @@ describe("Export panel: start and end", () => {
     await mount({ tail_s: 10 });
     expect(within(panel()).queryByText(/The whole set as one sequence/)).toBeNull();
     expect(within(panel()).queryByText("Or drag the handles on the timeline.")).toBeNull();
-    expect(chosen("Start")).toHaveTextContent("15 s");
-    expect(chosen("End")).toHaveTextContent("10 s");
-    expect(within(group("Start")).queryByText("before the music")).toBeNull();
-    expect(within(group("End")).getAllByRole("radio").map((r) => r.textContent)).toEqual(["0 s", "5 s", "10 s", "15 s", "30 s"]);
+    expect(chosen("Before")).toHaveTextContent("15 s");
+    expect(chosen("After")).toHaveTextContent("10 s");
+    expect(within(group("Before")).queryByText("before the music")).toBeNull();
+    expect(within(group("After")).getAllByRole("radio").map((r) => r.textContent)).toEqual(["0 s", "5 s", "10 s", "15 s", "30 s"]);
   });
 
   it("a preset sends whole seconds; one past the limits is disabled and says why in its tooltip", async () => {
     await mount({ lead_s: 19, tail_s: 2, picture_fade_s: 1.5 });
-    const start = group("Start");
+    const start = group("Before");
     // 19 s isn't a preset: it shows as a choice of its own
-    expect(chosen("Start")).toHaveTextContent("19 s");
-    fireEvent.click(radio("Start", "10 s"));
+    expect(chosen("Before")).toHaveTextContent("19 s");
+    fireEvent.click(radio("Before", "10 s"));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { lead_s: 10 }));
-    await waitFor(() => expect(chosen("Start")).toHaveTextContent("10 s"));
+    await waitFor(() => expect(chosen("Before")).toHaveTextContent("10 s"));
     expect(within(start).queryByRole("radio", { name: "19 s" })).toBeNull();
     // 20 s is as far back as any camera has picture (GOPRO 1, the room, reaches 20 s too)
-    expect(radio("Start", "30 s")).toBeDisabled();
+    expect(radio("Before", "30 s")).toBeDisabled();
     // the 1.5 s picture fade needs 2 s: the end can't go below that
-    expect(radio("End", "0 s")).toBeDisabled();
-    expect(radio("End", "0 s")).toHaveAttribute("title", "The fades need at least 2 s.");
+    expect(radio("After", "0 s")).toBeDisabled();
+    expect(radio("After", "0 s")).toHaveAttribute("title", "The fades need at least 2 s.");
   });
 
   it("says when an end stopped early because the room camera's sound starts later", async () => {
     await mount({ room_camera_id: "c2" });
-    expect(chosen("Start")).toHaveTextContent("9 s");
-    expect(within(group("Start")).getByText("GOPRO 2's sound starts later: the start moved to 9 s before the music.")).toBeInTheDocument();
-    expect(radio("Start", "10 s")).toBeDisabled();
-    expect(radio("Start", "10 s")).toHaveAttribute("title", "GOPRO 2's sound starts later: the start moved to 9 s before the music.");
+    expect(chosen("Before")).toHaveTextContent("9 s");
+    expect(within(group("Before")).getByText("GOPRO 2's sound starts later: the start moved to 9 s before the music.")).toBeInTheDocument();
+    expect(radio("Before", "10 s")).toBeDisabled();
+    expect(radio("Before", "10 s")).toHaveAttribute("title", "GOPRO 2's sound starts later: the start moved to 9 s before the music.");
   });
 
   it("when the start can't move either way, each ruled-out preset says why for its own direction", async () => {
     // a 9 s picture fade needs 9 s before the music; GOPRO 2's sound reaches only 9 s back
     await mount({ room_camera_id: "c2", picture_fade_s: 9 });
-    expect(chosen("Start")).toHaveTextContent("9 s");
-    expect(radio("Start", "5 s")).toBeDisabled();
-    expect(radio("Start", "5 s")).toHaveAttribute("title", "The fades need at least 9 s.");
-    expect(radio("Start", "10 s")).toBeDisabled();
-    expect(radio("Start", "10 s")).toHaveAttribute("title", "GOPRO 2's sound starts later: the start moved to 9 s before the music.");
+    expect(chosen("Before")).toHaveTextContent("9 s");
+    expect(radio("Before", "5 s")).toBeDisabled();
+    expect(radio("Before", "5 s")).toHaveAttribute("title", "The fades need at least 9 s.");
+    expect(radio("Before", "10 s")).toBeDisabled();
+    expect(radio("Before", "10 s")).toHaveAttribute("title", "GOPRO 2's sound starts later: the start moved to 9 s before the music.");
   });
 });
 
@@ -183,32 +183,32 @@ describe("Export panel: room sound", () => {
 
   it("Hear it plays the room camera's own sound for the 10 s before the music", async () => {
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear it" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(player.prime).toHaveBeenCalled();
     // GOPRO 1's recording starts at master 50 s: master 90–100 s is its 40–50 s
     expect(player.start).toHaveBeenCalledWith({ masterUrl: api.audioUrl("p1", "r1", 40, 50), cameraUrl: null, loop: false });
-    const stop = await within(panel()).findByRole("button", { name: "■ Stop" });
+    const stop = await within(panel()).findByRole("button", { name: "Stop" });
     fireEvent.click(stop);
     expect(player.stop).toHaveBeenCalled();
-    expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
   });
 
   it("Hear it and the intro / outro never play at once: each stops the other", async () => {
     const r = await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear it" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(onHear).toHaveBeenCalledTimes(1); // the screen stops a playing intro / outro
-    await within(panel()).findByRole("button", { name: "■ Stop" });
+    await within(panel()).findByRole("button", { name: "Stop" });
     player.stop.mockClear();
     previewing = "intro"; // ▶ Play the intro started
     r.rerender(tree());
     expect(player.stop).toHaveBeenCalled();
-    expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
   });
 
   it("with no camera that has sound, Hear it is disabled and says why", async () => {
     CAMS = ALL_CAMS.map((c) => ({ ...c, has_sound: false, lead_max_s: 0, tail_max_s: 0 }));
     await mount();
-    const hear = within(panel()).getByRole("button", { name: "▶ Hear it" });
+    const hear = within(panel()).getByRole("button", { name: "Hear it" });
     expect(hear).toBeDisabled();
     expect(hear).toHaveAccessibleDescription("No camera has sound.");
     const room = within(panel()).getByRole("radiogroup", { name: "Room camera" });
@@ -219,24 +219,25 @@ describe("Export panel: room sound", () => {
   it("Hear it says so when the sound can't be played", async () => {
     player.start.mockRejectedValue(new Error("clip 404"));
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear it" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Hear it" }));
     expect(await within(panel()).findByText("Couldn't play this. Check that the camera's drive is connected, then try again.")).toBeInTheDocument();
-    expect(within(panel()).getByRole("button", { name: "▶ Hear it" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Hear it" })).toBeInTheDocument();
   });
 });
 
 describe("Export panel: check the fades", () => {
   it("Play the intro and Play the outro hand over to the screen", async () => {
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Play the intro" }));
-    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Play the outro" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Play the intro" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Play the outro" }));
     expect(onPlay.mock.calls).toEqual([["intro"], ["outro"]]);
   });
 
   it("Fade lengths unfolds; preset lengths; a picture or room fade can't be longer than the start or end", async () => {
     await mount({ lead_s: 2, crossfade_s: 9.5 });
-    const fold = within(panel()).getByRole("button", { name: /Fade lengths/ });
-    expect(fold).toHaveTextContent("picture 1 s · room 1 s · crossfade 9.5 s");
+    const fold = within(panel()).getByRole("button", { name: /Lengths/ });
+    expect(fold).toHaveTextContent("1 s · 1 s · 9.5 s");
+    expect(fold.closest(".export-fade-lengths")).toHaveAttribute("title", "Picture fade 1 s · room fade 1 s · crossfade 9.5 s");
     expect(fold).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(fold);
     const fade = (name: string) => within(panel()).getByRole("radiogroup", { name });
@@ -297,7 +298,7 @@ describe("Export panel: export", () => {
         }),
     );
     await mount();
-    fireEvent.click(radio("Start", "10 s"));
+    fireEvent.click(radio("Before", "10 s"));
     const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
     await waitFor(() => expect(go).toBeDisabled());
     fireEvent.click(go);
@@ -334,12 +335,12 @@ describe("Export panel: export", () => {
   it("a refused change says so plainly, with the engine's words under Details; no_sound is the engine's own sentence", async () => {
     await mount();
     a.patchExport.mockRejectedValueOnce(new ApiError(400, "invalid_body", "lead_s: Input should be less than or equal to 600"));
-    fireEvent.click(radio("Start", "10 s"));
+    fireEvent.click(radio("Before", "10 s"));
     const line = await within(panel()).findByText("Couldn't save that change. Try again.");
     const box = line.closest(".export-error") as HTMLElement;
     expect(box.querySelector("details pre")).toHaveTextContent("invalid_body: lead_s: Input should be less than or equal to 600");
     a.patchExport.mockRejectedValueOnce(new ApiError(400, "no_sound", "Phone has no sound, so it cannot be the room sound."));
-    fireEvent.click(radio("Start", "10 s"));
+    fireEvent.click(radio("Before", "10 s"));
     const ns = await within(panel()).findByText("Phone has no sound, so it cannot be the room sound.");
     expect(ns.closest(".export-error")!.querySelector("details")).toBeNull();
   });
@@ -415,6 +416,22 @@ describe("Export panel: YouTube chapters", () => {
     expect(check.compareDocumentPosition(section()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
     expect(section().compareDocumentPosition(go) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the first three, then +N more; the help is the heading's tooltip", async () => {
+    chapters = {
+      lines: [...LINES, { frame: 30000, seconds: 1000, time: "16:40", title: "Fourth", song_index: 3, named: true }, { frame: 36000, seconds: 1200, time: "20:00", title: "Fifth", song_index: 4, named: true }],
+      text: TEXT,
+      ok: true,
+      notes: [],
+    };
+    const list = await mountChapters();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(section()).getByRole("heading", { name: "YouTube chapters" })).toHaveAttribute("title", "For your YouTube description. Times count from the video's Start.");
+    fireEvent.click(within(section()).getByRole("button", { name: "+2 more" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    fireEvent.click(within(section()).getByRole("button", { name: "Show fewer" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("Copy puts the exact text on the clipboard and says so", async () => {
@@ -531,15 +548,15 @@ describe("Export panel: crowd under the music", () => {
     await mount();
     const levels = within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
     expect(within(levels).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
-    const hear = within(panel()).getByRole("button", { name: "▶ Hear the crowd at Drop 1" });
+    const hear = within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" });
     expect(hear).toBeDisabled();
     expect(within(panel()).getByText("Only the master during the music.")).toBeInTheDocument();
     fireEvent.click(within(levels).getByRole("radio", { name: "Medium" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_level: "medium" }));
     await waitFor(() => expect(within(panel()).getByText("12 dB under the master.")).toBeInTheDocument());
-    fireEvent.click(within(panel()).getByRole("button", { name: "▶ Hear the crowd at Drop 1" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Hear the crowd at Drop 1" }));
     await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=crowd", cameraUrl: null, loop: false }));
-    expect(within(panel()).getByRole("button", { name: "■ Stop" })).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 });
 
@@ -592,21 +609,21 @@ describe("Export panel: matched camera colour", () => {
   });
 });
 
-describe("Export panel: the crowd's exact level", () => {
-  it("the slider sits on the preset's level, and a custom level reads as Custom with no preset picked", async () => {
+describe("Export panel: the crowd's level", () => {
+  it("Off / Low / Medium / High with no slider; a level saved earlier shows as its own option, checked", async () => {
     await mount({ crowd_level: "medium" });
-    expect(within(panel()).getByRole("slider", { name: "Crowd under the music, exact level" })).toHaveValue("-12");
+    expect(within(panel()).queryByRole("slider")).toBeNull();
+    const levels = () => within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
+    expect(within(levels()).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
     cleanup();
     await mount({ crowd_level: "custom", crowd_custom_db: -21 });
-    expect(within(panel()).getByRole("slider", { name: "Crowd under the music, exact level" })).toHaveValue("-21");
-    expect(within(panel()).getByText("Custom · 21 dB under the master.")).toBeInTheDocument();
-    const levels = within(panel()).getByRole("radiogroup", { name: "Crowd under the music" });
-    expect(within(levels).queryByRole("radio", { checked: true })).toBeNull();
+    expect(within(levels()).getByRole("radio", { name: "−21 dB" })).toHaveAttribute("aria-checked", "true");
+    expect(within(panel()).getByText("Custom · 21 dB under the master.")).toHaveClass("sr-only");
   });
 });
 
 describe("Export panel: where the music starts and ends", () => {
-  it("shows the music's span; Change moves an edge to the master's start or the playhead, or back", async () => {
+  it("shows the music's span; Start / End at playhead move an edge; ⋯ moves it to the master's edge, or back", async () => {
     const set = vi.fn();
     state = { ...DEFAULTS };
     function WithMusic({ edited }: { edited: boolean }) {
@@ -629,11 +646,16 @@ describe("Export panel: where the music starts and ends", () => {
     );
     await screen.findByRole("heading", { name: "Export to Premiere" });
     expect(within(panel()).getByText("1:40 – 31:40")).toBeInTheDocument();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Change where the music starts or ends" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Starts at the master's start/ }));
+    expect(within(panel()).queryByRole("button", { name: /Change/ })).toBeNull();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Start at playhead" }));
+    expect(set).toHaveBeenLastCalledWith("start", 5.4);
+    fireEvent.click(within(panel()).getByRole("button", { name: "End at playhead" }));
+    expect(set).toHaveBeenLastCalledWith("end", 5.4);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Music starts at the master's start/ }));
     expect(set).toHaveBeenLastCalledWith("start", 0);
-    fireEvent.click(within(panel()).getByRole("button", { name: "Change where the music starts or ends" }));
-    expect(screen.getByRole("menuitem", { name: /Starts at the playhead 0:05/ })).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
+    expect(screen.getByRole("menuitem", { name: /Music ends at the master's end/ })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Back to what MultiCut found/ })).toBeNull();
     unmount();
     render(
@@ -645,7 +667,7 @@ describe("Export panel: where the music starts and ends", () => {
     );
     await screen.findByRole("heading", { name: "Export to Premiere" });
     expect(within(panel()).getByText(/set by you/)).toBeInTheDocument();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Change where the music starts or ends" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Back to what MultiCut found/ }));
     expect(set).toHaveBeenLastCalledWith("start", null);
   });

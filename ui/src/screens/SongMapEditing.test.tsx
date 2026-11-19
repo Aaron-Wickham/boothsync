@@ -644,7 +644,7 @@ describe("Song map editing: shortcut sheet", () => {
     fireEvent.keyDown(window, { key: "?" });
     const dlg = await screen.findByRole("dialog");
     // the grouped sheet's Drops line (Phase 4a final review)
-    for (const text of ["Add a drop at the playhead", "Remove the selected drop", "one bar", "Split the song at the playhead", "Rename", "Move beat 1", "Undo"])
+    for (const text of ["Add a drop at the playhead", "Remove a drop", "a bar", "Split the song at the playhead", "Rename", "Move beat 1", "Undo"])
       expect(dlg).toHaveTextContent(text);
   });
 });

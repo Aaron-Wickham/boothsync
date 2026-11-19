@@ -186,6 +186,8 @@ interface MenuButtonProps {
   triggerLabel?: string;
   /** Replaces the trigger's classes. */
   triggerClass?: string;
+  /** The trigger's tooltip when it differs from its name (e.g. "Help (?)"). */
+  triggerTitle?: string;
   /** An extra class on the wrapper. */
   className?: string;
   disabled?: boolean;
@@ -198,7 +200,7 @@ interface MenuButtonProps {
 }
 
 /** A trigger (text or icon) that opens a menu under it. Esc, an outside click or a choice closes it; focus returns to the trigger. */
-export function MenuButton({ label, items, trigger, align = "end", triggerLabel, triggerClass, className, disabled, describedBy, note, onOpen }: MenuButtonProps) {
+export function MenuButton({ label, items, trigger, align = "end", triggerLabel, triggerClass, triggerTitle, className, disabled, describedBy, note, onOpen }: MenuButtonProps) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -217,7 +219,7 @@ export function MenuButton({ label, items, trigger, align = "end", triggerLabel,
         type="button"
         className={triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn")}
         aria-label={triggerLabel ?? (trigger ? label : undefined)}
-        title={trigger ? (triggerLabel ?? label) : undefined}
+        title={triggerTitle ?? (trigger ? (triggerLabel ?? label) : undefined)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-describedby={describedBy}

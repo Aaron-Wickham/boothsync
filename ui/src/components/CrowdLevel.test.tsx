@@ -13,26 +13,28 @@ describe("crowd level words", () => {
   });
 });
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import { CrowdLevelControl } from "./CrowdLevel";
 
 describe("CrowdLevelControl", () => {
-  it("the slider shows the preset's level; moving it sends custom once it rests; a preset is sent as is", () => {
-    vi.useFakeTimers();
+  it("Off / Low / Medium / High, no slider; a preset is sent as is", () => {
     const on = vi.fn();
     render(<CrowdLevelControl label="Crowd" level="medium" customDb={-15} onChange={on} />);
-    const s = screen.getByRole("slider", { name: "Crowd, exact level" });
-    expect(s).toHaveValue("-12");
-    fireEvent.change(s, { target: { value: "-20" } });
-    fireEvent.change(s, { target: { value: "-21" } });
-    expect(screen.getByText("-21 dB")).toBeInTheDocument();
-    expect(on).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(400));
-    expect(on).toHaveBeenCalledTimes(1);
-    expect(on).toHaveBeenCalledWith("custom", -21);
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
+    expect(screen.getByRole("radio", { name: "Medium" })).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: "High" }));
     expect(on).toHaveBeenLastCalledWith("high");
-    vi.useRealTimers();
+  });
+
+  it("a level saved earlier shows as its own option, checked; picking a preset leaves it", () => {
+    const on = vi.fn();
+    render(<CrowdLevelControl label="Crowd" level="custom" customDb={-9} onChange={on} />);
+    const saved = screen.getByRole("radio", { name: "−9 dB" });
+    expect(saved).toBeChecked();
+    expect(saved).toHaveAttribute("title", "9 dB under the master, saved earlier");
+    fireEvent.click(screen.getByRole("radio", { name: "Low" }));
+    expect(on).toHaveBeenLastCalledWith("low");
   });
 });

@@ -31,7 +31,7 @@ describe("Clip panel: crowd sound", () => {
     mount();
     expect(within(screen.getByRole("radiogroup", { name: "Crowd camera" })).getByRole("radio", { name: "GOPRO 2" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("radiogroup", { name: "Crowd sound" })).getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("button", { name: "▶ Hear the crowd" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Hear the crowd" })).toBeDisabled();
   });
 
   it("a level and a camera go to the clips hook; a camera without sound can't be picked", () => {
@@ -47,10 +47,11 @@ describe("Clip panel: crowd sound", () => {
   it("Hear the crowd plays this clip's mix from the engine", async () => {
     crowd = { camera_id: "c1", level: "high", custom_db: -15 };
     mount();
-    expect(screen.getByText("6 dB under the master. Same in every clip.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "▶ Hear the crowd" }));
+    expect(screen.getByText("6 dB under the master")).toBeInTheDocument();
+    expect(screen.getByText("Level")).toHaveAttribute("title", "Same in every clip.");
+    fireEvent.click(screen.getByRole("button", { name: "Hear the crowd" }));
     await waitFor(() => expect(player.start).toHaveBeenCalledWith({ masterUrl: "/api/projects/p1/export/preview?which=clip&clip_id=k1", cameraUrl: null, loop: false }));
-    fireEvent.click(screen.getByRole("button", { name: "■ Stop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(player.stop).toHaveBeenCalled();
   });
 });

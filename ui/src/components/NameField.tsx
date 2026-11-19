@@ -35,7 +35,7 @@ export interface NameFieldProps {
 /** Name `.input`: ↵ or blur saves, `Esc` reverts, empty restores the default. Key it per item: typed text belongs to that item. */
 export function NameField({ name, placeholder, onSave, focus, label = "Name", ariaLabel, disabled, describedBy, onEscape }: NameFieldProps) {
   const [value, setValue] = useState(name ?? "");
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const skipBlur = useRef(false);
   // typed text belongs to this item: it is saved here on blur, ↵, or when the field goes away
   // (another item selected, a drop clicked, the step left), never to the next item.
@@ -67,16 +67,18 @@ export function NameField({ name, placeholder, onSave, focus, label = "Name", ar
     onSave(value);
   };
   const field = (
-    <input
+    // a textarea that grows to a second line, so a long name shows whole (↵ still saves: no line breaks)
+    <textarea
       ref={input}
-      className="input"
+      className="input name-input"
+      rows={1}
       value={value}
       placeholder={placeholder}
       maxLength={NAME_MAX}
       aria-label={ariaLabel}
       disabled={disabled}
       aria-describedby={describedBy}
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => setValue(e.target.value.replace(/\n/g, " "))}
       onBlur={() => {
         if (skipBlur.current) skipBlur.current = false;
         else commit();

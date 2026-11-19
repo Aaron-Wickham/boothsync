@@ -1,17 +1,13 @@
 /**
- * The crowd's level under the master (Export step and clip panel): Off · Low · Medium · High presets, and a
- * slider for any level from 30 dB under the master up to level with it. Moving the slider makes it "Custom";
- * picking a preset moves the slider there. The slider sends its value once it rests (350 ms).
+ * The crowd's level under the master (Export step and clip panel): Off · Low · Medium · High. A level saved before
+ * the presets were all there is (a "custom" dB) shows as its own option, "−9 dB", checked, until another is picked.
  */
-import { useEffect, useRef, useState } from "react";
 import type { CrowdLevel } from "../api/types";
 import { Segmented, type RadioOption } from "../ui/Segmented";
-import { Slider } from "../ui/Slider";
 
 export const CROWD_MIN_DB = -30;
 export const CROWD_MAX_DB = 0;
 const PRESET_DB: Record<"low" | "medium" | "high", number> = { low: -18, medium: -12, high: -6 };
-const SETTLE_MS = 350;
 
 export const CROWD_OPTIONS: RadioOption<CrowdLevel>[] = [
   { value: "off", label: "Off" },
@@ -43,44 +39,7 @@ export function CrowdLevelControl({ label, level, customDb, onChange, disabled, 
   disabled?: boolean;
   describedBy?: string;
 }) {
-  const shown = crowdDb(level, customDb) ?? PRESET_DB.low;
-  const [draft, setDraft] = useState<number | null>(null);
-  const timer = useRef<number | null>(null);
-  const send = useRef(onChange);
-  send.current = onChange;
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  // the engine's answer arrived: show it
-  useEffect(() => setDraft(null), [level, customDb]);
-
-  const slide = (v: number) => {
-    setDraft(v);
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      send.current("custom", v);
-    }, SETTLE_MS);
-  };
-  const value = draft ?? shown;
-  return (
-    <div className="crowd-level stack-tight">
-      <Segmented<CrowdLevel> label={label} options={CROWD_OPTIONS} value={level} onChange={(v) => onChange(v)} disabled={disabled} describedBy={describedBy} />
-      <div className="row crowd-slider">
-        <span className="muted term">Exact level</span>
-        <Slider
-          label={`${label}, exact level`}
-          value={value}
-          min={CROWD_MIN_DB}
-          max={CROWD_MAX_DB}
-          step={1}
-          onChange={slide}
-          disabled={disabled}
-          describedBy={describedBy}
-          valueText={under(value)}
-        />
-        <span className="mono crowd-db">{value === 0 ? "0 dB" : `${value} dB`}</span>
-      </div>
-    </div>
-  );
+  const options: RadioOption<CrowdLevel>[] =
+    level === "custom" ? [...CROWD_OPTIONS, { value: "custom", label: customDb === 0 ? "0 dB" : `−${-customDb} dB`, title: `${under(customDb)}, saved earlier` }] : CROWD_OPTIONS;
+  return <Segmented<CrowdLevel> label={label} size="sm" options={options} value={level} onChange={(v) => v !== "custom" && onChange(v)} disabled={disabled} describedBy={describedBy} />;
 }

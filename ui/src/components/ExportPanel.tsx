@@ -9,7 +9,6 @@ import { Link } from "react-router-dom";
 import { api, ApiError, exportPreviewUrl } from "../api/client";
 import type { ExportResult, ExportSettings, ExportView, Project } from "../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
-import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   blockedText,
   changeErrorText,
@@ -34,7 +33,7 @@ import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
-import CamChip from "./CamChip";
+import { CameraTiles, type CameraTileOption } from "./CameraTiles";
 import { ExportChapters } from "./ExportChapters";
 import { ColourMatchSection } from "./ColourMatch";
 import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
@@ -108,47 +107,54 @@ export function useRevealExport(projectId: string) {
   );
 }
 
-/** "The music 0:12 – 33:34 · Change ▾": where MultiCut thinks the music starts and ends, which the start and end
- * count from; the menu moves either edge to the master's own edge or the playhead, or back. */
-function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
-  const id = useId();
-  if (!view.music) return null;
+/** The ⋯ menu's music edges: back to the master's own edges, or to what MultiCut found. */
+function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuItem[] {
+  if (!music || !view.music) return [];
   const [m0, m1] = view.music;
-  const at = (t: number) => fmtClock(t);
+  const off = !!music.off;
   const items: MenuItem[] = [
-    { label: "Starts at the master's start", detail: "0:00", disabled: m0 <= 0.05, onSelect: () => music.set("start", 0) },
-    { label: "Starts at the playhead", detail: at(music.now()), onSelect: () => music.set("start", Math.max(0, music.now())) },
-    { label: "Ends at the playhead", detail: at(music.now()), divider: true, onSelect: () => music.set("end", Math.min(music.duration, music.now())) },
-    { label: "Ends at the master's end", detail: at(music.duration), disabled: m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
+    { label: "Music starts at the master's start", detail: "0:00", disabled: off || m0 <= 0.05, hint: off ? music.off ?? undefined : undefined, onSelect: () => music.set("start", 0) },
+    { label: "Music ends at the master's end", detail: fmtClock(music.duration), disabled: off || m1 >= music.duration - 0.05, onSelect: () => music.set("end", music.duration) },
   ];
   if (music.edited.start || music.edited.end)
     items.push({
       label: "Back to what MultiCut found",
       divider: true,
+      disabled: off,
       onSelect: () => {
         if (music.edited.start) music.set("start", null);
         if (music.edited.end) music.set("end", null);
       },
     });
+  return items;
+}
+
+/** "Music 0:12 – 33:34", then Start / End at the playhead: where MultiCut thinks the music starts and ends, which Before and After count from. */
+function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
+  const id = useId();
+  if (!view.music) return null;
+  const [m0, m1] = view.music;
+  const off = music.off;
   return (
-    <div className="row export-music-span">
-      <span className="muted term">Music</span>
-      <span className="mono grow">
-        {`${at(m0)} – ${at(m1)}`}
-        {(music.edited.start || music.edited.end) && <span className="muted"> · set by you</span>}
-      </span>
-      <MenuButton
-        label="Where the music starts and ends"
-        items={items}
-        triggerClass="btn sm"
-        trigger="Change ▾"
-        triggerLabel="Change where the music starts or ends"
-        disabled={!!music.off}
-        describedBy={music.off ? `${id}-off` : undefined}
-      />
-      {music.off && (
+    <div className="stack-tight">
+      <div className="row export-music-span">
+        <span className="muted term">Music</span>
+        <span className="mono grow">
+          {`${fmtClock(m0)} – ${fmtClock(m1)}`}
+          {(music.edited.start || music.edited.end) && <span className="muted"> · set by you</span>}
+        </span>
+      </div>
+      <div className="row export-music-moves">
+        <button type="button" className="btn ghost sm" disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music starts at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("start", Math.max(0, music.now()))}>
+          Start at playhead
+        </button>
+        <button type="button" className="btn ghost sm" disabled={!!off} aria-describedby={off ? `${id}-off` : undefined} title={`Music ends at the playhead (${fmtClock(music.now())})`} onClick={() => music.set("end", Math.min(music.duration, music.now()))}>
+          End at playhead
+        </button>
+      </div>
+      {off && (
         <span id={`${id}-off`} className="sr-only">
-          {music.off}
+          {off}
         </span>
       )}
     </div>
@@ -177,7 +183,7 @@ function EndRow({ view, edge, patch }: { view: ExportView; edge: "start" | "end"
   const got = start ? eff.lead_s : eff.tail_s;
   const min = start ? lim.lead_min : lim.tail_min;
   const max = start ? lim.lead_max : lim.tail_max;
-  const name = start ? "Start" : "End";
+  const name = start ? "Before" : "After";
   const why = endsNotes(view, edge);
   const where = start ? "before the music" : "after the music";
   const values = [...new Set([...ENDS_PRESETS, got])].sort((x, y) => x - y);
@@ -280,11 +286,8 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
   const crowd = view.settings.crowd_level;
   const crowdWhere = view.crowd?.drop_name ? ` at ${view.crowd.drop_name}` : "";
 
-  const chip = (id: string) => <CamChip n={cameraNumber(project.cameras, id)} color={cameraColor(project.cameras, id)} reuse={cameraReuses(project.cameras, id)} />;
-  const options: RadioOption<string>[] = view.cameras.map((c) => ({
-    value: c.camera_id,
-    label: c.label,
-    icon: chip(c.camera_id),
+  const options: CameraTileOption[] = view.cameras.map((c) => ({
+    id: c.camera_id,
     title: c.has_sound ? reachText(c) : "No sound",
     disabled: !c.has_sound,
   }));
@@ -293,53 +296,61 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
 
   return (
     <div className="export-section export-room stack-tight">
-      <h3 className="side-sub" title="The camera mic you hear before the music starts and after it ends.">
-        Room sound
-      </h3>
-      <div className={view.cameras.length > 5 ? "seg-wrap" : undefined}>
-        <Segmented
-          label="Room camera"
-          size="sm"
-          options={options}
-          value={roomId}
-          onChange={(v) => {
-            if (v && v !== roomId) void patch({ room_camera_id: v });
-          }}
-          disabled={noSound}
-          describedBy={noSound ? why : undefined}
-        />
-      </div>
       <div className="row">
-        <Button onClick={hear} disabled={!listen && hearing !== "room"} aria-describedby={noListen ? why : undefined}>
-          {hearing === "room" ? "■ Stop" : "▶ Hear it"}
-        </Button>
+        <h3 className="side-sub grow" title="The camera mic you hear before the music starts and after it ends. Only the master plays during the music.">
+          Room sound
+        </h3>
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={hear}
+          disabled={!listen && hearing !== "room"}
+          aria-label={hearing === "room" ? "Stop" : "Hear it"}
+          aria-describedby={noListen ? why : undefined}
+        >
+          {hearing === "room" ? "■ Stop" : "▶ Hear"}
+        </button>
       </div>
+      <CameraTiles
+        label="Room camera"
+        projectId={project.id}
+        cameras={project.cameras}
+        options={options}
+        value={roomId}
+        onChange={(v) => {
+          if (v !== roomId) void patch({ room_camera_id: v });
+        }}
+        disabled={noSound}
+        describedBy={noSound ? why : undefined}
+      />
       {noListen && (
         <p id={why} className="muted disabled-reason">
           {noListen}
         </p>
       )}
-      <h4 className="export-crowd-title" id={`${why}-crowd`} title="Keeps a little of the room under your master the whole way through, so the set sounds live.">
+      <span className="muted term export-crowd-label" id={`${why}-crowd`} title="Keeps a little of the room under your master the whole way through, so the set sounds live.">
         Crowd
-      </h4>
-      <CrowdLevelControl
-        label="Crowd under the music"
-        level={crowd}
-        customDb={view.settings.crowd_custom_db}
-        onChange={(level, db) => void patch(db === undefined ? { crowd_level: level } : { crowd_level: level, crowd_custom_db: db })}
-        disabled={noSound}
-        describedBy={noSound ? why : undefined}
-      />
-      <div className="row">
-        <Button
-          size="sm"
+      </span>
+      <div className="row export-crowd-row">
+        <CrowdLevelControl
+          label="Crowd under the music"
+          level={crowd}
+          customDb={view.settings.crowd_custom_db}
+          onChange={(level, db) => void patch(db === undefined ? { crowd_level: level } : { crowd_level: level, crowd_custom_db: db })}
+          disabled={noSound}
+          describedBy={noSound ? why : `${why}-crowdnote`}
+        />
+        <button
+          type="button"
+          className="btn ghost sm"
           onClick={() => play("crowd", exportPreviewUrl(project.id, "crowd"))}
           disabled={(crowd === "off" || noSound) && hearing !== "crowd"}
-          aria-describedby={crowd === "off" ? `${why}-crowdnote` : undefined}
+          aria-label={hearing === "crowd" ? "Stop" : `Hear the crowd${crowdWhere}`}
+          title={hearing === "crowd" ? "Stop" : `Hear the crowd${crowdWhere}`}
         >
-          {hearing === "crowd" ? "■ Stop" : `▶ Hear the crowd${crowdWhere}`}
-        </Button>
-        <span className="muted help" id={`${why}-crowdnote`}>
+          {hearing === "crowd" ? "■" : "▶"}
+        </button>
+        <span className="sr-only" id={`${why}-crowdnote`}>
           {crowdNote(crowd, view.settings.crowd_custom_db)}
         </span>
       </div>
@@ -363,10 +374,11 @@ const FADES: { key: keyof typeof FADE_DEFAULTS; label: string; term: string }[] 
 
 function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }) {
   const s = view.settings;
-  const summary = `picture ${secs(s.picture_fade_s)} · room ${secs(s.room_fade_s)} · crossfade ${secs(s.crossfade_s)}`;
+  const summary = `${secs(s.picture_fade_s)} · ${secs(s.room_fade_s)} · ${secs(s.crossfade_s)}`;
   const changed = FADES.some((f) => s[f.key] !== FADE_DEFAULTS[f.key]);
   return (
-    <Disclosure title="Fade lengths" summary={summary}>
+    <div className="export-fade-lengths" title={`Picture fade ${secs(s.picture_fade_s)} · room fade ${secs(s.room_fade_s)} · crossfade ${secs(s.crossfade_s)}`}>
+    <Disclosure title="Lengths" summary={summary}>
       <div className="stack-tight export-fades">
         {FADES.map((f) => {
           const v = s[f.key];
@@ -393,6 +405,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
         )}
       </div>
     </Disclosure>
+    </div>
   );
 }
 
@@ -406,6 +419,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
   const [result, setResult] = useState<ExportResult | null>(null);
   const [failed, setFailed] = useState<ErrorWords | null>(null);
   const { view, status, patch } = exp;
+  const menu = view && view.effective ? musicMenuItems(view, music) : [];
 
   const run = async () => {
     setExporting(true);
@@ -467,20 +481,19 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
         <h3 className="export-group-title">Sound</h3>
         <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} />
         <div className="export-section export-check stack-tight">
-          <h3 className="side-sub">Check the fades</h3>
-          <div className="row export-plays">
-            <Button className="grow" onClick={() => onPlay("intro")}>
-              {playing === "intro" ? "■ Stop" : "▶ Play the intro"}
+          <div className="row export-plays" title="Check the fades: play the start and the end as Premiere will.">
+            <span className="muted term">Fades</span>
+            <Button size="sm" aria-label={playing === "intro" ? "Stop" : "Play the intro"} onClick={() => onPlay("intro")}>
+              {playing === "intro" ? "■ Stop" : "▶ Intro"}
             </Button>
-            <Button className="grow" onClick={() => onPlay("outro")}>
-              {playing === "outro" ? "■ Stop" : "▶ Play the outro"}
+            <Button size="sm" aria-label={playing === "outro" ? "Stop" : "Play the outro"} onClick={() => onPlay("outro")}>
+              {playing === "outro" ? "■ Stop" : "▶ Outro"}
             </Button>
           </div>
           <Fades view={view} patch={patch} />
         </div>
         <h3 className="export-group-title">Picture</h3>
         <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
-        {view.chapters && <h3 className="export-group-title">YouTube</h3>}
         {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} />}
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">
@@ -531,6 +544,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
         <h2 className="grow side-title" tabIndex={-1} title="The whole set as one sequence, with your cuts, Motion and fades. Your original 4K files stay where they are.">
           Export to Premiere
         </h2>
+        {menu.length > 0 && <MenuButton label="Export actions" trigger={<span aria-hidden="true">⋯</span>} triggerClass="btn ghost" items={menu} />}
       </div>
       <div className="panel-body export-body">
         {body}
