@@ -8,11 +8,12 @@ import type { Camera, Clip } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
 import type { ClipsHook } from "../../lib/useClips";
 import { CameraTiles, type CameraTileOption } from "../CameraTiles";
+import { camerasWithFootage } from "../../lib/timeline";
 import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
 
-export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId, off, blockedId, player: given }: {
+export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, roomCameraId, off, blockedId, player: given }: {
   projectId: string;
   clip: Clip;
   cameras: Camera[];
@@ -24,6 +25,8 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
   player?: AuditionPlayer;
 }) {
   const id = useId();
+  // a camera with no footage (its only import failed) is no crowd choice
+  const cameras = useMemo(() => camerasWithFootage({ cameras: allCameras }), [allCameras]);
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -65,7 +68,7 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
       <CameraTiles
         label="Crowd camera"
         projectId={projectId}
-        cameras={cameras}
+        cameras={allCameras}
         options={options}
         value={camId}
         onChange={(v) => {

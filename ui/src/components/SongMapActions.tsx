@@ -426,10 +426,10 @@ function Nudges({ item, c }: { item: Resolved; c: EditCtx }) {
   return (
     <div className="row nudge">
       <button type="button" className="btn" aria-label="Move one bar earlier" onClick={() => nudge(c, item, -1)}>
-        ◂ 1 bar
+        ◀ 1 bar
       </button>
       <button type="button" className="btn" aria-label="Move one bar later" onClick={() => nudge(c, item, 1)}>
-        1 bar ▸
+        1 bar ▶
       </button>
     </div>
   );

@@ -337,7 +337,7 @@ describe("the list's export (carried review fixes)", () => {
     a.patchClips.mockResolvedValueOnce({ clips: [], added: [], existing: null });
     renderAt("/p/p1/clips");
     const l = await listPanel();
-    fireEvent.click(await l.findByRole("button", { name: "A clip for every drop" }));
+    fireEvent.click(await l.findByRole("button", { name: "Add a clip for every drop" }));
     expect(await l.findByText("No drops yet. Find drops first.", { exact: false })).toBeVisible();
     expect(l.getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
     expect(screen.getByTestId("tl-live")).not.toHaveTextContent("Every drop already has a clip.");

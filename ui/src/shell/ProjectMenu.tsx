@@ -116,6 +116,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
         aria-expanded={open}
         aria-controls={open ? cardId : undefined}
         aria-label={`${shownName}, project`}
+        title={shownName}
         onClick={toggle}
       >
         <span className="project-name">{shownName}</span>

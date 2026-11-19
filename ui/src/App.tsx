@@ -18,7 +18,7 @@ const DesignShowcase = import.meta.env.DEV ? lazy(() => import("./screens/Design
 function NotFound() {
   return (
     <main className="screen">
-      <h1>There's nothing at this address.</h1>
+      <h1>There's nothing at this address</h1>
       <p>
         <Link to="/">Back to projects</Link>
       </p>

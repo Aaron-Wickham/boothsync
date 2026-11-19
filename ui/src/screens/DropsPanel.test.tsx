@@ -467,7 +467,7 @@ describe("Drops panel: keys and states", () => {
     const side = await screen.findByRole("region", { name: "Song map details" });
     expect(within(side).getByRole("heading", { level: 2 })).toHaveTextContent("Song 1");
     expect(screen.queryByRole("region", { name: "Drops" })).toBeNull();
-    fireEvent.click(within(side).getByRole("button", { name: "Back to drops" }));
+    fireEvent.click(within(side).getByRole("button", { name: "Back to Drops" }));
     expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
   });
 
@@ -477,7 +477,7 @@ describe("Drops panel: keys and states", () => {
     await userEvent.click(within(await actions()).getByRole("menuitem", { name: "Song map summary" }));
     const side = await screen.findByRole("region", { name: "Song map details" });
     expect(within(side).getByRole("heading", { level: 2 })).toHaveTextContent("Song map");
-    fireEvent.click(within(side).getByRole("button", { name: "Back to drops" }));
+    fireEvent.click(within(side).getByRole("button", { name: "Back to Drops" }));
     expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
   });
 

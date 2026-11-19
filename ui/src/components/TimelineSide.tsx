@@ -61,6 +61,8 @@ interface Props {
   onBack?: () => void;
   /** possible song changes in the summary: hear one, start a song there, or say it isn't one (null: read-only) */
   songMaybe?: SongMaybeActions | null;
+  /** the step panel beside it holds the screen's one amber: Re-run analysis is a plain button then */
+  quiet?: boolean;
 }
 
 export interface SongMaybeActions {
@@ -427,13 +429,13 @@ export function sidePrimary(state: MapState, job: Job | null, selection: Resolve
 
 /** The docked panel beside the timeline: summary and To check, or the selected item's facts; analysis states. */
 function TimelineSide(props: Props) {
-  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack, songMaybe } = props;
+  const { state, selection, onSelect, onCheckNext, onRerun, onReload, rerunBlocked, rerunError, job, etaMin, renderActions, editsAction, headerMenu, partExtras, onBack, songMaybe, quiet } = props;
   const a = state.data;
   const sel = a ? selection : null;
   // the disabled reason is plain text beside the control, never only a tooltip
   const rerunBtn = (label: string, primary = false) => (
     <div className="stack-tight">
-      <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!!rerunBlocked} onClick={onRerun}>
+      <button type="button" className={`btn${primary && !quiet ? " primary" : ""}`} disabled={!!rerunBlocked} onClick={onRerun}>
         {label}
       </button>
       {rerunBlocked && <p className="muted disabled-reason">{rerunBlocked}</p>}
@@ -513,7 +515,7 @@ function TimelineSide(props: Props) {
         <h2 className="grow side-title">{title(a, sel)}</h2>
         {onBack && (
           <button type="button" className="btn ghost" onClick={onBack}>
-            Back to drops
+            Back to Drops
           </button>
         )}
         {headerMenu}

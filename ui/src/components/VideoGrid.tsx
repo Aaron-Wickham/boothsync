@@ -209,7 +209,7 @@ function CameraTile(p: TileProps) {
         <div className="tile-cap">
           <div className="row">
             {chip && <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} />}
-            <span className="clamp">{`${camera.label} · ${roleLabel(camera.role)}`}</span>
+            <span className="clamp tile-cap-name" title={`${camera.label} · ${roleLabel(camera.role)}`}>{`${camera.label} · ${roleLabel(camera.role)}`}</span>
             {badge && <span className={`badge ${statusClass(badge)}`}>{statusLabel(badge)}</span>}
           </div>
           {readoutSync && blocks.length > 0 && <div className="tile-readout mono">{syncReadout(readoutSync, fps)}</div>}

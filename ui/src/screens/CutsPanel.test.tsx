@@ -153,6 +153,18 @@ describe("Cuts panel: whole set", () => {
     expect(p.queryByText(/No camera has a role yet/)).toBeNull();
   });
 
+  it("a plan that can't do what it says (no camera has a role) is one short note, the full reason its tooltip", async () => {
+    const p0 = set012();
+    a.getProject.mockResolvedValue({ ...p0, cameras: p0.cameras.map((c) => ({ ...c, role: "other" })) });
+    a.getEdit.mockResolvedValue(mkView({ ...base, plan: "club" }));
+    renderScreen();
+    const p = await panel();
+    const note = await p.findByText("· Works like Even: no roles yet");
+    expect(note.closest("p")).toHaveAttribute("title", "No camera has a role yet, so this works like Even. Set roles on Import.");
+    expect(p.getByText(/No camera has a role yet/)).toHaveClass("sr-only");
+    expect(p.getByRole("radiogroup", { name: "Shot plan" })).toHaveAttribute("aria-describedby", note.closest("p")!.id);
+  });
+
   it("a Section types row opens that kind; the Whole set crumb goes back", async () => {
     renderScreen();
     const p = await panel();

@@ -123,6 +123,8 @@ def footage_tracks(
         ends = beats + 0.5
     tracks: list[CamTrack] = []
     for cam in project.cameras:
+        if not cam.recordings:
+            continue  # no footage at all (e.g. its only import failed): nothing to cut to, no share in the mix
         placed = []
         for rec in cam.recordings:
             sync = project.sync.get(rec.id)

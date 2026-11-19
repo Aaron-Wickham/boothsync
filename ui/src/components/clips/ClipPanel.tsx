@@ -4,6 +4,7 @@
  * for clips), and Framing; then the fade out, the amber Export this clip (off with its reason shown while the clip
  * can't go) and a plain Export all clips (N), and what the export saved.
  */
+import { MOTION_PRESETS } from "../../lib/motionPresets";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { AnalysisData, Camera, Clip, EditNote, EditView } from "../../api/types";
@@ -95,12 +96,12 @@ export function cutsLine(view: EditView, level: Level, data: Data): string {
   return [rate, energyWord(view.settings.energy), from && (from === "this cut" ? from : `from ${from}`)].filter(Boolean).join(" · ");
 }
 
-/** "on · strength 50 · from whole clip" */
+/** "Medium · from whole clip" (the preset's word; a strength that is none of them reads as its number) */
 export function motionLine(view: EditView, level: Level, data: Data): string {
   const l = inScope(level, "clip");
   const r = effectiveMotion(l, view.effects, data, view.edit);
   if (r.mixed) return "mixed";
-  const what = r.setting.on ? `on · strength ${r.setting.intensity}` : "off";
+  const what = r.setting.on && r.setting.intensity > 0 ? (MOTION_PRESETS.find((p) => p.value === r.setting.intensity)?.label ?? `Strength ${r.setting.intensity}`) : "Off";
   const from = l.kind === "set" ? "whole clip" : r.source === "cut" ? null : fromIn(r.text, data);
   return [what, r.source === "cut" ? "this cut" : from ? `from ${from}` : null].filter(Boolean).join(" · ");
 }
@@ -188,7 +189,7 @@ export function ClipPanel(p: Props) {
     const section = (which: "cuts" | "motion", title: string, line: string | null, ladder: ReactNode) => (
       <div className="stack-tight">
         <button type="button" className="btn ghost clip-ladder-toggle" aria-expanded={open === which} aria-controls={`${uid}-${which}`} onClick={() => setOpen((o) => (o === which ? null : which))}>
-          <span className="strong">{`${title} ${open === which ? "‹" : "›"}`}</span>
+          <span className="strong">{`${title} ${open === which ? "⌄" : "›"}`}</span>
           {line && (
             <>
               {" "}

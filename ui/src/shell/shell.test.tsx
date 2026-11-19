@@ -168,7 +168,7 @@ describe("step nav", () => {
   it("an unknown route says there's nothing there, with a way back", async () => {
     vi.mocked(api.listProjects).mockResolvedValue([]);
     renderAt("/nowhere");
-    expect(screen.getByRole("heading", { name: "There's nothing at this address." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "There's nothing at this address" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
     expect(screen.queryByText("This screen is not built yet.")).toBeNull();
   });
@@ -209,7 +209,7 @@ describe("step nav", () => {
   it("shows a not-found state for an unknown project", async () => {
     getProject.mockRejectedValue(new ApiError(404, "not_found", "x"));
     renderAt();
-    expect(await screen.findByText("This project isn't in MultiCut anymore.")).toBeInTheDocument();
+    expect(await screen.findByText("This project isn't in MultiCut anymore")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
   });
 });
@@ -312,11 +312,11 @@ describe("offline project folder", () => {
     getProject.mockRejectedValue(offline());
     vi.mocked(api.listProjects).mockResolvedValue(listed);
     renderAt();
-    expect(await screen.findByRole("heading", { name: "Project folder is offline." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Project folder is offline" })).toBeInTheDocument();
     const help = await screen.findByText(/Connect the drive with/);
     expect(help).toHaveTextContent("Connect the drive with /Volumes/T7/Sets/012, then Check again.");
     expect(within(help).getByText("/Volumes/T7/Sets/012")).toHaveClass("mono");
-    expect(screen.queryByText("This project isn't in MultiCut anymore.")).toBeNull();
+    expect(screen.queryByText("This project isn't in MultiCut anymore")).toBeNull();
     getProject.mockResolvedValue(twoCams());
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
@@ -335,8 +335,8 @@ describe("offline project folder", () => {
     await screen.findByRole("navigation", { name: "Project steps" });
     getProject.mockRejectedValue(offline());
     await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(await screen.findByRole("heading", { name: "Project folder is offline." })).toBeInTheDocument();
-    expect(screen.queryByText("This project isn't in MultiCut anymore.")).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Project folder is offline" })).toBeInTheDocument();
+    expect(screen.queryByText("This project isn't in MultiCut anymore")).toBeNull();
   });
 });
 
@@ -384,7 +384,10 @@ describe("jobs button and popover", () => {
     vi.setSystemTime(new Date("2026-11-16T12:00:30Z"));
     await send({ type: "job", job: job("a", { kind: "proxy", target: "r1", status: "running", progress: 0.4 }) });
     // 0.3 of the work in 30 s -> 70 s left -> ~1 min
-    expect(screen.getByRole("button", { name: /1 job · 40% · ~1 min/ })).toBeInTheDocument();
+    const withEta = screen.getByRole("button", { name: /1 job · 40% · ~1 min/ });
+    // one line: the time left is its own piece, so a narrow window can drop it instead of wrapping
+    expect(withEta.querySelector(".jobs-label")).toHaveTextContent("1 job · 40% · ~1 min");
+    expect(withEta.querySelector(".jobs-eta")).toHaveTextContent("· ~1 min");
   });
 
   it("shows the failed count with a badge", async () => {
@@ -392,6 +395,26 @@ describe("jobs button and popover", () => {
     renderAt();
     const btn = await screen.findByRole("button", { name: /1 failed/ });
     expect(btn.querySelector(".badge.failed")).not.toBeNull();
+  });
+
+  it("Skip to content is the first Tab stop and moves focus to the screen's main region", async () => {
+    renderAt();
+    const skip = await screen.findByRole("link", { name: "Skip to content" });
+    await userEvent.tab();
+    expect(skip).toHaveFocus();
+    await userEvent.click(skip);
+    expect(document.activeElement?.tagName).toBe("MAIN");
+  });
+
+  it("Dismiss clears a failed job from the list and the top bar's failed chip", async () => {
+    const { resetDismissedJobs } = await import("../lib/jobs");
+    resetDismissedJobs();
+    projectJobs.mockResolvedValue([jobs[3]]);
+    renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: /1 failed/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Dismiss / }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /1 failed/ })).toBeNull());
+    resetDismissedJobs();
   });
 
   it("groups jobs, titles rows, and cancels and retries", async () => {

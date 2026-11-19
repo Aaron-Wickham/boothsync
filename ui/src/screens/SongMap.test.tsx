@@ -442,6 +442,18 @@ describe("Song map: analysis states", () => {
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledWith("p1"));
   });
 
+  it("one amber per screen: on Cuts with no edit yet, Generate edit is the amber and Re-run analysis is plain", async () => {
+    a.getProject.mockResolvedValue(withMaster({ cameras: [cam("Cam 1", [rec("r1", { duration_s: 300 })], "c1")], sync: { r1: { ...sync("ok"), offset_s: -100 } } }));
+    a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] }, footage: {}, blocked_reason: null, warning: null } as never);
+    view({ ...ready(), status: "stale" });
+    renderScreen();
+    await loaded();
+    const rerun = await within(side()).findByRole("button", { name: "Re-run analysis" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate edit" })).toHaveClass("primary"));
+    expect(rerun).not.toHaveClass("primary");
+    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+  });
+
   it("stale while the new analysis runs: progress instead of the button", async () => {
     view({ ...ready(), status: "stale", job_id: "a2", progress: 0.42, message: "Beats" });
     renderScreen();

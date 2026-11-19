@@ -213,7 +213,7 @@ describe("the Clips list", () => {
     renderAt("/p/p1/clips");
     const p = await panel();
     expect(p.getByText("1")).toBeInTheDocument(); // the head counts the clips
-    expect(p.queryByRole("button", { name: "A clip for every drop" })).toBeNull();
+    expect(p.queryByRole("button", { name: "Add a clip for every drop" })).toBeNull();
     fireEvent.click(await p.findByRole("button", { name: "Clips actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Add a clip for every drop" }));
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]));
@@ -224,8 +224,8 @@ describe("the Clips list", () => {
   it("with no clips, adding one for every drop is the amber button", async () => {
     renderAt("/p/p1/clips");
     const p = await panel();
-    expect(await p.findByRole("button", { name: "A clip for every drop" })).toHaveClass("primary");
-    expect(p.getByText("No clips yet.")).toBeInTheDocument();
+    expect(await p.findByRole("button", { name: "Add a clip for every drop" })).toHaveClass("primary");
+    expect(p.getByText("No clips yet")).toBeInTheDocument();
     expect(p.queryByRole("button", { name: /^Export all/ })).toBeNull();
     expect(p.queryByRole("button", { name: "Clips actions" })).toBeNull();
     expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("No clips yet");

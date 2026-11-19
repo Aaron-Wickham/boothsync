@@ -15,11 +15,6 @@
 .tile-palette .tile-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* a clip's Start / End nudges: four small buttons joined into one compact group */
-.clip-nudge { display: inline-flex; margin-left: auto; }
-.clip-nudge .btn { border-radius: 0; padding: 0 var(--sp-2); }
-.clip-nudge .btn + .btn { margin-left: -1px; }
-.clip-nudge .btn:first-child { border-top-left-radius: var(--r-sm); border-bottom-left-radius: var(--r-sm); }
-.clip-nudge .btn:last-child { border-top-right-radius: var(--r-sm); border-bottom-right-radius: var(--r-sm); }
 
 /* the cut length presets, then the word "beats" */
 .cut-length-pick { gap: var(--sp-1); flex-wrap: wrap; }
@@ -31,19 +26,18 @@
 .cam-choice-tile:hover:not(:disabled) { border-color: var(--border-strong); }
 .cam-choice-tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .cam-choice-tile:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
-.cam-choice-tile:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.cam-choice-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cam-tile-pic { display: block; aspect-ratio: 16 / 9; background: var(--surface); }
 .cam-tile-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cam-choice-name { display: flex; align-items: flex-start; gap: var(--sp-1); padding: 4px var(--sp-2); font-size: var(--fs-sm); line-height: 1.3; overflow-wrap: anywhere; }
+.cam-choice-name { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); line-height: 1.3; overflow-wrap: anywhere; }
 .cam-choice-name .cam-chip { flex: none; margin-top: 1px; }
 
 /* Export and clip Sound rows: every label on one line */
 .export-panel .segmented [role="radio"], .clip-crowd .segmented [role="radio"], .export-panel .btn, .clip-crowd .btn { white-space: nowrap; }
-.export-music-moves, .export-plays, .export-crowd-row, .clip-crowd-level { flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
-.export-music-moves { flex-wrap: nowrap; }
+.export-plays, .export-crowd-row, .clip-crowd-level { flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.export-music-moves { flex-wrap: nowrap; gap: var(--sp-1); align-items: center; }
 .export-music-moves .term, .export-plays .term, .export-crowd-row .term, .clip-crowd-level .term { min-width: 56px; }
 .export-fade-lengths .disclosure-btn { white-space: nowrap; }
 .colour-head .switch-label { white-space: nowrap; }
 .clip-crowd-note { margin: 0; }
-.export-crowd-row, .clip-crowd-level { flex-wrap: nowrap; }
-.export-crowd-row .segmented, .clip-crowd-level .segmented { flex: 1 1 auto; min-width: 0; }
+.export-crowd-row .segmented, .clip-crowd-level .segmented { flex: 0 1 auto; min-width: 0; }

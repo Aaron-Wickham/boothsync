@@ -568,3 +568,9 @@ def test_music_needs_a_few_frames_between_the_two_crossfades():
     seq = _seq(p, [_shot(100.0, 104.15)], _analysis(span=span), s)
     intro, outro = seq.audio[1]
     assert intro.end <= outro.start  # the two room items on one track never overlap
+
+
+def test_a_camera_with_no_footage_is_not_a_room_choice():
+    p = _two_cams()
+    p.cameras.append(Camera(id="c4", label="Broken Card", recordings=[]))
+    assert [c.camera_id for c in room_cameras(p, SPAN)] == ["c1", "c2", "c3"]

@@ -234,7 +234,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
                   title={missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}
                 >
                   <span className="mono muted tl-time">{at != null ? fmt(at) : "–"}</span>
-                  <span className="tl-name">{trackName(t)}</span>
+                  <span className="tl-name" title={trackName(t)}>{trackName(t)}</span>
                 </li>
               );
             })}
@@ -387,12 +387,12 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
         </div>
       ) : (
         <>
-          <p className="muted help">
-            Create a key on SoundCloud (needs Artist Pro):{" "}
+          <p className="muted help" title="Create a key on SoundCloud (needs Artist Pro), then paste its Client ID and Client Secret here. They stay on this Mac.">
             <a href={status.key_help} target="_blank" rel="noreferrer">
               Get an API key ›
             </a>{" "}
-            Then paste its Client ID and Client Secret here. They stay on this Mac.
+            · needs Artist Pro
+            <span className="sr-only">. Then paste its Client ID and Client Secret here. They stay on this Mac.</span>
           </p>
           <div className="soundcloud-fields">
             <label htmlFor={idField} className="term">

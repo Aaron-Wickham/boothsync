@@ -195,7 +195,7 @@ export default function LineUpByHand(props: Props) {
           <TimeBar value={masterT} durationS={props.masterDurationS} label="Master time" step={frame} bigStep={BIG_STEP_S} valueText={formatOffset(masterT)} disabled={disabled} onPick={props.onMasterT} />
           <div className="row">
             <button type="button" className="btn" data-space="audition" aria-pressed={props.playing} title="Space" disabled={!props.canPlay} onClick={props.onPlay}>
-              <span aria-hidden="true">{props.playing ? "❚❚" : "▶"}</span> {props.playing ? "Stop" : "Play from here"}
+              <span aria-hidden="true">{props.playing ? "■" : "▶"}</span> {props.playing ? "Stop" : "Play from here"}
             </button>
             <span className="mono muted">{`master ${timeAndTc(masterT, fps)}`}</span>
             {props.playReason && <span className="muted">{props.playReason}</span>}

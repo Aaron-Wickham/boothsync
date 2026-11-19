@@ -54,7 +54,7 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
 
   const addButton = (
     <Button variant={clips.length || quiet ? "secondary" : "primary"} busy={adding} busyLabel="Adding…" disabled={!!blocked} aria-describedby={blockedId} onClick={() => void addEvery()}>
-      A clip for every drop
+      Add a clip for every drop
     </Button>
   );
 

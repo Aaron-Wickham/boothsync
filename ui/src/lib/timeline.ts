@@ -126,8 +126,11 @@ const PLACED = new Set(["ok", "needs_review", "manual"]);
 /** Most urgent first. "Set by hand" is last but still shown: a hand-set offset must never look automatic. */
 const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "running", "pending", "offline", "manual"];
 
+/** Cameras with any footage: one whose only import failed has no recordings, so no lane, tile, mix share or room-sound choice. */
+export const camerasWithFootage = <C extends { recordings: unknown[] }>(project: { cameras: C[] }): C[] => project.cameras.filter((c) => c.recordings.length > 0);
+
 export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
-  return project.cameras.map((camera) => {
+  return camerasWithFootage(project).map((camera) => {
     const blocks: CoverageBlock[] = [];
     const unsynced: Recording[] = [];
     const unsyncedStatus: Record<string, DisplayStatus> = {};

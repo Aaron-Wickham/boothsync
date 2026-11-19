@@ -207,7 +207,7 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
   if (!rows.length)
     return (
       <p ref={empty} tabIndex={-1} className="muted clip-empty">
-        No clips yet.
+        No clips yet
       </p>
     );
   return (

@@ -174,9 +174,12 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
             const v = cur[c.id] ?? 0;
             return (
               <div key={c.id} data-testid={`mix-${c.id}`} className="mix-seg" style={{ width: `${v}%`, ["--cam" as string]: c.color }} title={`${c.label}: ${v}%`}>
-                {v >= 14 && (
+                {/* "2 · 33%" while the segment has room, just "2" when it is narrow, nothing when it is a sliver
+                    (each segment is a size container: see fix-panels.css); the full share is the title and aria-valuetext */}
+                {v > 0 && (
                   <span className="mix-seg-label" aria-hidden="true">
-                    {`${c.n} · ${v}%`}
+                    {c.n}
+                    <span className="mix-seg-pct">{` · ${v}%`}</span>
                   </span>
                 )}
               </div>
@@ -211,21 +214,27 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
           </button>
         )}
       </div>
+      {/* one quiet line, whatever the camera count: what the cut came to, in bar order, with a ▲ when something
+          pulls a camera off its ask; each camera's figure and reason are its tooltip and screen-reader text */}
       {notesShown.length > 0 && (
-        <ul className="rows mix-rows">
+        <p className="muted mix-now-line" title={info.map(({ c, actual, reason }) => `${c.label}: ${actual ?? cur[c.id] ?? 0}% in the cut${reason ? ` · ${reason}` : ""}`).join("\n")}>
+          {info.some((x) => x.reason) && (
+            <span className="wi warn" aria-hidden="true">
+              ▲{" "}
+            </span>
+          )}
+          <span aria-hidden="true">{`In the cut: ${info.map(({ c, actual }) => actual ?? cur[c.id] ?? 0).join(" · ")}%`}</span>
+        </p>
+      )}
+      {notesShown.length > 0 && (
+        <ul className="sr-only mix-rows">
           {notesShown.map(({ c, actual, reason, reasonId }) => (
             <li key={c.id} className="mix-item">
-              {/* what the cut came to, only when it is noticeably off the ask (the bar is the ask) */}
-              {actual !== null && Math.abs(actual - (cur[c.id] ?? 0)) >= 3 && (
-                <p className="muted mix-now" aria-hidden="true">{`${c.label} in the cut now: ${actual}%`}</p>
-              )}
+              {actual !== null && Math.abs(actual - (cur[c.id] ?? 0)) >= 3 && <span className="mix-now">{`${c.label} in the cut now: ${actual}%`}</span>}
               {reason && (
-                <p id={reasonId} className="reason mix-reason">
-                  <span className="wi warn" aria-hidden="true">
-                    ▲
-                  </span>
-                  <span>{reason}</span>
-                </p>
+                <span id={reasonId} className="mix-reason">
+                  {` ${reason}`}
+                </span>
               )}
             </li>
           ))}

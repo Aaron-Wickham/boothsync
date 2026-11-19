@@ -264,6 +264,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   const liveIds = new Set([camera.id, ...recs.map((r) => r.id)]);
   const liveJobs = jobs.filter((j) => (j.status === "queued" || j.status === "running") && j.target !== null && liveIds.has(j.target)).length;
   const importFailed = importJob?.status === "failed" ? importJob : null;
+  // the camera's only import failed: one short line and its ways forward, not the whole add form
+  const brokenOnly = !!importFailed && recs.length === 0 && !importing;
   const pickBtn = (kind: PickKind, idle: string) => (
     <button type="button" className="btn" disabled={readOnly || picking !== null} onClick={() => void pickAndImport(kind)}>
       {picking === kind ? "Waiting for Finder…" : idle}
@@ -347,7 +349,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           />
         ) : (
           <>
-            <h2 id={labelId} className="cam-label">
+            <h2 id={labelId} className="cam-label" title={view.label}>
               {view.label}
             </h2>
             <button ref={renameRef} type="button" className="btn ghost cam-rename" aria-label={`Rename ${view.label}`} disabled={readOnly} onClick={startEdit}>
@@ -381,20 +383,20 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
               {pickError}
             </p>
           )}
-          {recs.length === 0 && !importing && (
+          {recs.length === 0 && !importing && !brokenOnly && (
             <div className="row">
               {pickBtn("files", "Add files…")}
               {pickBtn("folder", "Add folder…")}
             </div>
           )}
-          {(pathOpen || (recs.length === 0 && !importing)) && (
+          {(pathOpen || (recs.length === 0 && !importing && !brokenOnly)) && (
             <PathInput
               label={`Path for ${view.label}`}
               placeholder="/Volumes/… paste a path to a file or folder"
               disabled={readOnly}
               autoFocus={pathOpen}
               onCancel={
-                recs.length > 0
+                recs.length > 0 || brokenOnly
                   ? () => {
                       refocusPaste.current = true;
                       setPathOpen(false);
@@ -413,7 +415,30 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           {importing && importJob && (
             <JobProgress job={{ ...importJob, message: importJob.message || "Reading files…" }} label={`Import for ${view.label}`} />
           )}
-          {importFailed && (
+          {brokenOnly && importFailed && (
+            <div className="notice error stack-tight import-broken" role="alert">
+              <div className="row wrap">
+                <span className="grow">Couldn't read these files.</span>
+                {lastPaths.current.length > 0 && (
+                  <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
+                    Try again
+                  </button>
+                )}
+                {pickBtn("files", "Choose other files…")}
+                {!pathOpen && (
+                  <button type="button" className="btn ghost" disabled={readOnly} onClick={() => setPathOpen(true)}>
+                    Paste a path
+                  </button>
+                )}
+              </div>
+              <details className="reason-why">
+                <summary>Details</summary>
+                <p>{plainImportError(importFailed.error, lastPaths.current.length > 0)}</p>
+                {importFailed.error && <pre className="mono">{importFailed.error}</pre>}
+              </details>
+            </div>
+          )}
+          {importFailed && !brokenOnly && (
             <div className="notice error" role="alert">
               <div className="grow">
                 <span>

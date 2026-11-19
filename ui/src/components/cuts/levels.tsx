@@ -118,8 +118,9 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
           </div>
           {/* only when the plan can't do what it says: no camera has a role */}
           {planOf(s) !== "even" && !c.project.cameras.some((m) => m.role && m.role !== "other") && (
-            <p className="muted help" id={`${uid}-plan`}>
-              No camera has a role yet, so this works like Even. Set roles on Import.
+            <p className="muted plan-note" id={`${uid}-plan`} title="No camera has a role yet, so this works like Even. Set roles on Import.">
+              <span aria-hidden="true">· Works like Even: no roles yet</span>
+              <span className="sr-only">No camera has a role yet, so this works like Even. Set roles on Import.</span>
             </p>
           )}
         </div>

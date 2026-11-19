@@ -27,7 +27,7 @@ export default function ProjectShell() {
   } else if (state.notFound) {
     body = (
       <main className="workspace">
-        <h1>This project isn't in MultiCut anymore.</h1>
+        <h1>This project isn't in MultiCut anymore</h1>
         <p>
           <Link to="/">Back to projects</Link>
         </p>
@@ -90,7 +90,7 @@ function ProjectOffline({ folder, onCheck }: { folder: string | null; onCheck: (
   }
   return (
     <main className="workspace">
-      <h1>Project folder is offline.</h1>
+      <h1>Project folder is offline</h1>
       {folder ? (
         <p>
           Connect the drive with <span className="mono">{folder}</span>, then Check again.

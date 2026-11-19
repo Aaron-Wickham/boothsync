@@ -72,6 +72,7 @@
 
   --row-h: 32px;
   --ctl-h: 32px;
+  --ctl-h-sm: 28px; /* small buttons and segmented, the ? help button, the folded-panel rails */
   --btn-h-lg: 40px;
   --lane-h: 40px;
   --appbar-h: 40px;
@@ -85,7 +86,8 @@
   --strip-h: 72px;
   --wave-h: 120px;
   --grid-max-h: 55dvh;
-  --program-max-h: 45dvh;
+  /* 45% of the window, growing on tall screens while the timeline keeps ~520px of chrome and lanes */
+  --program-max-h: max(45dvh, min(calc(100dvh - 520px), 62dvh));
   --edit-lane-h: 40px;
   --cam-chip: 16px;
   --selected-bar: 2px;
@@ -118,6 +120,7 @@
 
   --r-sm: 6px;
   --r-md: 10px;
+  --r-lg: 14px; /* the home cards and the set-folder drop zone */
   --r-pill: 999px;
 
   --z-menu: 30;
@@ -140,6 +143,9 @@
   --shadow-pop: 0 8px 24px rgba(7, 7, 8, 0.5);
   --t-fast: 120ms ease-out;
   --t-med: 200ms ease-out;
+  --t-slow: 240ms ease-out; /* a project picture zooming on hover */
+  --pulse: 1.4s ease-in-out infinite; /* a running dot, the loading shimmer */
+  --sweep: 1.2s ease-in-out infinite; /* an indeterminate progress bar */
 
   /* Motion wedges in the Motion lane: decorative shapes under the drop line (DESIGN.md) */
   --fx-mark: color-mix(in oklab, var(--text-muted) 55%, transparent);
