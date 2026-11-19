@@ -67,7 +67,7 @@ import { useClipBank } from "../lib/useClipBank";
 import { useExport } from "../lib/useExport";
 import { useClips } from "../lib/useClips";
 import { clipsStepDone, clipsStrip as clipsStripWords, exportableClips, latestClipExport, type ClipsStripState } from "../lib/clipsStep";
-import { beatPeriod, COPY, type Selection } from "../lib/songMap";
+import { beatPeriod, COPY, songAt, songName, type Selection } from "../lib/songMap";
 import { useEdit } from "../lib/useEdit";
 import { useFxPreview, useProgramEffects, useProgramFx } from "../lib/useProgramEffects";
 import { PlaybackController, type Follower, type FollowerVideo } from "../lib/playback";
@@ -1495,6 +1495,23 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     setSelection(null);
     setSummaryOpen(false);
   }, [setSelection]);
+  // over the video on Drops: the next drop coming up, counted down in bars, so you know when to listen
+  const dropCountdown = (() => {
+    if (!onDrops || !mapData || !playing) return null;
+    const bar = 4 * beatPeriod(mapData.grid);
+    const list = foundList(mapData);
+    const i = list.findIndex((d) => d.t > t - 2 * bar);
+    const d = list[i];
+    if (!d || d.t - t > 4 * bar) return null;
+    const s = songAt(mapData, d.t);
+    const bars = Math.ceil((d.t - t) / bar);
+    return (
+      <div className="drop-countdown" aria-hidden="true">
+        {`Drop ${i + 1}${s ? ` · ${songName(s.song, s.index)}` : ""}`}
+        <span className="muted">{bars > 0 ? ` · hits in ${bars} ${bars === 1 ? "bar" : "bars"}` : " · now"}</span>
+      </div>
+    );
+  })();
   const hereT = onDrops && mapData ? (snapDownbeat(mapData.grid, t)?.t ?? null) : null;
   const dropsStrip = onDrops ? (
     <div className="drops-strip">
@@ -1846,7 +1863,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             effectsOff={effectsOff}
             opacity={pictureFade}
             overlay={
-              vertical.monitor && (
+              dropCountdown ??
+              (vertical.monitor && (
                 <VerticalWindow
                   view={vertical.monitor}
                   phone={phoneGuide}
@@ -1856,7 +1874,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
                   onCommit={(x) => void vertical.setX(x)}
                   blocked={clipActions.blocked}
                 />
-              )
+              ))
             }
           />
           {master !== "unset" && topPanel}

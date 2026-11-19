@@ -1275,3 +1275,34 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 /* every step's strip: one quiet line (the title is one fact; the explanation is read out, not shown) */
 .next-step:not(.compact) { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; background: none; }
 .next-step:not(.compact) .next-step-text strong { font-weight: 500; }
+
+/* ---- Drops: one card per drop and maybe, the open one answers ---- */
+.drops-head { gap: var(--sp-2); }
+.drops-head .side-title { margin: 0; }
+.drops-body { overflow-y: auto; min-height: 0; }
+.drops-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.drop-card { border: 1px solid transparent; border-radius: var(--r-md); }
+.drop-card.on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 7%, var(--surface)); }
+.drop-card.maybe:not(.on) { border-style: dashed; border-color: var(--border-strong); }
+.drop-card-main { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-1); background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-md); }
+.drop-card-main:hover { background: var(--surface-2); }
+.drop-card-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.drop-frame { width: 72px; aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: var(--surface-2); overflow: hidden; flex: none; }
+.drop-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.drop-card.maybe .drop-frame { opacity: 0.7; }
+.drop-card-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: var(--fs-sm); }
+.drop-card-text .mono { font-size: var(--fs-xs); }
+.drop-card-song { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drop-card-mark { width: 20px; text-align: center; flex: none; font-weight: 600; }
+.drop-card-mark.ok { color: var(--st-ok); }
+.drop-card-mark.check { color: var(--accent); }
+.drop-card-mark.maybe { color: var(--text-muted); }
+.drop-card-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: 0 var(--sp-2) var(--sp-2); }
+.drop-card-acts kbd { margin-left: var(--sp-1); }
+.drop-move { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-size: var(--fs-sm); }
+.drops-foot { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border); }
+.drops-foot .drops-mark { width: 100%; justify-content: center; }
+.drop-countdown { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: color-mix(in srgb, var(--bg) 82%, transparent); font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; z-index: var(--z-2); }
+/* the song map on Drops-first terms: drop flags a touch bigger, section names a step quieter */
+.drop-flag:not(.possible) .flag { width: 10px; height: 14px; }
+.part:not(.drop):not(.hook) .part-label { opacity: 0.7; }

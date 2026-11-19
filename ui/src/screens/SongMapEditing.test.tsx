@@ -45,7 +45,8 @@ async function renderSummary() {
       <App />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Song map summary" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
 }
 
 /** The engine's answer: the fixture with `change` applied (ids renumbered like the engine's). */
@@ -871,8 +872,8 @@ describe("Song map editing: not a drop (Phase 4a)", () => {
         <App />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole("tab", { name: /^Maybe/ }));
-    fireEvent.click(screen.getByRole("button", { name: "No, not a drop — next" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Maybe at 0:10:00/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Not a drop/ }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "dismiss_possible", t: 600 }]));
     await waitFor(() => expect(head()).toHaveTextContent("Saved"));
     await waitFor(() => expect(live()).toHaveTextContent("Marked not a drop at bar 296."));
