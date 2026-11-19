@@ -368,7 +368,7 @@ function DropsPanel(props: Props) {
                   <DropFrame projectId={projectId} t={it.d.t} />
                   <span className="drop-card-text">
                     <span className="mono muted">{fmtShort(it.d.t)}</span>
-                    <span className="drop-card-song">{song || (it.kind === "maybe" ? "Maybe" : "Drop")}</span>
+                    <span className="drop-card-song" title={song || undefined}>{song || (it.kind === "maybe" ? "Maybe" : "Drop")}</span>
                   </span>
                   <span className={`drop-card-mark ${status === "Confirmed" ? "ok" : status === "Maybe" ? "maybe" : "check"}`} title={status === "Maybe" ? likelihood(it.d) ?? "Maybe a drop" : status}>
                     {status === "Confirmed" ? "✓" : status === "Maybe" ? "?" : "•"}

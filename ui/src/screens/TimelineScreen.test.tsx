@@ -1339,9 +1339,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     expect(start.mock.lastCall![0].masterUrl).toContain("/export/preview?which=intro");
-    expect(within(panel).getByRole("button", { name: "■ Stop" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Stop" })).toBeInTheDocument();
     await act(async () => {});
     flush();
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(85.5, 6);
@@ -1357,7 +1357,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
 
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     expect(stop).toHaveBeenCalled();
-    expect(within(panel).getByRole("button", { name: "▶ Play the intro" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Play the intro" })).toBeInTheDocument();
     expect(grid()).not.toHaveClass("fading");
     flush();
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(89, 6);
@@ -1368,11 +1368,11 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     const first = start.mock.lastCall![0].masterUrl;
-    fireEvent.click(within(panel).getByRole("button", { name: "■ Stop" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Stop" }));
     await act(async () => emit({ type: "project_changed", project_id: "p1" }));
-    fireEvent.click(within(panel).getByRole("button", { name: "▶ Play the intro" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Play the intro" }));
     expect(start.mock.lastCall![0].masterUrl).not.toBe(first);
   });
 
@@ -1382,15 +1382,15 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the outro" }));
-    fireEvent.click(within(panel).getByRole("button", { name: "■ Stop" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Play the outro" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalled();
-    expect(within(panel).getByRole("button", { name: "▶ Play the outro" })).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: "▶ Play the outro" }));
+    expect(within(panel).getByRole("button", { name: "Play the outro" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Play the outro" }));
     stop.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     expect(stop).toHaveBeenCalled();
-    expect(within(panel).getByRole("button", { name: "▶ Play the outro" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Play the outro" })).toBeInTheDocument();
   });
 
   it("Export: Hear it stops a playing intro (one sound at a time)", async () => {
@@ -1400,10 +1400,10 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
-    expect(within(panel).getByRole("button", { name: "■ Stop" })).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: "▶ Hear it" }));
-    expect(within(panel).getByRole("button", { name: "▶ Play the intro" })).toBeInTheDocument();
+    fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
+    expect(within(panel).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Hear it" }));
+    expect(within(panel).getByRole("button", { name: "Play the intro" })).toBeInTheDocument();
   });
 
   it("Export: a handle keyed past the view's edge brings the view along; focus stays on it and the playhead doesn't move", async () => {
@@ -1457,12 +1457,12 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
-    fireEvent.click(await within(panel).findByRole("button", { name: "▶ Play the intro" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Play the intro" }));
     await act(async () => {});
     flush();
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(86, 6);
     fireEvent.keyDown(document.body, { key: "ArrowRight", code: "ArrowRight" });
-    expect(within(panel).getByRole("button", { name: "▶ Play the intro" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Play the intro" })).toBeInTheDocument();
     const after = Number(playhead().getAttribute("aria-valuenow"));
     expect(after).toBeCloseTo(86 + FRAME, 2);
     flush();

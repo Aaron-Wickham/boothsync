@@ -475,14 +475,17 @@ describe("tour as the top layer", () => {
 });
 
 describe("help menu", () => {
-  it("Help opens a menu whose Keyboard shortcuts item opens the grouped sheet", async () => {
+  it("Help is a round ? whose menu lists the screen's tour first, then Keyboard shortcuts, which opens the grouped sheet", async () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Help" }));
+    const help = screen.getByRole("button", { name: "Help" });
+    expect(help).toHaveTextContent("?");
+    expect(help).toHaveAttribute("title", "Help (?)");
+    await userEvent.click(help);
     const menu = screen.getByRole("menu", { name: "Help" });
     // Import offers its own tour; screens without one list only the shortcuts
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.dataset.label)).toEqual(["Keyboard shortcuts", "Show the Import tour"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.dataset.label)).toEqual(["Show the Import tour", "Keyboard shortcuts"]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: /^Keyboard shortcuts/ }));
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["This screen", "Everywhere"]);
@@ -526,25 +529,29 @@ describe("help menu", () => {
   /** One group of the sheet, by its heading. */
   const group = (sheet: HTMLElement, title: string) => within(within(sheet).getByRole("heading", { level: 3, name: title }).closest("section") as HTMLElement);
 
-  it("on a Timeline step the sheet groups its keys by step (the current one first), then the timeline's, then Everywhere", async () => {
+  it("on a Timeline step the sheet shows this step's keys and the timeline's; the other steps and Everywhere fold behind one row", async () => {
     renderAt("/p/p1/cuts");
     await screen.findByText("#012 Warehouse");
     await userEvent.keyboard("?");
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
-    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Cuts", "Drops", "Motion", "Clips", "Everywhere on the timeline", "Everywhere",
-    ]);
+    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Cuts", "Timeline"]);
     expect(group(sheet, "Cuts").getByText("Re-roll the selected cut, range or part")).toBeInTheDocument();
+    const timeline = group(sheet, "Timeline");
+    for (const t of ["Play or pause", "Zoom to fit", "Undo or redo (one history for everything)", "Go to Clips, or back to the step you were on"])
+      expect(timeline.getByText(t)).toBeInTheDocument();
+    // a shortened line keeps its full wording as the tooltip
+    expect(timeline.getByText("Undo or redo (one history for everything)")).toHaveAttribute("title", "Undo or redo the last change, song map, edit or clips (one history)");
+    const more = within(sheet).getByRole("button", { name: /Other steps · Everywhere/ });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Cuts", "Timeline", "Drops", "Motion", "Clips", "Everywhere"]);
     expect(group(sheet, "Motion").getByText("Effects in preview on or off")).toBeInTheDocument();
     // only keys the Motion step handles: no camera keys, no edge moves
     const motionKeys = group(sheet, "Motion").getAllByRole("row").map((r) => r.textContent);
-    expect(motionKeys.some((t) => t?.includes("Previous or next cut: go there and edit that cut's Motion"))).toBe(true);
+    expect(motionKeys.some((t) => t?.includes("Go to the previous or next cut's Motion"))).toBe(true);
     expect(motionKeys.some((t) => t?.includes("camera"))).toBe(false);
     expect(motionKeys.some((t) => t?.includes("⌥"))).toBe(false);
-    expect(group(sheet, "Clips").getByText("In the Clips list: move, jump to, rename, delete")).toBeInTheDocument();
-    const timeline = group(sheet, "Everywhere on the timeline");
-    for (const t of ["Play or pause", "Zoom to fit", "Undo or redo the last change, song map, edit or clips (one history)", "Go to Clips, or back to the step you were on"])
-      expect(timeline.getByText(t)).toBeInTheDocument();
+    expect(group(sheet, "Clips").getByText("Clips list: move, jump, rename, delete")).toBeInTheDocument();
     expect(group(sheet, "Everywhere").getByText("Go to Clips")).toBeInTheDocument();
   });
 
@@ -556,11 +563,7 @@ describe("help menu", () => {
     expect(within(sheet).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Drops");
     const drops = group(sheet, "Drops");
     const rows = drops.getAllByRole("row").map((r) => r.textContent);
-    expect(rows.slice(0, 3)).toEqual([
-      "YYes (Found: it's right; Maybe: make it a drop)",
-      "NNot a drop (Maybe)",
-      "DAdd a drop at the playhead (Missed one?: always; Maybe: make it a drop)",
-    ]);
+    expect(rows.slice(0, 3)).toEqual(["YYes: it's right, or make it a drop", "NNot a drop (Maybe)", "DAdd a drop at the playhead"]);
     expect(drops.getByText("Previous or next maybe (possible drop)")).toBeInTheDocument();
     expect(drops.queryByText("Play or pause")).toBeNull();
   });

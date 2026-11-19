@@ -6,11 +6,8 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { clipCrowdPreviewUrl } from "../../api/client";
 import type { Camera, Clip } from "../../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
-import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
 import type { ClipsHook } from "../../lib/useClips";
-import { Button } from "../../ui/Button";
-import { Segmented, type RadioOption } from "../../ui/Segmented";
-import CamChip from "../CamChip";
+import { CameraTiles, type CameraTileOption } from "../CameraTiles";
 import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
@@ -38,14 +35,7 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
   const crowd = hook.crowd;
   const camId = crowd.camera_id ?? roomCameraId ?? cameras.find(hasSound)?.id ?? null;
   const noSound = !cameras.some(hasSound);
-  const chip = (cid: string) => <CamChip n={cameraNumber(cameras, cid)} color={cameraColor(cameras, cid)} reuse={cameraReuses(cameras, cid)} />;
-  const options: RadioOption<string>[] = cameras.map((c) => ({
-    value: c.id,
-    label: c.label,
-    icon: chip(c.id),
-    disabled: !hasSound(c),
-    title: hasSound(c) ? undefined : "No sound",
-  }));
+  const options: CameraTileOption[] = cameras.map((c) => ({ id: c.id, disabled: !hasSound(c), title: hasSound(c) ? undefined : "No sound" }));
   const hear = () => {
     if (hearing) {
       player.stop();
@@ -64,42 +54,60 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
 
   return (
     <div className="stack-tight clip-section clip-crowd">
-      <h3 className="side-sub">Crowd sound</h3>
-      <p className="muted help">A little of a camera's room sound under the master, in every clip.</p>
+      <h3 className="side-sub" title="A little of a camera's room sound under the master, in every clip.">
+        Crowd sound
+      </h3>
       {noSound && (
         <p id={`${id}-none`} className="muted disabled-reason">
           No camera has sound.
         </p>
       )}
-      <div className={cameras.length > 5 ? "seg-wrap" : undefined}>
-        <Segmented
-          label="Crowd camera"
-          size="sm"
-          options={options}
-          value={camId}
-          onChange={(v) => {
-            if (v && v !== camId) void hook.setCrowd({ camera_id: v });
-          }}
-          disabled={off || noSound}
-          describedBy={describedBy}
-        />
-      </div>
-      <CrowdLevelControl
-        label="Crowd sound"
-        level={crowd.level}
-        customDb={crowd.custom_db}
-        onChange={(level, db) => void hook.setCrowd(db === undefined ? { level } : { level, custom_db: db })}
+      <CameraTiles
+        label="Crowd camera"
+        projectId={projectId}
+        cameras={cameras}
+        options={options}
+        value={camId}
+        onChange={(v) => {
+          if (v !== camId) void hook.setCrowd({ camera_id: v });
+        }}
         disabled={off || noSound}
         describedBy={describedBy}
       />
-      <div className="row">
-        <Button size="sm" onClick={hear} disabled={(crowd.level === "off" || noSound) && !hearing} aria-describedby={`${id}-note`}>
-          {hearing ? "■ Stop" : "▶ Hear the crowd"}
-        </Button>
-        <span className="muted help" id={`${id}-note`}>
-          {crowd.level === "off" ? crowdNote("off", crowd.custom_db) : `${crowdNote(crowd.level, crowd.custom_db)} Same in every clip.`}
-        </span>
+      <span className="muted term" title="Same in every clip.">
+        Level
+      </span>
+      <div className="row clip-crowd-level">
+        <CrowdLevelControl
+          label="Crowd sound"
+          level={crowd.level}
+          customDb={crowd.custom_db}
+          onChange={(level, db) => void hook.setCrowd(db === undefined ? { level } : { level, custom_db: db })}
+          disabled={off || noSound}
+          describedBy={[describedBy, `${id}-note`].filter(Boolean).join(" ")}
+        />
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={hear}
+          disabled={(crowd.level === "off" || noSound) && !hearing}
+          aria-label={hearing ? "Stop" : "Hear the crowd"}
+          title={hearing ? "Stop" : "Hear the crowd"}
+          aria-describedby={`${id}-note`}
+        >
+          {hearing ? "■" : "▶"}
+        </button>
       </div>
+      {crowd.level !== "off" && (
+        <p className="muted help clip-crowd-note" id={`${id}-note`}>
+          {crowdNote(crowd.level, crowd.custom_db).replace(/^Custom · /, "").replace(/\.$/, "")}
+        </p>
+      )}
+      {crowd.level === "off" && (
+        <span className="sr-only" id={`${id}-note`}>
+          {crowdNote("off", crowd.custom_db)}
+        </span>
+      )}
       {hearError && (
         <p className="reason refused" role="alert">
           {hearError}

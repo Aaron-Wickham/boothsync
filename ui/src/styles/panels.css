@@ -61,7 +61,7 @@
 .kind-tile:hover { border-color: var(--border-strong); }
 .kind-tile:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .kind-tile.own { border-color: var(--accent); }
-.kind-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind-tile-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
 .kind-tile-value { color: var(--text-muted); font-size: var(--fs-xs); flex: none; }
 .panel-foot { font-size: var(--fs-sm); margin: 0; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .source { gap: var(--sp-2); }
@@ -95,3 +95,11 @@
 .side-fact { margin: 0; }
 .move-beat { align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
 .move-beat-label { margin: 0 var(--sp-2) 0 0; }
+
+/* labels inside buttons and tiles wrap to a second line instead of being cut off (camera, clip, check names can be long) */
+.cam-tile .cam-tile-head { align-items: flex-start; }
+.cam-tile .clamp, .clip-tile .clip-name.clamp, .check-row .clamp {
+  white-space: normal; text-overflow: clip; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3;
+}
+.check-row { align-items: flex-start; }

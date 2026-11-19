@@ -24,3 +24,26 @@
 /* the cut length presets, then the word "beats" */
 .cut-length-pick { gap: var(--sp-1); flex-wrap: wrap; }
 .export-fade-row .term { width: 72px; }
+
+/* Camera choice as picture tiles (Export room sound and Match to, a clip's crowd camera): names fit, never cut off */
+.cam-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+.cam-choice-tile { display: flex; flex-direction: column; padding: 0; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); cursor: pointer; overflow: hidden; text-align: left; min-width: 0; }
+.cam-choice-tile:hover:not(:disabled) { border-color: var(--border-strong); }
+.cam-choice-tile.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cam-choice-tile:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.cam-choice-tile:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.cam-tile-pic { display: block; aspect-ratio: 16 / 9; background: var(--surface); }
+.cam-tile-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-choice-name { display: flex; align-items: flex-start; gap: var(--sp-1); padding: 4px var(--sp-2); font-size: var(--fs-sm); line-height: 1.3; overflow-wrap: anywhere; }
+.cam-choice-name .cam-chip { flex: none; margin-top: 1px; }
+
+/* Export and clip Sound rows: every label on one line */
+.export-panel .segmented [role="radio"], .clip-crowd .segmented [role="radio"], .export-panel .btn, .clip-crowd .btn { white-space: nowrap; }
+.export-music-moves, .export-plays, .export-crowd-row, .clip-crowd-level { flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.export-music-moves { flex-wrap: nowrap; }
+.export-music-moves .term, .export-plays .term, .export-crowd-row .term, .clip-crowd-level .term { min-width: 56px; }
+.export-fade-lengths .disclosure-btn { white-space: nowrap; }
+.colour-head .switch-label { white-space: nowrap; }
+.clip-crowd-note { margin: 0; }
+.export-crowd-row, .clip-crowd-level { flex-wrap: nowrap; }
+.export-crowd-row .segmented, .clip-crowd-level .segmented { flex: 1 1 auto; min-width: 0; }

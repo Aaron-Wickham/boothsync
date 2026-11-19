@@ -580,8 +580,10 @@ describe("Song map: shortcut sheet", () => {
     expect(sheet).toHaveTextContent("Previous or next drop");
     expect(sheet).toHaveTextContent("Previous or next maybe (possible drop)"); // the grouped sheet (Phase 4a final review)
     expect(sheet).toHaveTextContent("Next thing to check");
-    expect(sheet).toHaveTextContent("Play from 2 bars before the selected drop, boundary or stretch");
-    expect(sheet).toHaveTextContent("Cancel a drag; otherwise clear the song map selection");
+    expect(sheet).toHaveTextContent("Play from 2 bars before the selection");
+    expect(sheet).toHaveTextContent("Cancel a drag, or clear the selection");
+    // the full wording is each line's tooltip
+    expect(within(sheet).getByText("Play from 2 bars before the selection")).toHaveAttribute("title", expect.stringContaining("the selected drop, boundary or stretch"));
   });
 });
 

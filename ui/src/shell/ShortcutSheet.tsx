@@ -1,8 +1,35 @@
-import { shortcutGroups } from "../lib/shortcuts";
+import { shortcutGroups, type ShortcutGroup } from "../lib/shortcuts";
 import { Dialog } from "../ui/Dialog";
+import { Disclosure } from "../ui/Panel";
 
-/** The ? sheet: this screen's keys, then the ones that work everywhere. The groups scroll in the dialog body, Close stays visible below them. */
+function Group({ g }: { g: ShortcutGroup }) {
+  return (
+    <section className="shortcut-group">
+      <h3>{g.title}</h3>
+      <table className="shortcuts">
+        <tbody>
+          {g.items.map((s) => (
+            <tr key={s.keys}>
+              <td>
+                <kbd>{s.keys}</kbd>
+              </td>
+              <td title={s.hint ?? s.action}>{s.action}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/**
+ * The ? sheet: this screen's keys, then the ones that work everywhere, two to a row. On a Timeline step the
+ * other steps' keys and Everywhere fold behind one row. The groups scroll in the dialog body; Close stays visible.
+ */
 export default function ShortcutSheet({ pathname, onClose }: { pathname: string; onClose: () => void }) {
+  const groups = shortcutGroups(pathname);
+  const main = groups.filter((g) => !g.more);
+  const more = groups.filter((g) => g.more);
   return (
     <Dialog
       title="Keyboard shortcuts"
@@ -13,23 +40,18 @@ export default function ShortcutSheet({ pathname, onClose }: { pathname: string;
         </button>
       }
     >
-      {shortcutGroups(pathname).map((g) => (
-        <section key={g.title} className="shortcut-group">
-          <h3>{g.title}</h3>
-          <table className="shortcuts">
-            <tbody>
-              {g.items.map((s) => (
-                <tr key={s.keys}>
-                  <td>
-                    <kbd>{s.keys}</kbd>
-                  </td>
-                  <td>{s.action}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
+      <div className="shortcut-sheet">
+        {main.map((g) => (
+          <Group key={g.title} g={g} />
+        ))}
+        {more.length > 0 && (
+          <Disclosure title={`Other steps · Everywhere`}>
+            {more.map((g) => (
+              <Group key={g.title} g={g} />
+            ))}
+          </Disclosure>
+        )}
+      </div>
     </Dialog>
   );
 }
