@@ -33,6 +33,7 @@ import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
+import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
@@ -336,14 +337,12 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
   const crowdWhere = view.crowd?.drop_name ? ` at ${view.crowd.drop_name}` : "";
 
   const chip = (id: string) => <CamChip n={cameraNumber(project.cameras, id)} color={cameraColor(project.cameras, id)} reuse={cameraReuses(project.cameras, id)} />;
-  const items: MenuItem[] = view.cameras.map((c) => ({
+  const options: RadioOption<string>[] = view.cameras.map((c) => ({
+    value: c.camera_id,
     label: c.label,
     icon: chip(c.camera_id),
-    detail: c.has_sound ? reachText(c) : undefined,
+    title: c.has_sound ? reachText(c) : "No sound",
     disabled: !c.has_sound,
-    hint: c.has_sound ? undefined : "No sound",
-    checked: c.camera_id === roomId,
-    onSelect: () => void patch({ room_camera_id: c.camera_id }),
   }));
   const noSound = !view.cameras.some((c) => c.has_sound);
   const noListen = noSound ? "No camera has sound." : room && !listen ? `${room.label} has no sound before the music.` : null;
@@ -352,26 +351,20 @@ function RoomSound({ project, view, patch, player, previewing, onHear }: RoomSou
     <div className="export-section export-room stack-tight">
       <h3 className="side-sub">Room sound</h3>
       <p className="muted help">The camera mic you hear before the music starts and after it ends.</p>
-      <div className="row">
-        <MenuButton
-          label="Room sound"
-          items={items}
-          align="start"
-          className="export-room-menu"
-          triggerClass="btn export-room-btn"
-          triggerLabel={`Room sound: ${room?.label ?? "none"}`}
-          trigger={
-            <>
-              {room && chip(room.camera_id)}
-              <span className="grow">{room?.label ?? "No camera with sound"}</span>
-              <span className="muted" aria-hidden="true">
-                ▾
-              </span>
-            </>
-          }
+      <div className={view.cameras.length > 5 ? "seg-wrap" : undefined}>
+        <Segmented
+          label="Room camera"
+          size="sm"
+          options={options}
+          value={roomId}
+          onChange={(v) => {
+            if (v && v !== roomId) void patch({ room_camera_id: v });
+          }}
           disabled={noSound}
           describedBy={noSound ? why : undefined}
         />
+      </div>
+      <div className="row">
         <Button onClick={hear} disabled={!listen && hearing !== "room"} aria-describedby={noListen ? why : undefined}>
           {hearing === "room" ? "■ Stop" : "▶ Hear it"}
         </Button>

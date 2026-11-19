@@ -5,8 +5,9 @@ import { describeError } from "../lib/errors";
 import { fpsLabel } from "../lib/mediaWarnings";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
-import { Disclosure } from "../ui/Panel";
-import { formatOffset } from "../lib/timecode";
+import { MenuButton } from "../ui/Menu";
+import { Segmented } from "../ui/Segmented";
+import { formatDuration } from "../lib/timecode";
 import ConfirmDialog from "./ConfirmDialog";
 import PathInput from "./PathInput";
 
@@ -91,16 +92,18 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const settle = useRef<((v: void | "keep") => void) | null>(null);
   const [fmt, setFmt] = useState<{ width?: number; height?: number; fps?: Fps }>({});
   const [fmtError, setFmtError] = useState<string | null>(null);
-  /** With a master set, the replacement path field is folded behind "Paste a path…" (like the camera cards). */
+  const [fmtOpen, setFmtOpen] = useState(false);
+  /** With a master set, the replacement path field is folded behind ⋯ → Paste a path… (like the camera cards). */
   const [pathOpen, setPathOpen] = useState(false);
-  const pasteRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const refocusPaste = useRef(false);
   const hasMaster = master !== null;
-  // Also after a first master set from the always-open field: it folds away, so focus lands on "Paste a path…", not the page.
+  // Also after a first master set from the always-open field: it folds away, so focus lands on the ⋯ menu, not the page.
   useEffect(() => {
     if (!pathOpen && hasMaster && refocusPaste.current) {
       refocusPaste.current = false;
-      pasteRef.current?.focus();
+      // the field opened from the ⋯ menu (or was the only way in): focus goes to that menu
+      cardRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Master audio actions"]')?.focus();
     }
   }, [pathOpen, hasMaster]);
   const foldPath = () => {
@@ -246,115 +249,120 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   const commonFps = mostCommonFps(project);
   const name = master ? master.path.slice(master.path.lastIndexOf("/") + 1) : "";
 
+  const shortRes = (w: number, h: number) => (w === 3840 && h === 2160 ? "4K" : w === 1920 && h === 1080 ? "1080p" : w === 5312 && h === 2988 ? "5.3K" : resLabel(w, h));
+  const formatSummary = `${shortRes(width, height)}${fps ? ` · ${fpsLabel(fps)}` : ""}`;
+  const formatEditor = (
+    <div className="master-format" role="group" aria-label="Project format">
+      <div className="master-format-row">
+        <span className="muted">Resolution</span>
+        <Segmented
+          label="Resolution"
+          size="sm"
+          value={resLabel(width, height)}
+          disabled={readOnly}
+          options={resOptions.map(([w, h]) => ({ value: resLabel(w, h), label: shortRes(w, h), title: resLabel(w, h) }))}
+          onChange={(v) => {
+            const [w, h] = v.split("×").map(Number);
+            void saveFormat({ width: w, height: h });
+          }}
+        />
+      </div>
+      <div className="master-format-row">
+        <span className="muted">Frame rate</span>
+        <Segmented
+          label="Frame rate"
+          size="sm"
+          value={fps ? fpsLabel(fps) : ""}
+          disabled={readOnly}
+          options={fpsOptions.map((f) => ({ value: fpsLabel(f), label: fpsLabel(f), title: commonFps && fpsLabel(f) === fpsLabel(commonFps) ? "Most of your cameras" : undefined }))}
+          onChange={(v) => void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === v)! })}
+        />
+      </div>
+    </div>
+  );
+
   return (
-    <section className="panel panel-body stack-lg import-master" aria-labelledby={titleId}>
-      <div className="stack">
-        <h2 id={titleId}>Master audio</h2>
-        {master ? (
-          <div className="row">
-            <span className="strong">{name}</span>
-            <span className="mono muted">
-              {[kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null, formatOffset(master.duration_s)].filter(Boolean).join(" · ")}
-            </span>
-            {project.master_offline && <span className="badge offline">Offline</span>}
-            <span className="mono path grow muted" title={master.path}>
-              {master.path}
-            </span>
-            <button type="button" className="btn" disabled={!idle} onClick={() => void choose()}>
-              {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Replace…"}
+    <section ref={cardRef} className={`panel import-master${master ? " slim" : " panel-body stack"}`} aria-labelledby={titleId}>
+      {master ? (
+        <div className="master-line">
+          <span className="master-icon" aria-hidden="true">
+            ∿
+          </span>
+          <h2 id={titleId} className="sr-only">
+            Master audio
+          </h2>
+          <span className="strong master-name" title={[master.path, kHz(master.audio_sample_rate), master.bit_depth != null ? `${master.bit_depth}-bit` : null].filter(Boolean).join(" · ")}>
+            {name}
+          </span>
+          <span className="mono muted">{formatDuration(master.duration_s)}</span>
+          {project.master_offline && <span className="badge offline">Offline</span>}
+          {(picking || applying) && <span className="muted">{picking ? "Waiting for Finder…" : "Setting master…"}</span>}
+          <span className="grow" />
+          <button type="button" className="btn ghost sm master-format-btn" aria-expanded={fmtOpen} onClick={() => setFmtOpen((o) => !o)} title="Project format">
+            {formatSummary}
+          </button>
+          <MenuButton
+            label="Master audio actions"
+            trigger="⋯"
+            triggerClass="btn ghost"
+            disabled={readOnly}
+            items={[
+              { label: "Replace…", disabled: !idle, onSelect: () => void choose() },
+              { label: "Paste a path…", onSelect: () => setPathOpen(true) },
+              { label: "Project format…", onSelect: () => setFmtOpen(true) },
+            ]}
+          />
+        </div>
+      ) : (
+        <>
+          <h2 id={titleId}>Master audio</h2>
+          <p className="hint">The full-set recording from your mixer. WAV, AIFF, FLAC or MP3.</p>
+          <div>
+            <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!idle} onClick={() => void choose()}>
+              {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Choose master audio…"}
             </button>
           </div>
-        ) : (
-          <>
-            <p className="hint">The full-set recording from the mixer or XDJ. WAV, AIFF, FLAC or MP3.</p>
-            <div>
-              <button type="button" className={`btn${primary ? " primary" : ""}`} disabled={!idle} onClick={() => void choose()}>
-                {picking ? "Waiting for Finder…" : applying ? "Setting master…" : "Choose master audio…"}
+        </>
+      )}
+      {(picking || syncError || pickError || pathOpen || !master || fmtOpen || fmtError) && (
+        <div className={master ? "panel-body stack master-extra" : "stack"}>
+          {picking && <p className="hint">The Finder picker may be behind this window.</p>}
+          {syncError && (
+            <div className="notice error" role="alert">
+              <span className="grow">{syncError}</span>
+              <button type="button" className="btn" disabled={readOnly || applying} onClick={() => void retrySync()}>
+                Try again
               </button>
             </div>
-          </>
-        )}
-        {picking && <p className="hint">The Finder picker may be behind this window.</p>}
-        {syncError && (
-          <div className="notice error" role="alert">
-            <span className="grow">{syncError}</span>
-            <button type="button" className="btn" disabled={readOnly || applying} onClick={() => void retrySync()}>
-              Try again
-            </button>
-          </div>
-        )}
-        {pickError && (
-          <p className="field-error" role="alert">
-            {pickError}
-          </p>
-        )}
-        {master && !pathOpen ? (
-          <div>
-            <button ref={pasteRef} type="button" className="btn ghost paste-path" disabled={readOnly} onClick={() => setPathOpen(true)}>
-              Paste a path…
-            </button>
-          </div>
-        ) : (
-          <PathInput
-            label={master ? "Path to a replacement master" : "Path to the master audio"}
-            placeholder="/Volumes/… paste a path to the master audio"
-            disabled={readOnly || applying}
-            autoFocus={pathOpen}
-            onCancel={master ? foldPath : undefined}
-            onSubmit={async (p) => {
-              const hadMaster = master !== null;
-              const res = await requestMaster(p);
-              // replaced: fold the field away; backed out of the dialog: leave it open with the text
-              if (hadMaster && res !== "keep") foldPath();
-              else if (!hadMaster && res !== "keep") refocusPaste.current = true;
-              return res;
-            }}
-          />
-        )}
-      </div>
-      <Disclosure title="Project format" summary={`${resLabel(width, height)}${fps ? ` · ${fpsLabel(fps)} fps` : ""}`}>
-        <div className="row format-row">
-          <label className="inline-field">
-            Resolution
-            <select
-              className="input mono"
-              value={resLabel(width, height)}
-              disabled={readOnly}
-              onChange={(e) => {
-                const [w, h] = e.target.value.split("×").map(Number);
-                void saveFormat({ width: w, height: h });
+          )}
+          {pickError && (
+            <p className="field-error" role="alert">
+              {pickError}
+            </p>
+          )}
+          {(!master || pathOpen) && (
+            <PathInput
+              label={master ? "Path to a replacement master" : "Path to the master audio"}
+              placeholder="/Volumes/… paste a path to the master audio"
+              disabled={readOnly || applying}
+              autoFocus={pathOpen}
+              onCancel={master ? foldPath : undefined}
+              onSubmit={async (p) => {
+                const hadMaster = master !== null;
+                const res = await requestMaster(p);
+                if (hadMaster && res !== "keep") foldPath();
+                else if (!hadMaster && res !== "keep") refocusPaste.current = true;
+                return res;
               }}
-            >
-              {resOptions.map(([w, h]) => (
-                <option key={resLabel(w, h)}>{resLabel(w, h)}</option>
-              ))}
-            </select>
-          </label>
-          <label className="inline-field">
-            Frame rate
-            <select
-              className="input mono"
-              value={fps ? fpsLabel(fps) : ""}
-              disabled={readOnly}
-              onChange={(e) => {
-                void saveFormat({ fps: fpsOptions.find((f) => fpsLabel(f) === e.target.value)! });
-              }}
-            >
-              {!fps && <option value="">—</option>}
-              {fpsOptions.map((f) => (
-                <option key={fpsLabel(f)} value={fpsLabel(f)}>
-                  {fpsLabel(f)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {fps && commonFps && fpsLabel(fps) === fpsLabel(commonFps) && <span className="hint">(from most common camera rate)</span>}
+            />
+          )}
+          {master && fmtOpen && formatEditor}
+          {fmtError && (
+            <p className="field-error" role="alert">
+              {fmtError}
+            </p>
+          )}
         </div>
-      </Disclosure>
-      {fmtError && (
-        <p className="field-error" role="alert">
-          {fmtError}
-        </p>
       )}
       {replacePath && (
         <ConfirmDialog

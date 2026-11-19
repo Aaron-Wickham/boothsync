@@ -120,15 +120,20 @@ describe("Song map markers: section edges", () => {
 });
 
 describe("Song map markers: section menu and delete", () => {
-  it("right-click a section: Type ▸ sets its kind", async () => {
+  it("right-click a section: Type ▸ shows the kinds as tiles and one sets its kind", async () => {
     renderScreen();
     await loaded();
     fireEvent.contextMenu(parts(), { clientX: 175, clientY: 10 }); // the build, 300..410
     const menu = await screen.findByRole("menu", { name: "Song map item" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Type ▸" }));
-    const build = within(menu).getByRole("menuitem", { name: "Build" });
-    expect(build).toHaveAttribute("aria-current", "true");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Groove" }));
+    const tiles = screen.getByRole("group", { name: "Section type" });
+    expect(screen.queryByRole("menu", { name: "Song map item" })).toBeNull();
+    const build = within(tiles).getByRole("button", { name: "Build" });
+    expect(build).toHaveAttribute("aria-pressed", "true");
+    expect(build).toHaveFocus();
+    expect(within(tiles).getByRole("button", { name: "Groove" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(tiles).getByRole("button", { name: "Groove" }));
+    expect(screen.queryByRole("group", { name: "Section type" })).toBeNull();
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "set_part_kind", t: 355, kind: "groove" }]));
   });
 

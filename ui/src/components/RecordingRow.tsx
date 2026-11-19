@@ -11,6 +11,7 @@ import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
 import { MenuButton, type MenuItem } from "../ui/Menu";
+import { Segmented } from "../ui/Segmented";
 
 interface Props {
   rec: Recording;
@@ -242,13 +243,13 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
                 </>
               )}
               {w.action === "change-color" && (
-                <MenuButton
-                  label={`Change colour for ${stem}`}
-                  trigger="Change"
-                  align="start"
+                <Segmented
+                  label={`Colour profile for ${stem}`}
+                  size="sm"
                   disabled={readOnly || colorBusy}
-                  triggerClass="btn ghost"
-                  items={COLOR_CHOICES.map((c) => ({ label: c.label, checked: c.profile === rec.color_override, onSelect: () => void setColor(c.profile) }))}
+                  options={COLOR_CHOICES.map((c) => ({ value: c.profile, label: c.label }))}
+                  value={rec.color_override}
+                  onChange={(v) => void setColor(v)}
                 />
               )}
             </li>

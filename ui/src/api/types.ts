@@ -940,3 +940,12 @@ export interface ClipsExportResult {
   skipped: { id: string; name: string; reason: string }[];
   warnings: string[];
 }
+
+/** A dropped set folder, sorted by the engine (setcut.setfolder): Import shows it, then adds it. */
+export interface FolderPlan {
+  folder: string;
+  master: { path: string; duration_s: number } | null;
+  cameras: { label: string; device: string; files: string[]; clips: number; duration_s: number; include: boolean }[];
+  tracks: string[];
+  left_out: { long_audio: number; unreadable: number; over_limit: number };
+}

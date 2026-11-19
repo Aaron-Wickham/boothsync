@@ -10,8 +10,7 @@ import type { ExportView, Project } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { MenuButton, type MenuItem } from "../ui/Menu";
-import { Segmented } from "../ui/Segmented";
+import { Segmented, type RadioOption } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import CamChip from "./CamChip";
 
@@ -27,18 +26,12 @@ export function ColourMatchSection({ project, view, onChange }: Props) {
   const [comparing, setComparing] = useState(false);
   const c = view.colour;
   const chip = (cid: string) => <CamChip n={cameraNumber(project.cameras, cid)} color={cameraColor(project.cameras, cid)} reuse={cameraReuses(project.cameras, cid)} />;
-  const label = (cid: string | null) => project.cameras.find((x) => x.id === cid)?.label ?? "No camera";
   const change = async (p: { on?: boolean; reference_id?: string | null }) => {
     setBusy(true);
     await onChange(p);
     setBusy(false);
   };
-  const items: MenuItem[] = project.cameras.map((cam) => ({
-    label: cam.label,
-    icon: chip(cam.id),
-    checked: cam.id === c.reference_id,
-    onSelect: () => void change({ reference_id: cam.id }),
-  }));
+  const options: RadioOption<string>[] = project.cameras.map((cam) => ({ value: cam.id, label: cam.label, icon: chip(cam.id) }));
   const lines = new Map(c.cameras.map((x) => [x.camera_id, x.line]));
 
   return (
@@ -62,24 +55,18 @@ export function ColourMatchSection({ project, view, onChange }: Props) {
             <>
               <div className="row">
                 <span className="muted term">Match to</span>
-                <MenuButton
-                  label="Match to"
-                  items={items}
-                  align="start"
-                  className="export-room-menu grow"
-                  triggerClass="btn export-room-btn"
-                  triggerLabel={`Match to: ${label(c.reference_id)}`}
-                  disabled={busy}
-                  trigger={
-                    <>
-                      {c.reference_id && chip(c.reference_id)}
-                      <span className="grow">{label(c.reference_id)}</span>
-                      <span className="muted" aria-hidden="true">
-                        ▾
-                      </span>
-                    </>
-                  }
-                />
+                <div className={`grow${options.length > 5 ? " seg-wrap" : ""}`}>
+                  <Segmented
+                    label="Reference camera"
+                    size="sm"
+                    options={options}
+                    value={c.reference_id}
+                    onChange={(v) => {
+                      if (v && v !== c.reference_id) void change({ reference_id: v });
+                    }}
+                    disabled={busy}
+                  />
+                </div>
               </div>
               <ul className="colour-cams plain" aria-label="Each camera">
                 {project.cameras.map((cam) => (

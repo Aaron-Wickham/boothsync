@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
 export interface RadioOption<T> {
   value: T;
@@ -9,6 +9,8 @@ export interface RadioOption<T> {
   keyShortcuts?: string;
   /** this one option can't be chosen (the group says why) */
   disabled?: boolean;
+  /** shown before the label (a camera's colour chip, an icon); not part of its name */
+  icon?: ReactNode;
 }
 
 /** `.segmented` radiogroup with arrow-key movement; a choice is applied at once (it commits on release). */
@@ -49,6 +51,11 @@ export function Segmented<T extends string | number | boolean | null>({ label, o
           onClick={() => onChange(o.value)}
           onKeyDown={(e) => move(e, i)}
         >
+          {o.icon && (
+            <span className="seg-icon" aria-hidden="true">
+              {o.icon}
+            </span>
+          )}
           {o.label}
         </button>
       ))}

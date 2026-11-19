@@ -9,7 +9,7 @@ import { createAuditionPlayer, type AuditionPlayer } from "../../lib/audition";
 import { cameraColor, cameraNumber, cameraReuses } from "../../lib/edit";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
-import { MenuButton, type MenuItem } from "../../ui/Menu";
+import { Segmented, type RadioOption } from "../../ui/Segmented";
 import CamChip from "../CamChip";
 import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
 
@@ -37,16 +37,14 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
 
   const crowd = hook.crowd;
   const camId = crowd.camera_id ?? roomCameraId ?? cameras.find(hasSound)?.id ?? null;
-  const cam = cameras.find((c) => c.id === camId) ?? null;
   const noSound = !cameras.some(hasSound);
   const chip = (cid: string) => <CamChip n={cameraNumber(cameras, cid)} color={cameraColor(cameras, cid)} reuse={cameraReuses(cameras, cid)} />;
-  const items: MenuItem[] = cameras.map((c) => ({
+  const options: RadioOption<string>[] = cameras.map((c) => ({
+    value: c.id,
     label: c.label,
     icon: chip(c.id),
     disabled: !hasSound(c),
-    hint: hasSound(c) ? undefined : "No sound",
-    checked: c.id === camId,
-    onSelect: () => void hook.setCrowd({ camera_id: c.id }),
+    title: hasSound(c) ? undefined : "No sound",
   }));
   const hear = () => {
     if (hearing) {
@@ -73,25 +71,17 @@ export function ClipCrowdSection({ projectId, clip, cameras, hook, roomCameraId,
           No camera has sound.
         </p>
       )}
-      <div className="row">
-        <MenuButton
+      <div className={cameras.length > 5 ? "seg-wrap" : undefined}>
+        <Segmented
           label="Crowd camera"
-          items={items}
-          align="start"
-          className="export-room-menu"
-          triggerClass="btn export-room-btn"
-          triggerLabel={`Crowd camera: ${cam?.label ?? "none"}`}
+          size="sm"
+          options={options}
+          value={camId}
+          onChange={(v) => {
+            if (v && v !== camId) void hook.setCrowd({ camera_id: v });
+          }}
           disabled={off || noSound}
           describedBy={describedBy}
-          trigger={
-            <>
-              {cam && chip(cam.id)}
-              <span className="grow">{cam?.label ?? "No camera with sound"}</span>
-              <span className="muted" aria-hidden="true">
-                ▾
-              </span>
-            </>
-          }
         />
       </div>
       <CrowdLevelControl

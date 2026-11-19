@@ -194,7 +194,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .import-strip .next-step, .sync-strip .next-step { box-shadow: 0 1px 0 var(--bg); }
 .next-step-reason { font-size: var(--fs-sm); }
 .next-step-link { display: inline-flex; align-items: center; min-height: var(--hit-min); font-size: var(--fs-sm); }
-.import-counts { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
 .counts-link { display: inline-flex; align-items: center; min-height: var(--hit-min); color: var(--st-review); }
 .format-row { padding-top: var(--sp-2); }
 .panel-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); min-height: 40px; }
@@ -1169,3 +1168,106 @@ select.input option { background: var(--surface); color: var(--text); }
 html.is-app .app-bar { padding-left: 84px; -webkit-app-region: drag; user-select: none; }
 html.is-app.is-fullscreen .app-bar { padding-left: var(--sp-4); }
 html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"], .menu-wrap, .popover) { -webkit-app-region: no-drag; }
+
+/* ---- Import: progress along the top, master and camera cards, the tracklist beside them ---- */
+.import-progress { list-style: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-4); padding: 0; font-size: var(--fs-sm); color: var(--text); }
+.import-progress .stage { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.import-progress .stage + .stage::before { content: "→"; color: var(--text-muted); margin-right: var(--sp-1); }
+.import-progress .dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--st-offline); flex: none; }
+.import-progress .done .dot { background: var(--st-ok); }
+.import-progress .review .dot { background: var(--st-review); }
+.import-progress .running .dot { background: var(--text); animation: home-pulse 1.4s ease-in-out infinite; }
+.import-progress .note { color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .import-progress .running .dot { animation: none; } }
+
+.import-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.import-layout.with-side { grid-template-columns: minmax(0, 1fr) 340px; }
+.import-side { position: sticky; top: calc(var(--appbar-h) + 96px); }
+@media (max-width: 1100px) {
+  .import-layout.with-side { grid-template-columns: minmax(0, 1fr); }
+  .import-side { position: static; }
+}
+
+.cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: var(--sp-4); align-items: start; }
+.cam-card { container-type: inline-size; overflow: hidden; }
+.cam-pic { position: relative; aspect-ratio: 16 / 9; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.cam-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-pic.none { aspect-ratio: auto; height: 12px; background: repeating-linear-gradient(135deg, var(--surface-2) 0 10px, var(--surface) 10px 20px); }
+.cam-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 160px; border: 1.5px dashed var(--border-strong); border-radius: var(--r-md); padding: var(--sp-4); text-align: center; }
+/* in a narrow card, a recording's proxy and sync sit under its name */
+@container (max-width: 620px) {
+  .cam-card .rec-line { grid-template-columns: minmax(0, 1fr) var(--hit-min); gap: var(--sp-2); }
+  .cam-card .rec-cell.proxy, .cam-card .rec-cell.syncc { grid-column: 1; }
+}
+
+.set-drop { margin-bottom: var(--sp-5); }
+.set-drop-zone { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); text-align: center; padding: var(--sp-6) var(--sp-4); border: 1.5px dashed var(--border-strong); border-radius: calc(var(--r-md) + 4px); background: var(--surface); transition: border-color var(--t-fast), background var(--t-fast); }
+.set-drop-zone.over { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, var(--surface)); }
+.set-drop-zone h2 { margin: 0; font-size: var(--fs-xl); }
+.set-drop-zone p { margin: 0; max-width: 52ch; }
+.set-drop-icon { font-size: 28px; line-height: 1; color: var(--accent); }
+.set-plan h2 { margin: 0; font-size: var(--fs-lg); }
+.set-plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.set-plan-list > li { padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+.set-plan-list .check { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; cursor: pointer; }
+.set-plan-kind { width: 64px; color: var(--text-muted); font-size: var(--fs-sm); }
+/* the camera card head: name, length and ⋯ on one line; role, motion and adding footage on the next */
+.cam-card > .panel-head.cam-head { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.cam-head-line { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; min-width: 0; }
+.cam-head-line .cam-label + .btn.ghost { margin-left: calc(-1 * var(--sp-2)); color: var(--text-muted); }
+.cam-head-line > .grow.muted { text-align: right; font-size: var(--fs-sm); }
+.cam-head-line.controls .btn { height: 28px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.segmented .seg-icon { display: inline-flex; align-items: center; margin-right: var(--sp-1); }
+
+/* ---- Import, calm: one sticky line (title, progress, the next step), a slim master, picture cards ---- */
+.import-top { position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); display: flex; align-items: center; gap: var(--sp-3) var(--sp-5); flex-wrap: wrap; padding: var(--sp-3) 0; margin-bottom: var(--sp-3); background: var(--bg); border-bottom: 1px solid var(--border); }
+.import-top h1 { margin: 0; }
+.import-top .import-progress { margin: 0; }
+.next-step.compact { flex: 1 1 320px; padding: 0; border: 0; background: none; box-shadow: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-3); min-width: 0; }
+.next-step.compact .next-step-text { text-align: right; color: var(--text-muted); font-size: var(--fs-sm); }
+.next-step.compact .next-step-text strong { font-weight: 500; }
+
+.import-master.slim { padding: 0; }
+.master-line { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; }
+.master-icon { color: var(--accent); font-size: var(--fs-lg); }
+.master-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.master-format-btn { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.master-extra { border-top: 1px solid var(--border); }
+.master-format { display: flex; flex-direction: column; gap: var(--sp-2); }
+.master-format-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.master-format-row > .muted { width: 84px; font-size: var(--fs-sm); }
+.segmented.sm { flex-wrap: wrap; }
+.cam-pic-wrap { position: relative; }
+.cam-role-tag { position: absolute; left: var(--sp-2); top: var(--sp-2); height: 26px; padding: 0 var(--sp-3); border-radius: var(--r-pill); border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); background: color-mix(in srgb, var(--bg) 78%, transparent); color: var(--text); font: 500 var(--fs-sm) var(--font-ui); cursor: pointer; }
+.cam-role-tag:hover:not(:disabled) { border-color: var(--accent); }
+.cam-role-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cam-role-new { position: absolute; left: var(--sp-2); top: var(--sp-2); }
+.cam-pic.none + .cam-role-tag, .cam-pic.none ~ .cam-role-new { position: static; margin: var(--sp-2) var(--sp-3) 0; }
+.role-palette { display: grid; grid-template-columns: repeat(3, minmax(96px, 1fr)); gap: var(--sp-2); padding: var(--sp-1); }
+.role-tile { justify-content: center; }
+.role-tile[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--selected-bg); }
+.cam-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; }
+.cam-foot .cam-label { font-size: var(--fs-md); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cam-rename { color: var(--text-muted); padding: 0 var(--sp-1); }
+.cam-foot .mono { font-size: var(--fs-sm); }
+.cam-status { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; }
+.cam-status .dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--st-offline); }
+.cam-status.tone-ok .dot { background: var(--st-ok); }
+.cam-status.tone-review .dot { background: var(--st-review); }
+.cam-status.tone-failed .dot { background: var(--st-failed); }
+.cam-status.tone-running .dot { background: var(--text); animation: home-pulse 1.4s ease-in-out infinite; }
+.cam-status.tone-muted { color: var(--text-muted); }
+.cam-body { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); }
+.cam-pic { border-bottom: 0; }
+.tracklist-count { font-weight: 400; margin-left: var(--sp-1); font-size: var(--fs-sm); }
+.tracklist-rows.calm { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.tracklist-rows.calm > li { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); min-width: 0; }
+.tracklist-rows.calm .tl-time { width: 44px; flex: none; text-align: right; }
+.tracklist-rows.calm .tl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tracklist-rows.calm > li.missing .tl-name { color: var(--text-muted); }
+.import-tracklist.drop-over { border-color: var(--accent); }
+.cam-grid > .cam-add { grid-column: 1 / -1; min-height: 0; flex-direction: row; padding: var(--sp-2); border-width: 1px; }
+.cam-grid > .cam-add .btn { border-color: transparent; background: none; color: var(--text-muted); }
+.cam-grid > .cam-add .btn:hover:not(:disabled) { color: var(--text); }
+.master-icon { font-size: var(--fs-xl); line-height: 1; }
+.role-palette { grid-template-columns: repeat(3, minmax(120px, 1fr)); } .role-tile { white-space: nowrap; }

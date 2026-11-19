@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { PART_KINDS } from "../api/types";
 import type { AnalysisData, EffectiveDrop, EffectivePart, PartKind } from "../api/types";
 import { describeError } from "../lib/errors";
@@ -10,6 +10,7 @@ import { dropSpec, rangeSpec } from "../lib/clipBank";
 import { ClipAction, clipMenuItem } from "./ClipAction";
 import ConfirmDialog from "./ConfirmDialog";
 import { NameField, type NameFocus } from "./NameField";
+import { useLayer } from "../ui/layers";
 import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
 const SPLIT_BLOCKED = "Move the playhead into this song to split it.";
@@ -52,6 +53,8 @@ export interface MenuItem {
   hint?: string;
   /** the current choice (a ✓ before it) */
   checked?: boolean;
+  /** the submenu is a pick-one: it opens as a palette of tiles with this name (e.g. "Section type") */
+  tiles?: string;
 }
 
 // ---- head line 3 --------------------------------------------------------------------------------------
@@ -177,7 +180,8 @@ function partMenu(p: EffectivePart, c: EditCtx, at?: number): MenuItem[] {
     {
       label: "Type ▸",
       edit: true,
-      run: () => {}, // the submenu opens instead
+      tiles: "Section type",
+      run: () => {}, // the tiles open instead
       submenu: KINDS.map((k) => ({
         label: kindWord(k),
         edit: true,
@@ -204,32 +208,141 @@ function partMenu(p: EffectivePart, c: EditCtx, at?: number): MenuItem[] {
   ];
 }
 
-/** The primitive's items: an edit is disabled while the map is read-only; a hint shows only on a disabled item. */
-function toUi(items: MenuItem[], readOnly: boolean): UiMenuItem[] {
-  return items.map((m) => ({
-    label: m.label,
-    onSelect: m.run,
-    disabled: m.disabled || (m.edit && readOnly),
-    hint: m.hint && m.disabled ? m.hint : undefined,
-    danger: m.danger,
-    icon: m.icon,
-    submenu: m.submenu && toUi(m.submenu, readOnly),
-    checked: m.checked,
-  }));
+/** The primitive's items: an edit is disabled while the map is read-only; a hint shows only on a disabled item.
+ * An item with `tiles` calls `openTiles` instead of opening its submenu (`keep`: the menu stays until the tiles replace it). */
+function toUi(items: MenuItem[], readOnly: boolean, openTiles?: (m: MenuItem) => void, keep = false): UiMenuItem[] {
+  return items.map((m) => {
+    const tiles = !!(m.tiles && m.submenu && openTiles);
+    return {
+      label: m.label,
+      onSelect: tiles ? () => openTiles!(m) : m.run,
+      keep: tiles ? keep : undefined,
+      disabled: m.disabled || (m.edit && readOnly),
+      hint: m.hint && m.disabled ? m.hint : undefined,
+      danger: m.danger,
+      icon: m.icon,
+      submenu: tiles ? undefined : m.submenu && toUi(m.submenu, readOnly),
+      checked: m.checked,
+    };
+  });
 }
 
 /** The read-only reason, under the items, when any of them is an edit. */
 const readOnlyNote = (items: MenuItem[], readOnly: boolean, reason: string) => (readOnly && items.some((m) => m.edit) ? reason : undefined);
 
-/** Right-click menu on the strip, at the pointer. `Esc` or a click elsewhere closes it. */
-export function ContextMenu({ x, y, items, readOnly, reason, onClose, label = "Song map item" }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; reason: string; onClose: () => void; label?: string }) {
-  return <UiContextMenu x={x} y={y} label={label} items={toUi(items, readOnly)} note={readOnlyNote(items, readOnly, reason)} onClose={onClose} />;
+const TILE_COLS = 3;
+
+/** A pick-one submenu as a palette of tiles, 3 to a row; the current one is pressed. Esc, a click outside or a pick closes it. */
+function TilePalette({ item, readOnly, onClose, className, style, paletteRef }: { item: MenuItem; readOnly: boolean; onClose: () => void; className: string; style?: CSSProperties; paletteRef?: React.RefObject<HTMLDivElement | null> }) {
+  const own = useRef<HTMLDivElement>(null);
+  const ref = paletteRef ?? own;
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayer(true, onClose);
+  useEffect(() => {
+    const root = ref.current;
+    (root?.querySelector<HTMLButtonElement>('[aria-pressed="true"]:not(:disabled)') ?? root?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus();
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) close.current();
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [ref]);
+  const opts = item.submenu ?? [];
+  const move = (e: React.KeyboardEvent, i: number) => {
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: TILE_COLS, ArrowUp: -TILE_COLS }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const n = i + d;
+    if (n >= 0 && n < opts.length) ref.current?.querySelectorAll<HTMLButtonElement>(".tile-pick")[n]?.focus();
+  };
+  return (
+    <div
+      ref={ref}
+      className={`menu tile-palette ${className}`}
+      style={style}
+      role="group"
+      aria-label={item.tiles}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onBlur={(e) => {
+        if (!ref.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget) close.current();
+      }}
+    >
+      <div className="tile-grid">
+        {opts.map((o, i) => (
+          <button
+            key={o.id ?? `${o.label}-${i}`}
+            type="button"
+            className="btn tile-pick"
+            aria-pressed={!!o.checked}
+            disabled={o.disabled || (o.edit && readOnly)}
+            onKeyDown={(e) => move(e, i)}
+            onClick={() => {
+              onClose();
+              o.run();
+            }}
+          >
+            {o.icon}
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-/** The ⋯ menu in the panel header: the selected item's verbs. */
+/** Right-click menu on the strip, at the pointer. `Esc` or a click elsewhere closes it. */
+export function ContextMenu({ x, y, items, readOnly, reason, onClose, label = "Song map item" }: { x: number; y: number; items: MenuItem[]; readOnly: boolean; reason: string; onClose: () => void; label?: string }) {
+  const [tiles, setTiles] = useState<MenuItem | null>(null);
+  const [before] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({ x: Math.max(0, Math.min(x, window.innerWidth - r.width)), y: Math.max(0, Math.min(y, window.innerHeight - r.height)) });
+  }, [x, y, tiles]);
+  if (tiles)
+    return (
+      <TilePalette
+        item={tiles}
+        readOnly={readOnly}
+        className="context-menu"
+        style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+        paletteRef={ref}
+        onClose={() => {
+          onClose();
+          before?.focus();
+        }}
+      />
+    );
+  return <UiContextMenu x={x} y={y} label={label} items={toUi(items, readOnly, setTiles, true)} note={readOnlyNote(items, readOnly, reason)} onClose={onClose} />;
+}
+
+/** The ⋯ menu in the panel header: the selected item's verbs. A pick-one submenu opens as tiles under it. */
 export function PanelMenu({ items, readOnly, reason, label = "Item actions" }: { items: MenuItem[]; readOnly: boolean; reason: string; label?: string }) {
+  const [tiles, setTiles] = useState<MenuItem | null>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   if (!items.length) return null;
-  return <MenuButton label={label} trigger="⋯" items={toUi(items, readOnly)} note={readOnlyNote(items, readOnly, reason)} />;
+  return (
+    <div className="menu-wrap" ref={wrap}>
+      <MenuButton label={label} trigger="⋯" items={toUi(items, readOnly, setTiles)} note={readOnlyNote(items, readOnly, reason)} />
+      {tiles && (
+        <TilePalette
+          item={tiles}
+          readOnly={readOnly}
+          className=""
+          onClose={() => {
+            setTiles(null);
+            wrap.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus();
+          }}
+        />
+      )}
+    </div>
+  );
 }
 
 /** Head ⋯ menu items: Undo / Redo (each naming its step), Reset edits…, Free stem cache (its result shows under it, the menu stays open). */

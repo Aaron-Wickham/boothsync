@@ -179,19 +179,17 @@ describe("Export panel: start and end", () => {
 });
 
 describe("Export panel: room sound", () => {
-  it("the menu says how far each camera's sound reaches; a camera with no sound is disabled with the reason", async () => {
+  it("each camera is a choice that says how far its sound reaches; a camera with no sound is disabled with the reason", async () => {
     await mount();
-    const room = within(panel()).getByRole("button", { name: "Room sound: GOPRO 1" });
-    fireEvent.click(room);
-    const menu = screen.getByRole("menu", { name: "Room sound" });
-    expect(within(menu).getByRole("menuitem", { name: /GOPRO 1/ })).toHaveTextContent("sound from 20 s before to 12 s after the music");
-    expect(within(menu).getByRole("menuitem", { name: /GOPRO 1/ })).toHaveAttribute("aria-current", "true");
-    const phone = within(menu).getByRole("menuitem", { name: /Phone/ });
+    const room = within(panel()).getByRole("radiogroup", { name: "Room camera" });
+    expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAttribute("title", "sound from 20 s before to 12 s after the music");
+    expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAttribute("aria-checked", "true");
+    const phone = within(room).getByRole("radio", { name: "Phone" });
     expect(phone).toBeDisabled();
-    expect(phone).toHaveAccessibleDescription("No sound");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /GOPRO 2/ }));
+    expect(phone).toHaveAttribute("title", "No sound");
+    fireEvent.click(within(room).getByRole("radio", { name: "GOPRO 2" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { room_camera_id: "c2" }));
-    expect(await within(panel()).findByRole("button", { name: "Room sound: GOPRO 2" })).toBeInTheDocument();
+    await waitFor(() => expect(within(room).getByRole("radio", { name: "GOPRO 2" })).toHaveAttribute("aria-checked", "true"));
   });
 
   it("Hear it plays the room camera's own sound for the 10 s before the music", async () => {
@@ -224,7 +222,9 @@ describe("Export panel: room sound", () => {
     const hear = within(panel()).getByRole("button", { name: "▶ Hear it" });
     expect(hear).toBeDisabled();
     expect(hear).toHaveAccessibleDescription("No camera has sound.");
-    expect(within(panel()).getByRole("button", { name: "Room sound: none" })).toHaveAccessibleDescription("No camera has sound.");
+    const room = within(panel()).getByRole("radiogroup", { name: "Room camera" });
+    expect(room).toHaveAccessibleDescription("No camera has sound.");
+    for (const r of within(room).getAllByRole("radio")) expect(r).toBeDisabled();
   });
 
   it("Hear it says so when the sound can't be played", async () => {
@@ -576,15 +576,14 @@ describe("Export panel: matched camera colour", () => {
     const list = await within(panel()).findByRole("list", { name: "Each camera" });
     expect(within(list).getByText("Cooler, a little brighter")).toBeInTheDocument();
     expect(within(list).getByText("Not matched: set its LUT in Premiere first")).toBeInTheDocument();
-    expect(within(panel()).getByRole("button", { name: "Match to: GOPRO 2" })).toBeInTheDocument();
+    expect(within(within(panel()).getByRole("radiogroup", { name: "Reference camera" })).getByRole("radio", { name: "GOPRO 2" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("Match to sends the reference; Compare cameras shows each camera at one moment, Before or Matched", async () => {
     colour = matched;
     a.patchColour.mockImplementation(async () => viewOf(state));
     await mount();
-    fireEvent.click(within(panel()).getByRole("button", { name: "Match to: GOPRO 2" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /GOPRO 1/ }));
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "Reference camera" })).getByRole("radio", { name: "GOPRO 1" }));
     await waitFor(() => expect(a.patchColour).toHaveBeenCalledWith("p1", { reference_id: "c1" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Compare cameras" }));
     const dlg = screen.getByRole("dialog", { name: "Compare cameras" });

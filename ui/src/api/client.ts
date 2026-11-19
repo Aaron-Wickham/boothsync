@@ -1,6 +1,7 @@
 import { desktop } from "../lib/desktop";
 import type {
   AnalysisView,
+  FolderPlan,
   OverrideOp,
   Camera,
   ColorProfile,
@@ -142,6 +143,8 @@ export const api = {
   soundcloudStatus: () => request<SoundCloudStatus>("GET", "/api/soundcloud"),
   connectSoundcloud: (client_id: string, client_secret: string) => request<SoundCloudStatus>("PUT", "/api/soundcloud", { client_id, client_secret }),
   disconnectSoundcloud: () => request<SoundCloudStatus>("DELETE", "/api/soundcloud"),
+  /** what a dropped set folder holds, sorted (nothing is changed) */
+  sortFolder: (id: string, path: string) => request<FolderPlan>("POST", `${base(id)}/sort-folder`, { path }),
   addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
   patchCamera: (id: string, camId: string, patch: CameraPatch) =>
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),

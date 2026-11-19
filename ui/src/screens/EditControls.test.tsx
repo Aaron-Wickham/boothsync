@@ -518,7 +518,9 @@ describe("Context menu, ⋯ menu, Unlock all", () => {
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 100, end: 400 }]));
     fireEvent.contextMenu(shots[2], { clientX: 300, clientY: 40 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Cam 2/ }));
+    const tiles = await screen.findByRole("group", { name: "Camera for this shot" });
+    expect(within(tiles).getByRole("button", { name: /^Cam 1/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(tiles).getByRole("button", { name: /^Cam 2/ }));
     await waitFor(() => expect(a.patchShots).toHaveBeenLastCalledWith("p1", [{ op: "set_camera", t: 500, camera_id: "c2" }]));
   });
 
@@ -787,14 +789,12 @@ describe("Keys and pending changes", () => {
     expect(a.patchShots).toHaveBeenCalledTimes(1);
   });
 
-  it("the shot menu's camera list has chips and one entry per camera", async () => {
+  it("the shot's camera opens as tiles, one per camera with its chip", async () => {
     renderScreen();
     const shots = await shotButtons();
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
-    // the shared submenu puts Back first, then one entry per camera
-    const [back, ...items] = within(screen.getByRole("menu", { name: "Cut actions" })).getAllByRole("menuitem");
-    expect(back).toHaveAccessibleName("Back");
+    const items = within(await screen.findByRole("group", { name: "Camera for this shot" })).getAllByRole("button");
     expect(items).toHaveLength(3);
     for (const it of items) expect(it.querySelector(".cam-chip")).not.toBeNull();
   });
