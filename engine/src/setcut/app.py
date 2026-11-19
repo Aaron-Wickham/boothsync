@@ -14,6 +14,7 @@ from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
 from setcut.local_guard import LOCAL_HOSTS, OriginGuard, allowed_origins, engine_port
 from setcut.project.store import ProjectStore
+from setcut.media.ffmpeg import ensure_tool_path
 
 
 # engine/src/setcut/app.py -> repo root is three levels up; independent of the CWD.
@@ -48,6 +49,7 @@ def create_app(
     allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     """`allowed_hosts` defaults to the loopback names; tests add TestClient's "testserver"."""
+    ensure_tool_path()  # ffmpeg/ffprobe, even when the app was opened from the Dock with the bare system PATH
     jobs = JobQueue()
 
     @asynccontextmanager
