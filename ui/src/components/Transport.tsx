@@ -37,6 +37,8 @@ interface Props {
   shows?: ShowToggles;
   /** step views beside Fit (Export: Show the start, Show the end) */
   views?: ReactNode;
+  /** the Layout button after Fit (the timeline steps' workspace) */
+  layout?: ReactNode;
 }
 
 /** "29.97", "30", "23.976" */
@@ -110,6 +112,7 @@ export default function Transport(p: Props) {
         <button type="button" className="btn" disabled={!p.canZoom} onClick={p.onFit}>
           Fit
         </button>
+        {p.layout}
       </div>
     </div>
   );

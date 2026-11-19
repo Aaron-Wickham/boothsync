@@ -1,0 +1,163 @@
+/**
+ * The timeline steps' workspace layout, per step and remembered on this Mac: how wide the side panels are, how
+ * tall the picture is, whether the side panels or the picture are folded to a rail, and which side the panels sit
+ * on. A layout preset (Edit, Timeline, Watch) sets them in one go; arranging by hand makes it "custom" and is kept
+ * as My layout. Storage can be missing or throw (private window, cleared data): every read and write is guarded and
+ * the screen still works with the defaults.
+ */
+import { useCallback, useMemo, useState } from "react";
+
+export type LayoutPreset = "edit" | "timeline" | "watch" | "custom";
+export type PanelSide = "right" | "left";
+
+export interface WorkspaceLayout {
+  /** the side panels' width (px) */
+  sideW: number;
+  /** the picture's height cap (px); null keeps the step's own default */
+  videoH: number | null;
+  sideCollapsed: boolean;
+  videoCollapsed: boolean;
+  side: PanelSide;
+  preset: LayoutPreset;
+}
+
+/** What My layout restores (a hand-made arrangement, without its preset name). */
+export type Arrangement = Omit<WorkspaceLayout, "preset">;
+
+export const SIDE_W = { min: 240, max: 560, def: 320 };
+export const VIDEO_H = { min: 140 };
+/** The timeline keeps at least this much height under a tall picture. */
+export const TIMELINE_MIN_H = 200;
+/** The chrome around the picture and timeline (app bar, strip, transport, gaps), for the picture's upper limit. */
+const CHROME_H = 300;
+/** Timeline: a short picture so the lanes get the room. */
+export const TIMELINE_PRESET_H = 180;
+
+export const DEFAULT_LAYOUT: WorkspaceLayout = { sideW: SIDE_W.def, videoH: null, sideCollapsed: false, videoCollapsed: false, side: "right", preset: "edit" };
+
+const key = (step: string) => `multicut:layout:${step}`;
+const myKey = (step: string) => `multicut:layout:${step}:mine`;
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+export const clampSideW = (w: number) => Math.round(clamp(w, SIDE_W.min, SIDE_W.max));
+/** The tallest the picture can be in this window, so the timeline keeps its room. */
+export const videoMax = (viewportH: number = typeof window === "undefined" ? 900 : window.innerHeight) => Math.max(VIDEO_H.min, viewportH - CHROME_H - TIMELINE_MIN_H);
+export const clampVideoH = (h: number, viewportH?: number) => Math.round(clamp(h, VIDEO_H.min, videoMax(viewportH)));
+
+function read(k: string): unknown {
+  try {
+    const raw = window.localStorage.getItem(k);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+function write(k: string, v: unknown) {
+  try {
+    if (v === null) window.localStorage.removeItem(k);
+    else window.localStorage.setItem(k, JSON.stringify(v));
+  } catch {
+    /* no storage: the layout lasts until the window closes */
+  }
+}
+
+/** A stored layout made safe: unknown or out-of-range values fall back to the defaults. */
+export function sanitize(v: unknown): WorkspaceLayout {
+  if (!v || typeof v !== "object") return DEFAULT_LAYOUT;
+  const o = v as Partial<Record<keyof WorkspaceLayout, unknown>>;
+  return {
+    sideW: typeof o.sideW === "number" && Number.isFinite(o.sideW) ? clampSideW(o.sideW) : SIDE_W.def,
+    videoH: typeof o.videoH === "number" && Number.isFinite(o.videoH) ? Math.max(VIDEO_H.min, Math.round(o.videoH)) : null,
+    sideCollapsed: o.sideCollapsed === true,
+    videoCollapsed: o.videoCollapsed === true,
+    side: o.side === "left" ? "left" : "right",
+    preset: o.preset === "timeline" || o.preset === "watch" || o.preset === "custom" ? o.preset : "edit",
+  };
+}
+
+export function loadLayout(step: string): WorkspaceLayout {
+  return sanitize(read(key(step)));
+}
+export function loadMine(step: string): Arrangement | null {
+  const v = read(myKey(step));
+  if (!v) return null;
+  const { preset: _p, ...rest } = sanitize(v);
+  return rest;
+}
+
+/** A preset applied over the current side (which side the panels sit on is the user's, not the preset's). */
+export function presetLayout(p: Exclude<LayoutPreset, "custom">, cur: WorkspaceLayout, viewportH?: number): WorkspaceLayout {
+  switch (p) {
+    case "edit":
+      return { ...DEFAULT_LAYOUT, side: cur.side };
+    case "timeline":
+      return { ...DEFAULT_LAYOUT, side: cur.side, videoH: TIMELINE_PRESET_H, preset: "timeline" };
+    case "watch":
+      return { ...DEFAULT_LAYOUT, side: cur.side, videoH: videoMax(viewportH), sideCollapsed: true, preset: "watch" };
+  }
+}
+
+export interface WorkspaceApi {
+  layout: WorkspaceLayout;
+  /** the remembered hand-made arrangement (My layout), null until there is one */
+  mine: Arrangement | null;
+  setSideW: (w: number) => void;
+  /** null: back to the step's default height */
+  setVideoH: (h: number | null) => void;
+  toggleSide: () => void;
+  setSideCollapsed: (v: boolean) => void;
+  toggleVideo: () => void;
+  setVideoCollapsed: (v: boolean) => void;
+  setSide: (s: PanelSide) => void;
+  applyPreset: (p: LayoutPreset) => void;
+  reset: () => void;
+}
+
+/** The layout of `step` (each step remembers its own), read synchronously so the first paint is already right. */
+export function useWorkspaceLayout(step: string): WorkspaceApi {
+  // every step's layout this session; a step not seen yet is read from storage on first use
+  const [all, setAll] = useState<Record<string, { layout: WorkspaceLayout; mine: Arrangement | null }>>({});
+  const entry = useMemo(() => all[step] ?? { layout: loadLayout(step), mine: loadMine(step) }, [all, step]);
+
+  const update = useCallback(
+    (fn: (cur: WorkspaceLayout) => WorkspaceLayout, byHand: boolean) => {
+      setAll((a) => {
+        const cur = a[step] ?? { layout: loadLayout(step), mine: loadMine(step) };
+        const next = fn(cur.layout);
+        let mine = cur.mine;
+        let layout = next;
+        if (byHand) {
+          layout = { ...next, preset: "custom" };
+          const { preset: _p, ...arr } = layout;
+          mine = arr;
+          write(myKey(step), mine);
+        }
+        write(key(step), layout);
+        return { ...a, [step]: { layout, mine } };
+      });
+    },
+    [step],
+  );
+
+  return useMemo<WorkspaceApi>(
+    () => ({
+      layout: entry.layout,
+      mine: entry.mine,
+      setSideW: (w) => update((l) => ({ ...l, sideW: clampSideW(w) }), true),
+      setVideoH: (h) => update((l) => ({ ...l, videoH: h === null ? null : clampVideoH(h) }), true),
+      toggleSide: () => update((l) => ({ ...l, sideCollapsed: !l.sideCollapsed }), true),
+      setSideCollapsed: (v) => update((l) => ({ ...l, sideCollapsed: v }), true),
+      toggleVideo: () => update((l) => ({ ...l, videoCollapsed: !l.videoCollapsed }), true),
+      setVideoCollapsed: (v) => update((l) => ({ ...l, videoCollapsed: v }), true),
+      setSide: (s) => update((l) => ({ ...l, side: s }), true),
+      applyPreset: (p) =>
+        update((l) => {
+          if (p !== "custom") return presetLayout(p, l);
+          const m = entry.mine;
+          return m ? { ...m, preset: "custom" } : l;
+        }, false),
+      reset: () => update(() => DEFAULT_LAYOUT, false),
+    }),
+    [entry, update],
+  );
+}

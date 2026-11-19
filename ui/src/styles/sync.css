@@ -36,3 +36,11 @@
 .line-up-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 @media (max-width: 520px) { .line-up-steps { grid-template-columns: minmax(0, 1fr); } }
 .line-up-ask { margin: 0; }
+
+/* the recordings list folds away to a rail; its width and fold are kept on this Mac */
+.sync-split.list-collapsed { grid-template-columns: var(--rail-w, 28px) minmax(0, 1fr); }
+.pane-rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: var(--rail-w, 28px); padding: var(--sp-2) 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-muted); cursor: pointer; align-self: start; position: sticky; top: var(--sync-top); }
+.pane-rail:hover { color: var(--text); border-color: var(--border-strong); }
+.pane-rail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pane-rail-name { writing-mode: vertical-rl; transform: rotate(180deg); font-size: var(--fs-sm); white-space: nowrap; }
+.sync-pane-head { padding: var(--sp-1) var(--sp-2) 0 var(--sp-3); font-size: var(--fs-sm); }

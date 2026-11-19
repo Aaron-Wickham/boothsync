@@ -53,6 +53,9 @@ import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
 import Transport, { type VideoView } from "../components/Transport";
+import { LayoutPicker, SideRail, SideSlot, VideoRail } from "../components/Workspace";
+import { Divider } from "../ui/Divider";
+import { SIDE_W, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
@@ -204,6 +207,8 @@ const FRAMING_HINT = "Drag the picture, or use ◀ ▶. Set once per camera; nud
 /** The one Timeline screen; `step` is the route it is shown under (Drops, Cuts, Motion, Export or Clips). */
 export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const { project, jobs, readOnly } = useProjectContext();
+  // the workspace: panel width, picture height, folded panels, which side (each step remembers its own)
+  const ws = useWorkspaceLayout(step);
   const fps = project.settings.fps ?? DEFAULT_FPS;
   const frame = fps.den / fps.num;
   const lanes = useMemo(() => laneData(project, jobs), [project, jobs]);
@@ -1007,6 +1012,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
     history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, moveCutEdge: cutsHere && hasEdit ? moveCutEdge : null,
     clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
+    toggleSidePanels: ws.toggleSide,
   };
   /** the Drops panel's keys (Y, N, D on Maybe and Missed one?): set while it is shown, asked before the song map's */
   const dropsKey = useRef<((e: KeyboardEvent) => boolean) | null>(null);
@@ -1072,6 +1078,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         e.preventDefault();
         fn();
       };
+      // ⇧\ folds or opens the side panels (\ alone is Zoom to fit)
+      if (e.code === "Backslash" && e.shiftKey) return act(() => !e.repeat && k.toggleSidePanels());
       if (k.hasEdit) {
         if (e.code === "KeyP" && !e.shiftKey) return act(k.toggleView);
         if (e.code === "KeyE" && e.shiftKey) return act(() => !e.repeat && k.toggleFx());
@@ -1808,13 +1816,194 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the panel beside the video: on Drops the video stands alone (one amber per state)
   const topPanel = onDrops ? null : onClips ? clipsPanel : onExport ? exportPanel : editPanel;
 
+
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const maxS = extent.end - extent.start;
   const span = view.end - view.start;
   const canZoom = master !== "unset" && widthPx > 0 && maxS > minS;
 
+  // ---- the workspace: which panels show where, folded or not, on which side ----
+  const L = ws.layout;
+  const onLeft = L.side === "left";
+  const topName = onClips ? (openClipId ? "Clip" : "Clips") : onExport ? "Export" : step === "motion" ? "Motion" : "Cuts";
+  const topShown = lanes.length > 0 && master !== "unset" && !!topPanel;
+  const timelineEl = (
+        <Timeline
+          projectId={project.id}
+          lanes={lanes}
+          view={view}
+          extent={extent}
+          widthPx={widthPx}
+          onWidth={setWidthPx}
+          t={t}
+          playing={playing}
+          fps={fps}
+          masterDuration={masterDuration}
+          master={master}
+          peaks={peaks}
+          selectedCam={selectedCam}
+          onScrub={onScrub}
+          onSeek={seekTo}
+          onZoomAt={zoomAround}
+          onPan={pan}
+          edit={editSlot}
+          rows={stepRows(step, clipOpen)}
+          onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}
+          clipMarks={master !== "unset" ? clipMarks : undefined}
+          overlay={clipHandles ?? exportHandles}
+          songMap={{
+            head: (
+              <SongMapHead
+                state={ms}
+                onRerun={map.rerunFromDialog}
+                rerunBlocked={ms.rerunBlocked}
+                saveState={mapUi.saveNote}
+                menuItems={mapUi.headMenu.items}
+                onMenuOpen={mapUi.headMenu.onOpen}
+                onCheckNext={map.checkNext}
+              />
+            ),
+            strip: (
+              <SongMapStrip
+                state={ms}
+                view={view}
+                widthPx={widthPx}
+                selection={map.resolved}
+                rawSelection={map.selection}
+                onSelect={map.select}
+                onRerun={map.rerunNow}
+                onReload={map.reload}
+                rerunBlocked={ms.rerunBlocked}
+                masterDuration={masterDuration}
+                editor={mapUi.stripEditor}
+                hidePossible={!showSuggested}
+                hideWarnings={!showWarnings}
+                marks={marks}
+                onSongMaybe={map.playFrom}
+              />
+            ),
+            masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
+            grid: mapData?.grid ?? null,
+            gridDim: ms.dim,
+          }}
+        />
+  );
+  const bottom: { name: string; el: ReactNode } | null =
+    master === "unset"
+      ? null
+      : shotSide && editSel && editView
+        ? { name: "Cut", el: (<ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />) }
+        : !shotSide && onDrops && !showSongMapSide
+          ? { name: "Drops", el: (<DropsPanel
+          projectId={project.id}
+          state={ms}
+          resolved={map.resolved}
+          select={map.select}
+          edit={map.edit}
+          playFrom={map.playFrom}
+          seekTo={seekTo}
+          now={now}
+          hereT={hereT}
+          playing={playing}
+          onToggle={toggle}
+          onRerun={map.rerunNow}
+          onReload={map.reload}
+          rerunBlocked={ms.rerunBlocked}
+          clearSelection={clearSelection}
+          onSummary={openSummary}
+          keyRef={dropsKey}
+          announce={map.announce}
+          onUndo={history.undo}
+        />) }
+          : !shotSide && showSongMapSide
+            ? { name: "Song map", el: (<TimelineSide
+          onBack={onDrops ? backToDrops : undefined}
+          state={ms}
+          selection={map.resolved}
+          onSelect={map.select}
+          onCheckNext={map.checkNext}
+          onRerun={map.rerunNow}
+          onReload={map.reload}
+          rerunBlocked={ms.rerunBlocked}
+          rerunError={map.rerunError}
+          job={map.analysisJob}
+          etaMin={map.etaMin}
+          renderActions={mapUi.renderActions}
+          editsAction={mapUi.editsAction}
+          headerMenu={mapUi.headerMenu}
+          partExtras={partExtras}
+          songMaybe={songMaybe}
+        />) }
+            : null;
+  // with the picture folded, the step's panel moves down beside the timeline (stacked over a bottom panel)
+  const sideStack = [...(L.videoCollapsed && topShown ? [{ name: topName, el: topPanel }] : []), ...(bottom ? [bottom] : [])];
+  const bodySide = sideStack.length > 0;
+  const stackName = sideStack.map((x) => x.name).join(" · ");
+  // a dot on a folded panel's rail when something new opened in it meanwhile
+  const foldedAs = useRef<string | null>(null);
+  useEffect(() => {
+    foldedAs.current = L.sideCollapsed ? stackName : null;
+    // only when it folds: what it showed then is what "new" is measured against
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [L.sideCollapsed]);
+  const attention = L.sideCollapsed && foldedAs.current !== null && stackName !== "" && stackName !== foldedAs.current;
+  const screenRef = useRef<HTMLDivElement>(null);
+  const sideDivider = (key: string) => (
+    <Divider
+      key={key}
+      orientation="vertical"
+      label="Panel width"
+      value={L.sideW}
+      min={SIDE_W.min}
+      max={SIDE_W.max}
+      sign={onLeft ? 1 : -1}
+      onChange={ws.setSideW}
+      onReset={() => ws.setSideW(SIDE_W.def)}
+    />
+  );
+  /** [main, divider, panel] (or [main, rail]), mirrored when the panels sit on the left */
+  // `main` carries its own key: the timeline and the picture never remount when a panel comes, goes or moves
+  const cells = (main: ReactNode, name: string, panel: ReactNode, dividerKey: string): { cols: string; gap: string | undefined; nodes: ReactNode[] } => {
+    const sideCol = L.sideCollapsed ? "var(--rail-w)" : "var(--side-w)";
+    const nodes = L.sideCollapsed
+      ? [main, <SideRail key={`${dividerKey}-rail`} name={name} side={L.side} attention={attention} onOpen={() => ws.setSideCollapsed(false)} />]
+      : [
+          main,
+          sideDivider(dividerKey),
+          <SideSlot key={`${dividerKey}-slot`} name={name} side={L.side} onCollapse={() => ws.setSideCollapsed(true)} onMove={ws.setSide} screenRef={screenRef}>
+            {panel}
+          </SideSlot>,
+        ];
+    if (onLeft) nodes.reverse();
+    const cols = L.sideCollapsed ? (onLeft ? `${sideCol} minmax(0, 1fr)` : `minmax(0, 1fr) ${sideCol}`) : onLeft ? `${sideCol} auto minmax(0, 1fr)` : `minmax(0, 1fr) auto ${sideCol}`;
+    return { cols, gap: L.sideCollapsed ? undefined : "0", nodes };
+  };
+  const body = bodySide
+    ? cells(timelineEl, stackName, sideStack.length > 1 ? <div className="tl-side-stack">{sideStack.map((x) => <Fragment key={x.name}>{x.el}</Fragment>)}</div> : sideStack[0].el, "body-side")
+    : null;
+  const bodyCells = body ? body.nodes : [timelineEl];
+  const bodyStyle = body ? { gridTemplateColumns: body.cols, columnGap: body.gap } : undefined;
+  // the picture's measured height, for its divider's value while it follows the step's default
+  const videoBox = useRef<HTMLDivElement>(null);
+  const [videoMeasured, setVideoMeasured] = useState(360);
+  useEffect(() => {
+    const el = videoBox.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const h = el.getBoundingClientRect().height;
+      if (h > 0) setVideoMeasured(Math.round(h));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lanes.length > 0, L.videoCollapsed]);
+  const screenStyle = {
+    "--side-w": `${L.sideW}px`,
+    ...(L.videoH !== null ? { "--program-max-h": `${L.videoH}px`, "--grid-max-h": `${L.videoH}px` } : {}),
+  } as React.CSSProperties;
+
+
   return (
-    <div className={onDrops ? "tl-screen tight" : "tl-screen"}>
+    <div ref={screenRef} className={onDrops ? "tl-screen tight" : "tl-screen"} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
       <h1 className="sr-only">Timeline</h1>
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
         {spoken}
@@ -1863,44 +2052,72 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         </div>
       )}
 
-      {lanes.length > 0 && (
-        <div className={topPanel ? "tl-top" : "tl-top solo"}>
-          <VideoGrid
-            lanes={lanes}
-            projectId={project.id}
-            sync={project.sync}
-            fps={fps}
-            active={active}
-            outputAspect={outputAspect}
-            selectedCam={selectedCam}
-            maximised={maximised}
-            onSelect={setSelectedCam}
-            onToggleMax={toggleMax}
-            events={events}
-            mode={videoView}
-            program={program}
-            chips={chips}
-            fx={fx}
-            effectsOff={effectsOff}
-            opacity={pictureFade}
-            overlay={
-              dropCountdown ??
-              (vertical.monitor && (
-                <VerticalWindow
-                  view={vertical.monitor}
-                  phone={phoneGuide}
-                  startX={vertical.target?.framing.x ?? 0.5}
-                  xAfterDrag={vertical.xAfterDrag}
-                  onPreview={vertical.preview}
-                  onCommit={(x) => void vertical.setX(x)}
-                  blocked={clipActions.blocked}
-                />
-              ))
-            }
-          />
-          {master !== "unset" && topPanel}
-        </div>
-      )}
+      {lanes.length > 0 && (() => {
+        const videoEl = (
+          <div ref={videoBox} className={L.videoCollapsed ? "ws-video ws-hidden" : "ws-video"} key="video">
+            <VideoGrid
+              lanes={lanes}
+              projectId={project.id}
+              sync={project.sync}
+              fps={fps}
+              active={active}
+              outputAspect={outputAspect}
+              selectedCam={selectedCam}
+              maximised={maximised}
+              onSelect={setSelectedCam}
+              onToggleMax={toggleMax}
+              events={events}
+              mode={videoView}
+              program={program}
+              chips={chips}
+              fx={fx}
+              effectsOff={effectsOff}
+              opacity={pictureFade}
+              overlay={
+                dropCountdown ??
+                (vertical.monitor && (
+                  <VerticalWindow
+                    view={vertical.monitor}
+                    phone={phoneGuide}
+                    startX={vertical.target?.framing.x ?? 0.5}
+                    xAfterDrag={vertical.xAfterDrag}
+                    onPreview={vertical.preview}
+                    onCommit={(x) => void vertical.setX(x)}
+                    blocked={clipActions.blocked}
+                  />
+                ))
+              }
+            />
+          </div>
+        );
+        const top = !L.videoCollapsed && topShown ? cells(videoEl, topName, topPanel, "top-side") : null;
+        return (
+          <>
+            <div
+              className={L.videoCollapsed ? "tl-top solo ws-top-folded" : top ? "tl-top" : "tl-top solo"}
+              style={top ? { gridTemplateColumns: top.cols, columnGap: top.gap, marginBottom: 0 } : L.videoCollapsed ? undefined : { marginBottom: 0 }}
+            >
+              {top ? top.nodes : [videoEl, ...(L.videoCollapsed ? [<VideoRail key="video-rail" onOpen={() => ws.setVideoCollapsed(false)} />] : [])]}
+            </div>
+            {!L.videoCollapsed && (
+            <div className="ws-hrow">
+              <Divider
+                orientation="horizontal"
+                label="Video height"
+                value={L.videoH ?? videoMeasured}
+                min={VIDEO_H.min}
+                max={videoMax()}
+                onChange={ws.setVideoH}
+                onReset={() => ws.setVideoH(null)}
+              />
+              <button type="button" className="ws-collapse ws-collapse-video" aria-expanded={true} aria-label="Collapse video" title="Collapse video" onClick={() => ws.setVideoCollapsed(true)}>
+                <span aria-hidden="true">⌃</span>
+              </button>
+            </div>
+            )}
+          </>
+        );
+      })()}
 
       <Transport
         playing={playing}
@@ -1922,119 +2139,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         history={history}
         shows={shows}
         views={clipOpen ? clipViews : exportViews}
+        layout={lanes.length > 0 ? <LayoutPicker ws={ws} /> : undefined}
       />
 
-      <div className={master === "unset" || (!shotSide && !onDrops && !showSongMapSide) ? "tl-body solo" : "tl-body"}>
-      <Timeline
-        projectId={project.id}
-        lanes={lanes}
-        view={view}
-        extent={extent}
-        widthPx={widthPx}
-        onWidth={setWidthPx}
-        t={t}
-        playing={playing}
-        fps={fps}
-        masterDuration={masterDuration}
-        master={master}
-        peaks={peaks}
-        selectedCam={selectedCam}
-        onScrub={onScrub}
-        onSeek={seekTo}
-        onZoomAt={zoomAround}
-        onPan={pan}
-        edit={editSlot}
-        rows={stepRows(step, clipOpen)}
-        onBackground={step === "cuts" || step === "motion" || clipOpen ? onBackground : undefined}
-        clipMarks={master !== "unset" ? clipMarks : undefined}
-        overlay={clipHandles ?? exportHandles}
-        songMap={{
-          head: (
-            <SongMapHead
-              state={ms}
-              onRerun={map.rerunFromDialog}
-              rerunBlocked={ms.rerunBlocked}
-              saveState={mapUi.saveNote}
-              menuItems={mapUi.headMenu.items}
-              onMenuOpen={mapUi.headMenu.onOpen}
-              onCheckNext={map.checkNext}
-            />
-          ),
-          strip: (
-            <SongMapStrip
-              state={ms}
-              view={view}
-              widthPx={widthPx}
-              selection={map.resolved}
-              rawSelection={map.selection}
-              onSelect={map.select}
-              onRerun={map.rerunNow}
-              onReload={map.reload}
-              rerunBlocked={ms.rerunBlocked}
-              masterDuration={masterDuration}
-              editor={mapUi.stripEditor}
-              hidePossible={!showSuggested}
-              hideWarnings={!showWarnings}
-              marks={marks}
-              onSongMaybe={map.playFrom}
-            />
-          ),
-          masterOverlay: <DropLines data={mapData} view={view} widthPx={widthPx} dim={ms.dim} />,
-          grid: mapData?.grid ?? null,
-          gridDim: ms.dim,
-        }}
-      />
-      {master !== "unset" && shotSide && editSel && editView && (
-        <ShotInspector shots={shots} selection={editSel} project={project} blocks={blocksByCamera} beatPeriod={beatS} actions={actions} onPlayFrom={map.playFrom} fxOff={!fxPreview.on} clip={clipUi} />
-      )}
-      {master !== "unset" && !shotSide && onDrops && !showSongMapSide && (
-        <DropsPanel
-          projectId={project.id}
-          state={ms}
-          resolved={map.resolved}
-          select={map.select}
-          edit={map.edit}
-          playFrom={map.playFrom}
-          seekTo={seekTo}
-          now={now}
-          hereT={hereT}
-          playing={playing}
-          onToggle={toggle}
-          onRerun={map.rerunNow}
-          onReload={map.reload}
-          rerunBlocked={ms.rerunBlocked}
-          clearSelection={clearSelection}
-          onSummary={openSummary}
-          keyRef={dropsKey}
-          announce={map.announce}
-          onUndo={history.undo}
-        />
-      )}
-      {master !== "unset" && !shotSide && showSongMapSide && (
-        <TimelineSide
-          onBack={onDrops ? backToDrops : undefined}
-          state={ms}
-          selection={map.resolved}
-          onSelect={map.select}
-          onCheckNext={map.checkNext}
-          onRerun={map.rerunNow}
-          onReload={map.reload}
-          rerunBlocked={ms.rerunBlocked}
-          rerunError={map.rerunError}
-          job={map.analysisJob}
-          etaMin={map.etaMin}
-          renderActions={mapUi.renderActions}
-          editsAction={mapUi.editsAction}
-          headerMenu={mapUi.headerMenu}
-          partExtras={partExtras}
-          songMaybe={songMaybe}
-        />
-      )}
-      {mapUi.dialog}
-      <UnlockDialog actions={actions} />
-      {shotMenu && (
-        <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Cut actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
-      )}
+      <div className={bodySide ? "tl-body" : "tl-body solo"} style={bodySide ? bodyStyle : undefined}>
+        {bodyCells}
+        {mapUi.dialog}
+        <UnlockDialog actions={actions} />
+        {shotMenu && (
+          <ContextMenu x={shotMenu.x} y={shotMenu.y} label="Cut actions" items={shotMenuItems(shotMenu)} readOnly={!!actions.blocked} reason={actions.blocked ?? ""} onClose={() => setShotMenu(null)} />
+        )}
       </div>
     </div>
   );
