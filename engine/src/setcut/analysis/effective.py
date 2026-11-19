@@ -530,19 +530,31 @@ def song_names(songs: list, tl: Tracklist) -> list[str | None]:
     out: list[str | None] = [None] * len(songs)
     used: set[int] = set()
     pairs = []
+    times = sorted(float(t.t) for t in tl.tracks if t.t is not None)
     for i, t in enumerate(tl.tracks):
-        if t.found_t is None or t.found_end is None:
+        if t.found_t is not None and t.found_end is not None:
+            lo, hi = t.found_t, t.found_end
+        elif t.t is not None:  # the list's own time: from there to the next track's
+            lo = float(t.t)
+            hi = next((x for x in times if x > lo + 1e-6), songs[-1].end)
+        else:
             continue
         for j, s in enumerate(songs):
-            cover = max(0.0, min(s.end, t.found_end) - max(s.start, t.found_t)) / max(s.end - s.start, 1e-6)
+            cover = max(0.0, min(s.end, hi) - max(s.start, lo)) / max(s.end - s.start, 1e-6)
             if cover >= FOUND_COVER:
                 pairs.append((cover, i, j))
-    for _, i, j in sorted(pairs, reverse=True):
+    for _, i, j in sorted(pairs, key=lambda p: (-p[0], p[2], p[1])):  # most covered first; a tie: the earlier song
         if i not in used and out[j] is None:
             out[j] = tl.name(i)
             used.add(i)
-    played = [i for i in sorted(used, key=lambda i: tl.tracks[i].found_t)]
+    played = [i for i in sorted(used, key=lambda i: tl.tracks[i].found_t if tl.tracks[i].found_t is not None else float(tl.tracks[i].t))]
     in_order = played == sorted(played)
+    if len(songs) == len(tl.tracks):
+        rest = [i for i in range(len(tl.tracks)) if i not in used and not tl.placeholder(i)]
+        empty = [j for j in range(len(songs)) if out[j] is None]
+        if len(rest) == 1 and len(empty) == 1:  # one track left for one song: it plays there
+            out[empty[0]] = tl.name(rest[0])
+            return out
     if len(songs) == len(tl.tracks) and in_order:
         rest = [i for i in range(len(tl.tracks)) if i not in used]
         for j in range(len(songs)):
@@ -564,7 +576,8 @@ def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> 
         return None
     if tl.timed:
         out = []
-        for t in tl.tracks[1:]:
+        # by time, not list order: the earliest starts the set, every later one starts a song
+        for t in sorted(tl.tracks, key=lambda t: float(t.t))[1:]:
             db = snap_downbeat(g, float(t.t))
             out.append(db.t if db is not None else float(t.t))
         return out, True
@@ -711,10 +724,14 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
             named = {s.name for s in songs if s.name}
             missing = [tracklist.name(i) for i in range(len(tracklist.tracks))
                        if not tracklist.placeholder(i) and tracklist.name(i) not in named]
+            unnamed = [f"Song {j + 1}" for j, s in enumerate(songs) if not s.name]
             if missing:
-                quoted = ", ".join(f"“{m}”" for m in missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
-                note = (f"Couldn't tell by sound where {quoted} {'plays' if len(missing) == 1 else 'play'}, and the "
-                        f"playlist isn't in play order. Name {'its song' if len(missing) == 1 else 'their songs'} on the song map.")
+                quoted = " and ".join(f"“{m}”" for m in missing) if len(missing) <= 3 else \
+                    ", ".join(f"“{m}”" for m in missing[:3]) + f" and {len(missing) - 3} more"
+                where = " and ".join(unnamed) if len(unnamed) <= 4 else f"{len(unnamed)} songs"
+                note = (f"Couldn't tell by sound which of {quoted} plays in {where}. Name them on the song map."
+                        if len(missing) > 1 else
+                        f"Couldn't tell by sound where {quoted} plays. Name its song on the song map.")
     for i, n in enumerate(ov.names):
         target = _containing(songs if n.target == "song" else parts, n.t)
         flags["names"][i] = target is None
