@@ -1,3 +1,4 @@
+import { desktop } from "./desktop";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
 import { KIND_LABEL } from "./jobs";
@@ -68,6 +69,9 @@ export function useSpeechQueue(): [string, (text: string) => void] {
   return [message, say];
 }
 
+/** Jobs long enough to look away from: the desktop app notifies when they end. */
+const LONG = new Set<Job["kind"]>(["analyze", "tracks"]);
+
 export function useAnnouncements(jobs: Job[], project: Project | null): string {
   const [message, setMessage] = useSpeechQueue();
   const seen = useRef(new Map<string, Job["status"]>());
@@ -83,6 +87,8 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
       if (before === undefined || before === j.status || claimed.has(j.kind)) continue;
       const cam = cameraLabel(projectRef.current, j);
       const what = cam ? ` for ${cam}` : "";
+      if (LONG.has(j.kind) && (j.status === "done" || j.status === "failed"))
+        void desktop()?.notify(`${KIND_LABEL[j.kind]} ${j.status === "done" ? "done" : "failed"}`, projectRef.current?.name ?? "MultiCut");
       if (j.status === "failed") {
         const reason = j.error?.split("\n")[0].trim();
         setMessage(`${KIND_LABEL[j.kind]} failed${what}${reason ? `: ${reason}` : ""}${reason?.endsWith(".") ? "" : "."}`);

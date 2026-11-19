@@ -1088,3 +1088,15 @@ select.input option { background: var(--surface); color: var(--text); }
 .soundcloud-fields { display: grid; grid-template-columns: max-content minmax(0, 420px); gap: var(--sp-2) var(--sp-3); align-items: center; }
 .tracklist-files { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .tracklist-files.drop-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--r-sm); }
+
+/* Settings (its own window in the desktop app) */
+.settings-screen { max-width: 640px; margin: 0 auto; padding: var(--sp-5) var(--sp-4); display: grid; gap: var(--sp-4); }
+.settings-group h2 { font-size: var(--fs-lg); }
+.settings-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.settings-row .term { min-width: 88px; }
+
+/* the desktop app: the top bar is the title bar. Room for the window buttons (hidden in full screen), and
+   it drags the window like one; its controls stay clickable */
+html.is-app .app-bar { padding-left: 84px; -webkit-app-region: drag; user-select: none; }
+html.is-app.is-fullscreen .app-bar { padding-left: var(--sp-4); }
+html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"], .menu-wrap, .popover) { -webkit-app-region: no-drag; }

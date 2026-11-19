@@ -1,3 +1,4 @@
+import SettingsScreen from "./screens/SettingsScreen";
 import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { EngineProvider } from "./lib/engine";
@@ -45,6 +46,7 @@ export default function App() {
           {DesignShowcase && (
             <Route path="/_design" element={<Suspense fallback={null}><DesignShowcase /></Suspense>} />
           )}
+          <Route path="/settings" element={<SettingsScreen />} />
           <Route element={<HomeShell />}>
             <Route path="/" element={<ProjectsHome />} />
             <Route path="*" element={<NotFound />} />

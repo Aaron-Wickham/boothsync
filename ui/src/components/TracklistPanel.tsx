@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { api } from "../api/client";
 import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
+import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 
 /** The tracks shown before "+{n} more". */
@@ -108,6 +109,18 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
     setOver(false);
     if (readOnly || finding || copying) return;
     setError(null);
+    const app = desktop();
+    if (app) {
+      // the app knows where dropped files are: the engine reads them in place (a folder too), nothing copied
+      const paths = [...e.dataTransfer.files].map((f) => app.pathForFile(f)).filter(Boolean);
+      if (!paths.length) return;
+      try {
+        await api.addTrackFiles(project.id, paths);
+      } catch (err) {
+        setError(describeError(err, "Couldn't start finding the tracks. Try again."));
+      }
+      return;
+    }
     const files = await droppedFiles(e.dataTransfer);
     const audio = files.filter((f) => AUDIO.test(f.name));
     if (!audio.length) {
@@ -287,7 +300,11 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
               {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
             </p>
           )}
-          <p className="muted help">Or drop the files, or their folder, here. Only read, on this Mac (dropped files are copied into the project).</p>
+          <p className="muted help">
+            {desktop()
+              ? "Or drop the files, or their folder, here. Only read, on this Mac."
+              : "Or drop the files, or their folder, here. Only read, on this Mac (dropped files are copied into the project)."}
+          </p>
         </div>
       )}
       {sc && <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} />}
@@ -296,7 +313,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
 }
 
 /** Connect SoundCloud with the user's own API key, so whole playlists come through (Go+ tracks too). */
-function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void }) {
+export function SoundCloudKey({ status, readOnly, onStatus }: { status: SoundCloudStatus; readOnly: boolean; onStatus: (s: SoundCloudStatus) => void }) {
   const idField = useId();
   const secretField = useId();
   const [open, setOpen] = useState(false);

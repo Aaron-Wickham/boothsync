@@ -138,4 +138,19 @@ describe("Tracklist", () => {
     fireEvent.drop(zone, { dataTransfer: { items: [], files: [txt] } });
     expect(await screen.findByRole("alert")).toHaveTextContent("No audio files there.");
   });
+
+  it("in the desktop app, dropped files are found where they are (nothing copied)", async () => {
+    a.addTrackFiles.mockResolvedValue({ id: "j" } as never);
+    window.multicut = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: (f: File) => `/Users/me/Music/${f.name}`, notify: vi.fn() };
+    try {
+      render(<TracklistPanel project={project({ master_audio: { path: "/m.wav" } as never })} readOnly={false} onChanged={vi.fn()} />);
+      const zone = screen.getByRole("button", { name: "Add the track files…" }).closest(".tracklist-files")!;
+      expect(screen.getByText("Or drop the files, or their folder, here. Only read, on this Mac.")).toBeInTheDocument();
+      fireEvent.drop(zone, { dataTransfer: { items: [], files: [new File(["x"], "A - One.mp3"), new File(["x"], "set folder")] } });
+      await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/Users/me/Music/A - One.mp3", "/Users/me/Music/set folder"]));
+      expect(a.uploadTrackFile).not.toHaveBeenCalled();
+    } finally {
+      delete window.multicut;
+    }
+  });
 });
