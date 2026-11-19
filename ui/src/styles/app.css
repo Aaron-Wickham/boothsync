@@ -1271,3 +1271,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .cam-grid > .cam-add .btn:hover:not(:disabled) { color: var(--text); }
 .master-icon { font-size: var(--fs-xl); line-height: 1; }
 .role-palette { grid-template-columns: repeat(3, minmax(120px, 1fr)); } .role-tile { white-space: nowrap; }
+
+/* every step's strip: one quiet line (the title is one fact; the explanation is read out, not shown) */
+.next-step:not(.compact) { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; background: none; }
+.next-step:not(.compact) .next-step-text strong { font-weight: 500; }

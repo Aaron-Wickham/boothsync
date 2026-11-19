@@ -101,7 +101,8 @@ async function mount(s: Partial<ExportSettings> = {}) {
 
 const panel = () => screen.getByRole("region", { name: "Export" });
 const group = (name: string) => within(panel()).getByRole("group", { name });
-const value = (name: string) => group(name).querySelector(".export-value")!.textContent;
+const radio = (end: string, name: string) => within(group(end)).getByRole("radio", { name });
+const chosen = (end: string) => within(group(end)).getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "true");
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -121,60 +122,48 @@ beforeEach(() => {
 });
 
 describe("Export panel: start and end", () => {
-  it("shows the title and one line, and each end in whole seconds from the music", async () => {
+  it("shows the title, and each end as a row of presets in whole seconds from the music", async () => {
     await mount({ tail_s: 10 });
-    expect(within(panel()).getByText("The whole set as one sequence, with your cuts, Motion and fades. Your original 4K files stay where they are.")).toBeInTheDocument();
-    expect(value("Start")).toBe("15 s");
-    expect(within(group("Start")).getByText("before the music")).toBeInTheDocument();
-    expect(value("End")).toBe("10 s");
-    expect(within(group("End")).getByText("after the music")).toBeInTheDocument();
-    expect(within(panel()).getByText("Or drag the handles on the timeline.")).toBeInTheDocument();
+    expect(within(panel()).queryByText(/The whole set as one sequence/)).toBeNull();
+    expect(within(panel()).queryByText("Or drag the handles on the timeline.")).toBeNull();
+    expect(chosen("Start")).toHaveTextContent("15 s");
+    expect(chosen("End")).toHaveTextContent("10 s");
+    expect(within(group("Start")).queryByText("before the music")).toBeNull();
+    expect(within(group("End")).getAllByRole("radio").map((r) => r.textContent)).toEqual(["0 s", "5 s", "10 s", "15 s", "30 s"]);
   });
 
-  it("− and + send whole seconds and stop at the limits, saying why", async () => {
+  it("a preset sends whole seconds; one past the limits is disabled and says why in its tooltip", async () => {
     await mount({ lead_s: 19, tail_s: 2, picture_fade_s: 1.5 });
     const start = group("Start");
-    fireEvent.click(within(start).getByRole("button", { name: "One second more" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { lead_s: 20 }));
-    await waitFor(() => expect(value("Start")).toBe("20 s"));
+    // 19 s isn't a preset: it shows as a choice of its own
+    expect(chosen("Start")).toHaveTextContent("19 s");
+    fireEvent.click(radio("Start", "10 s"));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { lead_s: 10 }));
+    await waitFor(() => expect(chosen("Start")).toHaveTextContent("10 s"));
+    expect(within(start).queryByRole("radio", { name: "19 s" })).toBeNull();
     // 20 s is as far back as any camera has picture (GOPRO 1, the room, reaches 20 s too)
-    expect(within(start).getByRole("button", { name: "One second more" })).toBeDisabled();
-    expect(within(start).getByText("No camera has picture before this.")).toBeInTheDocument();
-    fireEvent.click(within(start).getByRole("button", { name: "One second less" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { lead_s: 19 }));
+    expect(radio("Start", "30 s")).toBeDisabled();
     // the 1.5 s picture fade needs 2 s: the end can't go below that
-    const end = group("End");
-    const less = within(end).getByRole("button", { name: "One second less" });
-    expect(less).toBeDisabled();
-    expect(within(end).getByText("The fades need at least 2 s.")).toBeInTheDocument();
-    expect(less).toHaveAccessibleDescription("The fades need at least 2 s.");
+    expect(radio("End", "0 s")).toBeDisabled();
+    expect(radio("End", "0 s")).toHaveAttribute("title", "The fades need at least 2 s.");
   });
 
-  it("says when a handle stopped early because the room camera's sound starts later", async () => {
+  it("says when an end stopped early because the room camera's sound starts later", async () => {
     await mount({ room_camera_id: "c2" });
-    expect(value("Start")).toBe("9 s");
+    expect(chosen("Start")).toHaveTextContent("9 s");
     expect(within(group("Start")).getByText("GOPRO 2's sound starts later: the start moved to 9 s before the music.")).toBeInTheDocument();
+    expect(radio("Start", "10 s")).toBeDisabled();
+    expect(radio("Start", "10 s")).toHaveAttribute("title", "GOPRO 2's sound starts later: the start moved to 9 s before the music.");
   });
 
-  it("when the start can't move either way, each button says why for its own direction", async () => {
+  it("when the start can't move either way, each ruled-out preset says why for its own direction", async () => {
     // a 9 s picture fade needs 9 s before the music; GOPRO 2's sound reaches only 9 s back
     await mount({ room_camera_id: "c2", picture_fade_s: 9 });
-    const start = group("Start");
-    expect(value("Start")).toBe("9 s");
-    const less = within(start).getByRole("button", { name: "One second less" });
-    const more = within(start).getByRole("button", { name: "One second more" });
-    expect(less).toBeDisabled();
-    expect(more).toBeDisabled();
-    expect(less).toHaveAccessibleDescription("The fades need at least 9 s.");
-    expect(more).toHaveAccessibleDescription("GOPRO 2's sound starts later: the start moved to 9 s before the music.");
-  });
-
-  it("↺ 15 s shows on an end that isn't 15 s and puts it back", async () => {
-    await mount({ lead_s: 12 });
-    expect(within(group("End")).queryByRole("button", { name: /15 s/ })).toBeNull();
-    fireEvent.click(within(group("Start")).getByRole("button", { name: "Start back to 15 s" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { lead_s: 15 }));
-    await waitFor(() => expect(within(group("Start")).queryByRole("button", { name: "Start back to 15 s" })).toBeNull());
+    expect(chosen("Start")).toHaveTextContent("9 s");
+    expect(radio("Start", "5 s")).toBeDisabled();
+    expect(radio("Start", "5 s")).toHaveAttribute("title", "The fades need at least 9 s.");
+    expect(radio("Start", "10 s")).toBeDisabled();
+    expect(radio("Start", "10 s")).toHaveAttribute("title", "GOPRO 2's sound starts later: the start moved to 9 s before the music.");
   });
 });
 
@@ -244,26 +233,29 @@ describe("Export panel: check the fades", () => {
     expect(onPlay.mock.calls).toEqual([["intro"], ["outro"]]);
   });
 
-  it("Fade lengths unfolds; steps of 0.5 s; a picture or room fade can't be longer than the start or end", async () => {
+  it("Fade lengths unfolds; preset lengths; a picture or room fade can't be longer than the start or end", async () => {
     await mount({ lead_s: 2, crossfade_s: 9.5 });
     const fold = within(panel()).getByRole("button", { name: /Fade lengths/ });
     expect(fold).toHaveTextContent("picture 1 s · room 1 s · crossfade 9.5 s");
     expect(fold).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(fold);
-    fireEvent.click(within(group("Picture fade")).getByRole("button", { name: "Half a second more" }));
-    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { picture_fade_s: 1.5 }));
-    fireEvent.click(await within(group("Picture fade")).findByRole("button", { name: "Half a second more" }));
-    await waitFor(() => expect(value("Picture fade")).toBe("2 s"));
-    // the start is 2 s before the music: the picture fade stops there
-    const more = within(group("Picture fade")).getByRole("button", { name: "Half a second more" });
-    expect(more).toBeDisabled();
-    expect(more).toHaveAccessibleDescription("No longer than the time before or after the music.");
-    fireEvent.click(within(group("Crossfade")).getByRole("button", { name: "Half a second more" }));
-    await waitFor(() => expect(value("Crossfade")).toBe("10 s"));
-    expect(within(group("Crossfade")).getByRole("button", { name: "Half a second more" })).toBeDisabled();
+    const fade = (name: string) => within(panel()).getByRole("radiogroup", { name });
+    expect(within(fade("Picture fade")).getByRole("radio", { name: "1 s" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(fade("Picture fade")).getByRole("radio", { name: "2 s" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { picture_fade_s: 2 }));
+    await waitFor(() => expect(within(fade("Picture fade")).getByRole("radio", { name: "2 s" })).toHaveAttribute("aria-checked", "true"));
+    // the start is 2 s before the music: longer picture fades can't be chosen, and say why
+    const three = within(fade("Picture fade")).getByRole("radio", { name: "3 s" });
+    expect(three).toBeDisabled();
+    expect(three).toHaveAttribute("title", "No longer than the time before or after the music.");
+    // a length that isn't a preset still shows as the one chosen
+    expect(within(fade("Crossfade")).getByRole("radio", { name: "9.5 s" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(fade("Crossfade")).getByRole("radio", { name: "5 s" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crossfade_s: 5 }));
     fireEvent.click(within(panel()).getByRole("button", { name: "↺ Defaults" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 }));
     await waitFor(() => expect(within(panel()).queryByRole("button", { name: "↺ Defaults" })).toBeNull());
+    expect(panel().textContent).not.toMatch(/[−+]/);
   });
 });
 
@@ -305,7 +297,7 @@ describe("Export panel: export", () => {
         }),
     );
     await mount();
-    fireEvent.click(within(group("Start")).getByRole("button", { name: "One second more" }));
+    fireEvent.click(radio("Start", "10 s"));
     const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
     await waitFor(() => expect(go).toBeDisabled());
     fireEvent.click(go);
@@ -342,12 +334,12 @@ describe("Export panel: export", () => {
   it("a refused change says so plainly, with the engine's words under Details; no_sound is the engine's own sentence", async () => {
     await mount();
     a.patchExport.mockRejectedValueOnce(new ApiError(400, "invalid_body", "lead_s: Input should be less than or equal to 600"));
-    fireEvent.click(within(group("Start")).getByRole("button", { name: "One second more" }));
+    fireEvent.click(radio("Start", "10 s"));
     const line = await within(panel()).findByText("Couldn't save that change. Try again.");
     const box = line.closest(".export-error") as HTMLElement;
     expect(box.querySelector("details pre")).toHaveTextContent("invalid_body: lead_s: Input should be less than or equal to 600");
     a.patchExport.mockRejectedValueOnce(new ApiError(400, "no_sound", "Phone has no sound, so it cannot be the room sound."));
-    fireEvent.click(within(group("Start")).getByRole("button", { name: "One second more" }));
+    fireEvent.click(radio("Start", "10 s"));
     const ns = await within(panel()).findByText("Phone has no sound, so it cannot be the room sound.");
     expect(ns.closest(".export-error")!.querySelector("details")).toBeNull();
   });

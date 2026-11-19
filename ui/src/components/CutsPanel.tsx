@@ -89,7 +89,7 @@ function CutsPanelImpl({ project, view, data, level: want, onLevel, actions, cov
     <LadderScopeContext.Provider value={{ scope, data: d }}>
       <div className="stack cuts-ladder">
         <div className="stack-tight cuts-head">
-          <span className="muted term">Editing</span>
+          <span className="sr-only">Editing</span>
           <Ladder levels={path.map((p, i) => ({ id: String(i), label: p.label }))} current={String(path.length - 1)} onSelect={(id) => onLevel(path[Number(id)].level)} />
         </div>
         {/* keyed by the level: a pending mix change flushes into its own level, never the next one */}

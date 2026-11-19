@@ -221,7 +221,7 @@ describe("the Clips list", () => {
     const p = await panel();
     expect(await p.findByRole("button", { name: "+ Add a clip for every drop" })).toHaveClass("primary");
     expect(p.queryByRole("button", { name: /^Export all clips/ })).toBeNull();
-    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Make a clip for each drop, or drag across the timeline and press C.");
+    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("No clips yet");
   });
 
   it("Open goes to /p/:id/clips/:clipId, still the Clips step", async () => {
@@ -231,7 +231,7 @@ describe("the Clips list", () => {
     fireEvent.click(await within(await p.findByRole("listitem", { name: "Clip c" })).findByRole("button", { name: "Open Clip c" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/c"));
     expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("Set the length on the beat, frame each camera, then export.");
+    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("1080×1920 · what Premiere gets");
     fireEvent.click(await screen.findByRole("link", { name: "‹ All clips" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
   });
@@ -240,7 +240,7 @@ describe("the Clips list", () => {
     a.getClips.mockResolvedValue({ clips: ALL });
     renderAt("/p/p1/clips");
     await panel();
-    await waitFor(() => expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("6 clips. Open one to set its length, cuts and framing, then export."));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("6 clips"));
   });
 
   it("once every clip is exported the strip says so and offers Show in Finder", async () => {
@@ -248,7 +248,7 @@ describe("the Clips list", () => {
     renderAt("/p/p1/clips");
     await panel();
     const strip = within(await screen.findByRole("region", { name: "Next step" }));
-    expect(await strip.findByText("Exported. Open Premiere and choose File › Import.")).toBeInTheDocument();
+    expect(await strip.findByText("Exported · in Premiere, File › Import")).toBeInTheDocument();
     fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Clips 2026-11-18 2140.xml");
   });

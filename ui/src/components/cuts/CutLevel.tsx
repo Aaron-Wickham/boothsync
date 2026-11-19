@@ -13,8 +13,12 @@ import type { CoverageBlock } from "../../lib/timeline";
 import CamChip from "../CamChip";
 import { uncovered } from "../EditLane";
 import { roleLabel } from "../Lane";
+import { Segmented } from "../../ui/Segmented";
 import { ReasonButton, Refused } from "./controls";
 import type { LevelCtx } from "./levels";
+
+/** The cut length presets (beats); a length in use that isn't one shows as a choice of its own. */
+const CUT_LENGTHS = [1, 2, 4, 8, 16];
 
 const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => placedBlocks(blocks).map((b) => [b.start, b.end]);
 const covers = (blocks: CoverageBlock[] | undefined, s: Pick<Shot, "start" | "end">) => uncovered(s.start, s.end, spans(blocks)).length === 0;
@@ -89,15 +93,24 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
 
       {beats !== null && (
         <div className="stack-tight">
-          <h3 className="side-sub">Length</h3>
-          <div className="row wrap">
-            <ReasonButton label="− 1 beat" reason={beats <= 1 ? "It's already 1 beat." : null} blockedId={blockedId} onClick={() => a.setLength(s, beats - 1)} />
-            <span className="mono cut-beats">{plural(beats, "beat")}</span>
-            <ReasonButton label="+ 1 beat" reason={null} blockedId={blockedId} onClick={() => a.setLength(s, beats + 1)} />
+          <h3 className="side-sub" title="Changing the length locks the cut. You can also drag its edges on the timeline; they snap to the beat.">
+            Length
+          </h3>
+          <div className="row cut-length-pick">
+            <Segmented
+              label="Cut length in beats"
+              size="sm"
+              options={[...new Set([...CUT_LENGTHS, beats])].sort((x, y) => x - y).map((n) => ({ value: n, label: String(n), title: plural(n, "beat") }))}
+              value={beats}
+              onChange={(n) => {
+                if (n !== beats) a.setLength(s, n);
+              }}
+              disabled={!!blockedId}
+              describedBy={blockedId}
+            />
+            <span className="muted help">beats</span>
           </div>
-          <p className="muted help">Changing the length locks the cut.</p>
           <Refused reason={fail && (fail.op === "set_length" || fail.op === "move_edge") ? fail.reason : null} />
-          <p className="muted help">Or drag its edges on the timeline. They snap to the beat.</p>
         </div>
       )}
 

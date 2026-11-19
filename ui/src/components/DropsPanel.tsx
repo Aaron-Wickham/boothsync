@@ -56,7 +56,11 @@ export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0 &&
 
 /** The Drops strip's title. */
 export const dropsStripTitle = (p: DropsProgress | null) =>
-  noDropsFound(p) ? "No drops found." : "The cuts already follow these drops. Check them so every cut lands right.";
+  !p
+    ? "Analysing the music"
+    : noDropsFound(p)
+      ? "No drops found"
+      : `${p.confirmed} of ${p.found} drops confirmed${p.maybeLeft ? ` · ${p.maybeLeft} ${p.maybeLeft === 1 ? "maybe" : "maybes"} to check` : ""}`;
 
 /** The Drops strip's counts line. */
 export const dropsStripBody = (p: DropsProgress | null) =>
@@ -627,12 +631,13 @@ function DropsPanel(props: Props) {
     };
     body = (
       <div className="stack drops-card">
-        <h3 className="drops-title">Add a drop MultiCut missed</h3>
-        <p className="muted">Skip through the set and listen. When a drop hits, mark it. It snaps to the nearest bar.</p>
+        <h3 className="drops-title" title="Skip through the set and listen. When a drop hits, mark it: it snaps to the nearest bar.">
+          Add a missed drop
+        </h3>
         {missed.length > 0 && (
           <div className="stack-tight">
             <h4 id={missedHeadId} className="side-sub">
-              Where the bass gets big with no drop marked
+              Bass jumps, no drop
             </h4>
             <ul className="rows drops-list" aria-labelledby={missedHeadId}>
               {missed.map((m) => {
@@ -642,7 +647,7 @@ function DropsPanel(props: Props) {
                   <li key={m.t}>
                     <button type="button" className="drops-row" onClick={() => playFrom(m.t)}>
                       <span className="mono">{fmtShort(m.t)}</span>
-                      <span className="muted grow">{song ? `${song} · bass jumps` : "Bass jumps"}</span>
+                      <span className="muted grow">{song || "Bass jumps"}</span>
                       <span aria-hidden="true">▶</span>
                     </button>
                   </li>
@@ -660,7 +665,6 @@ function DropsPanel(props: Props) {
           {`＋ Drop here (D)${hereT !== null ? ` · ${fmtShort(hereT)}` : ""}`}
         </Button>
         {lockedNote}
-        <p className="muted help">Or play the set from anywhere and press D the moment a drop hits.</p>
       </div>
     );
   }

@@ -152,7 +152,7 @@ describe("Export this clip", () => {
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
     // the strip after export
     const strip = within(screen.getByRole("region", { name: "Next step" }));
-    expect(await strip.findByText("Exported. Open Premiere and choose File › Import.")).toBeInTheDocument();
+    expect(await strip.findByText("Exported · in Premiere, File › Import")).toBeInTheDocument();
     a.revealExport.mockClear();
     fireEvent.click(strip.getByRole("button", { name: "Show in Finder" }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
@@ -237,35 +237,34 @@ describe("Export all clips with a clip open", () => {
 });
 
 describe("Fade out at the end", () => {
-  it("steps half a second at a time and is one undo step", async () => {
+  it("is a row of presets, each one undo step", async () => {
     renderAt();
     const p = await clipPanel();
     const g = within(await p.findByRole("group", { name: "Fade out at the end" }));
-    expect(g.getByText("2 s")).toBeInTheDocument();
-    fireEvent.click(g.getByRole("button", { name: "Half a second longer" }));
-    await waitFor(() => expect(clipOps()).toEqual([[{ op: "set_fade_out", id: "c", seconds: 2.5 }]]));
-    expect(await g.findByText("2.5 s")).toBeInTheDocument();
+    expect(g.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "1 s", "2 s", "3 s", "4 s"]);
+    expect(g.getByRole("radio", { name: "2 s" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(g.getByRole("radio", { name: "3 s" }));
+    await waitFor(() => expect(clipOps()).toEqual([[{ op: "set_fade_out", id: "c", seconds: 3 }]]));
+    await waitFor(() => expect(g.getByRole("radio", { name: "3 s" })).toHaveAttribute("aria-checked", "true"));
     key("KeyZ", { key: "z", metaKey: true });
     await waitFor(() => expect(clipOps()).toHaveLength(2));
     const [restore] = clipOps()[1];
     expect(restore.op === "restore" && restore.clips[0].fade_out_s).toBe(2);
-    expect(await g.findByText("2 s")).toBeInTheDocument();
+    await waitFor(() => expect(g.getByRole("radio", { name: "2 s" })).toHaveAttribute("aria-checked", "true"));
   });
 
-  it("stops at 4 s and at 0 s, and says why", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 4 })] });
+  it("a half-second fade in use shows as a choice of its own; Off says what it means", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 2.5 })] });
     const { unmount } = renderAt();
     let g = within(await (await clipPanel()).findByRole("group", { name: "Fade out at the end" }));
-    expect(g.getByRole("button", { name: "Half a second longer" })).toBeDisabled();
-    expect(g.getByRole("button", { name: "Half a second longer" })).toHaveAccessibleDescription("4 s at most.");
-    expect(g.getByRole("button", { name: "Half a second shorter" })).toBeEnabled();
+    expect(g.getByRole("radio", { name: "2.5 s" })).toHaveAttribute("aria-checked", "true");
     unmount();
     a.getClips.mockResolvedValue({ clips: [clip({ fade_out_s: 0 })] });
     renderAt();
     g = within(await (await clipPanel()).findByRole("group", { name: "Fade out at the end" }));
-    expect(g.getByText("0 s")).toBeInTheDocument();
-    expect(g.getByRole("button", { name: "Half a second shorter" })).toBeDisabled();
-    expect(g.getByRole("button", { name: "Half a second shorter" })).toHaveAccessibleDescription("No fade: the music runs to the end.");
+    const none = g.getByRole("radio", { name: "Off" });
+    expect(none).toHaveAttribute("aria-checked", "true");
+    expect(none).toHaveAttribute("title", "No fade: the music runs to the end.");
   });
 });
 

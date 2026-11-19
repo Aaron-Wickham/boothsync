@@ -131,9 +131,11 @@ export function SetLevel({ c, defaults, engineDown, noEdit }: { c: MotionCtx; de
           <button type="button" className="btn ghost" disabled={engineDown || defaults.state === "saving"} aria-describedby={`${uid}-defaults`} onClick={defaults.save}>
             Use these settings for new projects
           </button>
-          <p id={`${uid}-defaults`} className="muted help">
-            {defaults.state === "saved" ? "Saved for new projects." : "Saves Energy and effects. The camera mix stays with this project."}
-          </p>
+          {defaults.state === "saved" && (
+            <p id={`${uid}-defaults`} className="muted help">
+              Saved for new projects.
+            </p>
+          )}
           {defaults.state === "failed" && (
             <p className="save-state danger-text">
               Not saved.{" "}
@@ -169,7 +171,7 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
         send={(next, cover) => c.actions.motionKind(kind, next, cover)}
         source={<Source text={r.text} note={r.note} onReset={() => c.actions.motionKind(kind, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
-      <p className="muted help">{`Click a single ${one} or cut to change just that one.`}</p>
+      null
     </div>
   );
 }

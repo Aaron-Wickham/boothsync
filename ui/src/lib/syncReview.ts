@@ -416,7 +416,7 @@ export interface StripState {
 export function syncStrip(c: StripInput): StripState {
   const rec = (n: number) => plural(n, "recording", "recordings");
   const eta = c.etaMin == null ? "" : `About ${Math.max(1, Math.round(c.etaMin))} min left.`;
-  if (c.noMaster) return { title: "Set the master audio first.", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
+  if (c.noMaster) return { title: "Set the master audio first", body: "Every camera syncs to it.", action: "master", enabled: true, reason: "" };
   const reason = c.running > 0 ? "Waiting for sync" : c.notSynced > 0 ? `${rec(c.notSynced)} not synced yet.` : "";
   if (c.attention > 0) {
     const listen = c.attention - c.needsOffset - c.failed;
@@ -427,7 +427,7 @@ export function syncStrip(c: StripInput): StripState {
       [c.failed, "couldn't sync"],
     ];
     const shown = parts.filter(([n]) => n > 0);
-    const title = shown.map(([n, words], i) => `${i === 0 ? rec(n) : n} ${words}`).join(", ") + ".";
+    const title = shown.map(([n, words], i) => `${i === 0 ? rec(n) : n} ${words}`).join(", ");
     const how =
       c.failed > 0
         ? "Play each one and accept it if it sounds right. For the ones that couldn't sync, press Try again."
@@ -438,10 +438,10 @@ export function syncStrip(c: StripInput): StripState {
   if (c.running > 0) {
     return { title: `Syncing ${rec(c.running)}…`, body: `${eta ? `${eta} ` : ""}You can listen to the ones that are done.`, action: "continue", enabled: false, reason };
   }
-  if (c.notSynced > 0) return { title: `${rec(c.notSynced)} not synced yet.`, body: "Sync all to start.", action: "sync", enabled: false, reason };
+  if (c.notSynced > 0) return { title: `${rec(c.notSynced)} not synced yet`, body: "Sync all to start.", action: "sync", enabled: false, reason };
   if (c.unreachable > 0) {
     return {
-      title: `${rec(c.unreachable)} can't sync.`,
+      title: `${rec(c.unreachable)} can't sync`,
       body: `${c.unreachable === 1 ? "Its drive is offline or it has no files." : "Their drives are offline or they have no files."} Reconnect ${c.unreachable === 1 ? "it" : "them"} on Import, or continue without ${c.unreachable === 1 ? "it" : "them"}.`,
       // nothing left to listen to or sync: Continue (through the soft gate) is the one amber
       action: "continue",
@@ -449,7 +449,7 @@ export function syncStrip(c: StripInput): StripState {
       reason: "",
     };
   }
-  return { title: "All checked: continue to Drops.", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
+  return { title: "Every camera synced", body: "Every camera lines up with the master. Next, check where the drops land.", action: "continue", enabled: true, reason: "" };
 }
 
 /** The next id after `current` (wrapping) that needs attention; null when no other one does. */

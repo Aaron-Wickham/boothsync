@@ -93,15 +93,15 @@ const LIST_BODY = "Each clip is its own vertical edit: changing a clip never cha
 export function clipsStrip(s: ClipsStripState): { title: string; body: string; link?: "drops" } {
   switch (s.kind) {
     case "no-analysis":
-      return { title: "Find your drops first.", body: "Each clip starts around a drop.", link: "drops" };
+      return { title: "Find your drops first", body: "Each clip starts around a drop.", link: "drops" };
     case "empty":
-      return { title: "Make a clip for each drop, or drag across the timeline and press C.", body: LIST_BODY };
+      return { title: "No clips yet", body: LIST_BODY };
     case "list":
-      return { title: `${plural(s.count, "clip")}. Open one to set its length, cuts and framing, then export.`, body: LIST_BODY };
+      return { title: plural(s.count, "clip"), body: LIST_BODY };
     case "open":
-      return { title: "Set the length on the beat, frame each camera, then export.", body: "The lit window is exactly what Premiere gets: 1080×1920, with this clip’s own cuts and Motion." };
+      return { title: "1080×1920 · what Premiere gets", body: "The lit window is exactly what Premiere gets: 1080×1920, with this clip’s own cuts and Motion." };
     case "exported":
-      return { title: "Exported. Open Premiere and choose File › Import.", body: "Change a clip and export again: each export is a new file." };
+      return { title: "Exported · in Premiere, File › Import", body: "Change a clip and export again: each export is a new file." };
   }
 }
 

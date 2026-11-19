@@ -26,7 +26,6 @@ import {
   queueBusy,
   residuals as residualsOf,
   rowStatus,
-  startsSentence,
   windowAround,
   ZOOMS,
   type NudgeQueueState,
@@ -617,7 +616,7 @@ export default function SyncInspector(props: Props) {
         <span className="swatch cam" aria-hidden="true" />
         <span className="muted">{camera.label} (line)</span>
         {ticks.length > 0 && <span className="muted">Gridlines are frame boundaries</span>}
-        {mode === "beats" && <span className="muted">In sync when the line peaks on the bumps.</span>}
+
         {camSilent && <span className="muted">No camera audio in this window</span>}
       </div>
     </div>
@@ -714,13 +713,12 @@ export default function SyncInspector(props: Props) {
             ) : (
               <>
                 <div className="inspector-top">{frameView}</div>
-                {hasResult && sync && <p className="starts-line">{startsSentence(effective)}</p>}
 
                 <div className="row audition">
                   <button type="button" className="btn sync-listen" data-space="audition" aria-pressed={playing} title="Space" disabled={!canAudition} onClick={toggleAudition}>
                     <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Stop" : "Play"}
                   </button>
-                  {auditionReason ? <span className="muted">{auditionReason}</span> : <span className="muted">{spec.cameraUrl ? `L master · R ${camera.label}` : "Master only, both ears"}</span>}
+                  {auditionReason ? <span className="muted">{auditionReason}</span> : null}
                 </div>
                 {auditionError && (
                   <p className="field-error" role="alert">

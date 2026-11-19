@@ -173,7 +173,7 @@ export function PreviewSwitch({ actions }: { actions: EditActions }) {
           ⇧E
         </span>
       </div>
-      {!fx.on && (
+      {!fx.on && fx.reason === "reduced-motion" && (
         <p id={helpId} className="muted help">
           {fx.reason === "reduced-motion" ? "Off because your Mac is set to reduce motion. Effects are still in the edit." : "Effects are in the edit but not shown here."}
         </p>

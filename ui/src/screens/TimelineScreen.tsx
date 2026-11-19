@@ -45,7 +45,7 @@ import { DropLines, SongMapHead, SongMapStrip } from "../components/SongMap";
 import { useSongMapUi } from "../components/useSongMapUi";
 import Timeline, { type MasterState } from "../components/Timeline";
 import TimelineSide, { sidePrimary, type SongMaybeActions } from "../components/TimelineSide";
-import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable, noDropsFound } from "../components/DropsPanel";
+import DropsPanel, { DropsTour, dropsStripBody, dropsStripTitle, dropsUsable } from "../components/DropsPanel";
 import { dropsProgress, dropsTodo, foundList } from "../lib/dropsWalk";
 import { plural } from "../lib/editPanel";
 import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
@@ -1504,7 +1504,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           // steps never block: plain while anything is left, the amber once every drop is set
           // (no drops and no maybes at all: nothing was set, so it stays "Continue to Cuts", in amber)
           <Button variant={progress?.done ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/cuts`)}>
-            {progress?.done && !noDropsFound(progress) ? "Drops done: continue to Cuts" : "Continue to Cuts"}
+            Continue to Cuts
           </Button>
         }
       >
@@ -1546,10 +1546,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView
       ? stepLine(
-          !editView.edit ? "No cuts yet. Generate edit in the panel, then watch a drop." : `${plural(cutsN, "cut")} on the beat. Watch a drop; change what you don't like.`,
+          !editView.edit ? "No cuts yet" : `${plural(cutsN, "cut")} on the beat`,
           hasEdit && !panelAmber && !sideAmber && watchDrop ? (
             <Button variant="primary" onClick={() => map.playFrom(watchDrop.t)}>
-              {`▶ Watch Drop ${watchK + 1}`}
+              {`▶ Watch drop ${watchK + 1}`}
             </Button>
           ) : undefined,
         )
@@ -1557,7 +1557,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const motionStrip =
     step === "motion" && master !== "unset" && lanes.length > 0
       ? stepLine(
-          "Motion zooms in and out on every cut, bigger on drops.",
+          "Zooms on every cut, bigger on drops",
           undefined,
           editView && !editView.edit ? (
             <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
@@ -1565,7 +1565,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             </Link>
           ) : editView?.edit && editView.status === "stale" ? (
             <Link className="next-step-link" to={`/p/${project.id}/cuts`}>
-              Go to Cuts to update the cut
+              Update on Cuts
             </Link>
           ) : null,
         )
@@ -1763,11 +1763,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           {exportBlock.body}
         </NextStepStrip>
       ) : exportedTo ? (
-        <NextStepStrip title="Exported. Open Premiere and choose File › Import." secondary={<Button onClick={() => revealExport(exportedTo.path)}>Show in Finder</Button>}>
+        <NextStepStrip title="Exported · in Premiere, File › Import" secondary={<Button onClick={() => revealExport(exportedTo.path)}>Show in Finder</Button>}>
           Change anything and export again: each export is a new file.
         </NextStepStrip>
       ) : (
-        <NextStepStrip title="Set where the video starts and ends, pick the room sound, then export.">
+        <NextStepStrip title="Set the start, end and room sound, then export">
           The picture fades up from black and the room sound rises, then hands over to your master as the music starts.
         </NextStepStrip>
       )}

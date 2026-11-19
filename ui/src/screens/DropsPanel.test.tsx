@@ -396,11 +396,10 @@ describe("Drops panel: Missed one?", () => {
     renderScreen();
     await loaded();
     fireEvent.click(tab(/^Missed one\?/));
-    expect(panel()).toHaveTextContent("Add a drop MultiCut missed");
-    expect(panel()).toHaveTextContent("Skip through the set and listen. When a drop hits, mark it. It snaps to the nearest bar.");
-    const list = within(panel()).getByRole("list", { name: "Where the bass gets big with no drop marked" });
+    expect(within(panel()).getByRole("heading", { name: "Add a missed drop" })).toHaveAttribute("title", expect.stringMatching(/snaps to the nearest bar/));
+    const list = within(panel()).getByRole("list", { name: "Bass jumps, no drop" });
     const rows = within(list).getAllByRole("button");
-    expect(rows.map((r) => r.textContent)).toEqual(["0:12:02Song 1 · bass jumps▶", "0:21:42Song 2 · bass jumps▶"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["0:12:02Song 1▶", "0:21:42Song 2▶"]);
     fireEvent.click(rows[0]);
     expect(playheadAt()).toBe(718);
     expect(play).toHaveBeenCalled();
@@ -418,7 +417,7 @@ describe("Drops panel: Missed one?", () => {
     expect(here).toHaveTextContent("＋ Drop here (D) · 0:11:42");
     fireEvent.click(here);
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 702 }, { op: "confirm_drop", t: 702 }]));
-    expect(panel()).toHaveTextContent("Or play the set from anywhere and press D the moment a drop hits.");
+    expect(panel()).not.toHaveTextContent("Or play the set from anywhere");
     expect(panel()).toHaveTextContent("When every drop is set: Drops done: continue to Cuts in the bar above.");
   });
 
@@ -532,7 +531,7 @@ describe("Drops strip and tour", () => {
   it("shows the counts; Continue to Cuts is plain and enabled while anything is left", async () => {
     renderScreen();
     await loaded();
-    expect(strip()).toHaveTextContent("The cuts already follow these drops. Check them so every cut lands right.");
+    expect(within(strip()).getByText("0 of 3 drops confirmed · 1 maybe to check")).toBeInTheDocument();
     expect(strip()).toHaveTextContent("Found: 0 of 3 confirmed · Maybe: 1 of 1 left to check · Missed any? Add your own.");
     const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
     expect(go).toBeEnabled();
@@ -548,7 +547,7 @@ describe("Drops strip and tour", () => {
     renderScreen();
     await loaded();
     expect(tab(/^Missed one\?/)).toHaveAttribute("aria-selected", "true");
-    const go = within(strip()).getByRole("button", { name: "Drops done: continue to Cuts" });
+    const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(go);
     expect(btn(/^＋ Drop here \(D\)/)).not.toHaveClass("primary"); // still there to add one
@@ -714,12 +713,12 @@ describe("Drops panel: final review", () => {
     a.patchOverrides.mockResolvedValue(answer((d) => (doneMap(d), d.drops.push(drop(1300, { source: "user", confirmed: true })))));
     renderScreen();
     await loaded();
-    expect(within(strip()).getByRole("button", { name: "Drops done: continue to Cuts" })).toHaveClass("primary");
+    expect(within(strip()).getByRole("button", { name: "Continue to Cuts" })).toHaveClass("primary");
     fireEvent.click(btn("8 bars ▸")); // 10 → 26
     fireEvent.click(btn(/^＋ Drop here \(D\)/));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "add_drop", t: 26 }, { op: "confirm_drop", t: 26 }]));
     await waitFor(() => expect(tab(/^Found/)).toHaveTextContent("4 of 4 confirmed"));
-    expect(within(strip()).getByRole("button", { name: "Drops done: continue to Cuts" })).toHaveClass("primary");
+    expect(within(strip()).getByRole("button", { name: "Continue to Cuts" })).toHaveClass("primary");
     expect(a.patchOverrides).toHaveBeenCalledTimes(1);
   });
 
@@ -759,9 +758,9 @@ describe("Drops panel: final review", () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [] }));
     renderScreen();
     await loaded();
-    expect(strip()).toHaveTextContent("No drops found.");
+    expect(within(strip()).getByText("No drops found")).toBeInTheDocument();
     expect(strip()).toHaveTextContent("Missed any? Add your own.");
-    expect(strip()).not.toHaveTextContent("The cuts already follow these drops");
+    expect(strip()).not.toHaveTextContent("drops confirmed");
     const go = within(strip()).getByRole("button", { name: "Continue to Cuts" });
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(go);
