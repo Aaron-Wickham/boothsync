@@ -1,27 +1,44 @@
 /**
  * Settings (the desktop app's MultiCut › Settings…, its own window; /settings in a browser too):
- * what new projects start from, the SoundCloud connection, where projects live, the engine.
+ * what new projects start from, the SoundCloud connection, where projects live, the engine. One row per setting.
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { Health, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
+import type { EffectSetting, Health, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
 import { SoundCloudKey } from "../components/TracklistPanel";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
 import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
 import { Segmented } from "../ui/Segmented";
-import { Slider } from "../ui/Slider";
-import { Switch } from "../ui/Switch";
+
+/** Motion strength presets; a saved strength that is none of them shows as its own option. */
+export const MOTION_PRESETS = [
+  { value: 25, label: "Low" },
+  { value: 50, label: "Medium" },
+  { value: 75, label: "High" },
+];
+
+/** The Motion row's options and value: 0 is Off. */
+export function motionChoice(m: EffectSetting): { value: number; options: { value: number; label: string; title?: string }[] } {
+  const value = m.on && m.intensity > 0 ? m.intensity : 0;
+  const options: { value: number; label: string; title?: string }[] = [{ value: 0, label: "Off" }, ...MOTION_PRESETS];
+  if (value && !MOTION_PRESETS.some((p) => p.value === value)) {
+    options.push({ value, label: String(value), title: `Strength ${value}, saved from a project` });
+    options.sort((x, y) => x.value - y.value);
+  }
+  return { value, options };
+}
+
+/** /Users/me/… → ~/… */
+export const shortPath = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
 
 export default function SettingsScreen() {
-  const motionId = useId();
   const [d, setD] = useState<ProjectDefaults | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [sc, setSc] = useState<SoundCloudStatus | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [draft, setDraft] = useState<number | null>(null); // the strength while dragged
   const app = desktop();
 
   useEffect(() => {
@@ -44,6 +61,9 @@ export default function SettingsScreen() {
   }
 
   const motion = d?.effects.motion ?? { on: true, intensity: 50 };
+  const mc = motionChoice(motion);
+  const ready = health?.analysis.ready;
+  const ffmpeg = health?.ffmpeg.match(/version (\S+)/)?.[1];
   return (
     <main className="settings-screen">
       <h1>Settings</h1>
@@ -55,14 +75,13 @@ export default function SettingsScreen() {
 
       <section className="panel panel-body stack settings-group" aria-labelledby="set-new">
         <div className="row">
-          <h2 id="set-new" className="grow">
-            New projects start with
+          <h2 id="set-new" className="grow" title="Each project keeps its own once made. A project's Cuts and Motion panels can also save theirs here.">
+            New projects
           </h2>
-          <span className="muted" role="status" aria-live="polite">
-            {saved ? "Saved" : ""}
+          <span className="ok-text settings-saved" role="status" aria-live="polite">
+            {saved ? "✓ Saved" : ""}
           </span>
         </div>
-        <p className="muted help">Each project keeps its own once made. A project's Cuts and Motion panels can also save theirs here.</p>
         {d && (
           <>
             <div className="settings-row">
@@ -71,71 +90,61 @@ export default function SettingsScreen() {
             </div>
             <div className="settings-row">
               <span className="term">Shot plan</span>
-              <Segmented label="Shot plan" options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label }))} value={d.plan ?? "club"} onChange={(v) => void change({ plan: v as ShotPlan })} />
+              <Segmented label="Shot plan" options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))} value={d.plan ?? "club"} onChange={(v) => void change({ plan: v as ShotPlan })} />
             </div>
-            <p className="muted help">{PLANS.find((p) => p.value === (d.plan ?? "club"))?.help}</p>
             <div className="settings-row">
-              <span className="term" id={motionId} />
-              <Switch label="Motion" checked={motion.on} onChange={() => void change({ motion: { ...motion, on: !motion.on } })} />
-              <div className="grow">
-                <Slider label="Motion strength" value={draft ?? motion.intensity} min={0} max={100} step={5} disabled={!motion.on} onChange={setDraft} onCommit={(v) => { setDraft(null); void change({ motion: { ...motion, intensity: v } }); }} valueText={`${draft ?? motion.intensity}`} withNumber />
-              </div>
+              <span className="term">Motion</span>
+              <Segmented label="Motion" options={mc.options} value={mc.value} onChange={(v) => void change({ motion: v === 0 ? { ...motion, on: false } : { on: true, intensity: v } })} />
             </div>
           </>
         )}
       </section>
 
-      <section className="panel panel-body stack settings-group" aria-labelledby="set-sc">
-        <h2 id="set-sc">SoundCloud</h2>
-        <p className="muted help">Your own API key reads whole playlists, Go+ tracks too, for a project's tracklist.</p>
-        {sc && <SoundCloudKey status={sc} readOnly={false} onStatus={setSc} />}
+      <section className="panel panel-body settings-group" aria-label="SoundCloud">
+        <div className="settings-row">
+          <span className="term">SoundCloud</span>
+          <div className="grow">{sc && <SoundCloudKey status={sc} readOnly={false} onStatus={setSc} compact />}</div>
+        </div>
       </section>
 
-      <section className="panel panel-body stack settings-group" aria-labelledby="set-files">
-        <h2 id="set-files">Projects</h2>
-        {health && (
-          <div className="settings-row">
-            <span className="mono path grow" title={health.default_project_dir}>
-              {health.default_project_dir}
+      <section className="panel panel-body settings-group" aria-label="Projects">
+        <div className="settings-row">
+          <span className="term">Projects</span>
+          {health && (
+            <span className="mono path grow" title={`${health.default_project_dir}\nNew projects are made here unless you pick another folder.`}>
+              {shortPath(health.default_project_dir)}
             </span>
-            {app?.reveal && (
-              <button type="button" className="btn" onClick={() => void app.reveal?.(health.default_project_dir)}>
-                Show in Finder
-              </button>
-            )}
-          </div>
-        )}
-        <p className="muted help">New projects are made here unless you pick another folder. Each keeps its analysis, edits and exports inside.</p>
+          )}
+          {health && app?.reveal && (
+            <button type="button" className="btn ghost" onClick={() => void app.reveal?.(health.default_project_dir)}>
+              Show in Finder
+            </button>
+          )}
+        </div>
       </section>
 
-      <section className="panel panel-body stack settings-group" aria-labelledby="set-engine">
-        <h2 id="set-engine">Engine</h2>
-        {health ? (
-          <dl className="facts">
-            <div className="fact">
-              <dt>Music analysis</dt>
-              <dd>{health.analysis.ready ? `Ready (${health.analysis.device === "mps" ? "Apple GPU" : "CPU"})` : health.analysis.detail}</dd>
-            </div>
-            <div className="fact">
-              <dt>ffmpeg</dt>
-              <dd className="mono">{health.ffmpeg.split(" ").slice(0, 3).join(" ")}</dd>
-            </div>
-            {version && (
-              <div className="fact">
-                <dt>MultiCut</dt>
-                <dd className="mono">{version}</dd>
-              </div>
-            )}
-          </dl>
-        ) : (
-          <p className="muted">Checking the engine…</p>
-        )}
-        {app?.showLogs && (
-          <button type="button" className="btn ghost" onClick={() => void app.showLogs?.()}>
-            Show logs
-          </button>
-        )}
+      <section className="panel panel-body settings-group" aria-label="Engine">
+        <div className="settings-row">
+          <span className="term">Engine</span>
+          {health ? (
+            <span className={`grow settings-state ${ready ? "tone-ok" : "tone-review"}`}>
+              <span className="dot" aria-hidden="true" />
+              {ready ? `Ready · ${health.analysis.device === "mps" ? "Apple GPU" : "CPU"}` : health.analysis.detail}
+            </span>
+          ) : (
+            <span className="grow muted">Checking…</span>
+          )}
+          {app?.showLogs && (
+            <button type="button" className="btn ghost" onClick={() => void app.showLogs?.()}>
+              Show logs
+            </button>
+          )}
+        </div>
       </section>
+
+      {(version || ffmpeg) && (
+        <p className="muted settings-foot">{[version && `MultiCut ${version}`, ffmpeg && `ffmpeg ${ffmpeg}`].filter(Boolean).join(" · ")}</p>
+      )}
     </main>
   );
 }

@@ -7,7 +7,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { api } from "../api/client";
-import SettingsScreen from "./SettingsScreen";
+import SettingsScreen, { motionChoice, shortPath } from "./SettingsScreen";
 
 const a = vi.mocked(api);
 const D = { energy: 1 as const, plan: "club" as const, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
@@ -25,10 +25,13 @@ describe("Settings", () => {
     const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Club" })).toBeChecked();
     expect(within(screen.getByRole("radiogroup", { name: "Energy" })).getByRole("radio", { name: "Normal" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Motion" })).toBeChecked();
+    expect(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Medium" })).toBeChecked();
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect SoundCloud…" })).toBeInTheDocument();
-    expect(screen.getByText("/Users/me/.setcut/projects")).toBeInTheDocument();
-    expect(screen.getByText("Ready (Apple GPU)")).toBeInTheDocument();
+    expect(screen.getByText("~/.setcut/projects")).toBeInTheDocument();
+    expect(screen.getByText("Ready · Apple GPU")).toBeInTheDocument();
+    expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
+    expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
     expect(document.title).toBe("Settings · MultiCut");
   });
 
@@ -37,8 +40,22 @@ describe("Settings", () => {
     render(<SettingsScreen />);
     fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Shot plan" })).getByRole("radio", { name: "DJ" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ plan: "dj" }));
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch", { name: "Motion" }));
+    expect(await screen.findByText("✓ Saved")).toBeInTheDocument();
+    const motion = screen.getByRole("radiogroup", { name: "Motion" });
+    fireEvent.click(within(motion).getByRole("radio", { name: "Off" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ motion: { on: false, intensity: 50 } }));
+    fireEvent.click(within(motion).getByRole("radio", { name: "High" }));
+    await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ motion: { on: true, intensity: 75 } }));
+  });
+
+  it("shows a saved Motion strength that is no preset as its own option", () => {
+    expect(motionChoice({ on: true, intensity: 40 }).options.map((o) => o.label)).toEqual(["Off", "Low", "40", "Medium", "High"]);
+    expect(motionChoice({ on: false, intensity: 40 }).value).toBe(0);
+    expect(motionChoice({ on: true, intensity: 75 }).options).toHaveLength(4);
+  });
+
+  it("shortens the home folder", () => {
+    expect(shortPath("/Users/me/.setcut/projects")).toBe("~/.setcut/projects");
+    expect(shortPath("/Volumes/T7/projects")).toBe("/Volumes/T7/projects");
   });
 });
