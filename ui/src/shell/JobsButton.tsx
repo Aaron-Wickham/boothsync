@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { Job, Project } from "../api/types";
 import JobProgress, { ProgressBar } from "../components/JobProgress";
 import { describeError } from "../lib/errors";
-import { jobTitle, type JobStats } from "../lib/jobs";
+import { dismissJob, jobTitle, type JobStats } from "../lib/jobs";
 import { Popover } from "../ui/Popover";
 
 interface Props {
@@ -86,8 +86,15 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
               </button>
             </>
           )}
-          {j.status === "failed" && retryButton(j, title)}
-          {j.status === "cancelled" && retryButton(j, title)}
+          {(j.status === "failed" || j.status === "cancelled") && (
+            <>
+              {retryButton(j, title)}
+              {/* clears it from the list and the top bar's "1 failed" (kept on this Mac only) */}
+              <button className="btn ghost inline-btn" aria-label={`Dismiss ${title}`} title="Dismiss" onClick={() => dismissJob(j.id)}>
+                Dismiss
+              </button>
+            </>
+          )}
         </div>
         {j.status === "failed" && <JobProgress job={j} label={title} />}
       </li>
@@ -117,7 +124,21 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
             <ProgressBar pct={stats.pct} />
           </span>
         )}
-        {label(stats) && <span className={stats.active > 0 ? "mono" : undefined}>{label(stats)}</span>}
+        {/* one line always: the count and percent stay, the time left drops first on a narrow window (fix-panels.css) */}
+        {label(stats) &&
+          (stats.active > 0 ? (
+            <span className="mono jobs-label">
+              {`${stats.active} ${stats.active === 1 ? "job" : "jobs"} · ${stats.pct}%`}
+              {stats.etaMin != null && (
+                <>
+                  {" "}
+                  <span className="jobs-eta">{`· ~${stats.etaMin} min`}</span>
+                </>
+              )}
+            </span>
+          ) : (
+            <span className="jobs-label">{label(stats)}</span>
+          ))}
         {stats.failed > 0 && <span className="badge failed">{stats.failed} failed</span>}
         {stats.cancelled > 0 && <span className="badge offline">{stats.cancelled} cancelled</span>}
       </button>

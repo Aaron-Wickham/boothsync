@@ -171,7 +171,7 @@ class ProjectStore:
                 continue
             out.append(ProjectSummary(
                 id=p.id, name=p.name, folder=folder, created_at=p.created_at,
-                camera_count=len(p.cameras),
+                camera_count=sum(1 for c in p.cameras if c.recordings),  # cameras with footage (a failed import adds none)
                 offline=p.master_offline or any(r.offline for c in p.cameras for r in c.recordings),
                 sync_summary=_sync_summary(p),
             ))

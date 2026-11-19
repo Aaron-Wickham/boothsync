@@ -1214,6 +1214,17 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(1);
   });
 
+  it("Export: with the song map out of date beside it, Export to Premiere stays the one amber; Re-run analysis is plain", async () => {
+    withEdit();
+    a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
+    renderScreen("/p/p1/export");
+    const panel = await screen.findByRole("region", { name: "Export" });
+    expect(await within(panel).findByRole("button", { name: "Export to Premiere" })).toHaveClass("primary");
+    const reruns = await screen.findAllByRole("button", { name: "Re-run analysis" });
+    for (const b of reruns) expect(b).not.toHaveClass("primary");
+    expect(primaries()).toHaveLength(1);
+  });
+
   it("Export after exporting: the strip says to open Premiere, with Show in Finder", async () => {
     getExport.mockResolvedValue(exportView({ done: true, last_export: { path: "/e/SET 012 full set.xml", at: "x", fingerprint: "f" } }));
     const reveal = vi.spyOn(api, "revealExport").mockResolvedValue(undefined);
@@ -1323,6 +1334,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     withEdit();
     renderScreen("/p/p1/export");
     await screen.findByRole("button", { name: /^Start: / });
+    // short labels keep the transport one row; the full name is the button's name and tooltip
+    expect(screen.getByRole("button", { name: "Show the start" })).toHaveTextContent(/^Start$/);
+    expect(screen.getByRole("button", { name: "Show the end" })).toHaveAttribute("title", "Show the end");
     fireEvent.click(screen.getByRole("button", { name: "Show the start" })); // [75, 120]
     expect(document.querySelector(".export-edge.start")).toHaveStyle({ left: `${(10 / 45) * 1000}px` });
     expect(screen.queryByRole("button", { name: /^End: / })).toBeNull();
@@ -1572,11 +1586,11 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     vi.spyOn(api, "patchClips").mockResolvedValue({ clips: [], added: [], existing: null });
     renderScreen("/p/p1/clips");
     const panel = await screen.findByRole("region", { name: "Clips" });
-    expect(await within(panel).findByText(/^No clips yet\./)).toBeInTheDocument();
+    expect(await within(panel).findByText(/^No clips yet/)).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(strip()).toHaveTextContent("No clips yet");
     expect(within(strip()).queryByRole("button")).toBeNull();
-    const add = within(panel).getByRole("button", { name: "A clip for every drop" });
+    const add = within(panel).getByRole("button", { name: "Add a clip for every drop" });
     expect(add).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
     fireEvent.click(within(await screen.findByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
@@ -1596,7 +1610,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Song map details" })).getByRole("heading", { level: 2, name: /Drop 1/ })).toBeInTheDocument());
     expect(within(strip()).queryByRole("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "A clip for every drop" })).not.toHaveClass("primary");
+    expect(screen.getByRole("button", { name: "Add a clip for every drop" })).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 
@@ -1632,7 +1646,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     renderScreen("/p/p1/drops");
     fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
-    expect(await screen.findByRole("button", { name: "Back to drops" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Back to Drops" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Cuts" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
     fireEvent.click(screen.getByRole("link", { name: /^Drops/ }));

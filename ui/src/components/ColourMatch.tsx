@@ -4,10 +4,11 @@
  * as filmed or matched). The engine measures when the switch is on; the export then carries a Lumetri
  * Color per camera that Premiere imports.
  */
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { COLOUR_MOMENTS, colourFrameUrl } from "../api/client";
 import type { ExportView, Project } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
+import { camerasWithFootage } from "../lib/timeline";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Segmented } from "../ui/Segmented";
@@ -23,12 +24,14 @@ interface Props {
   onChange: (p: { on?: boolean; reference_id?: string | null }) => Promise<boolean>;
 }
 
-export function ColourMatchSection({ project, view, onChange }: Props) {
+export function ColourMatchSection({ project: full, view, onChange }: Props) {
   const id = useId();
+  // only cameras with footage can be matched (one whose only import failed has nothing to measure)
+  const project = useMemo(() => ({ ...full, cameras: camerasWithFootage(full) }), [full]);
   const [busy, setBusy] = useState(false);
   const [comparing, setComparing] = useState(false);
   const c = view.colour;
-  const chip = (cid: string) => <CamChip n={cameraNumber(project.cameras, cid)} color={cameraColor(project.cameras, cid)} reuse={cameraReuses(project.cameras, cid)} />;
+  const chip = (cid: string) => <CamChip n={cameraNumber(full.cameras, cid)} color={cameraColor(full.cameras, cid)} reuse={cameraReuses(full.cameras, cid)} />;
   const change = async (p: { on?: boolean; reference_id?: string | null }) => {
     setBusy(true);
     await onChange(p);
@@ -73,7 +76,7 @@ export function ColourMatchSection({ project, view, onChange }: Props) {
                 <CameraTiles
                   label="Reference camera"
                   projectId={project.id}
-                  cameras={project.cameras}
+                  cameras={full.cameras}
                   options={project.cameras.map((cam) => ({ id: cam.id }))}
                   value={c.reference_id}
                   onChange={(v) => {
@@ -95,13 +98,14 @@ export function ColourMatchSection({ project, view, onChange }: Props) {
           )}
         </>
       )}
-      {comparing && <CompareCameras project={project} onClose={() => setComparing(false)} />}
+      {comparing && <CompareCameras project={full} onClose={() => setComparing(false)} />}
     </div>
   );
 }
 
-/** The same measured moment on every camera, as filmed or matched. */
+/** The same measured moment on every camera with footage, as filmed or matched. Chips keep the project's numbering. */
 export function CompareCameras({ project, onClose }: { project: Project; onClose: () => void }) {
+  const shown = camerasWithFootage(project);
   const [moment, setMoment] = useState(Math.floor(COLOUR_MOMENTS / 2));
   const [matched, setMatched] = useState(true);
   const [missing, setMissing] = useState<Record<string, boolean>>({});
@@ -143,7 +147,7 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
           />
         </div>
         <div className="colour-grid">
-          {project.cameras.map((cam) => (
+          {shown.map((cam) => (
             <figure key={cam.id} className="colour-shot">
               {missing[cam.id] ? (
                 <div className="colour-none muted">No picture from this camera here.</div>

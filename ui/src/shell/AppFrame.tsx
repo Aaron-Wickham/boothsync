@@ -90,6 +90,16 @@ export default function AppFrame({ projectId, state, children }: Props) {
 
   return (
     <>
+      {/* the first Tab stop: past the app bar and the seven steps, straight to this screen's content */}
+      <a href="#main" className="skip-link" onClick={(e) => {
+        e.preventDefault();
+        const main = document.querySelector<HTMLElement>("main");
+        if (!main) return;
+        if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+        main.focus();
+      }}>
+        Skip to content
+      </a>
       <header className="app-bar">
         {projectId ? (
           <>

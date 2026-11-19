@@ -19,7 +19,7 @@ export function ClipAction({ spec, ui }: { spec: ClipSpec; ui: ClipUi }) {
         <p className="muted">{`In clips as ${have.name}.`}</p>
         <div className="row">
           <button type="button" className="btn ghost" onClick={() => ui.show(have.id)}>
-            Show in clips
+            Show in Clips
           </button>
         </div>
       </div>
@@ -65,6 +65,6 @@ export function clipAddable(spec: ClipSpec | null, ui: ClipUi): spec is ClipSpec
 /** The menu entry: Add as clip, or Show in clips when it is already saved. */
 export function clipMenuItem(spec: ClipSpec, ui: ClipUi): MenuItem {
   const have = existingClip(ui.clips, spec, ui.data, ui.frame);
-  if (have) return { id: "clip", label: "Show in clips", run: () => ui.show(have.id) };
+  if (have) return { id: "clip", label: "Show in Clips", run: () => ui.show(have.id) };
   return { id: "clip", label: "Add as clip", disabled: !!ui.blocked, hint: ui.blocked ?? undefined, run: () => ui.add(spec) };
 }

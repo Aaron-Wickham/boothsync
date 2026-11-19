@@ -161,7 +161,7 @@ describe("Add as clip", () => {
     await waitFor(() => expect(live()).toHaveTextContent("Already in clips: Song 1 · Drop 1."));
     expect(a.patchClips).not.toHaveBeenCalled();
     // Show in clips: the Clips step, the row, focus
-    fireEvent.click(s.getByRole("button", { name: "Show in clips" }));
+    fireEvent.click(s.getByRole("button", { name: "Show in Clips" }));
     expect(await screen.findByRole("region", { name: "Clips" })).toBeInTheDocument();
     await waitFor(() => expect(stepLink("Clips")).toHaveAttribute("aria-current", "page"));
     await waitFor(() => expect(list().getByRole("button", { name: /^Open Song 1 · Drop 1, / })).toHaveFocus());
@@ -269,8 +269,8 @@ describe("Clips step", () => {
     renderScreen();
     const tab = await openClips();
     // Clips spec §5.1: clips are vertical Reels now, not kept for later; the way in is Add a clip for every drop
-    expect(await tab.findByText("No clips yet.")).toBeInTheDocument();
-    expect(tab.getByRole("button", { name: "A clip for every drop" })).toBeInTheDocument();
+    expect(await tab.findByText("No clips yet")).toBeInTheDocument();
+    expect(tab.getByRole("button", { name: "Add a clip for every drop" })).toBeInTheDocument();
     expect(stepLink("Clips")).toHaveAttribute("aria-current", "page");
   });
 

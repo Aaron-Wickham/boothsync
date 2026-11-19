@@ -218,3 +218,11 @@ def test_gimbal_shake_weight():
     assert tf.alive[i] < tg.alive[i] < tm.alive[i]
     # weights 1.0 / 0.7 / 0.4 are evenly spaced, so the alive gaps are equal
     assert tg.alive[i] - tf.alive[i] == pytest.approx(tm.alive[i] - tg.alive[i])
+
+
+def test_a_camera_with_no_footage_gets_no_track():
+    """Its only import failed: nothing to cut to, so no track (and so no share in the edit's mix)."""
+    real = Camera(id="a", label="a", recordings=[_rec("r", 60.0)])
+    broken = Camera(id="b", label="Broken Card", recordings=[])
+    p = _project([real, broken], {"r": _sync(0.0)})
+    assert [t.camera_id for t in footage_tracks(p, {}, BEATS)] == ["a"]

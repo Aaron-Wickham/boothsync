@@ -337,7 +337,7 @@ export default function ProjectsHome() {
                   <>
                     <Thumb p={p} />
                     <div className="card-body">
-                      <span className="card-name">{p.name}</span>
+                      <span className="card-name" title={p.name}>{p.name}</span>
                       {p.home ? <SetStrip home={p.home} /> : <div className="set-strip empty" aria-hidden="true" />}
                       <span className="card-foot">
                         {p.offline ? (

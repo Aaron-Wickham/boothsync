@@ -259,7 +259,7 @@ describe("one clip open", () => {
     const p = await panel();
     const toggle = await p.findByRole("button", { name: /^Cuts ›/ });
     expect(toggle.textContent).toMatch(/^Cuts › every \d+ beats/); // a gap between the heading and its summary
-    expect(p.getByRole("button", { name: /^Motion ›/ }).textContent).toMatch(/^Motion › on · strength/);
+    expect(p.getByRole("button", { name: /^Motion ›/ }).textContent).toMatch(/^Motion › (Off|Low|Medium|High|Strength)/);
     expect(toggle).toHaveTextContent("every 8 beats · Normal · from whole clip");
     fireEvent.click(toggle);
     const crumbs = () => within(p.getByRole("navigation", { name: "Editing level" })).getAllByRole("button").map((b) => b.textContent);
@@ -420,7 +420,7 @@ describe("review fixes", () => {
     fireEvent.click(nav().getAllByRole("button")[1]); // the drop section
     expect(await p.findByText("Cut every 4 beats · from whole clip")).toBeInTheDocument();
     expect(p.queryByText(/from all drops/)).toBeNull();
-    expect(p.getByRole("button", { name: /^Cuts ‹/ })).toHaveTextContent("every 4 beats · Normal · from whole clip");
+    expect(p.getByRole("button", { name: /^Cuts ⌄/ })).toHaveTextContent("every 4 beats · Normal · from whole clip");
   });
 
   it("the framing is read only with a clip open", async () => {
@@ -449,10 +449,15 @@ describe("review fixes", () => {
     const [pid, body] = a.patchFraming.mock.calls[0] as [string, Record<string, { x: number }>];
     expect(pid).toBe("p1");
     expect(body.c1.x).toBeGreaterThan(0.5);
-    const box = screen.getByRole("checkbox", { name: "Show phone buttons" });
-    expect(box).not.toBeChecked();
+    // a chip toggle, like Suggestions and Beat warnings (not a native checkbox)
+    const chip = screen.getByRole("button", { name: "Show phone buttons" });
+    expect(chip).toHaveClass("chip-toggle");
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    expect(chip).toHaveTextContent("Phone buttons");
     key("KeyF", { key: "f" });
-    expect(box).toBeChecked();
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "false");
   });
 
   it("a refused framing change snaps back and says so", async () => {

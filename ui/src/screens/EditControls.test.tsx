@@ -331,6 +331,16 @@ describe("Edit panel: Energy and the camera mix", () => {
     expect(slider("Cam 1 Wide target")).toHaveValue("40");
     expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 30 percent");
     expect(p.getByText("Cam 1 in the cut now: 30%")).toBeInTheDocument();
+    // one quiet line for every camera, the per-camera figures for screen readers and the tooltip
+    const line = document.querySelector(".mix-now-line")!;
+    expect(line).toHaveTextContent("In the cut: 30 · 70%");
+    expect(line.getAttribute("title")).toContain("Cam 1: 30% in the cut");
+    expect(p.getByText("Cam 1 in the cut now: 30%").closest(".sr-only")).not.toBeNull();
+    expect(document.querySelectorAll(".mix-now-line")).toHaveLength(1);
+    // each segment carries "n" and its share, so a narrow segment can drop the share (CSS container query)
+    const seg = p.getByTestId("mix-c1");
+    expect(seg.querySelector(".mix-seg-label")).toHaveTextContent("1 · 40%");
+    expect(seg.querySelector(".mix-seg-pct")).toHaveTextContent("· 40%");
   });
 
   it("an arrow-key change commits 400 ms after the last key", async () => {

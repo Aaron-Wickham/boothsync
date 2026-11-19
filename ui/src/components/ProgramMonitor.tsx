@@ -62,7 +62,7 @@ export function ProgramOverlay({ state, effectsOff = false }: { state: ProgramSt
         <div className="tile-cap">
           <div className="row">
             <CamChip n={c.number} color={c.color} reuse={c.reuse} />
-            <span className="clamp">{`${c.label} · ${c.role}`}</span>
+            <span className="clamp tile-cap-name" title={`${c.label} · ${c.role}`}>{`${c.label} · ${c.role}`}</span>
             <RecSuffix suffix={c.suffix} />
             {c.locked && <span className="muted cap-locked">Locked</span>}
             {effectsOff && <span className="fx-off">Effects off</span>}

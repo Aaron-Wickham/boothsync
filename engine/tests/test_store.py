@@ -189,3 +189,17 @@ def test_old_project_json_loads_with_clip_defaults(store):
     c = loaded.clips[0]
     assert loaded.vertical_framing == {}
     assert (c.edit_settings, c.effect_settings, c.last_export, c.fade_out_s) == (None, None, None, 2.0)
+
+
+def test_list_counts_only_cameras_with_footage(store):
+    """A camera whose only import failed has no recordings: the home card doesn't count it."""
+    from setcut.project.models import Camera, Recording
+
+    p = store.create("Gig")
+    p.cameras = [
+        Camera(id="a", label="GOPRO 1", recordings=[Recording(id="r", files=["/x.mp4"], media=[], duration_s=10.0)]),
+        Camera(id="b", label="Broken Card", recordings=[]),
+    ]
+    store.save(p)
+    (s,) = store.list()
+    assert s.camera_count == 1

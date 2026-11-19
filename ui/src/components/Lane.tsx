@@ -41,11 +41,12 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip
     return (
       <div className={`tl-head lane-head compact${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
         {chip ? <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} /> : null}
-        <span className={chip ? "sr-only" : "strong"}>{camera.label}</span>
+        <span className={chip ? "sr-only" : "strong lane-head-name"} title={camera.label}>
+          {camera.label}
+        </span>
+        {/* the status as a coloured dot (as on the Cuts lanes), not a ▲ that reads as a warning for every status */}
         {badge && (
-          <span className={`wi ${statusClass(badge)}`} role="img" aria-label={`${camera.label}: ${statusLabel(badge)}`} title={`${camera.label}: ${statusLabel(badge)}`}>
-            ▲
-          </span>
+          <span className={`lane-dot ${statusClass(badge)}`} role="img" aria-label={`${camera.label}: ${statusLabel(badge)}`} title={`${camera.label}: ${statusLabel(badge)}`} />
         )}
         {unsynced.length > 0 && (
           <span className="lane-head-unsynced">
@@ -67,7 +68,7 @@ export const LaneHead = memo(function LaneHead({ lane, projectId, selected, chip
     <div className={`tl-head lane-head${selected ? " selected" : ""}`} data-testid={`lane-head-${camera.id}`}>
       <div className="lane-head-top">
         {chip && <CamChip n={chip.n} color={chip.color} reuse={chip.reuse} />}
-        <span className="clamp">
+        <span className="clamp lane-head-label" title={`${camera.label} · ${roleLabel(camera.role)}`}>
           <span className="strong">{camera.label}</span> <span className="muted">{roleLabel(camera.role)}</span>
         </span>
         {/* a dot, not a word badge: the camera's name keeps the room, the line below says what isn't synced */}

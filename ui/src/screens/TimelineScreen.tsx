@@ -1561,7 +1561,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the shot inspector beside the timeline (not on Cuts or Motion: a cut is a level of the panel there)
   const shotSide = !!editSel && hasEdit && step !== "cuts" && step !== "motion";
   // off Drops the panel's Make it a drop is a plain button: only its Re-run analysis can be amber there
-  const sideAmber = master !== "unset" && !shotSide && showSongMapSide && sidePrimary(ms, map.analysisJob, onDrops ? map.resolved : null);
+  // the step panel's own amber (Generate / Update edit on Cuts, Export to Premiere on Export) wins: the song map
+  // panel's Re-run analysis then shows as a plain button, so a screen never has two
+  const stepPanelShown = master !== "unset" && lanes.length > 0;
+  const stepOwnsAmber = stepPanelShown && ((step === "cuts" && !!editView && (!editView.edit || editView.status === "stale")) || step === "export");
+  const sideAmber =
+    master !== "unset" && !shotSide && showSongMapSide && !stepOwnsAmber && sidePrimary(ms, map.analysisJob, onDrops ? map.resolved : null);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
       ? `Drops first: ${progress.found - progress.confirmed} to confirm, ${progress.maybeLeft} ${progress.maybeLeft === 1 ? "maybe" : "maybes"} left`
@@ -1769,19 +1774,28 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const fadeNow = onExport && exportPlan && (videoView === "program" || preview.playing) ? pictureOpacity(t, exportPlan) : 1;
   const pictureFade = fadeNow < 1 - 1e-6 ? fadeNow : null;
   const clipViews = clipOpen ? (
-    <label className="row phone-guide-toggle">
-      <input type="checkbox" checked={phoneGuide} onChange={(e) => setPhoneGuide(e.target.checked)} aria-keyshortcuts="F" />
-      Show phone buttons
-    </label>
+    // a chip like Suggestions / Beat warnings (not a native checkbox), named for what it shows
+    <button
+      type="button"
+      className={`chip-toggle${phoneGuide ? " on" : ""}`}
+      aria-pressed={phoneGuide}
+      aria-label="Show phone buttons"
+      aria-keyshortcuts="F"
+      title="Show phone buttons (F)"
+      onClick={() => setPhoneGuide(!phoneGuide)}
+    >
+      Phone buttons
+    </button>
   ) : undefined;
   const exportViews =
     exportOn && exportPlan ? (
       <>
-        <button type="button" className="btn" onClick={() => showFades("intro")}>
-          Show the start
+        {/* short labels so the transport stays one row at 1024 px; the full names are the buttons' names */}
+        <button type="button" className="btn" aria-label="Show the start" title="Show the start" onClick={() => showFades("intro")}>
+          Start
         </button>
-        <button type="button" className="btn" onClick={() => showFades("outro")}>
-          Show the end
+        <button type="button" className="btn" aria-label="Show the end" title="Show the end" onClick={() => showFades("outro")}>
+          End
         </button>
       </>
     ) : undefined;
@@ -1917,6 +1931,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         />) }
           : !shotSide && showSongMapSide
             ? { name: "Song map", el: (<TimelineSide
+          quiet={stepOwnsAmber}
           onBack={onDrops ? backToDrops : undefined}
           state={ms}
           selection={map.resolved}

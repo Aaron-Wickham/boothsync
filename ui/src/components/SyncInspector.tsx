@@ -656,9 +656,9 @@ export default function SyncInspector(props: Props) {
         )}
         {running && (
           <div className="notice" role="status">
-            <span className="grow">
-              {hasResult ? "Syncing this recording. The last result is shown dimmed." : "Syncing. Results appear here as each recording finishes."}
-              {etaMin != null && ` About ${Math.max(1, Math.round(etaMin))} min left.`}
+            <span className="grow" title={hasResult ? "Syncing this recording. The last result is shown dimmed." : "Syncing. Results appear here as each recording finishes."}>
+              {`Syncing…${etaMin != null ? ` · ~${Math.max(1, Math.round(etaMin))} min` : ""}`}
+              <span className="sr-only">{hasResult ? " The last result is shown dimmed." : " Results appear here as each recording finishes."}</span>
             </span>
           </div>
         )}
@@ -721,7 +721,7 @@ export default function SyncInspector(props: Props) {
 
                 <div className="row audition">
                   <button type="button" className="btn sync-listen" data-space="audition" aria-pressed={playing} title="Space" disabled={!canAudition} onClick={toggleAudition}>
-                    <span aria-hidden="true">{playing ? "❚❚" : "▶"}</span> {playing ? "Stop" : "Play"}
+                    <span aria-hidden="true">{playing ? "■" : "▶"}</span> {playing ? "Stop" : "Play"}
                   </button>
                   {auditionReason ? <span className="muted">{auditionReason}</span> : null}
                   <span className="grow" />

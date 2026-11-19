@@ -658,6 +658,23 @@ describe("Import screen", () => {
       expect(c.queryByRole("button", { name: "Try again" })).toBeNull();
     });
 
+    it("a camera whose only import failed shows one short line and its ways forward, not the add form", async () => {
+      a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Broken Card", [], "c3")] }));
+      a.projectJobs.mockResolvedValue([job("j9", { kind: "import", target: "c3", status: "failed", error: "no readable media files: GX019999.MP4" })]);
+      renderScreen();
+      const c = within(await screen.findByRole("region", { name: "Broken Card" }));
+      const alert = c.getByRole("alert");
+      expect(alert).toHaveTextContent(/^Couldn't read these files\./);
+      expect(within(alert).getByRole("button", { name: "Choose other files…" })).toBeInTheDocument();
+      // the reason and the engine's text sit under Details
+      expect(c.getByText("no readable media files: GX019999.MP4", { selector: "pre" })).not.toBeVisible();
+      // no add form: no Add files / Add folder pair and no path field until asked for
+      expect(c.queryByRole("button", { name: "Add folder…" })).toBeNull();
+      expect(c.queryByRole("textbox")).toBeNull();
+      await userEvent.click(within(alert).getByRole("button", { name: "Paste a path" }));
+      expect(c.getByRole("textbox")).toBeInTheDocument();
+    });
+
     it("camera ⋯ menu moves with arrow keys", async () => {
       renderScreen();
       const user = userEvent.setup();

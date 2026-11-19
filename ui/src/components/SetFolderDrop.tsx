@@ -154,10 +154,10 @@ export default function SetFolderDrop({
           <span className="set-drop-icon" aria-hidden="true">
             ⇣
           </span>
-          <h2 id={titleId}>{reading ? "Reading the folder…" : "Drop the whole set folder"}</h2>
-          <p className="muted">
-            MultiCut finds the master audio, each camera's footage and any track files, then syncs everything by itself.
-          </p>
+          <h2 id={titleId} title="MultiCut finds the master audio, each camera's footage and any track files, then syncs everything by itself.">
+            {reading ? "Reading the folder…" : "Drop the whole set folder"}
+          </h2>
+          <p className="sr-only">MultiCut finds the master audio, each camera's footage and any track files, then syncs everything by itself.</p>
           <div className="row">
             <button type="button" className="btn primary lg" disabled={readOnly || reading} onClick={() => void choose()}>
               {reading ? "Reading…" : "Choose set folder…"}

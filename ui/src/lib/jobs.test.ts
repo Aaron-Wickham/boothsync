@@ -1,6 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cam, job, project, rec } from "../test/fixtures";
+import type { Job } from "../api/types";
 import { estimateEta, groupJobs, jobsForProject, jobTitle, overallEta, overallPct, useJobStats } from "./jobs";
 
 describe("estimateEta", () => {
@@ -125,5 +126,23 @@ describe("overall time left", () => {
     // each proxy moves 2.5% in 30 s: about 19 minutes for the 96.5% left
     expect(result.current.jobEta.p1).toBe(19);
     expect(result.current.etaMin).toBe(19);
+  });
+});
+
+describe("dismissing a failed job", () => {
+  it("drops it from the Failed group and the count, and a newer failure for the same target shows again", async () => {
+    const { groupJobs, dismissJob, resetDismissedJobs, useDismissedJobs } = await import("./jobs");
+    const { renderHook, act } = await import("@testing-library/react");
+    resetDismissedJobs();
+    const failed = { id: "j1", kind: "import", status: "failed", target: "c1", progress: 0 } as Job;
+    expect(groupJobs([failed]).failed).toHaveLength(1);
+    const { result } = renderHook(() => useDismissedJobs());
+    act(() => dismissJob("j1"));
+    expect(result.current.has("j1")).toBe(true);
+    expect(groupJobs([failed], result.current).failed).toHaveLength(0);
+    const again = { ...failed, id: "j2" } as Job;
+    expect(groupJobs([failed, again], result.current).failed.map((j) => j.id)).toEqual(["j2"]);
+    expect(JSON.parse(localStorage.getItem("multicut:jobs:dismissed")!)).toEqual(["j1"]);
+    resetDismissedJobs();
   });
 });

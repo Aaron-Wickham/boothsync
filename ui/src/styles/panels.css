@@ -1,6 +1,6 @@
 /* ---- Cuts and Motion panels (polish) ---- */
 /* camera mix: one % per camera (the ask); what the cut came to only when it is off */
-.mix-now { margin: 0 0 var(--sp-1) calc(16px + var(--sp-1)); font-size: var(--fs-xs); }
+.mix-now { margin: 0; font-size: var(--fs-xs); }
 
 /* ---- Export panel: three groups (Sound, Picture, YouTube) under one title each; Export always in view ---- */
 .export-panel .export-body > .export-group-title {
@@ -23,11 +23,6 @@
 }
 
 /* ---- Drops panel: the tabs and the drop's heading stay on one line each at the new type scale ---- */
-.drops-panel .panel-tab { font-size: var(--fs-sm); white-space: nowrap; }
-.drops-panel .tab-sub { font-size: var(--fs-xs); white-space: nowrap; }
-.drops-nav { flex-wrap: wrap; row-gap: 2px; }
-.drops-nav .drops-title { white-space: nowrap; font-size: var(--fs-md); }
-.drops-nav .drops-at { white-space: nowrap; }
 
 /* Export › Start and end: "Music 0:12 – 33:34 · Change ▾" */
 .export-music-span { gap: var(--sp-2); font-size: var(--fs-sm); }
@@ -39,21 +34,24 @@
 .mix-head .term { min-width: 64px; }
 .mix-bar { position: relative; flex: 1; min-width: 0; display: flex; height: 26px; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }
 .mix-bar.disabled { opacity: var(--disabled-opacity); }
-.mix-seg { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; background: color-mix(in srgb, var(--cam) 30%, var(--surface-2)); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
+.mix-seg { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; background: color-mix(in srgb, var(--cam) 30%, var(--surface-2)); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
 .mix-seg + .mix-seg { box-shadow: inset 1px 0 0 var(--bg); }
+/* "2 · 33%" when the segment fits it, "2" when narrow, nothing on a sliver */
+@container (max-width: 64px) { .mix-seg-pct { display: none; } }
+@container (max-width: 16px) { .mix-seg-label { display: none; } }
 .mix-seg-label { font-variant-numeric: tabular-nums; }
 .mix-handle { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; pointer-events: none; }
 .mix-handle::-webkit-slider-runnable-track { background: transparent; height: 100%; }
 .mix-handle::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 10px; height: 26px; border-radius: 3px; background: var(--text); border: 2px solid var(--bg); cursor: ew-resize; }
 .mix-handle:disabled::-webkit-slider-thumb { cursor: not-allowed; }
+/* the bar clips a thumb ring (overflow: hidden), so the ring goes round the whole bar and the thumb turns amber */
 .mix-handle:focus-visible { outline: none; }
-.mix-handle:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--accent, var(--text)); }
-.mix-now { margin: 0; padding-left: 0; }
-.mix-reason { padding-left: 0; }
-.kind-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.mix-bar:has(.mix-handle:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mix-handle:focus-visible::-webkit-slider-thumb { background: var(--accent); }
+.kind-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
 .kind-tile { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 5px var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); cursor: pointer; text-align: left; }
 .kind-tile:hover { border-color: var(--border-strong); }
-.kind-tile:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.kind-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .kind-tile.own { border-color: var(--accent); }
 .kind-tile-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
 .kind-tile-value { color: var(--text-muted); font-size: var(--fs-xs); flex: none; }
@@ -102,3 +100,14 @@
 .saved-line .btn.saved-file { display: block; min-width: 0; height: auto; white-space: normal; min-height: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: inherit; color: var(--text); }
 .saved-line .saved-file:hover .mono { text-decoration: underline; }
 .saved-line .saved-extra { grid-column: 2; white-space: nowrap; }
+
+/* the camera bar's one quiet line ("In the cut: 33 · 34 · 33%") and the plan note */
+.mix-now-line { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.plan-note { margin: 0; font-size: var(--fs-xs); }
+
+/* a label + choice row wraps the choice under its label when the panel is narrow (240 px), instead of clipping it */
+.edit-panel .row:has(> .segmented),
+.export-panel .row:has(> .segmented),
+.clip-panel .row:has(> .segmented),
+.edit-panel .settings-row { flex-wrap: wrap; row-gap: var(--sp-1); }
+.edit-panel .segmented, .export-panel .segmented, .clip-panel .segmented { max-width: 100%; }

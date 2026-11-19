@@ -361,3 +361,10 @@ describe("wheel deltas", () => {
     expect(wheelPixels(1, 2, 800)).toBe(800);
   });
 });
+
+describe("a camera with no footage", () => {
+  it("gets no lane (no video tile, no summary dot): its only import failed", () => {
+    const p = project({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Broken Card", [], "c3")], sync: { r1: sync("ok") } });
+    expect(laneData(p, []).map((l) => l.camera.id)).toEqual(["c1"]);
+  });
+});

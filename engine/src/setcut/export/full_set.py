@@ -79,6 +79,8 @@ def room_cameras(project: Project, music_span: tuple[float, float]) -> list[Room
     m0, m1 = music_span
     out = []
     for cam in project.cameras:
+        if not cam.recordings:
+            continue  # no footage at all (its only import failed): not a room-sound choice
         reach = _sound_reach(project, cam.id)
         if reach is None:
             out.append(RoomCamera(camera_id=cam.id, label=cam.label, has_sound=False, lead_max_s=0, tail_max_s=0))

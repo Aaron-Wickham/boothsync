@@ -173,6 +173,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | Token | Size | Use |
 |---|---|---|
 | `--ctl-h` | 32px | Inputs, md buttons, segmented controls |
+| `--ctl-h-sm` | 28px | Small buttons and segmented controls, the round ? Help button, folded-panel rails |
 | (sm) | 28px | Small buttons and segments (`.btn.sm`, `.segmented.sm`) |
 | `--btn-h-lg` | 40px | Large buttons (`.btn.lg`), e.g. a strip's primary action |
 | `--row-h` | 32px | List and table rows |
@@ -188,6 +189,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 |---|---|---|
 | `--r-sm` | 6px | Inputs, buttons, badges, chips, blocks and cuts |
 | `--r-md` | 10px | Panels, cards, notices, menus, popovers, dialogs, toasts, the switch track |
+| `--r-lg` | 14px | The home Continue card, project cards and the set-folder drop zone |
 | `--r-pill` | 999px | Ladder crumbs, the ⓘ button, round hit targets |
 
 **Elevation**: flat. Only overlays lift, all with one `--shadow-pop`.
@@ -208,7 +210,7 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 | State | Look |
 |---|---|
 | Hover | One surface step up (`--surface` → `--surface-2`); secondary buttons go to `--surface-3`; primary mixes 12% `--text` into `--accent`. Timeline marks (sections, songs) brighten one step; a drop flag gets a faint `--text` wash; disclosures underline their title. Never accent. |
-| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. Inside a clipping row (cuts, blocks, Motion cuts, segmented buttons, row-head buttons) the outline sits inset (−2px) so it is never cut off. |
+| Focus | 2px `--accent` outline, 2px offset, on every focusable element (`:focus-visible`). Never removed. Inputs also turn their border `--accent`. Inside a clipping row (cuts, blocks, Motion cuts, segmented buttons, row-head buttons) the outline sits inset (−2px) so it is never cut off. Tiles and chips use the same accent ring at 2px offset; the layout dividers get the ring and an amber hairline; the camera mix bar rings as a whole while a divider in it has focus (the bar clips a thumb ring). The first Tab stop is a "Skip to content" link (visible only on focus) to the screen's `<main>`. |
 | Active (pressed) | `translateY(1px)`; primary also darkens. |
 | Disabled | `--disabled-opacity` (45%), `cursor: not-allowed`, no hover change. The reason is shown as visible text nearby, never only in a tooltip. |
 | Busy | A button shows its busy label ("Replacing…"), is disabled and has `aria-busy`. |
@@ -221,7 +223,8 @@ The Sync review legend names both traces, so colour is never the only cue. Canva
 ## 7. Motion
 - `--t-fast` 120ms ease-out: hover, focus, colour changes, the switch knob.
 - `--t-med` 200ms: progress bar width (linear).
-- No entrance animations, no shimmer. The only loop is the indeterminate progress bar.
+- `--t-slow` 240ms: a project picture's zoom on hover.
+- Loops: `--pulse` (1.4s) for a running status dot and the soft shimmer on a picture that is still loading (`.pic-loading`); `--sweep` (1.2s) for the indeterminate progress bar. No entrance animations.
 - `prefers-reduced-motion` turns off every transition and animation; the indeterminate bar becomes a still, dim full bar.
 - Effects in the program monitor are content, not UI motion. They follow the "Effects in preview" switch, which starts off under `prefers-reduced-motion`.
 
@@ -516,6 +519,8 @@ Every menu, popover, dialog and tour registers as a layer while open.
 ## 10. Voice
 ### Rules (today)
 - Plain and short, sentence case, verbs on buttons ("Create project", "Choose folder"). The same action keeps its name everywhere.
+- **Glyphs, one meaning each**: ▶ play, ■ stop (a button that says Stop), ❚❚ only for the transport's pause; ◀ ▶ move a drop or a song-map item by a bar; › closed and ⌄ open for every disclosure; ▾ only as a menu caret; × closes.
+- **Headings and step names**: no full stop at the end of a heading; a step is always capitalised in a button ("Back to Drops", "Show in Clips").
 - **One fact per line; no explaining paragraphs on screen.** The explanation lives in the control's tooltip and in sr-only text (see Calm screens). A heading or button reads in a glance: "Keep", "Not a drop", "Start at playhead", "Match colour".
 - **"Camera", never "GoPro"**, unless the thing is really GoPro's: GP-Log and its LUT, GoPro's split file names, a camera MultiCut detected as a GoPro and named "GoPro 1".
 - Errors say what happened and what to do; no apologies. "Can't reach the engine. Start it with MultiCut.command, then try again."
@@ -643,7 +648,7 @@ One screen with five steps, each its own route, over one mounted timeline (see P
   - ⌫ / Delete removes the selected drop, song (joins the one before), section (joins the one before) or song boundary (merge).
 
 ### Edit lane (the cut)
-- `--edit-lane-h` 40px, `--program-max-h` 45dvh (smaller on Drops, as the grid), `--cam-chip` 16px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
+- `--edit-lane-h` 40px, `--program-max-h` max(45dvh, min(100dvh − 520px, 62dvh)): 45% of the window, growing on tall screens while the timeline keeps its room (smaller on Drops, as the grid), `--cam-chip` 16px, `--shot-edge` 3px (camera colour along the top), `--lock-bar` 2px (muted bar along the bottom of a locked cut).
 - No footage and beat-unsure marks are drawn only by the `.shot-gap` (`--hatch-offline`) and `.shot-held` (`--hatch-unsure`) overlays over the exact spans, never by hatching the whole cut. `.shot.no-footage` and `.shot.held-unsure` are state classes with no style.
 - Drop lines run through the edit lane above the cuts.
 

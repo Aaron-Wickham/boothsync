@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
 
@@ -91,9 +91,10 @@ function latestPerTarget(jobs: Job[]): Job[] {
   return [...latest.values()];
 }
 
-export function groupJobs(jobs: Job[]): JobGroups {
+export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMISSED): JobGroups {
   const done = jobs.filter((j) => j.status === "done");
-  const current = latestPerTarget(jobs);
+  // a failed or cancelled job the user dismissed stops counting (it stays dismissed on this Mac)
+  const current = latestPerTarget(jobs).filter((j) => !dismissed.has(j.id));
   return {
     running: jobs.filter((j) => j.status === "running"),
     queued: jobs.filter((j) => j.status === "queued"),
@@ -159,8 +160,9 @@ export function useJobStats(allJobs: Job[], project: Project | null = null): Job
     setEtaMin(overallEta(etas));
   }, [jobs]);
 
+  const dismissed = useDismissedJobs();
   return useMemo(() => {
-    const groups = groupJobs(jobs);
+    const groups = groupJobs(jobs, dismissed);
     return {
       active: jobs.filter(isActive).length,
       pct: overallPct(jobs),
@@ -170,7 +172,61 @@ export function useJobStats(allJobs: Job[], project: Project | null = null): Job
       cancelled: groups.cancelled.length,
       groups,
     };
-  }, [jobs, etaMin, jobEta]);
+  }, [jobs, etaMin, jobEta, dismissed]);
+}
+
+// ---- dismissing a failed or cancelled job ------------------------------------------------------------
+// The engine keeps a failed job (its Try again, its Details); the app bar's "1 failed" would then stay
+// on every screen. Dismissing hides it from the counts and the Failed group, on this Mac only.
+
+const DISMISSED_KEY = "multicut:jobs:dismissed";
+const DISMISSED_MAX = 200;
+const NO_DISMISSED: ReadonlySet<string> = new Set();
+let dismissedIds: ReadonlySet<string> = readDismissed();
+const dismissedSubs = new Set<() => void>();
+
+function readDismissed(): ReadonlySet<string> {
+  try {
+    const raw = localStorage.getItem(DISMISSED_KEY);
+    const ids = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Hide a failed or cancelled job from the counts and the jobs list's Failed group (a newer job for the same target shows again). */
+export function dismissJob(id: string): void {
+  if (dismissedIds.has(id)) return;
+  dismissedIds = new Set([...dismissedIds, id].slice(-DISMISSED_MAX));
+  try {
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissedIds]));
+  } catch {
+    /* storage off: dismissed for this session only */
+  }
+  dismissedSubs.forEach((f) => f());
+}
+
+/** The ids dismissed with `dismissJob`, re-rendering when one is added. */
+export function useDismissedJobs(): ReadonlySet<string> {
+  return useSyncExternalStore(
+    (f) => {
+      dismissedSubs.add(f);
+      return () => dismissedSubs.delete(f);
+    },
+    () => dismissedIds,
+  );
+}
+
+/** Tests only: forget every dismissal. */
+export function resetDismissedJobs(): void {
+  dismissedIds = new Set();
+  try {
+    localStorage.removeItem(DISMISSED_KEY);
+  } catch {
+    /* storage off */
+  }
+  dismissedSubs.forEach((f) => f());
 }
 
 /** The newest job of `kind` for `target` (jobs arrive oldest first), or undefined. */
