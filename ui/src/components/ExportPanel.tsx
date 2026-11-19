@@ -35,6 +35,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import { CameraTiles, type CameraTileOption } from "./CameraTiles";
 import { ExportChapters } from "./ExportChapters";
+import { SavedLine } from "./SavedLine";
 import { ColourMatchSection } from "./ColourMatch";
 import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
@@ -498,27 +499,17 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">
           {last && (
-            <div className="export-result stack-tight" role="status" aria-label="Export result">
-              <p className="row">
-                <span className="ok-text" aria-hidden="true">
-                  ✓
-                </span>
-                <span>
-                  Saved <span className="mono">{fileName(last.path)}</span>
-                </span>
-              </p>
-              {txt && (
-                <p>
-                  and its YouTube chapters beside it (<span className="mono">{txt}</span>)
-                </p>
-              )}
-              <p className="muted">In Premiere: File › Import, then pick this file.</p>
-              <div className="row">
-                <Button size="sm" onClick={() => reveal(last.path)}>
-                  Show in Finder
-                </Button>
-              </div>
-            </div>
+            <SavedLine
+              name={fileName(last.path)}
+              onReveal={() => reveal(last.path)}
+              extra={
+                txt ? (
+                  <span className="muted saved-extra" title={`${txt}, beside it`}>
+                    + YouTube chapters<span className="sr-only">{`: ${txt}`}</span>
+                  </span>
+                ) : undefined
+              }
+            />
           )}
           {warnings.length > 0 && (
             <ul className="export-warnings stack-tight" aria-label="Warnings">

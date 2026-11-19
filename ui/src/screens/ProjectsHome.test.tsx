@@ -188,13 +188,17 @@ describe("ProjectsHome", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
   });
 
-  it("shows the empty state with New project as the one amber button", async () => {
+  it("shows the empty state with its own New project as the one amber button (the rail's stays plain)", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
-    expect(await screen.findByRole("heading", { name: "Start your first project" })).toBeInTheDocument();
-    const buttons = newProjectButtons();
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]).toHaveClass("primary");
+    const heading = await screen.findByRole("heading", { name: "Start your first project" });
+    const card = within(heading.closest(".empty") as HTMLElement).getByRole("button", { name: /New project/ });
+    expect(card).toHaveClass("primary");
+    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
+    expect(newProjectButtons().filter((b) => b !== card)).toHaveLength(1);
+    expect(newProjectButtons().find((b) => b !== card)).not.toHaveClass("primary");
+    await userEvent.click(card);
+    expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
   });
 
   it("shows an error with Try again and the MultiCut.command hint", async () => {

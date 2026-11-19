@@ -51,6 +51,28 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
       live = false;
     };
   }, []);
+  // where the song map starts each song it named from this list: a track with no time of its own shows that
+  const [songStarts, setSongStarts] = useState<Map<string, number>>(new Map());
+  const analysed = jobs.filter((j) => j.kind === "analyze" && j.status === "done").length;
+  const tlKey = tl ? tl.tracks.map(trackName).join("\n") : "";
+  useEffect(() => {
+    if (!tlKey || !project.master_audio) return;
+    let live = true;
+    void (async () => {
+      try {
+        const v = await api.getAnalysis(project.id);
+        if (!live || !v) return;
+        const m = new Map<string, number>();
+        for (const s of v.songs ?? []) if (s.name && !m.has(s.name)) m.set(s.name, s.start);
+        setSongStarts(m);
+      } catch {
+        /* no analysis yet: the tracks keep their own times */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [project.id, tlKey, analysed, project.master_audio]);
   const scLink = tl?.source && tl.source !== "paste" && tl.source !== "links" ? tl.source : null;
   async function reread() {
     if (!scLink || busy) return;
@@ -202,10 +224,15 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           )}
           <ol className="tracklist-rows calm">
             {shown.map((t, i) => {
-              const at = t.found_t ?? t.t;
+              const mapped = t.found_t == null && t.t == null ? songStarts.get(trackName(t)) : undefined;
+              const at = t.found_t ?? t.t ?? mapped;
               const missing = listened && t.found_t == null;
               return (
-                <li key={i} className={missing ? "missing" : undefined} title={missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : undefined}>
+                <li
+                  key={i}
+                  className={missing ? "missing" : undefined}
+                  title={missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}
+                >
                   <span className="mono muted tl-time">{at != null ? fmt(at) : "–"}</span>
                   <span className="tl-name">{trackName(t)}</span>
                 </li>

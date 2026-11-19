@@ -713,8 +713,8 @@ describe("Import screen", () => {
       expect(c.getByText("Synced")).toHaveClass("badge", "ok");
       expect(c.getByText("91% sure")).toBeInTheDocument();
       expect(c.getByText("confidence 91 percent")).toBeInTheDocument();
-      // r1 waits for its sync; r2's failed proxy means it is skipped, like the Ready strip says
-      expect(c.getAllByText("Not synced")).toHaveLength(1);
+      // r1's proxy is being made: its bar is the one status (no "Not synced" beside it); r2's failed proxy means it is skipped
+      expect(c.queryByText("Not synced")).toBeNull();
       expect(c.getByText("Skipped")).toHaveClass("muted");
     });
 
@@ -1258,7 +1258,7 @@ describe("Import screen", () => {
       a.projectJobs.mockResolvedValue([job("jp", { kind: "proxy", target: "r1" }), job("js", { kind: "sync", target: "r1", status: "queued" })]);
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
-      expect(strip().getByText(/^Building proxies and syncing\./)).toBeInTheDocument();
+      expect(strip().getByText(/^Making proxies( · ~\d+ min)?$/)).toBeInTheDocument();
       const btn = strip().getByRole("button", { name: "Continue to Sync" });
       expect(btn).toBeDisabled();
       expect(btn).toHaveClass("primary");

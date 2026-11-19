@@ -185,8 +185,24 @@ describe("Song map: selection", () => {
     expect(side()).toHaveTextContent("Only the kick comes back.");
     expect(side()).toHaveTextContent("Confidence: medium.");
     expect(side()).toHaveTextContent("Not used for cuts until you make it a drop.");
-    expect(within(side()).getByRole("button", { name: "Make it a drop" })).toHaveClass("btn", "primary");
+    // on Cuts the step has its own amber: Make it a drop is a plain button here (amber only on Drops)
+    expect(within(side()).getByRole("button", { name: "Make it a drop" })).not.toHaveClass("primary");
     expect(a.getAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it("a possible drop picked on Drops stays there: going to Cuts clears it, so Cuts keeps one amber", async () => {
+    render(
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    await loaded();
+    showMarks();
+    fireEvent.pointerDown(parts(), { clientX: 300, clientY: 28, pointerId: 1, button: 0 });
+    await waitFor(() => expect(screen.getAllByText(/Possible drop|0:10:00/).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("link", { name: /^Cuts/ }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "Make it a drop" })).toBeNull();
   });
 
   it("a click on a part selects it and seeks to the point clicked; ⇧-click extends to a range", async () => {

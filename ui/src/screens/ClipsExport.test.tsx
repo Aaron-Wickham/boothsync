@@ -147,8 +147,9 @@ describe("Export this clip", () => {
     await waitFor(() => expect(a.exportClips).toHaveBeenCalledWith("p1", ["c"]));
     const res = within(await p.findByRole("status", { name: "Export result" }));
     expect(res.getByText("SET 012 · Song 1 · Drop 1 2026-11-18 2140.xml")).toBeInTheDocument();
-    expect(res.getByText("In Premiere: File › Import, then pick this file.")).toBeInTheDocument();
-    fireEvent.click(res.getByRole("button", { name: "Show in Finder" }));
+    // one line: how to open it in Premiere is the strip's (and this line's tooltip)
+    expect(res.queryByText(/In Premiere/)).toBeNull();
+    fireEvent.click(res.getByRole("button", { name: /show in Finder/ }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
     // the strip after export
     const strip = within(screen.getByRole("region", { name: "Next step" }));

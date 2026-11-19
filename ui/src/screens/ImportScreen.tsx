@@ -133,6 +133,8 @@ export default function ImportScreen() {
   }, []);
 
   const noCameras = project.cameras.length === 0;
+  // the set folder's list is up: it is the one way forward, so the manual parts and the header's own button wait
+  const [planShown, setPlanShown] = useState(false);
   // a new set: the folder drop is the way in (its button is the amber one)
   const fresh = noCameras && !project.master_audio;
   // the set folder picked in New project (router state): sorted straight away by SetFolderDrop
@@ -167,14 +169,17 @@ export default function ImportScreen() {
       case "continue":
         return (
           <>
+            {/* "Waiting on 2 proxies…" repeats the header's "Making proxies · ~14 min": heard, and on hover, not shown */}
             {!s.enabled && s.reason && (
-              <span id={reasonId} className="next-step-reason muted">
+              <span id={reasonId} className={/^Waiting on /.test(s.reason) ? "sr-only" : "next-step-reason muted"}>
                 {s.reason}
               </span>
             )}
-            <button type="button" className="btn primary" disabled={!s.enabled} aria-describedby={!s.enabled && s.reason ? reasonId : undefined} onClick={goSync}>
-              Continue to Sync
-            </button>
+            <span title={!s.enabled && s.reason ? s.reason : undefined}>
+              <button type="button" className="btn primary" disabled={!s.enabled} aria-describedby={!s.enabled && s.reason ? reasonId : undefined} onClick={goSync}>
+                Continue to Sync
+              </button>
+            </span>
           </>
         );
     }
@@ -224,11 +229,17 @@ export default function ImportScreen() {
         <div className="next-step compact" role="region" aria-label="Next step">
           <div className="next-step-text grow">
             {/* "Ready: continue to Sync." says no more than its button: read out, not shown */}
-            <strong className={step.action === "continue" && step.enabled ? "sr-only" : undefined}>{step.title}</strong>
-            <span className="sr-only">{step.body}</span>
+            {planShown ? (
+              <strong>Check the list, then Start import</strong>
+            ) : (
+              <>
+                <strong className={step.action === "continue" && step.enabled ? "sr-only" : undefined}>{step.title}</strong>
+                <span className="sr-only">{step.body}</span>
+              </>
+            )}
           </div>
-          {secondary}
-          {stripAction(step)}
+          {!planShown && secondary}
+          {!planShown && stripAction(step)}
         </div>
       </div>
       {startErrors.length > 0 && (
@@ -237,7 +248,8 @@ export default function ImportScreen() {
         </p>
       )}
 
-      {fresh && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} />}
+      {fresh && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} />}
+      {!(planShown && fresh) && (
       <div className={`import-layout${project.master_audio ? " with-side" : ""}`}>
         <div className="stack-lg import-main">
           <MasterPanel project={project} readOnly={readOnly} onChanged={refetch} handle={master} primary={false} />
@@ -285,6 +297,7 @@ export default function ImportScreen() {
           </aside>
         )}
       </div>
+      )}
       <Tour id="import" steps={IMPORT_TOUR} open={tour.open} onClose={tour.close} focusOnOpen={tour.focusOnOpen} />
     </>
   );

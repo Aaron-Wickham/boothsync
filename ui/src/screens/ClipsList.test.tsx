@@ -187,7 +187,7 @@ describe("the Clips list", () => {
     const res = within(await p.findByRole("status", { name: "Export result" }));
     expect(res.getByText("SET 012 · Clips 2026-11-18 2140.xml")).toBeInTheDocument();
     expect(res.queryByText(/Clip d/)).toBeNull(); // already named in the left-out list: not said twice
-    fireEvent.click(res.getByRole("button", { name: "Show in Finder" }));
+    fireEvent.click(res.getByRole("button", { name: /show in Finder/ }));
     expect(a.revealExport).toHaveBeenCalledWith("p1", "/x/exports/SET 012 · Clips 2026-11-18 2140.xml");
   });
 

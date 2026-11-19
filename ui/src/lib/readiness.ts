@@ -161,12 +161,15 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
     const status = (id: string) => project.sync[id]?.status ?? "pending";
     const togo = online.filter((x) => !isFailedRecording(x, jobs) && (!x.proxy_path || status(x.id) === "pending")).length;
     const mins = etaMin === null ? null : Math.max(1, Math.round(etaMin));
-    const eta = mins === null ? "" : ` About ${mins} ${mins === 1 ? "minute" : "minutes"} left.`;
+    // one short fact that fits the header: what is running now, and the slowest job's time left
+    const doing = online.some((x) => !isFailedRecording(x, jobs) && !x.proxy_path) ? "Making proxies" : "Syncing";
     return {
       ...base, action: "continue", enabled: false, reason: r.reason.text,
       secondary: r.reviewable > 0 ? { kind: "review", count: r.reviewable } : null,
-      title: `Building proxies and syncing.${eta}`,
-      body: `${n(togo, "recording", "recordings")} to go.` + (r.reviewable > 0 ? ` You can start listening to the ${r.reviewable} that are done.` : ""),
+      title: mins === null ? doing : `${doing} · ~${mins} min`,
+      body:
+        `${n(togo, "recording", "recordings")} to go.` +
+        (r.reviewable > 0 ? ` You can start listening to the ${r.reviewable} that are done.` : ""),
     };
   }
   if (r.failedSkipped > 0) {

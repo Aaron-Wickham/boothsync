@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MediaInfo } from "../api/types";
 import { cam, media, project, rec } from "../test/fixtures";
-import { colorLabel, fpsLabel, recordingWarnings, specLine, warningsFor } from "./mediaWarnings";
+import { colorLabel, fpsLabel, recordingWarnings, specLine, specShort, warningsFor } from "./mediaWarnings";
 
 const m = (over: Partial<MediaInfo>) => ({ ...media("/Volumes/T7/Sets/012/GX010044.MP4"), ...over });
 const one = (over: Partial<MediaInfo>, recOver = {}) => rec("r1", { media: [m(over)], ...recOver });
@@ -103,6 +103,12 @@ describe("warningsFor", () => {
 });
 
 describe("spec line", () => {
+  it("the card's short line: size, frame rate, the colour only when it isn't normal, length", () => {
+    expect(specShort({ ...one({ width: 5312, height: 2988 }), duration_s: 1987.285 })).toBe("5.3K · 29.97 · 33:07");
+    expect(specShort({ ...one({ width: 3840, height: 2160, color_profile: "gp_log", color_confidence: 1 }), duration_s: 100 })).toBe("4K · 29.97 · GP-Log · 1:40");
+    expect(specShort({ ...one({ width: 1920, height: 1080 }), duration_s: 3725 })).toBe("1080p · 29.97 · 1:02:05");
+  });
+
   it("prints the 8:7 GP-Log line", () => {
     const r = one({ width: 5312, height: 4648, aspect_label: "8:7", fps: { num: 60000, den: 1001 }, bit_depth: 10, color_profile: "gp_log", color_confidence: 0.72, duration_s: 1491.002 });
     expect(specLine({ ...r, duration_s: 1491.002 })).toBe("5312×4648 · 8:7 · 59.94 fps · 10-bit · GP-Log 72% · 0:24:51.002 · 1 chapter");

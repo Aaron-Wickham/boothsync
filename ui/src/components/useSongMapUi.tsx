@@ -20,6 +20,8 @@ interface Screen {
   clip?: ClipUi;
   /** the one undo history (song map, edit and clips): replaces the song map's own Undo / Redo in the ⋯ menu */
   history?: { undoLabel: string | null; redoLabel: string | null; undo: () => void; redo: () => void };
+  /** off the Drops step: the panel's Make it a drop is not amber (the step has its own) */
+  quiet?: boolean;
 }
 
 export interface SongMapUi {
@@ -40,7 +42,7 @@ export interface SongMapUi {
 export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
   const { ms } = map;
   const data = ms.data;
-  const { onDragActive, onPan, now, engineLost, history, clip } = screen;
+  const { onDragActive, onPan, now, engineLost, history, clip, quiet } = screen;
   const [resetOpen, setResetOpen] = useState(false);
   const openReset = useCallback(() => setResetOpen(true), []);
 
@@ -49,8 +51,8 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
     [map.edit, map.setPreview, onDragActive, onPan, map.playFrom, map.rename, map.playheadSong, now, clip],
   );
   const ctx = useMemo<EditCtx | null>(
-    () => (data ? { data, readOnly: ms.readOnly || ms.noBeats, blockedText: ms.noBeats ? COPY.noBeats : PAUSED, onEdit: map.edit, onPlayFrom: map.playFrom, onRename: map.rename, playheadSong: map.playheadSong, now, clip } : null),
-    [data, ms.readOnly, ms.noBeats, map.edit, map.playFrom, map.rename, map.playheadSong, now, clip],
+    () => (data ? { data, readOnly: ms.readOnly || ms.noBeats, blockedText: ms.noBeats ? COPY.noBeats : PAUSED, onEdit: map.edit, onPlayFrom: map.playFrom, onRename: map.rename, playheadSong: map.playheadSong, now, clip, quiet } : null),
+    [data, ms.readOnly, ms.noBeats, map.edit, map.playFrom, map.rename, map.playheadSong, now, clip, quiet],
   );
   const focus = useMemo(() => ({ token: map.renameToken, consumed: map.renameConsumed }), [map.renameToken, map.renameConsumed]);
   const renderActions = useCallback((item: Resolved) => (ctx ? <ItemActions item={item} c={ctx} focus={focus} /> : null), [ctx, focus]);

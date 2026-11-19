@@ -13,7 +13,21 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * a camera per device and the track files; the DJ checks the list, then Start import adds them
  * with the usual routes (master first, so every camera syncs to it).
  */
-export default function SetFolderDrop({ project, readOnly, onChanged, initialFolder }: { project: Project; readOnly: boolean; onChanged: () => Promise<unknown>; /** a set folder picked in New project: sorted straight away (never imported until Start import) */ initialFolder?: string | null }) {
+export default function SetFolderDrop({
+  project,
+  readOnly,
+  onChanged,
+  initialFolder,
+  onPlanShown,
+}: {
+  project: Project;
+  readOnly: boolean;
+  onChanged: () => Promise<unknown>;
+  /** a set folder picked in New project: sorted straight away (never imported until Start import) */
+  initialFolder?: string | null;
+  /** the plan is the one way forward (shown, and no part of it failed): the screen hides its manual parts meanwhile */
+  onPlanShown?: (shown: boolean) => void;
+}) {
   const titleId = useId();
   const [plan, setPlan] = useState<FolderPlan | null>(null);
   const [include, setInclude] = useState<boolean[]>([]);
@@ -23,12 +37,22 @@ export default function SetFolderDrop({ project, readOnly, onChanged, initialFol
   const [starting, setStarting] = useState(false);
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // a Start import that couldn't add everything: the rest is added by hand, so the manual parts come back
+  const [partial, setPartial] = useState(false);
+  const shown = plan !== null && !partial;
+  const report = useRef(onPlanShown);
+  report.current = onPlanShown;
+  useEffect(() => {
+    report.current?.(shown);
+  }, [shown]);
+  useEffect(() => () => report.current?.(false), []);
 
   async function read(path: string) {
     setError(null);
     setReading(true);
     try {
       const p = await api.sortFolder(project.id, path);
+      setPartial(false);
       setPlan(p);
       setInclude(p.cameras.map((c) => c.include));
       setUseMaster(p.master !== null);
@@ -104,8 +128,10 @@ export default function SetFolderDrop({ project, readOnly, onChanged, initialFol
       /* the jobs stream catches up */
     }
     setStarting(false);
-    if (failed.length) setError(`Couldn't add ${failed.join(", ")}. Add ${failed.length === 1 ? "it" : "them"} by hand below.`);
-    else setPlan(null);
+    if (failed.length) {
+      setPartial(true);
+      setError(`Couldn't add ${failed.join(", ")}. Add ${failed.length === 1 ? "it" : "them"} by hand below.`);
+    } else setPlan(null);
   }
 
   const chosen = plan ? include.filter(Boolean).length : 0;

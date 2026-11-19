@@ -31,6 +31,17 @@ export function estimateEta(samples: EtaSample[]): number | null {
   return Math.max(1, Math.round(remaining / rate / 60));
 }
 
+/**
+ * The whole batch's minutes left: the slowest running job's own estimate (jobs run side by side, so the
+ * last one to finish sets the time). Pooling every job into one fraction let jobs that finish in seconds
+ * (import, music analysis) make a 14-minute proxy look like "~1 min". Null until a running job has an
+ * estimate of its own; queued jobs add nothing, since there is nothing honest to say about them yet.
+ */
+export function overallEta(jobEta: Record<string, number>): number | null {
+  const all = Object.values(jobEta);
+  return all.length ? Math.max(...all) : null;
+}
+
 const isActive = (j: Job) => j.status === "queued" || j.status === "running";
 
 /** Mean progress (0-100) of queued and running jobs. */
@@ -124,14 +135,12 @@ export interface JobStats {
 /** Stats over the jobs that still belong to `project` (see jobsForProject). */
 export function useJobStats(allJobs: Job[], project: Project | null = null): JobStats {
   const jobs = useMemo(() => jobsForProject(allJobs, project), [allJobs, project]);
-  const samples = useRef<EtaSample[]>([]);
   const perJob = useRef(new Map<string, EtaSample[]>());
   const [etaMin, setEtaMin] = useState<number | null>(null);
   const [jobEta, setJobEta] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (!jobs.some(isActive)) {
-      samples.current = [];
       perJob.current.clear();
       setEtaMin(null);
       setJobEta((cur) => (Object.keys(cur).length ? {} : cur));
@@ -147,11 +156,7 @@ export function useJobStats(allJobs: Job[], project: Project | null = null): Job
       if (m != null) etas[j.id] = m;
     }
     setJobEta(etas);
-    const counted = jobs.filter((j) => j.status !== "cancelled" && j.status !== "failed");
-    const done = counted.reduce((s, j) => s + (j.status === "done" ? 1 : Math.min(1, Math.max(0, j.progress))), 0);
-    const now = Date.now();
-    samples.current = [...samples.current.filter((s) => now - s.t <= ETA_WINDOW_MS), { t: now, done, total: counted.length }];
-    setEtaMin(estimateEta(samples.current));
+    setEtaMin(overallEta(etas));
   }, [jobs]);
 
   return useMemo(() => {
