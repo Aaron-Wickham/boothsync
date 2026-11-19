@@ -6,7 +6,7 @@ import { project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn() } };
+  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() } };
 });
 
 import { api } from "../api/client";
@@ -27,7 +27,11 @@ const show = (p: Project, onChanged = vi.fn().mockResolvedValue(undefined)) => {
   return onChanged;
 };
 
-beforeEach(() => vi.resetAllMocks());
+const OFF = { connected: false, key_help: "https://developers.soundcloud.com/docs/api/register-app" };
+beforeEach(() => {
+  vi.resetAllMocks();
+  a.soundcloudStatus.mockResolvedValue(OFF);
+});
 
 describe("Tracklist", () => {
   it("says where each SoundCloud track was found by its sound", () => {
@@ -72,10 +76,30 @@ describe("Tracklist", () => {
   it("says when SoundCloud left names out, and shows the engine's reason when a list is refused", async () => {
     show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", complete: false }) }));
     expect(screen.getByText(/from SoundCloud/)).toBeInTheDocument();
-    expect(screen.getByText(/SoundCloud only shared the first few names/)).toBeInTheDocument();
+    expect(await screen.findByText(/public page shares only the first few tracks/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     a.setTracklist.mockRejectedValue(new ApiError(400, "invalid_tracklist", "Couldn't reach SoundCloud. Check the connection, or paste the list instead."));
     fireEvent.click(screen.getByRole("button", { name: "Use this tracklist" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach SoundCloud");
+  });
+
+  it("connects SoundCloud with the user's key, then offers to read the playlist again; Disconnect forgets it", async () => {
+    a.connectSoundcloud.mockResolvedValue({ ...OFF, connected: true });
+    a.disconnectSoundcloud.mockResolvedValue(OFF);
+    a.setTracklist.mockResolvedValue(list());
+    const link = "https://soundcloud.com/x/sets/y";
+    show(project({ tracklist: list({ source: link, complete: false }) }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect SoundCloud…" }));
+    expect(screen.getByRole("link", { name: "Get an API key ›" })).toHaveAttribute("href", OFF.key_help);
+    expect(screen.getByLabelText("Client Secret")).toHaveAttribute("type", "password");
+    fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "id1" } });
+    fireEvent.change(screen.getByLabelText("Client Secret"), { target: { value: "s3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(a.connectSoundcloud).toHaveBeenCalledWith("id1", "s3"));
+    expect(await screen.findByText("SoundCloud connected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Read the playlist again" }));
+    await waitFor(() => expect(a.setTracklist).toHaveBeenCalledWith("p1", { url: link }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(a.disconnectSoundcloud).toHaveBeenCalled());
   });
 });
