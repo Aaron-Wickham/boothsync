@@ -110,7 +110,8 @@ def test_a_count_mismatch_names_nothing_and_says_how_to_fix_it_and_a_user_name_w
     tl = Tracklist(tracks=[Track(title="x", t=0.0), Track(title="y", t=bar_t(97))])
     ov = apply_ops(st, AnalysisOverrides(), ops_from({"op": "split_song", "t": bar_t(49)}), tl)
     eff = effective_analysis(st, ov, tl)
-    assert len(eff.songs) == 3 and all(s.name is None for s in eff.songs)
+    # the list's times still name what they cover: "x" the first song it covers, "y" the last
+    assert [s.name for s in eff.songs] == ["x", None, "y"]
     assert eff.tracklist_note == "The tracklist has 2 tracks and the song map has 3 songs. Merge songs until they match, and the names follow."
     ov = apply_ops(st, AnalysisOverrides(), ops_from({"op": "rename_song", "t": bar_t(98), "name": "My edit"}), tl)
     assert [s.name for s in effective_analysis(st, ov, tl).songs] == ["x", "My edit"]
@@ -174,10 +175,11 @@ def test_tracks_are_found_where_their_waveform_plays_even_out_of_list_order():
 
 def test_a_song_is_named_after_the_track_found_in_it_and_list_order_is_trusted_only_when_it_holds():
     songs = [EffectiveSong(id=f"s{i}", start=i * 100.0, end=(i + 1) * 100.0, bpm=128) for i in range(3)]
-    # found: "Last" plays first; the list is not in play order, so "Middle" (not found) names nothing
+    # found: "Last" plays first; the list is not in play order, but "Middle" is the only track left for
+    # the only song left, so it names it
     tl = Tracklist(tracks=[Track(title="Middle"), Track(title="First", found_t=100, found_end=195),
                            Track(title="Last", found_t=0, found_end=98)])
-    assert song_names(songs, tl) == ["Last", "First", None]
+    assert song_names(songs, tl) == ["Last", "First", "Middle"]
     # found in list order: the one left takes its place by the list
     tl = Tracklist(tracks=[Track(title="One", found_t=0, found_end=99), Track(title="Two"),
                            Track(title="Three", found_t=205, found_end=300)])
@@ -189,3 +191,44 @@ def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
     new = Tracklist(tracks=[Track(artist="a", title="X"), Track(artist="B", title="y")], source="paste")
     kept = keep_waveforms(new, old)
     assert kept.tracks[0].waveform == [1] * 100 and kept.tracks[0].duration_s == 200 and kept.tracks[1].waveform is None
+
+
+def test_a_go_plus_preview_length_is_replaced_by_the_whole_length_from_its_page(monkeypatch):
+    from setcut import tracklist as T
+    monkeypatch.setattr(T, "full_duration", lambda link, timeout=10.0: 233.779 if "no-sleep" in link else None)
+    tr, _ = T.track_from_api({"title": "No Sleep", "duration": 30000, "permalink_url": "https://soundcloud.com/x/no-sleep"})
+    assert tr.duration_s == 233.779
+    tr, _ = T.track_from_api({"title": "Gone", "duration": 30000, "permalink_url": "https://soundcloud.com/x/gone"})
+    assert tr.duration_s is None  # unknown: not matched rather than matched at the wrong length
+    tr, _ = T.track_from_api({"title": "Full", "duration": 200000})
+    assert tr.duration_s == 200.0
+
+
+def test_tracks_left_are_found_in_the_gaps_the_found_ones_leave():
+    # a and c are found at once; b is short and plain, alike in many places, but only one gap is left
+    a, c = shape(240, 1), shape(240, 3)
+    b = np.tile(shape(60, 7), 3)[:180]
+    env = np.concatenate([a, b, c, b[:60] * 0.98]) / 140
+    wave = lambda x: [int(v) for v in np.interp(np.linspace(0, len(x) - 1, 1800), np.arange(len(x)), x)]
+    out = locate([Track(title="A", duration_s=240, waveform=wave(a)), Track(title="B", duration_s=180, waveform=wave(b)),
+                  Track(title="C", duration_s=240, waveform=wave(c))], env)
+    assert abs(out[0].found_t - 0) <= 3 and abs(out[2].found_t - 420) <= 3
+    assert out[1].found_t is not None and abs(out[1].found_t - 240) <= 5
+
+
+def test_two_tracks_left_with_the_list_out_of_order_are_asked_about_by_song():
+    st = make_stored(song_bounds=(33, 65, 97))
+    tl = Tracklist(tracks=[Track(title="Z", found_t=bar_t(97), found_end=bar_t(128)),
+                           Track(title="W", found_t=0.0, found_end=bar_t(32)),
+                           Track(title="Y"), Track(title="X")])
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    assert len(eff.songs) == 4
+    assert [s.name for s in eff.songs] == ["W", None, None, "Z"]
+    assert eff.tracklist_note == "Couldn't tell by sound which of “Y” and “X” plays in Song 2 and Song 3. Name them on the song map."
+
+
+def test_a_timed_list_out_of_order_names_each_song_by_its_time():
+    st = make_stored(song_bounds=())
+    tl = Tracklist(tracks=[Track(title="Third", t=bar_t(65)), Track(title="First", t=0.0), Track(title="Second", t=bar_t(33))])
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    assert [s.name for s in eff.songs] == ["First", "Second", "Third"]

@@ -127,16 +127,37 @@ def tracks_from_hydration(page: str) -> tuple[list[Track], bool, str | None, lis
     return out, complete, pl.get("title"), waves
 
 
-def track_from_api(t: dict) -> tuple[Track, str | None]:
-    """A Track (and its waveform image URL) from a SoundCloud API track object."""
+def track_from_api(t: dict, timeout: float = 10.0) -> tuple[Track, str | None]:
+    """A Track (and its waveform image URL) from a SoundCloud API track object. A Go+ track
+    the API gives only as a 30-second preview takes its whole length from its public page: the
+    waveform covers the whole track, so the length must too (or it can't be found in the set)."""
     title = html.unescape(str(t.get("title") or "Untitled"))
     artist = t.get("metadata_artist") or (t.get("publisher_metadata") or {}).get("artist") or (t.get("user") or {}).get("username")
     ms = t.get("full_duration") or t.get("duration")
     dur = round(ms / 1000, 3) if isinstance(ms, (int, float)) and ms > 0 else None
+    if dur is not None and abs(dur - PREVIEW_S) < 0.5 and t.get("permalink_url"):
+        dur = full_duration(str(t["permalink_url"]), timeout)  # None: unknown, so it isn't matched
     parsed = parse_line(title)
     if parsed is not None and parsed.artist:
         return Track(artist=parsed.artist, title=parsed.title, duration_s=dur), t.get("waveform_url")
     return Track(artist=str(artist)[:120] if artist else None, title=title[:200], duration_s=dur), t.get("waveform_url")
+
+
+PREVIEW_S = 30.0  # SoundCloud reports a Go+ track (to a key without Go+) as a 30-second preview
+
+
+def full_duration(permalink: str, timeout: float = 10.0) -> float | None:
+    """A track's whole length from its public page (the API gives a Go+ track's preview length)."""
+    try:
+        req = urllib.request.Request(permalink.split("?")[0], headers={"User-Agent": "Mozilla/5.0 (Macintosh) MultiCut"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            page = r.read(4_000_000).decode("utf-8", errors="replace")
+        m = _HYDRATION.search(page)
+        snd = next((d.get("data") for d in json.loads(m.group(1)) if isinstance(d, dict) and d.get("hydratable") == "sound"), None) if m else None
+        ms = (snd or {}).get("full_duration") or (snd or {}).get("duration")
+        return round(ms / 1000, 3) if isinstance(ms, (int, float)) and ms / 1000 > PREVIEW_S + 1 else None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
 
 
 def _with_waveforms(pairs: list[tuple[Track, str | None]], timeout: float) -> list[Track]:
@@ -230,6 +251,13 @@ LOCATE_MIDDLE = (0.2, 0.8)  # the part of the track compared (a DJ trims intros 
 LOCATE_MIN = 0.6  # a match at least this alike ...
 LOCATE_MARGIN = 0.05  # ... and this much better than its best match elsewhere (> 2 min away)
 OVERLAP_MAX = 0.5  # two found tracks may overlap by at most this share of the shorter one (a blend)
+# second pass: the tracks left are looked for only in the gaps the found ones leave (a fit at most
+# FREE_MAX covered), where fewer places compete; one is kept when it is this alike and this much
+# better than its next fit there (more than GAP_AWAY_S away), the best first, gaps updated each time
+FREE_MAX = 0.25
+GAP_MIN = 0.7
+GAP_MARGIN = 0.05
+GAP_AWAY_S = 60.0
 
 
 def master_envelope(audio: np.ndarray, sr: int) -> np.ndarray:
@@ -239,14 +267,18 @@ def master_envelope(audio: np.ndarray, sr: int) -> np.ndarray:
     return np.abs(audio[: n * hop]).reshape(n, hop).max(axis=1) if n else np.zeros(0)
 
 
-def _match(env: np.ndarray, track: Track) -> tuple[float, float, float, float] | None:
-    """(start, end, score, best score elsewhere) of the track's best fit in `env`, or None."""
+def _match(env: np.ndarray, track: Track, covered: np.ndarray | None = None,
+           away_s: float = 120.0) -> tuple[float, float, float, float] | None:
+    """(start, end, score, best score more than `away_s` away) of the track's best fit in `env`,
+    or None. With `covered` (a bool per env sample), a fit whose compared part is more than
+    FREE_MAX covered is not considered: the gaps the found tracks leave."""
     if not track.waveform or not track.duration_s or len(env) < 30:
         return None
     w = np.asarray(track.waveform, float)
     tt = np.arange(len(w)) * track.duration_s / len(w)
     n = len(env)
     csum, csq = np.concatenate([[0.0], np.cumsum(env)]), np.concatenate([[0.0], np.cumsum(env * env)])
+    ccov = np.concatenate([[0.0], np.cumsum(covered.astype(float))]) if covered is not None else None
     curve = np.full(n, -1.0)  # best score by start second
     span = np.zeros(n)
     for k in LOCATE_STRETCH:
@@ -264,6 +296,8 @@ def _match(env: np.ndarray, track: Track) -> tuple[float, float, float, float] |
         mu = (csum[m:] - csum[:-m]) / m
         sd = np.sqrt(np.maximum((csq[m:] - csq[:-m]) / m - mu * mu, 0.0)) + 1e-9
         score = dots / (m * sd)  # Pearson: seg is centred, so the window's mean drops out
+        if ccov is not None:
+            score = np.where((ccov[m:] - ccov[:-m]) / m > FREE_MAX, -1.0, score)
         starts = np.arange(len(score)) - a
         ok = (starts >= -a) & (starts < n)
         idx = np.clip(starts, 0, n - 1)
@@ -273,7 +307,7 @@ def _match(env: np.ndarray, track: Track) -> tuple[float, float, float, float] |
     i = int(np.argmax(curve))
     if curve[i] <= -1:
         return None
-    away = np.abs(np.arange(n) - i) > 120 * ENV_RATE
+    away = np.abs(np.arange(n) - i) > away_s * ENV_RATE
     second = float(curve[away].max()) if away.any() else -1.0
     start = (i - 0) / ENV_RATE
     return start, start + float(span[i]), float(curve[i]), second
@@ -290,11 +324,31 @@ def locate(tracks: list[Track], env: np.ndarray) -> list[Track]:
         if r is not None and r[2] >= LOCATE_MIN and r[2] - r[3] >= LOCATE_MARGIN:
             hits.append((r[2], i, r[0], r[1]))
     placed: list[tuple[float, float]] = []
+
+    def place(i: int, s: float, e: float, score: float) -> None:
+        placed.append((s, e))
+        out[i].found_t, out[i].found_end, out[i].found_score = round(max(0.0, s), 2), round(e, 2), round(score, 3)
+
     for score, i, s, e in sorted(hits, reverse=True):
         clash = any(min(e, z) - max(s, a) > OVERLAP_MAX * min(e - s, z - a) for a, z in placed)
         if not clash:
-            placed.append((s, e))
-            out[i].found_t, out[i].found_end, out[i].found_score = round(max(0.0, s), 2), round(e, 2), round(score, 3)
+            place(i, s, e, score)
+    # second pass: the rest, in the gaps
+    while placed:
+        covered = np.zeros(len(env), bool)
+        for s, e in placed:
+            covered[int(max(0, s) * ENV_RATE):int(e * ENV_RATE)] = True
+        best = None
+        for i, t in enumerate(out):
+            if t.found_t is not None:
+                continue
+            r = _match(env, t, covered, GAP_AWAY_S)
+            if r is not None and r[2] >= GAP_MIN and r[2] - r[3] >= GAP_MARGIN and (best is None or r[2] > best[1][2]):
+                best = (i, r)
+        if best is None:
+            break
+        i, (s, e, score, _) = best
+        place(i, s, e, score)
     return out
 
 
