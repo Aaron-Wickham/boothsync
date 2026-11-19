@@ -80,16 +80,17 @@ describe("Tracklist", () => {
 
   it("says when SoundCloud left names out, and shows the engine's reason when a list is refused", async () => {
     show(project({ tracklist: list({ source: "https://soundcloud.com/x/sets/y", complete: false }) }));
-    expect(await screen.findByText("SoundCloud shares only the first few tracks. Connect SoundCloud to read them all.")).toBeInTheDocument();
+    expect(await screen.findByText(/^Only the first \d+ came$/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Connect SoundCloud…" })).toBeInTheDocument();
+    expect(screen.queryByText(/SoundCloud shares only/)).toBeNull(); // the why is the line's tooltip
     await menuItem("Edit…");
     a.setTracklist.mockRejectedValue(new ApiError(400, "invalid_tracklist", "Couldn't reach SoundCloud. Check the connection, or paste the list instead."));
     fireEvent.click(screen.getByRole("button", { name: "Use this tracklist" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach SoundCloud");
   });
 
-  it("connects SoundCloud with the user's key, then offers to read the playlist again; Disconnect forgets it", async () => {
+  it("connects SoundCloud with the user's key from the short-list line, then offers Read again (Disconnect lives in Settings)", async () => {
     a.connectSoundcloud.mockResolvedValue({ ...OFF, connected: true });
-    a.disconnectSoundcloud.mockResolvedValue(OFF);
     a.setTracklist.mockResolvedValue(list());
     const link = "https://soundcloud.com/x/sets/y";
     show(project({ tracklist: list({ source: link, complete: false }) }));
@@ -100,12 +101,13 @@ describe("Tracklist", () => {
     fireEvent.change(screen.getByLabelText("Client Secret"), { target: { value: "s3" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(a.connectSoundcloud).toHaveBeenCalledWith("id1", "s3"));
-    expect(await screen.findByText("SoundCloud connected")).toBeInTheDocument();
-    expect(screen.getByText("Only the first few names came. Read the playlist again from ⋯.")).toBeInTheDocument();
+    // connected: the key row goes, and the short-list line offers Read again
+    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+    await waitFor(() => expect(a.setTracklist).toHaveBeenCalledWith("p1", { url: link }));
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    a.setTracklist.mockClear();
     await menuItem("Read the playlist again");
     await waitFor(() => expect(a.setTracklist).toHaveBeenCalledWith("p1", { url: link }));
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() => expect(a.disconnectSoundcloud).toHaveBeenCalled());
   });
 
   it("hides the SoundCloud row once connected and the list is whole", async () => {
@@ -122,7 +124,7 @@ describe("Tracklist", () => {
     a.addTrackFiles.mockResolvedValue({ id: "j1" } as never);
     const p = project({ master_audio: { path: "/m.wav" } as never });
     const { rerender } = render(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add the track files…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add track files…" }));
     await waitFor(() => expect(a.pick).toHaveBeenCalledWith("tracks"));
     await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/Users/me/Downloads/set"]));
     const job = { id: "j1", kind: "tracks", project_id: "p1", target: null, status: "running", progress: 0.4, message: "Finding TTML", error: null } as const;
