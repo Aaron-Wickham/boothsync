@@ -81,10 +81,10 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
   };
   return (
     <div className="stack-tight">
-      <h3 className="side-sub" ref={head} tabIndex={-1}>
-        Possible new songs
+      <h3 className="side-sub" ref={head} tabIndex={-1} title={MAYBE_HELP}>
+        Maybe a new song
       </h3>
-      <p className="muted help">The sound changes here, but not clearly enough to start a song. New songs become chapters.</p>
+      <p className="sr-only">{MAYBE_HELP}</p>
       <ul className="rows song-maybes" aria-label="Possible new songs">
         {list.map((t) => (
           <li key={t} className="row song-maybe">
@@ -92,11 +92,11 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
               <span aria-hidden="true">▶</span> <span className="mono">{fmtShort(t)}</span>
             </button>
             <span className="grow" />
-            <button type="button" className="btn" disabled={!act} onClick={() => act && answer(act.accept, t)}>
-              New song here
+            <button type="button" className="btn" aria-label="New song here" disabled={!act} onClick={() => act && answer(act.accept, t)}>
+              New song
             </button>
-            <button type="button" className="btn ghost" disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
-              Not a new song
+            <button type="button" className="btn ghost" aria-label="Not a new song" disabled={!act} onClick={() => act && answer(act.dismiss, t)}>
+              No
             </button>
           </li>
         ))}
@@ -106,12 +106,15 @@ function SongMaybes({ a, act }: { a: AnalysisData; act?: SongMaybeActions | null
   );
 }
 
+const MAYBE_HELP = "The sound changes here, but not clearly enough to start a song. New songs become chapters.";
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const EPS = 1e-6;
 
+/** The full facts, for screen readers (the panel shows them as one line). */
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="facts">
+    <dl className="facts sr-only">
       {rows.map(([term, value]) => (
         <div key={term} className="fact">
           <dt>{term}</dt>
@@ -121,6 +124,26 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
     </dl>
   );
 }
+
+/** What the panel shows of an item: its span in mono, then one short line of facts; the full list stays for screen readers. */
+function Brief({ span, line, rows }: { span: string; line?: string; rows: [string, ReactNode][] }) {
+  return (
+    <div className="stack-tight side-brief">
+      <p className="mono muted side-span" aria-hidden="true">
+        {span}
+      </p>
+      {line && (
+        <p className="side-fact" aria-hidden="true">
+          {line}
+        </p>
+      )}
+      <Facts rows={rows} />
+    </div>
+  );
+}
+
+/** "0:10:01 – 0:13:54" (the facts keep the exact times). */
+const shortRange = (a: number, b: number) => `${fmtShort(a)} – ${fmtShort(b)}`;
 
 const mono = (text: string) => <span className="mono">{text}</span>;
 
@@ -170,17 +193,21 @@ function DropBody({ a, d }: { a: AnalysisData; d: EffectiveDrop }) {
   const reasons = dropReasons(d);
   return (
     <>
-      <Facts rows={[["Time", mono(fmtTime(d.t))], ["Bar", String(d.bar)], ...(d.visible && beat ? [["Beat", String(beat.beat_in_bar)] as [string, ReactNode]] : [])]} />
-      <p>
+      <Brief
+        span={fmtShort(d.t)}
+        line={`Bar ${d.bar}${d.visible && beat ? ` · beat ${beat.beat_in_bar}` : ""}`}
+        rows={[["Time", mono(fmtTime(d.t))], ["Bar", String(d.bar)], ...(d.visible && beat ? [["Beat", String(beat.beat_in_bar)] as [string, ReactNode]] : [])]}
+      />
+      <p title={d.visible ? provenance(d) : undefined}>
         {dropDescription(d)} {confidenceText(d)}
-        {d.visible && (
-          <>
-            <br />
-            {provenance(d)}
-          </>
-        )}
+        {d.visible && <span className="sr-only"> {provenance(d)}</span>}
       </p>
-      {!d.visible && <p className="muted">{COPY.possibleConsequence}</p>}
+      {!d.visible && (
+        <p className="muted" title={COPY.possibleConsequenceLong}>
+          {COPY.possibleConsequence}
+          <span className="sr-only"> {COPY.possibleConsequenceLong}</span>
+        </p>
+      )}
       {reasons.length > 0 && (
         <ul className="reasons">
           {reasons.map((r) => (
@@ -205,13 +232,18 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       return <DropBody a={a} d={sel.drop} />;
     case "song": {
       const s = sel.song;
+      const bars = barsIn(a.grid, s.start, s.end);
+      const tempo = songBpmText(a.grid, s);
+      const drops = dropsIn(a, s.start, s.end);
       return (
-        <Facts
+        <Brief
+          span={shortRange(s.start, s.end)}
+          line={[bars ? `Bars ${bars.join("–")}` : null, tempo || null, plural(drops.filter((d) => d.visible).length, "drop")].filter(Boolean).join(" · ")}
           rows={[
             ["Range", mono(fmtRange(s.start, s.end))],
-            ...(barsIn(a.grid, s.start, s.end) ? [["Bars", (barsIn(a.grid, s.start, s.end) ?? []).join("–")] as [string, ReactNode]] : []),
-            ...(songBpmText(a.grid, s) ? [["Tempo", songBpmText(a.grid, s)] as [string, ReactNode]] : []),
-            ["Drops", dropCounts(dropsIn(a, s.start, s.end))],
+            ...(bars ? [["Bars", bars.join("–")] as [string, ReactNode]] : []),
+            ...(tempo ? [["Tempo", tempo] as [string, ReactNode]] : []),
+            ["Drops", dropCounts(drops)],
           ]}
         />
       );
@@ -219,7 +251,9 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
     case "boundary": {
       const bar = barsIn(a.grid, sel.t, a.songs[sel.index].end)?.[0];
       return (
-        <Facts
+        <Brief
+          span={fmtShort(sel.t)}
+          line={bar ? `Bar ${bar}` : undefined}
           rows={[
             ["Time", mono(fmtTime(sel.t))],
             ...(bar ? [["Bar", String(bar)] as [string, ReactNode]] : []),
@@ -233,7 +267,9 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       const bars = barsIn(a.grid, p.start, p.end);
       const energy = energyLevel(a.energy, bars);
       return (
-        <Facts
+        <Brief
+          span={shortRange(p.start, p.end)}
+          line={[p.name ? partLabel({ kind: p.kind, name: null }) : null, bars ? plural(bars[1] - bars[0] + 1, "bar") : null, energy ? `${energy} energy` : null].filter(Boolean).join(" · ") || undefined}
           rows={[
             ...(p.name ? [["Kind", partLabel({ kind: p.kind, name: null })] as [string, ReactNode]] : []),
             ["Range", mono(fmtRange(p.start, p.end))],
@@ -243,27 +279,34 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
         />
       );
     }
-    case "range":
+    case "range": {
+      const bars = barsIn(a.grid, sel.start, sel.end);
       return (
-        <Facts
+        <Brief
+          span={shortRange(sel.start, sel.end)}
+          line={bars ? plural(bars[1] - bars[0] + 1, "bar") : undefined}
           rows={[
             ["Range", mono(fmtRange(sel.start, sel.end))],
-            ...(barsIn(a.grid, sel.start, sel.end) ? [["Bars", barsText(barsIn(a.grid, sel.start, sel.end))] as [string, ReactNode]] : []),
+            ...(bars ? [["Bars", barsText(bars)] as [string, ReactNode]] : []),
           ]}
         />
       );
+    }
     case "unsure":
     case "contested": {
       const [s, e] = sel.span;
+      const n = ((b) => (b ? b[1] - b[0] + 1 : 0))(barsIn(a.grid, s, e));
+      const long = sel.kind === "unsure" ? COPY.beatUnsureLong : COPY.barStartUnsureLong;
       return (
         <>
-          <Facts
-            rows={[
-              ["Range", mono(fmtRange(s, e))],
-              ...(sel.kind === "contested" ? [["Bars", plural(((b) => (b ? b[1] - b[0] + 1 : 0))(barsIn(a.grid, s, e)), "bar")] as [string, ReactNode]] : []),
-            ]}
+          <Brief
+            span={`${shortRange(s, e)}${sel.kind === "contested" ? ` · ${plural(n, "bar")}` : ""}`}
+            rows={[["Range", mono(fmtRange(s, e))], ...(sel.kind === "contested" ? [["Bars", plural(n, "bar")] as [string, ReactNode]] : [])]}
           />
-          <p>{sel.kind === "unsure" ? COPY.beatUnsure : COPY.barStartUnsure}</p>
+          <p title={long}>
+            {sel.kind === "unsure" ? COPY.beatUnsure : COPY.barStartUnsure}
+            <span className="sr-only"> {long}</span>
+          </p>
         </>
       );
     }
@@ -281,12 +324,22 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
   const go = (c: CheckItem) => onSelect({ kind: c.kind, t: c.t }, c.t);
   return (
     <>
-      <div>
-        <p>{`${plural(a.songs.length, "song")}${bpm ? ` · ${bpm}` : ""}`}</p>
-        <p>{`${plural(visible, "drop")} · ${a.drops.length - visible} possible`}</p>
-      </div>
-      {visible === 0 && <p className="muted">{COPY.noDrops}</p>}
-      {a.songs.length === 1 && !(a.song_maybes ?? []).length && !a.tracklist_note && <p className="muted">{COPY.oneSong}</p>}
+      <p className="side-fact" title={`${a.drops.length - visible} possible drops`}>
+        {`${plural(a.songs.length, "song")}${bpm ? ` · ${bpm}` : ""} · ${plural(visible, "drop")}`}
+        <span className="sr-only">{` · ${a.drops.length - visible} possible`}</span>
+      </p>
+      {visible === 0 && (
+        <p className="muted" title={COPY.noDropsLong}>
+          {COPY.noDrops}
+          <span className="sr-only"> {COPY.noDropsLong}</span>
+        </p>
+      )}
+      {a.songs.length === 1 && !(a.song_maybes ?? []).length && !a.tracklist_note && (
+        <p className="muted" title={COPY.oneSongLong}>
+          {COPY.oneSong}
+          <span className="sr-only"> {COPY.oneSongLong}</span>
+        </p>
+      )}
       {a.tracklist_note && <p className="drops-chip">{a.tracklist_note}</p>}
       <SongMaybes a={a} act={songMaybe} />
       {items.length > 0 && (
@@ -347,8 +400,18 @@ function Summary({ a, onSelect, onCheckNext, editsAction, songMaybe }: { a: Anal
           </ul>
         </details>
       )}
-      <p className="muted side-footer">{analysedFooter(a.created_at, a.timings)}</p>
+      <Footer a={a} />
     </>
+  );
+}
+
+/** "Analysed 19 Nov, 06:58" (how long it took is the tooltip). */
+function Footer({ a }: { a: AnalysisData }) {
+  const full = analysedFooter(a.created_at, a.timings);
+  return (
+    <p className="muted side-footer" title={full}>
+      {full.replace(/ · took .*$/, "")}
+    </p>
   );
 }
 
@@ -431,7 +494,7 @@ function TimelineSide(props: Props) {
     body = (
       <>
         <p>{COPY.noBeats}</p>
-        <p className="muted side-footer">{analysedFooter(a.created_at, a.timings)}</p>
+        <Footer a={a} />
       </>
     );
   else if (a && sel)

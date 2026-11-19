@@ -187,7 +187,7 @@ describe("Drops panel: the cards", () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [] }));
     renderScreen();
     await loaded();
-    expect(panel()).toHaveTextContent("No drops found. Put the playhead on one and press D, or make a possible drop a drop.");
+    expect(panel()).toHaveTextContent("No drops yet. Press D on one.");
     expect(within(panel()).queryByRole("button", { name: /Play through/ })).toBeNull();
     expect(btn(/^＋ Mark drop/)).toBeInTheDocument();
   });
@@ -482,7 +482,7 @@ describe("Drops panel: keys and states", () => {
     a.getAnalysis.mockResolvedValue({ status: "pending", detail: "master_offline" });
     a.getProject.mockResolvedValue(withMaster({ master_offline: true }));
     const v2 = renderScreen();
-    await waitFor(() => expect(panel()).toHaveTextContent("Connect the drive with the master audio to analyse the music."));
+    await waitFor(() => expect(panel()).toHaveTextContent("Connect the master's drive to analyse the music."));
     v2.unmount();
     a.getProject.mockResolvedValue(withMaster());
     a.getAnalysis.mockResolvedValue(ready({ grid: { beats: [], tempo: [], unsure: [], repaired: [], contested: [], shifted: [] } }));

@@ -293,7 +293,6 @@ const footageNote = (project: Project, view: EditView): string[] => {
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
 function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, step, ladder }: EditPanelProps) {
   const uid = useId();
-  const [showMix, setShowMix] = useState(false);
   const name = PANEL_NAME[step];
   const onCuts = step === "cuts";
   if (!view)
@@ -345,11 +344,11 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
   const energy = (
     <div className="stack-tight">
-      <div className="row">
+      <div className="row" title={oneCamera || blocked ? undefined : energyHelp(settings.energy)}>
         <span className="muted term">Energy</span>
         <Segmented label="Energy" options={ENERGIES.map((e) => ({ value: e.value as number, label: e.label }))} value={settings.energy} onChange={(v) => a.setEnergy(v as 0.5 | 1 | 2)} disabled={energyOff} describedBy={oneCamera ? reasonIds.energy : bid} />
       </div>
-      {oneCamera ? <Why id={reasonIds.energy}>Needs two cameras with footage.</Why> : !blocked && <p className="muted help">{energyHelp(settings.energy)}</p>}
+      {oneCamera && <Why id={reasonIds.energy}>Needs two cameras with footage.</Why>}
     </div>
   );
   const mix = (
@@ -405,8 +404,12 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         {onCuts && a.genFail && (
           <div className="notice error stack-tight">
             <div className="grow">
-              <p>{edit ? "Couldn't generate the edit. Your last edit is unchanged." : "Couldn't generate the edit. Try again, or check the jobs list."}</p>
-              {a.genFail.detail && <p className="muted">{`Why: ${a.genFail.detail}`}</p>}
+              <p>Couldn't generate the edit.</p>
+              <details className="reason-why warn-more">
+                <summary>Details</summary>
+                <p>{edit ? "Your last edit is unchanged." : "Try again, or check the jobs list."}</p>
+                {a.genFail.detail && <p className="muted">{`Why: ${a.genFail.detail}`}</p>}
+              </details>
             </div>
             <button type="button" className="btn" disabled={!!blocked} aria-describedby={bid} onClick={a.retryGenerate}>
               Try again
@@ -418,7 +421,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
 
         {onCuts && !edit && (
           <div className="stack">
-            {!block && !unreadable && <p className="muted">{`Cuts on the beat, faster into drops, from ${plural(cams.length, "synced camera")}.`}</p>}
+            {!block && energy}
+            {!block && !oneCamera && cams.length > 0 && mix}
             <div className="stack-tight">
               <button
                 type="button"
@@ -440,50 +444,35 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                   )}
                 </Why>
               )}
+              {!block && !unreadable && (
+                <p className="muted generate-note" title={`Cuts on the beat, faster into drops, from ${plural(cams.length, "synced camera")}.`}>
+                  {`From ${plural(cams.length, "camera")}, on the beat`}
+                </p>
+              )}
             </div>
-            {!block && (
-              <>
-                {energy}
-                {showMix ? (
-                  mix
-                ) : (
-                  <div className="row">
-                    <span className="grow muted">{equal ? "Camera mix: equal" : "Camera mix: set"}</span>
-                    <button type="button" className="btn ghost" onClick={() => setShowMix(true)}>
-                      Change
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
           </div>
         )}
 
         {onCuts && edit && (
           <>
             {stale && (
-              <div className="notice stack-tight">
-                <div className="grow stack-tight">
-                  <p>Music, sync or footage check changed since this edit.</p>
-                  <button type="button" className="btn primary" disabled={!!blocked || a.generating} aria-describedby={bid} onClick={a.updateEdit}>
-                    Update edit
-                  </button>
-                  <p className="muted">Locked cuts stay.</p>
-                </div>
+              <div className="notice stale-note row" title="Music, sync or footage check changed since this edit.">
+                <span className="grow">
+                  The music or sync changed<span className="sr-only">: music, sync or footage check changed since this edit.</span>
+                </span>
+                <button type="button" className="btn primary" title="Locked cuts stay." disabled={!!blocked || a.generating} aria-describedby={bid} onClick={a.updateEdit}>
+                  Update edit
+                </button>
               </div>
             )}
             {checking && (
-              <div className="notice stack-tight">
-                <div className="grow stack-tight">
-                  <p className="row">
-                    <span className="wi info" aria-hidden="true">
-                      ⓘ
-                    </span>
-                    <span>{`Checking footage · ${checked} of ${footage.length}`}</span>
-                  </p>
+              <div className="row footage-check" title="Black or blocked footage isn't skipped yet. Update the edit when the check finishes.">
+                <span className="muted">Checking footage</span>
+                <div className="grow">
                   <ProgressBar pct={footage.length ? (checked / footage.length) * 100 : 0} label="Footage check" />
-                  <p className="muted">Black or blocked footage isn't skipped yet. Update the edit when the check finishes.</p>
                 </div>
+                <span className="muted mono">{`${checked} of ${footage.length}`}</span>
+                <span className="sr-only">Black or blocked footage isn't skipped yet. Update the edit when the check finishes.</span>
               </div>
             )}
             {oneCamera && (
@@ -496,6 +485,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
               </p>
             )}
 
+            <div className={stale ? "stale-dim" : undefined}>
             {ladder ? ladder(bid, engineDown) : (
             <>
             <div className="stack-tight">
@@ -518,6 +508,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             {!oneCamera && cams.length > 0 && mix}
             </>
             )}
+            </div>
 
             <p className="muted stats panel-foot" title={`Liveliness ${Math.round(edit.stats.alive)}: how much moves on screen, 0–100.`}>
               {`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats · liveliness ${Math.round(edit.stats.alive)}`}
@@ -623,7 +614,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
           />
           <span className="muted">beats</span>
         </div>
-        <p className="muted help">{rate === null ? autoRateText(part.kind, settings.energy) : `Every ${rate} beats in this part.`}</p>
+        <p className="sr-only">{rate === null ? autoRateText(part.kind, settings.energy) : `Every ${rate} beats in this part.`}</p>
       </div>
       <div className="stack-tight">
         <div className="row">

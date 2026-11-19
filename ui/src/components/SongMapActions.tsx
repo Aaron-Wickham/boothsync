@@ -405,17 +405,17 @@ const toStripItem = () => document.querySelector<HTMLElement>('.song-map [aria-c
 
 function MoveBeat({ label, range, c }: { label: string; range: [number, number]; c: EditCtx }) {
   return (
-    <div className="stack-tight">
-      <h3 className="side-sub">{label}</h3>
-      <div className="row actions">
-        <button type="button" className="btn" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], -1))}>
-          One beat earlier
-        </button>
-        <button type="button" className="btn" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], 1))}>
-          One beat later
-        </button>
-      </div>
-      <p className="muted hint">{MOVE_HELP}</p>
+    <div className="row actions move-beat" role="group" aria-label={label} title={MOVE_HELP}>
+      <h3 className="side-sub move-beat-label">
+        Beat 1<span className="sr-only">{` · ${label}`}</span>
+      </h3>
+      <button type="button" className="btn ghost" aria-label="One beat earlier" title="One beat earlier" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], -1))}>
+        Earlier
+      </button>
+      <button type="button" className="btn ghost" aria-label="One beat later" title="One beat later" onClick={() => c.onEdit(edits.shiftBars(range[0], range[1], 1))}>
+        Later
+      </button>
+      <span className="sr-only">{MOVE_HELP}</span>
     </div>
   );
 }

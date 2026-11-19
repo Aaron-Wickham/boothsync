@@ -265,7 +265,9 @@ describe("Song map: summary and keys", () => {
       "Song 2 · Drop 1: bar start unsure",
     ].forEach((name, i) => expect(rows[i]).toHaveAccessibleName(name)); // the ▲ / ┈ glyphs are aria-hidden
     expect(side()).toHaveTextContent("Beat unsure: 0:31 in 1 stretch");
-    expect(side()).toHaveTextContent("Analysed 17 Nov, 21:14 · took 2:31");
+    expect(side()).toHaveTextContent("Analysed 17 Nov, 21:14");
+    expect(side()).not.toHaveTextContent("took 2:31"); // how long it took is the footer's tooltip
+    expect(side().querySelector(".side-footer")).toHaveAttribute("title", "Analysed 17 Nov, 21:14 · took 2:31");
     expect(side()).not.toHaveTextContent("Your edits");
   });
 
@@ -387,7 +389,7 @@ describe("Song map: analysis states", () => {
     view({ status: "running", job_id: "a1", progress: 0.42, message: "Separating stems (3/8)" });
     a.projectJobs.mockResolvedValue([job("a1", { kind: "analyze", status: "running", progress: 0.42, message: "Separating stems (3/8)" })]);
     renderScreen();
-    expect(await within(await stripReady()).findByText("Analysing the music. The map appears here when it's done.")).toBeInTheDocument();
+    expect(await within(await stripReady()).findByText("Analysing the music…")).toBeInTheDocument();
     expect(head()).toHaveTextContent("Analysing… 42%");
     expect(within(side()).getByRole("progressbar", { name: "Music analysis" })).toHaveAttribute("aria-valuenow", "42");
     expect(side()).toHaveTextContent("Separating stems (3/8)");
@@ -417,7 +419,7 @@ describe("Song map: analysis states", () => {
     expect(strip()).toHaveClass("dim");
     expect(within(head()).getByText("Out of date")).toHaveClass("badge", "review");
     expect(within(strip()).getByText(/Master changed\./)).toBeInTheDocument();
-    expect(side()).toHaveTextContent("The master changed since this analysis. Showing the previous analysis, read-only. Your edits are kept and re-applied.");
+    expect(side()).toHaveTextContent("Master changed: this is the old map, read-only. Your edits come back after the new analysis.");
     const rerun = within(side()).getByRole("button", { name: "Re-run analysis" });
     expect(rerun).toHaveClass("btn", "primary");
     fireEvent.click(rerun);
@@ -463,7 +465,7 @@ describe("Song map: analysis states", () => {
     a.getProject.mockResolvedValue(withMaster({ master_offline: true }));
     view({ status: "pending", detail: "master_offline" });
     renderScreen();
-    expect(await within(await stripReady()).findByText("Connect the drive with the master audio to analyse the music.")).toBeInTheDocument();
+    expect(await within(await stripReady()).findByText("Connect the master's drive to analyse the music.")).toBeInTheDocument();
     expect(head()).toHaveTextContent("Master offline");
   });
 

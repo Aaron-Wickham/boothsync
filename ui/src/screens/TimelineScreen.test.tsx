@@ -429,13 +429,15 @@ describe("Timeline: video grid", () => {
 });
 
 describe("Timeline: transport and seeking", () => {
-  it("reads drop-frame timecode at the project fps, with the duration and fps", async () => {
+  it("reads drop-frame timecode at the project fps; the duration is short, its frames and the fps on hover", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
     expect(readout()).toHaveTextContent("00:00:00;00");
     expect(readout()).toHaveAttribute("aria-live", "off");
-    expect(screen.getByText(`/ ${formatTimecode(2000, FPS)}`)).toBeInTheDocument();
-    expect(screen.getByText("29.97 fps")).toBeInTheDocument();
+    expect(readout()).toHaveAttribute("title", "Timecode at 29.97 fps");
+    expect(screen.getByText("/ 33:20")).toBeInTheDocument();
+    expect(screen.getByText(`/ ${formatTimecode(2000, FPS)} · 29.97 fps`)).toHaveClass("sr-only");
+    expect(screen.queryByText("29.97 fps")).toBeNull();
   });
 
   it("click on a lane seeks the master and every follower", async () => {
@@ -1125,9 +1127,9 @@ describe("Timeline: Show toggles on the transport", () => {
   beforeEach(() => a.getAnalysis.mockResolvedValue(ready()));
   const parts = () => screen.getByTestId("parts-row");
 
-  it("View › Suggested drops (n) is off at first; on, it draws the possible drops", async () => {
+  it("the Suggestions chip (Suggested drops (n)) is off at first; on, it draws the possible drops", async () => {
     renderScreen();
-    await screen.findByRole("button", { name: "View options" });
+    await screen.findByRole("group", { name: "View" });
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(viewIsOn("Suggested drops (1)")).toBe(false);
     expect(parts().querySelector(".drop-flag.possible")).toBeNull();
@@ -1139,9 +1141,9 @@ describe("Timeline: Show toggles on the transport", () => {
     expect(parts().querySelector(".drop-flag.possible")).toBeNull();
   });
 
-  it("View › Beat warnings is off at first; on, it draws the beat unsure and bar start unsure marks", async () => {
+  it("the Beat warnings chip is off at first; on, it draws the beat unsure and bar start unsure marks", async () => {
     renderScreen();
-    await screen.findByRole("button", { name: "View options" });
+    await screen.findByRole("group", { name: "View" });
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(viewIsOn("Beat warnings")).toBe(false);
     expect(within(parts()).queryByRole("button", { name: /^Beat unsure/ })).toBeNull();
@@ -1159,7 +1161,8 @@ describe("Timeline: Show toggles on the transport", () => {
           <App />
         </MemoryRouter>,
       );
-      expect(await screen.findByRole("button", { name: "View options" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: /^Suggested drops/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Beat warnings" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
       unmount();
     }
