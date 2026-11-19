@@ -126,8 +126,13 @@ describe("Cuts panel: whole set", () => {
     expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
     expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line under Energy
     expect(p.getByRole("slider", { name: "Cam 1 Wide target" })).toBeInTheDocument();
-    const types = within(p.getByRole("list", { name: "Section types" })).getAllByRole("button").map((b) => b.textContent);
-    expect(types).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
+    // the section types are tiles: a short name and value, the full line as each one's name
+    const tiles = within(p.getByRole("list", { name: "Cut every (beats)" })).getAllByRole("button");
+    expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
+    expect(tiles.map((b) => b.textContent)).toEqual(["Intro16", "Groove8", "Build16→2", "Drop8", "Mix16"]);
+    // one quiet footer: cuts, median length and liveliness on one line
+    expect(p.getByText(/^\d+ cuts? · median \d+ beats · liveliness \d+$/)).toBeInTheDocument();
+    expect(p.queryByText(/How much moves on screen/)).toBeNull();
     expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
     // the panel has no amber of its own while an edit is ready: the strip's ▶ Watch Drop is it
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
@@ -154,7 +159,8 @@ describe("Cuts panel: whole set", () => {
     fireEvent.click(p.getByRole("button", { name: "All drops · every 8 beats" }));
     expect(crumbNames(p)).toEqual(["Whole set", "All drops"]);
     expect(current(p)).toHaveTextContent("All drops");
-    expect(p.getByText("1 drop · 2 cuts. Changes here apply to every drop.")).toBeInTheDocument();
+    expect(p.getByText("1 drop · 2 cuts")).toHaveAttribute("title", "Changes here apply to every drop.");
+    expect(p.queryByText("null")).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Whole set" }));
     expect(crumbNames(p)).toEqual(["Whole set"]);
   });
@@ -163,14 +169,14 @@ describe("Cuts panel: whole set", () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, part_overrides: [{ t: 410, ratios: { c1: 80, c2: 20 } }] }));
     renderScreen();
     const p = await panel();
-    const num = p.getByRole("spinbutton", { name: "Cam 1 Wide target percent" });
-    fireEvent.change(num, { target: { value: "70" } });
-    fireEvent.keyDown(num, { key: "Enter" });
+    const bar = p.getByRole("slider", { name: "Cam 1 Wide target" });
+    fireEvent.change(bar, { target: { value: "70" } });
+    fireEvent.keyDown(bar, { key: "Enter" });
     expect(await p.findByText("Drop 1 · Song 1 has its own setting (80 / 20).")).toBeInTheDocument();
     expect(a.patchEditSettings).not.toHaveBeenCalled();
     fireEvent.click(p.getByRole("button", { name: "Change it too" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(1));
-    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 70, c2: 50 }, kind_overrides: {}, song_overrides: [], part_overrides: [] });
+    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 70, c2: 30 }, kind_overrides: {}, song_overrides: [], part_overrides: [] });
   });
 });
 

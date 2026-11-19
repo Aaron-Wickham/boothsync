@@ -15,7 +15,7 @@ import { shotsIn, type EditActions } from "../../lib/useEditActions";
 import type { SaveDefaults } from "../../lib/useSaveDefaults";
 import { Why } from "../EditControls";
 import { Asked, type Asker } from "../cuts/Ask";
-import { Refused, Source, useLadderScope } from "../cuts/controls";
+import { KindTiles, Refused, Source, useLadderScope } from "../cuts/controls";
 import { Info, MotionControl, PreviewSwitch } from "./controls";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -87,16 +87,19 @@ function AskedControl({ c, r, level, send, source }: { c: MotionCtx; r: MotionRe
   );
 }
 
-/** "All drops · zoom in 6%", "All builds · Motion off · custom" */
-function kindRowText(k: PartKind, c: MotionCtx): string {
+/** A section type's tile: "Drop 6%", "Build Off"; its full name "All drops · zoom in 6%", "All builds · Motion off · custom". */
+function kindTile(k: PartKind, c: MotionCtx) {
   const r = resultAt(c, { kind: "kind", part: k });
   const z = r.zoom.startsWith("Zoom") ? `z${r.zoom.slice(1)}` : r.zoom;
-  return `${kindName(k)} · ${z}${c.fx.kinds[k] ? " · custom" : ""}`;
+  const pct = r.zoom.match(/(under 1%|\d+%)/)?.[1];
+  const value = !r.setting.on || !pct ? (r.zoom === "Mixed" ? "Mixed" : "Off") : /zoom out/i.test(r.zoom) ? `out ${pct}` : pct;
+  const own = !!c.fx.kinds[k];
+  return { kind: k, name: kindWord(k), value, own, label: `${kindName(k)} · ${z}${own ? " · custom" : ""}` };
 }
 
 // ---- whole set ----------------------------------------------------------------------------------------
 
-export function SetLevel({ c, defaults, engineDown, noEdit }: { c: MotionCtx; defaults: SaveDefaults; engineDown: boolean; noEdit?: ReactNode }) {
+export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: SaveDefaults; engineDown?: boolean; noEdit?: ReactNode }) {
   const uid = useId();
   const level: Level = { kind: "set" };
   const r = resultAt(c, level);
@@ -109,42 +112,17 @@ export function SetLevel({ c, defaults, engineDown, noEdit }: { c: MotionCtx; de
       <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
       {noEdit}
       {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
-      {kinds.length > 0 && (
-        <div className="stack-tight">
-          <h3 className="side-sub" id={`${uid}-types`}>
-            Section types
-          </h3>
-          <ul className="rows kind-list" aria-labelledby={`${uid}-types`}>
-            {kinds.map((k) => (
-              <li key={k}>
-                <button type="button" className="btn ghost kind-row" onClick={() => c.onLevel({ kind: "kind", part: k })}>
-                  {kindRowText(k, c)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <PreviewSwitch actions={c.actions} />
-      {!clip && (
-        <div className="stack-tight">
-          <button type="button" className="btn ghost" disabled={engineDown || defaults.state === "saving"} aria-describedby={`${uid}-defaults`} onClick={defaults.save}>
-            Use these settings for new projects
+      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom in" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
+      {/* a clip's panel has no head of its own: its eye sits here */}
+      {clip && <PreviewSwitch actions={c.actions} />}
+      {/* the ⋯ menu's "Use these settings for new projects" failed: say so where it can be tried again */}
+      {!clip && defaults?.state === "failed" && (
+        <p className="save-state danger-text">
+          Not saved for new projects.{" "}
+          <button type="button" className="btn ghost inline-btn danger-text" onClick={defaults.save}>
+            Try again
           </button>
-          {defaults.state === "saved" && (
-            <p id={`${uid}-defaults`} className="muted help">
-              Saved for new projects.
-            </p>
-          )}
-          {defaults.state === "failed" && (
-            <p className="save-state danger-text">
-              Not saved.{" "}
-              <button type="button" className="btn ghost inline-btn danger-text" onClick={defaults.save}>
-                Try again
-              </button>
-            </p>
-          )}
-        </div>
+        </p>
       )}
     </div>
   );
@@ -162,7 +140,7 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
     <div className="stack cuts-level motion-level">
       <div className="stack-tight">
         <h3 className="cuts-title">{kindName(kind)}</h3>
-        <p className="muted">{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}. Changes here apply to every ${one}.`}</p>
+        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}`}</p>
       </div>
       <AskedControl
         c={c}
@@ -171,7 +149,6 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
         send={(next, cover) => c.actions.motionKind(kind, next, cover)}
         source={<Source text={r.text} note={r.note} onReset={() => c.actions.motionKind(kind, null)} disabled={c.disabled} describedBy={c.describedBy} />}
       />
-      null
     </div>
   );
 }

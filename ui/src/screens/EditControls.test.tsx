@@ -254,7 +254,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
     for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
-    expect(p.getByText("Liveliness 58")).toBeInTheDocument();
+    expect(p.getByText("1 cut · median 4 beats · liveliness 58")).toBeInTheDocument();
   });
 
   it("while the footage check runs: progress and the note, and Generate is still allowed", async () => {
@@ -287,60 +287,69 @@ describe("Edit panel: Energy and the camera mix", () => {
     expect(await p.findByRole("button", { name: "All drops · every 4 beats" })).toBeInTheDocument();
   });
 
-  it("a ratio change commits on release and shows the actual share it gives; the total is scaled", async () => {
+  it("a divider moves share between its two cameras and commits on release; the bar shows the actual share it gives", async () => {
+    const after = { ...settings, ratios: { c1: 40, c2: 60 } };
     const view = mkView({
-      settings: { ...settings, ratios: { c1: 40, c2: 50 } },
-      edit: mkEdit(SHOTS, { settings: { ...settings, ratios: { c1: 40, c2: 50 } }, stats: { alive: 64, shots: 5, median_shot_beats: 8, shares: [{ camera_id: "c1", target: 0.44, actual: 0.38, no_footage_s: 0 }, { camera_id: "c2", target: 0.56, actual: 0.55, no_footage_s: 0 }] } }),
+      settings: after,
+      edit: mkEdit(SHOTS, { settings: after, stats: { alive: 64, shots: 5, median_shot_beats: 8, shares: [{ camera_id: "c1", target: 0.4, actual: 0.38, no_footage_s: 0 }, { camera_id: "c2", target: 0.6, actual: 0.62, no_footage_s: 0 }] } }),
     });
     a.patchEditSettings.mockResolvedValue(view);
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Equal mix")).toBeInTheDocument();
+    // two cameras: one divider, named for the camera on its left; no number boxes, no totals
+    expect(p.getAllByRole("slider")).toHaveLength(1);
+    expect(p.queryByRole("spinbutton")).toBeNull();
+    expect(p.queryByText(/Total/)).toBeNull();
     const s1 = slider("Cam 1 Wide target");
+    expect(s1).toHaveValue("50");
     fireEvent.pointerDown(s1);
     fireEvent.change(s1, { target: { value: "40" } });
     expect(a.patchEditSettings).not.toHaveBeenCalled(); // never per pixel
     fireEvent.pointerUp(s1);
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 40, c2: 50 } }));
-    // 38% is within 3 of the 40% asked: the row shows only the ask (the share is in the slider's value text)
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 40, c2: 60 } }));
+    // 38% is within 3 of the 40% asked: only the ask shows (the share is in the slider's value text)
     await waitFor(() => expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 38 percent"));
-    expect(within(p.getByTestId("mix-c1")).queryByText(/In the cut now/)).toBeNull();
-    expect(p.getByText(/Total 90%/)).toHaveTextContent("scaled to 100%");
-    expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 38 percent");
+    expect(p.queryByText(/in the cut now/)).toBeNull();
   });
 
-  it("an arrow-key change commits 400 ms after the last key; a typed number on Enter", async () => {
-    a.patchEditSettings.mockResolvedValue(mkView());
+  it("a mix that doesn't add up to 100 shows as its shares of 100; a share far off the ask says so", async () => {
+    const st = { ...settings, ratios: { c1: 40, c2: 60 } };
+    const shares = [{ camera_id: "c1", target: 0.4, actual: 0.3, no_footage_s: 0 }, { camera_id: "c2", target: 0.6, actual: 0.7, no_footage_s: 0 }];
+    a.getEdit.mockResolvedValue(mkView({ settings: { ...settings, ratios: { c1: 20, c2: 30 } }, edit: mkEdit(SHOTS, { settings: st, stats: { alive: 64, shots: 5, median_shot_beats: 8, shares } }) }));
     renderScreen();
     const p = within(await panel());
+    expect(slider("Cam 1 Wide target")).toHaveValue("40");
+    expect(slider("Cam 1 Wide target")).toHaveAttribute("aria-valuetext", "40 percent, actual 30 percent");
+    expect(p.getByText("Cam 1 in the cut now: 30%")).toBeInTheDocument();
+  });
+
+  it("an arrow-key change commits 400 ms after the last key", async () => {
+    a.patchEditSettings.mockResolvedValue(mkView());
+    renderScreen();
+    await panel();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const s2 = slider("Cam 2 DJ face target");
-    fireEvent.change(s2, { target: { value: "55" } });
+    const s1 = slider("Cam 1 Wide target");
+    fireEvent.change(s1, { target: { value: "55" } });
     act(() => void vi.advanceTimersByTime(300));
-    fireEvent.change(s2, { target: { value: "60" } });
+    fireEvent.change(s1, { target: { value: "60" } });
     act(() => void vi.advanceTimersByTime(300));
     expect(a.patchEditSettings).not.toHaveBeenCalled();
     await act(async () => void vi.advanceTimersByTime(150));
     expect(a.patchEditSettings).toHaveBeenCalledTimes(1);
-    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 50, c2: 60 } });
+    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: { c1: 60, c2: 40 } });
     vi.useRealTimers();
-    const n1 = p.getByRole("spinbutton", { name: "Cam 1 Wide target percent" });
-    fireEvent.change(n1, { target: { value: "30" } });
-    fireEvent.keyDown(n1, { key: "Enter" });
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenLastCalledWith("p1", { ratios: { c1: 30, c2: 50 } }));
   });
 
-  it("explains an off-target share (coverage), and Reset to equal clears the mix", async () => {
+  it("explains an off-target share (coverage); resetting the mix lives in the ⋯ menu", async () => {
     const shares = [{ camera_id: "c1", target: 0.5, actual: 0.7, no_footage_s: 0 }, { camera_id: "c2", target: 0.5, actual: 0.3, no_footage_s: 0 }];
     a.getEdit.mockResolvedValue(mkView({ settings: { ...settings, ratios: { c1: 50, c2: 50 } }, edit: mkEdit(SHOTS, { stats: { alive: 64, shots: 5, median_shot_beats: 8, shares } }) }));
-    a.patchEditSettings.mockResolvedValue(mkView());
     renderScreen();
     const p = within(await panel());
     // Cam 2 has footage from 50 s to 1550 s of 2000 s: 75%
-    expect(within(p.getByTestId("mix-c2")).getByText("Has footage for 75% of the set.")).toBeInTheDocument();
-    expect(slider("Cam 2 DJ face target")).toHaveAttribute("aria-describedby");
-    fireEvent.click(p.getByRole("button", { name: "Reset to equal" }));
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { ratios: {} }));
+    const reason = p.getAllByText("Has footage for 75% of the set.").find((el) => el.closest(".mix-reason"));
+    expect(reason).toBeTruthy();
+    expect(reason!.closest(".mix-reason")).toHaveAttribute("id");
+    expect(p.queryByRole("button", { name: "Reset to equal" })).toBeNull();
   });
 });
 
@@ -605,25 +614,25 @@ describe("Section level (was the part inspector additions)", () => {
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, rate: 8 }] }));
   });
 
-  it("Camera mix: Custom seeds the section's mix from the project mix; Re-roll this section", async () => {
+  it("Camera mix: Own mix seeds the section's mix from the project mix; Re-roll this section", async () => {
     a.patchEditSettings.mockResolvedValue(mkView());
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     const s = await selectBuild();
-    expect(s.getByRole("radio", { name: "Project mix" })).toBeChecked();
-    fireEvent.click(within(s.getByRole("radiogroup", { name: "Camera mix" })).getByRole("radio", { name: "Custom" }));
+    expect(s.getByRole("radio", { name: "Set mix" })).toBeChecked();
+    fireEvent.click(within(s.getByRole("radiogroup", { name: "Camera mix" })).getByRole("radio", { name: "Own mix" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, ratios: { c1: 50, c2: 50 } }] }));
     fireEvent.click(s.getByRole("button", { name: "Re-roll this section" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 410 } }));
   });
 
-  it("an existing override shows: the rate selected and the custom mix rows", async () => {
+  it("an existing override shows: the rate selected and the own mix bar", async () => {
     const st = { ...settings, part_overrides: [{ t: 305, rate: 4 as const, ratios: { c1: 70, c2: 30 } }] };
     a.getEdit.mockResolvedValue(mkView({ settings: st, edit: mkEdit(SHOTS, { settings: st }) }));
     renderScreen();
     const s = await selectBuild();
     expect(s.getByRole("radio", { name: "4" })).toBeChecked();
-    expect(within(s.getByRole("radiogroup", { name: "Camera mix" })).getByRole("radio", { name: "Custom" })).toBeChecked();
+    expect(within(s.getByRole("radiogroup", { name: "Camera mix" })).getByRole("radio", { name: "Own mix" })).toBeChecked();
     expect(s.getByRole("slider", { name: "Cam 1 Wide target" })).toHaveValue("70");
   });
 });
@@ -762,7 +771,7 @@ describe("Keys and pending changes", () => {
     fireEvent.change(side.getByRole("slider", { name: "Cam 1 Wide target" }), { target: { value: "60" } });
     expect(a.patchEditSettings).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Groove, Song 1/ })); // another part: the mix goes away
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 30 } }] }));
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 40 } }] }));
   });
 
   it("a pending mix change commits to its own part when another part with a custom mix is chosen", async () => {
@@ -777,7 +786,7 @@ describe("Keys and pending changes", () => {
     expect(a.patchEditSettings).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Groove, Song 1/ })); // the next part's mix is custom too
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(1));
-    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 30 } }, { t: 605, ratios: { c1: 20, c2: 80 } }] });
+    expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 305, ratios: { c1: 60, c2: 40 } }, { t: 605, ratios: { c1: 20, c2: 80 } }] });
     expect(within(await panel()).getByRole("slider", { name: "Cam 1 Wide target" })).toHaveValue("20");
   });
 

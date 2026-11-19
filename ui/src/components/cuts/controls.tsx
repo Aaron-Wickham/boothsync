@@ -1,6 +1,6 @@
-/** The pieces every level of the Cuts panel shares: Cut every, the source line, Project mix / Custom, a button with its reason. */
+/** The pieces every level of the Cuts panel shares: Cut every, the source line, Set mix / Own mix, a button with its reason. */
 import { createContext, useContext, useId, type ReactNode } from "react";
-import type { AnalysisData } from "../../api/types";
+import type { AnalysisData, PartKind } from "../../api/types";
 import { reachable, reachReason } from "../../lib/cutsEdit";
 import { scopeWords, type LadderScope } from "../../lib/ladder";
 import { PART_RATES } from "../../lib/editPanel";
@@ -17,15 +17,30 @@ const RESET = " · ↺ Reset";
 export const LadderScopeContext = createContext<{ scope: LadderScope; data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null }>({ scope: "set", data: null });
 export const useLadderScope = () => useContext(LadderScopeContext).scope;
 
-/** "Cut every 8 beats · from all drops"; a custom value's line ends in a real ↺ Reset button. */
-export function Source({ text: raw, note, onReset, disabled, describedBy }: { text: string; note?: string; onReset?: () => void; disabled?: boolean; describedBy?: string }) {
+/** "from Whole set" → "Same as the whole set"; null when the line names no level above. */
+export function sameAsWords(text: string): string | null {
+  const m = text.match(/· from ([^·]+?)\s*(?:·|$)/);
+  if (!m) return null;
+  const from = m[1].trim();
+  return `Same as ${/^whole /i.test(from) ? `the ${from.toLowerCase()}` : /^all /i.test(from) ? from.toLowerCase() : from}`;
+}
+
+/**
+ * Where a value comes from, said short: "Own setting · ↺ Reset" for a level's own value, "Same as the whole
+ * set" for one it follows (`quiet`: nothing shown, the control already says it). The full line
+ * ("Cut every 8 beats · from all drops") stays for screen readers and as the tooltip.
+ */
+export function Source({ text: raw, note, onReset, disabled, describedBy, quiet }: { text: string; note?: string; onReset?: () => void; disabled?: boolean; describedBy?: string; quiet?: boolean }) {
   const { scope, data } = useContext(LadderScopeContext);
   const text = scopeWords(raw, scope, data);
   const custom = text.endsWith(RESET);
   const body = custom ? text.slice(0, -RESET.length) : text;
+  const full = note ? `${body} · ${note}` : body;
+  const short = custom ? "Own setting" : quiet ? null : sameAsWords(body);
   return (
-    <p className="muted help source row wrap">
-      <span>{note ? `${body} · ${note}` : body}</span>
+    <p className="muted help source row wrap" title={full}>
+      {short && <span aria-hidden="true">{short}</span>}
+      <span className="sr-only">{full}</span>
       {custom && onReset && (
         <button type="button" className="btn ghost inline-btn" disabled={disabled} aria-describedby={describedBy} onClick={onReset}>
           ↺ Reset
@@ -58,7 +73,7 @@ export function RateRow({ label = "Cut every", auto, value, onPick, disabled, de
   );
 }
 
-/** "Camera mix": Project mix / Custom, and the custom mix's rows. */
+/** "Cameras": Set mix / Own mix, and the own mix's bar. */
 export function MixChoice({
   custom,
   values,
@@ -91,31 +106,57 @@ export function MixChoice({
   const one = `${uid}-onecam`;
   return (
     <div className="stack-tight">
-      <h3 className="side-sub">Camera mix</h3>
-      <Segmented<boolean | null>
-        label="Camera mix"
-        options={[
-          { value: false, label: "Project mix" },
-          { value: true, label: "Custom" },
-        ]}
-        value={custom}
-        onChange={(v) => (v ? onCustom() : onProject())}
-        disabled={disabled || oneCam}
-        describedBy={oneCam ? one : describedBy}
-      />
+      <div className="row">
+        <span className="muted term">Cameras</span>
+        <Segmented<boolean | null>
+          label="Camera mix"
+          options={[
+            { value: false, label: "Set mix", title: "The camera mix of the level above" },
+            { value: true, label: "Own mix" },
+          ]}
+          value={custom}
+          onChange={(v) => (v ? onCustom() : onProject())}
+          disabled={disabled || oneCam}
+          describedBy={oneCam ? one : describedBy}
+        />
+      </div>
       {oneCam && <Why id={one}>Needs two cameras with footage.</Why>}
+      {custom && cams.length > 0 && <MixEditor label="" idBase={uid} cams={cams} values={values} equal={false} disabled={disabled} describedBy={describedBy} scope={scope} getScope={getScope} onCommit={onCommit} />}
       {source}
-      {custom && cams.length > 0 && <MixEditor idBase={uid} cams={cams} values={values} equal={false} disabled={disabled} describedBy={describedBy} scope={scope} getScope={getScope} onCommit={onCommit} />}
+    </div>
+  );
+}
+
+/**
+ * The section types as small tiles, two across: "Drop  8". Each opens its level; its name for screen readers
+ * is the full line ("All drops · every 8 beats · custom"). A type with its own setting has an accent edge.
+ */
+export function KindTiles({ id, title, tiles, onOpen }: { id: string; title: string; tiles: { kind: PartKind; name: string; value: string; label: string; own: boolean }[]; onOpen: (k: PartKind) => void }) {
+  return (
+    <div className="stack-tight">
+      <h3 className="side-sub" id={id}>
+        {title}
+      </h3>
+      <ul className="kind-tiles" aria-labelledby={id}>
+        {tiles.map((t) => (
+          <li key={t.kind}>
+            <button type="button" className={`kind-tile${t.own ? " own" : ""}`} aria-label={t.label} title={t.label} onClick={() => onOpen(t.kind)}>
+              <span className="kind-tile-name">{t.name}</span>
+              <span className="kind-tile-value mono">{t.value}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 /** A button with its disabled reason as text beside it (never only a tooltip). */
-export function ReasonButton({ label, reason, blockedId, onClick }: { label: string; reason: string | null; blockedId?: string; onClick: () => void }) {
+export function ReasonButton({ label, reason, blockedId, onClick, quiet }: { label: string; reason: string | null; blockedId?: string; onClick: () => void; quiet?: boolean }) {
   const id = useId();
   return (
     <div className="stack-tight">
-      <button type="button" className="btn" disabled={!!blockedId || !!reason} aria-describedby={blockedId ?? (reason ? id : undefined)} onClick={onClick}>
+      <button type="button" className={quiet ? "btn ghost" : "btn"} disabled={!!blockedId || !!reason} aria-describedby={blockedId ?? (reason ? id : undefined)} onClick={onClick}>
         {label}
       </button>
       {reason && !blockedId && <Why id={id}>{reason}</Why>}

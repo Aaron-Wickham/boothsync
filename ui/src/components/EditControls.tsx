@@ -11,13 +11,11 @@ import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import {
   autoRateText,
   clampPercent,
-  clampTyped,
   ENERGIES,
   energyHelp,
   equalPercent,
   generateBlock,
   mixReason,
-  mixTotal,
   partOverrideAt,
   PART_RATES,
   plural,
@@ -26,11 +24,11 @@ import {
 import { recordingLabel, labelText } from "../lib/recordingLabel";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../lib/useEditActions";
 import { Segmented, type RadioOption } from "../ui/Segmented";
-import CamChip from "./CamChip";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
 import { roleLabel } from "./Lane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
+import { PreviewSwitch } from "./motion/controls";
 
 /** A camera in the mix. */
 export interface MixCam {
@@ -81,26 +79,44 @@ interface MixProps {
   /** the project this mix belongs to, and the project now: a pending change is flushed on unmount only for the same one */
   scope: string;
   getScope: () => string;
+  /** the word before the bar ("Cameras"); "" leaves the space empty (under a Set mix / Own mix choice) */
+  label?: string;
 }
 
-/** `.mix`: one row per camera. Sliders are independent; the total shows and "scaled to 100%" says what the engine does. */
-export function MixEditor({ cams, values, equal, shares, notes = [], coverage = {}, locks = false, disabled, onCommit, onReset, idBase, describedBy, scope, getScope }: MixProps) {
+/** Each camera's share of 100, rounded, the last one taking the rounding (the bar always fills). */
+export function normalizeMix(cams: { id: string }[], values: Record<string, number>): Record<string, number> {
+  const raw = cams.map((c) => Math.max(0, values[c.id] ?? 0));
+  const total = raw.reduce((a, b) => a + b, 0);
+  const out: Record<string, number> = {};
+  let left = 100;
+  cams.forEach((c, i) => {
+    const v = i === cams.length - 1 ? left : total ? Math.round((raw[i] / total) * 100) : Math.round(100 / cams.length);
+    out[c.id] = Math.max(0, v);
+    left -= out[c.id];
+  });
+  return out;
+}
+
+/**
+ * `.mix`: one bar split between the cameras. Each divider is a slider (its value is where it sits, 0–100):
+ * drag it, or arrow keys in steps of 5. A change commits on release / ↵ / blur / 400 ms after the last
+ * arrow key (Ruling 12). Under the bar, only what needs saying: a share far off the ask, and why.
+ */
+export function MixEditor({ cams, values, equal, shares, notes = [], coverage = {}, locks = false, disabled, onCommit, onReset, idBase, describedBy, scope, getScope, label = "Cameras" }: MixProps) {
   const [draft, setDraft] = useState<Record<string, number> | null>(null);
-  const [typing, setTyping] = useState<{ id: string; text: string } | null>(null);
   const draftRef = useRef<Record<string, number> | null>(null);
   const timer = useRef(0);
   const down = useRef(false);
   const live = useRef({ values, onCommit, getScope });
   live.current = { values, onCommit, getScope };
-  const cur = draft ?? values;
+  const cur = draft ?? normalizeMix(cams, values);
 
   const commit = (v: Record<string, number> | null) => {
     window.clearTimeout(timer.current);
     draftRef.current = null;
     setDraft(null);
-    setTyping(null);
     if (!v) return;
-    const base = live.current.values;
+    const base = normalizeMix(cams, live.current.values);
     if (cams.every((c) => v[c.id] === base[c.id])) return; // nothing changed
     live.current.onCommit(v);
   };
@@ -114,10 +130,18 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
     [scope],
   );
 
-  const slide = (id: string, value: number) => {
-    const next = { ...(draftRef.current ?? values), [id]: value };
-    draftRef.current = next;
-    setDraft(next);
+  // where each divider sits: the running total up to and including camera i
+  const cum = cams.map((_, i) => cams.slice(0, i + 1).reduce((a, c) => a + (cur[c.id] ?? 0), 0));
+  const move = (i: number, x: number) => {
+    const lo = i === 0 ? 0 : cum[i - 1];
+    const hi = i + 1 < cams.length - 1 ? cum[i + 1] : 100;
+    const at = Math.min(hi, Math.max(lo, clampPercent(x)));
+    const next = [...cum];
+    next[i] = at;
+    const v: Record<string, number> = {};
+    cams.forEach((c, k) => (v[c.id] = (k === cams.length - 1 ? 100 : next[k]) - (k === 0 ? 0 : next[k - 1])));
+    draftRef.current = v;
+    setDraft(v);
     window.clearTimeout(timer.current);
     if (!down.current) timer.current = window.setTimeout(() => commit(draftRef.current), COMMIT_MS); // keys: 400 ms after the last one
   };
@@ -133,72 +157,67 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
-  const typed = (id: string) => {
-    if (typing?.id !== id) return;
-    const n = Number(typing.text);
-    if (typing.text.trim() === "" || !Number.isFinite(n)) {
-      setTyping(null);
-      return;
-    }
-    commit({ ...cur, [id]: clampTyped(n) });
-  };
 
-  const total = mixTotal(cams.map((c) => cur[c.id] ?? 0));
+  const info = cams.map((c) => {
+    const share = shares?.[c.id];
+    const actual = share ? Math.round(share.actual * 100) : null;
+    const reason = share ? mixReason(share, { notes, coverage: coverage[c.id] ?? 1, locks }) : null;
+    return { c, actual, reason, name: `${c.label} ${roleLabel(c.role)}`, reasonId: `${idBase}-${c.id}-why` };
+  });
+  const notesShown = info.filter((x) => x.reason || (x.actual !== null && Math.abs(x.actual - (cur[x.c.id] ?? 0)) >= 3));
   return (
     <div className="mix">
-      <div className="mix-head">
-        <h3 className="side-sub grow">Camera mix</h3>
-      </div>
-      <ul className="rows mix-rows">
-        {cams.map((c) => {
-          const share = shares?.[c.id];
-          const actual = share ? Math.round(share.actual * 100) : null;
-          const reason = share ? mixReason(share, { notes, coverage: coverage[c.id] ?? 1, locks }) : null;
-          const name = `${c.label} ${roleLabel(c.role)}`;
-          const reasonId = `${idBase}-${c.id}-why`;
-          const v = cur[c.id] ?? 0;
-          return (
-            <li key={c.id} data-testid={`mix-${c.id}`} className="mix-item">
-              <div className="mix-row">
-                <CamChip n={c.n} color={c.color} reuse={c.reuse} />
-                <span className="clamp mix-label">{c.label}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={v}
-                  disabled={disabled}
-                  aria-label={`${name} target`}
-                  aria-valuetext={`${v} percent${actual !== null ? `, actual ${actual} percent` : ""}`}
-                  aria-describedby={reason ? reasonId : disabled ? describedBy : undefined}
-                  onPointerDown={press}
-                  onChange={(e) => slide(c.id, clampPercent(Number(e.target.value)))}
-                  onBlur={() => commit(draftRef.current)}
-                  onKeyDown={(e) => e.key === "Enter" && commit(draftRef.current)}
-                />
-                <input
-                  type="number"
-                  className="input mono pct-input"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={typing?.id === c.id ? typing.text : String(v)}
-                  disabled={disabled}
-                  aria-label={`${name} target percent`}
-                  aria-describedby={disabled ? describedBy : undefined}
-                  onChange={(e) => setTyping({ id: c.id, text: e.target.value })}
-                  onBlur={() => typed(c.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") typed(c.id);
-                    else if (e.key === "Escape") setTyping(null);
-                  }}
-                />
-                <span aria-hidden="true">%</span>
+      <div className="mix-head row">
+        <span className="muted term">{label}</span>
+        <div className={`mix-bar${disabled ? " disabled" : ""}`}>
+          {info.map(({ c }) => {
+            const v = cur[c.id] ?? 0;
+            return (
+              <div key={c.id} data-testid={`mix-${c.id}`} className="mix-seg" style={{ width: `${v}%`, ["--cam" as string]: c.color }} title={`${c.label}: ${v}%`}>
+                {v >= 14 && (
+                  <span className="mix-seg-label" aria-hidden="true">
+                    {`${c.n} · ${v}%`}
+                  </span>
+                )}
               </div>
-              {/* what the cut came to, only when it is noticeably off the ask (the slider is the ask) */}
-              {actual !== null && Math.abs(actual - v) >= 3 && (
-                <p className="muted mix-now" aria-hidden="true">{`In the cut now: ${actual}%`}</p>
+            );
+          })}
+          {info.slice(0, -1).map(({ c, actual, reason, name, reasonId }, i) => {
+            const v = cur[c.id] ?? 0;
+            return (
+              <input
+                key={c.id}
+                type="range"
+                className="mix-handle"
+                min={0}
+                max={100}
+                step={5}
+                value={cum[i]}
+                disabled={disabled}
+                aria-label={`${name} target`}
+                aria-valuetext={`${v} percent${actual !== null ? `, actual ${actual} percent` : ""}`}
+                aria-describedby={reason ? reasonId : disabled ? describedBy : undefined}
+                onPointerDown={press}
+                onChange={(e) => move(i, Number(e.target.value))}
+                onBlur={() => commit(draftRef.current)}
+                onKeyDown={(e) => e.key === "Enter" && commit(draftRef.current)}
+              />
+            );
+          })}
+        </div>
+        {onReset && !equal && (
+          <button type="button" className="btn ghost inline-btn" disabled={disabled} aria-describedby={disabled ? describedBy : undefined} onClick={onReset}>
+            Reset to equal
+          </button>
+        )}
+      </div>
+      {notesShown.length > 0 && (
+        <ul className="rows mix-rows">
+          {notesShown.map(({ c, actual, reason, reasonId }) => (
+            <li key={c.id} className="mix-item">
+              {/* what the cut came to, only when it is noticeably off the ask (the bar is the ask) */}
+              {actual !== null && Math.abs(actual - (cur[c.id] ?? 0)) >= 3 && (
+                <p className="muted mix-now" aria-hidden="true">{`${c.label} in the cut now: ${actual}%`}</p>
               )}
               {reason && (
                 <p id={reasonId} className="reason mix-reason">
@@ -209,17 +228,9 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
                 </p>
               )}
             </li>
-          );
-        })}
-      </ul>
-      <div className="row mix-foot">
-        <span className="grow muted">{equal && !draft ? "Equal mix" : `Total ${total}%${total !== 100 ? " · scaled to 100%" : ""}`}</span>
-        {onReset && !equal && (
-          <button type="button" className="btn ghost" disabled={disabled} aria-describedby={disabled ? describedBy : undefined} onClick={onReset}>
-            Reset to equal
-          </button>
-        )}
-      </div>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -367,6 +378,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
           {name.title}
         </h2>
         {stale && <span className="badge review">Out of date</span>}
+        {!onCuts && <PreviewSwitch actions={a} />}
         {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Panel actions" />}
       </div>
       <div className="panel-body stack">
@@ -507,11 +519,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             </>
             )}
 
-            <div className="stats stack-tight">
-              <p className="alive">{`Liveliness ${Math.round(edit.stats.alive)}`}</p>
-              <p className="muted help">How much moves on screen, 0–100.</p>
-              <p className="muted">{`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats`}</p>
-            </div>
+            <p className="muted stats panel-foot" title={`Liveliness ${Math.round(edit.stats.alive)}: how much moves on screen, 0–100.`}>
+              {`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats · liveliness ${Math.round(edit.stats.alive)}`}
+            </p>
           </>
         )}
 
@@ -622,8 +632,8 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
         <Segmented<boolean>
           label="Cameras"
           options={[
-            { value: false, label: "Project mix" },
-            { value: true, label: "Custom" },
+            { value: false, label: "Set mix" },
+            { value: true, label: "Own mix" },
           ]}
           value={custom}
           onChange={(v) => a.setPart(range, { ratios: v ? projectMix : null })}
@@ -631,7 +641,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
           describedBy={camId}
         />
         {oneCam && <Why id={`${uid}-onecam`}>Needs two cameras with footage.</Why>}
-        {custom && cams.length > 0 && <MixEditor idBase={uid} cams={cams} values={values} equal={false} disabled={!!blocked} describedBy={bid} scope={projectId} getScope={a.projectId} onCommit={(v) => a.setPart(range, { ratios: v })} />}
+        {custom && cams.length > 0 && <MixEditor label="" idBase={uid} cams={cams} values={values} equal={false} disabled={!!blocked} describedBy={bid} scope={projectId} getScope={a.projectId} onCommit={(v) => a.setPart(range, { ratios: v })} />}
       </div>
       <div className="stack-tight">
         <button type="button" className="btn" disabled={!!reroll} aria-describedby={blocked ? bid : reroll ? `${uid}-rr` : undefined} onClick={() => a.rerollRange(range)}>

@@ -10,7 +10,7 @@ import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions"
 import { Segmented } from "../../ui/Segmented";
 import { MixEditor, Why, type MixCam } from "../EditControls";
 import { Asked, type Asker } from "./Ask";
-import { MIXED, MixChoice, RateRow, ReasonButton, Source, useLadderScope, type RatePick } from "./controls";
+import { KindTiles, MIXED, MixChoice, RateRow, ReasonButton, Source, useLadderScope, type RatePick } from "./controls";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 type Ratios = Record<string, number>;
@@ -140,41 +140,26 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
             scope={c.project.id}
             getScope={a.projectId}
             onCommit={sendMix}
-            onReset={() => sendMix({})}
           />
         </Asked>
       )}
-      {kinds.length > 0 && (
-        <div className="stack-tight">
-          <h3 className="side-sub" id={`${uid}-types`}>
-            Section types
-          </h3>
-          <ul className="rows kind-list" aria-labelledby={`${uid}-types`}>
-            {kinds.map((k) => (
-              <li key={k}>
-                <button type="button" className="btn ghost kind-row" onClick={() => c.onLevel({ kind: "kind", part: k })}>
-                  {kindRowText(k, c)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Cut every (beats)" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
       <div className="stack-tight" data-tour="reroll">
-        <ReasonButton label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        <ReasonButton quiet label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
         {lockedNote(c.shots)}
       </div>
     </div>
   );
 }
 
-/** "All drops · every 8 beats", "All builds · speed up 16 → 2", "· custom" when the kind has its own setting. */
-function kindRowText(k: PartKind, c: LevelCtx): string {
+/** A section type's tile: "Drop 8", "Build 16→2"; its full name "All drops · every 8 beats", "All builds · speed up 16 → 2", "· custom" when the kind has its own setting. */
+function kindTile(k: PartKind, c: LevelCtx) {
   const r = effectiveRate({ kind: "kind", part: k }, c.settings, c.data);
   const v = typeof r.beats === "number" ? `every ${r.beats} beats` : r.beats === "ramp" && r.ramp ? `speed up ${r.ramp[0]} → ${r.ramp[1]}` : "mixed";
+  const value = typeof r.beats === "number" ? String(r.beats) : r.beats === "ramp" && r.ramp ? `${r.ramp[0]}→${r.ramp[1]}` : "Mixed";
   const ko = c.settings.kind_overrides[k];
-  const custom = !!ko && (ko.rate != null || ko.ramp != null || (ko.ratios != null && Object.keys(ko.ratios).length > 0));
-  return `${kindName(k)} · ${v}${custom ? " · custom" : ""}`;
+  const own = !!ko && (ko.rate != null || ko.ramp != null || (ko.ratios != null && Object.keys(ko.ratios).length > 0));
+  return { kind: k, name: kindWord(k), value, own, label: `${kindName(k)} · ${v}${own ? " · custom" : ""}` };
 }
 
 // ---- a section type -----------------------------------------------------------------------------------
@@ -202,7 +187,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
     <div className="stack cuts-level">
       <div className="stack-tight">
         <h3 className="cuts-title">{kindName(kind)}</h3>
-        <p className="muted">{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}. Changes here apply to every ${one}.`}</p>
+        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}`}</p>
       </div>
       {kind === "build" ? (
         <Asked id="ramp" asker={asker}>
@@ -243,14 +228,13 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
           describedBy={blockedId}
           scope={c.project.id}
           getScope={a.projectId}
-          source={<Source text={mix.text} note={mix.note} onReset={() => a.setKind(kind, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
+          source={<Source quiet text={mix.text} note={mix.note} onReset={() => a.setKind(kind, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
         />
       </Asked>
       <div className="stack-tight">
-        <ReasonButton label={`Re-roll ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-roll ${kindName(kind).toLowerCase()}`)} />
+        <ReasonButton quiet label={`Re-roll ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-roll ${kindName(kind).toLowerCase()}`)} />
         {lockedNote(inKind)}
       </div>
-      null
     </div>
   );
 }
@@ -299,11 +283,11 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
           describedBy={blockedId}
           scope={c.project.id}
           getScope={a.projectId}
-          source={<Source text={mix.text} onReset={() => a.setSong(songId, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
+          source={<Source quiet text={mix.text} onReset={() => a.setSong(songId, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
         />
       </Asked>
       <div className="stack-tight">
-        <ReasonButton label="Re-roll this song" reason={rerollReason(inSong)} blockedId={blockedId} onClick={() => a.rerollRange(span(song))} />
+        <ReasonButton quiet label="Re-roll this song" reason={rerollReason(inSong)} blockedId={blockedId} onClick={() => a.rerollRange(span(song))} />
         {lockedNote(inSong)}
       </div>
     </div>
@@ -343,10 +327,10 @@ export function SectionLevel({ c, partId }: { c: LevelCtx; partId: string }) {
         describedBy={blockedId}
         scope={c.project.id}
         getScope={a.projectId}
-        source={<Source text={mix.text} onReset={() => a.setRange(range, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
+        source={<Source quiet text={mix.text} onReset={() => a.setRange(range, { ratios: null })} disabled={!!blockedId} describedBy={blockedId} />}
       />
       <div className="stack-tight">
-        <ReasonButton label="Re-roll this section" reason={rerollReason(inPart)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+        <ReasonButton quiet label="Re-roll this section" reason={rerollReason(inPart)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
         {lockedNote(inPart)}
       </div>
     </div>
@@ -396,7 +380,7 @@ export function RangeLevel({ c, range, extra }: { c: LevelCtx; range: EditRange;
             describedBy={blockedId}
             scope={c.project.id}
             getScope={a.projectId}
-            source={<Source text={mix.text} />}
+            source={<Source quiet text={mix.text} />}
           />
         </>
       )}
@@ -405,7 +389,7 @@ export function RangeLevel({ c, range, extra }: { c: LevelCtx; range: EditRange;
         <ReasonButton label="Unlock all" reason={locked === 0 ? "No cuts here are locked." : null} blockedId={blockedId} onClick={() => a.askUnlock(range)} />
       </div>
       <div className="stack-tight">
-        <ReasonButton label="Re-roll this range" reason={rerollReason(inRange)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+        <ReasonButton quiet label="Re-roll this range" reason={rerollReason(inRange)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
         {lockedNote(inRange)}
       </div>
       {extra}
