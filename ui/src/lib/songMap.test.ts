@@ -265,7 +265,7 @@ describe("mapState", () => {
       phase: "queued", head: "Queued", note: { text: "Music analysis is queued." }, data: null,
     });
     expect(st({ status: "running", job_id: "a1", progress: 0.42, message: "Separating stems (3/8)" })).toMatchObject({
-      phase: "running", head: "Analysing… 42%", note: { text: "Analysing the music. The map appears here when it's done." },
+      phase: "running", head: "Analysing… 42%", note: { text: "Analysing the music…" },
     });
   });
   it("re-run of the same master keeps the map at full strength", () => {
@@ -294,7 +294,7 @@ describe("mapState", () => {
     expect(st({ status: "stale" })).toMatchObject({ phase: "queued", head: "Queued", note: { text: "Analysing the new master." } });
   });
   it("stale for another path with the master offline: nothing can run", () => {
-    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Master offline", note: { text: "Connect the drive with the master audio to analyse the music." } });
+    expect(st({ status: "stale" }, { ...ok, masterOffline: true })).toMatchObject({ phase: "offline", head: "Master offline", note: { text: "Connect the master's drive to analyse the music." } });
   });
   it("a cancelled job (a job id, no progress, no data) is idle with Re-run, never 'queued'", () => {
     for (const status of ["pending", "stale"] as const)
@@ -334,7 +334,7 @@ describe("mapState", () => {
   });
   it("master offline: none -> connect the drive; with an analysis -> shown, re-run blocked", () => {
     expect(st({ status: "pending", detail: "master_offline" }, { ...ok, masterOffline: true })).toMatchObject({
-      phase: "offline", head: "Master offline", note: { text: "Connect the drive with the master audio to analyse the music." },
+      phase: "offline", head: "Master offline", note: { text: "Connect the master's drive to analyse the music." },
     });
     expect(st(ready(), { ...ok, masterOffline: true })).toMatchObject({ phase: "ready", readOnly: false, rerunBlocked: "Connect the drive to re-run." });
   });

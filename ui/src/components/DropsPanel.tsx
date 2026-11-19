@@ -40,7 +40,7 @@ export const DROPS_ENGINE_WAIT = "Reconnecting to the engine…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
-  { target: ".drops-cards", title: "Every drop, one card each", body: "Click a card to hear it. Y keeps it, N says it isn't a drop, ⌥← ⌥→ move it a bar." },
+  { target: ".drops-cards", title: "Every drop, one card each", body: "Y keeps a drop, N drops it, ⌥← ⌥→ moves it a bar." },
   { target: ".drops-play", title: "Play through", body: "Hear each drop in turn and answer as it plays." },
   { target: ".drops-mark", title: "Missed one?", body: "Press D the moment a drop hits that MultiCut didn't mark." },
   { target: ".drops-strip", title: "When every drop is set", body: "Continue to Cuts. The cuts and Motion follow your drops." },

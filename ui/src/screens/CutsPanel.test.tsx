@@ -597,7 +597,8 @@ describe("Cuts panel: review fixes", () => {
     fireEvent.click(p.getByRole("button", { name: /^All grooves/ }));
     fireEvent.click(p.getByRole("button", { name: "Re-roll all grooves" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
-    expect(await p.findByText("Couldn't generate the edit. Your last edit is unchanged.")).toBeInTheDocument();
+    expect(await p.findByText("Couldn't generate the edit.")).toBeInTheDocument();
+    expect(p.getByText("Your last edit is unchanged.").closest("details")).not.toBeNull();
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
     expect((a.patchShots.mock.calls[0][1][0] as { op: string }).op).toBe("restore");

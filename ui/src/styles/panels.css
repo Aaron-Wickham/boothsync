@@ -82,3 +82,16 @@
 .cut-cams .cam-pic { height: 44px; margin: 0 calc(-1 * var(--sp-2)) var(--sp-1); background: var(--surface-2); overflow: hidden; }
 .cut-cams .cam-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cut-actions { gap: var(--sp-1); }
+/* Cuts before and around an edit */
+.stale-note { align-items: center; gap: var(--sp-2); border-color: var(--accent); }
+.stale-dim { opacity: 0.55; transition: opacity var(--t-fast); }
+.stale-dim:hover, .stale-dim:focus-within { opacity: 1; }
+.footage-check { align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.generate-note { font-size: var(--fs-sm); margin: 0; }
+
+/* Song map panel: the span, one line of facts */
+.side-brief { gap: 2px; }
+.side-span { margin: 0; font-size: var(--fs-sm); }
+.side-fact { margin: 0; }
+.move-beat { align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.move-beat-label { margin: 0 var(--sp-2) 0 0; }

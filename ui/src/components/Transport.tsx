@@ -42,6 +42,13 @@ interface Props {
 /** "29.97", "30", "23.976" */
 export const fpsLabel = (fps: Fps): string => `${Number((fps.num / fps.den).toFixed(3))} fps`;
 
+/** "31:35", or "1:02:03" past an hour: the set's length, short (frames are in the tooltip). */
+export function shortDuration(s: number): string {
+  const t = Math.max(0, Math.floor(s));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
 /** Sticky under the app bar, so play and the timecode never scroll away. */
 export default function Transport(p: Props) {
   const tcLabel = useId();
@@ -53,11 +60,13 @@ export default function Transport(p: Props) {
       <span id={tcLabel} className="sr-only">
         Playhead time
       </span>
-      <span className="mono tc" role="timer" aria-live="off" aria-describedby={tcLabel}>
+      <span className="mono tc" role="timer" aria-live="off" aria-describedby={tcLabel} title={`Timecode at ${fpsLabel(p.fps)}`}>
         {signedTimecode(p.t, p.fps)}
       </span>
-      <span className="mono muted">{`/ ${formatTimecode(p.duration, p.fps)}`}</span>
-      <span className="muted fps">{fpsLabel(p.fps)}</span>
+      <span className="mono muted" title={`${formatTimecode(p.duration, p.fps)} · ${fpsLabel(p.fps)}`}>
+        <span aria-hidden="true">{`/ ${shortDuration(p.duration)}`}</span>
+        <span className="sr-only">{`/ ${formatTimecode(p.duration, p.fps)} · ${fpsLabel(p.fps)}`}</span>
+      </span>
       {p.viewMode && <ViewToggle {...p.viewMode} />}
       {p.blocked && (
         <span className="transport-note" role={p.onRetryLoad ? "alert" : undefined}>

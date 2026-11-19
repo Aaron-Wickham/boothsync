@@ -175,7 +175,11 @@ describe("Edit panel: generate", () => {
     a.generateEdit.mockReturnValue(res.promise);
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Cuts on the beat, faster into drops, from 2 synced cameras.")).toBeInTheDocument();
+    // Energy and the camera bar first, then Generate edit with one quiet line (the old sentence is its tooltip)
+    expect(p.getByRole("radiogroup", { name: "Energy" })).toBeInTheDocument();
+    expect(p.getByRole("slider", { name: /target$/ })).toBeInTheDocument();
+    expect(p.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(p.getByText("From 2 cameras, on the beat")).toHaveAttribute("title", "Cuts on the beat, faster into drops, from 2 synced cameras.");
     expect(p.queryByRole("button", { name: "Re-roll all" })).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "Generate edit" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", {}));
@@ -220,8 +224,10 @@ describe("Edit panel: generate", () => {
     renderScreen();
     const p = within(await panel());
     fireEvent.click(await p.findByRole("button", { name: "Re-roll all" }));
-    expect(await p.findByText("Couldn't generate the edit. Your last edit is unchanged.")).toBeInTheDocument();
-    expect(p.getByText("Why: boom")).toBeInTheDocument();
+    expect(await p.findByText("Couldn't generate the edit.")).toBeInTheDocument();
+    // the rest under Details
+    expect(p.getByText("Your last edit is unchanged.").closest("details")).not.toBeNull();
+    expect(p.getByText("Why: boom").closest("details")).not.toBeNull();
     expect((await shotButtons()).length).toBe(5);
     fireEvent.click(p.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
@@ -236,7 +242,10 @@ describe("Edit panel: stale, one camera, footage check", () => {
     renderScreen();
     const p = within(await panel());
     expect(p.getByText("Out of date")).toBeInTheDocument();
-    expect(p.getByText("Music, sync or footage check changed since this edit.")).toBeInTheDocument();
+    expect(p.getByText("The music or sync changed")).toBeInTheDocument();
+    expect(p.getByText(/music, sync or footage check changed since this edit/)).toHaveClass("sr-only");
+    expect(p.getByRole("button", { name: "Update edit" })).toHaveAttribute("title", "Locked cuts stay.");
+    expect(document.querySelector(".stale-dim")).not.toBeNull(); // the controls under it are dimmed, still usable
     fireEvent.click(p.getByRole("button", { name: "Update edit" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { keep_seed: true }));
     // the lane stays at full strength
@@ -261,8 +270,9 @@ describe("Edit panel: stale, one camera, footage check", () => {
     a.getEdit.mockResolvedValue(mkView({ footage: { r1: "done", r2: "running", r4: "pending" } }));
     renderScreen();
     const p = within(await panel());
-    expect(p.getByText("Checking footage · 1 of 3")).toBeInTheDocument();
-    expect(p.getByText(/Black or blocked footage isn't skipped yet/)).toBeInTheDocument();
+    expect(p.getByText("Checking footage")).toBeInTheDocument();
+    expect(p.getByText("1 of 3")).toBeInTheDocument();
+    expect(p.getByText(/Black or blocked footage isn't skipped yet/)).toHaveClass("sr-only");
     expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
   });
 

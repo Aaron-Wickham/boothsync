@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { MenuButton } from "../ui/Menu";
 
 /** The one undo history, as the transport shows it (the same functions ⌘Z / ⇧⌘Z call). */
 export interface TransportHistory {
@@ -61,27 +60,23 @@ export interface ShowToggles {
   onWarnings: (on: boolean) => void;
 }
 
-/** View ▾: what the Songs & sections row draws (suggested drops, beat warnings). One quiet menu instead of two
- * always-on checkboxes; each item toggles and the menu stays open. */
+/** What the Songs & sections row draws (suggested drops, beat warnings): two toggle chips in the toolbar. */
 export function ShowTogglesRow({ t }: { t: ShowToggles }) {
   return (
-    <MenuButton
-      label="View"
-      className="transport-view"
-      triggerClass="btn ghost"
-      trigger={
-        <>
-          View{" "}
-          <span className="caret" aria-hidden="true">
-            ▾
-          </span>
-        </>
-      }
-      triggerLabel="View options"
-      items={[
-        { label: "Suggested drops", detail: `(${t.suggested})`, checked: t.showSuggested, keep: true, onSelect: () => t.onSuggested(!t.showSuggested) },
-        { label: "Beat warnings", checked: t.showWarnings, keep: true, onSelect: () => t.onWarnings(!t.showWarnings) },
-      ]}
-    />
+    <span className="row transport-view" role="group" aria-label="View">
+      <button
+        type="button"
+        className={`chip-toggle${t.showSuggested ? " on" : ""}`}
+        aria-pressed={t.showSuggested}
+        aria-label={`Suggested drops (${t.suggested})`}
+        title={`Show suggested drops (${t.suggested})`}
+        onClick={() => t.onSuggested(!t.showSuggested)}
+      >
+        Suggestions <span className="mono">{t.suggested}</span>
+      </button>
+      <button type="button" className={`chip-toggle${t.showWarnings ? " on" : ""}`} aria-pressed={t.showWarnings} title="Show beat warnings" onClick={() => t.onWarnings(!t.showWarnings)}>
+        Beat warnings
+      </button>
+    </span>
   );
 }
