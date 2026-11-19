@@ -1,16 +1,6 @@
 /* ---- Cuts and Motion panels (polish) ---- */
-/* Section types: each row a clear, clickable line with a chevron, not loose text */
-.kind-list { gap: 0; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
-.kind-list > li + li { border-top: 1px solid var(--border); }
-.kind-row {
-  display: flex; align-items: center; width: 100%; min-height: 36px; padding: 0 var(--sp-3);
-  border-radius: 0; color: var(--text); font-size: var(--fs-sm);
-}
-.kind-row::after { content: "›"; margin-left: auto; padding-left: var(--sp-2); color: var(--text-muted); }
-.kind-row:hover:not(:disabled) { background: var(--surface-2); }
 /* camera mix: one % per camera (the ask); what the cut came to only when it is off */
 .mix-now { margin: 0 0 var(--sp-1) calc(16px + var(--sp-1)); font-size: var(--fs-xs); }
-.mix-row { gap: var(--sp-2); }
 
 /* ---- Export panel: three groups (Sound, Picture, YouTube) under one title each; Export always in view ---- */
 .export-panel .export-body > .export-group-title {
@@ -31,8 +21,6 @@
   margin: auto calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-3);
   background: var(--surface); border-top: 1px solid var(--border);
 }
-.mix-row .mix-label { flex: 0 0 88px; }
-.mix-row input[type="range"] { min-width: 64px; }
 
 /* ---- Drops panel: the tabs and the drop's heading stay on one line each at the new type scale ---- */
 .drops-panel .panel-tab { font-size: var(--fs-sm); white-space: nowrap; }

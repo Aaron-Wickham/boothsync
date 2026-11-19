@@ -84,6 +84,9 @@ class JobQueue:
         self._events_base = 0  # absolute index of self._events[0]
         self._done_callbacks: dict[str, list[Callable[[Job], None]]] = {}
         self._subs: list[Subscription] = []
+        # set when shutdown starts: a job submitted after that (e.g. a sync queued by a proxy that just
+        # finished) is recorded as cancelled instead of reaching an executor that no longer takes work
+        self._closing = False
 
     # -- public API -------------------------------------------------------
     def submit(self, kind: str, project_id: str, target: str | None, fn: Callable[[ProgressFn], Any],
@@ -97,7 +100,24 @@ class JobQueue:
             self._done_events[job.id] = threading.Event()
             self._publish_job(job)
             snapshot = job.model_copy()
-        executor.submit(self._run, job.id, fn)
+            closing = self._closing
+        if not closing:
+            try:
+                executor.submit(self._run, job.id, fn)
+                return snapshot
+            except RuntimeError:  # the executor shut down between the check and the submit
+                pass
+        return self._cancel_unscheduled(job.id)
+
+    def _cancel_unscheduled(self, job_id: str) -> Job:
+        """A job that never ran because the engine is stopping: cancelled, with its done callbacks fired."""
+        with self._lock:
+            job = self._jobs[job_id]
+            job.status = "cancelled"
+            job.message = "the engine is stopping"
+            self._finish(job)
+            snapshot = job.model_copy()
+        self._fire_done(snapshot)
         return snapshot
 
     def get(self, job_id: str) -> Job:
@@ -178,6 +198,7 @@ class JobQueue:
     def shutdown(self) -> None:
         """Cancel everything outstanding and wait for worker threads to exit."""
         with self._lock:
+            self._closing = True
             ids = [i for i, j in self._jobs.items() if j.status not in _TERMINAL]
         for i in ids:
             self.cancel(i)

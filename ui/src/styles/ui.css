@@ -130,7 +130,7 @@
 .song:not(.selected):hover, .part:not(.selected):hover { filter: brightness(1.35); color: var(--text); }
 .drop-flag:not(.selected):hover { background: color-mix(in oklab, var(--text) 8%, transparent); }
 .disclosure-btn:hover .disclosure-title { text-decoration: underline; text-underline-offset: 2px; }
-.song:active, .part:active, .shot:active, .motion-cut:active, .cam-tile:active, .kind-row:active { transform: translateY(1px); }
+.song:active, .part:active, .shot:active, .motion-cut:active, .cam-tile:active { transform: translateY(1px); }
 .shot:focus-visible, .block:focus-visible, .motion-cut:focus-visible { outline-offset: -2px; z-index: var(--z-3); }
 .segmented .btn:focus-visible, .tl-head .btn:focus-visible { outline-offset: -2px; }
 .export-handle:hover { background: color-mix(in oklab, var(--text) 85%, var(--bg)); }

@@ -227,3 +227,44 @@ def test_analysis_lane_runs_beside_the_workers_one_at_a_time(queue):
     with pytest.raises(KeyError):
         queue.submit("analyze", "p", None, hold, lane="nope")
     assert [j.id for j in queue.list("p")] == [a1.id] + [j.id for j in quick]  # a refused submit leaves no job
+
+
+def test_a_job_submitted_while_shutting_down_is_cancelled_not_raised():
+    """A proxy finishing during shutdown queues its sync from a done callback: that must not raise."""
+    import threading
+
+    from setcut.jobs.queue import JobQueue
+
+    q = JobQueue(max_workers=1)
+    started, release = threading.Event(), threading.Event()
+    follow_up: list = []
+
+    def body(progress):
+        started.set()
+        release.wait(5)
+
+    first = q.submit("proxy", "p1", "r1", body)
+    # when the first job ends (cancelled by shutdown), queue a follow-up like _after_proxies does
+    q.on_done(first.id, lambda _j: follow_up.append(q.submit("sync", "p1", "r1", lambda p: None)))
+    assert started.wait(5)
+    t = threading.Thread(target=q.shutdown)
+    t.start()
+    release.set()
+    t.join(10)
+    assert not t.is_alive()
+    assert len(follow_up) == 1
+    late = q.get(follow_up[0].id)
+    assert late.status == "cancelled"
+    assert late.message == "the engine is stopping"
+
+
+def test_submit_after_shutdown_returns_a_cancelled_job():
+    from setcut.jobs.queue import JobQueue
+
+    q = JobQueue(max_workers=1)
+    q.shutdown()
+    job = q.submit("sync", "p1", "r1", lambda p: None)
+    assert job.status == "cancelled"
+    seen: list = []
+    q.on_done(job.id, seen.append)
+    assert [j.status for j in seen] == ["cancelled"]
