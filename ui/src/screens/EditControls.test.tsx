@@ -455,13 +455,18 @@ describe("Shot inspector, lock and re-roll", () => {
     expect((await shotButtons())[0]).toHaveAccessibleName(/Cam 2 DJ face.*locked/);
   });
 
-  it("a camera without footage for the whole cut can still be chosen, with a warning on its tile", async () => {
+  it("a camera with no footage in the cut isn't offered: its tile says so, and its number key says why", async () => {
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     await press(75);
     const s = within(inspector());
-    // Cam 3 is not synced: no footage at all
-    expect(s.getByRole("button", { name: "Cam 3 Crowd · no footage for part of it" })).toBeEnabled();
+    // Cam 3 is not synced: no footage at all, so it would never be on screen in this cut
+    const tile = s.getByRole("button", { name: "Cam 3 Crowd · no footage in this cut" });
+    expect(tile).toBeDisabled();
+    expect(within(tile).getByText("No footage in this cut")).toBeInTheDocument();
+    key("Digit3", { key: "3" });
+    await waitFor(() => expect(live()).toHaveTextContent("Cam 3 has no footage in this cut."));
+    expect(a.patchShots).not.toHaveBeenCalled();
   });
 
   it("1 to 6 put that camera on the shot at the playhead", async () => {
