@@ -296,6 +296,11 @@ function DropsPanel(props: Props) {
     setSugT(sg.t);
     playFrom(sg.t);
   };
+  // the open suggestion stays in view as Y / N move down the list
+  const openSugT = openSug?.t ?? null;
+  useEffect(() => {
+    document.querySelector(".drops-suggest .drop-card.on")?.scrollIntoView?.({ block: "nearest" });
+  }, [openSugT]);
   // the drop list folds once every drop is checked, so the suggestions have the panel
   const [dropsOpen, setDropsOpen] = useState(false);
   const walking = !!progress?.done && !skipped && !!openSug && !dropsOpen;
