@@ -28,6 +28,8 @@ class FakeFinder:
         self.started.set()
         if self.gate is not None:
             assert self.gate.wait(10)
+        if progress is not None:
+            progress(0.5, "")  # where a cancelled job stops, as the real one does
         tracks = [t.model_copy() for t in tl.tracks] if tl is not None else [Track(title=p) for p in paths]
         for t, p in zip(tracks, paths):
             t.file, t.found_t, t.found_end, t.found_by, t.drops = p, 1.0, 2.0, "file", [1.5]
@@ -125,3 +127,20 @@ def test_a_new_master_clears_where_the_tracks_were_found_and_finds_their_files_a
     fake.gate.set()
     assert finished(client, pid)["status"] == "done" and finder.calls == [["/x.mp3"]]
     assert project(client, pid)["tracklist"]["tracks"][0]["found_by"] == "file"
+
+
+def test_files_added_while_others_are_found_join_them(client, media, fake, finder, tmp_path):
+    """A second batch cancels the first's job: the new job finds both batches, so none is lost."""
+    pid = new_project(client)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(media[0])})
+    wait_status(client, pid, "ready")
+    finder.gate = threading.Event()
+    first = track(tmp_path, "A - One.mp3")
+    client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [first]})
+    assert finder.started.wait(10)
+    second = track(tmp_path, "B - Two.mp3")
+    assert client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [second]}).status_code == 200
+    finder.gate.set()
+    assert finished(client, pid)["status"] == "done"
+    assert finder.calls[-1] == [first, second]
+    assert sorted(t["file"] for t in project(client, pid)["tracklist"]["tracks"]) == [first, second]

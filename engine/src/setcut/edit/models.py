@@ -73,10 +73,21 @@ class EditNote(BaseModel):
     camera_id: str | None = None
 
 
+class Reroll(BaseModel):
+    """A range the user re-rolled, and the seed it was made again from."""
+
+    start: float
+    end: float
+    seed: int
+
+
 class Edit(BaseModel):
     schema_version: Literal[1] = 1
     created_at: datetime
     seed: int
+    # the ranges re-rolled since the edit was made, in order: made again over the seed's cuts (each
+    # from its own seed) whenever the edit is, so an update keeps the picks (`seed` stays the edit's)
+    rerolls: list[Reroll] = Field(default_factory=list)
     inputs_hash: str
     effects_hash: str = ""
     settings: EditSettings

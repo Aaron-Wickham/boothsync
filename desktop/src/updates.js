@@ -1,0 +1,99 @@
+// Is there a newer MultiCut? On launch (quietly) and from Help › Check for Updates… the app reads a small
+// release feed and, when a newer version is out, offers to open its download page. It never downloads or
+// installs anything itself: replacing the app is the user's (drag the new one to Applications).
+//
+// The feed is a public JSON file: {"version": "0.2.0", "url": "https://…/MultiCut-0.2.0-arm64.dmg", "notes": "…"}.
+// Its address is package.json "updateFeed" (or MULTICUT_UPDATE_FEED); empty: no checking at all.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { app, dialog, net, shell } = require("electron");
+
+const FEED = process.env.MULTICUT_UPDATE_FEED || require("../package.json").updateFeed || "";
+const TIMEOUT_MS = 8000;
+
+/** -1, 0, 1: a against b, as dotted numbers ("0.10.0" > "0.9.3"); anything after "-" is ignored. */
+function compareVersions(a, b) {
+  const parts = (v) => String(v).split("-")[0].split(".").map((x) => parseInt(x, 10) || 0);
+  const x = parts(a);
+  const y = parts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+/** The feed's answer, when it names a newer version with an https download page; else null. */
+function newer(feed, current) {
+  if (!feed || typeof feed.version !== "string" || typeof feed.url !== "string") return null;
+  if (!/^https:\/\//.test(feed.url)) return null;
+  return compareVersions(feed.version, current) > 0 ? feed : null;
+}
+
+const skippedFile = () => path.join(app.getPath("userData"), "update-skipped.json");
+function skipped() {
+  try {
+    return JSON.parse(fs.readFileSync(skippedFile(), "utf8")).version || null;
+  } catch {
+    return null;
+  }
+}
+function skip(version) {
+  try {
+    fs.writeFileSync(skippedFile(), JSON.stringify({ version }));
+  } catch {
+    /* only a convenience: it asks again next launch */
+  }
+}
+
+async function readFeed() {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  try {
+    const res = await net.fetch(FEED, { signal: ctl.signal, cache: "no-cache" });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Check the feed. `quiet` (on launch): say something only when a newer version is out that the user hasn't
+ * chosen to skip. Otherwise (the menu item) always answer, up to date or not.
+ */
+async function checkForUpdates(win, { quiet }) {
+  if (!FEED) {
+    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: "Update checks aren't set up for this copy of MultiCut.", buttons: ["OK"] });
+    return;
+  }
+  const feed = await readFeed();
+  const update = newer(feed, app.getVersion());
+  if (!update) {
+    if (!quiet) {
+      await dialog.showMessageBox(win, {
+        type: "info",
+        message: feed ? `MultiCut ${app.getVersion()} is the latest version.` : "Couldn't check for updates. Try again later.",
+        buttons: ["OK"],
+      });
+    }
+    return;
+  }
+  if (quiet && skipped() === update.version) return;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "info",
+    message: `MultiCut ${update.version} is out`,
+    detail: [update.notes, `You have ${app.getVersion()}. Download it, then drag it to Applications to replace this one. Your projects stay as they are.`]
+      .filter(Boolean)
+      .join("\n\n"),
+    buttons: ["Download", "Later", "Skip This Version"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) shell.openExternal(update.url);
+  else if (response === 2) skip(update.version);
+}
+
+module.exports = { checkForUpdates, compareVersions, newer };

@@ -433,8 +433,10 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
 }
 
 const AUDIO = /\.(mp3|wav|aif|aiff|flac|m4a|aac|ogg|alac|mp4)$/i;
+const VIDEO = /\.mp4$/i; // in a folder an .mp4 is a camera's video, not a track (as the engine reads a folder)
 
-/** The files of a drop, a dropped folder's own files included (one level, as the picker's folder pick). */
+/** The files of a drop, a dropped folder's own files included (one level, as the picker's folder
+ * pick; not its videos). */
 async function droppedFiles(dt: DataTransfer): Promise<File[]> {
   const entries = [...dt.items].map((it) => it.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
   if (!entries.length) return [...dt.files];
@@ -450,7 +452,7 @@ async function droppedFiles(dt: DataTransfer): Promise<File[]> {
         if (!batch.length) break;
         kids.push(...batch);
       }
-      for (const k of kids) if (k.isFile && !k.name.startsWith(".")) out.push(await file(k as FileSystemFileEntry));
+      for (const k of kids) if (k.isFile && !k.name.startsWith(".") && !VIDEO.test(k.name)) out.push(await file(k as FileSystemFileEntry));
     }
   }
   return out;

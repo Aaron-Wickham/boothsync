@@ -438,6 +438,17 @@ describe("Import screen", () => {
       await act(async () => finish({ paths: [] }));
     });
 
+    it("the file already in use, picked again: no replace warning (the engine keeps an unchanged master's sync)", async () => {
+      a.pick.mockResolvedValue({ paths: ["/Volumes/T7/Sets/012/master.wav"] });
+      a.setMaster.mockResolvedValue(set012());
+      renderScreen();
+      const user = userEvent.setup();
+      await screen.findByRole("region", { name: "Cam 1" });
+      await masterMenu("Replace…", user);
+      await waitFor(() => expect(a.setMaster).toHaveBeenCalledWith("p1", "/Volumes/T7/Sets/012/master.wav"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
     it("set: shows details and asks before replacing; focus starts on Cancel", async () => {
       a.pick.mockResolvedValue({ paths: ["/new/Master 2.wav"] });
       a.setMaster.mockResolvedValue(set012());

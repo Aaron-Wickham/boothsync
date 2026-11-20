@@ -32,15 +32,16 @@ from setcut.media.probe import probe_file
 from setcut.project.models import MediaInfo
 from setcut.trackfiles import AUDIO_EXT
 
-MAX_FILES = 400
+MAX_FILES = 400  # read of each kind (audio, video): a big tracks folder never pushes the cameras out
 MASTER_MIN_S = 10 * 60
 NAMED_SHARE = 0.7  # a name wins the master only on audio at least this share of the longest one's length
 TRACK_MAX_S = 15 * 60
 _AUDIO_EXT = AUDIO_EXT - _VIDEO_EXTS
 _MASTER_NAME = re.compile(r"master|mix|(^|[^a-z])set([^a-z]|$)|rec(ording)?([^a-z]|$)", re.IGNORECASE)
 _BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")  # "(Extended Mix)", "[Free DL]"
-# folders of finished videos, not camera footage: shown, but not ticked
-_OUTPUT_DIR = re.compile(r"clip|export|render|final|edit|output|reel|short", re.IGNORECASE)
+# folders of finished videos, not camera footage: shown, but not ticked. Whole words ("Edits",
+# "final_export"), not parts of one ("Credit cam", "Shortcut")
+_OUTPUT_DIR = re.compile(r"(?<![a-z])(clip|export|render|final|edit|output|reel|short)(s|ed)?(?![a-z])", re.IGNORECASE)
 _CARD_DIR = re.compile(r"^(DCIM|\d{3}[A-Z_]+|MISC|100MEDIA)$", re.IGNORECASE)
 _SKIP_DIRS = {"proxies", "analysis", "exports", "node_modules"}
 
@@ -50,7 +51,7 @@ class FolderError(Exception):
 
 
 def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
-    """(audio files, video files, files past MAX_FILES, the subfolders skipped and why)."""
+    """(audio files, video files, files past MAX_FILES of their kind, the subfolders skipped and why)."""
     audio: list[Path] = []
     video: list[Path] = []
     over = 0
@@ -71,10 +72,11 @@ def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
             if ext not in _VIDEO_EXTS and ext not in _AUDIO_EXT:
                 continue
             with_media.update([here, *here.parents])
-            if len(audio) + len(video) >= MAX_FILES:
+            kind = video if ext in _VIDEO_EXTS else audio
+            if len(kind) >= MAX_FILES:
                 over += 1
                 continue
-            (video if ext in _VIDEO_EXTS else audio).append(here / name)
+            kind.append(here / name)
     # a folder with nothing to import, named once (not each of its own subfolders)
     top = lambda d: d.parent == root or d.parent in with_media  # noqa: E731
     skipped = [{"folder": d.relative_to(root).as_posix(), "reason": "not read"} for d in not_read if top(d)]

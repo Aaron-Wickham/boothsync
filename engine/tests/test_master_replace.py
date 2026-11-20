@@ -141,3 +141,18 @@ def test_same_path_master_reexported_mid_sync_is_not_left_pending(client, media,
     res = project(client, pid)["sync"][rec["id"]]
     assert res["status"] != "pending"
     assert res["master_mtime_ns"] == master.stat().st_mtime_ns
+
+
+def test_setting_the_same_unchanged_master_again_keeps_every_sync_decision(client, media, tmp_path):
+    pid, rec_id, master, _ = _synced(client, media, tmp_path)
+    assert client.put(f"/api/projects/{pid}/sync/{rec_id}", json={"offset_s": 4.0}).status_code == 200
+    assert client.post(f"/api/projects/{pid}/sync/{rec_id}/nudge", json={"delta_s": 0.1}).status_code == 200
+    before = project(client, pid)["sync"][rec_id]
+    r = client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    assert r.status_code == 200
+    after = project(client, pid)["sync"][rec_id]
+    assert (after["status"], after["offset_s"], after["nudge_s"]) == (before["status"], before["offset_s"], before["nudge_s"])
+    # re-exported (the file changed on disk): every camera is synced again
+    os.utime(master, ns=(time.time_ns(), time.time_ns() + 10**9))
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    wait_for(lambda: project(client, pid)["sync"][rec_id]["nudge_s"] == 0.0, "re-sync after a re-export")

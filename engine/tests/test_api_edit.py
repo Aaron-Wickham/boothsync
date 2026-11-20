@@ -100,7 +100,34 @@ def test_seeds_fresh_for_generate_and_all_kept_for_update_and_settings(client, r
     assert gen(client, pid, keep_seed=True)["edit"]["seed"] == s2
     r = client.patch(url(pid, "/settings"), json={"energy": 2})
     assert r.status_code == 200 and r.json()["edit"]["seed"] == s2 and r.json()["edit"]["settings"]["energy"] == 2
-    assert gen(client, pid, reroll={"start": 10, "end": 30})["edit"]["seed"] != s2
+    # a range re-roll keeps the edit's seed and remembers the range with a fresh one of its own
+    e = gen(client, pid, reroll={"start": 10, "end": 30})["edit"]
+    assert e["seed"] == s2 and [(r["start"], r["end"]) for r in e["rerolls"]] == [(10, 30)]
+    assert e["rerolls"][0]["seed"] != s2
+    assert gen(client, pid, reroll="all")["edit"]["rerolls"] == []
+
+
+def test_a_rerolled_range_survives_update_settings_and_an_automatic_update(client, rig, monkeypatch):
+    pid, _ = rig
+    gen(client, pid)
+    gen(client, pid, reroll={"start": 10, "end": 30})
+    rolled = gen(client, pid, reroll={"start": 70, "end": 90})
+    assert len(rolled["edit"]["rerolls"]) == 2
+    assert shots(gen(client, pid, keep_seed=True)) == shots(rolled)  # Update edit makes the same picks
+    r = client.patch(url(pid, "/settings"), json={"energy": 2})
+    assert r.status_code == 200 and len(r.json()["edit"]["rerolls"]) == 2
+    rolled = r.json()
+
+    def cut(v):  # the cut alone (part ids and effects follow the song map)
+        return [(s["start"], s["end"], s["camera_id"]) for s in shots(v) if s["end"] <= 110]
+
+    # the possible drop at bar 81 (150 s) is not one: the song map changes after the re-rolled ranges
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": 80 * 4 * 60 / 128}]})
+    assert r.status_code == 200, r.text
+    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "1")
+    v = client.get(url(pid)).json()
+    assert v["status"] == "ready" and v["edit"]["rerolls"] == rolled["edit"]["rerolls"]
+    assert cut(v) == cut(rolled)  # nothing before the change moved, the re-rolled ranges included
 
 
 def test_settings_round_trip_and_partial_patch(client, rig):
@@ -184,6 +211,30 @@ def test_undo_of_a_settings_change_stays_ready_and_undo_of_update_is_stale_again
     assert v["status"] == "stale"
     v = ops(client, pid, _undo_restore(v["edit"], cur)).json()  # redo
     assert v["status"] == "ready"
+
+
+def test_a_section_keeps_its_own_rate_and_motion_when_its_edge_moves_past_them(client, rig):
+    pid, _ = rig
+    bar = 4 * 60 / 128
+
+    def parts():
+        return client.get(f"/api/projects/{pid}/analysis").json()["parts"]
+
+    ps = parts()
+    i = next(i for i, p in enumerate(ps) if i > 0 and p["end"] - p["start"] >= 8 * bar)
+    p = ps[i]
+    mid = (p["start"] + p["end"]) / 2
+    assert client.patch(url(pid, "/settings"), json={"part_overrides": [{"t": mid, "rate": 32}]}).status_code == 200
+    assert client.patch(url(pid, "/effects"), json={"parts": [{"t": mid, "effects": {"motion": {"on": False}}}]}).status_code == 200
+    # the section's left edge moves past the time its settings were kept by
+    r = client.patch(f"/api/projects/{pid}/analysis/overrides",
+                     json={"ops": [{"op": "move_part_edge", "t": p["start"], "to": mid + 2 * bar}]})
+    assert r.status_code == 200, r.text
+    now = parts()[i]
+    assert now["start"] > mid
+    proj = client.get(f"/api/projects/{pid}").json()
+    for t in (proj["edit_settings"]["part_overrides"][0]["t"], proj["effect_settings"]["parts"][0]["t"]):
+        assert now["start"] <= t < now["end"]  # still the same section's, not the neighbour's
 
 
 def test_stale_after_analysis_override(client, rig):

@@ -106,6 +106,27 @@ def test_a_file_beside_camera_folders_starts_unticked(tmp_path):
     assert {c["label"]: c["include"] for c in plan["cameras"]} == {"MAIN": False, "CAM A": True}
 
 
+def test_a_finished_videos_folder_is_named_by_whole_words(tmp_path):
+    root = tmp_path / "set"
+    for name in ("Credit cam", "Shortcut cam", "Edits", "Final_export", "Short-form"):
+        vid(root / name, "x.mp4")
+    plan = sort_folder(root)
+    assert {c["label"]: c["include"] for c in plan["cameras"]} == {
+        "Credit cam": True, "Shortcut cam": True, "Edits": False, "Final_export": False, "Short-form": False}
+
+
+def test_a_big_tracks_folder_never_pushes_the_cameras_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(setfolder, "MAX_FILES", 3)
+    root = tmp_path / "set"
+    for i in range(5):
+        wav(root / "Audio", f"t{i}.wav", 1)  # sorts before the camera folders
+    vid(root / "Cam A", "a.mp4")
+    vid(root / "Cam B", "b.mp4")
+    plan = sort_folder(root)
+    assert sorted(c["label"] for c in plan["cameras"]) == ["Cam A", "Cam B"]
+    assert len(plan["tracks"]) == 3 and plan["left_out"]["over_limit"] == 2  # what's cut off is said
+
+
 def test_not_a_folder_or_nothing_in_it(tmp_path):
     with pytest.raises(FolderError):
         sort_folder(tmp_path / "missing")

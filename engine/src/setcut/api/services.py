@@ -31,7 +31,7 @@ from typing import Callable, TypeVar
 from fastapi import Request
 
 from setcut.analysis import pipeline as analysis_pipeline
-from setcut.analysis.effective import EffectiveAnalysis, apply_ops, effective_analysis
+from setcut.analysis.effective import EffectiveAnalysis, InvalidOp, apply_ops, effective_analysis
 from setcut.analysis.stems import delete_stems, stems_dir
 from setcut.analysis.store import (
     ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, _mtime_ns as _mtime_now, analysis_path, is_current, load_analysis,
@@ -337,7 +337,7 @@ class Services:
     # -- the set's own track files (setcut.trackfiles) ------------------------------------------
     def submit_track_files(self, project_id: str, paths: list[str]) -> Job:
         """Find each of the user's track files in the set and keep it on the tracklist (one live job
-        per project: a newer one cancels the older). It needs a current analysis (its beats): while
+        per project: a newer one cancels the older and finds its files too). It needs a current analysis (its beats): while
         the master's analysis runs, the job waits behind it on the analysis lane (a set folder sets
         the master and gives the track files at once), else 409 analysis_not_ready."""
         project = self.load(project_id)
@@ -347,6 +347,7 @@ class Services:
             raise ApiError(400, {"error": "no_audio_files", "detail": "No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A)."})
 
         project_dir = self.store.project_dir(project_id)
+        todo = list(paths)  # these, after the files of the job this one replaces
 
         def beats_of(p: Project) -> np.ndarray | None:
             stored = self.stored_analysis(project_id)
@@ -359,13 +360,13 @@ class Services:
             beats = beats_of(project)
             if beats is None:
                 if self.analysis_running(project_id):  # a newer analysis (another master): wait behind it
-                    self.submit_track_files(project_id, paths)
+                    self.submit_track_files(project_id, todo)
                     return
                 raise RuntimeError("The music analysis didn't finish. Add the track files again once it has.")
             current = project.tracklist
             found: list = []
             # 1: place each track and find its drops (seconds): saved at once, the song map updates
-            tl = trackfiles.match_files(current, paths, Path(project.master_audio.path), beats,
+            tl = trackfiles.match_files(current, todo, Path(project.master_audio.path), beats,
                                         lambda f, m: progress(0.4 * f, m), found)
 
             def put(p: Project) -> bool:
@@ -402,8 +403,12 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "tracks" and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
+                    # files added while others are found join them: the older ones are found here
+                    with self._specs_guard:
+                        before = self._specs.get(old.id, {}).get("paths", [])
+                    todo[:] = list(dict.fromkeys([*before, *todo]))
             job = self.jobs.submit("tracks", project_id, None, run, lane=lane)
-        return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(paths)})
+            return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(todo)})  # seen by the next submit
 
     def _people_current(self, project_id: str, rec: Recording) -> bool:
         """Whether the recording has boxes of its current proxy. The file is parsed only when it
@@ -1063,10 +1068,48 @@ class Services:
                 raise ApiError(409, {"error": "no_analysis"})
             if not is_current(stored, p.master_audio):
                 raise ApiError(409, {"error": "stale"})
-            p.analysis_overrides = apply_ops(stored, p.analysis_overrides, ops, p.tracklist)
+            ov = p.analysis_overrides
+            parts = effective_analysis(stored, ov, p.tracklist).parts
+            moved: list[tuple[list, list]] = []
+            for i, op in enumerate(ops):  # one at a time: each op's sections keep their own settings
+                try:
+                    ov = apply_ops(stored, ov, [op], p.tracklist)
+                except InvalidOp as exc:
+                    raise InvalidOp(i, exc.detail) from None
+                after = effective_analysis(stored, ov, p.tracklist).parts
+                moved.append((parts, after))
+                parts = after
+            p.analysis_overrides = ov  # all or nothing: only once every op applied
+            for before, after in moved:
+                keep_sections(p, before, after)
             return effective_analysis(stored, p.analysis_overrides, p.tracklist)
 
         return self.mutate(project_id, apply)
+
+
+def keep_sections(p: Project, before: list, after: list) -> None:
+    """A section's own settings (its rate, mix and Motion, each kept by a time inside it) stay with
+    that section when a song map edit moves its edges: a time the section no longer holds moves to
+    the section's middle (so it never lands in a neighbour). Only while the sections are the same ones
+    (as many as before); a split or a join leaves every time inside a piece of its own section."""
+    if len(before) != len(after):
+        return
+
+    def fix(t: float) -> float:
+        i = next((i for i, x in enumerate(before) if x.start - 1e-6 <= t < x.end - 1e-6), None)
+        if i is None:
+            return t
+        new = after[i]
+        return t if new.start - 1e-6 <= t < new.end - 1e-6 else (new.start + new.end) / 2
+
+    settings = [p.edit_settings, *(cl.edit_settings for cl in p.clips if cl.edit_settings is not None)]
+    effects = [p.effect_settings, *(cl.effect_settings for cl in p.clips if cl.effect_settings is not None)]
+    for s in settings:
+        for o in s.part_overrides:
+            o.t = fix(o.t)
+    for fx in effects:
+        for e in fx.parts:
+            e.t = fix(e.t)
 
 
 def get_services(request: Request) -> Services:

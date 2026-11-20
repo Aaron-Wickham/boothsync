@@ -32,7 +32,7 @@
 /* Cuts and Motion: the camera mix bar and the section type tiles */
 .mix-head { align-items: center; }
 .mix-head .term { min-width: 64px; }
-.mix-bar { position: relative; flex: 1; min-width: 0; display: flex; height: 26px; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }
+.mix-bar { position: relative; flex: 1; min-width: 0; display: flex; height: var(--ctl-h-sm); border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }
 .mix-bar.disabled { opacity: var(--disabled-opacity); }
 .mix-seg { container-type: inline-size; position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; background: color-mix(in srgb, var(--cam) 30%, var(--surface-2)); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
 .mix-seg + .mix-seg { box-shadow: inset 1px 0 0 var(--bg); }
@@ -42,14 +42,14 @@
 .mix-seg-label { font-variant-numeric: tabular-nums; }
 .mix-handle { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; pointer-events: none; }
 .mix-handle::-webkit-slider-runnable-track { background: transparent; height: 100%; }
-.mix-handle::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 10px; height: 26px; border-radius: 3px; background: var(--text); border: 2px solid var(--bg); cursor: ew-resize; }
+.mix-handle::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 10px; height: var(--ctl-h-sm); border-radius: 3px; background: var(--text); border: 2px solid var(--bg); cursor: ew-resize; }
 .mix-handle:disabled::-webkit-slider-thumb { cursor: not-allowed; }
 /* the bar clips a thumb ring (overflow: hidden), so the ring goes round the whole bar and the thumb turns amber */
 .mix-handle:focus-visible { outline: none; }
 .mix-bar:has(.mix-handle:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mix-handle:focus-visible::-webkit-slider-thumb { background: var(--accent); }
 .kind-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
-.kind-tile { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 5px var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); cursor: pointer; text-align: left; }
+.kind-tile { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); cursor: pointer; text-align: left; }
 .kind-tile:hover { border-color: var(--border-strong); }
 .kind-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .kind-tile.own { border-color: var(--accent); }
