@@ -5,14 +5,27 @@
   </picture>
 </p>
 
-<p align="center"><b>Your DJ set, cut on every drop.</b></p>
+<p align="center"><b>Multicam DJ sets, cut on every drop.</b></p>
 
 <p align="center">
   <a href="https://github.com/Aaron-Wickham/multicut-releases/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Aaron-Wickham/multicut-releases?label=download&color=FFB23E&labelColor=070708"></a>
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
-MultiCut edits multicam recordings of DJ sets. Point it at the mixer recording and every camera's files: it lines the cameras up with the music, finds the drops, and builds the multicam edit, cut on the beat with zooms on the drops. You finish it in Premiere Pro. It runs entirely on your Mac; your files never leave it.
+MultiCut is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. Premiere Pro opens it finished. It all runs on your Mac; your footage never leaves it.
+
+<p align="center"><img src="site/shots/cameras.jpg" alt="MultiCut on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
+
+**Website:** https://aaron-wickham.github.io/multicut-releases/
+
+## Built for multicam DJ sets
+
+General video editors treat a DJ set like any long recording. MultiCut is built around what makes a set a set:
+
+- **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
+- **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
+- **Cuts land on the beat.** The edit cuts on beats and kicks, never on a beat it isn't sure of, with the camera mix you set. Zooms build into each drop and release on it.
+- **The finish is Premiere.** One Premiere Pro project: the multicam cut, the mixer audio with the room's crowd under it, matched colour, songs and drops as markers, YouTube chapters, and 9:16 clips framed on the DJ.
 
 ## Download
 

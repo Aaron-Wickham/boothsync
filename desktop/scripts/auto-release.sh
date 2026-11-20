@@ -9,7 +9,9 @@
 #      with the same notes, goes to the main repo too, tagged on the commit it was built from, and the
 #      notes are the app's What's New (src/whatsnew.json, written into the build): one set of notes,
 #      three places (scripts/release-notes.js). The download page (site/) is published from the
-#      releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it.
+#      releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it, and its
+#      product images taken fresh from this release's app on a copy of a real set (~/.multicut/demo,
+#      made by setup-auto-release.sh --demo; scripts/capture-site.js).
 #   2. This Mac's MultiCut. ~/Applications/MultiCut.app runs from its own clean copy of main
 #      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
 #      That copy moves to the new main only while MultiCut is closed: replacing the code under a
@@ -68,16 +70,34 @@ checkout() {
   done
 }
 
+# The website's images: this release's engine and screens on the demo copy (never ~/.setcut), shot by
+# scripts/capture-site.js into the page's shots/. Without a demo copy, the images in site/ stand.
+capture_site() {
+  [[ -f "$ROOT/demo.json" ]] || return 0
+  local pid port=8798 epid ok=1
+  pid=$(node -e 'console.log(require(process.argv[1]).project)' "$ROOT/demo.json") || return 1
+  (cd "$BUILD/engine" && SETCUT_HOME="$ROOT/demo" SETCUT_PORT=$port SETCUT_UI_DIST="$BUILD/ui/dist" \
+     exec .venv/bin/python -m uvicorn --app-dir src setcut.app:create_app --factory --host 127.0.0.1 --port $port) >"$ROOT/demo-engine.log" 2>&1 &
+  epid=$!
+  for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:$port/api/health" >/dev/null && ok=0 && break; sleep 1; done
+  if [[ $ok -eq 0 ]]; then
+    (cd "$BUILD/desktop" && npx electron scripts/capture-site.js "http://127.0.0.1:$port" "$pid" "$PAGES/docs/shots") || ok=1
+  fi
+  kill "$epid" 2>/dev/null; wait "$epid" 2>/dev/null
+  return $ok
+}
+
 # The download page: main's site/ and this release's latest.json into the releases repo's docs/, which
-# GitHub Pages serves. Only a change is committed.
+# GitHub Pages serves, with fresh images (capture_site). Only a change is committed.
 publish_site() {
   if [[ ! -d "$PAGES/.git" ]]; then git clone -q "https://github.com/$RELEASES.git" "$PAGES" || return 1; fi
   git -C "$PAGES" pull -q --ff-only || return 1
   rsync -a --delete --exclude latest.json --exclude .nojekyll "$BUILD/site/" "$PAGES/docs/" || return 1
   cp "$BUILD/desktop/dist/latest.json" "$PAGES/docs/latest.json" && touch "$PAGES/docs/.nojekyll" || return 1
+  capture_site || say "the website's images weren't retaken (the last ones stand)"
   git -C "$PAGES" add -A docs
   git -C "$PAGES" diff --cached --quiet && return 0
-  git -C "$PAGES" commit -q -m "Download page for MultiCut $VERSION" && git -C "$PAGES" push -q
+  git -C "$PAGES" commit -q -m "Website for MultiCut $VERSION" && git -C "$PAGES" push -q
 }
 
 # ---- 1. the shared installer ---------------------------------------------------------------------------

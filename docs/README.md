@@ -1,8 +1,11 @@
 # MultiCut docs
 
+MultiCut edits multicam DJ sets: every camera synced to the mixer recording, the drops found, the edit cut on the beat and finished in Premiere Pro. These are its docs.
+
 | Doc | What |
 |---|---|
-| [../README.md](../README.md) | What MultiCut does, download, develop |
+| [../README.md](../README.md) | What MultiCut does for multicam DJ sets, download, develop |
+| [Website](https://aaron-wickham.github.io/multicut-releases/) | The public site (`site/`), its product images retaken from the app each release |
 | [../DESIGN.md](../DESIGN.md) | The design system ("Booth"): tokens, components, copy rules |
 | [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, colour, clear space, don'ts |
 | [../desktop/README.md](../desktop/README.md) | The Mac app, the installer, updates and the auto-release |
