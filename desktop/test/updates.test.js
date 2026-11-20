@@ -1,0 +1,27 @@
+// node --test test/  (npm test): the update check's pure parts, with electron stubbed out
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const Module = require("node:module");
+
+const load = Module._load;
+Module._load = function (request, ...rest) {
+  if (request === "electron") return { app: {}, dialog: {}, net: {}, shell: {} };
+  return load.call(this, request, ...rest);
+};
+const { compareVersions, newer } = require("../src/updates.js");
+
+test("versions compare as dotted numbers", () => {
+  assert.equal(compareVersions("0.10.0", "0.9.3"), 1);
+  assert.equal(compareVersions("0.1.0", "0.1"), 0);
+  assert.equal(compareVersions("1.0.0-beta", "1.0.0"), 0);
+  assert.equal(compareVersions("0.1.0", "0.2.0"), -1);
+});
+
+test("only a newer version with an https download page is offered", () => {
+  assert.ok(newer({ version: "0.2.0", url: "https://example.com/MultiCut.dmg" }, "0.1.0"));
+  assert.equal(newer({ version: "0.1.0", url: "https://example.com/MultiCut.dmg" }, "0.1.0"), null);
+  assert.equal(newer({ version: "9.0.0", url: "http://example.com/MultiCut.dmg" }, "0.1.0"), null);
+  assert.equal(newer({ version: "9.0.0" }, "0.1.0"), null);
+  assert.equal(newer(null, "0.1.0"), null);
+});

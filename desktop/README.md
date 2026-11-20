@@ -71,16 +71,38 @@ Anyway. With a Developer ID ($99/yr): set `mac.identity` in `electron-builder.bu
 allow-unsigned-executable-memory, disable-library-validation), and notarize (`mac.notarize` with an
 App Store Connect API key). Then it opens like any other app.
 
+## Only MultiCut talks to its engine
+
+Each launch the app makes a random key, starts the engine with it (`SETCUT_TOKEN`) and gives it to its own
+windows as a cookie (`src/main.js`, `engine/src/setcut/local_guard.py`). The engine answers nothing without
+it but `/api/health`, so no other program or website on the Mac can drive or read it. The browser version
+(`MultiCut.command`) runs without a key, as before.
+
+## Updates
+
+On launch, and from Help › Check for Updates…, the app reads a small public feed and, when a newer
+version is out, offers to open its download page (`src/updates.js`). It never installs anything itself:
+the user drags the new copy to Applications (true in-place updates need a signed app; see Signing).
+
+To release a version:
+
+```bash
+npm version minor --no-git-tag-version    # 0.1.0 → 0.2.0 (package.json "version")
+npm run dist                               # dist/MultiCut-0.2.0-arm64.dmg
+npm run feed -- https://your-site/downloads/ "What's new, in a line"   # dist/latest.json
+```
+
+Upload the `.dmg` and `latest.json` there. Set package.json `"updateFeed"` to that `latest.json`'s address
+once (copies built before it was set never check). The repo is private, so its GitHub Releases can't be
+the feed for other people.
+
 ## Later: selling
 
-1. **Updates**: add a `zip` target and electron-updater with a release feed (GitHub Releases or a private
-   bucket); the app checks on launch.
-2. **Lock the engine to the app**: it already listens on 127.0.0.1 with an Origin/Host allowlist; add a
-   per-launch secret the main process passes to the engine and the window (cookie), so no other local
-   program can drive it.
-3. **Licensing**: Demucs (MIT), PyTorch (BSD), librosa (ISC), beat tracker weights (check before
+1. **Signed updates**: with a Developer ID, electron-updater (a `zip` target and the same feed host) can
+   replace the app in place instead of opening the download page.
+2. **Licensing**: Demucs (MIT), PyTorch (BSD), librosa (ISC), beat tracker weights (check before
    selling); Apple Vision is the OS's.
-4. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
+3. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
    Silicon; Windows would need replacements for both.
-5. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)
+4. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)
    belongs in the main process, before the engine starts.

@@ -8,6 +8,7 @@ const http = require("node:http");
 const { engineConfig } = require("./config");
 const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
+const { checkForUpdates } = require("./updates");
 const path = require("node:path");
 
 const DEV = !app.isPackaged;
@@ -75,6 +76,7 @@ function rebuildMenu() {
       showLogs: () => shell.openPath(app.getPath("logs")),
       reveal,
       whatsNew,
+      checkUpdates: () => void checkForUpdates(win, { quiet: false }),
       dev: DEV,
     });
   }, 30);
@@ -188,6 +190,8 @@ async function start() {
     return;
   }
   createWindow(port);
+  // a newer MultiCut? asked once the window is up, quietly (nothing is said when there isn't one)
+  setTimeout(() => void checkForUpdates(win, { quiet: true }), 5000);
 }
 
 function createWindow(port) {

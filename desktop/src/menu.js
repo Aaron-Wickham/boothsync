@@ -20,6 +20,7 @@ const TIMELINE = new Set(["drops", "cuts", "motion", "export", "clips"]);
  * @param {() => void} o.showLogs
  * @param {(what: "project"|"exports") => void} o.reveal
  * @param {() => void} o.whatsNew
+ * @param {() => void} o.checkUpdates
  * @param {boolean} o.dev
  */
 function buildMenu(o) {
@@ -174,6 +175,7 @@ function buildMenu(o) {
         },
         { type: "separator" },
         { label: "What's New", click: o.whatsNew },
+        { label: "Check for Updates…", click: o.checkUpdates },
         { label: "Show Logs", click: o.showLogs },
       ],
     },
