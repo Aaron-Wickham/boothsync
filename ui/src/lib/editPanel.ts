@@ -77,6 +77,8 @@ const WHY: Record<CutKind, string> = {
   lock: "Next to a locked cut",
   hand: "You placed this cut",
   song: "Start of a song",
+  handover: "The camera before ran out of picture",
+  hold: "No camera has picture: a frame holds",
 };
 export const whyCut = (cut: CutKind) => WHY[cut];
 

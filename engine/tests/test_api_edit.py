@@ -303,9 +303,16 @@ def test_locked_shot_of_a_removed_recording_is_dropped_with_a_note(client, rig):
     assert all(s["recording_id"] != f"{cams[0]}-r" for s in shots(v))
 
 
-def test_a_lock_whose_recording_no_longer_covers_it_is_kept_and_flagged_no_footage(client, rig):
-    """A sync change that leaves a locked cut past its recording's end: the lock stays (camera,
-    edges), flagged no_footage with a gap note as an unlocked cut would be, on Update and on undo."""
+def _no_black(v):
+    """Every cut plays picture or holds a frame: nothing is flagged no_footage."""
+    assert not [x for x in shots(v) if "no_footage" in x["flags"]]
+
+
+
+def test_a_lock_whose_recording_no_longer_covers_it_keeps_its_span_and_hands_over(client, rig):
+    """A sync change that leaves a locked cut past its recording's end: the lock keeps its camera and
+    edges up to the recording's end, the rest is handed to a camera with picture, still locked, never
+    black; on Update and on undo."""
     pid, cams = rig
     v = gen(client, pid)
     target = next(s for s in shots(v) if s["camera_id"] == cams[0] and s["start"] > 20)
@@ -317,15 +324,18 @@ def test_a_lock_whose_recording_no_longer_covers_it_is_kept_and_flagged_no_foota
         rec.duration_s = target["start"] + 1.0 + 1.0  # offset -1: ends 1 s into the locked cut
 
     client.app.state.services.mutate(pid, shorten)
+
+    def check(v):
+        _no_black(v)
+        locked = [s for s in shots(v) if s["locked"]]
+        assert (locked[0]["start"], locked[-1]["end"]) == (target["start"], target["end"])
+        assert locked[0]["camera_id"] == cams[0] and locked[0]["end"] == pytest.approx(target["start"] + 1.0)
+        assert all(s["camera_id"] != cams[0] and s["cut"] == "handover" for s in locked[1:]) and len(locked) > 1
+
     v = gen(client, pid, keep_seed=True)
-    kept = next(s for s in shots(v) if s["locked"])
-    assert (kept["start"], kept["end"], kept["camera_id"]) == (target["start"], target["end"], cams[0])
-    assert "no_footage" in kept["flags"] and kept["alive"] == 0
-    assert any(n["code"] in ("no_footage", "no_cut_point") for n in v["edit"]["notes"])
+    check(v)
     v = ops(client, pid, _undo_restore(v["edit"], snap)).json()  # undo back to the edit made before the sync change
-    kept = next(s for s in shots(v) if s["locked"])
-    assert "no_footage" in kept["flags"]
-    assert any(n["code"] in ("no_footage", "no_cut_point") for n in v["edit"]["notes"])
+    check(v)
 
 
 def test_locks_survive_generate_update_and_settings_changes(client, rig):
@@ -381,7 +391,7 @@ def test_set_camera_locks_and_assigns_the_covering_recording(client, rig):
     assert sum(shares.values()) == pytest.approx(1.0, abs=0.02)
 
 
-def test_set_camera_without_footage_flags_no_footage_and_keeps_the_most_overlap(client, rig):
+def test_set_camera_where_it_has_only_some_picture_hands_the_rest_over(client, rig):
     pid, cams = rig
     sh = shots(gen(client, pid))
     s = next(x for x in sh if x["start"] > 60 and x["end"] - x["start"] > 2)
@@ -389,13 +399,17 @@ def test_set_camera_without_footage_flags_no_footage_and_keeps_the_most_overlap(
     short = new_camera(client, pid, label="Phone")
     add_recording(client, pid, short, "short-r", offset=mid, duration=1000.0)  # starts mid-shot
     v = ops(client, pid, {"op": "set_camera", "t": s["start"] + 0.01, "camera_id": short}).json()
-    n = next(x for x in shots(v) if x["start"] == s["start"])
-    assert n["locked"] and n["camera_id"] == short and "no_footage" in n["flags"]
-    assert n["recording_id"] == "short-r"
+    _no_black(v)
+    inside = [x for x in shots(v) if x["start"] >= s["start"] and x["end"] <= s["end"]]
+    assert all(x["locked"] for x in inside) and inside[0]["start"] == s["start"] and inside[-1]["end"] == s["end"]
+    assert inside[0]["camera_id"] != short  # no picture from the phone yet: another camera, not black
+    assert inside[-1]["camera_id"] == short and inside[-1]["recording_id"] == "short-r"
+    assert inside[-1]["start"] == pytest.approx(mid) and inside[-1]["cut"] == "handover"
     first = sh[1]  # ends well before the phone starts
     v = ops(client, pid, {"op": "set_camera", "t": first["start"] + 0.01, "camera_id": short}).json()
+    _no_black(v)
     m = next(x for x in shots(v) if x["start"] == first["start"])
-    assert m["recording_id"] is None and "no_footage" in m["flags"] and m["alive"] == 0
+    assert m["camera_id"] != short and m["recording_id"] is not None and m["locked"]
 
 
 def test_invalid_ops_are_all_or_nothing_with_an_index(client, rig):
@@ -732,9 +746,9 @@ def test_set_camera_on_a_shot_with_no_camera_gives_it_exactly_one_motion_event(c
     cur, _ = store_read(pdir)
     last = cur.shots[-1].model_copy(update={"camera_id": None, "recording_id": None, "flags": ["no_footage"]})
     store_save(pdir, cur.model_copy(update={"shots": [*cur.shots[:-1], last]}))
-    v = client.get(url(pid)).json()  # re-placed: the trailing shot has no camera, so no Motion
+    v = client.get(url(pid)).json()  # viewed: the trailing shot with no camera is given one that has picture
     t = shots(v)[-1]["start"] + 0.01
-    assert shots(v)[-1]["camera_id"] is None and not shots(v)[-1]["effects"]
+    assert shots(v)[-1]["camera_id"] is not None and "no_footage" not in shots(v)[-1]["flags"]
     v = ops(client, pid, {"op": "set_camera", "t": t, "camera_id": cams[0]}).json()
     assert [e["kind"] for e in shots(v)[-1]["effects"]] == ["motion"]
     assert shots(client.get(url(pid)).json())[-1]["effects"] == shots(v)[-1]["effects"]
@@ -1134,13 +1148,19 @@ def test_the_left_neighbour_of_an_edge_op_gets_its_footage_refitted(client, rig)
     v = ops(client, pid, {"op": "set_camera", "t": a["start"] + 0.01, "camera_id": phone}).json()
     assert "no_footage" not in shots(v)[i]["flags"] and shots(v)[i]["recording_id"] == "phone-r"
     snap = client.get(url(pid)).json()["edit"]
-    grown = shots(ops(client, pid, {"op": "set_length", "t": a["start"] + 0.01, "beats": nbeats(a) + 2}).json())[i]
-    assert grown["camera_id"] == phone and "no_footage" in grown["flags"] and grown["alive"] == 0
+    v = ops(client, pid, {"op": "set_length", "t": a["start"] + 0.01, "beats": nbeats(a) + 2}).json()
+    _no_black(v)
+    grown, after = shots(v)[i], shots(v)[i + 1]
+    assert grown["camera_id"] == phone and grown["end"] == pytest.approx(a["end"] + 0.01)  # the phone's picture ends
+    assert after["camera_id"] != phone and after["cut"] == "handover"
     ops(client, pid, {"op": "restore", "edit": snap})
-    moved = shots(ops(client, pid, {"op": "move_edge", "t": a["end"], "to": a["end"] + 2 * BP}).json())[i]
-    assert moved["camera_id"] == phone and "no_footage" in moved["flags"] and moved["locked"]
-    back = shots(ops(client, pid, {"op": "move_edge", "t": moved["end"], "to": a["end"]}).json())[i]
-    assert "no_footage" not in back["flags"] and back["recording_id"] == "phone-r"
+    v = ops(client, pid, {"op": "move_edge", "t": a["end"], "to": a["end"] + 2 * BP}).json()
+    _no_black(v)
+    moved, after = shots(v)[i], shots(v)[i + 1]
+    assert moved["camera_id"] == phone and moved["locked"] and moved["end"] == pytest.approx(a["end"] + 0.01)
+    assert after["locked"] and after["cut"] == "handover" and after["end"] == pytest.approx(a["end"] + 2 * BP)
+    back = shots(ops(client, pid, {"op": "restore", "edit": snap}).json())[i]
+    assert (back["end"], back["recording_id"]) == (a["end"], "phone-r")
 
 
 def test_restore_after_an_edge_op_brings_back_the_shots_and_their_reasons(client, rig):

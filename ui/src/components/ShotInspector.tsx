@@ -227,6 +227,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           <ul className="reasons">
             {s.flags.includes("no_footage") && <Reason level="warn">{noFootageWords ?? `No camera has footage from ${clockWords(gapFrom)} to ${clockWords(gapTo)}. The program shows a slate there.`}</Reason>}
             {s.flags.includes("held_unsure") && <Reason level="info">Held through a beat-unsure stretch: there's no safe place to cut.</Reason>}
+          {s.flags.includes("held_frame") && <Reason level="info">No camera has picture here. A still frame holds.</Reason>}
             {s.flags.includes("held_ratio") && <Reason level="info">Held longer to keep the camera mix on target.</Reason>}
             {only && <Reason level="info">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Reason>}
           </ul>

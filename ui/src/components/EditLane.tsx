@@ -29,6 +29,8 @@ const CUT_WORDS: Record<Shot["cut"], string> = {
   lock: "next to a locked cut",
   hand: "cut you placed",
   song: "start of a song",
+  handover: "camera ran out of picture",
+  hold: "no camera has picture, a frame holds",
 };
 
 type Span = [number, number];
@@ -142,6 +144,7 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
       CUT_WORDS[s.cut],
       noFootage && (gaps.length ? gaps : [[s.start, s.end] as Span]).map(([a, b]) => `no footage from ${spanTime(a)} to ${spanTime(b)}`).join(", "),
       s.flags.includes("held_unsure") && "held through beat unsure",
+      s.flags.includes("held_frame") && "a still frame holds",
       s.flags.includes("held_ratio") && "held longer to keep the camera mix on target",
       s.flags.includes("only_footage") && "the only camera with footage here",
       s.locked && "locked",
@@ -149,7 +152,7 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
     const name = `Cut ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
-    const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", l.reuse && "reuse", !l.camera && "no-camera"].filter(Boolean).join(" ");
+    const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", s.flags.includes("held_frame") && "held-frame", l.reuse && "reuse", !l.camera && "no-camera"].filter(Boolean).join(" ");
     return { shot: s, index: i, l, gaps, held, name, cls };
   });
 }

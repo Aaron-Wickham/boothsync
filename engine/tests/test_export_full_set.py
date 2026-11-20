@@ -574,3 +574,34 @@ def test_a_camera_with_no_footage_is_not_a_room_choice():
     p = _two_cams()
     p.cameras.append(Camera(id="c4", label="Broken Card", recordings=[]))
     assert [c.camera_id for c in room_cameras(p, SPAN)] == ["c1", "c2", "c3"]
+
+
+def test_a_held_frame_is_a_still_image_not_black():
+    p = _basic(dur=300.0)  # r1 has picture 0-300 s
+    held = Shot(start=300.0, end=400.0, camera_id="c1", recording_id="r1", cut="hold", hold=299.95, flags=["held_frame"])
+    seq = _seq(p, [_shot(100.0, 300.0), held])
+    v1 = seq.video[0]
+    assert [x.start for x in v1] == [0, f(300.0)] and v1[-1].end == seq.duration  # no empty frames, tail included
+    still = v1[-1]
+    media = {m.id: m for m in seq.media}[still.media_id]
+    assert media.path.endswith("r1-299950.png") and media.audio_channels == 0
+    assert (still.src_in, still.src_out) == (0, seq.duration - f(300.0))
+    assert not [m for m in seq.markers if m.name == "No footage here"]
+    assert [m.frame for m in seq.markers if m.name == "Held frame: no camera has picture"] == [f(300.0)]
+
+
+def test_a_held_frame_writes_its_still_once(tmp_path, monkeypatch):
+    import setcut.export.common as common
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        open(cmd[-1], "wb").write(b"png")
+
+    monkeypatch.setattr(common.subprocess, "run", fake_run)
+    p = _basic(dur=300.0)
+    held = Shot(start=300.0, end=400.0, camera_id="c1", recording_id="r1", cut="hold", hold=299.95, flags=["held_frame"])
+    for _ in range(2):
+        full_set_sequence(p, [_shot(100.0, 300.0), held], _analysis(), ExportSettings(), (0.0, 0.0), stills=tmp_path)
+    assert len(calls) == 1 and (tmp_path / "r1-299950.png").exists()
+    assert calls[0][calls[0].index("-ss") + 1] == "299.950"

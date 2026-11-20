@@ -315,7 +315,7 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
         );
       })}
       {isProgram && overlay}
-      {isProgram && program && <ProgramOverlay state={program} effectsOff={effectsOff} />}
+      {isProgram && program && <ProgramOverlay state={program} effectsOff={effectsOff} projectId={projectId} />}
     </section>
   );
 }

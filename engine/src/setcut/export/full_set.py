@@ -8,6 +8,7 @@ track 1 the room sound; the writer turns each stereo track into a left/right pai
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from collections.abc import Callable
 
 from pydantic import BaseModel
@@ -19,8 +20,8 @@ from setcut.export.fades import (
     FadePlan, edge_ramp, fade_keys, fade_plan, master_gain, picture_opacity, room_gain, room_level,
 )
 from setcut.export.common import (
-    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, has_sound, item_name, merge_keys, motion_of, music_markers,
-    shot_recording, video_item,
+    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, has_sound, held_markers, held_recording, item_name,
+    merge_keys, motion_of, music_markers, shot_recording, still_item, video_item,
 )
 from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param, rate_of
 from setcut.project.models import ExportSettings, MediaInfo, Project
@@ -179,21 +180,23 @@ def full_set_sequence(
     channels: Callable[[str], int] | None = None,
     crowd_db: float | None = None,
     colour: dict[str, Lumetri] | None = None,
+    stills: Path | None = None,
 ) -> ExportSequence:
-    """`crowd_db`: the crowd's gain under the music (None: no crowd); `colour`: a Lumetri per camera id."""
+    """`crowd_db`: the crowd's gain under the music (None: no crowd); `colour`: a Lumetri per camera id;
+    `stills`: where held frames' still images are written (None: named only, for fingerprints)."""
     m0, m1 = a.music_span
     eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
     fps_obj = project.settings.fps or default_project_fps(project)
     rate = rate_of(fps_obj)
     s, e = eff.start, eff.end
-    b = Builder(project, fps_obj, s)
+    b = Builder(project, fps_obj, s, stills)
     duration = b.frame(e)
     width, height = project.settings.width, project.settings.height
     plan = fade_plan(settings, a.music_span, eff.lead_s, eff.tail_s)
     media = MediaTable(b.fps, channels)
     media_id = media.recording
 
-    video = _video_items(b, shots, s, e, width, height, media_id)
+    video = _video_items(b, shots, s, e, width, height, media_id, media)
     _fade_picture(b, video, plan)
     master = _master_item(b, project, plan, media)
     room = _room_items(b, project, settings, a.music_span, plan, room_gain_db, media_id, crowd_db)
@@ -203,12 +206,12 @@ def full_set_sequence(
     return ExportSequence(
         name=f"{project.name} · full set", width=width, height=height, rate=rate, duration=duration,
         video=[video], audio=[[master] if master else [], room], media=media.all(),
-        markers=_markers(b, project, video, a, duration),
+        markers=_markers(b, project, video, a, duration, shots),
     )
 
 
 def _video_items(
-    b: Builder, shots: list[Shot], s: float, e: float, width: int, height: int, media_id
+    b: Builder, shots: list[Shot], s: float, e: float, width: int, height: int, media_id, media: MediaTable | None = None
 ) -> list[ClipItem]:
     live = sorted((x for x in shots if x.end > s and x.start < e), key=lambda x: x.start)
     if not live:
@@ -220,6 +223,13 @@ def _video_items(
         ta, tb = (s if n == 0 else shot.start), (e if n == len(live) - 1 else shot.end)
         if fb <= fa:
             continue
+        held = held_recording(b, shot)
+        if held is not None and media is not None and held.media:
+            # no camera has picture here: its frame holds as a still (setcut.edit.picture)
+            item = still_item(b, media, shot, fa, fb, _fit(held.media[0], width, height))
+            if item is not None:
+                items.append(item)
+                continue
         rec = shot_recording(b, shot)
         pieces = b.pieces(rec, ta, tb, fa, fb) if rec else []
         # the first cut, stretched back to S, starts where its own picture does (stand-ins before that);
@@ -398,8 +408,9 @@ def _with_gaps(gain: Callable[[float], float], pieces, p, b: Builder, plan: Fade
 
 
 def _markers(
-    b: Builder, project: Project, video: list[ClipItem], a: EffectiveAnalysis, duration: int
+    b: Builder, project: Project, video: list[ClipItem], a: EffectiveAnalysis, duration: int, shots: list[Shot] = ()
 ) -> list[Marker]:
-    out = [colour_marker(project), *music_markers(b, a, duration, songs=True), *gap_markers(video, duration)]
+    out = [colour_marker(project), *music_markers(b, a, duration, songs=True), *gap_markers(video, duration),
+           *held_markers(b, list(shots), duration)]
     out.sort(key=lambda m: m.frame)
     return out

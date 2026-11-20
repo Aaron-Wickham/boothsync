@@ -110,6 +110,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
         <ul className="reasons">
           {s.flags.includes("no_footage") && <Reason level="warn">{noFootageWords(s, c, blocks)}</Reason>}
           {s.flags.includes("held_unsure") && <Reason level="info">Held through a beat-unsure stretch: there's no safe place to cut.</Reason>}
+          {s.flags.includes("held_frame") && <Reason level="info">No camera has picture here. A still frame holds.</Reason>}
           {s.flags.includes("held_ratio") && <Reason level="info">Held longer to keep the camera mix on target.</Reason>}
           {s.flags.includes("only_footage") && <Reason level="info">{`${l.label || "This camera"} is set to 0% but is the only camera with footage here.`}</Reason>}
         </ul>

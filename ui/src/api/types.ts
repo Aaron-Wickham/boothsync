@@ -477,10 +477,10 @@ export type AnalysisView = AnalysisJobState & {
 // the view of engine/src/setcut/api/edit_service.py) ----
 
 /** hand: an edge the user placed (set length, move edge, split); song: a song's start */
-export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song";
+export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song" | "handover" | "hold";
 /** the settings level a cut's rate came from, most specific first */
 export type RateLevel = "section" | "kind" | "song" | "set";
-export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";
+export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure" | "held_frame";
 
 export type EffectKind = "motion";
 
@@ -637,6 +637,8 @@ export interface Shot {
   framing?: Framing | null;
   /** the zoom direction a locked cut (or one with its own Motion) keeps across re-rolls; null otherwise */
   zoom_dir?: "in" | "out" | null;
+  /** held_frame: seconds into recording_id of the still frame shown (no camera has picture here); null otherwise */
+  hold?: number | null;
 }
 
 export interface CameraShare {

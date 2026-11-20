@@ -262,6 +262,20 @@ def test_proxy_range_request_returns_206(client, media):
     assert r.headers["content-range"] == f"bytes 0-99/{len(full.content)}"
 
 
+def test_a_held_frame_still_is_a_jpeg_written_once(client, media):
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [media[1]])
+    (rec,) = all_recs(project(client, pid))
+    r = client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": 1.0})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
+    stills = client.app.state.store.project_dir(pid) / "analysis" / "stills"
+    assert [f.name for f in stills.iterdir()] == [f"{rec['id']}-1000.jpg"]
+    assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": 1.0}).content == r.content
+    assert client.get(f"/api/projects/{pid}/proxies/nope/still", params={"t": 1.0}).status_code == 404
+    assert client.get(f"/api/projects/{pid}/proxies/{rec['id']}/still", params={"t": -1}).status_code == 422
+
+
 def test_master_streams_with_range(client, media):
     pid = new_project(client)
     client.put(f"/api/projects/{pid}/master", json={"path": str(media[0])})

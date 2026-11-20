@@ -58,6 +58,11 @@ def recording_spans(project: Project) -> dict[str, tuple[float, float]]:
     return spans
 
 
+def recording_owner(project: Project) -> dict[str, str]:
+    """Recording id -> the id of the camera it belongs to."""
+    return {rec.id: cam.id for cam in project.cameras for rec in cam.recordings}
+
+
 def _percentile_norm(values: np.ndarray, pool: np.ndarray, flat: float = 0.5) -> np.ndarray:
     """0-1 by the pool's p10-p90; `flat` when the pool has no spread to normalise by."""
     if pool.size == 0:

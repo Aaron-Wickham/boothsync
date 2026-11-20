@@ -25,8 +25,9 @@ from setcut.api.services import ApiError, Services
 from setcut.edit import store
 from setcut.edit.clip_edit import clip_inputs_hash
 from setcut.edit.effects import effects_hash, place_effects
+from setcut.edit.picture import ensure_picture
 from setcut.edit import people as people_mod
-from setcut.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans
+from setcut.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans, recording_owner
 from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Reroll, Shot
 from setcut.edit.video import VideoAnalysis, load_video
@@ -314,6 +315,10 @@ class EditService:
         edit, c = self._keep_current(pid, clip, c, edit)
         if edit is None:
             raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
+        if self._picture_stale(edit, c):
+            edit, c = self._replace_picture(pid, edit, c)
+            if edit is None:
+                raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
         if self._effects_stale(edit, c):
             edit, c = self._replace_effects(pid, edit, c)
         if edit is None or edit.inputs_hash != c.hash:
@@ -385,6 +390,8 @@ class EditService:
         edit, unreadable = self._read(c)
         if not unreadable:
             edit, c = self._keep_current(pid, clip, c, edit)
+        if edit is not None and c.a is not None and self._picture_stale(edit, c):
+            edit, c = self._replace_picture(pid, edit, c)
         if edit is not None and c.a is not None and self._effects_stale(edit, c):
             edit, c = self._replace_effects(pid, edit, c)
         if c.blocked:
@@ -407,6 +414,33 @@ class EditService:
         if c.clip_id is not None:
             out["clip"] = clip_ops.clip_json(c.clip_id, c.span)
         return out
+
+    @staticmethod
+    def _pictured(shots: list[Shot], c: Ctx) -> list[Shot]:
+        """`shots` with picture at every moment (setcut.edit.picture)."""
+        return ensure_picture(shots, c.recs, recording_owner(c.project))
+
+    @classmethod
+    def _picture_stale(cls, edit: Edit, c: Ctx) -> bool:
+        """A cut runs past its camera's picture (an edit made before every cut was checked, or footage that
+        moved since): it would show black."""
+        # only a current edit: a stale one is made again (its locks then dropped with a note), never patched
+        return bool(c.recs) and edit.inputs_hash == c.hash and cls._pictured(edit.shots, c) != edit.shots
+
+    def _replace_picture(self, pid: str, edit: Edit, c: Ctx) -> tuple[Edit | None, Ctx]:
+        """Hand the dark stretches over (or hold a frame) and save, under the project lock, with the stats,
+        notes and effects for the new cuts. Never touches `inputs_hash`: a current edit stays current."""
+        with self._lock(pid):
+            c = self._ctx(pid, c.clip_id)
+            cur, _ = self._read(c)
+            if cur is not None and c.a is not None and self._picture_stale(cur, c):
+                shots = self._pictured(cur.shots, c)
+                stats, gap_notes = restat(c.a, self._tracks(c), c.recs, cur.settings, c.a.duration_s, shots,
+                                          span=c.span if c.clip_id is not None else None)
+                kept = [n for n in cur.notes if n.code in KEPT_NOTES]
+                cur = self._with_effects(cur.model_copy(update={"shots": shots, "stats": stats, "notes": gap_notes + kept}), c)
+                store.save_edit(c.project_dir, cur, c.clip_id)
+            return cur, c
 
     @staticmethod
     def _effects_stale(edit: Edit, c: Ctx) -> bool:
@@ -539,7 +573,8 @@ class EditService:
     def _generate(c: Ctx, tracks: list[CamTrack], seed: int, fixed: list[Shot]) -> Edit:
         assert c.a is not None
         return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, fixed,
-                        inputs_hash=c.hash, span=c.span if c.clip_id is not None else None)
+                        inputs_hash=c.hash, span=c.span if c.clip_id is not None else None,
+                        owner=recording_owner(c.project))
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False, *, rerolls: Sequence[Reroll] = ()) -> None:
@@ -648,6 +683,8 @@ class EditService:
                     c = self._respan(c, clip_ops.edit_span(cur))
                     if isinstance(op, SetSpanOp) and cur.inputs_hash == old:  # a current edit stays current
                         cur = cur.model_copy(update={"inputs_hash": c.hash})
+            # a cut moved, re-cameraed, merged, restored... never shows black (setcut.edit.picture)
+            cur = cur.model_copy(update={"shots": self._pictured(cur.shots, c)})
             settings = store.clean_settings(cur.settings, [cam.id for cam in c.project.cameras])
             stats, gap_notes = restat(c.a, tracks, c.recs, settings, c.a.duration_s, cur.shots,
                                       span=c.span if c.clip_id is not None else None)

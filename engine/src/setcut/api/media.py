@@ -1,4 +1,5 @@
 import mimetypes
+import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
@@ -31,6 +32,33 @@ def stream_proxy(project_id: str, rec_id: str, svc: Services = Depends(get_servi
     if not path.is_file():
         raise ApiError(404, {"error": "not_found", "detail": "proxy file missing"})
     return _file(path, "video/mp4")
+
+
+@router.get("/proxies/{rec_id}/still")
+def proxy_still(project_id: str, rec_id: str, t: float = Query(..., ge=0.0, le=86400.0),
+                svc: Services = Depends(get_services)) -> FileResponse:
+    """The JPEG of recording time `t` (s) from the proxy: a held frame, where no camera has picture
+    (setcut.edit.picture). Written once under analysis/stills; the same `t` is always the same frame."""
+    project = svc.load(project_id)
+    rec = find_recording(project, rec_id)
+    pdir = svc.store.project_dir(project_id)
+    proxies = (pdir / "proxies").resolve()
+    src = Path(rec.proxy_path).resolve() if rec.proxy_path else None
+    if src is None or not src.is_relative_to(proxies) or not src.is_file():
+        raise ApiError(404, {"error": "not_found", "detail": "proxy not ready"})
+    t = min(t, max(0.0, rec.duration_s - 0.05))
+    out = pdir / "analysis" / "stills" / f"{rec.id}-{int(round(t * 1000))}.jpg"
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".part.jpg")
+        try:
+            subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
+                            "-frames:v", "1", "-q:v", "3", str(tmp)], check=True, capture_output=True, timeout=30)
+            tmp.replace(out)
+        except (OSError, subprocess.SubprocessError) as exc:
+            tmp.unlink(missing_ok=True)
+            raise ApiError(422, {"error": "still_failed", "detail": str(exc)}) from None
+    return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/master")

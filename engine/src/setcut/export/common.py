@@ -7,9 +7,11 @@ nudge + drift), so drift only builds up inside one cut.
 """
 from __future__ import annotations
 
+import logging
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import PurePath
+from pathlib import Path, PurePath
 
 from setcut.analysis.effective import EffectiveAnalysis
 from setcut.edit.footage import recording_spans
@@ -18,7 +20,11 @@ from setcut.export.timeline import ClipItem, Keyframe, Lumetri, Marker, Media, P
 from setcut.project.models import Fps, MediaInfo, Project, Recording
 from setcut.sync.service import to_master, to_recording
 
+log = logging.getLogger(__name__)
+
 NO_FOOTAGE = "No footage here"
+HELD_FRAME = "Held frame: no camera has picture"
+STILL_FRAMES = 3600 * 30  # a still's own length in the XML: longer than any hold, so its in and out always fit
 _LABEL = {"intro": "Intro", "verse": "Verse", "hook": "Hook", "groove": "Groove", "build": "Build",
           "drop": "Drop", "breakdown": "Breakdown", "outro": "Outro", "mix": "Mix"}
 _COLOUR = {
@@ -49,12 +55,38 @@ class Piece:
 
 
 class Builder:
-    def __init__(self, project: Project, fps: Fps, start: float):
+    def __init__(self, project: Project, fps: Fps, start: float, stills: Path | None = None):
         self.project = project
         self.fps = fps.value
         self.s = start
         self.spans = recording_spans(project)
         self.syncs = project.sync
+        # where a held frame's still image is written (the project's exports/stills); None: named, not written
+        self.stills = stills
+
+    def still(self, rec: Recording, t: float) -> tuple[str, MediaInfo] | None:
+        """The still image of recording time `t` (a held frame): its path, and the file it comes from (for its
+        size). Written once, beside the exports; None when the recording has no file."""
+        if not rec.media:
+            return None
+        cum, i = 0.0, 0
+        for i, m in enumerate(rec.media):
+            if t < cum + m.duration_s or i == len(rec.media) - 1:
+                break
+            cum += m.duration_s
+        m = rec.media[i]
+        local = max(0.0, min(t - cum, m.duration_s - 0.05))
+        name = f"{rec.id}-{int(round(t * 1000))}.png"
+        path = (self.stills / name) if self.stills is not None else Path("stills") / name
+        if self.stills is not None and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            src = m.path if Path(m.path).exists() else (rec.proxy_path or m.path)
+            try:
+                subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{local:.3f}",
+                                "-i", src, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
+            except (OSError, subprocess.SubprocessError) as exc:
+                log.warning("couldn't write the held frame %s: %s", path, exc)
+        return str(path), m
 
     def frame(self, t: float) -> int:
         return round((t - self.s) * self.fps)
@@ -146,12 +178,19 @@ class MediaTable:
             audio_channels=self.count(info.path),
         ))
 
+    def still(self, path: str, width: int | None, height: int | None) -> str:
+        """The id of a still image (a held frame), with picture only."""
+        if path not in self.by_path:
+            self.by_path[path] = Media(id=f"file-{len(self.by_path) + 1}", path=path, duration=STILL_FRAMES,
+                                       width=width, height=height, audio_channels=0)
+        return self.by_path[path].id
+
     def all(self) -> list[Media]:
         return list(self.by_path.values())
 
 
 def shot_recording(b: Builder, shot: Shot) -> Recording | None:
-    if "no_footage" in shot.flags or shot.camera_id is None or shot.recording_id is None:
+    if "no_footage" in shot.flags or shot.hold is not None or shot.camera_id is None or shot.recording_id is None:
         return None
     cam = next((c for c in b.project.cameras if c.id == shot.camera_id), None)
     return next((r for r in (cam.recordings if cam else []) if r.id == shot.recording_id), None)
@@ -306,6 +345,36 @@ def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: boo
     for part in sorted(a.parts, key=lambda x: x.start):
         if b.frame(part.start) not in drop_frames:
             add(part.start, part.name or _LABEL[part.kind], "section")
+    return out
+
+
+def held_recording(b: Builder, shot: Shot) -> Recording | None:
+    """The recording a held frame comes from (a shot with `hold`), else None."""
+    if shot.hold is None or shot.recording_id is None:
+        return None
+    return next((r for c in b.project.cameras for r in c.recordings if r.id == shot.recording_id), None)
+
+
+def still_item(b: Builder, media: "MediaTable", shot: Shot, fa: int, fb: int, scale: float) -> ClipItem | None:
+    """A held frame over sequence frames [fa, fb): the still image of its frame, scaled by `scale` (%) like
+    the camera's picture. None when there's nothing to hold."""
+    rec = held_recording(b, shot)
+    if rec is None or fb <= fa:
+        return None
+    got = b.still(rec, shot.hold or 0.0)
+    if got is None:
+        return None
+    path, m = got
+    return ClipItem(name=PurePath(path).name, media_id=media.still(path, m.width, m.height), start=fa, end=fb,
+                    src_in=0, src_out=fb - fa, params=[Param(name="scale", value=scale)], rec_id=rec.id)
+
+
+def held_markers(b: Builder, shots: list[Shot], duration: int) -> list[Marker]:
+    """A marker where each held frame starts: the picture is a still there (no camera has footage)."""
+    out = []
+    for x in shots:
+        if x.hold is not None and 0 <= b.frame(x.start) < duration:
+            out.append(Marker(frame=b.frame(x.start), name=HELD_FRAME, kind="gap"))
     return out
 
 

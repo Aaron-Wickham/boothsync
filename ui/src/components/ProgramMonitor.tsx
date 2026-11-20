@@ -1,3 +1,4 @@
+import { api } from "../api/client";
 import type { Project, Shot } from "../api/types";
 import { shotAt } from "../lib/edit";
 import { shotLabel } from "../lib/shotLabel";
@@ -14,6 +15,8 @@ export interface ProgramState {
   /** the camera whose tile is visible; null when a slate covers the picture */
   cameraId: string | null;
   slate: string | null;
+  /** a held frame (no camera has picture here): the still to show in place of the tiles */
+  still?: { recId: string; t: number } | null;
   /** the shot's camera, for the caption (also over a slate the user chose) */
   caption: {
     number: number | null;
@@ -38,6 +41,7 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
   const caption = l.camera
     ? { number: l.number, color: l.color, reuse: l.reuse, label: l.label, role: roleLabel(l.camera.role), suffix: l.suffix, locked: shot.locked }
     : null;
+  if (shot.hold != null && shot.recording_id) return { shot, cameraId: null, slate: null, still: { recId: shot.recording_id, t: shot.hold }, caption };
   if (!l.camera) return { shot, cameraId: null, slate: NO_FOOTAGE_SLATE, caption };
   const id = l.camera.id;
   if (active[id]) return { shot, cameraId: id, slate: null, caption };
@@ -49,10 +53,12 @@ export function programState(shots: Shot[], project: Pick<Project, "cameras"> & 
 }
 
 /** Caption and program slates over the stacked tiles. The tiles themselves are in VideoGrid (they never unmount). */
-export function ProgramOverlay({ state, effectsOff = false }: { state: ProgramState; effectsOff?: boolean }) {
+export function ProgramOverlay({ state, effectsOff = false, projectId }: { state: ProgramState; effectsOff?: boolean; projectId?: string }) {
   const c = state.caption;
+  const still = state.still && projectId ? api.stillUrl(projectId, state.still.recId, state.still.t) : null;
   return (
     <div className="program-overlay">
+      {still && <img className="program-still" src={still} alt="Held frame" draggable={false} />}
       {state.slate && (
         <div className="slate">
           <span>{state.slate}</span>
@@ -65,6 +71,7 @@ export function ProgramOverlay({ state, effectsOff = false }: { state: ProgramSt
             <span className="clamp tile-cap-name" title={`${c.label} · ${c.role}`}>{`${c.label} · ${c.role}`}</span>
             <RecSuffix suffix={c.suffix} />
             {c.locked && <span className="muted cap-locked">Locked</span>}
+            {state.still && <span className="muted cap-locked">Held frame</span>}
             {effectsOff && <span className="fx-off">Effects off</span>}
           </div>
         </div>
