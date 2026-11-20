@@ -16,6 +16,7 @@ function engineConfig() {
 /** The command that runs the engine on `port`, and the environment it needs. */
 function engineCommand(cfg, port) {
   const env = { ...process.env, SETCUT_PORT: String(port), PYTHONUNBUFFERED: "1" };
+  if (cfg.token) env.SETCUT_TOKEN = cfg.token; // this launch's key (main.js): only MultiCut's windows reach the engine
   if (cfg.mode === "bundled") {
     const dir = path.join(process.resourcesPath, "engine");
     env.SETCUT_UI_DIST = path.join(process.resourcesPath, "ui");

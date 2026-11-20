@@ -1,7 +1,8 @@
 // MultiCut's desktop app: starts the engine, opens the window on it, and gives the screens a few
 // native features (preload.js). The screens are the same ones the browser shows (ui/dist).
 "use strict";
-const { app, BrowserWindow, dialog, ipcMain, Notification, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Notification, session, shell } = require("electron");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const { engineConfig } = require("./config");
@@ -79,10 +80,23 @@ function rebuildMenu() {
   }, 30);
 }
 
+/**
+ * This launch's key: the engine is started with it and answers only requests that carry it (its
+ * windows as a cookie, this process as a header), so no other program on the Mac can drive it.
+ */
+const TOKEN = crypto.randomBytes(32).toString("hex");
+
+/** The key as a cookie for the engine's pages, before a window loads them (gone when MultiCut quits). */
+function keyFor(origin) {
+  return session.defaultSession.cookies
+    .set({ url: origin, name: "multicut_token", value: TOKEN, httpOnly: true, sameSite: "strict" })
+    .catch(() => {});
+}
+
 function api(pathname) {
   return new Promise((resolve) => {
     if (!engine?.port) return resolve(null);
-    http.get({ host: "127.0.0.1", port: engine.port, path: pathname, timeout: 3000 }, (res) => {
+    http.get({ host: "127.0.0.1", port: engine.port, path: pathname, timeout: 3000, headers: { "x-multicut-token": TOKEN } }, (res) => {
       let body = "";
       res.on("data", (c) => (body += c));
       res.on("end", () => {
@@ -142,7 +156,8 @@ function openSettings() {
   });
   guard(settingsWin, `http://127.0.0.1:${engine.port}`);
   settingsWin.once("ready-to-show", () => settingsWin.show());
-  settingsWin.loadURL(`http://127.0.0.1:${engine.port}/settings`);
+  const settingsOrigin = `http://127.0.0.1:${engine.port}`;
+  keyFor(settingsOrigin).then(() => settingsWin?.loadURL(`${settingsOrigin}/settings`));
   settingsWin.on("closed", () => {
     settingsWin = null;
   });
@@ -163,7 +178,7 @@ function guard(w, origin) {
 }
 
 async function start() {
-  engine = new Engine(engineConfig(), onEngineExit);
+  engine = new Engine({ ...engineConfig(), token: TOKEN }, onEngineExit);
   let port;
   try {
     port = await engine.start();
@@ -203,8 +218,10 @@ function createWindow(port) {
   win.on("enter-full-screen", () => full(true));
   win.on("leave-full-screen", () => full(false));
   rebuildMenu();
-  refreshRecent();
-  win.loadURL(origin + "/");
+  keyFor(origin).then(() => {
+    refreshRecent();
+    win?.loadURL(origin + "/");
+  });
   win.on("closed", () => {
     win = null;
   });
@@ -221,7 +238,7 @@ function onEngineExit(code, signal) {
   });
   if (choice === 1) return app.quit();
   engine.start().then((port) => {
-    if (win) win.loadURL(`http://127.0.0.1:${port}/`);
+    if (win) keyFor(`http://127.0.0.1:${port}`).then(() => win?.loadURL(`http://127.0.0.1:${port}/`));
     else createWindow(port);
   }, (err) => {
     dialog.showErrorBox("MultiCut couldn't restart", String(err.message || err));

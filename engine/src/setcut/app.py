@@ -12,7 +12,7 @@ from setcut.api import analysis, clip_edit as clip_edit_api, clips as clips_api,
 from setcut.api.edit_service import EditService
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
-from setcut.local_guard import LOCAL_HOSTS, OriginGuard, allowed_origins, engine_port
+from setcut.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
 from setcut.project.store import ProjectStore
 from setcut.media.ffmpeg import ensure_tool_path
 
@@ -61,6 +61,9 @@ def create_app(
     app = FastAPI(title="MultiCut engine", lifespan=lifespan)
     # Last added runs first: Host is checked before Origin (see setcut.local_guard).
     app.add_middleware(OriginGuard, origins=allowed_origins(engine_port()))
+    token = engine_token()
+    if token:  # the Mac app's per-launch key: only its own windows reach the engine
+        app.add_middleware(TokenGuard, token=token)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOCAL_HOSTS)
     app.state.data_dir = data_dir
     app.state.jobs = jobs

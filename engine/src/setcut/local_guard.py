@@ -8,10 +8,14 @@ there. Two checks stop that:
   GET/HEAD) or opens /ws must come from the app's own origin or the Vite dev server. Requests
   without an Origin header (curl, tests, the engine's own tools) are not browser cross-site
   requests and pass.
+- The app's key (TokenGuard): the Mac app starts the engine with a fresh random key each launch
+  (SETCUT_TOKEN) and gives it to its own windows as a cookie, so no other program on the Mac can
+  drive or read the engine. Without SETCUT_TOKEN (the browser version, tests) there is no key.
 """
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 
@@ -21,6 +25,9 @@ DEFAULT_PORT = 8765
 DEV_PORT = 5173  # ui/vite.config.ts
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 _SAFE_METHODS = {"GET", "HEAD"}
+TOKEN_COOKIE = "multicut_token"
+TOKEN_HEADER = b"x-multicut-token"
+_OPEN_PATHS = {"/api/health"}  # the app checks the engine is up before its window has the key
 
 
 def engine_port() -> int:
@@ -49,8 +56,8 @@ class OriginGuard:
         await self.app(scope, receive, send)
 
     @staticmethod
-    async def _deny(scope: Scope, send: Send) -> None:
-        body = json.dumps({"error": "forbidden_origin"}).encode()
+    async def _deny(scope: Scope, send: Send, error: str = "forbidden_origin") -> None:
+        body = json.dumps({"error": error}).encode()
         headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
         if scope["type"] == "http":
             await send({"type": "http.response.start", "status": 403, "headers": headers})
@@ -60,3 +67,37 @@ class OriginGuard:
             await send({"type": "websocket.http.response.body", "body": body})
         else:
             await send({"type": "websocket.close", "code": 1008})
+
+
+def engine_token() -> str | None:
+    """The key this engine was started with (SETCUT_TOKEN), or None: no key asked for."""
+    return os.environ.get("SETCUT_TOKEN") or None
+
+
+def _cookie(headers, name: str) -> str | None:
+    for k, v in headers:
+        if k != b"cookie":
+            continue
+        for part in v.decode("latin-1").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == name:
+                return value
+    return None
+
+
+class TokenGuard:
+    """Every request (but the health check) carries the app's key: the window's cookie, or the
+    header the app's own process sends. 403 otherwise."""
+
+    def __init__(self, app: ASGIApp, token: str):
+        self.app = app
+        self.token = token
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket") and scope.get("path") not in _OPEN_PATHS:
+            headers = scope["headers"]
+            given = next((v.decode("latin-1") for k, v in headers if k == TOKEN_HEADER), None) or _cookie(headers, TOKEN_COOKIE)
+            if given is None or not hmac.compare_digest(given, self.token):
+                await OriginGuard._deny(scope, send, "forbidden_token")
+                return
+        await self.app(scope, receive, send)
