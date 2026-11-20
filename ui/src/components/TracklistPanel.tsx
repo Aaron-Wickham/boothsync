@@ -8,7 +8,18 @@ import { MenuButton, type MenuItem } from "../ui/Menu";
 /** The tracks shown before "+{n} more". */
 const SHOWN = 12;
 
-const trackName = (t: Tracklist["tracks"][number]) => (t.artist ? `${t.artist} – ${t.title}` : t.title);
+/** "Artist – Title", the artist once when the title already starts with it (as the engine's Tracklist.name). */
+export function trackName(t: Tracklist["tracks"][number]): string {
+  if (!t.artist) return t.title;
+  let title = t.title;
+  for (const sep of [" - ", " – ", " — "]) {
+    if (title.toLowerCase().startsWith((t.artist + sep).toLowerCase())) {
+      title = title.slice(t.artist.length + sep.length).trim() || title;
+      break;
+    }
+  }
+  return `${t.artist} – ${title}`;
+}
 /** "12:34", or "1:02:03" past an hour: the way tracklists write times. */
 const fmt = (s: number) => {
   const t = Math.max(0, Math.floor(s));

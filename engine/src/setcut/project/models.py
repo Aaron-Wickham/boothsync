@@ -493,6 +493,18 @@ class Track(BaseModel):
     vocals_checked: bool = False  # its own vocals were separated and `sung` read from them
 
 
+def track_name(artist: str | None, title: str) -> str:
+    """"Artist – Title": the artist once, when the title already begins "Artist - " (a file's tags
+    often repeat it). Also the key a track is known by when the list is edited as text."""
+    if not artist:
+        return title
+    for sep in (" - ", " – ", " — "):
+        if title.casefold().startswith((artist + sep).casefold()):
+            title = title[len(artist) + len(sep):].strip() or title
+            break
+    return f"{artist} – {title}"
+
+
 class Tracklist(BaseModel):
     """What was played, in order (setcut.tracklist): sets the song count and names the songs."""
 
@@ -506,8 +518,7 @@ class Tracklist(BaseModel):
         return t.artist is None and t.title == f"Track {i + 1}" and not self.complete
 
     def name(self, i: int) -> str:
-        t = self.tracks[i]
-        return f"{t.artist} – {t.title}" if t.artist else t.title
+        return track_name(self.tracks[i].artist, self.tracks[i].title)
 
     @property
     def timed(self) -> bool:

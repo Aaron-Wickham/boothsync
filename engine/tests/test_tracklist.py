@@ -242,3 +242,22 @@ def test_a_timed_list_out_of_order_names_each_song_by_its_time():
     tl = Tracklist(tracks=[Track(title="Third", t=bar_t(65)), Track(title="First", t=0.0), Track(title="Second", t=bar_t(33))])
     eff = effective_analysis(st, AnalysisOverrides(), tl)
     assert [s.name for s in eff.songs] == ["First", "Second", "Third"]
+
+
+def test_a_name_says_the_artist_once_when_the_title_already_starts_with_it():
+    from setcut.project.models import Track, Tracklist
+    tl = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub"), Track(artist="zuke", title="Zuke – Other"),
+                           Track(artist="Hot Meal Records", title="Ollie Lishman - DROP IT"), Track(title="Solo")])
+    assert [tl.name(i) for i in range(4)] == ["ZUKE – San Andreas Dub", "zuke – Other", "Hot Meal Records – Ollie Lishman - DROP IT", "Solo"]
+
+
+def test_editing_a_list_whose_names_repeat_the_artist_keeps_where_each_track_plays():
+    """The Edit box shows "ZUKE – San Andreas Dub" for a file tagged ZUKE / "ZUKE - San Andreas Dub":
+    taking the text back keeps that track's placement."""
+    from setcut.project.models import Track, Tracklist
+    from setcut.tracklist import keep_waveforms, make_tracklist
+    old = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub", found_t=10.0, found_end=90.0,
+                                  found_by="file", drops=[40.0]), Track(artist="B", title="Two", found_t=100.0, found_end=200.0, found_by="file")])
+    text = "\n".join(old.name(i) for i in range(len(old.tracks)))
+    new = keep_waveforms(make_tracklist(text, None), old)
+    assert [(t.found_by, t.found_t, t.drops) for t in new.tracks] == [("file", 10.0, [40.0]), ("file", 100.0, [])]
