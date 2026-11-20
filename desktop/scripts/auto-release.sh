@@ -57,7 +57,8 @@ VERSION="0.1.$COUNT"
 checkout() {
   local dir=$1
   git -C "$dir" fetch -q origin main || return 1  # each copy is its own clone: it needs main's commits too
-  git -C "$dir" checkout -q --detach "$NEW" && git -C "$dir" reset -q --hard "$NEW" && git -C "$dir" clean -qfd -e build/ || return 1
+  # -f: a clean copy is never edited by hand, so a stray file in it (a leftover from a test) never blocks a release
+  git -C "$dir" checkout -q -f --detach "$NEW" && git -C "$dir" reset -q --hard "$NEW" && git -C "$dir" clean -qfd -e build/ || return 1
   (cd "$dir/engine" && uv sync --frozen -q) || return 1
   local mod
   for mod in ui desktop; do
