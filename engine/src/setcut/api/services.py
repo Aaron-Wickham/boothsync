@@ -31,7 +31,7 @@ from typing import Callable, TypeVar
 from fastapi import Request
 
 from setcut.analysis import pipeline as analysis_pipeline
-from setcut.analysis.effective import EffectiveAnalysis, apply_ops, effective_analysis
+from setcut.analysis.effective import EffectiveAnalysis, InvalidOp, apply_ops, effective_analysis
 from setcut.analysis.stems import delete_stems, stems_dir
 from setcut.analysis.store import (
     ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, _mtime_ns as _mtime_now, analysis_path, is_current, load_analysis,
@@ -1068,10 +1068,48 @@ class Services:
                 raise ApiError(409, {"error": "no_analysis"})
             if not is_current(stored, p.master_audio):
                 raise ApiError(409, {"error": "stale"})
-            p.analysis_overrides = apply_ops(stored, p.analysis_overrides, ops, p.tracklist)
+            ov = p.analysis_overrides
+            parts = effective_analysis(stored, ov, p.tracklist).parts
+            moved: list[tuple[list, list]] = []
+            for i, op in enumerate(ops):  # one at a time: each op's sections keep their own settings
+                try:
+                    ov = apply_ops(stored, ov, [op], p.tracklist)
+                except InvalidOp as exc:
+                    raise InvalidOp(i, exc.detail) from None
+                after = effective_analysis(stored, ov, p.tracklist).parts
+                moved.append((parts, after))
+                parts = after
+            p.analysis_overrides = ov  # all or nothing: only once every op applied
+            for before, after in moved:
+                keep_sections(p, before, after)
             return effective_analysis(stored, p.analysis_overrides, p.tracklist)
 
         return self.mutate(project_id, apply)
+
+
+def keep_sections(p: Project, before: list, after: list) -> None:
+    """A section's own settings (its rate, mix and Motion, each kept by a time inside it) stay with
+    that section when a song map edit moves its edges: a time the section no longer holds moves to
+    the section's middle (so it never lands in a neighbour). Only while the sections are the same ones
+    (as many as before); a split or a join leaves every time inside a piece of its own section."""
+    if len(before) != len(after):
+        return
+
+    def fix(t: float) -> float:
+        i = next((i for i, x in enumerate(before) if x.start - 1e-6 <= t < x.end - 1e-6), None)
+        if i is None:
+            return t
+        new = after[i]
+        return t if new.start - 1e-6 <= t < new.end - 1e-6 else (new.start + new.end) / 2
+
+    settings = [p.edit_settings, *(cl.edit_settings for cl in p.clips if cl.edit_settings is not None)]
+    effects = [p.effect_settings, *(cl.effect_settings for cl in p.clips if cl.effect_settings is not None)]
+    for s in settings:
+        for o in s.part_overrides:
+            o.t = fix(o.t)
+    for fx in effects:
+        for e in fx.parts:
+            e.t = fix(e.t)
 
 
 def get_services(request: Request) -> Services:

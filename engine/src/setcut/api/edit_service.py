@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import secrets
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
@@ -27,7 +28,7 @@ from setcut.edit.effects import effects_hash, place_effects
 from setcut.edit import people as people_mod
 from setcut.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans
 from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
-from setcut.edit.models import Edit, EditNote, Shot
+from setcut.edit.models import Edit, EditNote, Reroll, Shot
 from setcut.edit.video import VideoAnalysis, load_video
 from setcut.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project
 
@@ -298,7 +299,7 @@ class EditService:
             prev, unreadable = self._read(c)
             if prev is not None and not c.blocked and c.a is not None and prev.inputs_hash != c.hash and not unreadable:
                 fixed, notes = self._fixed(prev, c, None)
-                self._make(pid, c, prev.seed, fixed, notes)
+                self._make(pid, c, prev.seed, fixed, notes, rerolls=prev.rerolls)
             edit, _ = self._read(c)
         return edit, c
 
@@ -501,12 +502,22 @@ class EditService:
                 if window.end <= window.start:
                     raise ApiError(400, {"error": "invalid_body", "detail": "reroll: end must come after start"})
             c = self._own(pid, c)  # only once the request is valid: a refused one leaves the clip as it was
-            seed = prev.seed if (body.keep_seed and prev is not None and window is None) else secrets.randbits(48)
+            keep = body.keep_seed and prev is not None and window is None
+            seed = prev.seed if keep else secrets.randbits(48)
             if body.copy_from_set and window is None:
                 self._save_made(pid, c, clip_ops.copy_or_fresh(c, self._tracks(c), seed), unreadable)
-            else:
+            elif window is not None:
+                # the range from a fresh seed, the rest as it is; the edit keeps its own seed and
+                # remembers the range, so making it again (an update) makes the same pick
                 fixed, notes = self._fixed(prev, c, window)
-                self._make(pid, c, seed, fixed, notes, unreadable)
+                edit = self._generate(c, self._tracks(c), seed, fixed)
+                edit = edit.model_copy(update={
+                    "seed": prev.seed, "rerolls": [*prev.rerolls, Reroll(start=window.start, end=window.end, seed=seed)]})
+                edit.notes.extend(notes)
+                self._save_made(pid, c, edit, unreadable)
+            else:
+                fixed, notes = self._fixed(prev, c, None)
+                self._make(pid, c, seed, fixed, notes, unreadable, rerolls=prev.rerolls if keep else ())
         self._queue_people(pid)
         return self.view(pid, clip, check_footage=True)
 
@@ -522,11 +533,23 @@ class EditService:
         except (ApiError, OSError):
             pass
 
+    @staticmethod
+    def _generate(c: Ctx, tracks: list[CamTrack], seed: int, fixed: list[Shot]) -> Edit:
+        assert c.a is not None
+        return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, fixed,
+                        inputs_hash=c.hash, span=c.span if c.clip_id is not None else None)
+
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
-              unreadable: bool = False) -> None:
-        span = c.span if c.clip_id is not None else None
-        edit = generate(c.a, self._tracks(c), c.recs, c.settings, seed, c.a.duration_s, fixed,
-                        inputs_hash=c.hash, span=span)
+              unreadable: bool = False, *, rerolls: Sequence[Reroll] = ()) -> None:
+        """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-rolled
+        ranges) made again in order over those cuts from its own seed, as when it was re-rolled."""
+        tracks = self._tracks(c)
+        edit = self._generate(c, tracks, seed, fixed)
+        for r in rerolls:
+            kept, more = self._fixed(edit, c, Range(start=r.start, end=r.end))
+            notes = [*notes, *more]
+            edit = self._generate(c, tracks, r.seed, kept)
+        edit = edit.model_copy(update={"seed": seed, "rerolls": list(rerolls)})
         edit.notes.extend(notes)
         self._save_made(pid, c, edit, unreadable)
 
@@ -565,7 +588,7 @@ class EditService:
             prev, _ = self._read(c)
             if prev is not None and not c.blocked:
                 fixed, notes = self._fixed(prev, c, None)
-                self._make(pid, c, prev.seed, fixed, notes)
+                self._make(pid, c, prev.seed, fixed, notes, rerolls=prev.rerolls)
         return self.view(pid, clip, check_footage=True)
 
     # ------------------------------------------------------------ effects

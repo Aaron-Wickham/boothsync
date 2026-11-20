@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 
 from setcut.api import export as export_api
+from setcut.colour_match import CameraMatch
+from setcut.export.timeline import Lumetri
 from setcut.edit.people import PeopleAnalysis
 from setcut.edit.store import clip_edit_path, read_edit, save_edit
 
@@ -110,6 +112,28 @@ def test_export_state_is_changed_once_the_clip_changes(client, bank, clock):
     op = {"op": "rename", "id": ids["good"], "name": "Big one"}  # the sequence's name changes
     r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [op]})
     assert r.status_code == 200
+    assert clip_list(client, pid)[ids["good"]]["export_state"] == "changed"
+
+
+def test_export_state_is_changed_once_the_automatic_colour_reference_moves(client, bank, clock, monkeypatch):
+    pid, ids = bank
+    monkeypatch.setattr(export_api, "match_cameras", lambda p, ref, span, spans: [
+        CameraMatch(ref, "reference"), *[CameraMatch(c.id, "matched", Lumetri(exposure=0.2 if ref == c.id else -0.2))
+                                         for c in p.cameras if c.id != ref]])
+    export_api._COLOUR.clear()
+    assert client.patch(url(pid, "/colour"), json={"on": True}).status_code == 200  # automatic reference
+    set_shots = gen(client, pid, keep_seed=True)["edit"]["shots"]
+    assert export(client, pid, [ids["good"]]).status_code == 200
+    assert clip_list(client, pid)[ids["good"]]["export_state"] == "current"
+    def reference():
+        return export_api.colour_reference(client.app.state.services.load(pid), client.app.state.edit.current(pid)[0].shots)
+
+    # every cut of the full set on the other camera: the automatic reference (and the clip's colour) moves
+    other = next(c["id"] for c in client.get(f"/api/projects/{pid}").json()["cameras"] if c["id"] != reference())
+    r = client.patch(f"/api/projects/{pid}/edit/shots", json={"ops": [
+        {"op": "set_camera", "t": (s["start"] + s["end"]) / 2, "camera_id": other} for s in set_shots]})
+    assert r.status_code == 200, r.text
+    assert reference() == other
     assert clip_list(client, pid)[ids["good"]]["export_state"] == "changed"
 
 
