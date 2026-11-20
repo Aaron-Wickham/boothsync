@@ -10,4 +10,6 @@ const dest = path.join(os.homedir(), "Applications", "MultiCut.app");
 fs.mkdirSync(path.dirname(dest), { recursive: true });
 fs.rmSync(dest, { recursive: true, force: true });
 fs.cpSync(built, dest, { recursive: true, verbatimSymlinks: true });
+// the build's own copy goes: Spotlight would list it as a second MultiCut that never updates
+fs.rmSync(path.dirname(built), { recursive: true, force: true });
 console.log("Installed", dest);
