@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { formatSize, metaLine, noteItems, usable } = require("../../site/site.js");
+const { clock, formatSize, metaLine, noteItems, setCaption, setStrip, usable } = require("../../site/site.js");
 
 test("the .dmg's size reads as the Finder says it", () => {
   assert.equal(formatSize(556_123_456), "556 MB");
@@ -29,4 +29,18 @@ test("the release notes are the feed's items, one per line; else its one-line no
   assert.deepEqual(noteItems({ items: ["Never a black screen.", " ", "Faster."], notes: "x" }), ["Never a black screen.", "Faster."]);
   assert.deepEqual(noteItems({ notes: " One line. " }), ["One line."]);
   assert.deepEqual(noteItems({}), []);
+});
+
+test("the set strip: songs and drops as fractions of the set, a mark every ten minutes", () => {
+  const strip = setStrip({ duration: 2000, songs: [{ start: 0, end: 1000, name: "A" }, { start: 1000, end: 2000, name: "B" }], drops: [500, 1500] });
+  assert.deepEqual(strip.songs.map((s) => [s.x0, s.x1, s.cls]), [[0, 500, "song-a"], [500, 1000, "song-b"]]);
+  assert.deepEqual(strip.drops.map((d) => d.x), [250, 750]);
+  assert.deepEqual(strip.ticks.map((t) => t.label), ["0:00", "10:00", "20:00", "30:00"]);
+  assert.equal(setStrip({}), null);
+  assert.equal(clock(2024), "33:44");
+});
+
+test("the strip's caption comes from the set's own numbers, or stays as written", () => {
+  assert.equal(setCaption({ analysis_s: 231, cuts: 356 }), "Every song and drop above came from the audio alone, in under 4 minutes on an Apple silicon Mac. Then 356 cuts, each on a beat, in under a second.");
+  assert.equal(setCaption({ analysis_s: 231 }), "");
 });

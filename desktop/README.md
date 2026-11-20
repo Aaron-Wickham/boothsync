@@ -2,7 +2,7 @@
 
 # MultiCut desktop app (Electron)
 
-The same screens as the browser version (`ui/dist`), in a Mac app that starts and stops its own engine.
+MultiCut, the Mac app for editing multicam DJ sets: the same screens as the browser version (`ui/dist`), in a Mac app that starts and stops its own engine.
 
 ```
 MultiCut.app
@@ -133,17 +133,30 @@ gh release create v0.1.60 --repo Aaron-Wickham/multicut-releases dist/MultiCut-0
 
 Copies built before `"updateFeed"` was set (0.1.0) never check.
 
-## Download page
+## The website
 
-`site/` (at the top of the repo) is the public download page: `index.html`, `site.css`, `site.js`,
-`licences.html`, the icon, a screenshot of the Drops step and Inter's files. Nothing comes from anywhere
-else (no fonts, scripts or trackers from other sites). It reads `latest.json` from beside itself, the same
-file the app's update check reads: the button's link, the version, the size (`size`, in bytes, which
-`npm run feed` adds from the .dmg; the app ignores it) and the release notes. Without a `latest.json` the
-button reads "Coming soon". To publish: put `site/`, the `.dmg` and `dist/latest.json` on one public host
-(any static host) with the latest release's `latest.json` beside it. It's hosted at **https://aaron-wickham.github.io/multicut-releases/**: GitHub Pages
-serves the releases repo's `docs/` folder, and each auto-release copies main's `site/` and its own `latest.json`
-there (with `items`, the notes as a list, which the page shows one per line).
+`site/` is MultiCut's public website, **https://aaron-wickham.github.io/multicut-releases/**: what MultiCut
+does for multicam DJ sets, how, the seven steps, and the download. `index.html`, `site.css`, `site.js`,
+`licences.html`, the icon and Inter's files; nothing loads from anywhere else (no fonts, scripts or
+trackers from other sites, and a strict content security policy).
+
+- **Download, version, notes**: from `latest.json` beside the page, the same file the app's update check
+  reads (the link, the version, the size and the notes as a list, `items`).
+- **Product images** (`shots/*.jpg`) and **the set strip** (`shots/set.json`, one real set's songs and
+  drops): taken from the real app by `scripts/capture-site.js`, which opens each step on a project and saves
+  2× images. The copies in `site/shots` are the last ones committed; the live site gets fresh ones every
+  release.
+- **Publishing**: each auto-release copies main's `site/` and its `latest.json` into the releases repo's
+  `docs/` (GitHub Pages), then retakes the images there from that release's app on the demo copy:
+  `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.multicut/demo`
+  (its proxies linked, read-only; `~/.setcut` is never touched) and run it again to refresh the copy.
+  On the copy only, drops still to check are confirmed and a stale edit is made again before the shots.
+
+By hand, against any engine serving a copy of a project:
+
+```bash
+npx electron scripts/capture-site.js http://127.0.0.1:8799 <project id> ../site/shots
+```
 
 ## About MultiCut
 

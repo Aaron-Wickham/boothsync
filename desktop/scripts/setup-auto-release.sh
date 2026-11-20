@@ -4,6 +4,9 @@
 # MultiCut. Clones, not worktrees: macOS keeps background jobs out of ~/Documents, where a worktree's git
 # data would live. Seeded with the slow build parts this checkout already has (ffmpeg, the models); then a
 # launchd agent that runs the auto-release every 15 minutes and at login. Safe to run again.
+#   --demo "<project name>": also copy that project to ~/.multicut/demo, the set the website's product
+#   images are taken from on each release (its proxies are linked, read-only; ~/.setcut is never touched).
+#   Run it again to refresh the copy from the project as it is now.
 # Undo: launchctl bootout gui/$(id -u)/app.multicut.auto-release; rm ~/Library/LaunchAgents/app.multicut.auto-release.plist
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"     # desktop/ of the checkout this runs from
@@ -12,6 +15,8 @@ ROOT="$HOME/.multicut"
 LABEL="app.multicut.auto-release"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 mkdir -p "$ROOT/state"
+DEMO=""
+if [[ "${1:-}" == "--demo" ]]; then DEMO="${2:?--demo needs a project name}"; fi
 
 ORIGIN="$(git -C "$REPO" remote get-url origin)"
 for dir in build app; do
@@ -30,6 +35,21 @@ for part in bin models-home; do
     cp -R "$HERE/build/$part" "$ROOT/build/desktop/build/$part"
   fi
 done
+
+if [[ -n "$DEMO" ]]; then
+  # the project, as the registry names it: a copy of its folder, the proxies linked rather than copied
+  FIND='import json,os,sys; r=json.load(open(os.path.expanduser("~/.setcut/projects.json"))); m=[(k,v["folder"]) for k,v in r.items() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0][int(sys.argv[1])])'
+  PID="$(DEMO="$DEMO" python3 -c "$FIND" 0)" || { echo "no project named $DEMO in ~/.setcut/projects.json"; exit 1; }
+  SRC="$(DEMO="$DEMO" python3 -c "$FIND" 1)"
+  DST="$ROOT/demo/projects/$(basename "$SRC")"
+  rm -rf "$ROOT/demo/projects"
+  mkdir -p "$DST"
+  rsync -a --exclude proxies --exclude exports "$SRC/" "$DST/"
+  ln -s "$SRC/proxies" "$DST/proxies"
+  DST="$DST" PID="$PID" DEMO="$DEMO" python3 -c 'import json,os; json.dump({os.environ["PID"]: {"folder": os.environ["DST"], "name": os.environ["DEMO"], "created_at": "2026-01-01T00:00:00+00:00"}}, open(os.path.expanduser("~/.multicut/demo/projects.json"), "w"))'
+  echo "{\"project\": \"$PID\", \"name\": \"$DEMO\"}" >"$ROOT/demo.json"
+  echo "demo copy of $DEMO in $ROOT/demo (the website's images)"
+fi
 
 cp "$HERE/scripts/auto-release.sh" "$ROOT/auto-release.sh" && chmod +x "$ROOT/auto-release.sh"
 mkdir -p "$(dirname "$PLIST")"
