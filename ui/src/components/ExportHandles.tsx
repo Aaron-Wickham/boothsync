@@ -1,3 +1,4 @@
+import { useEdgeDrag } from "../lib/edgeDrag";
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { ExportLimits } from "../api/types";
 import { fadeRamps, handleChip, handleLabel, moveBy, secondsFromTime, type Edge, type FadePlan, type Span } from "../lib/exportFades";
@@ -36,6 +37,7 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
   const box = useRef<HTMLDivElement>(null);
   // a value the engine hasn't answered yet (keys) or a drag in progress, per edge
   const [local, setLocal] = useState<Partial<Record<Edge, number>>>({});
+  const report = useEdgeDrag();
   const asked = useRef<Record<Edge, number>>({ start: 0, end: 0 });
   if (widthPx <= 0) return null;
 
@@ -88,14 +90,18 @@ export default function ExportHandles({ view, widthPx, plan, limits, onChange, o
       const left = box.current?.getBoundingClientRect().left ?? 0;
       return secondsFromTime(edge, xToTime(clientX - left, view, widthPx), plan, limits);
     };
+    const tAt = (s: number) => (edge === "start" ? plan.musicStart - s : plan.musicEnd + s);
+    report(tAt(was));
     const move = (ev: PointerEvent) => {
       at = toS(ev.clientX);
       setLocal((l) => ({ ...l, [edge]: at }));
+      report(tAt(at));
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      report(null);
       if (ev.type === "pointerup") at = toS(ev.clientX);
       if (ev.type === "pointerup" && at !== was) send(edge, at);
       else

@@ -56,6 +56,8 @@ import { NextStepStrip } from "../ui/NextStepStrip";
 import Transport, { type VideoView } from "../components/Transport";
 import { LayoutPicker, SideRail, SideSlot, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
+import { EdgeDragContext } from "../lib/edgeDrag";
+import { DENSITY, densityOf, useLaneSizes } from "../lib/laneSizes";
 import { SIDE_W, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
@@ -470,6 +472,37 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         if (resumeAfterScrub.current) play();
         resumeAfterScrub.current = false;
       }
+    },
+    [seekTo, clock, applyT, scrubThrottle, pause, play],
+  );
+
+  // an edge drag moves the playhead with it (the picture shows the frame at the edge) and draws a guide line
+  const [dragGuide, setDragGuide] = useState<number | null>(null);
+  const laneSizes = useLaneSizes();
+  const edgeDragAt = useRef<number | null>(null);
+  const onEdgeDrag = useCallback(
+    (x: number | null) => {
+      if (x === null) {
+        const last = edgeDragAt.current;
+        edgeDragAt.current = null;
+        setDragGuide(null);
+        if (last === null) return;
+        scrubThrottle.cancel();
+        seekTo(last);
+        if (resumeAfterScrub.current) play();
+        resumeAfterScrub.current = false;
+        return;
+      }
+      if (edgeDragAt.current === null) {
+        stopPreview.current();
+        resumeAfterScrub.current = live.current.playing;
+        if (live.current.playing) pause(false);
+      }
+      edgeDragAt.current = x;
+      setDragGuide(x);
+      clock.currentTime = x;
+      applyT(clock.currentTime);
+      scrubThrottle.call(clock.currentTime);
     },
     [seekTo, clock, applyT, scrubThrottle, pause, play],
   );
@@ -1867,6 +1900,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           peaks={peaks}
           selectedCam={selectedCam}
           onScrub={onScrub}
+          dragGuide={dragGuide}
+          sizing={laneSizes}
           onSeek={seekTo}
           onZoomAt={zoomAround}
           onPan={pan}
@@ -2028,6 +2063,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
 
   return (
+    <EdgeDragContext.Provider value={onEdgeDrag}>
     <div ref={screenRef} className={onDrops ? "tl-screen tight" : "tl-screen"} style={screenStyle} data-side={L.side} data-panels={L.sideCollapsed ? "folded" : "open"} data-video={L.videoCollapsed ? "folded" : "open"}>
       <h1 className="sr-only">Timeline</h1>
       <span className="sr-only" aria-live="polite" data-testid="tl-live">
@@ -2165,6 +2201,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         shows={shows}
         views={clipOpen ? clipViews : exportViews}
         layout={lanes.length > 0 ? <LayoutPicker ws={ws} /> : undefined}
+        laneDensity={{ value: densityOf(laneSizes.sizes.scale), onChange: (d) => laneSizes.setScale(DENSITY[d]) }}
       />
 
       <div className={bodySide ? "tl-body" : "tl-body solo"} style={bodySide ? bodyStyle : undefined}>
@@ -2176,5 +2213,6 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         )}
       </div>
     </div>
+    </EdgeDragContext.Provider>
   );
 }

@@ -3,6 +3,8 @@ import type { Fps } from "../api/types";
 import { signedTimecode } from "../lib/timeline";
 import { formatTimecode } from "../lib/timecode";
 import { Segmented, type RadioOption } from "../ui/Segmented";
+import { Icon } from "../ui/Icon";
+import type { Density } from "../lib/laneSizes";
 import { HistoryButtons, ShowTogglesRow, type ShowToggles, type TransportHistory } from "./TransportExtras";
 
 export type VideoView = "program" | "cameras";
@@ -39,6 +41,8 @@ interface Props {
   views?: ReactNode;
   /** the Layout button after Fit (the timeline steps' workspace) */
   layout?: ReactNode;
+  /** S / M / L for every lane's height (null: a size in between, from ⌥ + scroll or a drag) */
+  laneDensity?: { value: Density | null; onChange: (d: Density) => void };
 }
 
 /** "29.97", "30", "23.976" */
@@ -57,7 +61,7 @@ export default function Transport(p: Props) {
   return (
     <div className="transport">
       <button type="button" className="btn play-btn" aria-label={p.playing ? "Pause" : "Play"} title={p.playing ? "Pause (Space)" : "Play (Space)"} disabled={p.blocked !== null} onClick={p.onToggle}>
-        <span aria-hidden="true">{p.playing ? "❚❚" : "▶"}</span>
+        <Icon name={p.playing ? "pause" : "play"} />
       </button>
       <span id={tcLabel} className="sr-only">
         Playhead time
@@ -109,7 +113,20 @@ export default function Transport(p: Props) {
           onChange={(e) => p.onZoomPos(Number(e.target.value))}
         />
         {p.views}
+        {p.laneDensity && (
+          <span className="lane-density row" title="Lane height (⌥ + scroll; drag a lane's bottom edge for just that lane)">
+            <Icon name="laneHeight" />
+            <Segmented<Density | null>
+              label="Lane height"
+              size="sm"
+              options={DENSITY_OPTIONS}
+              value={p.laneDensity.value}
+              onChange={(d) => d && p.laneDensity?.onChange(d)}
+            />
+          </span>
+        )}
         <button type="button" className="btn" disabled={!p.canZoom} onClick={p.onFit}>
+          <Icon name="fit" />
           Fit
         </button>
         {p.layout}
@@ -117,6 +134,12 @@ export default function Transport(p: Props) {
     </div>
   );
 }
+
+const DENSITY_OPTIONS: RadioOption<Density | null>[] = [
+  { value: "S", label: "S", title: "Short lanes" },
+  { value: "M", label: "M", title: "Medium lanes" },
+  { value: "L", label: "L", title: "Tall lanes" },
+];
 
 const VIEW_OPTIONS: RadioOption<VideoView>[] = [
   { value: "program", label: "Program", keyShortcuts: "P" },

@@ -5,6 +5,7 @@ import {
   autoRateText,
   coverageFraction,
   footageIn,
+  kindOverrideIsCustom,
   energyHelp,
   equalPercent,
   generateBlock,
@@ -129,5 +130,22 @@ describe("footageIn", () => {
   });
   it("only placed footage counts", () => {
     expect(footageIn([b(0, 300, "pending")], cut)).toBe("none");
+  });
+});
+
+describe("kindOverrideIsCustom", () => {
+  const set = { c1: 50, c2: 50 };
+  it("a value equal to the default at this Energy is not custom", () => {
+    const drop = kindDefault("drop", 1) as number;
+    const build = kindDefault("build", 1) as [number, number];
+    expect(kindOverrideIsCustom("drop", 1, { rate: drop }, set)).toBe(false);
+    expect(kindOverrideIsCustom("build", 1, { ramp: [build[0], build[1]] }, set)).toBe(false);
+    expect(kindOverrideIsCustom("drop", 1, { ratios: { c1: 50, c2: 50 } }, set)).toBe(false);
+    expect(kindOverrideIsCustom("drop", 1, undefined, set)).toBe(false);
+  });
+  it("a different value is custom", () => {
+    expect(kindOverrideIsCustom("drop", 1, { rate: 32 }, set)).toBe(true);
+    expect(kindOverrideIsCustom("build", 1, { ramp: [4, 4] }, set)).toBe(true);
+    expect(kindOverrideIsCustom("drop", 1, { ratios: { c1: 70, c2: 30 } }, set)).toBe(true);
   });
 });

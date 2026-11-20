@@ -4,6 +4,7 @@
  * are the pattern (ExportHandles): text-coloured, never amber. A drag snaps to beats (⇧: whole bars);
  * focused, ← → move a handle one beat and ⇧ one bar. Each move is one `set_span` (one undo step).
  */
+import { useEdgeDrag } from "../../lib/edgeDrag";
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { barsBetween, BEATS_PER_BAR, dragHandle, dropAtLabel, lengthLabel, moveHandle, type ClipEdge, type ClipSpanTimes, type Stopped } from "../../lib/clipHandles";
 import { timeToX, xToTime, type View } from "../../lib/timeline";
@@ -34,6 +35,7 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
   const box = useRef<HTMLDivElement>(null);
   // a drag in progress, or a move the engine hasn't answered yet
   const [local, setLocal] = useState<ClipSpanTimes | null>(null);
+  const report = useEdgeDrag();
   const asked = useRef(0);
   if (widthPx <= 0) return null;
 
@@ -75,14 +77,17 @@ export default function ClipHandles({ view, widthPx, span: shown, beats, downbea
       const left = box.current?.getBoundingClientRect().left ?? 0;
       return dragHandle(edge, was, ev.shiftKey && downbeats.length ? downbeats : beats, xToTime(ev.clientX - left, view, widthPx));
     };
+    report(edge === "start" ? was.start : was.end);
     const move = (ev: PointerEvent) => {
       at = toSpan(ev);
       setLocal({ start: at.start, end: at.end });
+      report(edge === "start" ? at.start : at.end);
     };
     const up = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      report(null);
       if (ev.type === "pointerup") at = toSpan(ev);
       if (ev.type === "pointerup" && (at.start !== was.start || at.end !== was.end || at.stopped)) send({ start: at.start, end: at.end }, at.stopped);
       else setLocal(null);

@@ -2,6 +2,7 @@
  * The Clips step's side panel with no clip open (spec §5.1): the list, "+ Add a clip for every drop", which clips
  * Export all leaves out and why, and the one amber button. With a clip open, `ClipPanel` stands in.
  */
+import { Icon } from "../../ui/Icon";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { addEveryDropError, addEveryDropText, exportableClips, leftOutLine, NO_DROPS_YET, NOTHING_TO_EXPORT } from "../../lib/clipsStep";
@@ -61,6 +62,7 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
   return (
     <section className="panel edit-panel clips-panel" aria-label="Clips">
       <div className="panel-head">
+        <Icon name="clips" className="panel-icon" />
         <h2 className="grow side-title" tabIndex={-1}>
           Clips
         </h2>

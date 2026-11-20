@@ -3,7 +3,7 @@ import { useId, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, type Field } from "../../lib/cutsEdit";
-import { ENERGIES, PLANS, equalPercent, kindDefault, planOf, plural, type Energy } from "../../lib/editPanel";
+import { ENERGIES, PLANS, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
 import { effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
 import { kindWord, partSong, songName } from "../../lib/songMap";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
@@ -144,9 +144,18 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
           />
         </Asked>
       )}
-      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Cut every (beats)" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
+      {kinds.length > 0 && (
+        <KindTiles
+          id={`${uid}-types`}
+          title="Cut every (beats)"
+          tiles={kinds.map((k) => kindTile(k, c))}
+          onOpen={(k) => c.onLevel({ kind: "kind", part: k })}
+          onReset={(k) => a.setKind(k, { rate: null, ramp: null, ratios: null })}
+          disabled={!!blockedId}
+        />
+      )}
       <div className="stack-tight" data-tour="reroll">
-        <ReasonButton quiet label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        <ReasonButton quiet icon="reroll" label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
         {lockedNote(c.shots)}
       </div>
     </div>
@@ -158,8 +167,7 @@ function kindTile(k: PartKind, c: LevelCtx) {
   const r = effectiveRate({ kind: "kind", part: k }, c.settings, c.data);
   const v = typeof r.beats === "number" ? `every ${r.beats} beats` : r.beats === "ramp" && r.ramp ? `speed up ${r.ramp[0]} → ${r.ramp[1]}` : "mixed";
   const value = typeof r.beats === "number" ? String(r.beats) : r.beats === "ramp" && r.ramp ? `${r.ramp[0]}→${r.ramp[1]}` : "Mixed";
-  const ko = c.settings.kind_overrides[k];
-  const own = !!ko && (ko.rate != null || ko.ramp != null || (ko.ratios != null && Object.keys(ko.ratios).length > 0));
+  const own = kindOverrideIsCustom(k, c.settings.energy, c.settings.kind_overrides[k], c.settings.ratios);
   return { kind: k, name: kindWord(k), value, own, label: `${kindName(k)} · ${v}${own ? " · custom" : ""}` };
 }
 
@@ -180,9 +188,12 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
   const mixValues = asker.shown<Ratios>("mix", seedMix(mix.ratios, c.mix.values));
   const reset = () => a.setKind(kind, { rate: null, ramp: null });
   const sendMix = (id: string, v: Ratios) => askAt(c, id, level, "ratios", v, mixWords(v), (cover) => a.setKind(kind, { ratios: v }, cover));
+  const def = kindDefault(kind, s.energy);
   const pickRamp = (which: 0 | 1, v: number) => {
     const next: [number, number] = which === 0 ? [v, ramp[1]] : [ramp[0], v];
-    askAt(c, "ramp", level, "rate", next, `${next[0]} → ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: next }, cover));
+    // the default ramp back is no custom choice: clear the override
+    const isDefault = Array.isArray(def) && next[0] === def[0] && next[1] === def[1];
+    askAt(c, "ramp", level, "rate", next, `${next[0]} → ${next[1]} beats`, (cover) => a.setKind(kind, { ramp: isDefault ? null : next }, cover));
   };
   return (
     <div className="stack cuts-level">
@@ -208,7 +219,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
           <h3 className="side-sub">Cut every</h3>
           <RateRow
             value={rateValue}
-            onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v }, cover))}
+            onPick={(v) => v != null && askAt(c, "rate", level, "rate", v, rateWords(v), (cover) => a.setKind(kind, { rate: v === def ? null : v }, cover))}
             disabled={!!blockedId}
             describedBy={blockedId}
             energy={s.energy}
@@ -233,7 +244,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
         />
       </Asked>
       <div className="stack-tight">
-        <ReasonButton quiet label={`Re-roll ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-roll ${kindName(kind).toLowerCase()}`)} />
+        <ReasonButton quiet icon="reroll" label={`Re-roll ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-roll ${kindName(kind).toLowerCase()}`)} />
         {lockedNote(inKind)}
       </div>
     </div>

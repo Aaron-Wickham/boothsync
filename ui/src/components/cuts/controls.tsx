@@ -1,4 +1,5 @@
 /** The pieces every level of the Cuts panel shares: Cut every, the source line, Set mix / Own mix, a button with its reason. */
+import { Icon, type IconName } from "../../ui/Icon";
 import { createContext, useContext, useId, type ReactNode } from "react";
 import type { AnalysisData, PartKind } from "../../api/types";
 import { reachable, reachReason } from "../../lib/cutsEdit";
@@ -131,19 +132,32 @@ export function MixChoice({
  * The section types as small tiles, two across: "Drop  8". Each opens its level; its name for screen readers
  * is the full line ("All drops · every 8 beats · custom"). A type with its own setting has an accent edge.
  */
-export function KindTiles({ id, title, tiles, onOpen }: { id: string; title: string; tiles: { kind: PartKind; name: string; value: string; label: string; own: boolean }[]; onOpen: (k: PartKind) => void }) {
+/**
+ * "Cut every" as rows, one per section type: a row on Auto reads plainly ("16 · Auto"); a row with its own setting
+ * gets the amber dot and a reset button beside it. The row opens that section type's level.
+ */
+export function KindTiles({ id, title, tiles, onOpen, onReset, disabled }: { id: string; title: string; tiles: { kind: PartKind; name: string; value: string; label: string; own: boolean }[]; onOpen: (k: PartKind) => void; onReset?: (k: PartKind) => void; disabled?: boolean }) {
   return (
-    <div className="stack-tight">
+    <div className="stack-tight kind-rows-block">
       <h3 className="side-sub" id={id}>
         {title}
       </h3>
-      <ul className="kind-tiles" aria-labelledby={id}>
+      <ul className="kind-rows" aria-labelledby={id}>
         {tiles.map((t) => (
-          <li key={t.kind}>
-            <button type="button" className={`kind-tile${t.own ? " own" : ""}`} aria-label={t.label} title={t.label} onClick={() => onOpen(t.kind)}>
-              <span className="kind-tile-name">{t.name}</span>
-              <span className="kind-tile-value mono">{t.value}</span>
+          <li key={t.kind} className={t.own ? "kind-row own" : "kind-row"}>
+            <button type="button" className="kind-tile" aria-label={t.label} title={t.label} onClick={() => onOpen(t.kind)}>
+              <span className="kind-tile-name">
+                {t.name}
+                {t.own && <span className="custom-dot" aria-hidden="true" />}
+              </span>
+              <span className="kind-tile-value mono">{t.own ? t.value : `${t.value} · Auto`}</span>
+              <Icon name="next" size={14} className="kind-tile-go" />
             </button>
+            {t.own && onReset && (
+              <button type="button" className="btn ghost icon-btn kind-reset" aria-label={`Reset ${t.name} to Auto`} title="Back to Auto" disabled={disabled} onClick={() => onReset(t.kind)}>
+                <Icon name="reset" size={14} />
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -152,11 +166,12 @@ export function KindTiles({ id, title, tiles, onOpen }: { id: string; title: str
 }
 
 /** A button with its disabled reason as text beside it (never only a tooltip). */
-export function ReasonButton({ label, reason, blockedId, onClick, quiet }: { label: string; reason: string | null; blockedId?: string; onClick: () => void; quiet?: boolean }) {
+export function ReasonButton({ label, reason, blockedId, onClick, quiet, icon }: { label: string; reason: string | null; blockedId?: string; onClick: () => void; quiet?: boolean; icon?: IconName }) {
   const id = useId();
   return (
     <div className="stack-tight">
       <button type="button" className={quiet ? "btn ghost" : "btn"} disabled={!!blockedId || !!reason} aria-describedby={blockedId ?? (reason ? id : undefined)} onClick={onClick}>
+        {icon && <Icon name={icon} />}
         {label}
       </button>
       {reason && !blockedId && <Why id={id}>{reason}</Why>}

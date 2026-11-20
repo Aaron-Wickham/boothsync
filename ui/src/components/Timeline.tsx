@@ -20,6 +20,11 @@ import { bandHeights, bandScale, usableBands } from "../lib/waveBands";
 import { MotionLaneHead } from "./MotionLane";
 import { useCanvasSize } from "./CheckPointStrip";
 import Lane, { LaneHead, type CamChipInfo } from "./Lane";
+import { LaneGrip } from "./LaneGrip";
+import { Divider } from "../ui/Divider";
+import { HEAD_W, laneVars, type LaneSizesApi } from "../lib/laneSizes";
+import { Icon } from "../ui/Icon";
+import type { TimelineRow } from "../lib/stepRows";
 
 export type MasterState = "ok" | "offline" | "unset";
 
@@ -58,6 +63,8 @@ interface Props {
   selectedCam: string | null;
   /** Pointer seeking: down, each move while dragging, release. */
   onScrub: (t: number, phase: "start" | "move" | "end") => void;
+  /** the time of an edge being dragged: a guide line through every row */
+  dragGuide?: number | null;
   /** ↵ on a coverage block. */
   onSeek: (t: number) => void;
   /** a plain click (no drag) on the tracks' background, not on a cut, a section or any other block (Cuts: the whole set) */
@@ -78,6 +85,8 @@ interface Props {
   clipMarks?: { id: string; start: number; end: number; current: boolean }[];
   /** drawn over every row under the playhead (the Export step's Start and End handles) */
   overlay?: ReactNode;
+  /** lane heights and the names column's width (absent: the design's sizes, nothing to drag) */
+  sizing?: LaneSizesApi;
 }
 
 /** Pinch (ctrl + wheel) deltas are small; a ⌘/⌥ + wheel is a mouse wheel. */
@@ -170,7 +179,7 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
 
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
 export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay } = props;
+  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay, dragGuide, sizing } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   // The folded camera line may wrap in the head column; the tracks column follows its height so the
@@ -211,7 +220,11 @@ export default function Timeline(props: Props) {
       const dx = wheelPixels(e.deltaX, e.deltaMode, p.widthPx);
       const dy = wheelPixels(e.deltaY, e.deltaMode, p.widthPx);
       const secPerPx = (p.view.end - p.view.start) / p.widthPx;
-      if (e.ctrlKey || e.metaKey || e.altKey) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && p.sizing) {
+        // ⌥ + scroll: every lane taller or shorter
+        e.preventDefault();
+        if (dy) p.sizing.scaleBy(Math.exp(-dy * WHEEL_ZOOM));
+      } else if (e.ctrlKey || e.metaKey || e.altKey) {
         e.preventDefault();
         // over the heads, zoom around the tracks' nearest edge
         const x = Math.min(p.widthPx, Math.max(0, e.clientX - box.getBoundingClientRect().left));
@@ -264,32 +277,42 @@ export default function Timeline(props: Props) {
   const step = widthPx > 0 && !frames ? tickStep(view.end - view.start, widthPx) : 0;
   const ticks = step ? tickTimes(view, step) : [];
   const phX = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
+  const guideX = widthPx > 0 && dragGuide != null ? timeToX(dragGuide, view, widthPx) : -1;
   const ariaT = playing ? Math.floor(t) : t;
 
+  const grip = (row: TimelineRow, name: string) =>
+    sizing ? <LaneGrip name={name} factor={sizing.sizes.rows[row] ?? 1} onChange={(f) => sizing.setRow(row, f)} /> : null;
+  const headW = sizing?.sizes.headW ?? HEAD_W.def;
+
   return (
-    <section ref={root} className="timeline panel" aria-label="Timeline">
+    <section ref={root} className="timeline panel" aria-label="Timeline" style={sizing ? laneVars(sizing.sizes) : undefined}>
       <div className="tl-heads">
         <div className="tl-head ruler-head" />
         {songMap && (
-          <div className="tl-row" {...rowAttrs("sections", rows?.sections)}>
+          <div className="tl-row lane-sized" {...rowAttrs("sections", rows?.sections)}>
             {songMap.head}
+            {grip("sections", "Song map")}
           </div>
         )}
-        <div className="tl-head master-head strong" {...rowAttrs("music", rows?.music)}>
+        <div className="tl-head master-head strong lane-sized" {...rowAttrs("music", rows?.music)}>
+          <Icon name="music" className="lane-icon" />
           Music
+          {grip("music", "Music")}
         </div>
         {edit && (
-          <div className="tl-row" {...rowAttrs("cuts", rows?.cuts)}>
+          <div className="tl-row lane-sized" {...rowAttrs("cuts", rows?.cuts)}>
             {edit.head}
+            {grip("cuts", "Cuts")}
           </div>
         )}
         {edit?.motion && (
-          <div className="tl-row" {...rowAttrs("motion", rows?.motion)}>
+          <div className="tl-row lane-sized" {...rowAttrs("motion", rows?.motion)}>
             <MotionLaneHead label={edit.motionLabel} />
+            {grip("motion", "Motion")}
           </div>
         )}
         {lanes.length > 0 && (
-          <div ref={camHeads} className="tl-row tl-cam-heads" {...rowAttrs("cameras", rows?.cameras)}>
+          <div ref={camHeads} className="tl-row tl-cam-heads lane-sized" {...rowAttrs("cameras", rows?.cameras)}>
             {lanes.map((l) => (
               <LaneHead
                 key={l.camera.id}
@@ -300,7 +323,20 @@ export default function Timeline(props: Props) {
                 compact={rows?.cameras.size === "line"}
               />
             ))}
+            {grip("cameras", "Cameras")}
           </div>
+        )}
+        {sizing && (
+          <Divider
+            orientation="vertical"
+            label="Lane names width"
+            className="tl-head-divider"
+            value={headW}
+            min={HEAD_W.min}
+            max={HEAD_W.max}
+            onChange={sizing.setHeadW}
+            onReset={() => sizing.setHeadW(null)}
+          />
         )}
       </div>
       <div ref={tracks} className="tl-tracks" data-testid="tracks" onPointerDown={onPointerDown}>
@@ -376,6 +412,11 @@ export default function Timeline(props: Props) {
           </div>
         )}
         {overlay}
+        {guideX >= 0 && guideX <= widthPx && (
+          <div className={guideX > widthPx - 110 ? "tl-drag-guide to-left" : "tl-drag-guide"} data-testid="drag-guide" style={{ left: `${guideX}px` }} aria-hidden="true">
+            <span className="tl-drag-guide-time mono">{signedTimecode(dragGuide ?? 0, fps)}</span>
+          </div>
+        )}
         {phX >= 0 && phX <= widthPx && <div className="tl-playhead" style={{ left: `${phX}px` }} aria-hidden="true" />}
       </div>
     </section>

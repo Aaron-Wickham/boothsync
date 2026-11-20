@@ -3,7 +3,7 @@
  * step); a double-click puts that one size back. `sign` says which way the size grows: a side panel on the right
  * gets wider as its divider moves left (sign −1).
  */
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export const DIVIDER_STEP = 16;
 
@@ -26,6 +26,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 
 export function Divider({ orientation, label, value, min, max, sign = 1, onChange, onReset, className }: Props) {
   const drag = useRef<{ start: number; from: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const vertical = orientation === "vertical";
   const set = (v: number) => onChange(Math.round(clamp(v, min, max)));
 
@@ -42,6 +43,7 @@ export function Divider({ orientation, label, value, min, max, sign = 1, onChang
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     drag.current = { start: vertical ? e.clientX : e.clientY, from: value };
+    setDragging(true);
     document.body.classList.add(vertical ? "ws-dragging-x" : "ws-dragging-y");
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -52,6 +54,7 @@ export function Divider({ orientation, label, value, min, max, sign = 1, onChang
   const end = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
     drag.current = null;
+    setDragging(false);
     e.currentTarget.releasePointerCapture?.(e.pointerId);
     document.body.classList.remove("ws-dragging-x", "ws-dragging-y");
   };
@@ -72,7 +75,15 @@ export function Divider({ orientation, label, value, min, max, sign = 1, onChang
       onPointerMove={onPointerMove}
       onPointerUp={end}
       onPointerCancel={end}
+      data-dragging={dragging || undefined}
       onDoubleClick={onReset}
-    />
+    >
+      <span className="ws-grip" aria-hidden="true" />
+      {dragging && (
+        <span className="ws-size mono" aria-hidden="true">
+          {Math.round(value)} px
+        </span>
+      )}
+    </div>
   );
 }

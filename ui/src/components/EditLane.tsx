@@ -1,3 +1,5 @@
+import { useEdgeDrag } from "../lib/edgeDrag";
+import { Icon } from "../ui/Icon";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
 import type { EditView, Grid, Project, Shot } from "../api/types";
@@ -184,6 +186,9 @@ const EditLane = memo(function EditLane(props: Props) {
   const inRange = selection?.kind === "range";
   const laneRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<EdgeDragState | null>(null);
+  const reportEdge = useEdgeDrag();
+  const report = useRef(reportEdge);
+  report.current = reportEdge;
   const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
   // the tip is placed once, on focus: a pan, zoom or new edit moves the block from under it
   useEffect(() => setTip(null), [view.start, view.end, widthPx, shots]);
@@ -276,11 +281,13 @@ const EditLane = memo(function EditLane(props: Props) {
     let to = from;
     setDrag({ edge, from, to, beats: beatsTo(from) });
     live.current.onDragActive(true);
+    report.current(from);
     const pid = e.pointerId;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       to = snapEdge(g.grid, at(ev.clientX), lo, hi) ?? from;
       setDrag({ edge, from, to, beats: beatsTo(to) });
+      report.current(to);
     };
     const end = () => {
       endDrag.current = null;
@@ -290,6 +297,7 @@ const EditLane = memo(function EditLane(props: Props) {
       window.removeEventListener("keydown", onKey, true);
       setDrag(null);
       live.current.onDragActive(false);
+      report.current(null);
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
@@ -485,6 +493,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">
+        <Icon name="cuts" className="lane-icon" />
         <span className="strong">{label}</span>
         {view?.status === "stale" && edit && <span className="badge review">Out of date</span>}
         {menu}

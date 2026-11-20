@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Icon } from "../ui/Icon";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
@@ -161,6 +162,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
                   </button>
                   {app?.reveal && me && (
                     <button type="button" className="btn ghost sm" title={me.folder} onClick={() => void app.reveal?.(me.folder)}>
+                      <Icon name="folderOpen" />
                       Show in Finder
                     </button>
                   )}
@@ -194,11 +196,13 @@ export default function ProjectMenu({ project }: { project: Project }) {
           )}
           <div className="row pm-foot">
             <button type="button" className="btn ghost sm" onClick={() => go("/")}>
+              <Icon name="home" />
               All projects
             </button>
             <span className="grow" />
             <button type="button" className="btn ghost sm" onClick={() => go("/?new=1")}>
-              ＋ New project
+              <Icon name="add" />
+              New project
             </button>
           </div>
         </div>
