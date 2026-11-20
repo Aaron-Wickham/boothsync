@@ -1,0 +1,112 @@
+#!/bin/bash
+# Keeps MultiCut on main, on this Mac and for everyone else. launchd runs it every 15 minutes
+# (scripts/setup-auto-release.sh); `npm run auto-release` runs it now (`-- --force` builds again).
+#
+#   1. The shared installer. When main has moved since the last release, a clean copy of main
+#      (~/.multicut/build) builds the .dmg numbered 0.1.<commits on main> and publishes it, with
+#      latest.json, as a release of the public repo below. Every shared copy's update check reads that
+#      latest.json (package.json "updateFeed"), and so can the download page (site/).
+#   2. This Mac's MultiCut. ~/Applications/MultiCut.app runs from its own clean copy of main
+#      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
+#      That copy moves to the new main only while MultiCut is closed: replacing the code under a
+#      running engine would break it mid-session.
+#
+# Nothing here touches ~/.setcut (your projects) or the folder you work in. A build that fails is not
+# tried again until main moves (or --force); a notification says what happened, the log has the rest.
+set -uo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+RELEASES="Aaron-Wickham/multicut-releases"
+ROOT="$HOME/.multicut"
+BUILD="$ROOT/build"
+APPDIR="$ROOT/app"
+STATE="$ROOT/state"
+LOG="$ROOT/auto-release.log"
+FORCE="${1:-}"
+mkdir -p "$STATE"
+exec >>"$LOG" 2>&1
+
+say() { echo "[$(date '+%F %T')] $*"; }
+notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
+
+# one run at a time (a release takes several minutes; launchd starts the next tick regardless)
+if ! mkdir "$STATE/lock" 2>/dev/null; then
+  pid=$(cat "$STATE/lock/pid" 2>/dev/null || true)
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
+  rm -rf "$STATE/lock" && mkdir "$STATE/lock" || exit 0
+fi
+echo $$ >"$STATE/lock/pid"
+trap 'rm -rf "$STATE/lock"' EXIT
+
+[[ -d "$BUILD" && -d "$APPDIR" ]] || { say "not set up: run desktop/scripts/setup-auto-release.sh"; exit 1; }
+
+git -C "$BUILD" fetch -q origin main || { say "fetch failed (offline?)"; exit 0; }
+NEW=$(git -C "$BUILD" rev-parse origin/main)
+COUNT=$(git -C "$BUILD" rev-list --count "$NEW")
+VERSION="0.1.$COUNT"
+
+# Move a clean copy to `NEW` and bring its engine environment and node modules up to date.
+checkout() {
+  local dir=$1
+  git -C "$dir" checkout -q --detach "$NEW" && git -C "$dir" reset -q --hard "$NEW" && git -C "$dir" clean -qfd -e build/ || return 1
+  (cd "$dir/engine" && uv sync --frozen -q) || return 1
+  local mod
+  for mod in ui desktop; do
+    local lock="$dir/$mod/package-lock.json" stamp="$dir/$mod/node_modules/.lock-sha"
+    local sha; sha=$(shasum "$lock" | cut -d' ' -f1)
+    if [[ ! -d "$dir/$mod/node_modules" || "$(cat "$stamp" 2>/dev/null)" != "$sha" ]]; then
+      (cd "$dir/$mod" && npm ci --no-audit --no-fund --loglevel=error) || return 1
+      echo "$sha" >"$stamp"
+    fi
+  done
+}
+
+# What's new since the last release: the titles of the pull requests merged in between.
+notes() {
+  local prev; prev=$(cat "$STATE/released" 2>/dev/null || true)
+  local range="$NEW"; [[ -n "$prev" ]] && git -C "$BUILD" cat-file -e "$prev" 2>/dev/null && range="$prev..$NEW"
+  local titles; titles=$(git -C "$BUILD" log --merges --first-parent --format='%b' "$range" | grep -v '^$' | head -5 | paste -sd ';' - | sed 's/;/; /g')
+  [[ -z "$titles" ]] && titles=$(git -C "$BUILD" log -1 --format='%s' "$NEW")
+  echo "${titles:0:300}"
+}
+
+# ---- 1. the shared installer ---------------------------------------------------------------------------
+if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/failed" 2>/dev/null)" != "$NEW" ) ]]; then
+  say "release $VERSION from $NEW"
+  NOTES=$(notes)
+  if checkout "$BUILD" \
+     && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run dist) \
+     && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$NOTES") \
+     && { gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1 && gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag; true; } \
+     && gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES" --latest \
+          "$BUILD/desktop/dist/MultiCut-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"; then
+    echo "$NEW" >"$STATE/released"; rm -f "$STATE/failed"
+    rm -f "$BUILD"/desktop/dist/MultiCut-*.dmg "$BUILD"/desktop/dist/*.blockmap  # published: no need to keep 500 MB around
+    say "released $VERSION"
+    notify "MultiCut $VERSION is out" "The installer is published."
+  else
+    echo "$NEW" >"$STATE/failed"
+    say "release $VERSION FAILED"
+    notify "MultiCut installer didn't build" "Version $VERSION. See ~/.multicut/auto-release.log"
+  fi
+fi
+
+# ---- 2. this Mac's MultiCut ----------------------------------------------------------------------------
+if [[ "$FORCE" == "--force" || ( "$(git -C "$APPDIR" rev-parse HEAD)" != "$NEW" && "$(cat "$STATE/app-failed" 2>/dev/null)" != "$NEW" ) ]]; then
+  if pgrep -qf "MultiCut.app/Contents/MacOS/MultiCut"; then
+    say "MultiCut is open: it moves to $VERSION once it's closed"
+  elif checkout "$APPDIR" && (cd "$APPDIR/desktop" && MULTICUT_VERSION="$VERSION" npm run install-local); then
+    rm -f "$STATE/app-failed"
+    say "this Mac's MultiCut is on $VERSION"
+    notify "MultiCut updated to $VERSION" "Open it as usual."
+  else
+    echo "$NEW" >"$STATE/app-failed"
+    say "updating this Mac's MultiCut to $VERSION FAILED"
+    notify "MultiCut didn't update" "See ~/.multicut/auto-release.log"
+  fi
+fi
+
+# launchd runs ~/.multicut/auto-release.sh, a copy: the next run uses main's version of this script
+# (a new file moved into place, never this one rewritten while bash still reads it)
+cp "$BUILD/desktop/scripts/auto-release.sh" "$ROOT/auto-release.sh.new" && chmod +x "$ROOT/auto-release.sh.new" \
+  && mv -f "$ROOT/auto-release.sh.new" "$ROOT/auto-release.sh"

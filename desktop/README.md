@@ -21,6 +21,9 @@ npm run install-local   # builds ui/, packs MultiCut.app, puts it in ~/Applicati
 
 `npm start` runs it straight from source (dev tools in the View menu).
 
+Once `npm run setup-auto-release` has run (below), this Mac's MultiCut runs from its own clean copy of
+main (`~/.multicut/app`) instead, and keeps itself up to date: no `install-local` needed after a merge.
+
 The packed app runs the engine from this MultiCut folder (`build/engine.json`, mode `repo`): it needs the
 folder's `engine/.venv` (scripts/setup.sh) and picks up engine changes on its next launch; UI changes need
 `npm run install-local` again (or just a rebuilt `ui/dist`). If MultiCut is already running from
@@ -83,23 +86,41 @@ windows as a cookie (`src/main.js`, `engine/src/setcut/local_guard.py`). The eng
 it but `/api/health`, so no other program or website on the Mac can drive or read it. The browser version
 (`MultiCut.command`) runs without a key, as before.
 
+## Every merge to main: the auto-release
+
+`npm run setup-auto-release`, once per Mac, sets up `scripts/auto-release.sh` as a launchd agent
+(`app.multicut.auto-release`) that runs every 15 minutes and at login. When main has moved:
+
+1. **The installer**: a clean copy of main (`~/.multicut/build`) builds the `.dmg`, numbered
+   `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the public repo
+   [Aaron-Wickham/multicut-releases](https://github.com/Aaron-Wickham/multicut-releases) (installers
+   only; the source stays private). Every shared copy's update check reads
+   `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
+2. **This Mac's MultiCut**: `~/Applications/MultiCut.app` runs from `~/.multicut/app`, which moves to the
+   new main and is rebuilt only while MultiCut is closed (within 15 minutes of quitting it). It never
+   runs from the folder code is written in, so it never runs unmerged work, and it doesn't show the
+   download prompt (it updates itself).
+
+A notification says when a version is out or a build failed; details in `~/.multicut/auto-release.log`.
+A failed build isn't retried until main moves again; `npm run auto-release -- --force` builds now. The
+Mac has to be on (asleep is fine: it catches up when it wakes). Turn it off with
+`launchctl bootout gui/$(id -u)/app.multicut.auto-release`.
+
 ## Updates
 
 On launch, and from Help › Check for Updates…, the app reads a small public feed and, when a newer
 version is out, offers to open its download page (`src/updates.js`). It never installs anything itself:
 the user drags the new copy to Applications (true in-place updates need a signed app; see Signing).
 
-To release a version:
+Releases are made by the auto-release (above). By hand, the same steps:
 
 ```bash
-npm version minor --no-git-tag-version    # 0.1.0 → 0.2.0 (package.json "version")
-npm run dist                               # dist/MultiCut-0.2.0-arm64.dmg
-npm run feed -- https://your-site/downloads/ "What's new, in a line"   # dist/latest.json
+MULTICUT_VERSION=0.1.60 npm run dist       # dist/MultiCut-0.1.60-arm64.dmg
+MULTICUT_VERSION=0.1.60 npm run feed -- https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/ "What's new"
+gh release create v0.1.60 --repo Aaron-Wickham/multicut-releases dist/MultiCut-0.1.60-arm64.dmg dist/latest.json
 ```
 
-Upload the `.dmg` and `latest.json` there. Set package.json `"updateFeed"` to that `latest.json`'s address
-once (copies built before it was set never check). The repo is private, so its GitHub Releases can't be
-the feed for other people.
+Copies built before `"updateFeed"` was set (0.1.0) never check.
 
 ## Download page
 
@@ -109,7 +130,8 @@ else (no fonts, scripts or trackers from other sites). It reads `latest.json` fr
 file the app's update check reads: the button's link, the version, the size (`size`, in bytes, which
 `npm run feed` adds from the .dmg; the app ignores it) and the release notes. Without a `latest.json` the
 button reads "Coming soon". To publish: put `site/`, the `.dmg` and `dist/latest.json` on one public host
-(any static host), and point `"updateFeed"` at that `latest.json`. It isn't hosted anywhere yet.
+(any static host) with the latest release's `latest.json` beside it. It isn't hosted anywhere yet: until it
+is, the releases page is the download link.
 
 ## About MultiCut
 
