@@ -1,0 +1,31 @@
+// The shareable build (npm run dist): package.json's "build" plus everything the app needs to run on
+// a Mac with nothing installed — the frozen engine, ffmpeg/ffprobe, the analysis models and the built UI — as a .dmg.
+"use strict";
+const base = require("./package.json").build;
+
+module.exports = {
+  ...base,
+  extraResources: [
+    ...base.extraResources,
+    { from: "build/engine", to: "engine" },
+    { from: "build/bin", to: "bin" },
+    { from: "build/models", to: "models" },
+    { from: "../ui/dist", to: "ui" },
+  ],
+  mac: {
+    ...base.mac,
+    target: [{ target: "dmg", arch: ["arm64"] }],
+    // ad-hoc until there is an Apple Developer ID: set identity to it, hardenedRuntime true, and notarize
+    identity: "-",
+    minimumSystemVersion: "13.0",
+  },
+  dmg: {
+    title: "MultiCut",
+    artifactName: "MultiCut-${version}-arm64.${ext}",
+    contents: [
+      { x: 150, y: 190, type: "file" },
+      { x: 390, y: 190, type: "link", path: "/Applications" },
+    ],
+    window: { width: 540, height: 380 },
+  },
+};

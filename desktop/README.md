@@ -43,26 +43,44 @@ folder, the engine. The window's title bar is MultiCut's own top bar (`titleBarS
 The app uses the engine's usual port (8765) when it is free, so the page keeps what it remembers (tours
 seen, tabs, view choices) from launch to launch; a random port only when something else has 8765.
 
-## Later: sharing or selling
+## Sharing: the installer
 
-Built so these are additions, not rewrites:
+```bash
+cd desktop
+npm run dist            # → dist/MultiCut-<version>-arm64.dmg
+```
 
-1. **Bundle the engine** (`engine.json` mode `bundled`, already read by `src/config.js`): freeze the engine
-   with its Python (PyInstaller, one folder, arm64) into `resources/engine/multicut-engine`, the built UI
-   into `resources/ui`, plus a static ffmpeg/ffprobe on its PATH. Models (beat tracker, Demucs) download on
-   first run into `~/.setcut/models`, as now. Expect ~1–2 GB (PyTorch).
-2. **Sign and notarize**: an Apple Developer ID ($99/yr); in `package.json` set `mac.identity`,
-   `hardenedRuntime: true`, entitlements for the Python runtime (allow-jit, allow-unsigned-executable-memory,
-   disable-library-validation for its dylibs), and `afterSign` notarization (@electron/notarize). Every
-   bundled binary (Python, ffmpeg, torch libs) is signed too.
-3. **Installer and updates**: `mac.target` → `dmg` + `zip`; electron-updater with a release feed (GitHub
-   Releases or a private bucket); the app checks on launch.
-4. **Lock the engine to the app**: it already listens on 127.0.0.1 on a random port with an Origin/Host
-   allowlist; add a per-launch secret the main process passes to the engine and the window (cookie), so
-   no other local program can drive it.
-5. **Licensing**: ffmpeg's licence depends on the build (LGPL build to ship freely); Demucs (MIT),
-   PyTorch (BSD), librosa (ISC), beat tracker weights (check before selling); Apple Vision is the OS's.
-6. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
+The .dmg's MultiCut.app needs nothing installed on the Mac (no Homebrew, Python or MultiCut folder):
+
+- **Engine**: frozen with its Python and libraries by PyInstaller (`engine/packaging/`,
+  `scripts/build-engine.sh`) into `resources/engine/multicut-engine`, run in `engine.json` mode `bundled`.
+- **ffmpeg / ffprobe**: built from FFmpeg's signed release by `scripts/build-ffmpeg.sh` into
+  `resources/bin`, first on the engine's PATH. LGPL only (FFmpeg's own codecs, VideoToolbox, lut3d), linked
+  to macOS system libraries only, so it's free to share (`FFMPEG-LICENSE.txt` ships beside it).
+- **UI**: `ui/dist` as `resources/ui`.
+- **Models** (beat tracker, Demucs, ~160 MB): fetched by `scripts/build-models.sh` into `resources/models`;
+  the first analysis copies them into `~/.setcut/models`, so it needs no internet (the beat tracker's own
+  server is slow: ~15 min).
+
+Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
+
+**Signing.** Until there is an Apple Developer ID the app is signed ad hoc, so a downloaded copy opens
+with "Apple could not verify MultiCut": the first time, System Settings › Privacy & Security › Open
+Anyway. With a Developer ID ($99/yr): set `mac.identity` in `electron-builder.bundled.js`,
+`hardenedRuntime: true` with entitlements for the frozen Python (allow-jit,
+allow-unsigned-executable-memory, disable-library-validation), and notarize (`mac.notarize` with an
+App Store Connect API key). Then it opens like any other app.
+
+## Later: selling
+
+1. **Updates**: add a `zip` target and electron-updater with a release feed (GitHub Releases or a private
+   bucket); the app checks on launch.
+2. **Lock the engine to the app**: it already listens on 127.0.0.1 with an Origin/Host allowlist; add a
+   per-launch secret the main process passes to the engine and the window (cookie), so no other local
+   program can drive it.
+3. **Licensing**: Demucs (MIT), PyTorch (BSD), librosa (ISC), beat tracker weights (check before
+   selling); Apple Vision is the OS's.
+4. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
    Silicon; Windows would need replacements for both.
-7. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)
+5. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)
    belongs in the main process, before the engine starts.

@@ -19,6 +19,9 @@ function engineCommand(cfg, port) {
   if (cfg.mode === "bundled") {
     const dir = path.join(process.resourcesPath, "engine");
     env.SETCUT_UI_DIST = path.join(process.resourcesPath, "ui");
+    env.SETCUT_BUNDLED_MODELS = path.join(process.resourcesPath, "models");
+    // the app's own ffmpeg and ffprobe come first: nothing installed on the Mac is needed
+    env.PATH = [path.join(process.resourcesPath, "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(path.delimiter);
     return { cmd: path.join(dir, "multicut-engine"), args: ["--host", "127.0.0.1", "--port", String(port)], cwd: dir, env };
   }
   const engine = path.join(cfg.repo, "engine");
