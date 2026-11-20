@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit, EditSettings, EditView, EngineEvent, Project, Shot, SyncResult } from "../api/types";
-import { programState } from "../components/ProgramMonitor";
+import { ProgramOverlay, programState } from "../components/ProgramMonitor";
 import { analysisData, ready } from "../test/analysisFixtures";
 import { cam, media, project, rec, seeStepTours, sync } from "../test/fixtures";
 
@@ -575,6 +575,14 @@ describe("programState", () => {
       cameraId: null,
       slate: "Cam 1 has no footage here. The cut is locked to it.",
     });
+  });
+  it("a held frame shows its still, never a slate or black", () => {
+    const held = [shot(100, 400, "c1", { recording_id: "r1", cut: "hold", hold: 12.5, flags: ["held_frame"] })];
+    const s = programState(held, p, active(), 150);
+    expect(s).toMatchObject({ cameraId: null, slate: null, still: { recId: "r1", t: 12.5 } });
+    render(<ProgramOverlay state={s} projectId="p1" />);
+    expect(screen.getByRole("img", { name: "Held frame" }).getAttribute("src")).toBe("/api/projects/p1/proxies/r1/still?t=12.500");
+    expect(screen.getByText("Held frame", { selector: "span" })).toBeTruthy();
   });
   it("is empty outside the edit", () => {
     expect(programState(SHOTS, p, active(), 50)).toMatchObject({ shot: null, cameraId: null, slate: "Outside the edit. The program starts at 0:00:00.000." });

@@ -18,6 +18,7 @@ With colour matching on, each camera's cuts carry its Lumetri.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -27,8 +28,8 @@ from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, follow_path, offset_px
 from setcut.edit.models import Edit, Shot
 from setcut.edit.people import PeopleAnalysis
 from setcut.export.common import (
-    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, item_name, merge_keys, Motion, motion_frames, motion_of, music_markers,
-    shot_recording, video_item, zoom_at,
+    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, held_markers, held_recording, item_name, merge_keys, Motion,
+    motion_frames, motion_of, music_markers, shot_recording, still_item, video_item, zoom_at,
 )
 from setcut.export.fades import fade_keys, rise
 from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
@@ -52,10 +53,12 @@ class ClipExtras:
 
 
 def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
-                  channels: Callable[[str], int] | None = None, extras: ClipExtras | None = None) -> ExportSequence:
-    """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed)."""
+                  channels: Callable[[str], int] | None = None, extras: ClipExtras | None = None,
+                  stills: Path | None = None) -> ExportSequence:
+    """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed); `stills`:
+    where held frames' still images are written (None: named only)."""
     fps = project.settings.fps or default_project_fps(project)
-    b = Builder(project, fps, clip.start)
+    b = Builder(project, fps, clip.start, stills)
     duration = b.frame(clip.end)
     media = MediaTable(b.fps, channels)
     video = _video_items(b, edit.shots, clip, media, people)
@@ -68,7 +71,8 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
             crowd = _crowd_items(b, clip, master, extras.crowd_camera_id, extras.crowd_db, media)
             if crowd:
                 audio.append(crowd)
-    markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration)]
+    markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration),
+               *held_markers(b, edit.shots, duration)]
     markers.sort(key=lambda m: m.frame)
     return ExportSequence(
         name=clip_views([clip], a)[0].name, width=WINDOW_W, height=WINDOW_H, rate=rate_of(fps),
@@ -119,6 +123,14 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, p
     items: list[ClipItem] = []
     for n, shot in enumerate(live):
         fa, fb = edges[n], edges[n + 1]
+        held = held_recording(b, shot)
+        if held is not None and held.media and fb > fa:
+            # no camera has picture here: its frame holds as a still, filling the 9:16 frame like the camera
+            m = held.media[0]
+            item = still_item(b, media, shot, fa, fb, fit(m.width, m.height) * 100)
+            if item is not None:
+                items.append(item)
+            continue
         rec = shot_recording(b, shot)
         if fb <= fa or rec is None:
             continue

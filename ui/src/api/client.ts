@@ -173,6 +173,8 @@ export const api = {
 
   /** Media URLs are used directly as <video>/<audio> src; the engine serves HTTP Range. */
   proxyUrl: (id: string, recId: string) => `${base(id)}/proxies/${seg(recId)}`,
+  /** A JPEG of recording time `t` (s): the frame a held_frame cut shows. */
+  stillUrl: (id: string, recId: string, t: number) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3) })}`,
   masterUrl: (id: string) => `${base(id)}/master`,
   /** A 108 x 192 JPEG of the clip's first cut; `key` is the list's `thumb_key`, so a changed picture is fetched again. */
   clipThumbUrl: (id: string, clipId: string, key: string) => `${base(id)}/clips/${seg(clipId)}/thumb?${new URLSearchParams({ k: key })}`,

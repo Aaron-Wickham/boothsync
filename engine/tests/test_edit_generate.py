@@ -75,13 +75,25 @@ def check_valid(e: Edit, duration: float):
 
 
 def real(shots):
-    return [s for s in shots if "no_footage" not in s.flags]
+    # shots playing their camera (a held frame shows a still, not the camera's footage)
+    return [s for s in shots if "no_footage" not in s.flags and s.hold is None]
 
 
 def no_repeats(shots):
-    # black shots (no recording) name the camera that comes back; partial-picture shots count
-    shots = [s for s in shots if s.recording_id is not None]
+    # a held frame is a still, not a camera choice: the camera it comes from may play next to it
+    shots = [s for s in shots if s.recording_id is not None and s.hold is None]
     return all(x.camera_id != y.camera_id or x.end != y.start for x, y in zip(shots, shots[1:]))
+
+
+def picture_everywhere(e, recs):
+    # never a black frame: every shot plays a recording that covers it, or holds a frame where none does
+    assert not [s for s in e.shots if "no_footage" in s.flags]
+    for s in e.shots:
+        if s.hold is not None:
+            assert not [r for r, (a, b) in recs.items() if a < s.end - 0.02 and b > s.start + 0.02], s
+        else:
+            a, b = recs[s.recording_id]
+            assert a <= s.start + 0.02 and b >= s.end - 0.02, s
 
 
 def shares(e):
@@ -92,7 +104,11 @@ def footage_ok(e, tracks, recs):
     by = {t.camera_id: t for t in tracks}
     for s in real(e.shots):
         assert s.camera_id is not None and s.recording_id is not None
-        assert covers(by[s.camera_id], s.start, s.end, recs) == s.recording_id, s
+        got = covers(by[s.camera_id], s.start, s.end, recs)
+        if got is None and s.cut in ("handover", "hold"):  # off the grid: the recording's own span decides
+            a, b = recs[s.recording_id]
+            got = s.recording_id if a <= s.start + 0.02 and b >= s.end - 0.02 else None
+        assert got == s.recording_id, s
 
 
 # ------------------------------------------------------------------ ratios
@@ -317,7 +333,10 @@ def test_grid_contract_randomised():
         check_valid(e, d)
         assert no_repeats(e.shots)
         footage_ok(e, tracks, recs)
+        picture_everywhere(e, recs)
         for x, y in zip(e.shots, e.shots[1:]):
+            if y.cut in ("handover", "hold") or x.cut in ("handover", "hold"):
+                continue  # a camera running out of picture cuts off the beat: a cut off the beat beats black
             assert round(y.start, 9) in allowed
             # no shot under MIN_BEATS unless the cut that ends it is forced
             if beat_pos(a, x.end) - beat_pos(a, x.start) < MIN_BEATS - 1e-6:
@@ -325,7 +344,7 @@ def test_grid_contract_randomised():
         assert e.shots[0].cut == "start"
         for sh in e.shots:
             for u0_, u1_ in a.grid.unsure:
-                if min(sh.end, u1_) - max(sh.start, u0_) > 1e-6:
+                if sh.hold is None and min(sh.end, u1_) - max(sh.start, u0_) > 1e-6:
                     assert "held_unsure" in sh.flags
 
 
@@ -506,7 +525,8 @@ def test_camera_footage_ends_mid_set_never_shown_without_footage():
         assert not [s for s in e.shots if "no_footage" in s.flags]
 
 
-def test_no_camera_has_footage_is_one_flagged_shot_with_a_note():
+def test_no_camera_has_footage_holds_the_last_frame_with_a_note():
+    # both cameras stop at 200 s and start again at 300 s: never black, the last frame before holds
     a = long_set(1200)
     d = a.duration_s
     tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 201.0), ("a2", 300.0, d)]),
@@ -514,22 +534,18 @@ def test_no_camera_has_footage_is_one_flagged_shot_with_a_note():
     e = gen(a, tracks, recs)
     check_valid(e, d)
     footage_ok(e, tracks, recs)
-    flagged = [s for s in e.shots if "no_footage" in s.flags]
-    black = [s for s in flagged if s.recording_id is None]
-    assert len(black) == 1  # the span nobody has footage for is one shot
-    g = black[0]
-    assert g.start <= 200.0 + 8 * P and g.end >= 300.0 - 8 * P and g.alive == 0
-    assert g.camera_id == e.shots[e.shots.index(g) + 1].camera_id  # the camera that comes back
-    # the stretches around it, where a recording ends / starts between two cut points, keep the
-    # camera with the most picture, flagged
-    assert all(s.camera_id is not None and s.recording_id is not None for s in flagged if s is not g)
-    notes = [n for n in e.notes if n.code == "no_footage"]
-    assert len(notes) == 1 and notes[0].text == "No camera has footage from 3:20 to 5:00."
-    assert not [n for n in e.notes if n.code == "no_cut_point"]
-    # stats: only the portion without picture is no_footage_s, the picture portion counts as actual
-    sh = e.stats.shares
-    assert sum(c.no_footage_s for c in sh) == pytest.approx(100.0, abs=P)
-    assert sum(c.actual for c in sh) * d + sum(c.no_footage_s for c in sh) == pytest.approx(d)
+    picture_everywhere(e, recs)
+    held = [s for s in e.shots if s.hold is not None]
+    assert len(held) == 1  # the span nobody has picture for is one held frame
+    g = held[0]
+    assert (g.start, g.end) == (pytest.approx(200.0), pytest.approx(300.0))
+    assert g.flags == ["held_frame"] and g.recording_id in ("a1", "b1")
+    assert g.hold == pytest.approx(200.0 - recs[g.recording_id][0] - 0.05)  # its last frame
+    assert e.shots[e.shots.index(g) - 1].recording_id == g.recording_id  # the camera that was on screen
+    assert e.shots[e.shots.index(g) + 1].start == pytest.approx(300.0)  # picture again the moment one starts
+    notes = [n for n in e.notes if n.code == "held_frame"]
+    assert len(notes) == 1 and notes[0].text == "No camera has picture from 3:20 to 5:00: a still frame holds there."
+    assert not [n for n in e.notes if n.code == "no_footage"]
 
 
 def test_locked_partial_picture_shot_is_on_screen_for_its_neighbours():
@@ -542,7 +558,9 @@ def test_locked_partial_picture_shot_is_on_screen_for_its_neighbours():
         e = gen(a, tracks, recs, seed=seed, fixed=[lock])
         check_valid(e, d)
         assert no_repeats(e.shots)
-        j = e.shots.index(lock)
+        j = next(k for k, s in enumerate(e.shots) if (s.start, s.end) == (100.0, 120.0))
+        assert e.shots[j].locked and e.shots[j].camera_id == "a"
+        assert e.shots[j].flags == []  # a covers it: the stale flag goes
         assert e.shots[j - 1].camera_id != "a" and e.shots[j + 1].camera_id != "a"
     # its picture counts as screen time (all of it here: a covers the whole set)
     sa = {c.camera_id: c for c in e.stats.shares}["a"]
@@ -550,10 +568,9 @@ def test_locked_partial_picture_shot_is_on_screen_for_its_neighbours():
     assert sa.actual * d == pytest.approx(sum(s.end - s.start for s in e.shots if s.camera_id == "a"))
 
 
-def test_partial_pick_prefers_a_camera_off_screen_when_close():
-    # between two locks (c, then a) a stretch with no cut point (unsure 200-260 beats, no kicks) where
-    # no camera covers: a has 16.7 s of picture, b 15.4 s (within 10 %), so b gets it, not the
-    # next lock's camera
+def test_a_lock_past_its_cameras_picture_keeps_its_edges_and_hands_over():
+    # a2 starts at 115 s, after the lock on it does (113.1 s): the lock keeps its span, the first 1.9 s
+    # go to a camera with picture there, still locked, and nothing in the edit is black
     a = long_set(1200)
     a.grid.unsure = [(200 * P, 260 * P)]
     d = a.duration_s
@@ -565,13 +582,17 @@ def test_partial_pick_prefers_a_camera_off_screen_when_close():
     for seed in range(5):
         e = gen(a, tracks, recs, seed=seed, fixed=locks)
         check_valid(e, d)
-        mid = e.shots[1]
-        assert (mid.start, mid.end) == (192 * P, 264 * P)
-        assert (mid.camera_id, mid.recording_id) == ("b", "b1") and "no_footage" in mid.flags
+        footage_ok(e, tracks, recs)
+        picture_everywhere(e, recs)
+        inside = [s for s in e.shots if s.start >= 264 * P - 1e-9 and s.end <= 300 * P + 1e-9]
+        assert inside and all(s.locked for s in inside)
+        assert inside[0].start == pytest.approx(264 * P) and inside[-1].end == pytest.approx(300 * P)
+        assert inside[-1].recording_id == "a2" and inside[-1].start == pytest.approx(115.0)
 
 
-def test_handover_without_a_cut_point_keeps_the_camera_with_most_picture():
-    # no candidates 200-260 beats (85.7-111.4 s: unsure, no kicks); a ends at 104 s, b starts at 98 s
+def test_handover_without_a_cut_point_cuts_where_the_picture_ends():
+    # no candidates 200-260 beats (85.7-111.4 s: unsure, no kicks); a ends at 105 s, b starts at 98 s:
+    # the cut goes where a's picture ends, off the beat, not black
     a = long_set(1200)
     a.grid.unsure = [(200 * P, 260 * P)]
     d = a.duration_s
@@ -580,27 +601,25 @@ def test_handover_without_a_cut_point_keeps_the_camera_with_most_picture():
         e = gen(a, tracks, recs, seed=seed)
         check_valid(e, d)
         footage_ok(e, tracks, recs)
-        hand = next(s for s in e.shots if s.start <= 105.0 < s.end)
-        assert hand.camera_id == "a" and hand.recording_id == "a1" and "no_footage" in hand.flags
-        assert hand.start <= 98.0 and hand.end >= 104.0  # no new cut time in between
-        codes = [n.code for n in e.notes]
-        assert "no_footage" not in codes
-        n = next(n for n in e.notes if n.code == "no_cut_point")
-        assert n.camera_id == "a" and n.text.startswith("No beat to cut on while a hands over: 1:44–")
-        assert n.text.endswith("has no picture.")
-        assert [s for s in e.shots if "no_footage" in s.flags] == [hand]
+        picture_everywhere(e, recs)
+        assert no_repeats(e.shots)
+        on_a = [s for s in e.shots if s.camera_id == "a"]
+        assert on_a and max(s.end for s in on_a) <= 105.0 + 1e-6  # never on a past its picture
+        k = next(k for k, s in enumerate(e.shots) if s.start < 105.0 < s.end or s.end == pytest.approx(105.0))
+        if e.shots[k].camera_id == "a":  # a's cut ran on past its end: b takes over right there, off the beat
+            assert e.shots[k].end == pytest.approx(105.0) and e.shots[k + 1].cut == "handover"
 
 
-def test_no_candidates_with_partial_coverage_is_mostly_picture():
+def test_no_candidates_with_partial_coverage_hands_over_at_the_picture_end():
     a = make(800, parts=[("drop", 0, 800)], low=[(0, 800)], kicks=[])
     d = a.duration_s
     tracks, recs = rig(a, [("a", "wide", [("a1", -1.0, 0.6 * d + 1)]), ("b", "decks", [("b1", 0.5 * d, d)])])
     e = gen(a, tracks, recs)
     check_valid(e, d)
-    assert len(e.shots) == 1
-    s = e.shots[0]
-    assert (s.camera_id, s.recording_id) == ("a", "a1") and s.flags == ["no_footage"] and s.alive > 0
-    assert {n.code for n in e.notes} == {"no_cuts", "no_cut_point"}
+    picture_everywhere(e, recs)
+    assert [(s.camera_id, s.cut) for s in e.shots] == [("a", "start"), ("b", "handover")]
+    assert e.shots[0].end == pytest.approx(0.6 * d + 1 - 1.0) and e.shots[0].alive > 0
+    assert "no_cuts" in {n.code for n in e.notes}
 
 
 def test_two_cameras_never_cut_onto_a_locks_camera():

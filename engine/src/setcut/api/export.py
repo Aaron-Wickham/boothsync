@@ -238,7 +238,8 @@ def _sequence(es: EditService, pid: str):
                             channels=audio_channels,
                             crowd_db=crowd_db(c.project, master, room_camera_for(c.project, settings, span),
                                               settings.crowd_level, span, unread, settings.crowd_custom_db),
-                            colour=colour_lumetri(c.project, edit.shots, span))
+                            colour=colour_lumetri(c.project, edit.shots, span),
+                            stills=c.project_dir / "exports" / "stills")
     return seq, write_xmeml([seq]), c, eff, unread, capped
 
 
@@ -604,7 +605,8 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
             continue
         project = cc.project
         clip = next(x for x in project.clips if x.id == cid)
-        seqs.append(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=extras))
+        seqs.append(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=extras,
+                                  stills=c.project_dir / "exports" / "stills"))
         fingerprints[cid] = clip_fingerprint(project, clip, edit, cc.a, people) + settings_fingerprint(project, set_shots)
         exported.append(cid)
         unframed += [label for label in unfollowed_cameras(project, edit, clip, people) if label not in unframed]

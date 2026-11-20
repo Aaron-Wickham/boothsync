@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, Framing
 
-CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand", "song"]  # hand: an edge the user placed; song: a song's start
+# hand: an edge the user placed; song: a song's start; handover: the camera on screen ran out of picture
+# (between beats too: a cut off the beat beats a black screen); hold: no camera has picture, a frame holds
+CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand", "song", "handover", "hold"]
 RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cut's rate came from
-ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure"]
+ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure", "held_frame"]
 
 
 class ShotEffect(BaseModel):
@@ -47,6 +49,9 @@ class Shot(BaseModel):
     # re-roll around it never flips it; None for every other cut (its direction follows the drops)
     zoom_dir: Literal["in", "out"] | None = None
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
+    # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
+    # in holds still for the whole shot; None for every shot with picture
+    hold: float | None = None
 
     @field_validator("effects", mode="before")
     @classmethod

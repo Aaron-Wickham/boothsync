@@ -19,7 +19,7 @@ becomes one shot flagged `no_footage`, never a camera shown without footage.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -30,6 +30,7 @@ from setcut.analysis.effective import EffectiveAnalysis, _containing
 from setcut.edit.cadence import MIN_BEATS, RATE, Candidate, candidates, rate_per_beat
 from setcut.edit import plans
 from setcut.edit.footage import CamTrack, covers
+from setcut.edit.picture import ensure_picture
 from setcut.edit.models import (
     CameraShare,
     CutKind,
@@ -58,6 +59,7 @@ NOTE_ONE_CAMERA = "One camera: nothing to cut between. Sync another camera to ge
 NOTE_NO_CUTS = "No safe place to cut: no confident beats or kick hits."
 NOTE_NO_FOOTAGE = "No camera has footage from {t0} to {t1}."
 NOTE_NO_CUT_POINT = "No beat to cut on while {camera} hands over: {t0}–{t1} has no picture."
+NOTE_HELD_FRAME = "No camera has picture from {t0} to {t1}: a still frame holds there."
 NOTE_UNREACHABLE = "With two cameras, cuts would get too long to go higher."
 NOTE_ZERO_ONLY = "Set to 0 % but used where it is the only footage. Sync another camera there to replace it."
 NOTE_LOCK_COVERS_DROP = "The locked cut at {t0} covers the drop at {t}: unlock it to cut on the drop."
@@ -618,6 +620,14 @@ class _Gen:
             else:
                 text = NOTE_NO_CUT_POINT.format(camera=cam, t0=_mmss(t0), t1=_mmss(t1))
             notes.append(EditNote(code=code, text=text, camera_id=cam))
+        held: list[tuple[float, float]] = []  # where a frame holds (setcut.edit.picture), merged across shots
+        for x in shots:
+            if "held_frame" in x.flags:
+                if held and abs(held[-1][1] - x.start) < 1e-6:
+                    held[-1] = (held[-1][0], x.end)
+                else:
+                    held.append((x.start, x.end))
+        notes += [EditNote(code="held_frame", text=NOTE_HELD_FRAME.format(t0=_mmss(a), t1=_mmss(b))) for a, b in held]
         for c in self.ids:
             if c in self.zero_used:
                 notes.append(EditNote(code="zero_only", text=NOTE_ZERO_ONLY, camera_id=c))
@@ -643,15 +653,22 @@ def generate(
     *,
     inputs_hash: str = "",
     span: tuple[float, float] | None = None,
+    owner: Mapping[str, str] | None = None,
 ) -> Edit:
     """A full, contiguous edit over [0, duration], or over `span` (a clip's edit: its first shot
     starts at span[0], its last ends at span[1], shares are of the span). `fixed` (locks, and for a
     range re-roll every shot outside the range) is kept exactly; its edges are forced cuts. With a
     span, fixed shots outside it are ignored (one crossing its edge is refused)."""
     g = _Gen(a, tracks, recs, s, seed, duration, span)
-    shots = g.run(fixed)
+    # every moment shows a camera's picture: a cut past its camera's file is handed over (setcut.edit.picture)
+    shots = ensure_picture(g.run(fixed), recs, owner if owner is not None else _owner(tracks))
     return Edit(created_at=datetime.now(UTC), seed=seed, inputs_hash=inputs_hash, settings=s,
                 shots=shots, stats=g.stats(shots), notes=g.notes(shots))
+
+
+def _owner(tracks: list[CamTrack]) -> dict[str, str]:
+    """Recording id -> camera id, from the recordings the tracks put on air (when the project's own list isn't given)."""
+    return {r: t.camera_id for t in tracks for r in t.rec_at if r}
 
 
 def reroll_range(prev: Edit, start: float, end: float) -> list[Shot]:
