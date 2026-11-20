@@ -23,6 +23,7 @@ module.exports = {
   },
   dmg: {
     title: "MultiCut",
+    format: "ULFO", // lzfse: much faster to make than the default zlib (UDZO), and smaller; macOS 10.11+
     background: "build/background.tiff", // npm run art draws it (1x and 2x) from build/dmg-background.html
     iconSize: 96,
     artifactName: "MultiCut-${version}-arm64.${ext}",

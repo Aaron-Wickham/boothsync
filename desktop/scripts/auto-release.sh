@@ -48,6 +48,7 @@ VERSION="0.1.$COUNT"
 # Move a clean copy to `NEW` and bring its engine environment and node modules up to date.
 checkout() {
   local dir=$1
+  git -C "$dir" fetch -q origin main || return 1  # each copy is its own clone: it needs main's commits too
   git -C "$dir" checkout -q --detach "$NEW" && git -C "$dir" reset -q --hard "$NEW" && git -C "$dir" clean -qfd -e build/ || return 1
   (cd "$dir/engine" && uv sync --frozen -q) || return 1
   local mod

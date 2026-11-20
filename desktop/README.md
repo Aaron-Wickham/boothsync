@@ -101,6 +101,8 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
    runs from the folder code is written in, so it never runs unmerged work, and it doesn't show the
    download prompt (it updates itself).
 
+A release takes about 2 minutes when the engine hasn't changed (the frozen engine and the models are
+reused, keyed by the engine's committed code and lock file), about 3 when it has, plus the ~520 MB upload.
 A notification says when a version is out or a build failed; details in `~/.multicut/auto-release.log`.
 A failed build isn't retried until main moves again; `npm run auto-release -- --force` builds now. The
 Mac has to be on (asleep is fine: it catches up when it wakes). Turn it off with
