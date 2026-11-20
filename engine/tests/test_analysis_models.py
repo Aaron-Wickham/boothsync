@@ -63,6 +63,27 @@ def test_ensure_downloads_once(monkeypatch):
     assert calls == ["beat", "demucs"]
 
 
+def test_ensure_copies_the_apps_own_weights_instead_of_downloading(home, tmp_path_factory, monkeypatch):
+    shipped = tmp_path_factory.mktemp("shipped")
+    (shipped / "torch" / "hub" / "checkpoints").mkdir(parents=True)
+    (shipped / "torch" / "hub" / "checkpoints" / "beat.ckpt").write_bytes(b"w")
+    (shipped / ".beat_this.ready").write_text("ok")
+    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(shipped))
+    monkeypatch.setattr(models, "_download_beat_model", lambda: pytest.fail("downloaded"))
+    models.ensure_beat_model()
+    assert (models.models_dir() / "torch" / "hub" / "checkpoints" / "beat.ckpt").read_bytes() == b"w"
+    assert models._marker_valid("beat_this")
+
+
+def test_ensure_downloads_what_the_app_does_not_ship(home, tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(tmp_path_factory.mktemp("empty")))
+    monkeypatch.setattr(models, "_marker_valid", lambda n: models._marker(n).is_file())
+    calls = []
+    monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append("demucs"))
+    models.ensure_demucs_model()
+    assert calls == ["demucs"]
+
+
 def test_ensure_failure_raises_model_unavailable_and_retries(monkeypatch):
     state = {"n": 0}
 

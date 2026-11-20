@@ -80,7 +80,11 @@ class Engine {
     // next; a random one only when something else has it
     this.port = (await portFree(BROWSER_PORT)) ? BROWSER_PORT : await freePort();
     const { cmd, args, cwd, env } = engineCommand(this.cfg, this.port);
-    if (!fs.existsSync(cmd)) throw new Error(`MultiCut's engine isn't set up at ${cmd}. Run scripts/setup.sh in the MultiCut folder.`);
+    if (!fs.existsSync(cmd)) {
+      throw new Error(this.cfg.mode === "bundled"
+        ? "Part of MultiCut is missing. Download it again and replace the copy in Applications."
+        : `MultiCut's engine isn't set up at ${cmd}. Run scripts/setup.sh in the MultiCut folder.`);
+    }
     fs.mkdirSync(path.dirname(this.logPath), { recursive: true });
     const log = fs.openSync(this.logPath, "a");
     fs.writeSync(log, `\n--- ${new Date().toISOString()} starting engine on ${this.port}\n`);

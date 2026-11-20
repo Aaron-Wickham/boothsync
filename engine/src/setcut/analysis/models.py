@@ -6,7 +6,9 @@ import or health-check time; only ensure_* fetch, and they are idempotent.
 from __future__ import annotations
 
 import importlib.util
+import logging
 import os
+import shutil
 import sys
 import threading
 from functools import lru_cache
@@ -19,6 +21,7 @@ DEMUCS_MODEL = "htdemucs"
 _REQUIRED_LIBS = ("torch", "beat_this", "demucs", "librosa")
 
 
+log = logging.getLogger(__name__)
 _lock = threading.RLock()
 
 
@@ -72,6 +75,7 @@ def device() -> str:
 
         return "mps" if torch.backends.mps.is_available() else "cpu"
     except Exception:  # torch missing or broken: analysis reports not ready elsewhere
+        log.warning("torch unavailable, analysis on the CPU", exc_info=True)
         return "cpu"
 
 
@@ -95,11 +99,21 @@ def _marker_valid(name: str) -> bool:
     return sub.is_dir() and any(p.is_file() for p in sub.rglob("*"))
 
 
+def _seed_from_app(name: str) -> bool:
+    """The shared app ships the weights (SETCUT_BUNDLED_MODELS, laid out like models_dir): copy them in
+    rather than download them, so the first analysis needs no internet. True when that gave `name`."""
+    src = os.environ.get("SETCUT_BUNDLED_MODELS")
+    if not src or not (Path(src) / f".{name}.ready").is_file():
+        return False
+    shutil.copytree(src, models_dir(), dirs_exist_ok=True)
+    return _marker_valid(name)
+
+
 def _ensure(name: str, download) -> None:
     try:
         with _lock:
             configure_cache()  # always: loaders in this process must hit models_dir
-            if _marker_valid(name):
+            if _marker_valid(name) or _seed_from_app(name):
                 return
             download()
             models_dir().mkdir(parents=True, exist_ok=True)

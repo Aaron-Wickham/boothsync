@@ -1,3 +1,7 @@
 node_modules/
 dist/
 build/engine.json
+build/engine/
+build/bin/
+build/models/
+build/models-home/
