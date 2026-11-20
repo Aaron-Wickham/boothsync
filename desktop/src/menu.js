@@ -17,6 +17,7 @@ const TIMELINE = new Set(["drops", "cuts", "motion", "export", "clips"]);
  * @param {object} o.state  what the page reported
  * @param {{id: string, name: string}[]} o.recent
  * @param {() => void} o.openSettings
+ * @param {() => void} o.openAbout
  * @param {() => void} o.showLogs
  * @param {(what: "project"|"exports") => void} o.reveal
  * @param {() => void} o.whatsNew
@@ -36,7 +37,7 @@ function buildMenu(o) {
     {
       label: app.name,
       submenu: [
-        { role: "about" },
+        { label: `About ${app.name}`, click: o.openAbout },
         { type: "separator" },
         { label: "Settings…", accelerator: "CmdOrCtrl+,", click: o.openSettings },
         { type: "separator" },
@@ -174,7 +175,7 @@ function buildMenu(o) {
           submenu: STEPS.filter(([id]) => id !== "export").map(([id, label]) => item(label, "help.tourStep", { arg: id })),
         },
         { type: "separator" },
-        { label: "What's New", click: o.whatsNew },
+        { label: "What's New", click: () => o.whatsNew() },
         { label: "Check for Updates…", click: o.checkUpdates },
         { label: "Show Logs", click: o.showLogs },
       ],

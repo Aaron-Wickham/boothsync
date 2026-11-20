@@ -20,6 +20,7 @@ test("versions compare as dotted numbers", () => {
 
 test("only a newer version with an https download page is offered", () => {
   assert.ok(newer({ version: "0.2.0", url: "https://example.com/MultiCut.dmg" }, "0.1.0"));
+  assert.ok(newer({ version: "0.2.0", url: "https://example.com/MultiCut.dmg", notes: "", size: 556_000_000 }, "0.1.0")); // the page's size: ignored
   assert.equal(newer({ version: "0.1.0", url: "https://example.com/MultiCut.dmg" }, "0.1.0"), null);
   assert.equal(newer({ version: "9.0.0", url: "http://example.com/MultiCut.dmg" }, "0.1.0"), null);
   assert.equal(newer({ version: "9.0.0" }, "0.1.0"), null);
