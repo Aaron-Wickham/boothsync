@@ -173,6 +173,21 @@ describe("Tracklist", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("No audio files there.");
   });
 
+  it("a dropped folder's videos aren't taken as tracks", async () => {
+    a.uploadTrackFile.mockImplementation(async (_id: string, f: File) => ({ path: `/p/tracks/${f.name}` }));
+    a.addTrackFiles.mockResolvedValue({ id: "j" } as never);
+    render(<TracklistPanel project={project({ master_audio: { path: "/m.wav" } as never })} readOnly={false} onChanged={vi.fn()} />);
+    const zone = screen.getByRole("region", { name: /Tracklist/ });
+    const entry = (f: File) => ({ isFile: true, isDirectory: false, name: f.name, file: (ok: (f: File) => void) => ok(f) });
+    const kids = [entry(new File(["x"], "A - One.mp3")), entry(new File(["x"], "GX010001.MP4"))];
+    let read = false;
+    const folder = { isFile: false, isDirectory: true, name: "set", createReader: () => ({ readEntries: (ok: (e: unknown[]) => void) => ok(read ? [] : ((read = true), kids)) }) };
+    fireEvent.drop(zone, { dataTransfer: { items: [{ webkitGetAsEntry: () => folder }], files: [] } });
+    await waitFor(() => expect(a.addTrackFiles).toHaveBeenCalled());
+    expect(a.addTrackFiles).toHaveBeenCalledWith("p1", ["/p/tracks/A - One.mp3"]);
+    expect(a.uploadTrackFile).toHaveBeenCalledTimes(1);
+  });
+
   it("in the desktop app, dropped files are found where they are (nothing copied); the drop hint shows only while dragging", async () => {
     a.addTrackFiles.mockResolvedValue({ id: "j" } as never);
     window.multicut = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: (f: File) => `/Users/me/Music/${f.name}`, notify: vi.fn() };
