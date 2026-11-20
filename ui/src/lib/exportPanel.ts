@@ -1,6 +1,6 @@
 /** The Export panel's words and limits, kept apart from the component so they read as plain rules. */
 import { ApiError } from "../api/client";
-import type { ExportBlockedReason, ExportSettings, ExportView, Project, RoomCamera } from "../api/types";
+import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, Project, RoomCamera } from "../api/types";
 import { toMaster, toRecording } from "./syncMap";
 
 /** Where the start and end sit by default, in seconds before and after the music. */
@@ -20,6 +20,31 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 /** The YouTube chapters .txt the engine writes beside an exported XML (engine `chapters_name`). */
 export const chaptersPath = (xmlPath: string) => xmlPath.replace(/\.xml$/i, "") + " YouTube chapters.txt";
+
+/** 0:12 or 1:02:05, to the second. */
+export function clock(t: number): string {
+  const s = Math.max(0, Math.round(t));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** The sizes people call by a word; any other is said as W×H. */
+const SIZE_WORDS: Record<string, string> = { "7680x4320": "8K", "4096x2160": "4K", "3840x2160": "4K", "2560x1440": "1440p", "1920x1080": "1080p", "1280x720": "720p" };
+
+/** The exported sequence in one line: "4K · 29.97 fps · 33:44". */
+export function sequenceText(s: ExportSequenceFacts): string {
+  const size = SIZE_WORDS[`${s.width}x${s.height}`] ?? `${s.width}×${s.height}`;
+  return `${size} · ${Math.round(s.fps * 1000) / 1000} fps · ${clock(s.duration_s)}`;
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The markers the XML carries: "15 songs, 23 drops"; null when it has neither. */
+export function markersText(m: { songs: number; drops: number }): string | null {
+  return m.songs || m.drops ? `${count(m.songs, "song")}, ${count(m.drops, "drop")}` : null;
+}
 
 /** A camera's menu line: how far its sound reaches around the music. */
 export const reachText = (c: RoomCamera) => `sound from ${secs(c.lead_max_s)} before to ${secs(c.tail_max_s)} after the music`;

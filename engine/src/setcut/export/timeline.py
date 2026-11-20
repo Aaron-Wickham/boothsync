@@ -84,6 +84,8 @@ class Marker(BaseModel):
     frame: int
     name: str
     comment: str = ""
+    # what the marker stands for; never written to the XML, it lets the export say what it carries
+    kind: Literal["colour", "song", "drop", "section", "gap", ""] = ""
 
 
 class ExportSequence(BaseModel):

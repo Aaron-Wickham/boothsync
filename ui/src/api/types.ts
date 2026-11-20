@@ -930,6 +930,24 @@ export interface ExportResult {
   warnings: string[];
   /** the YouTube chapters .txt written beside the XML, or null when it couldn't be */
   chapters_path?: string | null;
+  /** the sequence as the XML writes it: frame size, rate (29.97 for 30 NTSC) and length in seconds */
+  sequence?: ExportSequenceFacts;
+  /** how many song and drop markers the XML carries */
+  markers?: { songs: number; drops: number };
+}
+
+/** engine api/export.py sequence_facts */
+export interface ExportSequenceFacts {
+  width: number;
+  height: number;
+  fps: number;
+  duration_s: number;
+}
+
+/** GET /api/system/premiere: whether Premiere Pro is on this Mac, and the newest one's name */
+export interface PremiereInfo {
+  installed: boolean;
+  name: string | null;
 }
 
 /** POST /export/clips: one vertical sequence per exported clip, all in one file */

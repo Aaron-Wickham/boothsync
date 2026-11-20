@@ -1,4 +1,6 @@
+import re
 import subprocess
+from pathlib import Path
 
 from typing import Literal
 
@@ -85,3 +87,38 @@ def pick(body: PickBody):
         return JSONResponse({"error": "picker_failed", "detail": proc.stderr.strip()}, status_code=500)
     paths_out = [line.rstrip("/") or "/" for line in proc.stdout.splitlines() if line.strip()]
     return {"paths": paths_out}
+
+
+# ------------------------------------------------------------------ Premiere Pro
+
+PREMIERE_GLOB = "Adobe Premiere Pro*.app"
+
+
+def app_dirs() -> list[Path]:
+    """Where apps are installed (tests replace it with a temp folder)."""
+    return [Path("/Applications"), Path.home() / "Applications"]
+
+
+def _version(app: Path) -> tuple:
+    """Sort key: the numbers in the name ("Adobe Premiere Pro 2026" is (2026,)), then the name itself."""
+    return tuple(int(n) for n in re.findall(r"\d+", app.stem)), app.stem
+
+
+def find_premiere() -> Path | None:
+    """The newest Premiere Pro app bundle in an apps folder or one folder down
+    (/Applications/Adobe Premiere Pro 2026/Adobe Premiere Pro 2026.app), or None."""
+    found: list[Path] = []
+    for root in app_dirs():
+        for pattern in (PREMIERE_GLOB, f"*/{PREMIERE_GLOB}"):
+            try:
+                found += [p for p in root.glob(pattern) if p.is_dir()]
+            except OSError:  # a folder we can't read: look in the others
+                continue
+    return max(found, key=_version, default=None)
+
+
+@router.get("/system/premiere")
+def premiere() -> dict:
+    """`{installed, name}`: whether Premiere Pro is on this Mac, and the newest one's name."""
+    app = find_premiere()
+    return {"installed": app is not None, "name": app.stem if app else None}
