@@ -272,6 +272,8 @@ class AnalysisOverrides(BaseModel):
     drops_confirmed: list[DropRef] = Field(default_factory=list)  # a drop's time the user confirmed
     # possible drops the user said are "not a drop" (by their analysed time): still possible, marked
     drops_dismissed: list[DropRef] = Field(default_factory=list)
+    # "bass jumps here" moments the user said are not a drop (by the moment's downbeat time)
+    missed_dismissed: list[DropRef] = Field(default_factory=list)
     # the music's start / end set by the user (at most one of each): the export, fades and chapters follow
     music_bounds: list[MusicBound] = Field(default_factory=list)
     # section edits (move an edge, split, delete, set the kind), applied in order over the analysed parts

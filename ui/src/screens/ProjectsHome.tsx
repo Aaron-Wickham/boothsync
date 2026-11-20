@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type Ref } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectHome, ProjectSummary } from "../api/types";
@@ -213,6 +213,15 @@ export default function ProjectsHome() {
       Settings
     </Link>
   );
+
+  // no projects yet (a first launch): one screen that says what MultiCut needs, and starts from the set folder
+  if (empty)
+    return (
+      <>
+        <Welcome lost={lost} onEmpty={() => setCreating(true)} emptyRef={newBtn} />
+        {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+      </>
+    );
 
   return (
     <main className="screen home">
@@ -562,3 +571,125 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
     </Dialog>
   );
 }
+
+
+/**
+ * The first launch: no projects yet. One title, the set folder as the one way in (picked or dropped: the
+ * project is made from it, named after it, and Import sorts it), what a set folder holds in three tiles,
+ * and an empty project for anyone whose files aren't in one folder.
+ */
+function Welcome({ lost, onEmpty, emptyRef }: { lost: boolean; onEmpty: () => void; emptyRef: Ref<HTMLButtonElement> }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState<"pick" | "make" | null>(null);
+  const [over, setOver] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start(path: string) {
+    setBusy("make");
+    setError(null);
+    try {
+      const project = await api.createProject(folderBase(path) || "My set");
+      navigate(`/p/${project.id}/import`, { state: { setFolder: path } });
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 409
+          ? "There's already a project with that name. Start an empty project and name it."
+          : describeError(e, "Couldn't make the project. Try again."),
+      );
+      setBusy(null);
+    }
+  }
+  async function choose() {
+    setError(null);
+    setBusy("pick");
+    try {
+      const { paths } = await api.pick("folder");
+      if (paths[0]) return void (await start(paths[0]));
+    } catch (e) {
+      setError(describeError(e, "The folder picker failed."));
+    }
+    setBusy(null);
+  }
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    const app = desktop();
+    if (!app) return setError("A browser can't tell where a dropped folder is. Choose it instead.");
+    void start(app.pathForFile(file));
+  }
+
+  return (
+    <main className="welcome">
+      <div className="welcome-head">
+        <h1>Make your first edit</h1>
+        <p className="muted">Point MultiCut at the folder from one set.</p>
+      </div>
+      <div
+        className={`welcome-drop${over ? " over" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={onDrop}
+      >
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </svg>
+        <button type="button" className="btn primary lg" disabled={lost || busy !== null} onClick={() => void choose()}>
+          {busy === "pick" ? "Waiting for Finder…" : busy === "make" ? "Making the project…" : "Choose set folder…"}
+        </button>
+        <span className="muted">or drop it here</span>
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <ol className="welcome-parts" aria-label="What's in a set folder">
+        <li>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2" />
+          </svg>
+          <span className="welcome-part-name">Master audio</span>
+          <span className="muted">The recording from your mixer</span>
+        </li>
+        <li>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="6" width="13" height="12" rx="2" />
+            <path d="M16 10l5-3v10l-5-3z" />
+          </svg>
+          <span className="welcome-part-name">Cameras</span>
+          <span className="muted">One folder per camera</span>
+        </li>
+        <li>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <circle cx="8" cy="17" r="3" />
+            <circle cx="18" cy="15" r="3" />
+            <path d="M11 17V5l10-2v12" />
+          </svg>
+          <span className="welcome-part-name">
+            Tracks <span className="muted">· optional</span>
+          </span>
+          <span className="muted">The files you played, to name each song</span>
+        </li>
+      </ol>
+      <div className="welcome-foot">
+        <button ref={emptyRef} type="button" className="btn ghost sm" disabled={lost} aria-keyshortcuts="N" onClick={onEmpty}>
+          Start an empty project instead
+        </button>
+        {lost ? (
+          <span className="home-status tone-review" role="status">
+            <span className="dot" aria-hidden="true" />
+            Can't reach the engine
+          </span>
+        ) : (
+          <span className="muted welcome-note">Everything stays on your Mac. Your footage is never changed.</span>
+        )}
+      </div>
+    </main>
+  );
+}
+

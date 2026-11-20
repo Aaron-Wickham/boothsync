@@ -391,6 +391,7 @@ export type OverrideKey =
   | "bars_confirmed"
   | "drops_confirmed"
   | "drops_dismissed"
+  | "missed_dismissed"
   | "song_maybes_dismissed"
   | "music_bounds"
   /** section edits: {op: "move_edge" | "split" | "delete" | "set_kind", t, to?, kind?} */
@@ -401,7 +402,7 @@ export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unkno
 
 /** PATCH /analysis/overrides ops (engine analysis/effective.py). Times are seconds on the master. */
 export type OverrideOp =
-  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "split_song" | "merge_songs" | "dismiss_song_maybe"; t: number }
+  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "dismiss_missed" | "split_song" | "merge_songs" | "dismiss_song_maybe"; t: number }
   | { op: "move_drop"; t: number; to: number }
   | { op: "rename_song" | "rename_part"; t: number; name: string | null }
   | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }

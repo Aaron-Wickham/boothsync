@@ -722,3 +722,28 @@ def test_a_section_split_next_to_an_edge_already_there_is_done_not_orphaned():
     flags = [False]
     out = apply_part_edits(_three_parts(), [PartEdit(op="split", t=bar_t(17) - P, kind="drop")], g, [], flags)
     assert flags == [False] and len(out) == 3
+
+
+def test_saying_no_to_a_bass_jump_keeps_it_off_the_suggestions_and_undo_brings_it_back():
+    from setcut.analysis.effective import DismissMissed
+    s = _bass_jump(105)
+    ov = apply_ops(s, EMPTY, [DismissMissed(op="dismiss_missed", t=bar_t(105) + 0.3)])
+    eff = effective_analysis(s, ov)
+    assert eff.missed == [] and eff.overrides["missed_dismissed"] == [{"t": bar_t(105), "orphaned": False}]
+    assert [m.t for m in effective_analysis(s, EMPTY).missed] == [bar_t(105)]  # restoring the overrides
+    with pytest.raises(InvalidOp):
+        apply_ops(s, EMPTY, [DismissMissed(op="dismiss_missed", t=bar_t(60))])  # no bass jump there
+
+
+def test_no_on_a_possible_drop_a_track_file_passed_over_is_kept():
+    """A file-dismissed possible drop reads dismissed already: the user's own no still has to be stored,
+    or it keeps coming back as a suggestion."""
+    from setcut.analysis.effective import DismissPossible
+    from setcut.project.models import Track, Tracklist
+    s = make_stored(song_bounds=())  # a possible drop at bar 81
+    tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file", drops=[bar_t(34)])])
+    passed = next(d for d in effective_analysis(s, EMPTY, tl).drops if not d.visible)
+    assert passed.dismissed and passed.from_file  # a suggestion: the file has no drop there
+    ov = apply_ops(s, EMPTY, [DismissPossible(op="dismiss_possible", t=passed.t)], tl)
+    said_no = next(d for d in effective_analysis(s, ov, tl).drops if not d.visible)
+    assert said_no.dismissed and not said_no.from_file and len(ov.drops_dismissed) == 1
