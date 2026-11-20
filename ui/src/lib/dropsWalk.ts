@@ -18,7 +18,7 @@ export interface DropsProgress {
   maybeLeft: number;
   /** "bass gets big with no drop marked" moments */
   missed: number;
-  /** every found drop confirmed and no maybe left */
+  /** every found drop answered (a yes keeps it confirmed, a no removes it); the suggestions are optional */
   done: boolean;
 }
 
@@ -56,11 +56,21 @@ export function dropsProgress(a: Drops): DropsProgress {
   const possible = a.drops.filter((d) => !d.visible);
   const maybeLeft = possible.filter((d) => !d.dismissed).length;
   const maybe = possible.length + found.filter((d) => d.promoted).length;
-  return { found: found.length, confirmed, maybe, maybeLeft, missed: a.missed?.length ?? 0, done: confirmed === found.length && maybeLeft === 0 };
+  return { found: found.length, confirmed, maybe, maybeLeft, missed: a.missed?.length ?? 0, done: confirmed === found.length };
 }
 
-/** What the step bar counts on Drops: drops to confirm plus maybes to answer. */
-export const dropsTodo = (p: DropsProgress) => p.found - p.confirmed + p.maybeLeft;
+/** What the step bar, the strip and the song map count on Drops: the drops still waiting for a yes or no. */
+export const dropsTodo = (p: DropsProgress) => p.found - p.confirmed;
+
+/**
+ * Suggestions, for after every drop is checked: the possible drops nobody has said no to (MultiCut's
+ * unsure guesses, and the ones a track's file passed over), most likely first. A possible drop the
+ * user said isn't one is not offered again.
+ */
+export const suggestionList = (a: Drops): EffectiveDrop[] =>
+  a.drops
+    .filter((d) => !d.visible && (!d.dismissed || d.from_file))
+    .sort((x, y) => (y.score ?? 0) - (x.score ?? 0) || CONFIDENCE[x.confidence] - CONFIDENCE[y.confidence] || x.t - y.t);
 
 /** The next index from `i` in `dir`, wrapping; -1 on an empty list. */
 export function nextIndex<T>(list: readonly T[], i: number, dir: 1 | -1): number {

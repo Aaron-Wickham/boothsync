@@ -3,12 +3,14 @@ import { analysisData, drop } from "../test/analysisFixtures";
 import {
   defaultTab,
   dropsProgress,
+  dropsTodo,
   dropStatus,
   foundList,
   maybeList,
   maybePosition,
   nextIndex,
   nextUnconfirmed,
+  suggestionList,
   unsureChip,
 } from "./dropsWalk";
 
@@ -30,11 +32,26 @@ describe("dropsWalk", () => {
     expect(dropsProgress(a)).toEqual({ found: 3, confirmed: 2, maybe: 3, maybeLeft: 1, missed: 2, done: false });
   });
 
-  it("done: every found drop confirmed and no maybe left (an empty set is done)", () => {
+  it("done: every found drop answered; the suggestions are optional (an empty set is done)", () => {
     expect(dropsProgress(data([drop(100, { confirmed: true }), drop(300, { visible: false, dismissed: true })])).done).toBe(true);
-    expect(dropsProgress(data([drop(100, { confirmed: true }), drop(300, { visible: false })])).done).toBe(false);
+    expect(dropsProgress(data([drop(100, { confirmed: true }), drop(300, { visible: false })])).done).toBe(true);
     expect(dropsProgress(data([drop(100)])).done).toBe(false);
     expect(dropsProgress(data([])).done).toBe(true);
+  });
+
+  it("dropsTodo counts the drops waiting for a yes or no, nothing else", () => {
+    expect(dropsTodo(dropsProgress(data([drop(100), drop(200, { confirmed: true }), drop(300, { visible: false })])))).toBe(1);
+  });
+
+  it("suggestions: possible drops nobody said no to, ones a track's file passed over too; most likely first", () => {
+    const a = data([
+      drop(100, { visible: false, score: 0.2 }),
+      drop(200, { visible: false, score: 0.9 }),
+      drop(300, { visible: false, dismissed: true }), // the user said no
+      drop(400, { visible: false, dismissed: true, from_file: true, score: 0.5 }), // the track's file passed it over
+      drop(500, { visible: true }),
+    ]);
+    expect(suggestionList(a).map((d) => d.t)).toEqual([200, 400, 100]);
   });
 
   it("a view without missed moments counts none", () => {

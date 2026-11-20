@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export type ToastOptions = { action?: { label: string; onClick: () => void }; ms?: number };
 type ToastFn = (msg: string, opts?: ToastOptions) => void;
@@ -9,7 +9,7 @@ interface ToastItem extends ToastOptions {
 
 const ToastContext = createContext<ToastFn>(() => {});
 
-/** Shows a short message at the bottom centre; outside a ToastProvider it does nothing. */
+/** Shows a short message in the bottom right corner; outside a ToastProvider it does nothing. */
 export function useToast(): ToastFn {
   return useContext(ToastContext);
 }
@@ -48,24 +48,58 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
           {t.action.label}
         </button>
       )}
+      <button type="button" className="btn ghost sm toast-close" aria-label="Dismiss" onClick={onDone}>
+        ×
+      </button>
     </div>
   );
 }
 
-/** Wraps the app: `useToast()` below it posts to one polite live region at the bottom centre. */
+/** At most this many toasts at once: a newer one pushes the oldest out. */
+const MAX_TOASTS = 3;
+
+/** The side panels' button rows that sit in the bottom right corner: a toast stands just above them, never on them. */
+export const CORNER_FEET = ".drops-foot, .export-foot, .clips-foot, .sync-foot, .settings-foot, .panel-foot, .continue-foot";
+/** px: the gap under a toast (the corner's own margin, and above a footer). */
+const GAP = 16;
+/** px: a footer whose right edge is this close to the window's is in the toasts' corner. */
+const CORNER = 48;
+
+/** How far up from the window's bottom the toasts sit: above a footer in the bottom right corner, else the margin. */
+export function toastLift(): number {
+  let lift = GAP;
+  for (const f of document.querySelectorAll<HTMLElement>(CORNER_FEET)) {
+    const r = f.getBoundingClientRect();
+    if (!r.width || !r.height || r.right < window.innerWidth - CORNER || r.bottom < window.innerHeight - 3 * CORNER) continue;
+    lift = Math.max(lift, Math.round(window.innerHeight - r.top + GAP / 2));
+  }
+  return lift;
+}
+
+/** Wraps the app: `useToast()` below it posts to one polite live region in the bottom right corner. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const next = useRef(0);
   const toast = useCallback<ToastFn>((msg, opts) => {
     const id = ++next.current;
-    setToasts((ts) => [...ts, { id, msg, ...opts }]);
+    setToasts((ts) => [...ts, { id, msg, ...opts }].slice(-MAX_TOASTS));
   }, []);
   const remove = (id: number) => setToasts((ts) => ts.filter((t) => t.id !== id));
+  // above whatever button row is in the corner now (measured as a toast shows, and as the window resizes)
+  const [lift, setLift] = useState(GAP);
+  const shown = toasts.length > 0;
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const measure = () => setLift(toastLift());
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [shown, toasts]);
   return (
     <ToastContext.Provider value={toast}>
       {children}
       {/* always present so additions are announced; no role, so screens' own role="status" regions stay unique */}
-      <div className="toast-region" aria-live="polite">
+      <div className="toast-region" aria-live="polite" style={{ bottom: lift }}>
         {toasts.map((t) => (
           <ToastView key={t.id} t={t} onDone={() => remove(t.id)} />
         ))}

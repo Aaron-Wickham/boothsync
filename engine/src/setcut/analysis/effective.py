@@ -419,12 +419,13 @@ FILE_DROP_BARS = 8  # a drop found in a track's file stands for the set's own dr
 
 
 def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl: Tracklist | None,
-                     ov: AnalysisOverrides, g: Grid) -> list[EffectiveDrop]:
+                     ov: AnalysisOverrides, g: Grid, flags: dict) -> list[EffectiveDrop]:
     """The drops with what the track files say (setcut.trackfiles), in each song a track placed by
-    its own file names: a drop found in its clean file is a drop, confirmed (a possible drop there is
-    made one; none there, one is added, `source` "file"), and a possible drop in such a song with no
-    file drop near is marked not a drop. The user's own word wins: a drop they removed stays
-    removed, a possible drop they said isn't one stays so."""
+    its own file names: a drop found in its clean file is a drop (a possible drop there is made one;
+    none there, one is added, `source` "file"), and a possible drop in such a song with no file drop
+    near is marked not a drop. Like every drop, it waits for the user's yes (drops_confirmed). The
+    user's own word wins: a drop they removed stays removed, a possible drop they said isn't one
+    stays so."""
     if tl is None or not songs:
         return drops
     tol = MATCH_BEATS * _period(g)
@@ -437,28 +438,48 @@ def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl:
         file_ts += [x for x in tl.tracks[i].drops if s.start - _EPS <= x < s.end - _EPS]
     if not covered:
         return drops
-    removed = [e.t for e in ov.drops_removed]
     out = [d.model_copy() for d in drops]
     near = FILE_DROP_BARS * BEATS_PER_BAR * _period(g)
     for x in file_ts:
         db = snap_downbeat(g, x)
-        if db is None or any(abs(db.t - r) <= near for r in removed):
+        if db is None:
+            continue
+        gone = [i for i, e in enumerate(ov.drops_removed) if abs(db.t - e.t) <= near]
+        if gone:  # the user removed it (or the set's drop it stands for): it stays removed
+            for i in gone:
+                flags["drops_removed"][i] = False
             continue
         # the set's own drop near it is the one heard (the DJ brings the bass back on the decks, not
-        # always where the track does): the nearest, a shown one counting FILE_SHOWN_BONUS bars nearer
+        # always where the track does): the nearest, a shown one counting FILE_SHOWN_BONUS bars nearer.
+        # Only what the analysis found, at its own time: a drop the user made (promoted or added) is theirs,
+        # never one a file drop stands for, and moving a drop doesn't change which file drop it is.
         bonus = FILE_SHOWN_BONUS * BEATS_PER_BAR * _period(g)
-        pool = [d for d in out if abs(d.t - db.t) <= near + (bonus if d.visible else 0.0) and not d.dismissed]
-        m = min(pool, key=lambda d: abs(d.t - db.t) - (bonus if d.visible else 0.0), default=None)
+
+        def at(d: EffectiveDrop) -> float:
+            return d.anchor_t if d.anchor_t is not None else d.t
+
+        def found_shown(d: EffectiveDrop) -> bool:
+            return d.visible and not d.promoted
+
+        pool = [d for d in out if d.source != "user" and not d.promoted and not d.dismissed
+                and abs(at(d) - db.t) <= near + (bonus if found_shown(d) else 0.0)]
+        m = min(pool, key=lambda d: abs(at(d) - db.t) - (bonus if found_shown(d) else 0.0), default=None)
         if m is not None:
             if m.dismissed:  # the user said it isn't one
                 continue
             m.visible, m.from_file = True, True
-            m.confirmed = m.confirmed or not m.off_downbeat
             continue
         d = EffectiveDrop(id="", t=db.t, bar=db.bar, confidence="high", kind="full", visible=True, source="file",
-                          score=1.0, confirmed=True, from_file=True)
+                          score=1.0, from_file=True)
         _place(d, g, db)
         out.append(d)
+    tol = MATCH_BEATS * _period(g)
+    for i, e in enumerate(ov.drops_confirmed):  # the user's yes on a drop only the file found
+        if not flags["drops_confirmed"][i]:
+            continue
+        m = _match([d for d in out if d.source == "file"], e.t, tol, anchor=False)
+        if m is not None:
+            m.confirmed, flags["drops_confirmed"][i] = True, False
     for d in out:  # in a song its track's file accounts for, a possible drop not made one isn't one
         if not d.visible and not d.dismissed and any(a - _EPS <= d.t < b - _EPS for a, b in covered):
             d.dismissed, d.from_file = True, True
@@ -793,7 +814,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
     flags["bar_shifts"] = shift_orphans
     drops = _effective_drops(stored, ov, g, flags)
     songs = _effective_songs(stored, ov, g, flags, drops, tracklist)
-    drops = _with_file_drops(drops, songs, tracklist, ov, g)
+    drops = _with_file_drops(drops, songs, tracklist, ov, g, flags)
     span = music_span_of(stored, ov)
     # the songs stay the analysis' own: the export stretches the first and last cuts to its start and end, and
     # leaving the songs alone keeps every cut current (the edit's inputs don't include the music span)
@@ -1111,6 +1132,8 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
         unconfirm(d)
         if d.source == "user":
             del ov.drops_added[added_index(d)]
+        elif d.source == "file":  # only the track's file found it: removed where it is
+            ov.drops_removed.append(DropRef(t=d.t))
         else:
             forget(d.anchor_t)
             ov.drops_removed.append(DropRef(t=d.anchor_t))
@@ -1123,6 +1146,9 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
         unconfirm(d)
         if d.source == "user":
             ov.drops_added[added_index(d)] = DropRef(t=db.t)
+        elif d.source == "file":  # moved = removed here, the user's own drop there
+            ov.drops_removed.append(DropRef(t=d.t))
+            ov.drops_added.append(DropRef(t=db.t))
         else:
             ov.drops_moved = [e for e in ov.drops_moved if abs(e.from_t - d.anchor_t) > _EPS]
             if abs(db.t - d.anchor_t) > _EPS:  # moved back home: no override left

@@ -49,16 +49,20 @@
 .dialog > h2, .dialog-actions { flex: none; }
 .dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
-/* Toast: bottom centre, above everything */
+/* Toast: every one in the app, bottom right, newest at the bottom, above everything */
 .toast-region {
-  position: fixed; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: var(--z-toast);
-  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); max-width: calc(100vw - 2 * var(--sp-4));
+  position: fixed; right: var(--sp-4); bottom: var(--sp-4); z-index: var(--z-toast);
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2);
+  width: max-content; max-width: min(360px, calc(100vw - 2 * var(--sp-4))); pointer-events: none;
 }
 .toast {
-  display: flex; align-items: center; gap: var(--sp-3); min-height: var(--ctl-h); padding: var(--sp-2) var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--ctl-h); max-width: 100%; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
   background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-md);
-  box-shadow: var(--shadow-pop); font-size: var(--fs-md);
+  box-shadow: var(--shadow-pop); font-size: var(--fs-md); pointer-events: auto;
 }
+.toast-msg { min-width: 0; overflow-wrap: anywhere; }
+.toast .toast-close { min-width: 0; padding: 0 var(--sp-2); color: var(--text-muted); }
+.toast .toast-close:hover { color: var(--text); }
 
 /* Feedback, layout and guidance */
 .notice.warning { border-color: var(--st-review); }

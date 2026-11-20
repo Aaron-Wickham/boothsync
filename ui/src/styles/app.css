@@ -1252,7 +1252,18 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .drop-card-mark.ok { color: var(--st-ok); }
 .drop-card-mark.check { color: var(--accent); }
 .drop-card-mark.maybe { color: var(--text-muted); }
-.drop-card-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: 0 var(--sp-2) var(--sp-2); }
+.drop-card-acts { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-2); }
+.drop-card-q { font-size: var(--fs-sm); }
+.drop-card-answer { display: flex; align-items: center; gap: var(--sp-2); }
+.drop-card-answer .drop-move { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.drops-count { font-size: var(--fs-sm); white-space: nowrap; }
+.drops-count.done { color: var(--st-ok); }
+.drops-status { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-2); }
+.drops-progress { flex: 1; height: 3px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.drops-progress > span { display: block; height: 100%; background: var(--text); transition: width var(--t-slow); }
+.drops-suggest { padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+.drops-suggestion { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row-h); }
+.drops-suggestion .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drop-card-acts kbd { margin-left: var(--sp-1); }
 .drop-move { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-size: var(--fs-sm); }
 .drops-foot { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border); }
@@ -1336,7 +1347,6 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 @keyframes pic-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .pic-loading { animation: none; background: var(--surface-2); } }
 /* Drops: the note after a drop is removed, with Undo; it stays on top of the cards while they scroll */
-.drops-undo { position: sticky; top: 0; z-index: var(--z-1); align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 
 /* Project card (the project name in the app bar) */
 .project-card { width: 320px; display: grid; gap: var(--sp-2); }

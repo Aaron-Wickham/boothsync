@@ -448,12 +448,12 @@ export interface CheckItem {
   label: string;
 }
 
-/** The review queue: flagged visible drops and bar start unsure stretches, in time order. */
+/** The review queue: the drops still waiting for a yes or no, and bar start unsure stretches, in time order. */
 export function toCheck(a: AnalysisData): CheckItem[] {
   const items: CheckItem[] = [];
   for (const d of a.drops) {
-    if (!d.visible || !needsCheck(d)) continue;
-    const why = dropReasons(d).find((r) => r.level === "warn")?.short ?? "";
+    if (!d.visible || d.confirmed) continue;
+    const why = dropReasons(d).find((r) => r.level === "warn")?.short ?? "not checked yet";
     items.push({ kind: "drop", t: d.t, label: `${songNameAt(a, d.t)} · Drop ${dropNumber(a, d)}: ${why}` });
   }
   for (const [s, e] of a.grid.contested) items.push({ kind: "contested", t: s, t2: e, label: `Bar start unsure · ${fmtShort(s)}` });
@@ -636,13 +636,10 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
   const s: MapState = { ...base, data, live, pct, rerunBlocked };
   if (data) {
     const items = toCheck(data);
-    s.toCheck = items.length;
+    // the same count as the Drops tab and strip: the drops waiting for a yes or no
     const drops = items.filter((c) => c.kind === "drop").length;
-    const bars = items.length - drops;
-    s.toCheckWhat = [
-      drops ? `${plural(drops, "drop")} to look at` : "",
-      bars ? `${plural(bars, "stretch", "stretches")} where the bar start is unsure` : "",
-    ].filter(Boolean).join(" and ");
+    s.toCheck = drops;
+    s.toCheckWhat = drops ? `${plural(drops, "drop")} waiting for a yes or no` : "";
     s.noBeats = data.grid.beats.length === 0;
   }
 

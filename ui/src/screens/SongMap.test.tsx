@@ -106,9 +106,10 @@ describe("Song map: layout and drawing", () => {
     renderScreen();
     await loaded();
     const next = within(head()).getByRole("button", { name: "3 to check ›" });
-    expect(next.getAttribute("title")).toMatch(/^2 drops to look at and 1 stretch where the bar start is unsure\. Go to the next one/);
+    // the same count as the Drops tab: the drops waiting for a yes or no
+    expect(next.getAttribute("title")).toMatch(/^3 drops waiting for a yes or no\. Go to the next one/);
     fireEvent.click(next);
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1"));
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
   });
 
   it("draws parts with their kind words and an accessible name per part", async () => {
@@ -274,8 +275,9 @@ describe("Song map: summary and keys", () => {
     expect(side()).toHaveTextContent("3 drops · 1 possible");
     const list = within(side()).getByRole("list", { name: "To check" });
     const rows = within(list).getAllByRole("button");
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     [
+      "Song 1 · Drop 1: not checked yet",
       "Song 1 · Drop 2: time not confirmed",
       "Bar start unsure · 0:28:20",
       "Song 2 · Drop 1: bar start unsure",
@@ -314,10 +316,11 @@ describe("Song map: summary and keys", () => {
     renderScreen();
     await loaded();
     expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull();
+    // the drops waiting for a yes or no first, in time order
+    fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 1"));
     fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 2 · Song 1"));
-    fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
-    await waitFor(() => expect(sideTitle()).toHaveTextContent("Bar start unsure"));
     fireEvent.keyDown(window, { key: "N", code: "KeyN", shiftKey: true });
     await waitFor(() => expect(sideTitle()).toHaveTextContent("Drop 1 · Song 2"));
     fireEvent.keyDown(window, { key: "Escape" });
