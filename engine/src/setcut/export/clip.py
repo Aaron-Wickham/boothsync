@@ -27,7 +27,7 @@ from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, follow_path, offset_px
 from setcut.edit.models import Edit, Shot
 from setcut.edit.people import PeopleAnalysis
 from setcut.export.common import (
-    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, item_name, merge_keys, motion_of, music_markers,
+    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, item_name, merge_keys, Motion, motion_frames, motion_of, music_markers,
     shot_recording, video_item, zoom_at,
 )
 from setcut.export.fades import fade_keys, rise
@@ -126,7 +126,7 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, p
         pieces = b.pieces(rec, ta, tb, fa, fb)  # none where the recording has no picture (or no place)
         if not pieces:
             continue
-        motion = motion_of(shot)
+        motion = motion_of(shot, fa, fb, b.frame)
         framing = _framing(b.project, shot)
         paths: dict[tuple[int, int], list[tuple[float, float]] | None] = {}  # by picture size
         for p in pieces:
@@ -137,13 +137,13 @@ def _video_items(b: Builder, shots: list[Shot], clip: Clip, media: MediaTable, p
                 if size not in paths:
                     paths[size] = _follow(b, rec, framing.x, motion, fa, fb, people(rec.id), *size)
                 path = paths[size]
-            item = video_item(p, media.recording(rec, p.file), fit(m.width, m.height) * 100, motion, fa, fb)
+            item = video_item(p, media.recording(rec, p.file), fit(m.width, m.height) * 100, motion)
             _place(item, p, framing.x if path is None else path, motion, fa, fb)
             items.append(item)
     return items
 
 
-def _follow(b: Builder, rec: Recording, start_x: float, motion: tuple[float, float] | None, fa: int, fb: int,
+def _follow(b: Builder, rec: Recording, start_x: float, motion: Motion | None, fa: int, fb: int,
             pa: PeopleAnalysis | None, src_w: int, src_h: int) -> list[tuple[float, float]] | None:
     """(sequence frame, x) points of the window following the DJ on a src_w x src_h picture, from the
     cut's first frame to its last; None without people data."""
@@ -156,7 +156,7 @@ def _follow(b: Builder, rec: Recording, start_x: float, motion: tuple[float, flo
         return (to_master(sync, rec_t) - b.s) * b.fps
 
     def zooms(rec_t: float) -> float:
-        return zoom_at(motion, fa, fb, min(max(frame_of(rec_t), fa), last))
+        return zoom_at(motion, min(max(frame_of(rec_t), fa), last))
 
     points = follow_path(pa.samples, pa.rate, to_recording(sync, b.time(fa)), to_recording(sync, b.time(last)),
                          start_x, src_w, src_h, zooms)
@@ -173,7 +173,7 @@ def _x_at(path: list[tuple[float, float]], frame: float) -> float:
     return path[-1][1]
 
 
-def _place(item: ClipItem, p: Piece, where: float | list[tuple[float, float]], motion: tuple[float, float] | None,
+def _place(item: ClipItem, p: Piece, where: float | list[tuple[float, float]], motion: Motion | None,
            fa: int, fb: int) -> None:
     """Add the item's Position: fixed at x (`where` a number), keyed on the Scale keys' frames, or along a
     follow path, keyed on the item's first and last frame and each path point's (Scale, when Motion
@@ -191,19 +191,22 @@ def _place(item: ClipItem, p: Piece, where: float | list[tuple[float, float]], m
         marks = [(k.frame, where) for k in scale.keys]
     elif last > p.start:
         inner = [(round(fr), x) for fr, x in where if p.start < round(fr) < last]
-        marks = [(p.start, x_at(p.start)), *inner, (last, x_at(last))]
+        have = {fr for fr, _ in inner}
+        # either side of a Motion split at a drop, so the Scale's jump lands on its frame
+        split = [(fr, x_at(fr)) for fr in motion_frames(motion, p.start, last)[1:-1] if fr not in have]
+        marks = [(p.start, x_at(p.start)), *sorted(inner + split), (last, x_at(last))]
     else:
         marks = []
     if not marks:  # a still picture: one value
-        zoom = motion[0] if motion else 1.0
+        zoom = zoom_at(motion, p.start)
         item.params.append(Param(name="position", point=(offset_px(x_at(p.start), m.width, m.height, zoom), 0.0)))
         return
-    keys = merge_keys([Keyframe(frame=fr, point=(offset_px(x, m.width, m.height, zoom_at(motion, fa, fb, fr)), 0.0))
+    keys = merge_keys([Keyframe(frame=fr, point=(offset_px(x, m.width, m.height, zoom_at(motion, fr)), 0.0))
                        for fr, x in marks])
     item.params.append(Param(name="position", point=keys[0].point, keys=keys))
     if motion is not None and not fixed:
         f = fit(m.width, m.height) * 100
-        scale.keys = [Keyframe(frame=k.frame, value=f * zoom_at(motion, fa, fb, k.frame)) for k in keys]
+        scale.keys = [Keyframe(frame=k.frame, value=f * zoom_at(motion, k.frame)) for k in keys]
         scale.value = scale.keys[0].value
 
 

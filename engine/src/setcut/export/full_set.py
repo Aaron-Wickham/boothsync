@@ -232,10 +232,10 @@ def _video_items(
         # its own last (the app re-spans it the same way, lib/exportPicture.ts)
         ra = min(first, max(fa, b.frame(shot.start))) if n == 0 else fa
         rb = max(last, min(fb, b.frame(shot.end))) if n == len(live) - 1 else fb
-        motion = motion_of(shot)
+        motion = motion_of(shot, ra, rb, b.frame)
         for p in pieces:
             fit = _fit(p.rec.media[p.file], width, height)
-            items.append(video_item(p, media_id(p.rec, p.file), fit, motion, ra, rb))
+            items.append(video_item(p, media_id(p.rec, p.file), fit, motion))
         if n == len(live) - 1:
             items += _tail_out(b, shot.camera_id, last, fb, media_id, width, height)
     return items
@@ -267,7 +267,7 @@ def _fill(b: Builder, camera_id: str | None, f0: int, f1: int, media_id, width, 
         if not pieces:
             break
         for p in pieces:
-            out.append(video_item(p, media_id(rec, p.file), _fit(rec.media[p.file], width, height), None, 0, 0))
+            out.append(video_item(p, media_id(rec, p.file), _fit(rec.media[p.file], width, height), None))
         cursor = pieces[-1].end
     return out
 

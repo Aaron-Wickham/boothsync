@@ -15,15 +15,15 @@ const DATA = { drops: [], songs: [song("s1", 0, 100)], parts: [part("d1", "drop"
 describe("motionWedges", () => {
   const view = { start: 0, end: 100 };
 
-  it("one wedge per cut in view: height is the zoom over the biggest Motion can be (12%), direction in or out from the engine", () => {
+  it("one wedge per cut in view: height is the zoom over the biggest a preset reaches (High on a drop, 9%), direction in or out from the engine", () => {
     const shots = [
       shot(0, 10, [ev({ kind: "motion", start: 0, end: 10, scale_from: 1, scale_to: 1.06 })]),
       shot(50, 60, [ev({ kind: "motion", start: 50, end: 60, scale_from: 1.024, scale_to: 1 })]),
     ];
     const w = motionWedges(shots, view, 1000, FX, DATA, { shots });
     expect(w.map(({ key, left, width, height, dir }) => ({ key, left, width, height, dir }))).toEqual([
-      { key: "0", left: 0, width: 100, height: 0.5, dir: "in" }, // a drop at 50: 6% of 12%
-      { key: "50", left: 500, width: 100, height: 0.2, dir: "out" }, // breakdown × 0.4: 2.4%
+      { key: "0", left: 0, width: 100, height: 0.667, dir: "in" }, // Medium on a drop: 6% of 9%
+      { key: "50", left: 500, width: 100, height: 0.267, dir: "out" }, // breakdown × 0.4: 2.4%
     ]);
   });
 
@@ -61,9 +61,37 @@ describe("motionWedges", () => {
     const shots = [shot(0, 10, [ev({ kind: "motion", start: 0, end: 10, amount: 0.03, scale_from: 1, scale_to: 1.03 })]), shot(10, 20)];
     const w = motionWedges(shots, view, 1000, FX, null, { shots });
     expect(w.map((x) => [x.height, x.text])).toEqual([
-      [0.25, ""],
+      [0.333, ""],
       [0, ""],
     ]);
+  });
+
+  it("High on a drop fills the row", () => {
+    const shots = [shot(0, 10)];
+    expect(motionWedges(shots, view, 1000, { ...FX, motion: { on: true, intensity: 75 } }, DATA, { shots })[0].height).toBe(1);
+  });
+
+  it("each camera's zoom: Half halves the wedge, Off empties it and says so", () => {
+    const shots = [shot(0, 10), shot(10, 20, [], { camera_id: "c2" })];
+    const w = motionWedges(shots, view, 1000, FX, DATA, { shots }, { c1: 0.5, c2: 0 });
+    expect(w.map((x) => [x.height, x.text])).toEqual([
+      [0.333, "Zoom in 3% · from Whole set"],
+      [0, "No zoom · camera set to Off"],
+    ]);
+  });
+
+  it("a cut holding a drop past its start draws each stretch: its own zoom, then the pull-back from the drop", () => {
+    const s = shot(0, 40, [
+      ev({ kind: "motion", start: 0, end: 30, amount: 0.051, scale_from: 1.051, scale_to: 1 }),
+      ev({ kind: "motion", start: 30, end: 40, amount: 0.06, scale_from: 1.06, scale_to: 1 }),
+    ]);
+    const w = motionWedges([s], view, 1000, FX, DATA, { shots: [s] })[0];
+    expect(w.pieces).toEqual([
+      { left: 0, width: 0.75, height: 0.567, dir: "out" },
+      { left: 0.75, width: 0.25, height: 0.667, dir: "out" },
+    ]);
+    expect(w.text).toMatch(/ · out from the drop$/);
+    expect(motionWedges([shot(0, 10)], view, 1000, FX, DATA, null)[0].pieces).toEqual([]);
   });
 
   it("skips cuts out of view; one at the edge keeps its whole shape (the row clips it)", () => {

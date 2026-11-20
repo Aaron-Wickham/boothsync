@@ -4,7 +4,7 @@
  * for clips), and Framing; then the fade out, the amber Export this clip (off with its reason shown while the clip
  * can't go) and a plain Export all clips (N), and what the export saved.
  */
-import { MOTION_PRESETS } from "../../lib/motionPresets";
+import { presetName } from "../../lib/motionPresets";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { AnalysisData, Camera, Clip, EditNote, EditView } from "../../api/types";
@@ -96,13 +96,14 @@ export function cutsLine(view: EditView, level: Level, data: Data): string {
   return [rate, energyWord(view.settings.energy), from && (from === "this cut" ? from : `from ${from}`)].filter(Boolean).join(" · ");
 }
 
-/** "Medium · from whole clip" (the preset's word; a strength that is none of them reads as its number) */
+/** "Medium · from whole clip" (the preset's word; a strength that is none of them reads "Custom") */
 export function motionLine(view: EditView, level: Level, data: Data): string {
   const l = inScope(level, "clip");
   const r = effectiveMotion(l, view.effects, data, view.edit);
   if (r.mixed) return "mixed";
-  const what = r.setting.on && r.setting.intensity > 0 ? (MOTION_PRESETS.find((p) => p.value === r.setting.intensity)?.label ?? `Strength ${r.setting.intensity}`) : "Off";
-  const from = l.kind === "set" ? "whole clip" : r.source === "cut" ? null : fromIn(r.text, data);
+  const what = presetName(r.setting);
+  // the source line reads "From Whole clip: Medium"
+  const from = l.kind === "set" ? "whole clip" : r.source === "cut" ? null : (/^From (.+?): /.exec(scopeWords(r.text, "clip", data))?.[1] ?? null);
   return [what, r.source === "cut" ? "this cut" : from ? `from ${from}` : null].filter(Boolean).join(" · ");
 }
 

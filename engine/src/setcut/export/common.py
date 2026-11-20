@@ -175,36 +175,54 @@ def merge_keys(keys: list[Keyframe]) -> list[Keyframe]:
     return out
 
 
-def motion_of(shot: Shot) -> tuple[float, float] | None:
-    """(scale at the cut's first frame, at its last) when the cut zooms; None when it holds still."""
-    for e in shot.effects:
-        if e.kind == "motion":
-            a, z = e.scale_from or 1.0, e.scale_to or 1.0
-            return (a, z) if abs(a - z) > 1e-9 else None
-    return None
+MotionSeg = tuple[int, int, float, float]  # sequence frames [fa, fb), scale at fa, scale at fb - 1
+Motion = tuple[MotionSeg, ...]
 
 
-def zoom_at(motion: tuple[float, float] | None, fa: int, fb: int, frame: float) -> float:
-    """The cut's zoom at `frame` while its Motion runs from frame fa to its last frame fb - 1."""
+def motion_of(shot: Shot, fa: int, fb: int, frame: Callable[[float], int]) -> Motion | None:
+    """The cut's Motion over its sequence frames [fa, fb), as straight-line segments (one per Motion event:
+    two when a drop falls inside the cut, split at the drop's frame); None when the cut holds still."""
+    ev = sorted((e for e in shot.effects if e.kind == "motion"), key=lambda e: e.start)
+    if not ev or all(abs((e.scale_from or 1.0) - (e.scale_to or 1.0)) <= 1e-9 for e in ev):
+        return None
+    edges = [fa, *(min(max(frame(e.start), fa), fb) for e in ev[1:]), fb]
+    segs = tuple((edges[j], edges[j + 1], e.scale_from or 1.0, e.scale_to or 1.0)
+                 for j, e in enumerate(ev) if edges[j + 1] > edges[j])
+    return segs or None
+
+
+def zoom_at(motion: Motion | None, frame: float) -> float:
+    """The cut's zoom at `frame`: straight from a segment's first frame to its last (fb - 1); a frame before
+    the first segment or past the last follows that segment's line."""
     if motion is None:
         return 1.0
-    return motion[0] + (motion[1] - motion[0]) * (frame - fa) / max(1, fb - 1 - fa)
+    seg = next((s for s in motion if frame < s[1]), motion[-1])
+    fa, fb, a, z = seg
+    return a + (z - a) * (frame - fa) / max(1, fb - 1 - fa)
 
 
-def video_item(p: Piece, mid: str, fit: float, motion: tuple[float, float] | None, fa: int, fb: int) -> ClipItem:
-    """The piece as a clip item scaled by `fit` (%), with two Scale keys (its first and last frame) when
-    the cut's Motion, running over frames [fa, fb), zooms."""
+def motion_frames(motion: Motion | None, f0: int, f1: int) -> list[int]:
+    """The frames in [f0, f1] the Scale is keyed on: f0, f1 and, where a segment starts inside, its frame and the one before."""
+    out = {f0, f1}
+    for fa, _fb, _a, _z in (motion or ())[1:]:
+        if f0 < fa <= f1:
+            out |= {fa - 1, fa}
+    return sorted(out)
+
+
+def video_item(p: Piece, mid: str, fit: float, motion: Motion | None) -> ClipItem:
+    """The piece as a clip item scaled by `fit` (%), with Scale keys on its first and last frame (and either
+    side of a split at a drop) when the cut's Motion zooms."""
     m = p.rec.media[p.file]
     last = p.end - 1
     if motion is None or last <= p.start:
-        params = [Param(name="scale", value=fit * (motion[0] if motion else 1.0))]
+        params = [Param(name="scale", value=fit * zoom_at(motion, p.start))]
     else:
         def at(frame: int) -> float:
-            return fit * zoom_at(motion, fa, fb, frame)
+            return fit * zoom_at(motion, frame)
 
-        params = [Param(name="scale", value=at(p.start), keys=[
-            Keyframe(frame=p.start, value=at(p.start)), Keyframe(frame=last, value=at(last)),
-        ])]
+        params = [Param(name="scale", value=at(p.start),
+                        keys=[Keyframe(frame=f, value=at(f)) for f in motion_frames(motion, p.start, last)])]
     return ClipItem(
         name=item_name(m.path), media_id=mid, start=p.start, end=p.end, src_in=p.src_in,
         src_out=p.src_out, params=params, rec_id=p.rec.id,

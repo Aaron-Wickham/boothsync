@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { AnalysisData, Edit, EffectSettings, Shot } from "../api/types";
 import { selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
+import type { CamZoom } from "../lib/ladder";
 import { motionWedges } from "../lib/motionRow";
 import { xToTime, type View } from "../lib/timeline";
 
@@ -20,6 +21,8 @@ interface Props {
   fx: EffectSettings | null;
   data: Pick<AnalysisData, "songs" | "parts" | "drops"> | null;
   edit: Pick<Edit, "shots"> | null;
+  /** each camera's zoom (Full / Half / Off), by id */
+  cams?: CamZoom | null;
   selection: EditSelection | null;
   /** clicking a cut's wedge selects that cut (its Motion level on the Motion step) */
   onSelect: (sel: EditSelection | null) => void;
@@ -33,8 +36,8 @@ interface Props {
  * the cut, zooming out shrinks), its height the zoom size. Hover or focus says what it zooms and where
  * that comes from; a click selects the cut; a cut with its own Motion carries the amber dot.
  */
-function MotionLane({ shots, view, widthPx, fx, data, edit, selection, onSelect, onSeek, overlay }: Props) {
-  const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit), [shots, view, widthPx, fx, data, edit]);
+function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek, overlay }: Props) {
+  const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit, cams), [shots, view, widthPx, fx, data, edit, cams]);
   const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const laneRef = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
@@ -87,7 +90,9 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, selection, onSelect,
             onFocus={onFocus(w.text)}
             onBlur={() => setTip(null)}
           >
-            {w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />}
+            {w.pieces.length > 0
+              ? w.pieces.map((p, k) => p.height > 0 && <span key={k} className={`motion-wedge ${p.dir}`} style={{ left: `${p.left * 100}%`, width: `${p.width * 100}%`, right: "auto", height: `${Math.max(8, Math.round(p.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />)
+              : w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />}
             {w.own && <span className="custom-dot" aria-hidden="true" />}
           </button>
         );

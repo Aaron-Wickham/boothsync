@@ -38,10 +38,23 @@ describe("effectFrame: Motion", () => {
     expect(effectFrame(s, 14.01).scale).toBe(1);
   });
 
-  it("is smoothstep: a quarter of the way is 0.15625 of the zoom", () => {
+  it("runs at an even speed (as Premiere's two Scale keys do): a quarter of the way is a quarter of the zoom", () => {
     const s = shot([motion(0, 4, "in", 0.1)], 0, 4);
-    expect(effectFrame(s, 1).scale).toBeCloseTo(1 + 0.1 * 0.15625, 6);
-    expect(effectFrame(s, 3).scale).toBeCloseTo(1 + 0.1 * 0.84375, 6);
+    expect(effectFrame(s, 1).scale).toBeCloseTo(1 + 0.1 * 0.25, 6);
+    expect(effectFrame(s, 2).scale).toBeCloseTo(1 + 0.1 * 0.5, 6);
+    expect(effectFrame(s, 3).scale).toBeCloseTo(1 + 0.1 * 0.75, 6);
+    const out = shot([motion(0, 4, "out", 0.1)], 0, 4);
+    expect(effectFrame(out, 1).scale).toBeCloseTo(1 + 0.1 * 0.75, 6);
+  });
+
+  it("a cut split at a drop follows the stretch holding t: its own zoom before, the pull-back from the drop", () => {
+    const s = shot([motion(0, 6, "in", 0.05), motion(6, 10, "out", 0.06)], 0, 10);
+    expect(effectFrame(s, 3).scale).toBeCloseTo(1.025, 6);
+    expect(effectFrame(s, 5.999).scale).toBeCloseTo(1.05, 3);
+    expect(effectFrame(s, 6).scale).toBeCloseTo(1.06, 6);
+    expect(effectFrame(s, 8).scale).toBeCloseTo(1.03, 6);
+    expect(effectFrame(s, 10.5).scale).toBe(1); // past the end: holds the last stretch's end
+    expect(effectFrame(s, -1).scale).toBe(1); // before the start: the first stretch's start
   });
 });
 
@@ -59,10 +72,11 @@ describe("effectFrame: the cap", () => {
 
 describe("effect names", () => {
   it("lists Motion once, with the zoom direction", () => {
-    const s = shot([motion(0, 9, "in"), motion(9, 12, "in")]);
+    const s = shot([motion(0, 9, "in"), motion(9, 12, "out")]);
     expect(effectsAt(s)).toEqual(["motion"]);
     expect(effectsAt(null)).toEqual([]);
-    expect(effectLabels(s)).toEqual(["Motion (zoom in)"]);
+    expect(effectLabels(shot([motion(0, 9, "in")]))).toEqual(["Motion (zoom in)"]);
+    expect(effectLabels(s)).toEqual(["Motion (zoom in, out from the drop)"]);
     expect(effectLabels(shot([motion(0, 9, "out")]))).toEqual(["Motion (zoom out)"]);
     expect(motionDirection(shot([]))).toBeNull();
   });

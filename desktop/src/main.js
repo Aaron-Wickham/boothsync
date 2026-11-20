@@ -5,6 +5,8 @@ const { app, BrowserWindow, dialog, ipcMain, Notification, session, shell } = re
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
+const { setupAbout, openAbout, engineLine, homeShort } = require("./about");
 const { engineConfig } = require("./config");
 const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
@@ -53,6 +55,15 @@ ipcMain.handle("app:reveal", (_e, p) => {
 });
 ipcMain.handle("app:logs", () => shell.openPath(app.getPath("logs")));
 ipcMain.handle("app:settings", () => openSettings());
+setupAbout({
+  info: async () => {
+    const health = await api("/api/health");
+    return { version: app.getVersion(), engine: engineLine(health), folder: homeShort(health?.default_project_dir, os.homedir()) };
+  },
+  checkUpdates: (parent) => void checkForUpdates(parent, { quiet: false }),
+  whatsNew,
+  showLogs: () => shell.openPath(app.getPath("logs")),
+});
 ipcMain.on("menu:state", (e, state) => {
   if (!win || e.sender !== win.webContents || typeof state !== "object" || !state) return;
   const projectChanged = state.projectId !== menuState.projectId;
@@ -73,6 +84,7 @@ function rebuildMenu() {
       state: menuState,
       recent,
       openSettings,
+      openAbout,
       showLogs: () => shell.openPath(app.getPath("logs")),
       reveal,
       whatsNew,
@@ -134,9 +146,9 @@ async function reveal(what) {
   else shell.showItemInFolder(p.folder);
 }
 
-function whatsNew() {
+function whatsNew(parent = win) {
   const w = JSON.parse(fs.readFileSync(path.join(__dirname, "whatsnew.json"), "utf8"));
-  dialog.showMessageBox(win ?? undefined, {
+  dialog.showMessageBox(parent ?? undefined, {
     message: `What's new in MultiCut ${app.getVersion()}`,
     detail: w.items.map((x) => `• ${x}`).join("\n\n"),
     buttons: ["OK"],

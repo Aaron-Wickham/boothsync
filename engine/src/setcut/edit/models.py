@@ -14,7 +14,8 @@ ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure"]
 
 
 class ShotEffect(BaseModel):
-    """One effect event on a shot, clipped to it. The UI evaluates the shape (ui/src/lib/effects.ts)."""
+    """One effect event on a shot, clipped to it. The UI evaluates the shape (ui/src/lib/effects.ts).
+    A cut holding a drop past its start carries two Motion events (before the drop, from the drop)."""
 
     kind: EffectKind
     start: float
@@ -42,6 +43,9 @@ class Shot(BaseModel):
     flags: list[ShotFlag] = Field(default_factory=list)
     effects: list[ShotEffect] = Field(default_factory=list)
     motion: EffectSetting | None = None  # this cut's own Motion (set_motion); None = from the settings
+    # the zoom direction a locked cut or one with its own Motion keeps (set when effects are placed), so a
+    # re-roll around it never flips it; None for every other cut (its direction follows the drops)
+    zoom_dir: Literal["in", "out"] | None = None
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
 
     @field_validator("effects", mode="before")
