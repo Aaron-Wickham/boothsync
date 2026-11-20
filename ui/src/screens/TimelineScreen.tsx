@@ -1817,7 +1817,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           {exportBlock.body}
         </NextStepStrip>
       ) : exportedTo ? (
-        <NextStepStrip title="Exported · in Premiere, File › Import" secondary={<Button onClick={() => revealExport(exportedTo.path)}>Show in Finder</Button>}>
+        // the panel's hand-off holds Open in Premiere and Show in Finder: the strip only says it's done
+        <NextStepStrip title="Exported to Premiere">
           Change anything and export again: each export is a new file.
         </NextStepStrip>
       ) : (

@@ -1225,17 +1225,13 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(1);
   });
 
-  it("Export after exporting: the strip says to open Premiere, with Show in Finder", async () => {
+  it("Export after exporting: the strip only says it's done; the panel's hand-off holds the actions", async () => {
     getExport.mockResolvedValue(exportView({ done: true, last_export: { path: "/e/SET 012 full set.xml", at: "x", fingerprint: "f" } }));
-    const reveal = vi.spyOn(api, "revealExport").mockResolvedValue(undefined);
     withEdit();
     renderScreen("/p/p1/export");
     await screen.findByRole("region", { name: "Export" });
-    await waitFor(() => expect(strip()).toHaveTextContent("Exported · in Premiere, File › Import"));
-    expect(strip()).toHaveTextContent("Change anything and export again: each export is a new file.");
-    fireEvent.click(within(strip()).getByRole("button", { name: "Show in Finder" }));
-    expect(reveal).toHaveBeenCalledWith("p1", "/e/SET 012 full set.xml");
-    expect(within(strip()).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
+    await waitFor(() => expect(strip()).toHaveTextContent("Exported to Premiere"));
+    expect(within(strip()).queryByRole("button", { name: "Show in Finder" })).toBeNull();
     expect(primaries()).toHaveLength(1);
   });
 
