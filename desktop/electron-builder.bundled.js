@@ -5,6 +5,8 @@ const base = require("./package.json").build;
 
 module.exports = {
   ...base,
+  // the auto-release (scripts/auto-release.sh) numbers each build: 0.1.<commits on main>
+  ...(process.env.MULTICUT_VERSION ? { extraMetadata: { version: process.env.MULTICUT_VERSION } } : {}),
   extraResources: [
     ...base.extraResources,
     { from: "build/engine", to: "engine" },

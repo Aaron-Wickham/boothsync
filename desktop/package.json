@@ -5,14 +5,16 @@
   "description": "MultiCut: multicam DJ set editing",
   "private": true,
   "main": "src/main.js",
-  "updateFeed": "",
+  "updateFeed": "https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json",
   "scripts": {
     "start": "npm --prefix ../ui run build && electron .",
-    "pack": "npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir",
+    "pack": "npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir --config electron-builder.repo.js",
     "install-local": "npm run pack && node scripts/install-local.js",
     "dist": "npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
     "test": "node --test test/",
     "feed": "node scripts/write-feed.js",
+    "auto-release": "./scripts/auto-release.sh",
+    "setup-auto-release": "./scripts/setup-auto-release.sh",
     "art": "electron scripts/make-art.js"
   },
   "build": {

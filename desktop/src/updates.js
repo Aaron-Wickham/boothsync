@@ -12,6 +12,15 @@ const { app, dialog, net, shell } = require("electron");
 const FEED = process.env.MULTICUT_UPDATE_FEED || require("../package.json").updateFeed || "";
 const TIMEOUT_MS = 8000;
 
+/** This Mac's own copy, run from the source folder: it never needs the download prompt. */
+function selfUpdating() {
+  try {
+    return require("./config").engineConfig().mode === "repo";
+  } catch {
+    return false;
+  }
+}
+
 /** -1, 0, 1: a against b, as dotted numbers ("0.10.0" > "0.9.3"); anything after "-" is ignored. */
 function compareVersions(a, b) {
   const parts = (v) => String(v).split("-")[0].split(".").map((x) => parseInt(x, 10) || 0);
@@ -65,6 +74,11 @@ async function readFeed() {
  * chosen to skip. Otherwise (the menu item) always answer, up to date or not.
  */
 async function checkForUpdates(win, { quiet }) {
+  if (selfUpdating()) {
+    // this Mac's own copy runs from a copy of main the auto-release keeps current (scripts/auto-release.sh)
+    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: `MultiCut ${app.getVersion()} updates itself from main.`, detail: "New versions arrive within 15 minutes of being merged, once MultiCut is closed.", buttons: ["OK"] });
+    return;
+  }
   if (!FEED) {
     if (!quiet) await dialog.showMessageBox(win, { type: "info", message: "Update checks aren't set up for this copy of MultiCut.", buttons: ["OK"] });
     return;
