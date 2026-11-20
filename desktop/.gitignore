@@ -5,3 +5,4 @@ build/engine/
 build/bin/
 build/models/
 build/models-home/
+build/pyinstaller/

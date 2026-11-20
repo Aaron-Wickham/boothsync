@@ -5,6 +5,11 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$HERE/build/models-home"
+# the weights never change: once build/models is complete, it is reused as it is
+if [[ -f "$HERE/build/models/.complete" ]]; then
+  echo "Models already in $HERE/build/models"
+  exit 0
+fi
 mkdir -p "$OUT/models"
 if [[ -d "$HOME/.setcut/models" && ! -f "$OUT/models/.demucs.ready" ]]; then
   cp -R "$HOME/.setcut/models/." "$OUT/models/"
@@ -18,4 +23,5 @@ chmod -R u+w,a+r "$HERE/build/models"
 find "$HERE/build/models" -name "*.lock" -delete
 # the snapshots hold the real files now: the blob stores they linked to are copies
 rm -rf "$HERE/build/models/hf/blobs" "$HERE"/build/models/hf/models--*/blobs
+touch "$HERE/build/models/.complete"
 echo "Models in $HERE/build/models ($(du -sh "$HERE/build/models" | cut -f1))"
