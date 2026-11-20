@@ -9,7 +9,7 @@
     "start": "npm --prefix ../ui run build && electron .",
     "pack": "npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir",
     "install-local": "npm run pack && node scripts/install-local.js",
-    "dist": "npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && node scripts/write-engine-json.js repo"
+    "dist": "npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo"
   },
   "build": {
     "appId": "app.multicut.desktop",
