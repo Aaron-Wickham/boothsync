@@ -19,20 +19,30 @@ class ManualOffset(BaseModel):
     offset_s: float
 
 
-@router.post("")
-def resync_all(project_id: str, svc: Services = Depends(get_services)) -> list[Job]:
-    project = svc.load(project_id)
+def _require_master(project: Project) -> None:
+    """400 unless the master is set and on disk: a job without it can only fail, and a failed
+    job turns a good row into "couldn't sync"."""
     if project.master_audio is None:
         raise ApiError(400, {"error": "no_master"})
+    if project.master_offline:
+        raise ApiError(400, {"error": "master_offline", "path": project.master_audio.path})
+
+
+@router.post("")
+def resync_all(project_id: str, svc: Services = Depends(get_services)) -> list[Job]:
+    """Offline recordings are skipped (sync_recordings); the rest are queued."""
+    project = svc.load(project_id)
+    _require_master(project)
     return svc.sync_recordings(project, skip_manual=True)
 
 
 @router.post("/{rec_id}")
 def resync_one(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> Job:
     project = svc.load(project_id)
-    find_recording(project, rec_id)
-    if project.master_audio is None:
-        raise ApiError(400, {"error": "no_master"})
+    rec = find_recording(project, rec_id)
+    _require_master(project)
+    if rec.offline:
+        raise ApiError(400, {"error": "recording_offline", "rec_id": rec_id})
     return svc.resync(project_id, rec_id)
 
 

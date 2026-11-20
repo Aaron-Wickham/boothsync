@@ -127,9 +127,15 @@ def review_camera(camera: Camera, sync: dict[str, SyncResult]) -> dict[str, Sync
                 status = "ok"  # the overlap was the only thing wrong with it
             elif before is not None:
                 status = before  # what it was before the overlap was flagged
+        reasons = kept + mine
+        if (status == "needs_review" and not any(x.level == "warn" for x in reasons)
+                and (reasons or cur.decision_rev > 0)):
+            # Nothing left to listen for (e.g. Undo of an Accept restored needs_review after
+            # the overlap it was about went away). A reasonless, undecided result is from
+            # before reasons were recorded: its doubt stays.
+            status = before if before not in (None, "needs_review") else "ok"
         if not mine:
             before = None
-        reasons = kept + mine
         if (reasons != cur.reasons or status != cur.status or accepted != cur.accepted_overlaps
                 or before != cur.pre_overlap_status):
             out[r.id] = cur.model_copy(update={

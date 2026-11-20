@@ -386,6 +386,49 @@ def test_resync_one_without_master_400(client, media):
     assert r.status_code == 400 and r.json()["error"] == "no_master"
 
 
+def _synced_idle(client, media):
+    master, _ = media
+    pid, cam, rec_id = _setup(client, media)
+    client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+    wait_for(lambda: project(client, pid)["sync"].get(rec_id), "sync")
+    jobs = lambda: client.get(f"/api/projects/{pid}/jobs").json()  # noqa: E731
+    wait_for(lambda: all(j["status"] in ("done", "failed") for j in jobs()), "jobs")
+    return pid, rec_id, jobs
+
+
+def test_resync_with_master_offline_is_400(client, media, tmp_path):
+    # A job without the master can only fail, and a failed job reads "couldn't sync" on a good row.
+    pid, rec_id, jobs = _synced_idle(client, media)
+    media[0].rename(tmp_path / "unplugged.wav")
+    n = len(jobs())
+    for url in (f"/api/projects/{pid}/sync", f"/api/projects/{pid}/sync/{rec_id}"):
+        r = client.post(url)
+        assert r.status_code == 400 and r.json()["error"] == "master_offline"
+    assert len(jobs()) == n
+
+
+def test_resync_offline_recording_is_400_and_sync_all_skips_it(client, media, tmp_path):
+    pid, rec_id, jobs = _synced_idle(client, media)
+    media[1].rename(tmp_path / "unplugged.mp4")
+    r = client.post(f"/api/projects/{pid}/sync/{rec_id}")
+    assert r.status_code == 400 and r.json() == {"error": "recording_offline", "rec_id": rec_id}
+    assert client.post(f"/api/projects/{pid}/sync").json() == []
+
+
+def test_undo_accept_never_leaves_needs_review_without_a_reason(client, media):
+    # Accepted on an overlap that has since gone (the other clip moved back): Undo restores
+    # needs_review, but nothing is left to listen for, so it reads ok.
+    from setcut.project.models import PreAccept, SyncReason
+
+    pid, cam, rec_id = _setup(client, media)
+    clock = SyncReason(code="placed_by_clock", short="Placed using camera clock", detail="d", level="info")
+    _put_sync(client, pid, rec_id, status="ok", decision_rev=1, reasons=[clock],
+              pre_accept=PreAccept(status="needs_review"))
+    body = client.post(f"/api/projects/{pid}/sync/{rec_id}/unaccept").json()
+    assert body["status"] == "ok" and body["pre_accept"] is None
+    assert project(client, pid)["sync"][rec_id]["status"] == "ok"
+
+
 def test_resync_all_skips_manual(client, media):
     master, _ = media
     pid, cam, rec_id = _setup(client, media)
