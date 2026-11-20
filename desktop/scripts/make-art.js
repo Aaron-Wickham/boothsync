@@ -1,6 +1,7 @@
 // Renders the app's art with Electron's own Chromium (so it matches the brand files exactly):
 //   build/icon.icns, build/icon.png   from docs/brand/app-icon.svg (and app-icon-small.svg at 16 and 32 px)
 //   build/background.tiff             the installer window, from build/dmg-background.html at 1x and 2x
+//   docs/brand/social-preview.png     the GitHub link preview (1280×640), from docs/brand/social-preview.html
 // Run: npm run art   (Electron runs this file; macOS's iconutil and tiffutil assemble the results)
 "use strict";
 const fs = require("node:fs");
@@ -70,12 +71,18 @@ async function background() {
   console.log("build/background.tiff");
 }
 
+async function social() {
+  fs.writeFileSync(path.join(BRAND, "social-preview.png"), await shot(path.join(BRAND, "social-preview.html"), 1280, 640, 1));
+  console.log("docs/brand/social-preview.png");
+}
+
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
   fs.mkdirSync(WORK, { recursive: true });
   try {
     await icons();
     await background();
+    await social();
   } catch (e) {
     console.error(e);
     process.exitCode = 1;

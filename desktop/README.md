@@ -1,3 +1,5 @@
+<img src="../docs/brand/app-icon.svg" alt="" width="64" align="right">
+
 # MultiCut desktop app (Electron)
 
 The same screens as the browser version (`ui/dist`), in a Mac app that starts and stops its own engine.
