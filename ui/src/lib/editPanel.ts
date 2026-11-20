@@ -94,6 +94,20 @@ export const clampTyped = (n: number) => Math.min(100, Math.max(0, Math.round(n)
 export const placedBlocks = <B extends Pick<CoverageBlock, "status" | "offline">>(blocks: B[] | undefined): B[] =>
   (blocks ?? []).filter((b) => !b.offline && (b.status === "ok" || b.status === "needs_review" || b.status === "manual"));
 
+/** How much of a cut a camera has footage for: "all", "part" (another camera fills the rest), or "none" (it
+ * can't be this cut's camera: the engine would show another one throughout, so the pickers don't offer it). */
+export function footageIn(blocks: CoverageBlock[] | undefined, s: { start: number; end: number }): "all" | "part" | "none" {
+  const eps = 0.02; // as the engine's picture pass (setcut.edit.picture SLIVER)
+  const placed = placedBlocks(blocks).filter((b) => b.start < s.end - eps && b.end > s.start + eps).sort((a, b) => a.start - b.start);
+  if (!placed.length) return "none";
+  let reach = s.start;
+  for (const b of placed) {
+    if (b.start > reach + eps) return "part";
+    reach = Math.max(reach, b.end);
+  }
+  return reach >= s.end - eps ? "all" : "part";
+}
+
 /** Fraction of [0, duration] a camera has footage for (overlapping blocks count once). */
 export function coverageFraction(blocks: Pick<CoverageBlock, "start" | "end">[], duration: number): number {
   if (duration <= 0) return 0;

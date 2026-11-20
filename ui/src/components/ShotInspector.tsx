@@ -2,7 +2,7 @@ import { memo, useId, useMemo, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { effectLabels } from "../lib/effects";
-import { clockWords, placedBlocks, plural, whyCut } from "../lib/editPanel";
+import { clockWords, footageIn, placedBlocks, plural, whyCut } from "../lib/editPanel";
 import { selectedShots, type EditSelection } from "../lib/editSelection";
 import { recordingLabel } from "../lib/recordingLabel";
 import { shotLabel } from "../lib/shotLabel";
@@ -48,7 +48,6 @@ const Reason = ({ level, children }: { level: "warn" | "info"; children: ReactNo
 );
 
 const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => placedBlocks(blocks).map((b) => [b.start, b.end]);
-const covers = (blocks: CoverageBlock[] | undefined, s: Pick<Shot, "start" | "end">) => uncovered(s.start, s.end, spans(blocks)).length === 0;
 
 /** Re-roll with its reason as text beside it (never only a tooltip). */
 function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label: string; reason: string | null; disabled?: boolean; describedBy?: string; onClick: () => void }) {
@@ -67,12 +66,14 @@ function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label
   );
 }
 
-/** The shot's camera: every camera side by side, each with its chip; one without footage for the whole shot can still be chosen. */
+/** The shot's camera: every camera side by side, each with its chip. One with footage for part of the shot
+ * can be chosen (another camera fills the rest); one with none in it can't (it would never be on screen). */
 function CameraMenu({ shot, project, blocks, actions, describedBy }: { shot: Shot; project: Project; blocks: Props["blocks"]; actions: EditActions; describedBy?: string }) {
   const options: RadioOption<string>[] = project.cameras.map((c, i) => ({
     value: c.id,
     label: c.label,
-    title: covers(blocks[c.id], shot) ? undefined : "No footage for part of it",
+    title: { all: undefined, part: "No footage for part of it", none: "No footage in this cut" }[footageIn(blocks[c.id], shot)],
+    disabled: c.id !== shot.camera_id && footageIn(blocks[c.id], shot) === "none",
     icon: <CamChip n={i + 1} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
   }));
   return (

@@ -4,7 +4,7 @@ import type { Grid, Shot } from "../../api/types";
 import { gridBeats } from "../../lib/cutsEdit";
 import { cameraColor, cameraReuses } from "../../lib/edit";
 import { effectLabels } from "../../lib/effects";
-import { clockWords, placedBlocks, plural } from "../../lib/editPanel";
+import { clockWords, footageIn, placedBlocks, plural } from "../../lib/editPanel";
 import { cutLabel, whyText } from "../../lib/ladder";
 import { recordingLabel } from "../../lib/recordingLabel";
 import { shotLabel } from "../../lib/shotLabel";
@@ -22,7 +22,6 @@ import type { LevelCtx } from "./levels";
 const CUT_LENGTHS = [1, 2, 4, 8, 16];
 
 const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => placedBlocks(blocks).map((b) => [b.start, b.end]);
-const covers = (blocks: CoverageBlock[] | undefined, s: Pick<Shot, "start" | "end">) => uncovered(s.start, s.end, spans(blocks)).length === 0;
 
 const Reason = ({ level, children }: { level: "warn" | "info"; children: ReactNode }) => (
   <li className={`reason${level === "info" ? " info" : ""}`}>
@@ -144,17 +143,19 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
         </span>
         <div className="cam-tiles cut-cams" role="group" aria-labelledby={`${uid}-cam`} title="Choosing a camera locks the cut.">
           {project.cameras.map((cam, n) => {
-            const partial = !covers(blocks[cam.id], s);
+            const has = footageIn(blocks[cam.id], s);
+            const partial = has === "part";
             const on = cam.id === s.camera_id;
+            const none = has === "none" && !on; // the engine would show another camera throughout
             return (
               <button
                 key={cam.id}
                 type="button"
                 className="cam-tile"
                 aria-pressed={on}
-                aria-label={`${cam.label} ${roleLabel(cam.role)}${partial ? " · no footage for part of it" : ""}`}
-                title={on && recLine ? recLine : partial ? "No footage for part of it" : undefined}
-                disabled={!!blockedId}
+                aria-label={`${cam.label} ${roleLabel(cam.role)}${none ? " · no footage in this cut" : partial ? " · no footage for part of it" : ""}`}
+                title={on && recLine ? recLine : none ? "No footage in this cut" : partial ? "No footage for part of it" : undefined}
+                disabled={!!blockedId || none}
                 aria-describedby={blockedId}
                 onClick={() => !on && a.setCamera(s, cam.id)}
               >
@@ -163,7 +164,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
                   <CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
                   <span className="clamp">{cam.label}</span>
                 </span>
-                <span className="muted cam-tile-role">{partial ? `${roleLabel(cam.role)} · no footage for part of it` : roleLabel(cam.role)}</span>
+                <span className="muted cam-tile-role">{none ? "No footage in this cut" : partial ? `${roleLabel(cam.role)} · no footage for part of it` : roleLabel(cam.role)}</span>
               </button>
             );
           })}

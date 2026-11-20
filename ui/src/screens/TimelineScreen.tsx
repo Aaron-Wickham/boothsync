@@ -62,7 +62,7 @@ import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
 import { MasterClock, type AudioLike } from "../lib/clock";
 import { cameraColor, cameraNumber, cameraReuses, shotAt } from "../lib/edit";
-import { coverageFraction, placedBlocks } from "../lib/editPanel";
+import { coverageFraction, footageIn, placedBlocks } from "../lib/editPanel";
 import { freshChange, redoSide, undoSide } from "../lib/history";
 import type { Clip, EditRange, EffectivePart, Shot } from "../api/types";
 import { NO_SELECTION_SAY, shotsIn, useEditActions } from "../lib/useEditActions";
@@ -1013,7 +1013,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   };
   const editKeys = {
     hasEdit, shots, editSel, selectShots, toggleView, toggleFx, addClipKey, toggleTab, panelOn: master !== "unset" && lanes.length > 0,
-    history, actions, target, cameras: project.cameras, playFrom: map.playFrom, speak, moveCutEdge: cutsHere && hasEdit ? moveCutEdge : null,
+    history, actions, target, cameras: project.cameras, blocks: blocksByCamera, playFrom: map.playFrom, speak, moveCutEdge: cutsHere && hasEdit ? moveCutEdge : null,
     clipOpen, moveClip: clipStep.move, backToClips: () => navigate(`/p/${project.id}/clips`), togglePhone: () => setPhoneGuide((on) => !on),
     toggleSidePanels: ws.toggleSide,
   };
@@ -1109,6 +1109,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             const at = shotAt(k.shots, now);
             if (!cam) k.speak(`There is no camera ${n}.`);
             else if (!at) k.speak("No cut at the playhead.");
+            else if (cam.id !== at.camera_id && footageIn(k.blocks[cam.id], at) === "none") k.speak(`${cam.label} has no footage in this cut.`);
             else k.actions.setCamera(at, cam.id);
           });
         if (e.code === "KeyA" && !e.shiftKey && k.editSel) return act(() => k.playFrom(k.editSel!.start));
@@ -1369,9 +1370,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const cameras: MenuItem[] = project.cameras.map((c) => ({
       id: c.id,
       icon: <CamChip n={cameraNumber(project.cameras, c.id)} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
-      label: `${c.label}${placedBlocks(blocksByCamera[c.id]).some((b) => b.start <= s.start + 1e-6 && b.end >= s.end - 1e-6) ? "" : " · gaps"}`,
+      label: `${c.label}${{ all: "", part: " · gaps", none: "" }[footageIn(blocksByCamera[c.id], s)]}`,
       checked: c.id === s.camera_id,
       edit: true,
+      disabled: c.id !== s.camera_id && footageIn(blocksByCamera[c.id], s) === "none",
+      hint: c.id !== s.camera_id && footageIn(blocksByCamera[c.id], s) === "none" ? "No footage in this cut" : undefined,
       run: () => actions.setCamera(s, c.id),
     }));
     return [

@@ -4,6 +4,7 @@ import type { CameraShare, EditNote, EditView } from "../api/types";
 import {
   autoRateText,
   coverageFraction,
+  footageIn,
   energyHelp,
   equalPercent,
   generateBlock,
@@ -112,5 +113,21 @@ describe("the engine's ramp_steps, kind defaults and Energy", () => {
     expect(kindDefault("build", 1)).toEqual([16, 2]);
     expect(kindDefault("build", 0.5)).toEqual([32, 4]);
     expect(kindDefault("build", 2)).toEqual([8, 2]);
+  });
+});
+
+describe("footageIn", () => {
+  const b = (start: number, end: number, status = "ok") => ({ start, end, status, offline: false }) as never;
+  const cut = { start: 100, end: 200 };
+  it("all, part or none of a cut", () => {
+    expect(footageIn([b(0, 300)], cut)).toBe("all");
+    expect(footageIn([b(0, 150), b(150, 300)], cut)).toBe("all"); // back-to-back files
+    expect(footageIn([b(0, 150)], cut)).toBe("part");
+    expect(footageIn([b(0, 120), b(180, 300)], cut)).toBe("part"); // a gap inside
+    expect(footageIn([b(0, 100), b(200, 300)], cut)).toBe("none"); // touching its edges only
+    expect(footageIn(undefined, cut)).toBe("none");
+  });
+  it("only placed footage counts", () => {
+    expect(footageIn([b(0, 300, "pending")], cut)).toBe("none");
   });
 });

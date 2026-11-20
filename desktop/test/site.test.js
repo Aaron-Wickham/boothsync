@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { formatSize, metaLine, usable } = require("../../site/site.js");
+const { formatSize, metaLine, noteItems, usable } = require("../../site/site.js");
 
 test("the .dmg's size reads as the Finder says it", () => {
   assert.equal(formatSize(556_123_456), "556 MB");
@@ -23,4 +23,10 @@ test("only a feed with a version and an https download turns the button on", () 
   assert.equal(usable({ version: "0.1.0", url: "http://example.com/a.dmg" }), false);
   assert.equal(usable({ url: "https://example.com/a.dmg" }), false);
   assert.equal(usable(null), false);
+});
+
+test("the release notes are the feed's items, one per line; else its one-line notes", () => {
+  assert.deepEqual(noteItems({ items: ["Never a black screen.", " ", "Faster."], notes: "x" }), ["Never a black screen.", "Faster."]);
+  assert.deepEqual(noteItems({ notes: " One line. " }), ["One line."]);
+  assert.deepEqual(noteItems({}), []);
 });

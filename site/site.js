@@ -54,12 +54,21 @@ async function show() {
   button.removeAttribute("aria-disabled");
   document.getElementById("download-label").textContent = "Download for Mac";
   showMeta(feed);
-  if (typeof feed.notes === "string" && feed.notes.trim()) {
+  const items = noteItems(feed);
+  if (items.length) {
     document.getElementById("notes-title").textContent = `What's new in ${feed.version}`;
-    document.getElementById("notes-text").textContent = feed.notes.trim();
+    const list = document.getElementById("notes-list");
+    list.replaceChildren(...items.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
     for (const el of document.querySelectorAll("[data-notes]")) el.hidden = false;
   }
 }
 
-if (typeof module !== "undefined") module.exports = { formatSize, metaLine, usable };
+/** The release's notes, one line per change: the feed's `items` (the same list as its release and the
+ * app's What's New), else its one-line `notes`. */
+function noteItems(feed) {
+  if (Array.isArray(feed.items)) return feed.items.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
+  return typeof feed.notes === "string" && feed.notes.trim() ? [feed.notes.trim()] : [];
+}
+
+if (typeof module !== "undefined") module.exports = { formatSize, metaLine, noteItems, usable };
 else show();

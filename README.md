@@ -16,7 +16,7 @@ MultiCut edits multicam recordings of DJ sets. Point it at the mixer recording a
 
 ## Download
 
-**[Download the latest MultiCut](https://github.com/Aaron-Wickham/multicut-releases/releases/latest)** (a `.dmg`, about 520 MB). Drag MultiCut to Applications and open it. The first time, if macOS says it can't check the app: System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out.
+**[Download the latest MultiCut](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag MultiCut to Applications and open it. The first time, if macOS says it can't check the app: System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
 
@@ -102,7 +102,7 @@ Every merge to `main` is released on its own: a Mac set up with `npm run setup-a
 | `engine/` | Python engine (FastAPI) and its tests; package `setcut` |
 | `ui/` | React UI (Vite, TypeScript), built to `ui/dist` and served by the engine |
 | `desktop/` | Electron app, installer build and the auto-release ([README](desktop/README.md)) |
-| `site/` | The public download page (static) |
+| `site/` | The public download page (https://aaron-wickham.github.io/multicut-releases/), published by each release |
 | `scripts/` | `setup.sh`, `start.sh` |
 | `docs/` | Brand kit, verification log, design specs and plans ([index](docs/README.md)) |
 | `DESIGN.md` | The design system: tokens, components, copy rules |

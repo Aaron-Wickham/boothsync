@@ -103,8 +103,9 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
    runs from the folder code is written in, so it never runs unmerged work, and it doesn't show the
    download prompt (it updates itself).
 
-**One set of notes, everywhere**: each release's notes are the titles of the pull requests merged since the
-last one (`scripts/release-notes.js`). The same notes go on the release in multicut-releases, in
+**One set of notes, everywhere**: one item per pull request merged since the last release
+(`scripts/release-notes.js`): its description's `Release note:` lines, written for the people using MultiCut,
+else its title. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling). The same notes go on the release in multicut-releases, in
 `latest.json` (the update prompt), on a matching release in this repo (same version, tagged on the commit
 it was built from, linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's
 New. The committed `whatsnew.json` is only what a copy run from source shows.
@@ -140,8 +141,9 @@ else (no fonts, scripts or trackers from other sites). It reads `latest.json` fr
 file the app's update check reads: the button's link, the version, the size (`size`, in bytes, which
 `npm run feed` adds from the .dmg; the app ignores it) and the release notes. Without a `latest.json` the
 button reads "Coming soon". To publish: put `site/`, the `.dmg` and `dist/latest.json` on one public host
-(any static host) with the latest release's `latest.json` beside it. It isn't hosted anywhere yet: until it
-is, the releases page is the download link.
+(any static host) with the latest release's `latest.json` beside it. It's hosted at **https://aaron-wickham.github.io/multicut-releases/**: GitHub Pages
+serves the releases repo's `docs/` folder, and each auto-release copies main's `site/` and its own `latest.json`
+there (with `items`, the notes as a list, which the page shows one per line).
 
 ## About MultiCut
 

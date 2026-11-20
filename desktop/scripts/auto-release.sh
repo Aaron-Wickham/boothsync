@@ -8,7 +8,8 @@
 #      latest.json (package.json "updateFeed"), and so can the download page (site/). The same release,
 #      with the same notes, goes to the main repo too, tagged on the commit it was built from, and the
 #      notes are the app's What's New (src/whatsnew.json, written into the build): one set of notes,
-#      three places (scripts/release-notes.js).
+#      three places (scripts/release-notes.js). The download page (site/) is published from the
+#      releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it.
 #   2. This Mac's MultiCut. ~/Applications/MultiCut.app runs from its own clean copy of main
 #      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
 #      That copy moves to the new main only while MultiCut is closed: replacing the code under a
@@ -24,6 +25,7 @@ SOURCE="Aaron-Wickham/multicut"              # private: the same release, tagged
 ROOT="$HOME/.multicut"
 BUILD="$ROOT/build"
 APPDIR="$ROOT/app"
+PAGES="$ROOT/pages"   # a clone of the releases repo: its docs/ is the download page (GitHub Pages)
 STATE="$ROOT/state"
 LOG="$ROOT/auto-release.log"
 FORCE="${1:-}"
@@ -66,6 +68,18 @@ checkout() {
   done
 }
 
+# The download page: main's site/ and this release's latest.json into the releases repo's docs/, which
+# GitHub Pages serves. Only a change is committed.
+publish_site() {
+  if [[ ! -d "$PAGES/.git" ]]; then git clone -q "https://github.com/$RELEASES.git" "$PAGES" || return 1; fi
+  git -C "$PAGES" pull -q --ff-only || return 1
+  rsync -a --delete --exclude latest.json --exclude .nojekyll "$BUILD/site/" "$PAGES/docs/" || return 1
+  cp "$BUILD/desktop/dist/latest.json" "$PAGES/docs/latest.json" && touch "$PAGES/docs/.nojekyll" || return 1
+  git -C "$PAGES" add -A docs
+  git -C "$PAGES" diff --cached --quiet && return 0
+  git -C "$PAGES" commit -q -m "Download page for MultiCut $VERSION" && git -C "$PAGES" push -q
+}
+
 # ---- 1. the shared installer ---------------------------------------------------------------------------
 if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/failed" 2>/dev/null)" != "$NEW" ) ]]; then
   say "release $VERSION from $NEW"
@@ -78,6 +92,7 @@ if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW
      && NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$NOTES_JSON") \
      && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run dist) \
      && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$NOTES_LINE") \
+     && node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$NOTES_JSON" \
      && { gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1 && gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag; true; } \
      && gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES_MD" --latest \
           "$BUILD/desktop/dist/MultiCut-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"; then
@@ -88,6 +103,7 @@ if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW
     gh release create "v$VERSION" --repo "$SOURCE" --target "$NEW" --title "MultiCut $VERSION" --latest \
       --notes "$NOTES_MD"$'\n\n'"**Download:** [MultiCut-$VERSION-arm64.dmg]($DMG_URL)" >/dev/null \
       || say "the main repo's release of $VERSION FAILED (the installer is out)"
+    publish_site || say "the download page didn't update (the installer is out)"
     say "released $VERSION"
     notify "MultiCut $VERSION is out" "The installer is published."
   else
