@@ -136,7 +136,8 @@ def _by_cam(tracks: list[CamTrack]) -> dict[str, CamTrack]:
 def current_set_edit(c: Ctx) -> Edit | None:
     """The full set's edit when it is current (made from what the set is now), else None."""
     edit, _ = store.read_edit(c.project_dir)
-    if edit is None or edit.inputs_hash != store.inputs_hash(c.a, c.project, c.videos):
+    if edit is None or not store.is_current(edit.inputs_hash, store.inputs_hash(c.a, c.project, c.videos),
+                                            store.inputs_hash(c.a, c.project, c.videos, legacy=True)):
         return None
     return edit
 

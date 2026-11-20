@@ -167,6 +167,7 @@ class Ctx:
     fx: EffectSettings
     span: tuple[float, float] = (0.0, 0.0)
     clip_id: str | None = None
+    legacy: str = ""  # `hash` as made before the drop, part and song ids left it (store.is_current)
 
 
 class EditService:
@@ -214,7 +215,10 @@ class EditService:
                 span=(0.0, a.duration_s) if a is not None else (0.0, 0.0), clip_id=clip)
         if cl is not None:
             return self._for_clip(c, cl)
-        return replace(c, hash=store.inputs_hash(a, project, videos) if a is not None else "")
+        if a is None:
+            return c
+        return replace(c, hash=store.inputs_hash(a, project, videos),
+                       legacy=store.inputs_hash(a, project, videos, legacy=True))
 
     def _for_clip(self, c: Ctx, cl: Clip) -> Ctx:
         """`c` (the set's context) as the clip's: its own settings and effects, span and hash."""
@@ -227,8 +231,9 @@ class EditService:
 
     def clip_edit_states(self, pid: str) -> dict[str, tuple[bool, bool]]:
         """{clip id: (has_edit, stale)} for every clip that has an edit file, for the clip list.
-        Reads and hashes only (never generates or saves), and loads video analyses only for the
-        recordings a clip's hash reads, once each however many clips share them."""
+        Reads and hashes only (never generates; saves only an edit carrying the legacy hash, with the
+        current one: `_upgrade`), and loads video analyses only for the recordings a clip's hash
+        reads, once each however many clips share them."""
         c = self._ctx(pid, load_videos=False)
         out: dict[str, tuple[bool, bool]] = {}
         videos: dict[str, VideoAnalysis | None] = {}
@@ -245,14 +250,37 @@ class EditService:
                 if rid not in videos and hi > window[0] and lo < window[1]:
                     rec = recs_by_id[rid]
                     videos[rid] = load_video(c.project_dir, rid, Path(rec.proxy_path)) if rec.proxy_path else None
-            out[cl.id] = (True, edit.inputs_hash != self._for_clip(replace(c, videos=videos), cl).hash)
+            cc = replace(self._for_clip(replace(c, videos=videos), cl), clip_id=cl.id)
+            if cc.legacy and edit.inputs_hash == cc.legacy:
+                self._upgrade(pid, cc)
+            out[cl.id] = (True, not store.is_current(edit.inputs_hash, cc.hash, cc.legacy))
         return out
 
     @staticmethod
     def _respan(c: Ctx, span: tuple[float, float]) -> Ctx:
         """A clip's context over `span`: its hash is of what that span touches."""
-        h = clip_inputs_hash(c.a, c.project, c.videos, span, c.settings) if c.a is not None else ""
-        return replace(c, span=span, hash=h)
+        if c.a is None:
+            return replace(c, span=span, hash="", legacy="")
+        return replace(c, span=span, hash=clip_inputs_hash(c.a, c.project, c.videos, span, c.settings),
+                       legacy=clip_inputs_hash(c.a, c.project, c.videos, span, c.settings, legacy=True))
+
+    @staticmethod
+    def _read(c: Ctx) -> tuple[Edit | None, bool]:
+        """`store.read_edit` for `c`, an edit saved with the legacy hash read as carrying the current one."""
+        edit, unreadable = store.read_edit(c.project_dir, c.clip_id)
+        if edit is not None and c.legacy and edit.inputs_hash == c.legacy and c.hash != c.legacy:
+            edit = edit.model_copy(update={"inputs_hash": c.hash})
+        return edit, unreadable
+
+    def _upgrade(self, pid: str, c: Ctx) -> None:
+        """Save the edit with the current hash when it carries the legacy one, so it stops depending
+        on drop, part and song ids from here on. Under the project lock; nothing else moves."""
+        if not c.legacy or c.hash == c.legacy:
+            return
+        with self._lock(pid):
+            edit, _ = store.read_edit(c.project_dir, c.clip_id)
+            if edit is not None and edit.inputs_hash == c.legacy:
+                store.save_edit(c.project_dir, edit.model_copy(update={"inputs_hash": c.hash}), c.clip_id)
 
     def context(self, pid: str, clip: str | None = None) -> Ctx:
         """The project, its current analysis and the inputs hash, whatever the edit's state."""
@@ -267,11 +295,11 @@ class EditService:
             return edit, c
         with self._lock(pid):
             c = self._ctx(pid, clip)
-            prev, unreadable = store.read_edit(c.project_dir, c.clip_id)
+            prev, unreadable = self._read(c)
             if prev is not None and not c.blocked and c.a is not None and prev.inputs_hash != c.hash and not unreadable:
                 fixed, notes = self._fixed(prev, c, None)
                 self._make(pid, c, prev.seed, fixed, notes)
-            edit, _ = store.read_edit(c.project_dir, c.clip_id)
+            edit, _ = self._read(c)
         return edit, c
 
     def current(self, pid: str, clip: str | None = None) -> tuple[Edit, Ctx]:
@@ -280,7 +308,8 @@ class EditService:
         edit_stale otherwise."""
         c = self._ctx(pid, clip)
         self.require_ready(c)
-        edit, _ = store.read_edit(c.project_dir, c.clip_id)
+        self._upgrade(pid, c)
+        edit, _ = self._read(c)
         edit, c = self._keep_current(pid, clip, c, edit)
         if edit is None:
             raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then export."})
@@ -349,7 +378,8 @@ class EditService:
         if check_footage:
             self.svc.video_if_needed(pid, skip_failed=True)
         c = self._ctx(pid, clip)
-        edit, unreadable = store.read_edit(c.project_dir, c.clip_id)
+        self._upgrade(pid, c)
+        edit, unreadable = self._read(c)
         if not unreadable:
             edit, c = self._keep_current(pid, clip, c, edit)
         if edit is not None and c.a is not None and self._effects_stale(edit, c):
@@ -384,7 +414,7 @@ class EditService:
         save, under the project lock, whatever the edit's status. Never touches the cut or `inputs_hash`."""
         with self._lock(pid):
             c = self._ctx(pid, c.clip_id)
-            cur, _ = store.read_edit(c.project_dir, c.clip_id)
+            cur, _ = self._read(c)
             if cur is not None and c.a is not None and self._effects_stale(cur, c):
                 cur = self._with_effects(cur, c)
                 store.save_edit(c.project_dir, cur, c.clip_id)
@@ -413,18 +443,32 @@ class EditService:
             return s.camera_id is not None and s.recording_id in cams[s.camera_id] and s.recording_id in c.recs
         return True
 
+    @staticmethod
+    def _lost(s: Shot, c: Ctx) -> bool:
+        """Whether the shot's recording no longer spans it (its sync moved since the shot was made)."""
+        if s.recording_id is None:
+            return False
+        span = c.recs.get(s.recording_id)
+        return span is None or s.start < span[0] - EPS or s.end > span[1] + EPS
+
     def _fixed(self, prev: Edit | None, c: Ctx, window: Range | None) -> tuple[list[Shot], list[EditNote]]:
-        """Shots kept as they are, and a note for each locked shot that cannot be kept."""
+        """Shots kept as they are, and a note for each locked shot that cannot be kept. One whose
+        recording no longer spans it (a sync change) goes through the footage check as a new cut
+        does: its camera's covering recording, else flagged no_footage (and noted with the gaps)."""
         if prev is None:
             return [], []
         keep = reroll_range(prev, window.start, window.end) if window is not None \
             else [s for s in prev.shots if s.locked]
         fixed, notes = [], []
+        by_cam: dict[str, CamTrack] | None = None
         for s in keep:
             if c.clip_id is not None and (s.start < c.span[0] - EPS or s.end > c.span[1] + EPS):  # outside the clip
                 if s.locked:
                     notes.append(clip_ops.cut_dropped(prev.shots.index(s) + 1))
             elif self._lock_valid(s, c):
+                if self._lost(s, c):
+                    by_cam = by_cam if by_cam is not None else {t.camera_id: t for t in self._tracks(c)}
+                    s = fit_footage(s, s.start, s.end, c, by_cam)
                 fixed.append(s)
             elif s.locked:
                 notes.append(EditNote(code="lock_dropped", text=(
@@ -449,7 +493,7 @@ class EditService:
         with self._lock(pid):
             c = self._ctx(pid, clip)
             self.require_ready(c)
-            prev, unreadable = store.read_edit(c.project_dir, c.clip_id)
+            prev, unreadable = self._read(c)
             window = body.reroll if isinstance(body.reroll, Range) else None
             if window is not None:
                 if prev is None:
@@ -518,7 +562,7 @@ class EditService:
 
             self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
             c = self._ctx(pid, clip)
-            prev, _ = store.read_edit(c.project_dir, c.clip_id)
+            prev, _ = self._read(c)
             if prev is not None and not c.blocked:
                 fixed, notes = self._fixed(prev, c, None)
                 self._make(pid, c, prev.seed, fixed, notes)
@@ -546,7 +590,7 @@ class EditService:
 
             self.svc.mutate(pid, apply)  # 404 unknown_clip from own_settings
             c = self._ctx(pid, clip)
-            prev, _ = store.read_edit(c.project_dir, c.clip_id)
+            prev, _ = self._read(c)
             if prev is not None and c.a is not None:
                 store.save_edit(c.project_dir, self._with_effects(prev, c), c.clip_id)
         return self.view(pid, clip, check_footage=True)
@@ -556,7 +600,7 @@ class EditService:
     def patch_shots(self, pid: str, ops: list, clip: str | None = None) -> dict:
         with self._lock(pid):
             c = self._ctx(pid, clip)
-            edit, unreadable = store.read_edit(c.project_dir, c.clip_id)
+            edit, unreadable = self._read(c)
             if edit is None:
                 if unreadable:
                     raise ApiError(409, {"error": "edit_unreadable",
@@ -647,7 +691,7 @@ class EditService:
             out = _Edges(i, cur, c, tracks).apply(op)
             _check_contiguous(out, c)
             return out
-        return self._restore(i, op.edit, c)
+        return self._restore(i, op.edit, c, tracks)
 
     def _set_camera(self, i: int, op: SetCameraOp, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
         track = next((t for t in tracks if t.camera_id == op.camera_id), None)
@@ -669,8 +713,10 @@ class EditService:
                                           "alive": round(alive, 4), "flags": flags})
         return cur.model_copy(update={"shots": shots})
 
-    @staticmethod
-    def _restore(i: int, e: Edit, c: Ctx) -> Edit:
+    @classmethod
+    def _restore(cls, i: int, e: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
+        """The edit as sent (undo / redo), checked; a shot whose recording no longer spans it (the
+        sync moved since) goes through the footage check, as `_fixed` does."""
         shots = e.shots
         if not shots:
             raise InvalidOp(i, "edit has no shots")
@@ -692,7 +738,12 @@ class EditService:
                 raise InvalidOp(i, f"shot {k}: unknown recording")
             if s.recording_id is not None and s.recording_id not in owned.get(s.camera_id, ()):
                 raise InvalidOp(i, f"shot {k}: recording does not belong to its camera")
-        return e.model_copy(deep=True)
+        out = e.model_copy(deep=True)
+        if any(cls._lost(s, c) for s in out.shots):
+            by_cam = {t.camera_id: t for t in tracks}
+            out.shots = [fit_footage(s, s.start, s.end, c, by_cam) if cls._lost(s, c) else s
+                         for s in out.shots]
+        return out
 
 
 def _check_contiguous(e: Edit, c: Ctx) -> None:

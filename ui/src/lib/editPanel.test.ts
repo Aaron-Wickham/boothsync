@@ -65,6 +65,7 @@ describe("copy", () => {
     expect(whyCut("kick")).toBe("On a kick (beat unsure)");
     expect(whyCut("lock")).toBe("Next to a locked cut");
     expect(whyCut("hand")).toBe("You placed this cut");
+    expect(whyCut("song")).toBe("Start of a song");
   });
 });
 

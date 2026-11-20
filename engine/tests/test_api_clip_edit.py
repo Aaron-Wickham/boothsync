@@ -261,6 +261,42 @@ def test_clip_stale_when_inside_changes(client, clip):
     assert ok(client.get(url(pid, cid)))["status"] == "stale"
 
 
+def test_removing_an_earlier_drop_leaves_a_later_clip_current(client, clip):
+    """Drop ids are list places (d1, d2...): removing an earlier drop renumbers the later ones, which
+    must not stale a clip whose own stretch did not change."""
+    pid, _, cid = clip
+    ov = f"/api/projects/{pid}/analysis/overrides"
+    assert client.patch(ov, json={"ops": [{"op": "add_drop", "t": bar_t(9)}]}).status_code == 200
+    gen(client, pid, cid)
+    before = {d["t"]: d["id"] for d in client.get(f"/api/projects/{pid}/analysis").json()["drops"]}
+    r = client.patch(ov, json={"ops": [{"op": "remove_drop", "t": bar_t(9)}]})
+    assert r.status_code == 200, r.text
+    after = {d["t"]: d["id"] for d in client.get(f"/api/projects/{pid}/analysis").json()["drops"]}
+    drop = next(t for t in after if abs(t - bar_t(33)) < 1e-6)
+    assert after[drop] != before[drop]  # the clip's drop was renumbered
+    assert ok(client.get(url(pid, cid)))["status"] == "ready"
+    listed = next(x for x in ok(client.get(f"/api/projects/{pid}/clips"))["clips"] if x["id"] == cid)
+    assert listed["stale"] is False
+
+
+def test_an_edit_saved_with_the_legacy_hash_reads_current_and_is_upgraded(client, clip):
+    """An edit saved before ids left the hash is not stale; viewing it saves it with the new hash."""
+    from setcut.edit.store import save_edit
+
+    pid, _, cid = clip
+    gen(client, pid, cid)
+    c = client.app.state.edit.context(pid, cid)
+    assert c.legacy and c.legacy != c.hash
+    edit, _ = read_edit(pdir(client, pid), cid)
+    save_edit(pdir(client, pid), edit.model_copy(update={"inputs_hash": c.legacy}), cid)
+    assert ok(client.get(url(pid, cid)))["status"] == "ready"  # viewing it saves the new hash
+    assert read_edit(pdir(client, pid), cid)[0].inputs_hash == c.hash
+    save_edit(pdir(client, pid), edit.model_copy(update={"inputs_hash": c.legacy}), cid)
+    listed = next(x for x in ok(client.get(f"/api/projects/{pid}/clips"))["clips"] if x["id"] == cid)
+    assert listed["stale"] is False  # so does listing it, before any drop is removed
+    assert read_edit(pdir(client, pid), cid)[0].inputs_hash == c.hash
+
+
 def test_set_span_rejected_on_set(client, clip):
     pid, _, _ = clip
     gen(client, pid)

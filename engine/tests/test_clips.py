@@ -385,3 +385,27 @@ def test_view_list_states(a):
     assert clips.export_state_of(c, None) == "changed"
     assert clip_views([c], a)[0].export_state == "changed"
     assert clip_views([c], a, fingerprints={c.id: "f1"})[0].export_state == "current"
+
+
+def test_control_characters_are_kept_out_of_saved_clip_names(a):
+    (c,), _, _ = apply_ops([], a, ops({"op": "add_span", "start": bt(10), "end": bt(20), "name": "Drop\x0b one\x01"}),
+                           a.duration_s)
+    assert c.name == "Drop one"
+    (r,), _, _ = apply_ops([c], a, ops({"op": "rename", "id": c.id, "name": "\x01\x02"}), a.duration_s)
+    assert r.name == f"Song 1 · {mm(bt(10))}–{mm(bt(20))}"  # nothing left: back to its time range
+    bad = a.model_copy(update={"songs": [s.model_copy(update={"name": "Bad\x01Name"}) for s in a.songs]})
+    (s,), _, _ = apply_ops([], bad, ops({"op": "add_span", "start": bt(10), "end": bt(20)}), a.duration_s)
+    assert s.name == f"BadName · {mm(bt(10))}–{mm(bt(20))}"
+
+
+def test_a_long_song_name_is_shortened_in_a_range_name_never_the_time(a):
+    """An automatic range name fits in NAME_MAX characters by shortening the song label, never the times."""
+    long = a.model_copy(update={"songs": [s.model_copy(update={"name": "Very long track title " * 6})
+                                          for s in a.songs]})
+    span = f"{mm(bt(10))}–{mm(bt(20))}"
+    (c,), _, _ = apply_ops([], long, ops({"op": "add_span", "start": bt(10), "end": bt(20)}), a.duration_s)
+    assert len(c.name) == clips.NAME_MAX and c.name.startswith("Very long") and c.name.endswith(f"… · {span}")
+    mine = c.model_copy(update={"name": "Mine"})
+    (r,), _, _ = apply_ops([mine], long, ops({"op": "rename", "id": c.id, "name": None}), a.duration_s)
+    assert r.name == c.name
+    assert clips.range_name(long, 600.0, 2003.0, 12) == "10:00–33:23"  # no room for a label: the times alone

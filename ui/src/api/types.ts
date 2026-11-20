@@ -470,8 +470,8 @@ export type AnalysisView = AnalysisJobState & {
 // ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
 // the view of engine/src/setcut/api/edit_service.py) ----
 
-/** hand: an edge the user placed (set length, move edge, split) */
-export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand";
+/** hand: an edge the user placed (set length, move edge, split); song: a song's start */
+export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song";
 /** the settings level a cut's rate came from, most specific first */
 export type RateLevel = "section" | "kind" | "song" | "set";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure";

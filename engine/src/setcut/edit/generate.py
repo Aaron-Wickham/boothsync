@@ -60,6 +60,7 @@ NOTE_NO_FOOTAGE = "No camera has footage from {t0} to {t1}."
 NOTE_NO_CUT_POINT = "No beat to cut on while {camera} hands over: {t0}–{t1} has no picture."
 NOTE_UNREACHABLE = "With two cameras, cuts would get too long to go higher."
 NOTE_ZERO_ONLY = "Set to 0 % but used where it is the only footage. Sync another camera there to replace it."
+NOTE_LOCK_COVERS_DROP = "The locked cut at {t0} covers the drop at {t}: unlock it to cut on the drop."
 
 
 def role_rank(role: str) -> int:
@@ -590,6 +591,20 @@ class _Gen:
         b = int(np.searchsorted(bt, self.t1, "left"))
         return bool(np.asarray(tr.usable)[a:b].any())
 
+    def covered_drops(self, shots: list[Shot]) -> list[EditNote]:
+        """A note for each drop cut (a forced candidate) that falls inside a locked shot: the lock is
+        kept whole, so the drop gets no cut until it is unlocked."""
+        out = []
+        locked = [x for x in shots if x.locked]
+        for c in self.cands:
+            if c.kind not in ("drop", "kick") or not c.forced or not self.t0 < c.t < self.t1:
+                continue
+            x = next((x for x in locked if x.start + _EPS < c.t < x.end - _EPS), None)
+            if x is not None:
+                out.append(EditNote(code="lock_covers_drop",
+                                    text=NOTE_LOCK_COVERS_DROP.format(t0=_mmss(x.start), t=_mmss(c.t))))
+        return out
+
     def notes(self, shots: list[Shot]) -> list[EditNote]:
         notes = []
         if sum(1 for t in self.tracks if self.has_picture(t)) == 1:
@@ -606,6 +621,7 @@ class _Gen:
         for c in self.ids:
             if c in self.zero_used:
                 notes.append(EditNote(code="zero_only", text=NOTE_ZERO_ONLY, camera_id=c))
+        notes += self.covered_drops(shots)
         usable = [t.camera_id for t in self.tracks if self.has_picture(t)]
         if len(usable) == 2:
             actual = {sh.camera_id: sh.actual for sh in self.stats(shots).shares}

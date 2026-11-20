@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, Framing
 
-CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand"]  # hand: an edge the user placed
+CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand", "song"]  # hand: an edge the user placed; song: a song's start
 RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cut's rate came from
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure"]
 
