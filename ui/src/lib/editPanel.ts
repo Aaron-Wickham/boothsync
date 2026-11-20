@@ -76,6 +76,7 @@ const WHY: Record<CutKind, string> = {
   start: "Start of the set",
   lock: "Next to a locked cut",
   hand: "You placed this cut",
+  song: "Start of a song",
 };
 export const whyCut = (cut: CutKind) => WHY[cut];
 

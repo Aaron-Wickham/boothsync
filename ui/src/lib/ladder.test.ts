@@ -313,6 +313,7 @@ describe("whyText: why a cut is here", () => {
   it("names forced cuts plainly", () => {
     expect(whyText(shot(20, 30, { cut: "drop", part_id: "d1" }), DATA)).toBe("On the drop");
     expect(whyText(shot(0, 4, { cut: "start" }), DATA)).toBe("Start of the set");
+    expect(whyText(shot(0, 4, { cut: "song" }), DATA)).toBe("Start of a song");
     expect(whyText(shot(4, 8, { cut: "lock" }), DATA)).toBe("Next to a cut you set");
     expect(whyText(shot(4, 8, { cut: "hand", locked: true }), DATA)).toBe("Set by hand");
     expect(whyText(shot(4, 8, { cut: "beat", flags: ["held_unsure"], rate: 8, level: "set" }), DATA)).toBe("Held through an unclear beat");

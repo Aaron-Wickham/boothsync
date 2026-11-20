@@ -451,6 +451,8 @@ export function whyText(shot: Shot, a: Data): string {
       return "Next to a cut you set";
     case "hand":
       return "Set by hand";
+    case "song":
+      return "Start of a song";
   }
   if (shot.flags.includes("held_unsure")) return "Held through an unclear beat";
   const rate = shot.rate;
