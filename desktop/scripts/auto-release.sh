@@ -5,7 +5,10 @@
 #   1. The shared installer. When main has moved since the last release, a clean copy of main
 #      (~/.multicut/build) builds the .dmg numbered 0.1.<commits on main> and publishes it, with
 #      latest.json, as a release of the public repo below. Every shared copy's update check reads that
-#      latest.json (package.json "updateFeed"), and so can the download page (site/).
+#      latest.json (package.json "updateFeed"), and so can the download page (site/). The same release,
+#      with the same notes, goes to the main repo too, tagged on the commit it was built from, and the
+#      notes are the app's What's New (src/whatsnew.json, written into the build): one set of notes,
+#      three places (scripts/release-notes.js).
 #   2. This Mac's MultiCut. ~/Applications/MultiCut.app runs from its own clean copy of main
 #      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
 #      That copy moves to the new main only while MultiCut is closed: replacing the code under a
@@ -16,7 +19,8 @@
 set -uo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-RELEASES="Aaron-Wickham/multicut-releases"
+RELEASES="Aaron-Wickham/multicut-releases"  # public: the installers people download
+SOURCE="Aaron-Wickham/multicut"              # private: the same release, tagged on the commit it was built from
 ROOT="$HOME/.multicut"
 BUILD="$ROOT/build"
 APPDIR="$ROOT/app"
@@ -62,27 +66,28 @@ checkout() {
   done
 }
 
-# What's new since the last release: the titles of the pull requests merged in between.
-notes() {
-  local prev; prev=$(cat "$STATE/released" 2>/dev/null || true)
-  local range="$NEW"; [[ -n "$prev" ]] && git -C "$BUILD" cat-file -e "$prev" 2>/dev/null && range="$prev..$NEW"
-  local titles; titles=$(git -C "$BUILD" log --merges --first-parent --format='%b' "$range" | grep -v '^$' | head -5 | paste -sd ';' - | sed 's/;/; /g')
-  [[ -z "$titles" ]] && titles=$(git -C "$BUILD" log -1 --format='%s' "$NEW")
-  echo "${titles:0:300}"
-}
-
 # ---- 1. the shared installer ---------------------------------------------------------------------------
 if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/failed" 2>/dev/null)" != "$NEW" ) ]]; then
   say "release $VERSION from $NEW"
-  NOTES=$(notes)
+  NOTES_JSON="$STATE/notes/$VERSION.json"
+  DMG_URL="https://github.com/$RELEASES/releases/download/v$VERSION/MultiCut-$VERSION-arm64.dmg"
   if checkout "$BUILD" \
+     && node "$BUILD/desktop/scripts/release-notes.js" "$BUILD" "$(cat "$STATE/released" 2>/dev/null)" "$NEW" "$VERSION" "$NOTES_JSON" \
+     && cp "$NOTES_JSON" "$BUILD/desktop/src/whatsnew.json" \
+     && NOTES_LINE=$(node -e 'const n=require(process.argv[1]); console.log(n.items.join("; ").slice(0, 300))' "$NOTES_JSON") \
+     && NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$NOTES_JSON") \
      && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run dist) \
-     && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$NOTES") \
+     && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$NOTES_LINE") \
      && { gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1 && gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag; true; } \
-     && gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES" --latest \
+     && gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES_MD" --latest \
           "$BUILD/desktop/dist/MultiCut-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"; then
     echo "$NEW" >"$STATE/released"; rm -f "$STATE/failed"
     rm -f "$BUILD"/desktop/dist/MultiCut-*.dmg "$BUILD"/desktop/dist/*.blockmap  # published: no need to keep 500 MB around
+    # the main repo's release: same version and notes, tagged on the built commit, linking the download
+    { gh release view "v$VERSION" --repo "$SOURCE" >/dev/null 2>&1 && gh release delete "v$VERSION" --repo "$SOURCE" --yes --cleanup-tag; true; }
+    gh release create "v$VERSION" --repo "$SOURCE" --target "$NEW" --title "MultiCut $VERSION" --latest \
+      --notes "$NOTES_MD"$'\n\n'"**Download:** [MultiCut-$VERSION-arm64.dmg]($DMG_URL)" >/dev/null \
+      || say "the main repo's release of $VERSION FAILED (the installer is out)"
     say "released $VERSION"
     notify "MultiCut $VERSION is out" "The installer is published."
   else
@@ -97,7 +102,9 @@ fi
 if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/app-installed" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/app-failed" 2>/dev/null)" != "$NEW" ) ]]; then
   if pgrep -qf "MultiCut.app/Contents/MacOS/MultiCut"; then
     say "MultiCut is open: it moves to $VERSION once it's closed"
-  elif checkout "$APPDIR" && (cd "$APPDIR/desktop" && MULTICUT_VERSION="$VERSION" npm run install-local); then
+  elif checkout "$APPDIR" \
+       && { [[ ! -f "$STATE/notes/$VERSION.json" ]] || cp "$STATE/notes/$VERSION.json" "$APPDIR/desktop/src/whatsnew.json"; } \
+       && (cd "$APPDIR/desktop" && MULTICUT_VERSION="$VERSION" npm run install-local); then
     echo "$NEW" >"$STATE/app-installed"; rm -f "$STATE/app-failed"
     say "this Mac's MultiCut is on $VERSION"
     notify "MultiCut updated to $VERSION" "Open it as usual."
