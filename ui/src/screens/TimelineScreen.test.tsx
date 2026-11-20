@@ -1498,7 +1498,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     const s = strip();
-    expect(s).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
+    expect(s).toHaveTextContent("Drops first: 3 to check");
     expect(s).toHaveTextContent("4 cuts on the beat");
     expect(within(s).getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
     const watch = within(s).getByRole("button", { name: "▶ Watch drop 1" });
@@ -1558,7 +1558,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Re-roll all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(strip()).toHaveTextContent("Drops first: 3 to confirm, 1 maybe left");
+    expect(strip()).toHaveTextContent("Drops first: 3 to check");
     expect(strip()).toHaveTextContent("Zooms on every cut, bigger on drops");
     expect(within(strip()).queryByRole("button")).toBeNull();
     expect(primaries()).toHaveLength(0);
