@@ -142,9 +142,11 @@ trackers from other sites, and a strict content security policy).
 
 - **Download, version, notes**: from `latest.json` beside the page, the same file the app's update check
   reads (the link, the version, the size and the notes as a list, `items`).
-- **Product images** (`shots/*.jpg`) and **the set strip** (`shots/set.json`, one real set's songs and
-  drops): taken from the real app by `scripts/capture-site.js`, which opens each step on a project and saves
-  2× images. The copies in `site/shots` are the last ones committed; the live site gets fresh ones every
+- **Product images** (`shots/*.jpg`), **the drop video** (`shots/drop.mp4`, 12 s of the app playing
+  through a drop in Program view, with that stretch of the mixer recording as its sound) and **the set
+  strip** (`shots/set.json`, one real set's songs, drops, cuts and analysis time): taken from the real app
+  by `scripts/capture-site.js`, which opens each step on a project and saves 2× images, then records the
+  video by piping painted frames to ffmpeg. The copies in `site/shots` are the last ones committed; the live site gets fresh ones every
   release.
 - **Publishing**: each auto-release copies main's `site/` and its `latest.json` into the releases repo's
   `docs/` (GitHub Pages), then retakes the images there from that release's app on the demo copy:

@@ -10,6 +10,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn, execFileSync } = require("node:child_process");
 const { app, BrowserWindow } = require("electron");
 
 const [base, pid, out] = process.argv.slice(-3);
@@ -31,6 +32,8 @@ const SHOTS = [
   { name: "clips", path: `/p/${pid}/clips`, alt: "The Clips step: vertical clips for socials around the drops." },
   { name: "import", path: `/p/${pid}/import`, alt: "The Import step: the mixer recording and each camera's files from the set folder." },
   { name: "clip", path: `/p/${pid}/clips/{clip}`, keys: ["]"], alt: "A vertical 9:16 clip around a drop, framed on the DJ, as it goes to Instagram or TikTok." },
+  // the video: the program monitor playing through a drop, with the mixer's sound (recordDrop)
+  { name: "drop", video: true, path: `/p/${pid}/cuts` },
   // last: P switches the monitor to Cameras, and the app remembers it
   { name: "cameras", path: `/p/${pid}/cuts`, keys: ["]", "]", "]", "P"], alt: "Every camera side by side on the same moment of the set, lined up to the mixer recording." },
 ];
@@ -90,6 +93,71 @@ async function press(win, key) {
   await sleep(700);
 }
 
+const VIDEO = { w: 1440, h: 900, fps: 30, before: 5, length: 12, drop: 2 }; // the 3rd drop: 5 s before it, 12 s long
+
+/**
+ * <out>/drop.mp4 (and drop.jpg, its poster on the drop): the app in Program view playing through a real
+ * drop, frames piped to ffmpeg as they're painted, then the same stretch of the mixer recording laid under
+ * them. `]` steps to the drop, J goes back exactly 5 s, = zooms the timeline in, L plays.
+ */
+async function recordDrop(set, out) {
+  const t = (set.drops || [])[VIDEO.drop] ?? (set.drops || [])[0];
+  const master = await fetchJson(`/api/projects/${pid}`).then((p) => p.master_audio && p.master_audio.path);
+  if (t === undefined || !master || !fs.existsSync(master)) return console.log("drop.mp4: no drop or no mixer recording; skipped");
+  const win = new BrowserWindow({ show: false, width: VIDEO.w, height: VIDEO.h, useContentSize: true, backgroundColor: "#070708",
+    webPreferences: { offscreen: true, backgroundThrottling: false } });
+  win.webContents.setFrameRate(VIDEO.fps);
+  await win.loadURL(base + `/p/${pid}/cuts`);
+  win.webContents.setZoomFactor(1); // the screenshots' 2x zoom is remembered per address: the video is drawn at 1x
+  await settle(win);
+  // Program view (the Cameras shot leaves the app on Cameras)
+  await win.webContents.executeJavaScript(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Program" && b.getAttribute("aria-pressed") !== "true")?.click(); true`);
+  for (let i = 0; i <= VIDEO.drop; i++) await press(win, "]");
+  await press(win, "J");
+  for (let i = 0; i < 4; i++) await press(win, "="); // zoom the timeline in around the playhead: the cuts slide past
+  await settle(win);
+  const silent = path.join(out, "drop.silent.mp4");
+  const ff = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-use_wallclock_as_timestamps", "1", "-f", "rawvideo",
+    "-pix_fmt", "bgra", "-s", `${VIDEO.w}x${VIDEO.h}`, "-i", "-", "-vf", `fps=${VIDEO.fps},format=yuv420p`,
+    "-c:v", "h264_videotoolbox", "-b:v", "3500k", "-t", String(VIDEO.length), silent], { stdio: ["pipe", "inherit", "inherit"] });
+  // ffmpeg stops by itself after VIDEO.length: wait for that from the start, and drop frames written after it
+  const done = new Promise((r) => ff.on("close", r));
+  let open = true;
+  ff.stdin.on("error", () => { open = false; });
+  ff.on("close", () => { open = false; });
+  const write = (buf) => open && ff.stdin.write(buf);
+  let last = null;
+  const onPaint = (_e, _dirty, image) => {
+    const size = image.getSize();
+    if (size.width !== VIDEO.w || size.height !== VIDEO.h) return;
+    last = image.toBitmap();
+    write(last);
+  };
+  win.webContents.on("paint", onPaint);
+  win.webContents.invalidate();
+  await press(win, "L");
+  // repaint the last frame while nothing moves, so the clock (wall-clock timestamps) stays even
+  const tick = setInterval(() => last && write(last), 1000 / VIDEO.fps);
+  await sleep((VIDEO.length + 1) * 1000);
+  clearInterval(tick);
+  win.webContents.off("paint", onPaint);
+  if (open) ff.stdin.end();
+  await done;
+  win.destroy();
+  const start = Math.max(0, t - VIDEO.before);
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", silent, "-ss", start.toFixed(3), "-t", String(VIDEO.length),
+    "-i", master, "-map", "0:v:0", "-map", "1:a:0", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart",
+    path.join(out, "drop.mp4")]);
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(VIDEO.before + 0.3), "-i", silent, "-frames:v", "1",
+    "-q:v", "3", path.join(out, "drop.jpg")]);
+  fs.rmSync(silent, { force: true });
+  console.log(`drop.mp4 ${VIDEO.w}×${VIDEO.h}, ${VIDEO.length} s from ${start.toFixed(1)} s`);
+  return { name: "drop", file: "drop.mp4", poster: "drop.jpg", width: VIDEO.w, height: VIDEO.h, start, alt: "The app playing through a drop: the program monitor cuts between cameras on the beat and the zoom releases on the drop." };
+}
+
+let win0 = null;
+const fetchJson = (url) => win0.webContents.executeJavaScript(`fetch(${JSON.stringify(url)}).then((r) => r.json())`);
+
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
@@ -97,6 +165,7 @@ app.whenReady().then(async () => {
     webPreferences: { offscreen: true, backgroundThrottling: false } });
   win.webContents.setZoomFactor(SCALE);
   win.setContentSize(W * SCALE, H * SCALE);
+  win0 = win;
   const meta = [];
   try {
     await win.loadURL(base + "/");
@@ -109,6 +178,16 @@ app.whenReady().then(async () => {
     const list = Array.isArray(clips) ? clips : clips.clips || [];
     const clipId = (list[1] || list[0] || {}).id;
     for (const shot of SHOTS) {
+      if (shot.video) {
+        try {
+          const v = await recordDrop(set, out);
+          if (v) meta.push(v);
+        } catch (e) {
+          console.error("drop.mp4 not recorded:", e.message); // the images still go out
+        }
+        win.webContents.setZoomFactor(SCALE);
+        continue;
+      }
       if (shot.path.includes("{clip}") && !clipId) continue;
       await win.loadURL(base + shot.path.replace("{clip}", clipId));
       win.webContents.setZoomFactor(SCALE);
