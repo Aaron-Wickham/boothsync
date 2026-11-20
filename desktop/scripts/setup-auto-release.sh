@@ -1,7 +1,8 @@
 #!/bin/bash
-# Sets up scripts/auto-release.sh on this Mac, once: two clean copies of main (git worktrees, detached:
+# Sets up scripts/auto-release.sh on this Mac, once: two clean copies of main (their own clones, detached:
 # nobody edits them), ~/.multicut/build for the shared installer and ~/.multicut/app for this Mac's
-# MultiCut, seeded with the slow build parts this checkout already has (ffmpeg, the models); then a
+# MultiCut. Clones, not worktrees: macOS keeps background jobs out of ~/Documents, where a worktree's git
+# data would live. Seeded with the slow build parts this checkout already has (ffmpeg, the models); then a
 # launchd agent that runs the auto-release every 15 minutes and at login. Safe to run again.
 # Undo: launchctl bootout gui/$(id -u)/app.multicut.auto-release; rm ~/Library/LaunchAgents/app.multicut.auto-release.plist
 set -euo pipefail
@@ -12,10 +13,14 @@ LABEL="app.multicut.auto-release"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 mkdir -p "$ROOT/state"
 
-git -C "$REPO" fetch -q origin main
+ORIGIN="$(git -C "$REPO" remote get-url origin)"
 for dir in build app; do
-  if [[ ! -d "$ROOT/$dir/.git" && ! -f "$ROOT/$dir/.git" ]]; then
-    git -C "$REPO" worktree add -q --detach "$ROOT/$dir" origin/main
+  if [[ -f "$ROOT/$dir/.git" ]]; then  # a worktree from an earlier setup: its git data is in ~/Documents
+    git -C "$REPO" worktree remove --force "$ROOT/$dir"
+  fi
+  if [[ ! -d "$ROOT/$dir/.git" ]]; then
+    git clone -q "$ORIGIN" "$ROOT/$dir"
+    git -C "$ROOT/$dir" checkout -q --detach origin/main
     echo "made $ROOT/$dir"
   fi
 done
