@@ -31,6 +31,7 @@ MIN_SCORE = 0.6  # a track is placed when its best 16 bars are this alike (unrel
 MIN_MARGIN = 0.15  # ... and this much more than anywhere else (more than AWAY beats from it)
 AWAY = 64
 AUDIO_EXT = {".mp3", ".wav", ".aif", ".aiff", ".flac", ".m4a", ".aac", ".ogg", ".alac", ".mp4"}
+FOLDER_EXT = AUDIO_EXT - {".mp4"}  # in a folder an .mp4 is a camera's video, not a track
 
 
 @dataclass
@@ -42,11 +43,12 @@ class Profile:
 
 
 def audio_files(paths: list[str]) -> list[Path]:
-    """The audio files among `paths`, a folder's own files included (not its subfolders), by name."""
+    """The audio files among `paths`, a folder's own files included (not its subfolders, nor its
+    videos), by name."""
     out = []
     for p in map(Path, paths):
         if p.is_dir():
-            out += sorted(q for q in p.iterdir() if q.suffix.lower() in AUDIO_EXT and not q.name.startswith("."))
+            out += sorted(q for q in p.iterdir() if q.suffix.lower() in FOLDER_EXT and not q.name.startswith("."))
         elif p.suffix.lower() in AUDIO_EXT:
             out.append(p)
     return out

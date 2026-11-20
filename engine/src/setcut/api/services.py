@@ -337,7 +337,7 @@ class Services:
     # -- the set's own track files (setcut.trackfiles) ------------------------------------------
     def submit_track_files(self, project_id: str, paths: list[str]) -> Job:
         """Find each of the user's track files in the set and keep it on the tracklist (one live job
-        per project: a newer one cancels the older). It needs a current analysis (its beats): while
+        per project: a newer one cancels the older and finds its files too). It needs a current analysis (its beats): while
         the master's analysis runs, the job waits behind it on the analysis lane (a set folder sets
         the master and gives the track files at once), else 409 analysis_not_ready."""
         project = self.load(project_id)
@@ -347,6 +347,7 @@ class Services:
             raise ApiError(400, {"error": "no_audio_files", "detail": "No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A)."})
 
         project_dir = self.store.project_dir(project_id)
+        todo = list(paths)  # these, after the files of the job this one replaces
 
         def beats_of(p: Project) -> np.ndarray | None:
             stored = self.stored_analysis(project_id)
@@ -359,13 +360,13 @@ class Services:
             beats = beats_of(project)
             if beats is None:
                 if self.analysis_running(project_id):  # a newer analysis (another master): wait behind it
-                    self.submit_track_files(project_id, paths)
+                    self.submit_track_files(project_id, todo)
                     return
                 raise RuntimeError("The music analysis didn't finish. Add the track files again once it has.")
             current = project.tracklist
             found: list = []
             # 1: place each track and find its drops (seconds): saved at once, the song map updates
-            tl = trackfiles.match_files(current, paths, Path(project.master_audio.path), beats,
+            tl = trackfiles.match_files(current, todo, Path(project.master_audio.path), beats,
                                         lambda f, m: progress(0.4 * f, m), found)
 
             def put(p: Project) -> bool:
@@ -402,8 +403,12 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "tracks" and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
+                    # files added while others are found join them: the older ones are found here
+                    with self._specs_guard:
+                        before = self._specs.get(old.id, {}).get("paths", [])
+                    todo[:] = list(dict.fromkeys([*before, *todo]))
             job = self.jobs.submit("tracks", project_id, None, run, lane=lane)
-        return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(paths)})
+            return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(todo)})  # seen by the next submit
 
     def _people_current(self, project_id: str, rec: Recording) -> bool:
         """Whether the recording has boxes of its current proxy. The file is parsed only when it

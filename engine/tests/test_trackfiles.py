@@ -138,6 +138,14 @@ def test_every_track_found_sets_the_songs_between_them():
     assert [s.name for s in eff.songs] == ["One", "Two", "Three"] and eff.tracklist_note is None
 
 
+def test_a_folders_videos_are_not_taken_as_tracks(tmp_path):
+    """A camera's .mp4 in a dropped folder stays out; an .mp4 picked on its own is still taken."""
+    for name in ("A - One.mp3", "B - Two.m4a", "GX010001.MP4", "notes.txt"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [p.name for p in T.audio_files([str(tmp_path)])] == ["A - One.mp3", "B - Two.m4a"]
+    assert [p.name for p in T.audio_files([str(tmp_path / "GX010001.MP4")])] == ["GX010001.MP4"]
+
+
 def test_the_route_refuses_without_a_current_analysis(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from conftest import TEST_HOSTS
