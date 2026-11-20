@@ -174,8 +174,9 @@ describe("beat grid and bar numbers", () => {
 
 describe("To check and navigation", () => {
   const a = analysisData();
-  it("lists flagged visible drops and bar start unsure stretches in time order", () => {
+  it("lists the drops waiting for a yes or no and bar start unsure stretches in time order", () => {
     expect(toCheck(a).map((c) => [c.kind, c.t, c.label])).toEqual([
+      ["drop", 410, "Song 1 · Drop 1: not checked yet"],
       ["drop", 810, "Song 1 · Drop 2: time not confirmed"],
       ["contested", 1700, "Bar start unsure · 0:28:20"],
       ["drop", 1710, "Song 2 · Drop 1: bar start unsure"],
@@ -183,9 +184,9 @@ describe("To check and navigation", () => {
   });
   it("⇧N goes to the next item after the reference time and wraps", () => {
     const items = toCheck(a);
-    expect(nextCheck(items, 0)?.t).toBe(810);
+    expect(nextCheck(items, 0)?.t).toBe(410);
     expect(nextCheck(items, 810)?.t).toBe(1700);
-    expect(nextCheck(items, 1710)?.t).toBe(810);
+    expect(nextCheck(items, 1710)?.t).toBe(410);
     expect(nextCheck([], 0)).toBeNull();
   });
   it("[ and ] step through visible drops only", () => {

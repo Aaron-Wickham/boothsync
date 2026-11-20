@@ -1,49 +1,48 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
-import { dropsProgress, dropStatus, foundList, likelihood, LIKELY, maybeList, UNLIKELY, nextIndex, type DropsProgress } from "../lib/dropsWalk";
+import { dropsProgress, foundList, likelihood, LIKELY, nextIndex, suggestionList, type DropsProgress } from "../lib/dropsWalk";
 import { useHelpTour } from "../lib/help";
 import { beatPeriod, COPY, fmtShort, songAt, songName, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
 import { Button, IconButton } from "../ui/Button";
 import { KeyHint } from "../ui/KeyHint";
 import { MenuButton, type MenuItem } from "../ui/Menu";
+import { useToast } from "../ui/Toast";
 import { Tour, useTour, type TourStep } from "../ui/Tour";
 
 /** Watch every drop: plays each from 2 bars before (playFrom's pre-roll) to this many bars after. */
 const WATCH_AFTER = 4;
 const EPS = 1e-6;
+/** Suggestions shown before "+N more". */
+const SUGGESTIONS_SHOWN = 5;
 
 /** The map can be walked: an analysis with beats that is not out of date. */
 export const dropsUsable = (s: MapState): s is MapState & { data: AnalysisData } => !!s.data && !s.noBeats && !s.dim;
 
-/** An analysis with no drops and no maybes: nothing to go through, only Missed one?. */
-export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0 && p.maybe === 0;
+/** An analysis with no drops: nothing to answer, only the suggestions and Mark drop. */
+export const noDropsFound = (p: DropsProgress | null) => !!p && p.found === 0;
 
-/** The Drops strip's title. */
+/** The Drops strip's title: one count, the same as the step's badge and the song map's "to check". */
 export const dropsStripTitle = (p: DropsProgress | null) =>
-  !p
-    ? "Analysing the music"
-    : noDropsFound(p)
-      ? "No drops found"
-      : `${p.confirmed} of ${p.found} drops confirmed${p.maybeLeft ? ` · ${p.maybeLeft} ${p.maybeLeft === 1 ? "maybe" : "maybes"} to check` : ""}`;
+  !p ? "Analysing the music" : noDropsFound(p) ? "No drops found" : p.done ? `All ${p.found} drops checked` : `${p.confirmed} of ${p.found} drops checked`;
 
-/** The Drops strip's counts line. */
+/** The Drops strip's line under the title. */
 export const dropsStripBody = (p: DropsProgress | null) =>
   !p
     ? "The drops show here once the music is analysed."
-    : noDropsFound(p)
-      ? "Missed any? Add your own."
-      : `Found: ${p.confirmed} of ${p.found} confirmed · Maybe: ${p.maybeLeft} of ${p.maybe} left to check · Missed any? Add your own.`;
+    : noDropsFound(p) || p.done
+      ? "Missed any? See the suggestions, or press D as a drop hits."
+      : "Is each one a drop? Yes keeps it, No removes it.";
 
 /** Shown under the panel's actions while the engine is away (the map is read-only). */
 export const DROPS_ENGINE_WAIT = "Reconnecting to the engine…";
 
 /** The Drops tour: shown once on a first visit, replayed from Help → Show the Drops tour. */
 export const DROPS_TOUR: TourStep[] = [
-  { target: ".drops-cards", title: "Every drop, one card each", body: "Y keeps a drop, N drops it, ⌥← ⌥→ moves it a bar." },
+  { target: ".drops-cards", title: "Is it a drop?", body: "Y: yes, keep it. N: no, remove it. ⌥← ⌥→ moves it a bar." },
   { target: ".drops-play", title: "Play through", body: "Hear each drop in turn and answer as it plays." },
-  { target: ".drops-mark", title: "Missed one?", body: "Press D the moment a drop hits that MultiCut didn't mark." },
-  { target: ".drops-strip", title: "When every drop is set", body: "Continue to Cuts. The cuts and Motion follow your drops." },
+  { target: ".drops-mark", title: "Missed one?", body: "Once every drop is checked, suggestions show here. Or press D as a drop hits." },
+  { target: ".drops-strip", title: "When every drop is checked", body: "Continue to Cuts. The cuts and Motion follow your drops." },
 ];
 
 /** Mounted on the Drops step only: opens once (when the tabs are on screen) and sits in the Help menu. */
@@ -77,23 +76,18 @@ interface Props {
   /** show today's song map summary (To check, Your edits, orphans) in this slot */
   onSummary: () => void;
   /**
-   * The screen's key handler calls this first (after its own top-layer and typing checks): Y, N on
-   * Maybe, D (on Maybe = Y; elsewhere a drop at the playhead, confirmed) and ⌥[ ⌥] (the Maybe
-   * list, strongest first, like ‹ ›). True when handled.
+   * The screen's key handler calls this first (after its own top-layer and typing checks): Y (yes,
+   * keep it), N (no, remove it), D (a drop at the playhead, confirmed), ⌥← ⌥→ (move it a bar) and
+   * ⌥[ ⌥] (the previous / next drop). True when handled.
    */
   keyRef: { current: ((e: KeyboardEvent) => boolean) | null };
   /** speak through the song map's live region */
   announce: (text: string) => void;
-  /** the screen's undo (⌘Z): offered in the note after a drop is removed */
+  /** the screen's undo (⌘Z): offered in the toast after a drop is removed */
   onUndo?: () => void;
 }
 
-/** How long the "Drop at … removed · Undo" note stays (it also goes on the next answer or on Undo). */
-const REMOVED_NOTE_MS = 6000;
-
-const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
-
-/** Analysis states, in place of the tabs. */
+/** Analysis states, in place of the list. */
 function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "state" | "onRerun" | "onReload" | "rerunBlocked">) {
   const retry = (onClick: () => void, blocked: string | null = null) => (
     <div className="stack-tight">
@@ -148,33 +142,38 @@ function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "stat
   }
 }
 
-type Item = { d: EffectiveDrop; kind: "found" | "maybe" };
+const indexAt = (list: EffectiveDrop[], t: number | null) => (t === null ? -1 : list.findIndex((d) => Math.abs(d.t - t) < EPS));
 
-/** A card needs the DJ: a found drop not confirmed, or a maybe not answered. */
-const open = (it: Item) => (it.kind === "found" ? !it.d.confirmed : true);
+/** A suggestion: a possible drop (a maybe, or one a track's file passed over), or a bass jump with no drop marked. */
+type Suggestion = { t: number; what: string; drop: EffectiveDrop | null };
 
+/**
+ * The Drops step: first every drop MultiCut found gets a yes (kept, confirmed) or a no (removed);
+ * then, with all of them checked, the suggestions to add any it missed, and Mark drop (D).
+ */
 function DropsPanel(props: Props) {
   const { projectId, state, resolved, select, edit, playFrom, now, hereT, playing, onToggle, clearSelection, keyRef } = props;
+  const toast = useToast();
   const usable = dropsUsable(state);
   // engine lost: the map can't be changed; hearing and moving the playhead still work
   const locked = state.readOnly;
   const a = usable ? state.data : null;
-  const found = useMemo(() => (a ? foundList(a) : []), [a]);
-  const maybes = useMemo(() => (a ? maybeList(a) : []), [a]);
+  const items = useMemo(() => (a ? foundList(a) : []), [a]);
   const progress = useMemo(() => (a ? dropsProgress(a) : null), [a]);
-  // one list in time order: the drops, and the maybes between them
-  const items = useMemo<Item[]>(
-    () => [...found.map((d) => ({ d, kind: "found" as const })), ...maybes.map((d) => ({ d, kind: "maybe" as const }))].sort((x, y) => x.d.t - y.d.t),
-    [found, maybes],
-  );
+  const suggestions = useMemo<Suggestion[]>(() => {
+    if (!a) return [];
+    const possible = suggestionList(a).map((d) => ({ t: d.t, what: likelihood(d) ?? "Maybe a drop", drop: d }));
+    const jumps = (a.missed ?? []).filter((m) => !possible.some((p) => Math.abs(p.t - m.t) < 1)).map((m) => ({ t: m.t, what: "Bass jumps", drop: null }));
+    return [...possible, ...jumps];
+  }, [a]);
 
-  // the card shown open: the drop or maybe selected on the timeline, else the last one picked, else the first that needs you
+  // the card shown open: the drop selected on the timeline, else the last one picked, else the first still to answer
   const [pickedT, setPickedT] = useState<number | null>(null);
-  const selT = resolved && (resolved.kind === "drop" || resolved.kind === "possible") ? resolved.drop.t : null;
-  let ci = indexAt(items.map((i) => i.d), selT);
-  if (ci < 0) ci = indexAt(items.map((i) => i.d), pickedT);
-  if (ci < 0) ci = Math.max(0, items.findIndex(open));
-  const cur: Item | undefined = items[ci];
+  const selT = resolved && resolved.kind === "drop" ? resolved.drop.t : null;
+  let ci = indexAt(items, selT);
+  if (ci < 0) ci = indexAt(items, pickedT);
+  if (ci < 0) ci = items.findIndex((d) => !d.confirmed);
+  const cur: EffectiveDrop | undefined = ci >= 0 ? items[ci] : undefined;
 
   // the open card stays in view as Play through (or Y / N) moves down the list
   const listRef = useRef<HTMLUListElement>(null);
@@ -183,22 +182,23 @@ function DropsPanel(props: Props) {
   }, [ci]);
 
   const pick = useCallback(
-    (it: Item) => {
-      setPickedT(it.d.t);
-      select({ kind: it.kind === "found" ? "drop" : "possible", t: it.d.t }, it.d.t);
+    (d: EffectiveDrop) => {
+      setPickedT(d.t);
+      select({ kind: "drop", t: d.t }, d.t);
     },
     [select],
   );
-  /** after an answer: the next card that still needs you (after this one, wrapping); none left clears the selection */
+  /** after an answer: the next drop still to answer (after this one, wrapping); none left clears the selection */
   const advance = (from: number) => {
     for (let k = 1; k < items.length; k++) {
       const j = (from + k) % items.length;
-      if (open(items[j])) return pick(items[j]);
+      if (!items[j].confirmed) return pick(items[j]);
     }
+    setPickedT(null);
     clearSelection();
   };
 
-  // ---- Play through: each card from 2 bars before to WATCH_AFTER bars after, back to back ----
+  // ---- Play through: each drop from 2 bars before to WATCH_AFTER bars after, back to back ----
   const [watching, setWatching] = useState(false);
   const watchRef = useRef({ items, ci, playing, now, playFrom, pick, period: 0.5, announce: props.announce });
   watchRef.current = { items, ci, playing, now, playFrom, pick, period: a ? beatPeriod(a.grid) : 0.5, announce: props.announce };
@@ -206,7 +206,7 @@ function DropsPanel(props: Props) {
     if (!items.length) return;
     const first = cur ?? items[0];
     pick(first);
-    playFrom(first.d.t);
+    playFrom(first.t);
     setWatching(true);
   };
   const stopWatch = () => {
@@ -220,71 +220,59 @@ function DropsPanel(props: Props) {
       const w = watchRef.current;
       if (w.playing) started = true;
       else if (started) return setWatching(false); // paused by hand: the play-through ends there
-      const it = w.items[w.ci];
-      if (!it || w.now() < it.d.t + WATCH_AFTER * 4 * w.period) return;
+      const d = w.items[w.ci];
+      if (!d || w.now() < d.t + WATCH_AFTER * 4 * w.period) return;
       const next = w.items[w.ci + 1];
       if (!next) {
         setWatching(false);
         return w.announce(`Played all ${w.items.length} drops.`);
       }
       w.pick(next);
-      w.playFrom(next.d.t);
+      w.playFrom(next.t);
     }, 200);
     return () => window.clearInterval(id);
   }, [watching]);
 
-  // ---- the note after a drop is removed, with Undo (Keep stays quiet) ----
-  const [removed, setRemoved] = useState<string | null>(null);
-  const removedTimer = useRef(0);
-  const clearRemoved = () => {
-    window.clearTimeout(removedTimer.current);
-    setRemoved(null);
-  };
-  const noteRemoved = (text: string) => {
-    window.clearTimeout(removedTimer.current);
-    setRemoved(text);
-    removedTimer.current = window.setTimeout(() => setRemoved(null), REMOVED_NOTE_MS);
-  };
-  useEffect(() => () => window.clearTimeout(removedTimer.current), []);
-
-  // ---- answers (also the keys: Y keep, N not a drop, ⌥← ⌥→ a bar, D a drop at the playhead) ----
-  const snap = a && cur?.kind === "found" && cur.d.off_downbeat ? edits.snapConfirm(a, cur.d) : null;
-  const cantKeep = cur?.kind === "found" && !!cur.d.off_downbeat && !snap;
-  const keep = () => {
+  // ---- answers (also the keys: Y yes, N no, ⌥← ⌥→ a bar, D a drop at the playhead) ----
+  const snap = a && cur?.off_downbeat ? edits.snapConfirm(a, cur) : null;
+  const cantKeep = !!cur?.off_downbeat && !snap;
+  const yes = () => {
     if (!a || !cur || locked || cantKeep) return;
-    clearRemoved();
-    if (cur.kind === "maybe") edit({ ...edits.promoteConfirmed(a, cur.d), select: undefined });
-    else if (snap) edit(snap);
-    else if (!cur.d.confirmed) edit({ ...edits.confirmDrop(a, cur.d), select: undefined });
+    if (snap) edit(snap);
+    else if (!cur.confirmed) edit({ ...edits.confirmDrop(a, cur), select: undefined });
     if (!watching) advance(ci);
   };
-  const notDrop = () => {
+  const no = () => {
     if (!a || !cur || locked) return;
-    edit(cur.kind === "maybe" ? edits.dismiss(a, cur.d) : edits.removeDrop(a, cur.d));
-    noteRemoved(cur.kind === "maybe" ? `${fmtShort(cur.d.t)}: not a drop` : `Drop at ${fmtShort(cur.d.t)} removed`);
+    const at = cur.t;
+    edit({ ...edits.removeDrop(a, cur), select: undefined });
+    toast(`Drop at ${fmtShort(at)} removed`, props.onUndo ? { action: { label: "Undo", onClick: props.onUndo } } : undefined);
     if (!watching) advance(ci);
   };
   const move = (dir: 1 | -1) => {
-    if (!a || !cur || cur.kind !== "found" || locked) return;
-    clearRemoved();
-    const to = stepDownbeat(a.grid, cur.d.t, dir);
+    if (!a || !cur || locked) return;
+    const to = stepDownbeat(a.grid, cur.t, dir);
     if (to) {
       setPickedT(to.t);
-      edit(edits.moveDrop(a, cur.d, to));
+      edit(edits.moveDrop(a, cur, to));
     }
   };
-  // on the Drops step a drop you add is one you heard: added with its time confirmed, one step
+  // a drop you add is one you heard: added with its time confirmed, one step
   const dropHere = () => {
     if (!a || locked) return;
-    clearRemoved();
     const e = edits.addConfirmed(a, now());
     if (e) edit(e);
   };
-  const step = (dir: 1 | -1) => {
-    if (items.length) pick(items[nextIndex(items, ci, dir)]);
+  const add = (sg: Suggestion) => {
+    if (!a || locked) return;
+    const e = sg.drop ? edits.promoteConfirmed(a, sg.drop) : edits.addConfirmed(a, sg.t);
+    if (e) edit({ ...e, select: undefined });
   };
-  const keyActs = useRef({ keep, notDrop, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur });
-  keyActs.current = { keep, notDrop, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur };
+  const step = (dir: 1 | -1) => {
+    if (items.length) pick(items[ci < 0 ? 0 : nextIndex(items, ci, dir)]);
+  };
+  const keyActs = useRef({ yes, no, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur });
+  keyActs.current = { yes, no, move, dropHere, step, announce: props.announce, usable, locked, has: !!cur };
   useEffect(() => {
     keyRef.current = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return false;
@@ -305,8 +293,8 @@ function DropsPanel(props: Props) {
       if (e.repeat) return true;
       // engine lost: Y, N and D change nothing, and say why
       if (k.locked) k.announce(DROPS_ENGINE_WAIT);
-      else if (e.code === "KeyY") k.keep();
-      else if (e.code === "KeyN") k.notDrop();
+      else if (e.code === "KeyY") k.yes();
+      else if (e.code === "KeyN") k.no();
       else k.dropHere();
       return true;
     };
@@ -315,7 +303,8 @@ function DropsPanel(props: Props) {
     };
   }, [keyRef]);
 
-  const missedHeadId = useId();
+  const suggestHeadId = useId();
+  const [allSuggestions, setAllSuggestions] = useState(false);
 
   if (!a || !progress)
     return (
@@ -329,24 +318,24 @@ function DropsPanel(props: Props) {
       </section>
     );
 
-  const likely = maybes.filter((d) => (d.score ?? 0) >= LIKELY);
-  const unlikely = maybes.filter((d) => d.score !== undefined && d.score < UNLIKELY);
+  const likely = suggestions.filter((sg) => sg.drop && (sg.drop.score ?? 0) >= LIKELY).map((sg) => sg.drop!);
   const menu: MenuItem[] = [
-    ...(likely.length > 1 ? [{ label: `Make the ${likely.length} likely maybes drops`, disabled: locked, onSelect: () => { edit(edits.promoteMany(a, likely)); clearSelection(); } }] : []),
-    ...(unlikely.length > 1 ? [{ label: `Mark the ${unlikely.length} unlikely maybes not drops`, disabled: locked, onSelect: () => { edit(edits.dismissMany(a, unlikely)); clearSelection(); } }] : []),
-    { label: "Song map summary", onSelect: props.onSummary, divider: likely.length > 1 || unlikely.length > 1 },
+    ...(progress.done && likely.length > 1
+      ? [{ label: `Add the ${likely.length} likely suggestions`, disabled: locked, onSelect: () => { edit(edits.promoteMany(a, likely)); clearSelection(); } }]
+      : []),
+    { label: "Song map summary", onSelect: props.onSummary, divider: progress.done && likely.length > 1 },
   ];
-  const missed = a.missed ?? [];
   const songOf = (t: number) => {
     const s = songAt(a, t);
     return s ? songName(s.song, s.index) : "";
   };
+  const shownSuggestions = allSuggestions ? suggestions : suggestions.slice(0, SUGGESTIONS_SHOWN);
+  const pct = progress.found ? Math.round((progress.confirmed / progress.found) * 100) : 100;
 
   return (
     <section className="tl-side panel drops-panel" aria-label="Drops">
       <div className="panel-head drops-head">
         <h2 className="side-title">Drops</h2>
-        <span className="muted">{found.length}</span>
         <span className="grow" />
         {items.length > 1 &&
           (watching ? (
@@ -360,6 +349,18 @@ function DropsPanel(props: Props) {
           ))}
         <MenuButton label="Drops actions" trigger="⋯" triggerClass="btn ghost" items={menu} />
       </div>
+      {progress.found > 0 && (
+        <div className="drops-status">
+          {!progress.done && (
+            <div className="drops-progress" role="progressbar" aria-label="Drops checked" aria-valuemin={0} aria-valuemax={progress.found} aria-valuenow={progress.confirmed}>
+              <span style={{ width: `${pct}%` }} />
+            </div>
+          )}
+          <span className={progress.done ? "drops-count done" : "muted drops-count"}>
+            {progress.done ? `✓ All ${progress.found} checked` : `${progress.confirmed} of ${progress.found} checked`}
+          </span>
+        </div>
+      )}
       <div className="panel-body stack drops-body">
         {/* a re-run of this master failed: this map is still the answer; offer the re-run, plainly */}
         {state.failure && (
@@ -371,70 +372,46 @@ function DropsPanel(props: Props) {
           </div>
         )}
         {!items.length && <p className="muted">{COPY.noDrops}</p>}
-        {removed && (
-          <div className="drops-undo row" role="status">
-            <span className="grow">{removed}</span>
-            {props.onUndo && (
-              <button
-                type="button"
-                className="btn ghost sm"
-                title="Undo (⌘Z)"
-                aria-label="Undo the removal"
-                onClick={() => {
-                  clearRemoved();
-                  props.onUndo?.();
-                }}
-              >
-                Undo
-              </button>
-            )}
-          </div>
-        )}
-        <ul ref={listRef} className="drops-cards" aria-label="Drops and maybes">
-          {items.map((it, i) => {
+        <ul ref={listRef} className="drops-cards" aria-label="Drops">
+          {items.map((d, i) => {
             const on = i === ci;
-            const song = songOf(it.d.t);
-            const status = it.kind === "maybe" ? "Maybe" : dropStatus(it.d);
+            const song = songOf(d.t);
             return (
-              <li key={`${it.kind}-${it.d.t}`} className={`drop-card${on ? " on" : ""}${it.kind === "maybe" ? " maybe" : ""}`}>
+              <li key={d.t} className={`drop-card${on ? " on" : ""}`}>
                 <button
                   type="button"
                   className="drop-card-main"
                   aria-current={on ? "true" : undefined}
-                  aria-label={`${it.kind === "maybe" ? "Maybe" : "Drop"} at ${fmtShort(it.d.t)}${song ? `, ${song}` : ""}, ${status}`}
+                  aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}, ${d.confirmed ? "checked" : "not checked yet"}`}
                   onClick={() => {
-                    pick(it);
-                    playFrom(it.d.t);
+                    pick(d);
+                    playFrom(d.t);
                   }}
                 >
-                  <DropFrame projectId={projectId} t={it.d.t} />
+                  <DropFrame projectId={projectId} t={d.t} />
                   <span className="drop-card-text">
-                    <span className="mono muted">{fmtShort(it.d.t)}</span>
-                    <span className="drop-card-song" title={song || undefined}>{song || (it.kind === "maybe" ? "Maybe" : "Drop")}</span>
+                    <span className="mono muted">{fmtShort(d.t)}</span>
+                    <span className="drop-card-song" title={song || undefined}>{song || "Drop"}</span>
                   </span>
-                  <span className={`drop-card-mark ${status === "Confirmed" ? "ok" : status === "Maybe" ? "maybe" : "check"}`} title={status === "Maybe" ? likelihood(it.d) ?? "Maybe a drop" : status}>
-                    {status === "Confirmed" ? "✓" : status === "Maybe" ? "?" : "•"}
+                  <span className={`drop-card-mark ${d.confirmed ? "ok" : "check"}`} title={d.confirmed ? "Checked" : "Not checked yet"}>
+                    {d.confirmed ? "✓" : "•"}
                   </span>
                 </button>
                 {on && (
-                  <div className="drop-card-acts" role="group" aria-label={`Answer the ${it.kind === "maybe" ? "maybe" : "drop"} at ${fmtShort(it.d.t)}`}>
-                    {cantKeep ? (
-                      <span className="muted">Off the beat: move it a bar first</span>
-                    ) : (
-                      <Button
-                        size="sm"
-                        // the step's one amber while a card needs an answer (the strip's Continue is plain until every drop is set)
-                        variant={open(it) ? "primary" : "secondary"}
-                        disabled={locked || (it.kind === "found" && it.d.confirmed && !snap)}
-                        onClick={keep}
-                      >
-                        {it.kind === "found" && it.d.confirmed ? "✓ Kept" : "Keep"} <KeyHint keys="Y" />
+                  <div className="drop-card-acts" role="group" aria-label={`Is the drop at ${fmtShort(d.t)} a drop?`}>
+                    <span className="drop-card-q">Is this a drop?</span>
+                    <span className="drop-card-answer">
+                      {cantKeep ? (
+                        <span className="muted">Off the beat: move it a bar first</span>
+                      ) : (
+                        <Button size="sm" variant={d.confirmed ? "secondary" : "primary"} disabled={locked || (d.confirmed && !snap)} onClick={yes}>
+                          {d.confirmed ? "✓ Yes" : "Yes"} <KeyHint keys="Y" />
+                        </Button>
+                      )}
+                      <Button size="sm" disabled={locked} onClick={no}>
+                        No <KeyHint keys="N" />
                       </Button>
-                    )}
-                    <Button size="sm" disabled={locked} onClick={notDrop}>
-                      Not a drop <KeyHint keys="N" />
-                    </Button>
-                    {it.kind === "found" && (
+                      <span className="grow" />
                       <span className="drop-move" role="group" aria-label="Move a bar">
                         <IconButton label="1 bar earlier" disabled={locked} onClick={() => move(-1)}>
                           ◀
@@ -444,29 +421,39 @@ function DropsPanel(props: Props) {
                           ▶
                         </IconButton>
                       </span>
-                    )}
+                    </span>
                   </div>
                 )}
               </li>
             );
           })}
         </ul>
-        {missed.length > 0 && (
-          <div className="stack-tight">
-            <h3 id={missedHeadId} className="side-sub" title="The bass gets big here with no drop marked">
-              Bass jumps, no drop
+        {progress.done && suggestions.length > 0 && (
+          <div className="stack-tight drops-suggest">
+            <h3 id={suggestHeadId} className="side-sub">
+              Suggestions <span className="muted">{suggestions.length}</span>
             </h3>
-            <ul className="rows drops-list" aria-labelledby={missedHeadId}>
-              {missed.map((m) => (
-                <li key={m.t}>
-                  <button type="button" className="drops-row" onClick={() => playFrom(m.t)}>
-                    <span className="mono">{fmtShort(m.t)}</span>
-                    <span className="muted grow">{songOf(m.t) || "Bass jumps"}</span>
-                    <span aria-hidden="true">▶</span>
-                  </button>
+            <ul className="rows drops-list" aria-labelledby={suggestHeadId}>
+              {shownSuggestions.map((sg) => (
+                <li key={sg.t} className="drops-suggestion">
+                  <IconButton label={`Hear ${fmtShort(sg.t)}`} onClick={() => playFrom(sg.t)}>
+                    ▶
+                  </IconButton>
+                  <span className="mono">{fmtShort(sg.t)}</span>
+                  <span className="muted grow" title={songOf(sg.t) || undefined}>
+                    {sg.what}
+                  </span>
+                  <Button size="sm" disabled={locked} aria-label={`Add a drop at ${fmtShort(sg.t)}`} onClick={() => add(sg)}>
+                    Add
+                  </Button>
                 </li>
               ))}
             </ul>
+            {suggestions.length > SUGGESTIONS_SHOWN && (
+              <button type="button" className="btn ghost sm" aria-expanded={allSuggestions} onClick={() => setAllSuggestions(!allSuggestions)}>
+                {allSuggestions ? "Show fewer" : `+${suggestions.length - SUGGESTIONS_SHOWN} more`}
+              </button>
+            )}
           </div>
         )}
         {locked && <p className="muted disabled-reason">{DROPS_ENGINE_WAIT}</p>}

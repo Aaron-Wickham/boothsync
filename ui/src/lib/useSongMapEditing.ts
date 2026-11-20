@@ -152,7 +152,10 @@ export function useSongMapEditing(o: Options): SongMapEditing {
   const checkNext = useCallback(() => {
     if (!data) return;
     const ref = resolved && (resolved.kind === "drop" || resolved.kind === "contested") ? selectionTime(resolved) : opts.current.now();
-    const c = nextCheck(toCheck(data), ref);
+    // the drops waiting for a yes or no first (what "{k} to check" counts), then the unsure bar starts
+    const items = toCheck(data);
+    const drops = items.filter((x) => x.kind === "drop");
+    const c = nextCheck(drops.length ? drops : items, ref);
     if (c) select({ kind: c.kind, t: c.t }, c.t);
   }, [data, resolved, select]);
 

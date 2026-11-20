@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from setcut import trackfiles as T
-from setcut.analysis.effective import effective_analysis, song_names
+from setcut.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
+                                       song_names)
 from setcut.project.models import AnalysisOverrides, Track, Tracklist
 from test_analysis_effective import bar_t, make_stored
 
@@ -166,12 +167,47 @@ def test_file_drops_confirm_the_sets_own_drops_add_missing_ones_and_settle_the_m
     eff = effective_analysis(st, AnalysisOverrides(), tl)
     shown = [d for d in eff.drops if d.visible]
     assert [round(d.t, 3) for d in shown] == [round(bar_t(33), 3), round(bar_t(100), 3)]
-    assert all(d.confirmed and d.from_file for d in shown) and shown[1].source == "file"
+    # found, not yet heard: every drop waits for the user's yes, the file's ones too
+    assert all(d.from_file and not d.confirmed for d in shown) and shown[1].source == "file"
     maybe = next(d for d in eff.drops if not d.visible)
     assert maybe.dismissed and maybe.from_file  # the file has no drop there
     # the user's word wins: a drop they removed stays removed
     ov = AnalysisOverrides(drops_removed=[{"t": bar_t(33)}])
     assert [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible] == [round(bar_t(100), 3)]
+
+
+def _file_set():
+    st = make_stored(song_bounds=())  # a shown drop at bar 33
+    tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
+                                 drops=[bar_t(34), bar_t(100)])])  # bar 100: only the file has it
+    return st, tl
+
+
+def test_a_drop_only_the_file_found_is_confirmed_by_a_yes():
+    st, tl = _file_set()
+    ov = apply_ops(st, AnalysisOverrides(), [ConfirmDrop(op="confirm_drop", t=bar_t(100))], tl)
+    eff = effective_analysis(st, ov, tl)
+    d = next(d for d in eff.drops if d.visible and d.source == "file")
+    assert d.confirmed and not eff.overrides["drops_confirmed"][0]["orphaned"]
+
+
+def test_a_drop_only_the_file_found_can_be_removed_and_stays_removed():
+    st, tl = _file_set()
+    ov = apply_ops(st, AnalysisOverrides(), [ConfirmDrop(op="confirm_drop", t=bar_t(100)),
+                                             RemoveDrop(op="remove_drop", t=bar_t(100))], tl)
+    eff = effective_analysis(st, ov, tl)
+    assert [round(d.t, 3) for d in eff.drops if d.visible] == [round(bar_t(33), 3)]
+    assert ov.drops_confirmed == [] and not eff.overrides["drops_removed"][0]["orphaned"]
+    # adding it back where it was undoes the removal
+    back = apply_ops(st, ov, [AddDrop(op="add_drop", t=bar_t(100))], tl)
+    assert any(d.visible and d.source == "file" for d in effective_analysis(st, back, tl).drops)
+
+
+def test_a_drop_only_the_file_found_can_be_moved():
+    st, tl = _file_set()
+    ov = apply_ops(st, AnalysisOverrides(), [MoveDrop(op="move_drop", t=bar_t(100), to=bar_t(101))], tl)
+    shown = [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible]
+    assert shown == [round(bar_t(33), 3), round(bar_t(101), 3)]
 
 
 def test_vocals_read_from_the_files_name_the_sung_stretch_a_verse_and_unread_ones_change_nothing():
@@ -208,3 +244,19 @@ def test_only_a_person_at_the_djs_spot_counts_as_the_dj():
     assert dj_spot(pa) == (0.5, 0.6)
     pr = _presence(pa, np.array([0.0, 1.0, 2.0]), np.array([1.0, 2.0, 3.0]), "dj_face")
     assert list(pr) == [1.0, 1.0, 0.0]
+
+
+def test_adding_a_drop_near_a_file_drop_keeps_both():
+    """A drop the user made is theirs: the file drop next to it doesn't merge into it and vanish."""
+    from setcut.analysis.structure import Drop
+    st = make_stored(song_bounds=(), drops=[
+        Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full", absence_bars=8),
+        Drop(id="d2", t=bar_t(110), bar=110, confidence="medium", kind="full"),  # a possible drop, 10 bars on
+    ])
+    tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
+                                 drops=[bar_t(34), bar_t(100)])])
+    before = [round(d.t, 3) for d in effective_analysis(st, AnalysisOverrides(), tl).drops if d.visible]
+    assert before == [round(bar_t(33), 3), round(bar_t(100), 3)]
+    ov = apply_ops(st, AnalysisOverrides(), [AddDrop(op="add_drop", t=bar_t(110))], tl)  # the suggestion's Add
+    after = [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible]
+    assert after == [round(bar_t(33), 3), round(bar_t(100), 3), round(bar_t(110), 3)]
