@@ -948,4 +948,6 @@ export interface FolderPlan {
   cameras: { label: string; device: string; files: string[]; clips: number; duration_s: number; include: boolean }[];
   tracks: string[];
   left_out: { long_audio: number; unreadable: number; over_limit: number };
+  /** subfolders with nothing to import, and why in a few words ("empty") */
+  skipped?: { folder: string; reason: string }[];
 }

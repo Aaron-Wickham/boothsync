@@ -53,6 +53,7 @@ from setcut.sync.audio import load_audio
 from setcut.sync.clock_place import place_camera
 from setcut.sync.review import review_camera
 from setcut.sync.service import SYNC_SR, _load_master, default_project_fps, sync_recording
+from setcut.tracklist import merge_found
 
 T = TypeVar("T")
 
@@ -336,30 +337,48 @@ class Services:
     # -- the set's own track files (setcut.trackfiles) ------------------------------------------
     def submit_track_files(self, project_id: str, paths: list[str]) -> Job:
         """Find each of the user's track files in the set and keep it on the tracklist (one live job
-        per project: a newer one cancels the older). Needs a current analysis (its beats)."""
+        per project: a newer one cancels the older). It needs a current analysis (its beats): while
+        the master's analysis runs, the job waits behind it on the analysis lane (a set folder sets
+        the master and gives the track files at once), else 409 analysis_not_ready."""
         project = self.load(project_id)
         if project.master_audio is None:
             raise ApiError(409, {"error": "no_master", "detail": "Set the master audio first."})
-        stored = self.stored_analysis(project_id)
-        if stored is None or not is_current(stored, project.master_audio) or not stored.grid.beats:
-            raise ApiError(409, {"error": "analysis_not_ready", "detail": "Wait for the music analysis to finish, then add the track files."})
         if not trackfiles.audio_files(paths):
             raise ApiError(400, {"error": "no_audio_files", "detail": "No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A)."})
-        beats = np.array([b.t for b in effective_analysis(stored, project.analysis_overrides).grid.beats])
-        master = Path(project.master_audio.path)
 
         project_dir = self.store.project_dir(project_id)
 
+        def beats_of(p: Project) -> np.ndarray | None:
+            stored = self.stored_analysis(project_id)
+            if p.master_audio is None or stored is None or not is_current(stored, p.master_audio) or not stored.grid.beats:
+                return None
+            return np.array([b.t for b in effective_analysis(stored, p.analysis_overrides).grid.beats])
+
         def run(progress: ProgressFn) -> None:
-            current = self.load(project_id).tracklist
+            project = self.load(project_id)
+            beats = beats_of(project)
+            if beats is None:
+                if self.analysis_running(project_id):  # a newer analysis (another master): wait behind it
+                    self.submit_track_files(project_id, paths)
+                    return
+                raise RuntimeError("The music analysis didn't finish. Add the track files again once it has.")
+            current = project.tracklist
             found: list = []
             # 1: place each track and find its drops (seconds): saved at once, the song map updates
-            tl = trackfiles.match_files(current, paths, master, beats, lambda f, m: progress(0.4 * f, m), found)
+            tl = trackfiles.match_files(current, paths, Path(project.master_audio.path), beats,
+                                        lambda f, m: progress(0.4 * f, m), found)
 
-            def put(p: Project) -> None:
-                p.tracklist = tl
+            def put(p: Project) -> bool:
+                if p.tracklist == current:
+                    p.tracklist = tl
+                elif p.tracklist is None:
+                    return False  # the list was removed meanwhile: it stays removed
+                else:  # the list changed meanwhile: the finding goes onto it as it is now
+                    p.tracklist = merge_found(p.tracklist, tl)
+                return True
 
-            self.mutate(project_id, put)
+            if not self.mutate(project_id, put):
+                return
             # 2: where each is sung, from its own vocals (about 15 s a track; separated once, then cached)
             trackfiles.sing_pass(found, project_dir / "analysis" / "trackstems", stems_mod.separate,
                                  lambda f, m: progress(0.4 + 0.6 * f, m))
@@ -374,10 +393,16 @@ class Services:
 
             self.mutate(project_id, put_sung)
 
-        for old in self.jobs.list(project_id):
-            if old.kind == "tracks" and old.status in ("queued", "running"):
-                self.jobs.cancel(old.id)
-        job = self.jobs.submit("tracks", project_id, None, run)
+        with self._analyze_submit:  # decided atomically with any analyze submit
+            lane = "default"
+            if beats_of(project) is None:
+                if not self.analysis_running(project_id):
+                    raise ApiError(409, {"error": "analysis_not_ready", "detail": "Wait for the music analysis to finish, then add the track files."})
+                lane = "analysis"  # one worker, in order: it runs once the analysis is done
+            for old in self.jobs.list(project_id):
+                if old.kind == "tracks" and old.status in ("queued", "running"):
+                    self.jobs.cancel(old.id)
+            job = self.jobs.submit("tracks", project_id, None, run, lane=lane)
         return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(paths)})
 
     def _people_current(self, project_id: str, rec: Recording) -> bool:

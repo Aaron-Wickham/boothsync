@@ -184,12 +184,14 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         onDrop: (e: React.DragEvent) => void dropped(e),
       }
     : {};
+  // while the files are being found, the list stays as it is (the finding is saved onto it)
+  const locked = busy || !!finding;
   const menu: MenuItem[] = tl
     ? [
-        { label: "Edit…", disabled: busy, onSelect: () => { setText(asText(tl)); setEditing(true); } },
+        { label: "Edit…", disabled: locked, onSelect: () => { setText(asText(tl)); setEditing(true); } },
         ...(project.master_audio ? [{ label: byFile ? "Add more track files…" : "Add the track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }] : []),
         ...(!tl.complete && sc?.connected && scLink ? [{ label: "Read the playlist again", disabled: busy, onSelect: () => void reread() }] : []),
-        { label: "Remove tracklist", danger: true, divider: true, disabled: busy, onSelect: () => void remove() },
+        { label: "Remove tracklist", danger: true, divider: true, disabled: locked, onSelect: () => void remove() },
       ]
     : [];
   const count = tl ? (listened ? `${foundN}/${tl.tracks.length}` : String(tl.tracks.length)) : null;

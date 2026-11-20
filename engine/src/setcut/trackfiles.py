@@ -68,9 +68,26 @@ def read_tags(path: Path) -> tuple[str | None, str]:
     except (OSError, subprocess.SubprocessError):
         pass
     if not title:
-        stem = re.sub(r"^\d{1,3}[\s._-]+", "", path.stem)
+        stem = _LEAD_NUMBER.sub("", path.stem)
         a, sep, t = stem.partition(" - ")
         artist, title = (a.strip(), t.strip()) if sep else (artist, stem.strip())
+    return _own_artist(artist, title)
+
+
+# a track number before the name: "01 ", "3. ", "12) ", "07 - ", "4_" (not the "2" of "2 Unlimited")
+_LEAD_NUMBER = re.compile(r"^(?:\d{1,3}\s*(?:[.)_]|\s-)\s*|0\d\s+)")
+
+
+def _own_artist(artist: str | None, title: str) -> tuple[str | None, str]:
+    """A title that reads "Artist - Title" (setcut.tracklist.parse_line's split) drops the artist it
+    repeats ("ZUKE" / "ZUKE - San Andreas Dub"), and gives one to a file whose tags have none."""
+    from setcut.tracklist import parse_line
+
+    parsed = parse_line(title)
+    if parsed is None or not parsed.artist:
+        return artist, title
+    if artist is None or parsed.artist.casefold() == artist.casefold():
+        return parsed.artist if artist is None else artist, parsed.title
     return artist, title
 
 
@@ -311,8 +328,10 @@ PAIR_MIN = 0.5
 def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, progress=None, sung: list | None = None):
     """A Tracklist with the user's files placed in the set (setcut.project.models.Tracklist). A file
     pairs with the list's track of its name (pair_files); a file that pairs with none is added as a
-    track of its own. With no list yet, the tracks are the files, in the order they play. Raises
-    ValueError with what to do when no audio file is given."""
+    track of its own only when it is found in the set (and not where a listed track's file already
+    plays: another copy of it). One track given twice (an MP3 and a WAV of it: the same artist and
+    title) is looked for once. With no list yet, the tracks are the files found, in the order they
+    play. Raises ValueError with what to do when no audio file is given, or none of them plays."""
     from setcut.project.models import Track, Tracklist
 
     master_real = Path(master).resolve()
@@ -322,21 +341,33 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     say = progress or (lambda f, msg: None)
     say(0.02, "Reading the set")
     sp = set_profile(decode(master), beat_times)
-    meta = [(*read_tags(f), f.stem) for f in files]
+    meta, kept, seen = [], [], set()
+    for f in files:  # one file per track: its first, by name
+        m = (*read_tags(f), f.stem)
+        key = ((m[0] or "").casefold(), m[1].casefold())
+        if key not in seen:
+            seen.add(key)
+            kept.append(f)
+            meta.append(m)
+    files = kept
     tracks = [t.model_copy() for t in (tl.tracks if tl is not None else [])]
+    listed = len(tracks)
     pairs = pair_files(tracks, meta)
     # a "Track n" SoundCloud didn't name is filled by a file that pairs with no named track
     holes = [i for i in range(len(tracks)) if tl is not None and tl.placeholder(i) and i not in pairs.values()]
+    filled: dict[int, Track] = {}  # hole index -> its placeholder, back if the file isn't found
     for fi, f in enumerate(files):
         if fi in pairs:
             continue
         if holes:
             i = holes.pop(0)
+            filled[i] = tracks[i]
             tracks[i] = tracks[i].model_copy(update={"artist": meta[fi][0], "title": meta[fi][1]})
             pairs[fi] = i
-        else:  # a file of a track the list doesn't have: its own track
+        else:  # a file of a track the list doesn't have: its own track, if it is found
             tracks.append(Track(artist=meta[fi][0], title=meta[fi][1]))
             pairs[fi] = len(tracks) - 1
+    found: list = []
     for k, (fi, ti) in enumerate(sorted(pairs.items())):
         f = files[fi]
         say(0.1 + 0.85 * k / len(pairs), f"Finding {meta[fi][1]}")
@@ -351,13 +382,29 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
             t.found_t, t.found_end, t.found_score, t.found_by = round(d["start"], 2), round(d["end"], 2), round(d["score"], 3), "file"
             t.heard = (round(d["heard"][0], 2), round(d["heard"][1], 2))
             t.drops = drops_in_set(sp, tp, d)
-            if sung is not None:
-                sung.append((t, f, tp, d, sp))
+            found.append((t, f, tp, d, sp))
         elif t.found_by == "file":
             t.found_t = t.found_end = t.found_score = t.found_by = None
             t.heard, t.drops, t.sung, t.vocals_checked = None, [], [], False
-    if tl is None:  # the files alone: in the order they play, the ones not found last
-        tracks.sort(key=lambda t: (t.found_t is None, t.found_t or 0.0))
+    for i, placeholder in filled.items():
+        if tracks[i].found_by != "file":
+            tracks[i] = placeholder
+    placed = [(t.found_t, t.found_end) for t in tracks[:listed] if t.found_by == "file"]
+    extra = []  # the files' own tracks: found, and not over a listed track's file (a copy of it)
+    for t in tracks[listed:]:
+        if t.found_by != "file":
+            continue
+        if any(min(t.found_end, z) - max(t.found_t, a) > 0.5 * min(t.found_end - t.found_t, z - a) for a, z in placed):
+            continue
+        placed.append((t.found_t, t.found_end))
+        extra.append(t)
+    tracks = tracks[:listed] + extra
+    if not tracks:
+        raise ValueError("None of those tracks play in the set.")
+    if sung is not None:
+        sung.extend(x for x in found if any(x[0] is t for t in tracks))
+    if tl is None:  # the files alone: in the order they play
+        tracks.sort(key=lambda t: t.found_t)
     say(1.0, "Tracks found")
     source = tl.source if tl is not None else "files"
     # complete once no "Track n" is left

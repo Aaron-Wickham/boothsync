@@ -193,6 +193,16 @@ def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
     assert kept.tracks[0].waveform == [1] * 100 and kept.tracks[0].duration_s == 200 and kept.tracks[1].waveform is None
 
 
+def test_editing_a_list_as_text_even_unchanged_keeps_where_each_track_was_found_by_its_file():
+    from setcut.tracklist import make_tracklist
+    placed = Track(artist="ZUKE", title="San Andreas Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
+                   file="/t/zuke.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
+    old = Tracklist(tracks=[placed, Track(artist="B", title="y")], source="files")
+    kept = keep_waveforms(make_tracklist("ZUKE – San Andreas Dub\nB – y", None), old)  # the Edit… text, as is
+    assert kept.tracks[0].model_dump(exclude={"t"}) == placed.model_dump(exclude={"t"})
+    assert kept.tracks[1].found_by is None
+
+
 def test_a_go_plus_preview_length_is_replaced_by_the_whole_length_from_its_page(monkeypatch):
     from setcut import tracklist as T
     monkeypatch.setattr(T, "full_duration", lambda link, timeout=10.0: 233.779 if "no-sleep" in link else None)
