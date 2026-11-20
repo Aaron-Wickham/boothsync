@@ -1,0 +1,59 @@
+# MultiCut docs
+
+| Doc | What |
+|---|---|
+| [../README.md](../README.md) | What MultiCut does, download, develop |
+| [../DESIGN.md](../DESIGN.md) | The design system ("Booth"): tokens, components, copy rules |
+| [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, colour, clear space, don'ts |
+| [../desktop/README.md](../desktop/README.md) | The Mac app, the installer, updates and the auto-release |
+| [verification.md](verification.md) | What was measured on real sets as each part was built |
+
+## Design specs
+
+How each part was designed, written before it was built. MultiCut was called SetCut then; the names in these files are as written. Where a spec and the code disagree, the code (and DESIGN.md) is current.
+
+| Date | Spec |
+|---|---|
+| 2026-11-16 | [SetCut — Design (working name)](superpowers/specs/2026-11-16-setcut-design.md) |
+| 2026-11-16 | [SetCut Phase 1.1 — Review fixes from real-set testing (design)](superpowers/specs/2026-11-16-setcut-phase1.1-design.md) |
+| 2026-11-16 | [SetCut Phase 2 — Music analysis and auto-edit (design)](superpowers/specs/2026-11-16-setcut-phase2-design.md) |
+| 2026-11-16 | [SetCut Phase 1 design: Projects, Import, Sync review, Timeline](superpowers/specs/2026-11-16-setcut-ui-phase1-ux.md) |
+| 2026-11-16 | [SetCut Phase 2a design: Song map on the Timeline](superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md) |
+| 2026-11-17 | [SetCut redesign: one design system, a guided step-by-step app](superpowers/specs/2026-11-17-setcut-redesign-design.md) |
+| 2026-11-17 | [SetCut redesign, Phase 2: shell, Projects home, Import](superpowers/specs/2026-11-17-setcut-redesign-phase2-design.md) |
+| 2026-11-17 | [SetCut Phase 2b design: the cut on the Timeline (EDIT lane, program monitor, generator controls)](superpowers/specs/2026-11-17-setcut-ui-phase2b-ux.md) |
+| 2026-11-17 | [SetCut Phase 2c design: effects and the clip bank (Timeline)](superpowers/specs/2026-11-17-setcut-ui-phase2c-ux.md) |
+| 2026-11-18 | [MultiCut: crowd sound under the music, and matched camera colour](superpowers/specs/2026-11-18-multicut-crowd-and-colour-design.md) |
+| 2026-11-18 | [SetCut: the Clips step (vertical Reels and TikToks around a drop)](superpowers/specs/2026-11-18-setcut-clips-design.md) |
+| 2026-11-18 | [SetCut: full-set Premiere export, with the intro/outro fades](superpowers/specs/2026-11-18-setcut-premiere-export-design.md) |
+| 2026-11-18 | [SetCut redesign, Phase 3: Sync review](superpowers/specs/2026-11-18-setcut-redesign-phase3-design.md) |
+| 2026-11-18 | [SetCut redesign, Phase 4: Drops, Cuts, Motion on one timeline](superpowers/specs/2026-11-18-setcut-redesign-phase4-design.md) |
+| 2026-11-18 | [SetCut: YouTube chapters for the full set](superpowers/specs/2026-11-18-setcut-youtube-chapters-design.md) |
+
+## Build plans
+
+The step-by-step plans each part was built from.
+
+| Date | Plan |
+|---|---|
+| 2026-11-16 | [SetCut Phase 1 — Ingest, Sync & Synced Timeline Implementation Plan](superpowers/plans/2026-11-16-setcut-phase1-ingest-sync.md) |
+| 2026-11-16 | [SetCut Phase 1.1 — Review Fixes Implementation Plan](superpowers/plans/2026-11-16-setcut-phase1.1-review-fixes.md) |
+| 2026-11-16 | [SetCut Phase 2a — Music Analysis + Song Map Implementation Plan](superpowers/plans/2026-11-16-setcut-phase2a-analysis-songmap.md) |
+| 2026-11-17 | [SetCut Motion Effect Implementation Plan](superpowers/plans/2026-11-17-setcut-motion-effect.md) |
+| 2026-11-17 | [SetCut Phase 2b — Auto-cut Generator + Preview Implementation Plan](superpowers/plans/2026-11-17-setcut-phase2b-generator-preview.md) |
+| 2026-11-17 | [SetCut Phase 2c — Effects + Clip Bank Implementation Plan](superpowers/plans/2026-11-17-setcut-phase2c-effects-clips.md) |
+| 2026-11-17 | [SetCut Redesign Phase 1: Design System and Brand Implementation Plan](superpowers/plans/2026-11-17-setcut-redesign-phase1-design-system.md) |
+| 2026-11-17 | [SetCut redesign Phase 2 (shell, Projects home, Import) Implementation Plan](superpowers/plans/2026-11-17-setcut-redesign-phase2.md) |
+| 2026-11-18 | [SetCut Clips step Implementation Plan](superpowers/plans/2026-11-18-setcut-clips.md) |
+| 2026-11-18 | [SetCut full-set Premiere export Implementation Plan](superpowers/plans/2026-11-18-setcut-premiere-export.md) |
+| 2026-11-18 | [SetCut redesign Phase 3 (Sync review) Implementation Plan](superpowers/plans/2026-11-18-setcut-redesign-phase3.md) |
+| 2026-11-18 | [SetCut redesign Phase 4a (steps + Drops first) Implementation Plan](superpowers/plans/2026-11-18-setcut-redesign-phase4a.md) |
+| 2026-11-18 | [SetCut redesign Phase 4b (Cuts: the editing ladder) Implementation Plan](superpowers/plans/2026-11-18-setcut-redesign-phase4b.md) |
+| 2026-11-18 | [SetCut redesign Phase 4c (Motion: the ladder; Flash removed) Implementation Plan](superpowers/plans/2026-11-18-setcut-redesign-phase4c.md) |
+| 2026-11-18 | [YouTube Chapters Implementation Plan](superpowers/plans/2026-11-18-setcut-youtube-chapters.md) |
+
+## Spikes
+
+| Date | Spike |
+|---|---|
+| report.md | [SetCut P2 spike — music-analysis approach C (beat_this + Demucs + rules)](superpowers/spikes/2026-11-16-phase2-analysis/report.md) |

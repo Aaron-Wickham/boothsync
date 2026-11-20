@@ -95,6 +95,7 @@ def horiz(sym_fill, wm_fill, bg=None):
 save("lockup-horizontal-black.svg", horiz(BLACK, BLACK))
 save("lockup-horizontal-white.svg", horiz(WHITE, WHITE))
 save("lockup-horizontal-amber-on-black.svg", horiz(AMBER, WHITE, bg=BLACK))
+save("lockup-horizontal-amber.svg", horiz(AMBER, WHITE))  # dark pages that set their own background (the README on GitHub)
 
 # stacked lockup
 ks = 300 / WM_W                       # word is 1.7 x the symbol's width
@@ -110,4 +111,5 @@ save("lockup-stacked-amber-on-black.svg", stacked(AMBER, WHITE, bg=BLACK))
 
 # wordmark only
 save("wordmark-black.svg", doc(WM_W + 8, WM_CAP + 70, g(WM, BLACK, f"translate(4,{WM_CAP + 10})")))
+save("wordmark-white.svg", doc(WM_W + 8, WM_CAP + 70, g(WM, WHITE, f"translate(4,{WM_CAP + 10})")))
 print("kit written:", sorted(os.listdir(OUT)))
