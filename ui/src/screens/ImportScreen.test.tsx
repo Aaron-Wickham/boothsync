@@ -315,14 +315,15 @@ describe("Import screen", () => {
       expect(roleTag(c)).toHaveAccessibleName("Role: Wide");
     });
 
-    it("Motion is Fixed, Handheld or Gimbal side by side in the details, each explained on hover, and saves at once", async () => {
+    it("Mount is Fixed, Handheld or Gimbal side by side in the details, each explained on hover, and saves at once", async () => {
       a.patchCamera.mockResolvedValue(cam("Cam 1", [], "c1"));
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
+      expect(c.queryByRole("radiogroup", { name: "Mount" })).toBeNull();
       expect(c.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
       await camMenu(c, "Cam 1", "Details", user);
-      const motion = within(c.getByRole("radiogroup", { name: "Motion" }));
+      const motion = within(c.getByRole("radiogroup", { name: "Mount" }));
       expect(motion.getAllByRole("radio").map((o) => o.textContent)).toEqual(["Fixed", "Handheld", "Gimbal"]);
       expect(motion.getByRole("radio", { name: "Fixed" })).toHaveAttribute("aria-checked", "true");
       expect(motion.getByRole("radio", { name: "Gimbal" })).toHaveAttribute("title", "On a gimbal or stabilised");

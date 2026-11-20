@@ -11,7 +11,7 @@ from setcut.jobs.queue import Job
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
 from setcut.project.models import (
-    AnalysisOverrides, Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
 )
 from setcut.project.store import ProjectExistsError
 from setcut.project.sync_state import is_stale, pending_result
@@ -42,6 +42,7 @@ class CameraPatch(BaseModel):
     label: str | None = None
     role: Role | None = None
     motion: Motion | None = None
+    zoom: CameraZoom | None = None  # the camera's Motion: full, half or off (the mount's default until set)
 
 
 class ColorBody(BaseModel):

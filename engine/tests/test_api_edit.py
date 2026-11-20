@@ -719,7 +719,10 @@ def test_locks_and_set_camera_keep_their_effects(client, rig):
     t = base["edit"]["shots"][3]["start"] + 0.01
     v2 = ops(client, pid, {"op": "set_camera", "t": t, "camera_id": cams[0]}).json()
     assert fx_events(v2) == fx_events(base)
-    assert v2["edit"]["effects_hash"] == base["edit"]["effects_hash"]
+    # the hash moves with the lock only: a locked cut keeps the direction it was placed with
+    s3 = v2["edit"]["shots"][3]
+    assert s3["locked"] and s3["zoom_dir"] in ("in", "out")
+    assert all(s["zoom_dir"] is None for s in v2["edit"]["shots"] if not s["locked"] and s["motion"] is None)
 
 
 def test_set_camera_on_a_shot_with_no_camera_gives_it_exactly_one_motion_event(client, rig):
@@ -1203,7 +1206,8 @@ def test_set_motion_locks_the_cut_and_re_places_its_motion(client, rig):
     assert r.status_code == 200, r.text
     n = shots(r.json())[i]
     assert n["locked"] and n["motion"] == {"on": True, "intensity": 100}
-    assert [e["amount"] for e in n["effects"]] == [pytest.approx(0.12)]  # a cut's own Motion is absolute
+    # a cut's own Motion takes its part's factor, as every level does
+    assert len(n["effects"]) >= 1 and n["effects"][0]["amount"] == pytest.approx(0.12 * before["effects"][0]["amount"] / 0.06)
     assert (n["start"], n["end"], n["camera_id"]) == (before["start"], before["end"], before["camera_id"])
     assert shots(client.get(url(pid)).json())[i] == n
     off = shots(ops(client, pid, {"op": "set_motion", "t": _mid(before),

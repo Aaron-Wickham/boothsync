@@ -36,6 +36,7 @@ import { FramingSection } from "../components/clips/FramingSection";
 import { VerticalWindow } from "../components/clips/VerticalWindow";
 import { useVerticalMonitor } from "../lib/useVerticalMonitor";
 import { clipMasterGain, loopTime, type ClipTimes } from "../lib/clipPlayback";
+import { cameraZoomMap } from "../lib/cameraZoom";
 import { effectFrame } from "../lib/effects";
 import { StepTour } from "../components/StepTour";
 import { useSaveDefaults } from "../lib/useSaveDefaults";
@@ -210,6 +211,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the workspace: panel width, picture height, folded panels, which side (each step remembers its own)
   const ws = useWorkspaceLayout(step);
   const fps = project.settings.fps ?? DEFAULT_FPS;
+  // each camera's Motion zoom (Full / Half / Off): the Motion row and panel read it
+  const camZoom = useMemo(() => cameraZoomMap(project.cameras), [project.cameras]);
   const frame = fps.den / fps.num;
   const lanes = useMemo(() => laneData(project, jobs), [project, jobs]);
   const masterDuration = project.master_audio?.duration_s ?? 0;
@@ -1309,6 +1312,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               defaults={defaults}
               engineDown={engineDown}
               blockedId={blockedId}
+              project={project}
+              readOnly={readOnly}
             />
           )
         : step === "cuts" && editView?.edit
@@ -1332,7 +1337,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             />
           )
         : undefined,
-    [step, editView, project, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi, defaults],
+    [step, editView, project, readOnly, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi, defaults],
   );
   const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
   // the panel beside the video follows the step: Cuts the generator controls, Motion the Motion ladder, Clips the clip list
@@ -1455,6 +1460,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             fx={editView?.effects ?? null}
             data={mapData ?? null}
             edit={editView?.edit ?? null}
+            cams={camZoom}
             selection={editSel}
             onSelect={selectShots}
             onSeek={seekTo}
@@ -1721,7 +1727,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
       motion={
         clipView && (
-          <MotionPanel view={clipView} data={mapData ?? null} level={cuts.level} onLevel={cuts.setLevel} actions={clipActions} asker={asker} defaults={defaults} engineDown={readOnly} scope="clip" />
+          <MotionPanel view={clipView} data={mapData ?? null} level={cuts.level} onLevel={cuts.setLevel} actions={clipActions} asker={asker} defaults={defaults} engineDown={readOnly} scope="clip" project={project} readOnly={readOnly} />
         )
       }
     />

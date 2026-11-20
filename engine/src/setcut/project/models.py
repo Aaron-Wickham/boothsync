@@ -68,7 +68,10 @@ def _preset_role(value):
 Role = Annotated[
     str, BeforeValidator(_preset_role), StringConstraints(strip_whitespace=True, min_length=1, max_length=40)
 ]
-Motion = Literal["fixed", "mobile", "gimbal"]
+Motion = Literal["fixed", "mobile", "gimbal"]  # the camera's mount (the UI calls it "Mount")
+CameraZoom = Literal["full", "half", "off"]  # how much of the Motion zoom this camera's cuts take
+ZOOM_FACTOR: dict[str, float] = {"full": 1.0, "half": 0.5, "off": 0.0}
+MOUNT_ZOOM: dict[str, CameraZoom] = {"fixed": "full", "gimbal": "half", "mobile": "off"}
 
 
 class Camera(BaseModel):
@@ -76,7 +79,17 @@ class Camera(BaseModel):
     label: str
     role: Role = "other"
     motion: Motion = "fixed"
+    # the user's own zoom for this camera's cuts; None follows the mount (MOUNT_ZOOM)
+    zoom: CameraZoom | None = None
     recordings: list[Recording] = Field(default_factory=list)
+
+    def zoom_level(self) -> CameraZoom:
+        return self.zoom if self.zoom is not None else MOUNT_ZOOM.get(self.motion, "full")
+
+
+def camera_zoom(cameras: list[Camera]) -> dict[str, float]:
+    """Each camera's Motion multiplier (Full 1, Half 0.5, Off 0), by camera id."""
+    return {c.id: ZOOM_FACTOR[c.zoom_level()] for c in cameras}
 
 
 class SyncWindow(BaseModel):

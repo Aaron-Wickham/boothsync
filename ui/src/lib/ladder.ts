@@ -9,6 +9,7 @@ import { PART_KINDS } from "../api/types";
 import type { AnalysisData, Edit, EditSettings, EffectivePart, EffectiveSong, EffectSetting, EffectSettings, PartKind, Shot } from "../api/types";
 import { energyWord, kindDefault, OUTSIDE_RATE, scaleRate, whyCut } from "./editPanel";
 import { motionDirection } from "./effects";
+import { presetName } from "./motionPresets";
 import { dropNumber, kindWord, partSong, songName } from "./songMap";
 
 export type Level =
@@ -398,7 +399,7 @@ export function scopeWords(text: string, scope: LadderScope, a?: Data | null): s
   const names = [...ALL_KINDS.flatMap((k) => [kindName(k), `all ${kindPlural(k)}`]), ...(a?.songs ?? []).map((x, i) => songName(x, i))];
   for (const n of names.sort((x, y) => y.length - x.length)) {
     const e = escapeRe(n);
-    out = out.replace(new RegExp(`· from ${e}(?= ·|$)`, "g"), "· from whole clip").replace(new RegExp(`· ${e}: `, "g"), "· Whole clip: ");
+    out = out.replace(new RegExp(`· from ${e}(?= ·|$)`, "g"), "· from whole clip").replace(new RegExp(`· ${e}: `, "g"), "· Whole clip: ").replace(new RegExp(`^From ${e}: `), "From Whole clip: ");
   }
   return out;
 }
@@ -492,29 +493,36 @@ export function customMarks(s: EditSettings, edit: Shots | null, a: Data): Custo
 
 /**
  * Mirrors engine/src/setcut/edit/effects.py: the zoom at strength 100 on a drop, each part kind's factor
- * and the factor outside every part. Song and whole set strengths are scaled by the factor; cut, section
- * and kind strengths are absolute.
+ * and the factor outside every part. Every level's strength is scaled by the factor of the part it lands
+ * in, so a preset (Low / Medium / High) means the same zoom wherever it is set; the camera's zoom (Full /
+ * Half / Off, lib/cameraZoom) multiplies it on that camera's cuts.
  */
 export const MOTION_MAX = 0.12;
+/** the biggest zoom a preset reaches: High (75) on a drop, on a Full camera */
+export const MOTION_TOP = 0.75 * MOTION_MAX;
 export const PART_FACTOR: Record<PartKind, number> = { drop: 1, build: 0.85, hook: 0.75, verse: 0.6, groove: 0.6, mix: 0.5, intro: 0.45, breakdown: 0.4, outro: 0.4 };
 export const OUTSIDE_FACTOR = 0.5;
+
+/** Each camera's zoom multiplier by id (lib/cameraZoom cameraZoomMap); a camera not in it takes 1. */
+export type CamZoom = Record<string, number>;
+const camOf = (shot: Pick<Shot, "camera_id"> | null | undefined, cams?: CamZoom | null) => (shot?.camera_id != null && cams ? (cams[shot.camera_id] ?? 1) : 1);
 
 /** Where a Motion value comes from: the ladder's sources plus a cut's own. */
 export type MotionSource = Source | "cut";
 
 export interface MotionResult {
-  /** on/off and the strength shown at the level (at a section type, section or cut inherited from a
-   *  song or the whole set: that strength × the part factor, rounded) */
+  /** on/off and the preset stored at the level in force (the Segmented shows it) */
   setting: EffectSetting;
-  /** the zoom in whole %: strength × 12 / 100 (× the factor when inherited from song / whole set); 0 when off */
+  /** the zoom in whole %: strength × 12 / 100 × the part factor (× the camera's, on a cut); 0 when off */
   zoomPct: number;
   source: MotionSource;
   /** the level has its own value (the source line offers ↺ Reset) */
   own: boolean;
-  /** "Zoom in up to 6% on drops" (whole set, song), "Zoom in 5%", "Motion off", "Mixed" */
+  /** "In and out · up to 6% on drops" (whole set, song), "In and out · 4%" (a section type, section, range),
+   *  "Zoom in 4%" (a cut), "Motion off", "Mixed" */
   zoom: string;
-  /** the source line: "Motion: zoom in 5% · from All drops", "Motion off · from Whole set",
-   *  "Custom for Drop 2 · All drops: 40 · ↺ Reset"; "" at the whole set */
+  /** the source line: "From All drops: Medium", "From Whole set: Off",
+   *  "Custom for Drop 2 · All drops: Low · ↺ Reset"; "" at the whole set */
   text: string;
   /** a range whose sections differ */
   mixed?: boolean;
@@ -540,6 +548,7 @@ interface MotionHere {
 
 const LADDER: MotionSource[] = ["cut", "section", "kind", "song", "set"];
 const mid = (x: { start: number; end: number }) => (x.start + x.end) / 2;
+const factorOf = (part: EffectivePart | undefined) => (part ? (PART_FACTOR[part.kind] ?? OUTSIDE_FACTOR) : OUTSIDE_FACTOR);
 
 /** The last section override inside `p` holding Motion (the engine: the last override of a part wins). */
 const partMotion = (fx: EffectSettings, a: Data, p: EffectivePart): EffectSetting | null =>
@@ -550,18 +559,19 @@ const songMotion = (fx: EffectSettings, a: Data, song: EffectiveSong): EffectSet
 
 /**
  * The engine's motion_at for a point in `part` / `song`, starting below `after` (null: from the top;
- * "section": what a section falls back to on ↺ Reset). `cut` is the cut's own Motion, if any.
+ * "section": what a section falls back to on ↺ Reset). `cut` is the cut's own Motion, if any. The factor
+ * is the part's whatever the level.
  */
 function motionHere(fx: EffectSettings, a: Data, part: EffectivePart | undefined, song: EffectiveSong | undefined, after: MotionSource | null, cut?: EffectSetting | null, cutName = "Cut"): MotionHere {
   const allow = (l: MotionSource) => after == null || LADDER.indexOf(l) > LADDER.indexOf(after);
-  if (allow("cut") && cut != null) return { setting: cut, factor: 1, from: "cut", name: cutName };
+  const factor = factorOf(part);
+  if (allow("cut") && cut != null) return { setting: cut, factor, from: "cut", name: cutName };
   if (part) {
     const o = allow("section") ? partMotion(fx, a, part) : null;
-    if (o) return { setting: o, factor: 1, from: "section", name: sectionName(part, a) };
+    if (o) return { setting: o, factor, from: "section", name: sectionName(part, a) };
     const k = allow("kind") ? fx.kinds[part.kind] : undefined;
-    if (k) return { setting: k, factor: 1, from: "kind", name: kindName(part.kind) };
+    if (k) return { setting: k, factor, from: "kind", name: kindName(part.kind) };
   }
-  const factor = part ? (PART_FACTOR[part.kind] ?? OUTSIDE_FACTOR) : OUTSIDE_FACTOR;
   const so = allow("song") && song ? songMotion(fx, a, song) : null;
   if (so && song) return { setting: so, factor, from: "song", name: songLabel(a, song) };
   return { setting: fx.motion, factor, from: "set", name: "Whole set" };
@@ -574,46 +584,54 @@ export function motionAt(shot: Pick<Shot, "start" | "end" | "motion">, fx: Effec
   return { setting: r.setting, factor: r.factor, level: r.from };
 }
 
-/** The zoom amount z the engine places on this cut (0 when Motion is off there). */
-export function motionZoom(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data): number {
+/** The zoom amount z the engine places on this cut (0 when Motion is off there or its camera is set to Off). */
+export function motionZoom(shot: Pick<Shot, "start" | "end" | "motion" | "camera_id">, fx: EffectSettings, a: Data, cams?: CamZoom | null): number {
   const { setting, factor } = motionAt(shot, fx, a);
-  return setting.on && setting.intensity > 0 ? (setting.intensity / 100) * MOTION_MAX * factor : 0;
+  return setting.on && setting.intensity > 0 ? (setting.intensity / 100) * MOTION_MAX * factor * camOf(shot, cams) : 0;
 }
 
-const shownStrength = (m: MotionHere) => Math.round(m.setting.intensity * m.factor);
 /** on with strength 0 zooms nothing: the engine treats it as off, and so do the words */
 const active = (s: EffectSetting) => s.on && s.intensity > 0;
-/** strength × 12 / 100 × factor, in whole % (0 when off) */
-const zoomPctOf = (m: MotionHere) => (active(m.setting) ? Math.round(m.setting.intensity * m.factor * MOTION_MAX) : 0);
+/** strength × 12 / 100 × factor × camera, in whole % (0 when off) */
+const zoomPctOf = (m: MotionHere, cam = 1) => (active(m.setting) ? Math.round(m.setting.intensity * m.factor * MOTION_MAX * cam) : 0);
 /** "6%", or "under 1%" when there is a zoom that rounds to nothing */
-const pctWords = (pct: number, m: MotionHere) => (pct === 0 && active(m.setting) && m.setting.intensity * m.factor > 0 ? "under 1%" : `${pct}%`);
-/** "30", or "off" */
-const motionWord = (m: MotionHere) => (active(m.setting) ? String(shownStrength(m)) : "off");
+const pctWords = (pct: number, m: MotionHere, cam = 1) => (pct === 0 && active(m.setting) && m.setting.intensity * m.factor * cam > 0 ? "under 1%" : `${pct}%`);
+const CAM_OFF = "No zoom · camera set to Off";
 
 /**
  * The Motion row's words for one cut: what it zooms and where that comes from ("Zoom in 6% · from All
  * drops", "Motion off · from Song 2", "Zoom in 2% · this cut's own").
  */
-export function cutMotionLine(shot: Pick<Shot, "start" | "end" | "motion">, fx: EffectSettings, a: Data, dir: "in" | "out" = "in"): string {
+export function cutMotionLine(shot: Pick<Shot, "start" | "end" | "motion" | "camera_id">, fx: EffectSettings, a: Data, dir: "in" | "out" = "in", cams?: CamZoom | null): string {
   const m = mid(shot);
   const here = motionHere(fx, a, owner(a.parts, m), owner(a.songs, m), null, shot.motion);
-  const what = active(here.setting) ? `Zoom ${dir} ${pctWords(zoomPctOf(here), here)}` : "Motion off";
+  const cam = camOf(shot, cams);
+  if (active(here.setting) && cam <= 0) return CAM_OFF;
+  const what = !active(here.setting) ? "Motion off" : `Zoom ${dir} ${pctWords(zoomPctOf(here, cam), here, cam)}`;
   return here.from === "cut" ? `${what} · this cut's own` : `${what} · from ${here.name}`;
 }
 
-/** A level's result. `upTo`: whole set and song show their stored strength and the zoom on drops. */
-function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, upTo = false, dir: "in" | "out" = "in"): MotionResult {
-  const shown = upTo ? { ...m, factor: 1 } : m;
-  const zoomPct = zoomPctOf(shown);
-  const on = m.setting.on;
+/** How a level's zoom line reads: whole set and song "up to N% on drops", a stretch of cuts "In and out", one cut its own direction. */
+type Shown = "upTo" | "many" | "cut";
+
+/** A level's result. */
+function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere } | null, shown: Shown, dir: "in" | "out" = "in", cam = 1): MotionResult {
+  const at = shown === "upTo" ? { ...m, factor: 1 } : m;
+  const c = shown === "cut" ? cam : 1;
+  const zoomPct = zoomPctOf(at, c);
   const live = active(m.setting);
-  const zoom = !live ? "Motion off" : upTo ? `Zoom in up to ${pctWords(zoomPct, shown)} on drops` : `Zoom ${dir} ${pctWords(zoomPct, shown)}`;
-  const text = own
-    ? customLine(own.levelName, own.next, motionWord(own.next))
-    : !live
-      ? `Motion off · from ${m.name}`
-      : `Motion: zoom ${dir} ${upTo ? "up to " : ""}${pctWords(zoomPct, shown)} · from ${m.name}`;
-  return { setting: { on, intensity: shownStrength(shown) }, zoomPct, source: m.from, own: own != null, zoom, text };
+  const pct = pctWords(zoomPct, at, c);
+  const zoom = !live
+    ? "Motion off"
+    : shown === "upTo"
+      ? `In and out · up to ${pct} on drops`
+      : shown === "many"
+        ? `In and out · ${pct}`
+        : c <= 0
+          ? CAM_OFF
+          : `Zoom ${dir} ${pct}`;
+  const text = own ? customLine(own.levelName, own.next, presetName(own.next.setting)) : `From ${m.name}: ${presetName(m.setting)}`;
+  return { setting: { on: m.setting.on, intensity: m.setting.intensity }, zoomPct, source: m.from, own: own != null, zoom, text };
 }
 
 /** A section shows the value at its midpoint (where an override keyed inside it, or its song, is found). */
@@ -621,7 +639,7 @@ const sectionHere = (fx: EffectSettings, a: Data, p: EffectivePart, after: Motio
 
 function sectionMotion(fx: EffectSettings, a: Data, p: EffectivePart): MotionResult {
   const m = sectionHere(fx, a, p);
-  return m.from === "section" ? motionResult(m, { levelName: sectionName(p, a), next: sectionHere(fx, a, p, "section") }) : motionResult(m, null);
+  return m.from === "section" ? motionResult(m, { levelName: sectionName(p, a), next: sectionHere(fx, a, p, "section") }, "many") : motionResult(m, null, "many");
 }
 
 /** Whether a song with its own Motion holds a section of this kind. */
@@ -633,33 +651,34 @@ const songsSetOwnMotion = (k: PartKind, fx: EffectSettings, a: Data) =>
   });
 
 /**
- * The Motion a level shows and where it comes from. Whole set and song show their stored strength
- * ("Zoom in up to N% on drops"); a section type, section and cut show what applies there. A section
- * type with nothing stored shows the whole set's strength × its factor (no song context at a kind).
- * A level with its own value reads "Custom for … · {next level}: {its value} · ↺ Reset".
+ * The Motion a level shows and where it comes from: the preset in force there (Off / Low / Medium / High)
+ * and its zoom. Whole set and song read "In and out · up to N% on drops"; a section type, section and
+ * range "In and out · N%" (N: the preset × the part's factor); a cut its own direction, × its camera's
+ * zoom (`cams`). A section type with nothing stored shows the whole set's preset (no song context at a
+ * kind). A level with its own value reads "Custom for … · {next level}: {its preset} · ↺ Reset".
  */
-export function effectiveMotion(level: Level, fx: EffectSettings, a: Data, edit: Shots | null): MotionResult {
+export function effectiveMotion(level: Level, fx: EffectSettings, a: Data, edit: Shots | null, cams?: CamZoom | null): MotionResult {
   const set: MotionHere = { setting: fx.motion, factor: 1, from: "set", name: "Whole set" };
   switch (level.kind) {
     case "set":
-      return { ...motionResult(set, null, true), text: "" };
+      return { ...motionResult(set, null, "upTo"), text: "" };
     case "kind": {
       const k = level.part;
       const next: MotionHere = { ...set, factor: PART_FACTOR[k] };
       const own = fx.kinds[k];
-      if (own) return motionResult({ setting: own, factor: 1, from: "kind", name: kindName(k) }, { levelName: `all ${kindPlural(k)}`, next });
-      const r = motionResult(next, null);
+      if (own) return motionResult({ setting: own, factor: PART_FACTOR[k], from: "kind", name: kindName(k) }, { levelName: `all ${kindPlural(k)}`, next }, "many");
+      const r = motionResult(next, null, "many");
       return songsSetOwnMotion(k, fx, a) ? { ...r, note: "Some songs set their own Motion" } : r;
     }
     case "song": {
       const song = a.songs.find((x) => x.id === level.songId);
       const own = song ? songMotion(fx, a, song) : null;
-      if (own && song) return motionResult({ setting: own, factor: 1, from: "song", name: songLabel(a, song) }, { levelName: songLabel(a, song), next: set }, true);
-      return motionResult(set, null, true);
+      if (own && song) return motionResult({ setting: own, factor: 1, from: "song", name: songLabel(a, song) }, { levelName: songLabel(a, song), next: set }, "upTo");
+      return motionResult(set, null, "upTo");
     }
     case "section": {
       const p = partById(a, level.partId);
-      return p ? sectionMotion(fx, a, p) : motionResult(set, null, true);
+      return p ? sectionMotion(fx, a, p) : motionResult(set, null, "upTo");
     }
     case "cut": {
       const shot = edit ? shotAtT(edit.shots, level.t) : null;
@@ -668,19 +687,25 @@ export function effectiveMotion(level: Level, fx: EffectSettings, a: Data, edit:
       const song = shot ? owner(a.songs, m) : containing(a.songs, m);
       const here = motionHere(fx, a, part, song, null, shot?.motion, shot && edit ? cutLabel(shot, edit) : "Cut");
       const dir = motionDirection(shot) ?? "in"; // a cut's own direction; levels above describe strength
-      if (here.from !== "cut") return motionResult(here, null, false, dir);
-      return motionResult(here, { levelName: here.name, next: motionHere(fx, a, part, song, "cut") }, false, dir);
+      const cam = camOf(shot, cams);
+      if (here.from !== "cut") return motionResult(here, null, "cut", dir, cam);
+      return motionResult(here, { levelName: here.name, next: motionHere(fx, a, part, song, "cut") }, "cut", dir, cam);
     }
     case "range": {
       const parts = rangeTargets(level, a);
-      if (!parts.length) return effectiveMotion({ kind: "cut", t: Math.min(level.start, level.end) }, fx, a, null);
-      const all = parts.map((p) => motionResult(sectionHere(fx, a, p), null));
+      if (!parts.length) return effectiveMotion({ kind: "cut", t: Math.min(level.start, level.end) }, fx, a, null, cams);
+      const all = parts.map((p) => motionResult(sectionHere(fx, a, p), null, "many"));
       const first = all[0];
-      if (all.every((x) => x.text === first.text)) return first;
-      const same = (x: MotionResult) => x.setting.on === first.setting.on && x.setting.intensity === first.setting.intensity && x.zoomPct === first.zoomPct;
+      const same = (x: MotionResult) => x.setting.on === first.setting.on && x.setting.intensity === first.setting.intensity;
       if (!all.every(same)) return { ...first, source: "section", zoom: "Mixed", text: "Mixed", mixed: true };
+      // one preset over section types of different factors: its zoom runs from the smallest to the biggest
+      const pcts = all.map((x) => x.zoomPct);
+      const lo = Math.min(...pcts);
+      const hi = Math.max(...pcts);
+      const zoom = lo === hi || first.zoom === "Motion off" ? first.zoom : `In and out · ${lo}–${hi}%`;
+      if (all.every((x) => x.text === first.text)) return { ...first, zoomPct: hi, zoom };
       const several = { ...sectionHere(fx, a, parts[0]), from: "section" as const, name: "several levels" };
-      return motionResult(several, null);
+      return { ...motionResult(several, null, "many"), zoomPct: hi, zoom };
     }
   }
 }

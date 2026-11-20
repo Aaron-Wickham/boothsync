@@ -125,7 +125,7 @@ describe("Motion section", () => {
     expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
     expect(await opt("Medium")).toBeChecked();
     expect(e.getAllByTestId("fx-motion")).toHaveLength(1);
-    expect(e.getByText("Zoom in up to 6% on drops")).toBeInTheDocument();
+    expect(e.getByText("In and out · up to 6% on drops")).toBeInTheDocument();
     expect(e.queryByRole("slider")).toBeNull();
     expect(e.queryByRole("switch")).toBeNull();
     expect(await eye()).toHaveAttribute("aria-checked", "true");
@@ -160,7 +160,7 @@ describe("Motion section", () => {
     fireEvent.click(await opt("High"));
     await waitFor(() => expect(a.patchEffects).toHaveBeenCalledTimes(1));
     expect(a.patchEffects).toHaveBeenCalledWith("p1", { motion: { on: true, intensity: 75 } });
-    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion strength 75."));
+    await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Motion high."));
   });
 
   it("an arrow key on the row picks the next preset at once", async () => {
@@ -173,8 +173,8 @@ describe("Motion section", () => {
   it("a strength that is no preset shows as its own option", async () => {
     a.getEdit.mockResolvedValue(mkView(BASE, { ...FX, motion: { on: true, intensity: 40 } }));
     renderScreen();
-    expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "40", "Medium", "High"]);
-    expect(await opt("40")).toBeChecked();
+    expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Custom", "Medium", "High"]);
+    expect(await opt("Custom")).toBeChecked();
   });
 
   it("undo puts the previous Motion setting back", async () => {
