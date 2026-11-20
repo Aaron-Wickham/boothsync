@@ -224,6 +224,17 @@ def test_clearing_overlap_restores_the_status_from_before_it():
     assert cleared.status == "ok" and cleared.reasons == []
 
 
+def test_needs_review_without_a_warn_reason_falls_back_after_a_decision():
+    # e.g. Undo of an Accept restored needs_review after the overlap it was about went away
+    cam, sync = _clock_placed_short(_cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 5.0, 500.0, 0.5)))
+    sync["b"] = sync["b"].model_copy(update={"status": "needs_review", "decision_rev": 2})
+    assert review_camera(cam, sync)["b"].status == "ok"
+    sync["b"] = sync["b"].model_copy(update={"reasons": []})  # no reason at all, but decided on
+    assert review_camera(cam, sync)["b"].status == "ok"
+    sync["b"] = sync["b"].model_copy(update={"decision_rev": 0})  # undecided and reasonless: an old result's doubt
+    assert review_camera(cam, sync)["b"].status == "needs_review"
+
+
 def test_needs_review_always_keeps_a_warn_reason_after_overlap_clears():
     cases = [
         _cam(("a", "A.mp4", 100.0, 0.0, 0.9), ("b", "B.mp4", 82.0, 50.0, 0.4)),

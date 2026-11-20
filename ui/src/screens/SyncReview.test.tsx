@@ -1098,6 +1098,35 @@ describe("Sync review: review fixes", () => {
     expect(item).toHaveAccessibleDescription("Nothing to sync: every recording is set by hand.");
   });
 
+  it("keeps Sync all again off while the master is offline, and says why", async () => {
+    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    renderScreen();
+    const item = await syncAllAgain();
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleDescription("Master audio is offline. Connect its drive.");
+  });
+
+  it("keeps Sync this recording again off while the master or the recording is offline, and says why", async () => {
+    a.getProject.mockResolvedValue(set012({ master_offline: true }));
+    const { unmount } = renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Recording actions" }));
+    let item = screen.getByRole("menuitem", { name: "Sync this recording again…" });
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleDescription("Master audio is offline. Connect its drive.");
+    unmount();
+
+    const base = set012();
+    a.getProject.mockResolvedValue(set012({ cameras: base.cameras.map((c) => ({ ...c, recordings: c.recordings.map((r) => (r.id === "r1" ? { ...r, offline: true } : r)) })) }));
+    renderScreen("/p/p1/sync?rec=r1");
+    await screen.findByRole("button", { name: "Play" });
+    await userEvent.click(within(inspector()).getByRole("button", { name: "Recording actions" }));
+    item = screen.getByRole("menuitem", { name: "Sync this recording again…" });
+    expect(item).toBeDisabled();
+    expect(item).toHaveAccessibleDescription("This recording is offline. Connect its drive.");
+    expect(a.resyncOne).not.toHaveBeenCalled();
+  });
+
   it("names the trace that failed and keeps the waveform", async () => {
     a.waveform.mockImplementation(async (_p, source) => {
       if (source === "master") return { peaks: [0, 0.5] };

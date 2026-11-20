@@ -176,6 +176,8 @@ export default function SyncReview() {
     ? "Read-only until the engine is back."
     : !project.master_audio
       ? null // the notice below says what to do
+      : project.master_offline
+        ? "Master audio is offline. Connect its drive."
       : syncActive
         ? null // the button says "Sync running…"
         : plan.count === 0
@@ -294,7 +296,7 @@ export default function SyncReview() {
   const nextRow = nextId ? rows.find((r) => r.recording.id === nextId) : undefined;
   const next = nextRow ? { id: nextRow.recording.id, label: `${nextRow.camera.label} · ${stemText(recordingLabel(nextRow.recording, nextRow.camera, project))}` } : null;
   const blockedReason = continueMode === "blocked" && step.reason ? step.reason : null;
-  const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || plan.count === 0;
+  const syncAllDisabled = readOnly || rerunBusy || syncActive || !project.master_audio || project.master_offline || plan.count === 0;
   // the header's own Sync all: once anything has a result, or while never-synced recordings wait and the strip
   // doesn't already offer Sync all (e.g. a failed one holds the strip); never two Sync all buttons at once
   const headerSync = anyResult || (notSynced > 0 && step.action !== "sync");

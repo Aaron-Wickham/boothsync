@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
+import time
 
+import setcut.api.services as services_mod
+from conftest import make_wav, noise_bursts
 from setcut.project.models import Project, SyncResult
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
@@ -91,3 +95,49 @@ def test_project_json_without_master_fields_still_loads(client, media, tmp_path)
     pj.write_text(json.dumps(data))
     res = project(client, pid)["sync"][rec_id]
     assert res["status"] == "manual" and res["master_path"] is None and res["master_mtime_ns"] is None
+
+
+def test_same_path_master_reexported_mid_sync_is_not_left_pending(client, media, monkeypatch):
+    # The DJ re-exports the master to the same file and sets it again while the first sync
+    # runs. The first job (same path, older mtime) must not store its result, or the second
+    # job's "unchanged since submit" check drops the fresh one and the recording stays
+    # pending for good.
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+
+    gates = [threading.Event(), threading.Event()]
+    calls: list[int] = []
+    real = services_mod.sync_recording
+
+    def gated(*a, **k):
+        i = len(calls)
+        calls.append(i)
+        if i < 2:
+            gates[i].wait(30)
+        return real(*a, **k)
+
+    monkeypatch.setattr(services_mod, "sync_recording", gated)
+
+    def sync_jobs():
+        return [j for j in client.get(f"/api/projects/{pid}/jobs").json() if j["kind"] == "sync"]
+
+    try:
+        client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+        wait_for(lambda: len(calls) >= 1, "first sync running")
+        make_wav(master.parent, master.name, noise_bursts(12, 48000, seed=3) * 0.9)
+        os.utime(master, ns=(time.time_ns(), time.time_ns() + 10**9))
+        client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
+        gates[0].set()  # the old master's job finishes first
+        wait_for(lambda: any(j["status"] == "done" for j in sync_jobs()), "first sync done")
+        gates[1].set()
+        wait_for(lambda: len(sync_jobs()) == 2 and all(j["status"] in ("done", "failed") for j in sync_jobs()),
+                 "both syncs done")
+    finally:
+        for g in gates:
+            g.set()
+    res = project(client, pid)["sync"][rec["id"]]
+    assert res["status"] != "pending"
+    assert res["master_mtime_ns"] == master.stat().st_mtime_ns

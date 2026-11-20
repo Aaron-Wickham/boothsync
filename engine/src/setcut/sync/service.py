@@ -33,6 +33,7 @@ PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
 MIN_INLIER_WINDOWS = 5
+SILENT_DBFS = -60.0  # loudest second below this: a muted or dead mic, nothing to match
 
 # -- mapping ---------------------------------------------------------------
 
@@ -117,10 +118,47 @@ def _finite(x: float, default: float = 0.0) -> float:
     return max(-PEAK_RATIO_CAP, min(PEAK_RATIO_CAP, x))
 
 
+def _silent(audio: np.ndarray, sr: int) -> bool:
+    """True when not even the loudest second reaches SILENT_DBFS (or there is no audio)."""
+    block = max(1, sr)
+    chunk = block * 60  # a minute at a time: no full-length float64 copy of a long master
+    loudest = 0.0
+    for i in range(0, len(audio), chunk):
+        x = np.nan_to_num(audio[i : i + chunk].astype(np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+        n = len(x) // block * block
+        blocks = x[:n].reshape(-1, block) if n else x[None, :]
+        loudest = max(loudest, float(np.sqrt(np.mean(blocks * blocks, axis=1)).max()))
+    return loudest < 10 ** (SILENT_DBFS / 20)
+
+
+def _no_usable_audio(detail: str) -> SyncResult:
+    """manual_required with the reason the row and inspector show (as for no audio track)."""
+    return SyncResult(
+        offset_s=0.0,
+        drift_ppm=0.0,
+        confidence=0.0,
+        status="manual_required",
+        reasons=[SyncReason(code="no_audio", short="No usable audio", detail=detail, level="warn")],
+    )
+
+
 def sync_arrays(
     master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn
 ) -> SyncResult:
-    """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`)."""
+    """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`).
+
+    Silent audio on either side has nothing to match: any offset found would be made up, so
+    the result is manual_required rather than a guess the user could accept."""
+    if _silent(rec, sr):
+        return _no_usable_audio(
+            "This recording's audio is silent, so it can't be matched to the master. "
+            "Set its offset by hand."
+        )
+    if _silent(master, sr):
+        return _no_usable_audio(
+            "The master is silent, so nothing can be matched to it. "
+            "Check the master, or set this offset by hand."
+        )
     on_progress(0.0, "coarse alignment")
     coarse, peak_ratio = coarse_offset(master, rec, sr)
     coarse = _finite(coarse)
@@ -164,6 +202,12 @@ def sync_arrays(
 
     n_inliers = sum(inliers)
     n = len(windows)
+    if n and max(w[2] for w in windows) <= 0 and peak_ratio <= 1.0:
+        # No positive score anywhere, coarse or fine: the "offset" is wherever argmax fell.
+        return _no_usable_audio(
+            f"None of the {n} spots checked found this audio in the master. "
+            "Set its offset by hand."
+        )
     reasons: list[SyncReason] = []
     if n and confidence < MIN_CONFIDENCE:  # with no check points, few_check_points says it
         reasons.append(

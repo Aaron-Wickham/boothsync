@@ -10,6 +10,7 @@ import {
   driftFrames,
   driftText,
   frameS,
+  lacksAudioTrack,
   nudgeQueue,
   checkText,
   detailsRows,
@@ -373,6 +374,12 @@ describe("plain words", () => {
     const silent = rec("r2", { media: [{ ...rec("x").media[0], has_audio: false }] });
     expect(checkText(R("manual_required"), silent, P)).toBe("No sound on this camera");
     expect(checkText(R("manual_required"), rec("r3"), P)).toBe("");
+    // as the engine: any file without audio, not just the first
+    const m0 = rec("x").media[0];
+    const laterSilent = rec("r4", { media: [m0, { ...m0, has_audio: false }] });
+    expect(lacksAudioTrack(laterSilent)).toBe(true);
+    expect(checkText(R("manual_required"), laterSilent, P)).toBe("No sound on this camera");
+    expect(lacksAudioTrack(rec("r5"))).toBe(false);
   });
   it("movedText", () => {
     const f = 1001 / 30000;

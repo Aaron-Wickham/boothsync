@@ -470,8 +470,10 @@ class Services:
                     find_recording(p, rec_id)
                 except KeyError:
                     return  # removed while syncing
-                if p.master_audio is None or p.master_audio.path != master_path:
-                    return  # master changed: a newer job owns this recording
+                if p.master_audio is None or master_stamp(p.master_audio) != stamp:
+                    # master changed (another file, or the same one re-exported): a newer job
+                    # owns this recording
+                    return
                 if _sync_stamp(p.sync.get(rec_id)) != before:
                     return  # user decision (or newer result) since submit
                 p.sync[rec_id] = result
