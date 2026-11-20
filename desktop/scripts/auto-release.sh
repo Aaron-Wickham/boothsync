@@ -92,11 +92,12 @@ if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW
 fi
 
 # ---- 2. this Mac's MultiCut ----------------------------------------------------------------------------
-if [[ "$FORCE" == "--force" || ( "$(git -C "$APPDIR" rev-parse HEAD)" != "$NEW" && "$(cat "$STATE/app-failed" 2>/dev/null)" != "$NEW" ) ]]; then
+# what's installed is recorded when it's installed (the copy itself may already sit on main: a fresh setup)
+if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/app-installed" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/app-failed" 2>/dev/null)" != "$NEW" ) ]]; then
   if pgrep -qf "MultiCut.app/Contents/MacOS/MultiCut"; then
     say "MultiCut is open: it moves to $VERSION once it's closed"
   elif checkout "$APPDIR" && (cd "$APPDIR/desktop" && MULTICUT_VERSION="$VERSION" npm run install-local); then
-    rm -f "$STATE/app-failed"
+    echo "$NEW" >"$STATE/app-installed"; rm -f "$STATE/app-failed"
     say "this Mac's MultiCut is on $VERSION"
     notify "MultiCut updated to $VERSION" "Open it as usual."
   else
