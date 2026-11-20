@@ -140,6 +140,13 @@ describe("Tracklist", () => {
     rerender(<TracklistPanel project={p} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
     expect(screen.getByRole("status")).toHaveTextContent("Finding TTML · 40%");
     expect(screen.getByRole("button", { name: "Finding…" })).toBeDisabled();
+    // a list being found stays as it is: no Edit or Remove until the finding is done
+    const finding = project({ master_audio: { path: "/m.wav" } as never, tracklist: list() });
+    rerender(<TracklistPanel project={finding} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Tracklist actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Edit…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Remove tracklist" })).toBeDisabled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const done = project({ master_audio: { path: "/m.wav" } as never, tracklist: list({ tracks: [
       { artist: "K.ONE", title: "TTML", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
       { artist: "B", title: "y", t: null, file: "/x/y.mp3", found_t: 100, found_by: "file" },

@@ -54,6 +54,34 @@ def test_cameras_by_subfolder_master_by_name_and_tracks(tmp_path):
     assert sorted(p.rsplit("/", 1)[-1] for p in plan["tracks"]) == ["Master.wav", "Song A.wav", "Song B.wav"]
 
 
+def test_a_track_files_mix_in_its_name_never_makes_it_the_master(tmp_path):
+    root = tmp_path / "set"
+    wav(root, "Jaycon live.wav", 9)
+    wav(root / "Tracks", "Southpoint_SHUFFA - Mix & Blend.wav", 3.6)  # "Mix", but a third of the set's length
+    wav(root / "Tracks", "Ollie Lishman - DROP IT DOWN (Extended Mix).wav", 8)  # long, but "Mix" in brackets
+    plan = sort_folder(root)
+    assert plan["master"]["path"].endswith("Jaycon live.wav")
+    assert len(plan["tracks"]) == 1  # the 8 s one is past TRACK_MAX_S here: left out, counted
+
+
+def test_folders_with_nothing_to_import_are_named_with_why(tmp_path):
+    root = tmp_path / "set"
+    wav(root, "Master.wav", 7)
+    (root / "#013 Clips").mkdir()
+    (root / "Notes").mkdir()
+    (root / "Notes" / "readme.txt").write_text("x")
+    (root / "Empty" / "deeper").mkdir(parents=True)  # named once, not each subfolder
+    (root / "proxies").mkdir()
+    (root / "proxies" / "a.mp4").write_bytes(b"")
+    vid(root / "GOPRO 1", "GX010021.MP4")
+    (root / "GOPRO 1" / "LRV").mkdir()
+    assert sort_folder(root)["skipped"] == [
+        {"folder": "#013 Clips", "reason": "empty"}, {"folder": "Empty", "reason": "empty"},
+        {"folder": "GOPRO 1/LRV", "reason": "empty"}, {"folder": "Notes", "reason": "no audio or video"},
+        {"folder": "proxies", "reason": "not read"},
+    ]
+
+
 def test_flat_folder_splits_cameras_by_picture_and_takes_the_longest_audio(tmp_path):
     root = tmp_path / "set"
     wav(root, "audio-a.wav", 7)

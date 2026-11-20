@@ -92,6 +92,41 @@ def test_match_files_places_the_file_on_its_list_track_and_adds_unknown_files(ma
         T.match_files(tl, [str(set_file)], set_file, beats)
 
 
+def test_an_unplayed_file_adds_no_track_and_another_copy_of_a_track_is_found_once(made, tmp_path):
+    _, _, beats, b_file, set_file = made
+    b_again = piece(2, 160, BPM / 1.03)
+    flac = write(tmp_path / "Artist B - Middle Song.flac", b_again)  # the same track as a FLAC: looked for once
+    copy = write(tmp_path / "middle song bounce.wav", b_again)  # pairs with no track: but it plays where B does
+    unplayed = write(tmp_path / "Nobody - Unplayed Song.wav", piece(9, 160))
+    files = [str(b_file), str(flac), str(copy), str(unplayed)]
+    listed = [("A", "First"), ("Artist B", "Middle Song"), ("C", "Last")]
+    tl = Tracklist(tracks=[Track(artist=a, title=t) for a, t in listed])
+    out = T.match_files(tl, files, set_file, beats)
+    assert [(t.artist, t.title) for t in out.tracks] == listed  # as many tracks as songs: the song map holds
+    assert out.tracks[1].found_by == "file" and out.tracks[1].file == str(b_file)
+    alone = T.match_files(None, files, set_file, beats)
+    assert [(t.artist, t.title) for t in alone.tracks] == [("Artist B", "Middle Song")]
+    with pytest.raises(ValueError, match="None of those tracks play"):
+        T.match_files(None, [str(unplayed)], set_file, beats)
+
+
+def tagged(path, artist, title):
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=11025:cl=mono",
+                    "-t", "0.2", "-metadata", f"artist={artist}", "-metadata", f"title={title}", str(path)], check=True)
+    return path
+
+
+def test_a_title_that_repeats_its_artist_drops_it_and_a_number_in_a_name_stays(tmp_path):
+    assert T.read_tags(tagged(tmp_path / "z.mp3", "ZUKE", "ZUKE - San Andreas Dub [FREE DOWNLOAD]")) == ("ZUKE", "San Andreas Dub [FREE DOWNLOAD]")
+    assert T.read_tags(tagged(tmp_path / "s.mp3", "SKEPTIC", "Skeptic – Jump Around")) == ("SKEPTIC", "Jump Around")
+    # another artist in the title is the track's own (a label uploaded it): kept as it is
+    assert T.read_tags(tagged(tmp_path / "h.mp3", "Hot Meal Records", "Ollie Lishman - DROP IT DOWN")) == ("Hot Meal Records", "Ollie Lishman - DROP IT DOWN")
+    named = {n: T.read_tags(write(tmp_path / n, np.zeros(SR // 10, np.float32))) for n in
+             ("2 Unlimited - No Limit.wav", "808 State - Pacific State.wav", "01 Song.wav", "3. A - B.wav", "12) C - D.wav", "07 - E - F.wav")}
+    assert named == {"2 Unlimited - No Limit.wav": ("2 Unlimited", "No Limit"), "808 State - Pacific State.wav": ("808 State", "Pacific State"),
+                     "01 Song.wav": (None, "Song"), "3. A - B.wav": ("A", "B"), "12) C - D.wav": ("C", "D"), "07 - E - F.wav": ("E", "F")}
+
+
 def test_every_track_found_sets_the_songs_between_them():
     st = make_stored(song_bounds=())
     tl = Tracklist(tracks=[Track(title="Two", found_t=bar_t(40), found_end=bar_t(70), found_by="file"),

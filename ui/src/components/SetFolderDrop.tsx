@@ -225,6 +225,9 @@ export default function SetFolderDrop({
               .
             </p>
           )}
+          {plan.skipped && plan.skipped.length > 0 && (
+            <p className="hint">Skipped: {plan.skipped.map((s) => `${s.folder} (${s.reason})`).join(", ")}</p>
+          )}
           <div className="row">
             <button type="button" className="btn ghost" disabled={starting} onClick={() => setPlan(null)}>
               Choose another folder
