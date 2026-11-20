@@ -146,13 +146,19 @@ async function reveal(what) {
   else shell.showItemInFolder(p.folder);
 }
 
-function whatsNew(parent = win) {
+const RELEASES_PAGE = "https://github.com/Aaron-Wickham/multicut-releases/releases";
+
+/** This version's notes: the same ones as its release on GitHub (the auto-release writes whatsnew.json into each build). */
+async function whatsNew(parent = win) {
   const w = JSON.parse(fs.readFileSync(path.join(__dirname, "whatsnew.json"), "utf8"));
-  dialog.showMessageBox(parent ?? undefined, {
+  const { response } = await dialog.showMessageBox(parent ?? undefined, {
     message: `What's new in MultiCut ${app.getVersion()}`,
     detail: w.items.map((x) => `• ${x}`).join("\n\n"),
-    buttons: ["OK"],
+    buttons: ["OK", "All Releases"],
+    defaultId: 0,
+    cancelId: 0,
   });
+  if (response === 1) shell.openExternal(RELEASES_PAGE);
 }
 
 function openSettings() {

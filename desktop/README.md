@@ -103,6 +103,12 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
    runs from the folder code is written in, so it never runs unmerged work, and it doesn't show the
    download prompt (it updates itself).
 
+**One set of notes, everywhere**: each release's notes are the titles of the pull requests merged since the
+last one (`scripts/release-notes.js`). The same notes go on the release in multicut-releases, in
+`latest.json` (the update prompt), on a matching release in this repo (same version, tagged on the commit
+it was built from, linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's
+New. The committed `whatsnew.json` is only what a copy run from source shows.
+
 A release takes about 2 minutes when the engine hasn't changed (the frozen engine and the models are
 reused, keyed by the engine's committed code and lock file), about 3 when it has, plus the ~520 MB upload.
 A notification says when a version is out or a build failed; details in `~/.multicut/auto-release.log`.
