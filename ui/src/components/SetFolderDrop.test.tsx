@@ -85,6 +85,12 @@ describe("SetFolderDrop", () => {
     expect(region.getByText(/1 long audio file left out/)).toBeInTheDocument();
   });
 
+  it("names the folders it skipped, and why, in one line", async () => {
+    a.sortFolder.mockResolvedValue({ ...plan, skipped: [{ folder: "#013 Clips", reason: "empty" }, { folder: "Notes", reason: "no audio or video" }] });
+    const { region } = await showPlan();
+    expect(region.getByText("Skipped: #013 Clips (empty), Notes (no audio or video)")).toBeInTheDocument();
+  });
+
   it("starts the import: the master first, then each ticked camera with its files, then the tracks", async () => {
     const { region, changed } = await showPlan();
     await userEvent.click(region.getByRole("button", { name: "Start import" }));

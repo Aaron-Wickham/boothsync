@@ -340,10 +340,13 @@ export function startsText(offsetS: number): string {
 /** The inspector sentence. */
 export const startsSentence = (offsetS: number): string => `This camera starts ${startsText(offsetS).replace(/^With/, "with")}`;
 
+/** A file of the recording has no audio track: the engine can't sync it at all (sync_recording), whichever file it is. */
+export const lacksAudioTrack = (rec: Recording): boolean => rec.media.some((m) => !m.has_audio);
+
 /** The one line a row shows under its name. */
 export function checkText(result: SyncResult | undefined, rec: Recording | undefined, project: Project): string {
   if (!result) return "";
-  if (result.status === "manual_required" && rec?.media[0]?.has_audio === false) return "No sound on this camera";
+  if (result.status === "manual_required" && rec && lacksAudioTrack(rec)) return "No sound on this camera";
   const warn = openWarn(result);
   if (warn) return reasonText(warn, project);
   if (result.status === "ok") return result.decision_rev > 0 ? "Checked by you" : "Sounds right";

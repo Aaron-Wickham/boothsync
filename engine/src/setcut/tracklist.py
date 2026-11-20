@@ -30,7 +30,7 @@ import urllib.request
 import numpy as np
 
 from setcut import soundcloud
-from setcut.project.models import Track, Tracklist
+from setcut.project.models import Track, Tracklist, track_name
 
 MAX_TRACKS = 200
 MAX_TEXT = 40_000
@@ -375,14 +375,43 @@ def make_tracklist(text: str | None, url: str | None) -> Tracklist:
     raise TracklistError("Paste the tracklist, or a SoundCloud playlist link.")
 
 
+_BLANK = Track(title="")
+# what a track brought from SoundCloud or its own file (setcut.trackfiles), and where it was found
+KEPT_FIELDS = ("duration_s", "waveform", "found_t", "found_end", "found_score", "found_by", "file", "heard",
+               "drops", "sung", "vocals_checked")
+
+
+def _key(t: Track) -> str:
+    """A track as the list names it ("ZUKE – San Andreas Dub" and "ZUKE - ZUKE - San Andreas Dub" are one)."""
+    return track_name(t.artist, t.title).casefold()
+
+
 def keep_waveforms(new: Tracklist, old: Tracklist | None) -> Tracklist:
-    """`new` with each track's SoundCloud length and waveform carried over from `old` when the same
-    artist and title are there (editing a list read from SoundCloud as text keeps what it brought)."""
+    """`new` with each track's SoundCloud length and waveform, its file and where it was found
+    (KEPT_FIELDS) carried over from `old` when the same artist and title are there: editing a list
+    as text, even unchanged, keeps what its tracks brought and where they play."""
     if old is None:
         return new
-    by = {((t.artist or "").lower(), t.title.lower()): t for t in old.tracks if t.waveform}
+    by: dict = {}
+    for t in old.tracks:
+        by.setdefault(_key(t), t)
     tracks = []
     for t in new.tracks:
-        o = by.get(((t.artist or "").lower(), t.title.lower()))
-        tracks.append(t.model_copy(update={"waveform": o.waveform, "duration_s": o.duration_s}) if o and not t.waveform else t)
+        o = by.get(_key(t))
+        # each field the new track hasn't brought itself (a fresh SoundCloud read brings its waveform)
+        keep = {k: getattr(o, k) for k in KEPT_FIELDS if getattr(t, k) == getattr(_BLANK, k)} if o else {}
+        tracks.append(t.model_copy(update=keep, deep=True) if keep else t)
     return new.model_copy(update={"tracks": tracks})
+
+
+def merge_found(current: Tracklist, found: Tracklist) -> Tracklist:
+    """`current` with what `found` (a finding of the track files, setcut.trackfiles) says about each
+    of its tracks that has a file there, by artist and title: the list changed while the files were
+    being found, so the finding goes onto the list as it is now."""
+    by = {_key(t): t for t in found.tracks if t.file}
+    tracks = []
+    for t in current.tracks:
+        o = by.get(_key(t))
+        keep = {k: getattr(o, k) for k in KEPT_FIELDS if k not in ("duration_s", "waveform")} if o else {}
+        tracks.append(t.model_copy(update=keep, deep=True) if keep else t)
+    return current.model_copy(update={"tracks": tracks})

@@ -1569,7 +1569,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     master !== "unset" && !shotSide && showSongMapSide && !stepOwnsAmber && sidePrimary(ms, map.analysisJob, onDrops ? map.resolved : null);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
-      ? `Drops first: ${progress.found - progress.confirmed} to confirm, ${progress.maybeLeft} ${progress.maybeLeft === 1 ? "maybe" : "maybes"} left`
+      ? `Drops first: ${progress.found - progress.confirmed} to check`
       : null;
   const goDrops = dropsFirst ? (
     <Link className="next-step-link" to={`/p/${project.id}/drops`}>

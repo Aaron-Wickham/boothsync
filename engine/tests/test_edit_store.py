@@ -104,7 +104,8 @@ def test_ratios_of_unknown_cameras_are_dropped_at_read_time():
         make(10), p.model_copy(update={"edit_settings": s}), {})
 
 
-# hashes computed before kind and song levels existed (Phase 4b): an edit saved then must not go stale
+# hashes computed before kind and song levels existed (Phase 4b), and with the drop, part and song ids
+# then in the hash (`legacy`): an edit saved then must not go stale
 OLD_HASH_DEFAULT = "6d6c1276776f894167aaa98da51d98a3bcdddc4724e62af25de1010224f8594a"
 OLD_HASH_SAVED = "cf0fbd5f34cd5947d918226816e30fccec1655daa68574d15c1bc8c2c63d35d5"
 OLD_SETTINGS = {"energy": 2, "ratios": {"c1": 60, "c2": 40},
@@ -120,20 +121,20 @@ def _old_analysis():
 
 def test_old_settings_load_and_keep_their_inputs_hash():
     a = _old_analysis()
-    assert store.inputs_hash(a, project(), {}) == OLD_HASH_DEFAULT
+    assert store.inputs_hash(a, project(), {}, legacy=True) == OLD_HASH_DEFAULT
     p = project()
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
     assert p.edit_settings.kind_overrides == {} and p.edit_settings.song_overrides == []
-    assert store.inputs_hash(a, p, {}) == OLD_HASH_SAVED
+    assert store.inputs_hash(a, p, {}, legacy=True) == OLD_HASH_SAVED
     # an old project file (settings without the new keys) round-trips to the same hash
     raw = json.loads(project().model_dump_json())
     raw["edit_settings"] = OLD_SETTINGS
-    assert store.inputs_hash(a, Project.model_validate(raw), {}) == OLD_HASH_SAVED
+    assert store.inputs_hash(a, Project.model_validate(raw), {}, legacy=True) == OLD_HASH_SAVED
     # the new levels do move it
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"kind_overrides": {"drop": {"rate": 4}}})
-    assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED
+    assert store.inputs_hash(a, p, {}, legacy=True) != OLD_HASH_SAVED
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"song_overrides": [{"t": 1.0, "rate": 4}]})
-    assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED
+    assert store.inputs_hash(a, p, {}, legacy=True) != OLD_HASH_SAVED
 
 
 def test_settings_without_a_plan_read_even_and_keep_their_hash_a_plan_moves_it():
@@ -141,12 +142,12 @@ def test_settings_without_a_plan_read_even_and_keep_their_hash_a_plan_moves_it()
     p = project()
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
     assert p.edit_settings.plan == "even"
-    assert store.inputs_hash(a, p, {}) == OLD_HASH_SAVED
+    assert store.inputs_hash(a, p, {}, legacy=True) == OLD_HASH_SAVED
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"plan": "even"})
-    assert store.inputs_hash(a, p, {}) == OLD_HASH_SAVED  # "even" is hashed as no plan
+    assert store.inputs_hash(a, p, {}, legacy=True) == OLD_HASH_SAVED  # "even" is hashed as no plan
     for plan in ("club", "crowd", "dj"):
         p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"plan": plan})
-        assert store.inputs_hash(a, p, {}) != OLD_HASH_SAVED, plan
+        assert store.inputs_hash(a, p, {}, legacy=True) != OLD_HASH_SAVED, plan
     assert store.project_settings(p).plan == "dj"  # clean_settings keeps the plan
 
 

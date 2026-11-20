@@ -169,6 +169,35 @@ def test_unrelated_audio_needs_review_and_json_is_finite(master900):
     json.loads(res.model_dump_json())
 
 
+@pytest.mark.parametrize("level", [0.0, 1e-4])  # digital silence, and a muted mic's hiss (-80 dBFS)
+def test_silent_recording_is_manual_required_not_a_made_up_offset(master900, level):
+    rng = np.random.default_rng(1)
+    cam = (rng.standard_normal(SR * 60) * level).astype(np.float32)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "manual_required"
+    assert (res.offset_s, res.confidence, res.windows) == (0.0, 0.0, [])
+    assert [(r.code, r.short, r.level) for r in res.reasons] == [("no_audio", "No usable audio", "warn")]
+    json.loads(res.model_dump_json())
+
+
+@pytest.mark.parametrize("cam", [np.zeros(0, np.float32), np.full(SR * 20, np.nan, np.float32)])
+def test_empty_or_nan_recording_is_manual_required(master900, cam):
+    assert sync_arrays(master900, cam, SR, FPS, _noop).status == "manual_required"
+
+
+def test_silent_master_is_manual_required(master900):
+    res = sync_arrays(np.zeros(SR * 60, np.float32), master900[: SR * 20].copy(), SR, FPS, _noop)
+    assert res.status == "manual_required"
+    assert res.reasons[0].detail.startswith("The master is silent")
+
+
+def test_quiet_but_real_audio_still_syncs(master900):
+    # A far-away camera: the whole clip 40 dB down still matches.
+    cam = make_camera(master900, start_s=50.0, seconds=400) * 0.01
+    res = sync_arrays(master900, cam.astype(np.float32), SR, FPS, _noop)
+    assert res.status == "ok" and abs(res.offset_s - 50.0) < 0.01
+
+
 def test_finite_caps_inf_and_nan():
     assert service._finite(float("inf")) == service.PEAK_RATIO_CAP == 1e6
     assert service._finite(float("nan")) == 0.0

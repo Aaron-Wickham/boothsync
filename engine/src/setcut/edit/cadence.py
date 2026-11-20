@@ -1,7 +1,9 @@
 """Cut candidates: the only places a cut may ever land (pure).
 
-Every cut lands on a grid beat with confidence >= CONF_THRESHOLD, on a timed drop, or on a
-kick-stem cut time (R12). Inside `grid.unsure` with no kick cut the shot holds.
+Every cut lands on a grid beat with confidence >= CONF_THRESHOLD, on a timed drop, on a song's
+start (after the first, unless a drop cuts within MIN_BEATS of it: a forced "song" cut, so no shot
+crosses into the next song, as a hand edit may not), or on a kick-stem cut time (R12). Inside
+`grid.unsure` with no kick cut the shot holds.
 
 Beat k is a candidate iff (k - anchor(k)) % rate(k) == 0. The anchor is the beat of the nearest
 timed visible drop in the same song (so contested bar phase never shifts a drop's rhythm), else
@@ -33,7 +35,7 @@ _EPS = 1e-6
 class Candidate:
     t: float
     beat: int  # index into grid.beats (the nearest beat for a kick / drop cut)
-    kind: Literal["beat", "kick", "drop"]
+    kind: Literal["beat", "kick", "drop", "song"]
     forced: bool
     rate: int
     part_id: str | None
@@ -197,7 +199,7 @@ def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
     vis = [d for d in a.drops if d.visible]
     vis_t = np.sort([d.t for d in vis])
     # timed visible drops: a cut each; those off the beat grid's trust (unsure) anchor nothing
-    forced_drops, anchor_beats = [], []
+    forced, anchor_beats = [], []
     for d in vis:
         if not d.timed or d.off_downbeat:
             continue
@@ -205,14 +207,23 @@ def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
         in_unsure = bool(_spans(np.array([d.t]), a.grid.unsure)[0])
         if not in_unsure:
             anchor_beats.append(k)
-            forced_drops.append((d.t, k, "drop", d.t))
+            forced.append((d.t, k, "drop", d.t))
         elif d.confirmed:
             kt = near_kick(np.array([d.t]), np.array([KICK_TOL * per[k]]))[0]
             if not np.isnan(kt):
-                forced_drops.append((float(kt), k, "kick", d.t))
+                forced.append((float(kt), k, "kick", d.t))
         else:  # an auto drop timed at its own kick onset (R5): cuts at its own t
-            forced_drops.append((d.t, k, "drop", d.t))
+            forced.append((d.t, k, "drop", d.t))
     anchor = _anchors(a, t, conf, bib, bar, np.array(sorted(set(anchor_beats)), int))
+    # song starts after the first: a cut each, none where a drop already cuts within MIN_BEATS (the
+    # drop's cut stands for it rather than leave a sliver of a shot between the two)
+    drop_ts = [f[0] for f in forced]
+    for song in a.songs[1:]:
+        if not t[0] - _EPS <= song.start <= t[-1] + _EPS:
+            continue
+        k = nearest_beat(song.start)
+        if not any(abs(song.start - x) < MIN_BEATS * per[k] - _EPS for x in drop_ts):
+            forced.append((song.start, k, "song", song.start))
 
     rate, level = rate_levels(a, s)
     ks = np.flatnonzero(anchor >= 0)
@@ -234,8 +245,8 @@ def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
         keep = np.abs(out_t - d.t) > 2 * per[out_k] + _EPS
         out_t, out_k, out_kind = out_t[keep], out_k[keep], out_kind[keep]
     # too close to a forced cut
-    if forced_drops:
-        ft = np.array([f[0] for f in forced_drops])
+    if forced:
+        ft = np.array([f[0] for f in forced])
         pos = np.searchsorted(np.sort(ft), out_t)
         fs = np.sort(ft)
         near = np.minimum(np.abs(out_t - fs[np.clip(pos - 1, 0, len(fs) - 1)]),
@@ -254,6 +265,6 @@ def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
     cands = [Candidate(float(x), int(k), kind, False, int(rate[k]), part_id(k), stretch(float(x)), str(level[k]))
              for x, k, kind in zip(out_t, out_k, out_kind)]
     cands += [Candidate(x, k, kind, True, int(rate[k]), part_id(k), stretch(dt), str(level[k]))
-              for x, k, kind, dt in forced_drops]
+              for x, k, kind, dt in forced]
     cands.sort(key=lambda c: (c.t, not c.forced))
     return cands

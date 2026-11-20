@@ -9,12 +9,15 @@ changed here.
   then, within one folder, by the device that filmed them (its model, else GoPro or not) and its
   picture (size and frame rate). A camera is named after its subfolder, unless that is the dropped
   folder itself or a memory card's own (DCIM, 100GOPRO): then after its device ("GoPro 1", "iPhone").
-- The master is the audio file whose name says so (master, mix, set, rec), else the longest audio
-  of at least MASTER_MIN_S. A video's own sound is never the master.
+- The master is the audio file whose name says so (master, mix, set, rec; not in brackets, as in a
+  track's "(Extended Mix)") among those at least NAMED_SHARE as long as the longest audio, else the
+  longest audio of at least MASTER_MIN_S. A video's own sound is never the master.
 - A camera from a folder of finished videos (clips, exports, renders, ...) or from files lying beside
   the camera folders starts with `include` false: Import lists it unticked.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
   played in the set); longer ones are left out and counted.
+- A subfolder with nothing to import is named in `skipped`, with why ("empty", "no audio or video",
+  or "not read": a name MultiCut leaves out, like proxies or exports).
 """
 from __future__ import annotations
 
@@ -31,9 +34,11 @@ from setcut.trackfiles import AUDIO_EXT
 
 MAX_FILES = 400
 MASTER_MIN_S = 10 * 60
+NAMED_SHARE = 0.7  # a name wins the master only on audio at least this share of the longest one's length
 TRACK_MAX_S = 15 * 60
 _AUDIO_EXT = AUDIO_EXT - _VIDEO_EXTS
 _MASTER_NAME = re.compile(r"master|mix|(^|[^a-z])set([^a-z]|$)|rec(ording)?([^a-z]|$)", re.IGNORECASE)
+_BRACKETED = re.compile(r"\([^)]*\)|\[[^\]]*\]")  # "(Extended Mix)", "[Free DL]"
 # folders of finished videos, not camera footage: shown, but not ticked
 _OUTPUT_DIR = re.compile(r"clip|export|render|final|edit|output|reel|short", re.IGNORECASE)
 _CARD_DIR = re.compile(r"^(DCIM|\d{3}[A-Z_]+|MISC|100MEDIA)$", re.IGNORECASE)
@@ -44,23 +49,38 @@ class FolderError(Exception):
     pass
 
 
-def _walk(root: Path) -> tuple[list[Path], list[Path], int]:
+def _walk(root: Path) -> tuple[list[Path], list[Path], int, list[dict]]:
+    """(audio files, video files, files past MAX_FILES, the subfolders skipped and why)."""
     audio: list[Path] = []
     video: list[Path] = []
     over = 0
+    dirs: list[Path] = []
+    not_read: list[Path] = []
+    with_files: set[Path] = set()  # the folders holding a file, at any depth
+    with_media: set[Path] = set()  # ... an audio or video file
     for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        not_read += [here / d for d in dirnames if not d.startswith(".") and d.lower() in _SKIP_DIRS]
         dirnames[:] = sorted((d for d in dirnames if not d.startswith(".") and d.lower() not in _SKIP_DIRS), key=natural_key)
+        dirs += [here / d for d in dirnames]
         for name in sorted(filenames, key=natural_key):
             if name.startswith("."):
                 continue
+            with_files.update([here, *here.parents])
             ext = Path(name).suffix.lower()
             if ext not in _VIDEO_EXTS and ext not in _AUDIO_EXT:
                 continue
+            with_media.update([here, *here.parents])
             if len(audio) + len(video) >= MAX_FILES:
                 over += 1
                 continue
-            (video if ext in _VIDEO_EXTS else audio).append(Path(dirpath) / name)
-    return audio, video, over
+            (video if ext in _VIDEO_EXTS else audio).append(here / name)
+    # a folder with nothing to import, named once (not each of its own subfolders)
+    top = lambda d: d.parent == root or d.parent in with_media  # noqa: E731
+    skipped = [{"folder": d.relative_to(root).as_posix(), "reason": "not read"} for d in not_read if top(d)]
+    skipped += [{"folder": d.relative_to(root).as_posix(), "reason": "no audio or video" if d in with_files else "empty"}
+                for d in dirs if d not in with_media and top(d)]
+    return audio, video, over, sorted(skipped, key=lambda s: natural_key(s["folder"]))
 
 
 def _probe_all(files: list[Path]) -> dict[Path, MediaInfo]:
@@ -100,7 +120,7 @@ def sort_folder(root: Path) -> dict:
     root = Path(root)
     if not root.is_dir():
         raise FolderError("That isn't a folder.")
-    audio, video, over = _walk(root)
+    audio, video, over, skipped = _walk(root)
     infos = _probe_all(audio + video)
     unreadable = [f for f in audio + video if f not in infos]
 
@@ -149,7 +169,10 @@ def sort_folder(root: Path) -> dict:
 
     # master and tracks
     sounds = [f for f in audio if f in infos and infos[f].has_audio]
-    named = [f for f in sounds if _MASTER_NAME.search(f.stem) and infos[f].duration_s >= MASTER_MIN_S / 2]
+    longest = max((infos[f].duration_s for f in sounds), default=0.0)
+    # a name says master only on audio about as long as the longest (not a track file's "Mix")
+    named = [f for f in sounds if _MASTER_NAME.search(_BRACKETED.sub(" ", f.stem))
+             and infos[f].duration_s >= max(MASTER_MIN_S / 2, NAMED_SHARE * longest)]
     pool = named or [f for f in sounds if infos[f].duration_s >= MASTER_MIN_S]
     master = max(pool, key=lambda f: infos[f].duration_s, default=None)
     tracks = [f for f in sounds if f != master and infos[f].duration_s < TRACK_MAX_S]
@@ -163,4 +186,5 @@ def sort_folder(root: Path) -> dict:
         "cameras": cameras,
         "tracks": [str(f) for f in tracks],
         "left_out": {"long_audio": len(long_left), "unreadable": len(unreadable), "over_limit": over},
+        "skipped": skipped,
     }

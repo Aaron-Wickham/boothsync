@@ -233,3 +233,13 @@ def test_position_needs_media_size_and_point():
     bad_key = Param(name="position", value=0, keys=[Keyframe(frame=0)])
     with pytest.raises(ValueError, match="'a'"):
         write_xmeml([_vertical([bad_key])])
+
+
+def test_control_characters_in_names_are_dropped_so_the_file_parses():
+    """XML 1.0 has no place for a control character (bar tab, newline, return): a clip, song or marker
+    name carrying one is written without it, never as a file Premiere cannot open."""
+    seq = _sequence().model_copy(update={"name": "Drop\x0b one\x01",
+                                         "markers": [Marker(frame=45, name="Bad\x01Name\x1f")]})
+    root = ET.fromstring(write_xmeml([seq]))
+    assert root.find("sequence/name").text == "Drop one"
+    assert root.find("sequence/marker/name").text == "BadName"

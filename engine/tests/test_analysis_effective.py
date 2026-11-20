@@ -694,3 +694,31 @@ def test_a_song_boundary_near_a_shown_drop_moves_to_its_build_and_a_merge_follow
         e = effective_analysis(st, ov)
         assert [s.start for s in e.songs] == [0.0]
         assert e.overrides["song_merges"][0]["orphaned"] is False
+
+
+def _three_parts(shift: float = 0.0):
+    from setcut.analysis.effective import EffectivePart
+    a, b = bar_t(17) + shift, bar_t(33) + shift
+    return [EffectivePart(id="p1", kind="groove", start=0.0, end=a), EffectivePart(id="p2", kind="build", start=a, end=b),
+            EffectivePart(id="p3", kind="drop", start=b, end=bar_t(49))]
+
+
+def test_a_moved_section_edge_still_applies_when_the_parts_regenerate_a_beat_or_two_off():
+    """A drop edit elsewhere can regenerate the parts and shift the analysed edge; the user's move stays."""
+    from setcut.analysis.effective import apply_part_edits
+    from setcut.project.models import PartEdit
+    g = make_stored().grid
+    edit = PartEdit(op="move_edge", t=bar_t(17), to=bar_t(15))
+    flags = [False]
+    out = apply_part_edits(_three_parts(shift=3 * P), [edit], g, [], flags)  # the edge is now 3 beats later
+    assert flags == [False] and abs(out[1].start - bar_t(15)) < 1e-3
+
+
+def test_a_section_split_next_to_an_edge_already_there_is_done_not_orphaned():
+    """A song split a beat from a section split puts an edge there: the section split is already done."""
+    from setcut.analysis.effective import apply_part_edits
+    from setcut.project.models import PartEdit
+    g = make_stored().grid
+    flags = [False]
+    out = apply_part_edits(_three_parts(), [PartEdit(op="split", t=bar_t(17) - P, kind="drop")], g, [], flags)
+    assert flags == [False] and len(out) == 3

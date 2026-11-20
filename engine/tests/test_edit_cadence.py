@@ -182,8 +182,35 @@ def test_no_drops_first_confident_downbeat_exact():
 def test_anchor_uses_nearest_drop_in_the_same_song_only():
     a = make(160, parts=[("groove", 0, 160)], songs=[(0, 80), (80, 160)],
              drops=[dict(beat=3), dict(beat=100)])
-    b = beats_of(candidates(a, EditSettings()))
+    cs = candidates(a, EditSettings())
+    b = beats_of([c for c in cs if c.kind != "song"])
     assert all((x - 3) % 8 == 0 for x in b if x < 80) and all((x - 100) % 8 == 0 for x in b if x >= 80)
+    assert [(c.beat, c.forced) for c in cs if c.kind == "song"] == [(80, True)]  # the second song's start
+
+
+def test_every_song_start_after_the_first_is_a_forced_cut_and_no_shot_crosses_one():
+    """Generated cuts agree with hand edits: no shot passes over a song's start."""
+    from test_edit_generate import FULL, gen, rig
+
+    a = make(400, parts=[("groove", 0, 400)], songs=[(0, 131), (131, 270), (270, 400)], drops=[dict(beat=64)])
+    cs = candidates(a, EditSettings())
+    starts = [s.start for s in a.songs[1:]]
+    assert sorted(c.t for c in cs if c.kind == "song") == starts
+    assert all(c.rate for c in cs)  # a forced song cut has no rate reason on its shot, but a rate to walk on
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    for seed in range(4):
+        e = gen(a, tracks, recs, seed=seed)
+        assert not any(s.start + 1e-6 < x < s.end - 1e-6 for s in e.shots for x in starts)
+        assert all(s.cut == "song" and s.rate is None for s in e.shots if any(abs(s.start - x) < 1e-6 for x in starts))
+
+
+def test_a_drop_just_after_a_song_start_cuts_for_it():
+    """No sliver of a shot between a song's start and a drop a moment later: the drop's cut stands for it."""
+    a = make(400, parts=[("groove", 0, 400)], songs=[(0, 131), (131, 400)],
+             drops=[dict(beat=131, t=131 * P + 0.02), dict(beat=64)])
+    cs = candidates(a, EditSettings())
+    assert not [c for c in cs if c.kind == "song"]
+    assert [round(c.t, 4) for c in cs if c.forced and abs(c.t - 131 * P) < 1] == [round(131 * P + 0.02, 4)]
 
 
 def test_drop_in_unsure_is_not_an_anchor():

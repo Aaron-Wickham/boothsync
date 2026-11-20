@@ -175,6 +175,20 @@ def test_patch_validation(client, media, fake):
     assert patch(client, "nope", {"op": "reset"}).status_code == 404
 
 
+def test_a_refused_song_map_edit_is_logged_with_its_index_and_reason(client, media, fake, caplog):
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    body = {"ops": [{"op": "add_drop", "t": bar_t(97)}, {"op": "remove_drop", "t": bar_t(120)}]}
+    with caplog.at_level("WARNING", logger="setcut.api.analysis"):
+        assert client.patch(f"/api/projects/{pid}/analysis/overrides", json=body).status_code == 400
+        assert client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "explode"}]}).status_code == 400
+    lines = [r.getMessage() for r in caplog.records if r.name == "setcut.api.analysis" and r.levelname == "WARNING"]
+    assert len(lines) == 2
+    assert "op 1 (remove_drop)" in lines[0] and "no drop" in lines[0]
+    assert "op 0" in lines[1] and "ops.0" in lines[1]
+
+
 def test_patch_without_a_current_analysis_is_409(client, media, fake):
     pid = new_project(client)
     r = patch(client, pid, {"op": "reset"})

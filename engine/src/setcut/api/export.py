@@ -8,6 +8,7 @@ cameras, room_camera_id, last_export, done}`; PATCH /settings answers the same v
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import subprocess
 from collections.abc import Callable
@@ -39,6 +40,8 @@ from setcut.edit.footage import recording_spans
 from setcut.export.timeline import ExportSequence, Lumetri
 from setcut.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
 from setcut.sync.service import to_recording
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/projects/{project_id}/export")
 
@@ -379,23 +382,47 @@ def patch_settings(project_id: str, body: Any = Body(None), es: EditService = De
 # ------------------------------------------------------------------ write
 
 
+NAME_BYTES = 90  # the project name and the clip name each, in a file name: with the stamp, " (n)" and
+# " YouTube chapters.txt" a name stays well inside the 255 bytes a file system allows
+
+
 def _safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "MultiCut"
 
 
+def _fit(text: str, limit: int = NAME_BYTES) -> str:
+    """`text` cut to at most `limit` UTF-8 bytes, at a whole character, with "…" when cut."""
+    if len(text.encode()) <= limit:
+        return text
+    out = text.encode()[:limit - len("…".encode())].decode("utf-8", "ignore").rstrip()
+    return f"{out}…"
+
+
 def _create(exports: Path, name: str, stamp: datetime, xml: str, what: str = "full set") -> Path:
     """Write `xml` to `<name> <what> <stamp>.xml`, never over an existing file: the first free " (n)"
-    name is used. `what` is already safe for a file name."""
-    base = f"{_safe_name(name)} {what} {stamp:%Y-%m-%d %H%M}"
+    name is used. `what` is already safe for a file name. Name and `what` are cut to NAME_BYTES each.
+    409 cannot_write when the file cannot be written (a full or read-only drive)."""
+    base = f"{_fit(_safe_name(name))} {_fit(what)} {stamp:%Y-%m-%d %H%M}"
     n = 1
-    while True:
-        path = exports / (f"{base}.xml" if n == 1 else f"{base} ({n}).xml")
-        try:
-            with open(path, "x", encoding="utf-8") as fh:
-                fh.write(xml)
-            return path
-        except FileExistsError:
-            n += 1
+    path = exports
+    try:
+        exports.mkdir(parents=True, exist_ok=True)
+        while True:
+            path = exports / (f"{base}.xml" if n == 1 else f"{base} ({n}).xml")
+            try:
+                with open(path, "x", encoding="utf-8") as fh:
+                    fh.write(xml)
+                return path
+            except FileExistsError:
+                n += 1
+            except OSError:
+                if path.is_file():  # created but not written in full: never left half written
+                    path.unlink()
+                raise
+    except OSError as exc:
+        log.warning("could not write %s: %s", path, exc)
+        raise ApiError(409, {"error": "cannot_write",
+                             "detail": f"Couldn't save the export in {exports}: {exc.strerror or exc}."}) from None
 
 
 def chapters_name(xml_path: Path) -> Path:
@@ -413,12 +440,11 @@ def write_chapters(path: Path, text: str) -> None:
 def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
                    svc: Services = Depends(get_services)) -> dict:
     """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
-    no_synced_camera / master_offline / music_too_short. Answers `{path, warnings, chapters_path}`;
+    no_synced_camera / master_offline / music_too_short / cannot_write. Answers `{path, warnings, chapters_path}`;
     the YouTube chapters are written beside the XML as a .txt (`chapters_path` is null if that failed)."""
     svc.store.project_dir(project_id)
     seq, xml, c, eff, unread, capped = _sequence(es, project_id)
     exports = c.project_dir / "exports"
-    exports.mkdir(parents=True, exist_ok=True)
     stamp = now()
     path = _create(exports, c.project.name, stamp, xml)
     last = LastExport(path=str(path), at=stamp, fingerprint=hashlib.sha256(xml.encode()).hexdigest())
@@ -500,7 +526,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
     `<project folder>/exports/`. A clip outside 15 to 60 s or whose edit is stale is skipped with a
     reason; one without an edit gets one copied from the set first. Answers {path, exported, skipped:
     [{id, name, reason}], warnings} and sets each exported clip's `last_export`. 400 invalid_body;
-    404 unknown_clip; 409 no_analysis / no_synced_camera / master_offline / nothing_to_export."""
+    404 unknown_clip; 409 no_analysis / no_synced_camera / master_offline / nothing_to_export / cannot_write."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
     wanted = _clip_ids(body)
     c = es.context(project_id)
@@ -555,7 +581,6 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         raise ApiError(409, {"error": "nothing_to_export", "skipped": skipped,
                              "detail": "None of these clips can be exported yet."})
     exports = c.project_dir / "exports"
-    exports.mkdir(parents=True, exist_ok=True)
     stamp = now()
     what = f"· {_safe_name(seqs[0].name)}" if len(seqs) == 1 else "clips"
     path = _create(exports, project.name, stamp, write_xmeml(seqs), what)

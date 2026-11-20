@@ -18,6 +18,7 @@ import {
   frameS as frameOf,
   frameTicks,
   jumpPoint,
+  lacksAudioTrack,
   movedText,
   movesPhrase,
   nextOutlier,
@@ -167,7 +168,7 @@ export default function SyncInspector(props: Props) {
   const [lineUp, setLineUp] = useState(false);
   const lineUpShown = needsOffset || lineUp;
   /** No sound on this camera: leaving the flow is "Close", not "Back to listening". */
-  const silentCamera = rec.media[0]?.has_audio === false;
+  const silentCamera = lacksAudioTrack(rec);
   const [typedOpen, setTypedOpen] = useState(false);
   /** The camera time stays on the recording. */
   const clampCam = (t: number) => Math.min(rec.duration_s, Math.max(0, t));
@@ -565,10 +566,12 @@ export default function SyncInspector(props: Props) {
 
   // how sure the engine is, for a fitted result that isn't a placement by hand
   const sure = fitted && sync && (stored === "ok" || stored === "needs_review") ? Math.round(sync.confidence * 100) : null;
+  // a sync without its files can only fail, and a failed job reads "couldn't sync" on a good row
+  const rerunOffline = project.master_audio && project.master_offline ? "Master audio is offline. Connect its drive." : rec.offline ? "This recording is offline. Connect its drive." : null;
   const menuItems = [
     { label: "Reset my moves", disabled: !(canNudge && hasNudge), onSelect: resetNudge },
     ...(lineUpShown ? [] : [{ label: "Line up by hand", disabled: locked, onSelect: openLineUp }]),
-    ...(needsOffset ? [] : [{ label: rerunning ? "Starting…" : "Sync this recording again…", disabled: locked || rerunning || !project.master_audio, onSelect: askRerun }]),
+    ...(needsOffset ? [] : [{ label: rerunning ? "Starting…" : "Sync this recording again…", disabled: locked || rerunning || !!rerunOffline || !project.master_audio, hint: rerunOffline ?? undefined, onSelect: askRerun }]),
   ];
 
   const frameView = (
@@ -666,6 +669,7 @@ export default function SyncInspector(props: Props) {
           <div className="notice error sync-failed" role="alert">
             <div className="grow">
               <p>{plainJobError("sync", failedJob.error, camera.label)}</p>
+              {rerunOffline && <p className="muted">{rerunOffline}</p>}
               <details className="reason-why warn-more">
                 <summary>Details</summary>
                 <p>{jobErrorReason(failedJob.error)}</p>
@@ -673,15 +677,15 @@ export default function SyncInspector(props: Props) {
               </details>
             </div>
             {/* the row's one amber action, unless its old result can still be accepted */}
-            <button type="button" className={stored === "needs_review" || lineUpShown ? "btn" : "btn primary"} disabled={readOnly || rerunning} onClick={() => void rerun()}>
+            <button type="button" className={stored === "needs_review" || lineUpShown ? "btn" : "btn primary"} disabled={readOnly || rerunning || !!rerunOffline} onClick={() => void rerun()}>
               {rerunning ? "Starting…" : "Try again"}
             </button>
           </div>
         )}
         {!running && stored === undefined && !failedJob && (
           <div className="notice">
-            <span className="grow">Not synced yet.</span>
-            <button type="button" className="btn" disabled={readOnly || rerunning || !project.master_audio} onClick={() => void rerun()}>
+            <span className="grow">{rerunOffline ?? "Not synced yet."}</span>
+            <button type="button" className="btn" disabled={readOnly || rerunning || !!rerunOffline || !project.master_audio} onClick={() => void rerun()}>
               {rerunning ? "Starting…" : "Sync this recording"}
             </button>
           </div>

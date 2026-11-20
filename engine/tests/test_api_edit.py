@@ -252,6 +252,31 @@ def test_locked_shot_of_a_removed_recording_is_dropped_with_a_note(client, rig):
     assert all(s["recording_id"] != f"{cams[0]}-r" for s in shots(v))
 
 
+def test_a_lock_whose_recording_no_longer_covers_it_is_kept_and_flagged_no_footage(client, rig):
+    """A sync change that leaves a locked cut past its recording's end: the lock stays (camera,
+    edges), flagged no_footage with a gap note as an unlocked cut would be, on Update and on undo."""
+    pid, cams = rig
+    v = gen(client, pid)
+    target = next(s for s in shots(v) if s["camera_id"] == cams[0] and s["start"] > 20)
+    assert ops(client, pid, {"op": "lock", "start": target["start"], "end": target["end"]}).status_code == 200
+    snap = client.get(url(pid)).json()["edit"]
+
+    def shorten(p):
+        rec = next(c for c in p.cameras if c.id == cams[0]).recordings[0]
+        rec.duration_s = target["start"] + 1.0 + 1.0  # offset -1: ends 1 s into the locked cut
+
+    client.app.state.services.mutate(pid, shorten)
+    v = gen(client, pid, keep_seed=True)
+    kept = next(s for s in shots(v) if s["locked"])
+    assert (kept["start"], kept["end"], kept["camera_id"]) == (target["start"], target["end"], cams[0])
+    assert "no_footage" in kept["flags"] and kept["alive"] == 0
+    assert any(n["code"] in ("no_footage", "no_cut_point") for n in v["edit"]["notes"])
+    v = ops(client, pid, _undo_restore(v["edit"], snap)).json()  # undo back to the edit made before the sync change
+    kept = next(s for s in shots(v) if s["locked"])
+    assert "no_footage" in kept["flags"]
+    assert any(n["code"] in ("no_footage", "no_cut_point") for n in v["edit"]["notes"])
+
+
 def test_locks_survive_generate_update_and_settings_changes(client, rig):
     pid, _ = rig
     v = gen(client, pid)

@@ -28,6 +28,7 @@ CLIP_MIN_S = 15.0  # a clip's edit is 15 to 60 seconds long
 CLIP_MAX_S = 60.0
 SNAP_BEATS = 4  # a span end snaps to a downbeat at most this many beats away
 SNAP_CONFIDENCE = 0.5
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")  # not allowed in XML 1.0: kept out of saved names
 MIN_BEATS = 4  # a clip is at least one bar
 _ID = re.compile(r"^[0-9a-f]{12}$")
 
@@ -117,10 +118,18 @@ def _song_of(a: EffectiveAnalysis | None, t: float) -> tuple[EffectiveSong | Non
     return None, ""
 
 
-def range_name(a: EffectiveAnalysis | None, start: float, end: float) -> str:
+def range_name(a: EffectiveAnalysis | None, start: float, end: float, limit: int | None = None) -> str:
+    """"<song label> · m:ss–m:ss", without control characters. With a `limit` (characters) the song
+    label is shortened to fit, never the times."""
     _, label = _song_of(a, start)
+    label = _CONTROL.sub("", label).strip()
     span = f"{mmss(start)}–{mmss(end)}"
-    return f"{label} · {span}" if label else span
+    room = len(label) if limit is None else limit - len(span) - len(" · ")
+    if not label or room <= 0:
+        return span
+    if len(label) > room:
+        label = label[:room - 1].rstrip() + "…"
+    return f"{label} · {span}"
 
 
 # ------------------------------------------------------------------ spans
@@ -270,7 +279,7 @@ def needs_analysis(ops: list) -> bool:
 def _clean_name(i: int, name: str | None) -> str | None:
     if name is None:
         return None
-    name = name.strip()
+    name = _CONTROL.sub("", name).strip()
     if len(name) > NAME_MAX:
         raise InvalidOp(i, f"Use a name of {NAME_MAX} characters or fewer.")
     return name or None
@@ -343,7 +352,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 existing, added = dup.id, None
                 continue
             _check_room(i, cur, 1)
-            name = _clean_name(i, op.name) or range_name(a, s, e)[:NAME_MAX]
+            name = _clean_name(i, op.name) or range_name(a, s, e, NAME_MAX)
             c = Clip(id=secrets.token_hex(6), start=s, end=e, name=name, source="span", created_at=now)
             cur.append(c)
             added, existing = c.id, None
@@ -353,7 +362,7 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
                 raise InvalidOp(i, "That clip is no longer in the bank.")
             name = _clean_name(i, op.name)
             if name is None and cur[idx].source == "span":
-                name = range_name(a, cur[idx].start, cur[idx].end)[:NAME_MAX]
+                name = range_name(a, cur[idx].start, cur[idx].end, NAME_MAX)
             cur[idx] = cur[idx].model_copy(update={"name": name})
         elif isinstance(op, SetFadeOut):
             idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)

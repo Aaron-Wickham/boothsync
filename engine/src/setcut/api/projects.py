@@ -150,16 +150,58 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
             if p.analysis_overrides != AnalysisOverrides():
                 p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
             p.analysis_overrides = p.analysis_overrides_by_master.pop(info.path, AnalysisOverrides())
+            if p.tracklist is not None:  # where each track was found was in the old set
+                p.tracklist = p.tracklist.model_copy(update={"tracks": [t.model_copy(update=_UNPLACED) for t in p.tracklist.tracks]})
         p.master_audio = info
         # Every result belongs to the old master: start over (offline recordings, which
         # cannot be re-synced now, stay pending rather than keep a stale offset).
         p.sync = {rid: pending_result() for rid in p.sync}
 
+    before = svc.load(project_id).master_audio
     svc.mutate(project_id, set_it)
     project = svc.load(project_id)
     svc.sync_recordings(project)
     svc.analyze_if_needed(project_id)  # beside the sync pipeline, on its own lane
+    if before is not None and before.path != info.path and project.tracklist is not None:
+        project = _find_again(project_id, project, svc)
     return project_view(project)
+
+
+# a track's place in the set, cleared when the set (the master) is another one
+_UNPLACED = {"found_t": None, "found_end": None, "found_score": None, "found_by": None, "heard": None,
+             "drops": [], "sung": [], "vocals_checked": False}
+
+
+def _located(tl: Tracklist, project: Project) -> Tracklist:
+    """`tl` with its SoundCloud tracks found in the project's master by their waveforms (setcut.tracklist.locate)."""
+    master = project.master_audio
+    if master is None or project.master_offline or not any(t.waveform for t in tl.tracks):
+        return tl
+    try:  # about a second for a 30-minute set
+        env = master_envelope(decode_mono(Path(master.path), LOCATE_SR), LOCATE_SR)
+        return tl.model_copy(update={"tracks": locate(tl.tracks, env)})
+    except (FFmpegError, OSError):
+        return tl  # the list still counts and names the songs; nothing is found by sound
+
+
+def _find_again(project_id: str, project: Project, svc: Services) -> Project:
+    """After the master is replaced: the tracks are found again in the new set, by their waveforms
+    now and by their files in a job (once its analysis is done)."""
+    old = project.tracklist
+    tl = _located(old, project)
+    if tl is not old:
+        def put(p: Project) -> None:
+            if p.tracklist == old and p.master_audio == project.master_audio:
+                p.tracklist = tl
+
+        svc.mutate(project_id, put)
+    files = list(dict.fromkeys(t.file for t in old.tracks if t.file))
+    if files:
+        try:
+            svc.submit_track_files(project_id, files)
+        except ApiError:
+            pass  # files gone, or no analysis coming: the tracks stay unplaced until added again
+    return svc.load(project_id)
 
 
 @router.post("/{project_id}/cameras")
@@ -304,14 +346,7 @@ def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(
         tl = make_tracklist(body.text, body.url)  # outside the lock: a fetch can take seconds
     except TracklistError as exc:
         raise ApiError(400, {"error": "invalid_tracklist", "detail": str(exc)}) from None
-    tl = keep_waveforms(tl, project.tracklist)
-    master = project.master_audio
-    if master is not None and not project.master_offline and any(t.waveform for t in tl.tracks):
-        try:  # find each track in the set by its waveform (about a second for a 30-minute set)
-            env = master_envelope(decode_mono(Path(master.path), LOCATE_SR), LOCATE_SR)
-            tl = tl.model_copy(update={"tracks": locate(tl.tracks, env)})
-        except (FFmpegError, OSError):
-            pass  # the list still counts and names the songs; nothing is found by sound
+    tl = _located(keep_waveforms(tl, project.tracklist), project)  # each track found by its waveform
 
     def put(p: Project) -> Tracklist:
         p.tracklist = tl

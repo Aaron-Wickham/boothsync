@@ -129,6 +129,36 @@ def test_one_clip_is_named_after_it(client, bank, clock):
     assert again.name == f"Gig · {name.replace(':', '-')} 2026-11-18 1405 (2).xml"  # never over an existing file
 
 
+def test_very_long_names_are_cut_to_fit_a_file_name(client, bank, clock):
+    """An emoji project and clip name (4 bytes a character) still make a file name the drive takes:
+    each part cut by bytes, the stamp kept, the chapters file beside it fits too."""
+    pid, ids = bank
+    assert client.patch(f"/api/projects/{pid}", json={"name": "🎧" * 120}).status_code == 200
+    r = client.patch(f"/api/projects/{pid}/clips", json={"ops": [{"op": "rename", "id": ids["good"], "name": "🔥" * 80}]})
+    assert r.status_code == 200, r.text
+    r = export(client, pid, [ids["good"]])
+    assert r.status_code == 200, r.text
+    path = Path(r.json()["path"])
+    assert path.is_file() and path.name.endswith(" 2026-11-18 1405.xml") and "🎧" in path.name and "🔥" in path.name
+    assert len(export_api.chapters_name(path).name.encode()) <= 255
+    gen(client, pid)
+    r = client.post(url(pid, "/premiere"))
+    assert r.status_code == 200, r.text
+    assert len(export_api.chapters_name(Path(r.json()["path"])).name.encode()) <= 255
+
+
+def test_an_export_that_cannot_be_written_is_a_plain_409(tmp_path):
+    from datetime import datetime
+
+    from setcut.api.services import ApiError
+
+    blocked = tmp_path / "exports"
+    blocked.write_text("a file where the folder should be")
+    with pytest.raises(ApiError) as e:
+        export_api._create(blocked, "Gig", datetime(2026, 11, 18, 14, 5), "x")
+    assert e.value.status == 409 and e.value.body["error"] == "cannot_write"
+
+
 def test_export_clips_two_sequences_one_media_table(client, bank, clock):
     pid, ids = bank
     path = Path(export(client, pid, [ids["drop"], ids["good"]]).json()["path"])

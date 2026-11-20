@@ -193,6 +193,16 @@ def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
     assert kept.tracks[0].waveform == [1] * 100 and kept.tracks[0].duration_s == 200 and kept.tracks[1].waveform is None
 
 
+def test_editing_a_list_as_text_even_unchanged_keeps_where_each_track_was_found_by_its_file():
+    from setcut.tracklist import make_tracklist
+    placed = Track(artist="ZUKE", title="San Andreas Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
+                   file="/t/zuke.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
+    old = Tracklist(tracks=[placed, Track(artist="B", title="y")], source="files")
+    kept = keep_waveforms(make_tracklist("ZUKE – San Andreas Dub\nB – y", None), old)  # the Edit… text, as is
+    assert kept.tracks[0].model_dump(exclude={"t"}) == placed.model_dump(exclude={"t"})
+    assert kept.tracks[1].found_by is None
+
+
 def test_a_go_plus_preview_length_is_replaced_by_the_whole_length_from_its_page(monkeypatch):
     from setcut import tracklist as T
     monkeypatch.setattr(T, "full_duration", lambda link, timeout=10.0: 233.779 if "no-sleep" in link else None)
@@ -232,3 +242,22 @@ def test_a_timed_list_out_of_order_names_each_song_by_its_time():
     tl = Tracklist(tracks=[Track(title="Third", t=bar_t(65)), Track(title="First", t=0.0), Track(title="Second", t=bar_t(33))])
     eff = effective_analysis(st, AnalysisOverrides(), tl)
     assert [s.name for s in eff.songs] == ["First", "Second", "Third"]
+
+
+def test_a_name_says_the_artist_once_when_the_title_already_starts_with_it():
+    from setcut.project.models import Track, Tracklist
+    tl = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub"), Track(artist="zuke", title="Zuke – Other"),
+                           Track(artist="Hot Meal Records", title="Ollie Lishman - DROP IT"), Track(title="Solo")])
+    assert [tl.name(i) for i in range(4)] == ["ZUKE – San Andreas Dub", "zuke – Other", "Hot Meal Records – Ollie Lishman - DROP IT", "Solo"]
+
+
+def test_editing_a_list_whose_names_repeat_the_artist_keeps_where_each_track_plays():
+    """The Edit box shows "ZUKE – San Andreas Dub" for a file tagged ZUKE / "ZUKE - San Andreas Dub":
+    taking the text back keeps that track's placement."""
+    from setcut.project.models import Track, Tracklist
+    from setcut.tracklist import keep_waveforms, make_tracklist
+    old = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub", found_t=10.0, found_end=90.0,
+                                  found_by="file", drops=[40.0]), Track(artist="B", title="Two", found_t=100.0, found_end=200.0, found_by="file")])
+    text = "\n".join(old.name(i) for i in range(len(old.tracks)))
+    new = keep_waveforms(make_tracklist(text, None), old)
+    assert [(t.found_by, t.found_t, t.drops) for t in new.tracks] == [("file", 10.0, [40.0]), ("file", 100.0, [])]

@@ -8,7 +8,18 @@ import { MenuButton, type MenuItem } from "../ui/Menu";
 /** The tracks shown before "+{n} more". */
 const SHOWN = 12;
 
-const trackName = (t: Tracklist["tracks"][number]) => (t.artist ? `${t.artist} – ${t.title}` : t.title);
+/** "Artist – Title", the artist once when the title already starts with it (as the engine's Tracklist.name). */
+export function trackName(t: Tracklist["tracks"][number]): string {
+  if (!t.artist) return t.title;
+  let title = t.title;
+  for (const sep of [" - ", " – ", " — "]) {
+    if (title.toLowerCase().startsWith((t.artist + sep).toLowerCase())) {
+      title = title.slice(t.artist.length + sep.length).trim() || title;
+      break;
+    }
+  }
+  return `${t.artist} – ${title}`;
+}
 /** "12:34", or "1:02:03" past an hour: the way tracklists write times. */
 const fmt = (s: number) => {
   const t = Math.max(0, Math.floor(s));
@@ -184,12 +195,14 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         onDrop: (e: React.DragEvent) => void dropped(e),
       }
     : {};
+  // while the files are being found, the list stays as it is (the finding is saved onto it)
+  const locked = busy || !!finding;
   const menu: MenuItem[] = tl
     ? [
-        { label: "Edit…", disabled: busy, onSelect: () => { setText(asText(tl)); setEditing(true); } },
+        { label: "Edit…", disabled: locked, onSelect: () => { setText(asText(tl)); setEditing(true); } },
         ...(project.master_audio ? [{ label: byFile ? "Add more track files…" : "Add the track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }] : []),
         ...(!tl.complete && sc?.connected && scLink ? [{ label: "Read the playlist again", disabled: busy, onSelect: () => void reread() }] : []),
-        { label: "Remove tracklist", danger: true, divider: true, disabled: busy, onSelect: () => void remove() },
+        { label: "Remove tracklist", danger: true, divider: true, disabled: locked, onSelect: () => void remove() },
       ]
     : [];
   const count = tl ? (listened ? `${foundN}/${tl.tracks.length}` : String(tl.tracks.length)) : null;

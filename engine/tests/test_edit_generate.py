@@ -426,6 +426,25 @@ def test_lock_on_odd_times_cuts_at_lock_edges():
     assert e.shots[j + 1].camera_id == "b" and e.shots[j - 1].camera_id == "b"
 
 
+def test_a_lock_over_a_drop_is_kept_whole_with_a_note():
+    """A drop inside a locked cut gets no cut (the lock wins) but a note saying so; a lock that
+    starts on the drop gets none."""
+    a = long_set(1200)
+    tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
+    drop = next(c.t for c in candidates(a, EditSettings()) if c.forced)
+    lock = Shot(start=drop - 8 * P, end=drop + 8 * P, camera_id="a", recording_id="a-r", locked=True, cut="lock",
+                alive=0.5)
+    e = gen(a, tracks, recs, fixed=[lock])
+    assert lock in e.shots and all(round(s.start, 9) != round(drop, 9) for s in e.shots)
+    m, s = divmod(int(drop), 60)
+    m0, s0 = divmod(int(lock.start), 60)
+    assert [n.text for n in e.notes if n.code == "lock_covers_drop"] == [
+        f"The locked cut at {m0}:{s0:02d} covers the drop at {m}:{s:02d}: unlock it to cut on the drop."]
+    on = lock.model_copy(update={"start": drop})
+    e = gen(a, tracks, recs, fixed=[on])
+    assert not [n for n in e.notes if n.code == "lock_covers_drop"]
+
+
 def test_reroll_range_changes_nothing_outside_widened_range():
     a = long_set(1200)
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL), ("c", "crowd", FULL)])
