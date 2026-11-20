@@ -1,0 +1,124 @@
+/* About MultiCut and Licences: the Booth tokens (DESIGN.md), Inter from the files beside this one. */
+@font-face { font-family: "Inter"; font-weight: 400; font-display: block; src: url("fonts/Inter-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: block; src: url("fonts/Inter-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: block; src: url("fonts/Inter-SemiBold.woff2") format("woff2"); }
+
+:root {
+  --bg: #070708;
+  --surface: #111113;
+  --surface-2: #18181b;
+  --surface-3: #232327;
+  --border: #26262b;
+  --border-strong: #3a3a41;
+  --text: #f2f2f0;
+  --text-muted: #a1a1a8;
+  --accent: #ffb23e;
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", monospace;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--surface);
+  color: var(--text);
+  font: 400 14px/1.4 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  cursor: default;
+}
+
+/* the title bar: the window buttons sit in it, and it moves the window */
+.bar {
+  flex: none;
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  -webkit-app-region: drag;
+}
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* ---- About ---- */
+.about {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 40px 40px 24px;
+  text-align: center;
+  overflow-y: auto; /* a projects folder deep in the disk: it scrolls, nothing is cut off */
+}
+.about h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.2; }
+.name { display: flex; flex-direction: column; gap: 6px; }
+.muted { color: var(--text-muted); }
+.small { font-size: 13px; }
+.tag { margin: 0; font-size: 14px; color: var(--text-muted); }
+
+.button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: 500 14px var(--font-ui);
+}
+.button:hover { background: var(--surface-3); }
+.button:active { background: var(--border-strong); }
+
+.facts {
+  margin: 8px 0 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  text-align: left;
+}
+.facts dt, .facts dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--border); min-height: 39px; }
+.facts dt { color: var(--text-muted); }
+.facts dd { text-align: right; overflow-wrap: anywhere; user-select: text; }
+.facts .path { font-family: var(--font-mono); font-size: 12px; }
+
+.spacer { flex: 1; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; font-size: 13px; }
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.link:hover { color: var(--accent); }
+.foot { font-size: 12px; color: var(--text-muted); }
+
+/* ---- Licences ---- */
+body.licences { user-select: text; }
+.licences main { flex: 1; overflow-y: auto; padding: 24px 32px 32px; }
+.licences h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+.licences .lede { margin: 0 0 20px; font-size: 13px; color: var(--text-muted); }
+.parts { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.parts li { padding: 12px 0; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; }
+.parts .what { font-weight: 500; }
+.parts .lic { text-align: right; color: var(--text); font-size: 13px; }
+.parts .who { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); }
+.licences h2 { margin: 28px 0 8px; font-size: 14px; font-weight: 600; }
+.licences details { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.licences summary { font-size: 13px; }
+.licences summary:hover { color: var(--accent); }
+.licences pre {
+  margin: 10px 0 4px;
+  white-space: pre-wrap;
+  font: 12px/1.5 var(--font-mono);
+  color: var(--text-muted);
+}
+.licences a { color: var(--text); text-underline-offset: 2px; }
+.licences a:hover { color: var(--accent); }
+.licences p { font-size: 13px; color: var(--text-muted); }

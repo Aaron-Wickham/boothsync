@@ -7,6 +7,7 @@ MultiCut.app
 ├─ Electron main (desktop/src/main.js)   window, menu, native pickers, notifications
 │   └─ engine manager (engine.js)         free port → engine → /api/health → window; stopped on quit
 ├─ preload (preload.js)                   window.multicut: pick, pathForFile, notify, version (nothing else)
+├─ About MultiCut (about.js, about/)      its own small window: version, engine, projects folder, licences
 └─ engine (Python, FastAPI)               analysis, edit, export; serves ui/dist; data in ~/.setcut
 ```
 
@@ -99,6 +100,23 @@ npm run feed -- https://your-site/downloads/ "What's new, in a line"   # dist/la
 Upload the `.dmg` and `latest.json` there. Set package.json `"updateFeed"` to that `latest.json`'s address
 once (copies built before it was set never check). The repo is private, so its GitHub Releases can't be
 the feed for other people.
+
+## Download page
+
+`site/` (at the top of the repo) is the public download page: `index.html`, `site.css`, `site.js`,
+`licences.html`, the icon, a screenshot of the Drops step and Inter's files. Nothing comes from anywhere
+else (no fonts, scripts or trackers from other sites). It reads `latest.json` from beside itself, the same
+file the app's update check reads: the button's link, the version, the size (`size`, in bytes, which
+`npm run feed` adds from the .dmg; the app ignores it) and the release notes. Without a `latest.json` the
+button reads "Coming soon". To publish: put `site/`, the `.dmg` and `dist/latest.json` on one public host
+(any static host), and point `"updateFeed"` at that `latest.json`. It isn't hosted anywhere yet.
+
+## About MultiCut
+
+MultiCut › About MultiCut opens a small window of the app's own (`src/about.js`, the page in
+`src/about/`): the version, Check for Updates…, whether the engine is running (Apple GPU or CPU, from
+`/api/health`), the projects folder, What's New, Licences (`src/about/licences.html`) and Show Logs. A
+local page with no Node in it; its preload reaches only those. Esc closes it.
 
 ## Later: selling
 
