@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import wave
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from setcut.api import export as export_api
+from setcut.api import system as system_api
 from setcut.project.models import Recording, SyncResult
 
 from test_api import new_camera, new_project
@@ -241,10 +243,82 @@ def test_mutating_routes_refuse_a_foreign_origin(client, rig, reveals):
     gen(client, pid)
     before = client.get(url(pid)).json()
     for method, tail, body in [("post", "/premiere", None), ("patch", "/settings", {"lead_s": 5}),
-                               ("post", "/reveal", {"path": "/x"})]:
+                               ("post", "/reveal", {"path": "/x"}), ("post", "/open-premiere", {"path": "/x"})]:
         r = client.request(method, url(pid, tail), json=body, headers=EVIL)
         assert r.status_code == 403 and r.json() == {"error": "forbidden_origin"}, tail
     assert client.get(url(pid)).json() == before and reveals == []
+
+
+# -- open in Premiere (the apps folder is a temp folder; `open` is never run) ----------------
+
+
+@pytest.fixture
+def opens(monkeypatch):
+    seen = []
+    monkeypatch.setattr(export_api, "run_open", lambda app, path: seen.append((app, path)))
+    return seen
+
+
+@pytest.fixture
+def apps(monkeypatch, tmp_path):
+    """Two empty apps folders standing in for /Applications and ~/Applications."""
+    roots = [tmp_path / "Applications", tmp_path / "home-Applications"]
+    for r in roots:
+        r.mkdir()
+    monkeypatch.setattr(system_api, "app_dirs", lambda: roots)
+    return roots
+
+
+def test_premiere_not_installed(client, apps):
+    (apps[0] / "Adobe Photoshop 2026.app").mkdir()
+    assert client.get("/api/system/premiere").json() == {"installed": False, "name": None}
+
+
+def test_premiere_finds_the_newest_one_level_down_or_in_either_folder(client, apps):
+    (apps[0] / "Adobe Premiere Pro 2025" / "Adobe Premiere Pro 2025.app").mkdir(parents=True)
+    assert client.get("/api/system/premiere").json() == {"installed": True, "name": "Adobe Premiere Pro 2025"}
+    (apps[1] / "Adobe Premiere Pro 2026.app").mkdir()
+    (apps[0] / "Adobe Premiere Pro 2026" / "Adobe Premiere Pro 2026.app").mkdir(parents=True)
+    (apps[0] / "Adobe Premiere Pro 2027.app").write_text("a file, not a bundle")
+    assert client.get("/api/system/premiere").json()["name"] == "Adobe Premiere Pro 2026"
+    assert system_api.find_premiere().name == "Adobe Premiere Pro 2026.app"
+
+
+def test_open_in_premiere_opens_the_exported_xml(client, rig, clock, apps, opens):
+    pid, *_ = rig
+    gen(client, pid)
+    app = apps[0] / "Adobe Premiere Pro 2026" / "Adobe Premiere Pro 2026.app"
+    app.mkdir(parents=True)
+    written = client.post(url(pid, "/premiere")).json()["path"]
+    r = client.post(url(pid, "/open-premiere"), json={"path": written})
+    assert r.status_code == 204, r.text
+    assert opens == [(app, Path(written).resolve())]
+
+
+def test_open_in_premiere_only_takes_an_exported_xml(client, rig, clock, apps, opens, tmp_path):
+    pid, *_ = rig
+    gen(client, pid)
+    (apps[0] / "Adobe Premiere Pro 2026.app").mkdir()
+    body = client.post(url(pid, "/premiere")).json()
+    outside = tmp_path / "x.xml"
+    outside.write_text("x")
+    exports = Path(body["path"]).parent
+    for bad in (str(outside), str(exports / ".." / "project.json"), str(exports), body["chapters_path"]):
+        r = client.post(url(pid, "/open-premiere"), json={"path": bad})
+        assert r.status_code == 400, bad
+    assert client.post(url(pid, "/open-premiere"), json={}).status_code == 400
+    r = client.post(url(pid, "/open-premiere"), json={"path": str(exports / "gone.xml")})
+    assert r.status_code == 404 and r.json()["error"] == "not_found"
+    assert opens == []
+
+
+def test_open_in_premiere_without_premiere_is_409(client, rig, clock, apps, opens):
+    pid, *_ = rig
+    gen(client, pid)
+    written = client.post(url(pid, "/premiere")).json()["path"]
+    r = client.post(url(pid, "/open-premiere"), json={"path": written})
+    assert r.status_code == 409 and r.json()["error"] == "premiere_not_found"
+    assert opens == []
 
 
 def test_unknown_project_is_404(client):
@@ -375,6 +449,27 @@ def test_premiere_writes_chapters_txt_beside_xml(client, rig3, clock):
     body = client.post(url(pid, "/premiere")).json()
     assert body["chapters_path"] == body["path"][:-4] + " YouTube chapters.txt"
     assert Path(body["chapters_path"]).read_text("utf-8") == view["chapters"]["text"]
+
+
+def test_premiere_answer_says_what_the_file_holds(client, rig3, clock):
+    """The sequence's size, rate and length, and the song and drop markers, as the XML has them."""
+    pid = rig3
+    gen(client, pid)
+    body = client.post(url(pid, "/premiere")).json()
+    root = ET.fromstring(Path(body["path"]).read_text("utf-8"))
+    seq = root.find("sequence")
+    fmt = seq.find("media/video/format/samplecharacteristics")
+    timebase = int(seq.find("rate/timebase").text)
+    ntsc = seq.find("rate/ntsc").text == "TRUE"
+    fps = timebase * 1000 / 1001 if ntsc else timebase
+    s = body["sequence"]
+    assert (s["width"], s["height"]) == (int(fmt.find("width").text), int(fmt.find("height").text))
+    assert s["fps"] == pytest.approx(fps, abs=1e-3)
+    assert s["duration_s"] == pytest.approx(int(seq.find("duration").text) / fps, abs=1e-3)
+    names = [m.find("name").text for m in seq.findall("marker")]
+    drops = [n for n in names if re.search(r"Drop \d+$", n)]
+    assert body["markers"] == {"songs": 3, "drops": len(drops)}
+    assert body["markers"]["drops"] > 0
 
 
 def test_chapters_txt_failure_is_a_warning(client, rig3, clock, monkeypatch):

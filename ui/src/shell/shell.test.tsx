@@ -15,6 +15,7 @@ vi.mock("../api/client", async (orig) => {
       proxyUrl: actual.api.proxyUrl, masterUrl: actual.api.masterUrl, audioUrl: actual.api.audioUrl, waveform: vi.fn(),
       getProject: vi.fn(), projectJobs: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn(), getAnalysis: vi.fn(),
       listProjects: vi.fn(), health: vi.fn(), createProject: vi.fn(), pick: vi.fn(), renameProject: vi.fn(),
+      getPremiere: vi.fn(async () => ({ installed: false, name: null })),
     },
     subscribe: vi.fn(),
   };

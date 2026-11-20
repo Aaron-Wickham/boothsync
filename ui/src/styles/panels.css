@@ -100,6 +100,15 @@
 .saved-line .btn.saved-file { display: block; min-width: 0; height: auto; white-space: normal; min-height: 0; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: inherit; color: var(--text); }
 .saved-line .saved-file:hover .mono { text-decoration: underline; }
 .saved-line .saved-extra { grid-column: 2; white-space: nowrap; }
+/* Export › after an export: ✓ Exported, the file (wraps, never cut), the hand-off buttons, then the facts */
+.export-handoff { font-size: var(--fs-sm); }
+.export-handoff p { margin: 0; }
+.export-handoff .export-handoff-done { font-weight: 600; }
+.export-handoff .export-handoff-file { color: var(--text); overflow-wrap: anywhere; }
+.export-handoff-actions { flex-wrap: wrap; gap: var(--sp-2); }
+.export-handoff-actions .btn { white-space: nowrap; }
+.export-facts dt { min-width: 72px; }
+.export-facts .export-fact-youtube { align-items: center; }
 
 /* the camera bar's one quiet line ("In the cut: 33 · 34 · 33%") and the plan note */
 .mix-now-line { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }

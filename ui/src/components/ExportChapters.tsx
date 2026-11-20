@@ -3,7 +3,7 @@
  * the engine's exact text on the clipboard; a name typed here is the song map's own rename (one Undo step), so the
  * list, the song map, the markers and the .txt all follow it. The list refetches with the export view.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Chapters } from "../api/types";
 import { Button } from "../ui/Button";
 import { useToast } from "../ui/Toast";
@@ -15,27 +15,30 @@ export interface ExportChaptersProps {
   onRename: (songIndex: number, name: string) => void;
   /** why names can't be changed now (engine away, the map out of date); null = they can */
   off: string | null;
+  /** the panel's shared Copy (useChaptersCopy); without it the list keeps its own */
+  copier?: ChaptersCopy;
 }
 
 const HELP = "For your YouTube description. Times count from the video's Start.";
 /** chapters shown before "+N more" */
 const SHOWN = 3;
 
-export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps) {
+/** Copy for the chapters: the list's own button and the export result's share one, so a refused Copy from either opens the list's text box. */
+export interface ChaptersCopy {
+  copy: () => void;
+  /** a Copy was refused: the list shows the text to copy by hand (until a Copy works) */
+  byHand: boolean;
+  /** how many Copies were refused: each one selects the text box again */
+  refusals: number;
+}
+
+/** Puts the engine's exact chapters text on the clipboard and says so in a toast. */
+export function useChaptersCopy(text: string): ChaptersCopy {
   const toast = useToast();
-  const why = useId();
-  // a refused Copy: the text in a read-only box, selected, so ⌘C works at once (until a Copy works)
   const [byHand, setByHand] = useState(false);
-  const [more, setMore] = useState(false);
   const [refusals, setRefusals] = useState(0);
-  const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!refusals) return;
-    box.current?.focus();
-    box.current?.select();
-  }, [refusals]);
-  const copy = () => {
-    const write = navigator.clipboard?.writeText(chapters.text) ?? Promise.reject(new Error("no clipboard"));
+  const copy = useCallback(() => {
+    const write = navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("no clipboard"));
     write.then(
       () => {
         setByHand(false);
@@ -47,7 +50,22 @@ export function ExportChapters({ chapters, onRename, off }: ExportChaptersProps)
         toast("Couldn't copy. Select the list and copy it.");
       },
     );
-  };
+  }, [text, toast]);
+  return { copy, byHand, refusals };
+}
+
+export function ExportChapters({ chapters, onRename, off, copier }: ExportChaptersProps) {
+  const why = useId();
+  const own = useChaptersCopy(chapters.text);
+  // a refused Copy: the text in a read-only box, selected, so ⌘C works at once (until a Copy works)
+  const { copy, byHand, refusals } = copier ?? own;
+  const [more, setMore] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!refusals) return;
+    box.current?.focus();
+    box.current?.select();
+  }, [refusals]);
   return (
     <div className="export-section export-chapters stack-tight">
       <div className="row">

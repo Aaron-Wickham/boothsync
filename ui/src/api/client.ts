@@ -28,6 +28,7 @@ import type {
   Health,
   PickKind,
   PickResult,
+  PremiereInfo,
   Project,
   ProjectSettingsPatch,
   ProjectSummary,
@@ -261,6 +262,10 @@ export const api = {
   exportClips: (id: string, ids: string[] | "all") => request<ClipsExportResult>("POST", `${base(id)}/export/clips`, { ids }),
   /** Show a file of the exports folder in Finder. */
   revealExport: (id: string, path: string) => requestVoid("POST", `${base(id)}/export/reveal`, { path }),
+  /** Open an exported .xml in the newest Premiere Pro. 400 outside_exports / not_xml; 404 not_found; 409 premiere_not_found. */
+  openInPremiere: (id: string, path: string) => requestVoid("POST", `${base(id)}/export/open-premiere`, { path }),
+  /** Whether Premiere Pro is installed on this Mac. */
+  getPremiere: () => request<PremiereInfo>("GET", "/api/system/premiere"),
 
   /** Each camera's vertical framing and whether its footage has been looked through for people. */
   getFraming: (id: string) => request<FramingState>("GET", `${base(id)}/framing`),

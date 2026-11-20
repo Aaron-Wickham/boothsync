@@ -232,7 +232,7 @@ def colour_marker(project: Project) -> Marker:
         rec = cam.recordings[0]
         profile = rec.color_override or rec.media[0].color_profile
         lines.append(f"{cam.label}: {_COLOUR.get(profile, 'colour not known, check by eye')}")
-    return Marker(frame=0, name="Colour", comment="\n".join(lines))
+    return Marker(frame=0, name="Colour", comment="\n".join(lines), kind="colour")
 
 
 def drop_names(songs: list, drops: list) -> list[tuple]:
@@ -269,25 +269,25 @@ def music_markers(b: Builder, a: EffectiveAnalysis, duration: int, *, songs: boo
     the app shows."""
     out: list[Marker] = []
 
-    def add(t: float, name: str, comment: str = "") -> None:
+    def add(t: float, name: str, kind: str) -> None:
         fr = b.frame(t)
         if 0 <= fr <= duration:
-            out.append(Marker(frame=fr, name=name, comment=comment))
+            out.append(Marker(frame=fr, name=name, kind=kind))
 
     ordered = sorted(a.songs, key=lambda x: x.start)
     if songs:
         for n, song in enumerate(ordered, start=1):
-            add(song.start, song_title(song, n))
+            add(song.start, song_title(song, n), "song")
     # drops by the name the app shows: "{song} · Drop {k}", k counting the song's visible drops
     # (ui/src/lib/songMap.ts dropNumber / clip names), so names never repeat across the set
     drop_frames: set[int] = set()
     for d, name in drop_names(ordered, a.drops):
         drop_frames.add(b.frame(d.t))
-        add(d.t, name)
+        add(d.t, name, "drop")
     # sections by their own label (the user's name, else the kind); one starting on a drop is that drop's marker
     for part in sorted(a.parts, key=lambda x: x.start):
         if b.frame(part.start) not in drop_frames:
-            add(part.start, part.name or _LABEL[part.kind])
+            add(part.start, part.name or _LABEL[part.kind], "section")
     return out
 
 
@@ -297,8 +297,8 @@ def gap_markers(video: list[ClipItem], duration: int) -> list[Marker]:
     cursor = 0
     for item in sorted(video, key=lambda i: i.start):
         if item.start > cursor:
-            out.append(Marker(frame=cursor, name=NO_FOOTAGE))
+            out.append(Marker(frame=cursor, name=NO_FOOTAGE, kind="gap"))
         cursor = max(cursor, item.end)
     if cursor < duration:
-        out.append(Marker(frame=cursor, name=NO_FOOTAGE))
+        out.append(Marker(frame=cursor, name=NO_FOOTAGE, kind="gap"))
     return out
