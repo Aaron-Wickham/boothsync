@@ -76,8 +76,8 @@ describe("program effects", () => {
   it("the picture is a function of time: seeking into the middle of a shot is right at once", () => {
     const { fx, tiles, on } = rig({ c1: shot("c1", 10, 20, [zoomIn(10, 20)]), c2: shot("c2", 20, 30, []) });
     on("c1");
-    fx.tick(12.5); // p = 0.25
-    expect(scaleOf(tiles.c1.box)).toBeCloseTo(1 + 0.06 * 0.15625, 5);
+    fx.tick(12.5); // p = 0.25: an even speed, a quarter of the zoom (as Premiere runs the two keys)
+    expect(scaleOf(tiles.c1.box)).toBeCloseTo(1 + 0.06 * 0.25, 5);
     fx.tick(10);
     expect(tiles.c1.box.style.transform).toBe("scale(1)");
   });

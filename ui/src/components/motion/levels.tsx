@@ -6,9 +6,10 @@
  */
 import { useId, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
-import type { AnalysisData, Edit, EditRange, EditView, EffectSetting, EffectSettings, PartKind, Shot } from "../../api/types";
+import type { AnalysisData, Edit, EditRange, EditView, EffectSetting, EffectSettings, PartKind, Project, Shot } from "../../api/types";
 import { plural } from "../../lib/editPanel";
-import { cutLabel, effectiveMotion, kindName, kindPlural, motionBeneath, rangeTargets, sectionName, type Level, type MotionResult } from "../../lib/ladder";
+import { cutLabel, effectiveMotion, kindName, kindPlural, motionBeneath, rangeTargets, sectionName, type CamZoom, type Level, type MotionResult } from "../../lib/ladder";
+import { presetName } from "../../lib/motionPresets";
 import { motionQuestion } from "../../lib/motionEdit";
 import { fmtRange, kindWord, partSong, songName } from "../../lib/songMap";
 import { shotsIn, type EditActions } from "../../lib/useEditActions";
@@ -18,6 +19,7 @@ import { Asked, type Asker } from "../cuts/Ask";
 import { KindTiles, Refused, Source, useLadderScope } from "../cuts/controls";
 import { Info, MotionControl, PreviewSwitch } from "./controls";
 import { LockIcon } from "../cuts/CutLevel";
+import { CameraZoomRows } from "./CameraZoom";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -36,16 +38,22 @@ export interface MotionCtx {
   /** the visible reason they can't */
   describedBy?: string;
   onLevel: (l: Level) => void;
+  /** the project (its cameras' zoom rows on the whole set); null in tests without one */
+  project?: Project | null;
+  /** each camera's zoom multiplier (Full 1, Half 0.5, Off 0), by id */
+  cams?: CamZoom | null;
+  /** the engine can't be reached */
+  readOnly?: boolean;
 }
 
 const KIND_ORDER: PartKind[] = PART_KINDS;
 const EPS = 1e-6;
 const span = (x: { start: number; end: number }): EditRange => ({ start: x.start, end: x.end });
-const words = (s: EffectSetting) => (s.on ? `Motion ${s.intensity}` : "Motion off");
+const words = (s: EffectSetting) => `Motion ${presetName(s).toLowerCase()}`;
 const ASK_ID = "motion";
 
 /** The level's result, as `effectiveMotion` reads it now. */
-const resultAt = (c: MotionCtx, level: Level) => effectiveMotion(level, c.fx, c.data, c.edit);
+const resultAt = (c: MotionCtx, level: Level) => effectiveMotion(level, c.fx, c.data, c.edit, c.cams);
 
 const questionAt = (c: MotionCtx, level: Level) => motionQuestion(motionBeneath(level, c.fx, c.data, c.edit), level);
 
@@ -88,10 +96,10 @@ function AskedControl({ c, r, level, send, source }: { c: MotionCtx; r: MotionRe
   );
 }
 
-/** A section type's tile: "Drop 6%", "Build Off"; its full name "All drops · zoom in 6%", "All builds · Motion off · custom". */
+/** A section type's tile: "Drop 6%", "Build Off"; its full name "All drops · in and out · 6%", "All builds · Motion off · custom". */
 function kindTile(k: PartKind, c: MotionCtx) {
   const r = resultAt(c, { kind: "kind", part: k });
-  const z = r.zoom.startsWith("Zoom") ? `z${r.zoom.slice(1)}` : r.zoom;
+  const z = r.zoom.startsWith("In and out") ? `in and out${r.zoom.slice(10)}` : r.zoom;
   const pct = r.zoom.match(/(under 1%|\d+%)/)?.[1];
   const value = !r.setting.on || !pct ? (r.zoom === "Mixed" ? "Mixed" : "Off") : /zoom out/i.test(r.zoom) ? `out ${pct}` : pct;
   const own = !!c.fx.kinds[k];
@@ -113,7 +121,8 @@ export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
       <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
       {noEdit}
       {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
-      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom in" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
+      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
+      {!clip && c.project && <CameraZoomRows project={c.project} disabled={!!c.readOnly} say={c.actions.say} />}
       {/* a clip's panel has no head of its own: its eye sits here */}
       {clip && <PreviewSwitch actions={c.actions} />}
       {/* the ⋯ menu's "Use these settings for new projects" failed: say so where it can be tried again */}

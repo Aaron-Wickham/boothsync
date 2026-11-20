@@ -5,6 +5,7 @@ import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindCh
 import { settingsLabel } from "./edit";
 import { cutLabel, kindName, sectionName } from "./ladder";
 import { cutMotionOp, kindMotionChange, partsMotionChange, setMotionChange, songMotionChange, type MotionChange } from "./motionEdit";
+import { presetName } from "./motionPresets";
 import { songName } from "./songMap";
 import { clockWords, clampTyped, generateBlock, plural, withPartOverride, planWord, type AnalysisBrief, type Energy } from "./editPanel";
 import type { EditHook, GenerateOptions } from "./useEdit";
@@ -439,7 +440,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
 
   // ---- Motion ----
   const clampFx = (x: EffectSetting): EffectSetting => ({ on: x.on, intensity: Math.min(100, Math.max(0, Math.round(x.intensity))) });
-  const words = (x: EffectSetting) => (x.on ? `Motion ${x.intensity}` : "Motion off");
+  const words = (x: EffectSetting) => `Motion ${presetName(x).toLowerCase()}`;
   /** one Motion change: the settings patch and the cuts it clears, one request or one undo step */
   const motionRun = useCallback(
     (change: MotionChange, label: string, ok: string) => {
@@ -479,7 +480,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       if (!m) return;
       const next = clampFx(setting);
       const cur = m.fx.motion;
-      const ok = next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion strength ${next.intensity}.`;
+      const ok = next.on !== cur.on ? `Motion ${next.on ? "on" : "off"}.` : `Motion ${presetName(next).toLowerCase()}.`;
       motionRun(setMotionChange(m.fx, m.d, m.e, next, cover), "Change Motion", ok);
     },
     [motionRun, motionNow],

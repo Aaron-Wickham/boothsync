@@ -61,6 +61,12 @@
 .preview-eye.on { color: var(--text); }
 .fx-row .term, .cuts-level .row > .term { min-width: 64px; }
 .fx-row.row { flex-direction: row; align-items: center; gap: var(--sp-2); }
+/* Motion: zoom per camera, one compact row each (picture, number and name, Full / Half / Off); a long name wraps, never cut */
+.cam-zoom-row { gap: var(--sp-2); }
+.cam-zoom-row .cam-pic { width: 48px; flex: none; border: 0; border-radius: var(--r-sm); overflow: hidden; }
+.cam-zoom-row .cam-pic.none { height: 27px; }
+.cam-zoom-name { flex: 1 1 auto; min-width: 0; gap: var(--sp-1); overflow-wrap: anywhere; }
+.cam-zoom-row .segmented { flex: none; }
 
 /* One cut: a head with the lock, one fact line, camera pictures, quiet actions */
 .cut-head { align-items: center; gap: var(--sp-2); }

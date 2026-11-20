@@ -126,7 +126,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
 
   const [newRole, setNewRole] = useState<string | null>(null);
   const [pathOpen, setPathOpen] = useState(false);
-  /** recordings, motion and file details: folded away until asked for (or a recording needs attention) */
+  /** recordings, mount and file details: folded away until asked for (or a recording needs attention) */
   const [open, setOpen] = useState(false);
   const roleDone = useRef(false);
   /** the role tag: focus comes back to it when the New role input closes */
@@ -463,12 +463,12 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
             <>
               <div className="cam-motion">
                 <Segmented
-                  label="Motion"
+                  label="Mount"
                   size="sm"
                   value={view.motion}
                   disabled={readOnly}
                   options={MOTIONS.map(([v]) => ({ value: v, label: MOTION_SHORT[v] ?? v, title: MOTION_TIPS[v] }))}
-                  onChange={(v) => void save({ motion: v as Motion }, "motion")}
+                  onChange={(v) => void save({ motion: v as Motion }, "mount")}
                 />
               </div>
               <ul className="rows recs">

@@ -52,7 +52,7 @@ describe("Settings", () => {
   });
 
   it("shows a saved Motion strength that is no preset as its own option", () => {
-    expect(motionChoice({ on: true, intensity: 40 }).options.map((o) => o.label)).toEqual(["Off", "Low", "40", "Medium", "High"]);
+    expect(motionChoice({ on: true, intensity: 40 }).options.map((o) => o.label)).toEqual(["Off", "Low", "Custom", "Medium", "High"]);
     expect(motionChoice({ on: false, intensity: 40 }).value).toBe(0);
     expect(motionChoice({ on: true, intensity: 75 }).options).toHaveLength(4);
   });

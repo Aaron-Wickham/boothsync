@@ -81,13 +81,29 @@ const roundX = (x: number) => Math.round(x * 1e4) / 1e4;
 
 // ---- Follow the DJ: the cut's path, as the export keys it ----
 
-/** The cut's Motion as the export reads it (export/common.py motion_of): (first, last) scale, or null when it holds. */
-export function motionOf(shot: Pick<Shot, "effects">): [number, number] | null {
-  const e = shot.effects.find((x) => x.kind === "motion");
-  if (!e) return null;
-  const a = e.scale_from || 1;
-  const z = e.scale_to || 1;
-  return Math.abs(a - z) > 1e-9 ? [a, z] : null;
+/** One straight stretch of a cut's Motion in sequence frames: [fa, fb), scale at fa, scale at fb - 1. */
+export type MotionSeg = [number, number, number, number];
+
+/**
+ * The cut's Motion as the export reads it (export/common.py motion_of): one segment per Motion event over
+ * frames [fa, fb), split at the frame of a drop inside the cut; null when it holds still.
+ */
+export function motionOf(shot: Pick<Shot, "effects">, fa: number, fb: number, frame: (t: number) => number): MotionSeg[] | null {
+  const ev = shot.effects.filter((x) => x.kind === "motion").sort((x, y) => x.start - y.start);
+  if (!ev.length || ev.every((e) => Math.abs((e.scale_from || 1) - (e.scale_to || 1)) <= 1e-9)) return null;
+  const edges = [fa, ...ev.slice(1).map((e) => Math.min(Math.max(frame(e.start), fa), fb)), fb];
+  const segs: MotionSeg[] = [];
+  ev.forEach((e, j) => {
+    if (edges[j + 1] > edges[j]) segs.push([edges[j], edges[j + 1], e.scale_from || 1, e.scale_to || 1]);
+  });
+  return segs.length ? segs : null;
+}
+
+/** The zoom at a frame (export/common.py zoom_at): straight along the segment holding it. */
+export function zoomAtFrame(motion: MotionSeg[] | null, f: number): number {
+  if (!motion) return 1;
+  const [fa, fb, a, z] = motion.find((m) => f < m[1]) ?? motion[motion.length - 1];
+  return a + ((z - a) * (f - fa)) / Math.max(1, fb - 1 - fa);
 }
 
 export interface CutPathArgs {
@@ -112,8 +128,8 @@ export function cutFollowPath({ shot, clip, fps, sync, people, startX, srcW, src
   const fa = frame(Math.max(shot.start, clip.start));
   const fb = frame(Math.min(shot.end, clip.end));
   const last = Math.max(fa, fb - 1);
-  const motion = motionOf(shot);
-  const zoomAt = (f: number) => (motion ? motion[0] + ((motion[1] - motion[0]) * (f - fa)) / Math.max(1, fb - 1 - fa) : 1);
+  const motion = motionOf(shot, fa, fb, frame);
+  const zoomAt = (f: number) => zoomAtFrame(motion, f);
   const zooms = (recT: number) => zoomAt(Math.min(Math.max((toMaster(sync, recT) - clip.start) * fps, fa), last));
   return followPath(people.samples, people.rate, toRecording(sync, time(fa)), toRecording(sync, time(last)), startX, srcW, srcH, zooms);
 }

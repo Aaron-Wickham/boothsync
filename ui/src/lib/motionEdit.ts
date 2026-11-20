@@ -8,6 +8,7 @@
 import type { AnalysisData, Edit, EffectSetting, EffectSettings, EffectSettingsPatch, PartEffects, PartKind, ShotOp, SongEffects } from "../api/types";
 import type { Question } from "./cutsEdit";
 import { rangeTargets, type Level, type MotionBeneath } from "./ladder";
+import { presetName } from "./motionPresets";
 import { partSong } from "./songMap";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -130,7 +131,7 @@ export const rangeMotionChange = (fx: EffectSettings, a: Data, edit: Shots | nul
 // ---- the inline question ------------------------------------------------------------------------------
 
 /** "30", or "off" */
-export const motionValue = (s: EffectSetting) => (s.on && s.intensity > 0 ? String(s.intensity) : "off");
+export const motionValue = (s: EffectSetting) => presetName(s).toLowerCase();
 
 const possessive = (label: string) => (label.endsWith("s") ? `${label}'` : `${label}'s`);
 

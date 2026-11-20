@@ -30,7 +30,7 @@ from setcut.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, 
 from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
 from setcut.edit.models import Edit, EditNote, Reroll, Shot
 from setcut.edit.video import VideoAnalysis, load_video
-from setcut.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project
+from setcut.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
@@ -327,10 +327,12 @@ class EditService:
         cut (camera, edges, lock, flags) and on `inputs_hash`: only `effects` and `effects_hash` move.
         With `keep_matching`, effects that already carry the current hash are kept as they are."""
         assert c.a is not None
-        h = effects_hash(c.a, c.bars, c.fx, edit.shots)
-        if keep_matching and edit.effects_hash == h:
+        cams = camera_zoom(c.project.cameras)
+        if keep_matching and edit.effects_hash == effects_hash(c.a, c.bars, c.fx, edit.shots, cams):
             return edit
-        return edit.model_copy(update={"shots": place_effects(edit.shots, c.a, c.bars, c.fx), "effects_hash": h})
+        shots = place_effects(edit.shots, c.a, c.bars, c.fx, cams)
+        # hashed as placed: placement sets the direction a locked cut keeps
+        return edit.model_copy(update={"shots": shots, "effects_hash": effects_hash(c.a, c.bars, c.fx, shots, cams)})
 
     @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
@@ -408,7 +410,7 @@ class EditService:
 
     @staticmethod
     def _effects_stale(edit: Edit, c: Ctx) -> bool:
-        return edit.effects_hash != effects_hash(c.a, c.bars, c.fx, edit.shots)
+        return edit.effects_hash != effects_hash(c.a, c.bars, c.fx, edit.shots, camera_zoom(c.project.cameras))
 
     def _replace_effects(self, pid: str, edit: Edit, c: Ctx) -> tuple[Edit | None, Ctx]:
         """The song map or effect settings moved since the effects were placed: place them again and

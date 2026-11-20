@@ -424,120 +424,141 @@ describe("motionAt: the engine's resolution per cut", () => {
 });
 
 describe("effectiveMotion at a cut that zooms out", () => {
-  it("the cut level says zoom out in both lines; the levels above keep zoom in", () => {
+  it("the cut level says zoom out; the levels above say in and out", () => {
     const out = { start: 140, end: 160, kind: "motion" as const, amount: 0.06, scale_from: 1.06, scale_to: 1 };
     const edit = { shots: [...MEDIT.shots.slice(0, 6), shot(140, 160, { effects: [out] }), shot(160, 200)] };
     const r = effectiveMotion({ kind: "cut", t: 150 }, fxs(), DATA, edit);
-    expect(r.zoom).toMatch(/^Zoom out /);
-    expect(r.text).toMatch(/^Motion: zoom out /);
-    expect(effectiveMotion(SET, fxs(), DATA, edit).zoom).toMatch(/^Zoom in /);
+    expect(r.zoom).toBe("Zoom out 6%");
+    expect(r.text).toBe("From Whole set: Medium");
+    expect(effectiveMotion(SET, fxs(), DATA, edit).zoom).toBe("In and out · up to 6% on drops");
+    expect(effectiveMotion(DROPS, fxs(), DATA, edit).zoom).toBe("In and out · 6%");
+  });
+
+  it("a cut's camera zoom: Half halves it, Off says so", () => {
+    const edit = { shots: [...MEDIT.shots.slice(0, 6), shot(140, 160), shot(160, 200)] };
+    const at = (cams: Record<string, number>) => effectiveMotion({ kind: "cut", t: 150 }, fxs(), DATA, edit, cams);
+    expect(at({ a: 0.5 })).toMatchObject({ zoomPct: 3, zoom: "Zoom in 3%", setting: ON(50) });
+    expect(at({ a: 0 })).toMatchObject({ zoomPct: 0, zoom: "No zoom · camera set to Off", setting: ON(50) });
+    expect(motionZoom(shot(140, 160), fxs(), DATA, { a: 0.5 })).toBeCloseTo(0.03);
   });
 });
 
 describe("effectiveMotion: the value a level shows and where it comes from", () => {
-  it("whole set: its stored strength, zoom up to N% on drops", () => {
+  it("whole set: its stored preset, in and out up to N% on drops", () => {
     expect(effectiveMotion(SET, fxs(), DATA, MEDIT)).toEqual({
       setting: ON(50),
       zoomPct: 6,
       source: "set",
       own: false,
-      zoom: "Zoom in up to 6% on drops",
+      zoom: "In and out · up to 6% on drops",
       text: "",
     });
     const off = effectiveMotion(SET, fxs({ motion: OFF() }), DATA, MEDIT);
     expect([off.zoomPct, off.zoom]).toEqual([0, "Motion off"]);
   });
 
-  it("Review Focus 1: a kind with nothing stored shows the whole set's strength × its factor", () => {
+  it("a kind with nothing stored shows the whole set's preset; its zoom is the preset × its factor", () => {
     const fx = fxs();
     const at = (part: PartKind) => effectiveMotion({ kind: "kind", part }, fx, DATA, MEDIT);
-    expect(at("drop")).toMatchObject({ setting: ON(50), zoomPct: 6, source: "set", own: false, zoom: "Zoom in 6%", text: "Motion: zoom in 6% · from Whole set" });
-    expect(at("build")).toMatchObject({ setting: ON(43), zoomPct: 5, text: "Motion: zoom in 5% · from Whole set" });
-    expect(at("groove")).toMatchObject({ setting: ON(30), zoomPct: 4 });
-    expect(at("mix")).toMatchObject({ setting: ON(25), zoomPct: 3 });
-    expect(at("breakdown")).toMatchObject({ setting: ON(20), zoomPct: 2 });
+    expect(at("drop")).toMatchObject({ setting: ON(50), zoomPct: 6, source: "set", own: false, zoom: "In and out · 6%", text: "From Whole set: Medium" });
+    expect(at("build")).toMatchObject({ setting: ON(50), zoomPct: 5, text: "From Whole set: Medium" });
+    expect(at("groove")).toMatchObject({ setting: ON(50), zoomPct: 4 });
+    expect(at("mix")).toMatchObject({ setting: ON(50), zoomPct: 3 });
+    expect(at("breakdown")).toMatchObject({ setting: ON(50), zoomPct: 2 });
     // songs never feed a kind's display; a note says some songs differ
-    const songs = fxs({ songs: [{ t: 150, motion: ON(80) }] });
+    const songs = fxs({ songs: [{ t: 150, motion: ON(75) }] });
     expect(effectiveMotion(DROPS, songs, DATA, MEDIT)).toMatchObject({ setting: ON(50), note: "Some songs set their own Motion" });
     expect(effectiveMotion(GROOVES, songs, DATA, MEDIT).note).toBeUndefined();
   });
 
-  it("a kind with its own value: absolute; custom line names the whole set's value there", () => {
-    const fx = fxs({ kinds: { build: ON(40) } });
-    expect(effectiveMotion(BUILDS, fx, DATA, MEDIT)).toEqual({
-      setting: ON(40),
-      zoomPct: 5,
-      source: "kind",
-      own: true,
-      zoom: "Zoom in 5%",
-      text: "Custom for all builds · Whole set: 43 · ↺ Reset",
-    });
-    expect(effectiveMotion(BUILDS, { ...fx, motion: OFF() }, DATA, MEDIT).text).toBe("Custom for all builds · Whole set: off · ↺ Reset");
+  it("Medium on a section type is Medium on the whole set there (the same zoom)", () => {
+    for (const k of ["drop", "build", "groove", "mix"] as PartKind[]) {
+      const viaSet = effectiveMotion({ kind: "kind", part: k }, fxs(), DATA, MEDIT);
+      const viaKind = effectiveMotion({ kind: "kind", part: k }, fxs({ motion: OFF(), kinds: { [k]: ON(50) } }), DATA, MEDIT);
+      expect(viaKind.zoomPct).toBe(viaSet.zoomPct);
+      expect(viaKind.setting).toEqual(ON(50));
+    }
   });
 
-  it("a song: its stored strength (or the set's), zoom up to N% on drops", () => {
+  it("a kind with its own preset: shown as it is; the custom line names the whole set's preset", () => {
+    const fx = fxs({ kinds: { build: ON(25) } });
+    expect(effectiveMotion(BUILDS, fx, DATA, MEDIT)).toEqual({
+      setting: ON(25),
+      zoomPct: 3,
+      source: "kind",
+      own: true,
+      zoom: "In and out · 3%",
+      text: "Custom for all builds · Whole set: Medium · ↺ Reset",
+    });
+    expect(effectiveMotion(BUILDS, { ...fx, motion: OFF() }, DATA, MEDIT).text).toBe("Custom for all builds · Whole set: Off · ↺ Reset");
+    // an older strength that is no preset reads Custom, never its number
+    expect(effectiveMotion(DROPS, fxs({ motion: ON(43) }), DATA, MEDIT).text).toBe("From Whole set: Custom");
+  });
+
+  it("a song: its stored preset (or the set's), in and out up to N% on drops", () => {
     expect(effectiveMotion(SONG2, fxs(), DATA, MEDIT)).toEqual({
       setting: ON(50),
       zoomPct: 6,
       source: "set",
       own: false,
-      zoom: "Zoom in up to 6% on drops",
-      text: "Motion: zoom in up to 6% · from Whole set",
+      zoom: "In and out · up to 6% on drops",
+      text: "From Whole set: Medium",
     });
-    expect(effectiveMotion(SONG2, fxs({ songs: [{ t: 150, motion: ON(80) }] }), DATA, MEDIT)).toEqual({
-      setting: ON(80),
-      zoomPct: 10,
+    expect(effectiveMotion(SONG2, fxs({ songs: [{ t: 150, motion: ON(75) }] }), DATA, MEDIT)).toEqual({
+      setting: ON(75),
+      zoomPct: 9,
       source: "song",
       own: true,
-      zoom: "Zoom in up to 10% on drops",
-      text: "Custom for Song 2 · Whole set: 50 · ↺ Reset",
+      zoom: "In and out · up to 9% on drops",
+      text: "Custom for Song 2 · Whole set: Medium · ↺ Reset",
     });
-    expect(effectiveMotion(SONG2, fxs({ motion: OFF() }), DATA, MEDIT).text).toBe("Motion off · from Whole set");
+    expect(effectiveMotion(SONG2, fxs({ motion: OFF() }), DATA, MEDIT).text).toBe("From Whole set: Off");
   });
 
-  it("a section: the strength that applies there, from the most specific level", () => {
-    const fx = fxs({ songs: [{ t: 150, motion: ON(80) }] });
-    expect(effectiveMotion(DROP2, fx, DATA, MEDIT)).toMatchObject({ setting: ON(80), zoomPct: 10, source: "song", own: false, text: "Motion: zoom in 10% · from Song 2" });
-    expect(effectiveMotion(MIX1, fx, DATA, MEDIT)).toMatchObject({ setting: ON(40), zoomPct: 5, text: "Motion: zoom in 5% · from Song 2" });
-    const kind = { ...fx, kinds: { drop: ON(40) } };
-    expect(effectiveMotion(DROP2, kind, DATA, MEDIT)).toMatchObject({ setting: ON(40), source: "kind", text: "Motion: zoom in 5% · from All drops" });
-    const own = { ...kind, parts: [{ t: 140, effects: { motion: ON(30) } }] };
+  it("a section: the preset that applies there, from the most specific level", () => {
+    const fx = fxs({ songs: [{ t: 150, motion: ON(75) }] });
+    expect(effectiveMotion(DROP2, fx, DATA, MEDIT)).toMatchObject({ setting: ON(75), zoomPct: 9, source: "song", own: false, text: "From Song 2: High" });
+    expect(effectiveMotion(MIX1, fx, DATA, MEDIT)).toMatchObject({ setting: ON(75), zoomPct: 5, text: "From Song 2: High" });
+    const kind = { ...fx, kinds: { drop: ON(25) } };
+    expect(effectiveMotion(DROP2, kind, DATA, MEDIT)).toMatchObject({ setting: ON(25), source: "kind", text: "From All drops: Low" });
+    const own = { ...kind, parts: [{ t: 140, effects: { motion: ON(75) } }] };
     expect(effectiveMotion(DROP2, own, DATA, MEDIT)).toEqual({
-      setting: ON(30),
-      zoomPct: 4,
+      setting: ON(75),
+      zoomPct: 9,
       source: "section",
       own: true,
-      zoom: "Zoom in 4%",
-      text: "Custom for Drop 1 · All drops: 40 · ↺ Reset",
+      zoom: "In and out · 9%",
+      text: "Custom for Drop 1 · All drops: Low · ↺ Reset",
     });
     // Review Focus 2: a section switched off beats a kind switched on
     const off = { ...kind, parts: [{ t: 140, effects: { motion: OFF(30) } }] };
     expect(effectiveMotion(DROP2, off, DATA, MEDIT)).toMatchObject({ setting: OFF(30), zoomPct: 0, zoom: "Motion off", own: true });
-    expect(effectiveMotion(DROP2, fxs({ kinds: { drop: OFF(40) } }), DATA, MEDIT).text).toBe("Motion off · from All drops");
+    expect(effectiveMotion(DROP2, fxs({ kinds: { drop: OFF(40) } }), DATA, MEDIT).text).toBe("From All drops: Off");
   });
 
   it("a cut: its own Motion wins; otherwise what its section resolves to", () => {
-    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(30) } }] });
+    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(25) } }] });
     expect(effectiveMotion({ kind: "cut", t: 150 }, fx, DATA, MEDIT)).toEqual({
       setting: ON(20),
       zoomPct: 2,
       source: "cut",
       own: true,
       zoom: "Zoom in 2%",
-      text: "Custom for Cut 7 · Drop 1: 30 · ↺ Reset",
+      text: "Custom for Cut 7 · Drop 1: Low · ↺ Reset",
     });
-    expect(effectiveMotion({ kind: "cut", t: 125 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(30), source: "section", own: false, text: "Motion: zoom in 4% · from Drop 1" });
-    expect(effectiveMotion({ kind: "cut", t: 60 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(30), zoomPct: 4, text: "Motion: zoom in 4% · from Whole set" });
+    expect(effectiveMotion({ kind: "cut", t: 125 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(25), source: "section", own: false, text: "From Drop 1: Low" });
+    expect(effectiveMotion({ kind: "cut", t: 60 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(50), zoomPct: 4, text: "From Whole set: Medium" });
     // no edit: the point's section
     expect(effectiveMotion({ kind: "cut", t: 150 }, fx, DATA, null).source).toBe("section");
   });
 
   it("a range: its sections' value, or Mixed", () => {
-    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(30) } }] });
-    expect(effectiveMotion({ kind: "range", start: 55, end: 90 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(30), text: "Motion: zoom in 4% · from Whole set" });
-    const same = { ...fx, kinds: { build: ON(30) } };
-    expect(effectiveMotion({ kind: "range", start: 150, end: 60 }, same, DATA, MEDIT)).toMatchObject({ setting: ON(30), zoomPct: 4, text: "Motion: zoom in 4% · from several levels" });
-    expect(effectiveMotion({ kind: "range", start: 10, end: 60 }, fx, DATA, MEDIT)).toMatchObject({ mixed: true, zoom: "Mixed", text: "Mixed" });
+    const fx = fxs({ parts: [{ t: 140, effects: { motion: ON(25) } }] });
+    expect(effectiveMotion({ kind: "range", start: 55, end: 90 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(50), zoomPct: 4, zoom: "In and out · 4%", text: "From Whole set: Medium" });
+    // one preset over types of different factors: the zoom runs from the smallest to the biggest
+    expect(effectiveMotion({ kind: "range", start: 10, end: 60 }, fx, DATA, MEDIT)).toMatchObject({ setting: ON(50), zoomPct: 6, zoom: "In and out · 4–6%", text: "From Whole set: Medium" });
+    const d1 = fxs({ parts: [{ t: 30, effects: { motion: ON(25) } }] });
+    expect(effectiveMotion({ kind: "range", start: 10, end: 60 }, d1, DATA, MEDIT)).toMatchObject({ mixed: true, zoom: "Mixed", text: "Mixed" });
   });
 });
 
@@ -583,8 +604,8 @@ describe("Motion: review fixes", () => {
   it("on with strength 0 reads as Motion off (the engine treats it as inactive); the switch still shows on", () => {
     const zero = fxs({ motion: ON(0) });
     expect(effectiveMotion(SET, zero, DATA, MEDIT)).toMatchObject({ setting: ON(0), zoomPct: 0, zoom: "Motion off" });
-    expect(effectiveMotion(DROPS, zero, DATA, MEDIT)).toMatchObject({ zoomPct: 0, zoom: "Motion off", text: "Motion off · from Whole set" });
-    expect(effectiveMotion(BUILDS, fxs({ motion: ON(0), kinds: { build: ON(40) } }), DATA, MEDIT).text).toBe("Custom for all builds · Whole set: off · ↺ Reset");
+    expect(effectiveMotion(DROPS, zero, DATA, MEDIT)).toMatchObject({ zoomPct: 0, zoom: "Motion off", text: "From Whole set: Off" });
+    expect(effectiveMotion(BUILDS, fxs({ motion: ON(0), kinds: { build: ON(40) } }), DATA, MEDIT).text).toBe("Custom for all builds · Whole set: Off · ↺ Reset");
     expect(motionZoom(shot(20, 50), zero, DATA)).toBe(0);
   });
 
@@ -595,7 +616,7 @@ describe("Motion: review fixes", () => {
     // 10–40: midpoint 25, Drop 1's own value, not Build 1's
     const parts = fxs({ parts: [{ t: 10, effects: { motion: ON(5) } }, { t: 30, effects: { motion: ON(70) } }] });
     expect(motionAt(shot(10, 40), parts, DATA)).toEqual({ setting: ON(70), factor: 1, level: "section" });
-    expect(motionAt(shot(0, 22), parts, DATA)).toEqual({ setting: ON(5), factor: 1, level: "section" });
+    expect(motionAt(shot(0, 22), parts, DATA)).toEqual({ setting: ON(5), factor: 0.85, level: "section" });
   });
 
   it("a midpoint outside every section skips section and section type: song or whole set × 0.5", () => {
@@ -623,6 +644,7 @@ describe("scopeWords: a clip's ladder", () => {
     expect(scopeWords("Motion off · from Whole set", "clip", a)).toBe("Motion off · from Whole clip");
     expect(scopeWords("Custom for Drop 2 · All drops: 40 · ↺ Reset", "clip", a)).toBe("Custom for Drop 2 · Whole clip: 40 · ↺ Reset");
     expect(scopeWords("Cut every 4 beats · from Drop 2", "clip", a)).toBe("Cut every 4 beats · from Drop 2");
+    expect(scopeWords("From All drops: Medium", "clip", a)).toBe("From Whole clip: Medium");
   });
   it("leaves the set's words alone", () => {
     expect(scopeWords("Cut every 4 beats · from all drops", "set", a)).toBe("Cut every 4 beats · from all drops");

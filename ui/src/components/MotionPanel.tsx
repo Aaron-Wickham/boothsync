@@ -5,7 +5,8 @@
  * the selection changes. With no edit yet the whole set shows, disabled, with the reason.
  */
 import { memo, useId, useMemo } from "react";
-import type { AnalysisData, EditView, Shot } from "../api/types";
+import type { AnalysisData, EditView, Project, Shot } from "../api/types";
+import { cameraZoomMap } from "../lib/cameraZoom";
 import { shotAt } from "../lib/edit";
 import { crumbs, inScope, type LadderScope, type Level } from "../lib/ladder";
 import { motionPartialText, type EditActions } from "../lib/useEditActions";
@@ -35,14 +36,19 @@ export interface MotionPanelProps {
   blockedId?: string;
   /** whose ladder: the full set's (default) or a clip's ("Whole clip", no song or section type level) */
   scope?: LadderScope;
+  /** the project: its cameras' zoom (Full / Half / Off) is set on the whole set's level */
+  project?: Project;
+  /** the engine can't be reached: the camera zoom rows wait */
+  readOnly?: boolean;
 }
 
-function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker, defaults, engineDown, blockedId, scope = "set" }: MotionPanelProps) {
+function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker, defaults, engineDown, blockedId, scope = "set", project, readOnly = false }: MotionPanelProps) {
   const want = inScope(asked, scope);
   const uid = useId();
   const edit = view.edit;
   const shots: Shot[] = useMemo(() => edit?.shots ?? [], [edit]);
   const d = data ?? NO_DATA;
+  const cams = useMemo(() => (project ? cameraZoomMap(project.cameras) : null), [project]);
   // with no edit there is nothing to set below the whole set
   const level = edit ? want : SET;
   const levelKey = JSON.stringify(level);
@@ -58,6 +64,9 @@ function MotionPanelImpl({ view, data, level: asked, onLevel, actions: a, asker,
     disabled: !edit || !!a.blocked,
     describedBy: !edit ? noEditId : blockedId,
     onLevel,
+    project: project ?? null,
+    cams,
+    readOnly,
   };
   const path = crumbs(level, d, edit, scope);
   const cut = level.kind === "cut" ? shotAt(shots, level.t + 1e-6) : null;

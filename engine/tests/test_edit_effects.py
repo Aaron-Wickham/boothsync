@@ -219,13 +219,15 @@ def test_cut_is_untouched_and_input_not_mutated():
                       locked=rnd.random() < 0.2, part_id="p1", cut=rnd.choice(["beat", "kick", "lock"]),
                       alive=rnd.random(), flags=rnd.sample(["no_footage", "held_ratio"], 1))
                  for a, b in zip([0, *cuts], [*cuts, n])]
-        before = [s.model_dump(exclude={"effects"}) for s in shots]
+        before = [s.model_dump(exclude={"effects", "zoom_dir"}) for s in shots]
         drops = [dict(beat=k) for k in sorted(rnd.sample(range(20, 280, 8), 4))]
         a = make(n, parts=[("drop", d["beat"], d["beat"] + 8) for d in drops], drops=drops)
         on = EffectSetting(on=True, intensity=rnd.choice([30, 60, 100]))
         out = place_effects(shots, a, bars_for(n), fx(motion=on))
-        assert [s.model_dump(exclude={"effects"}) for s in out] == before
-        assert all(not s.effects for s in shots)
+        # only effects move (and the direction a locked cut keeps)
+        assert [s.model_dump(exclude={"effects", "zoom_dir"}) for s in out] == before
+        assert all((s.zoom_dir is not None) == s.locked for s in out)
+        assert all(not s.effects and s.zoom_dir is None for s in shots)
         assert any(s.effects for s in out)
 
 
@@ -503,12 +505,12 @@ def test_review_focus_2_on_off_follows_the_level_that_supplies_the_setting():
     assert z[20] is None and z[0] == pytest.approx(0.06)
 
 
-def test_a_section_override_is_absolute_now():
-    # a groove section at 50 gives 0.06, not 0.036 (saved section overrides outside drops get stronger)
+def test_a_section_override_takes_the_part_factor_like_the_whole_set():
+    # Medium means the same everywhere: a groove section at 50 gives 0.036, as the whole set at 50 does
     a = make(200, parts=[("groove", 0, 200)])
     f = EffectSettings(motion=ON, parts=[PartEffects(t=1.0, effects={"motion": S(50)})])
     out = place_effects(shots_for(200), a, bars_for(200), f)
-    assert all(m[0].amount == pytest.approx(0.06) for m in mshots(out))
+    assert all(m[0].amount == pytest.approx(0.036) for m in mshots(out))
     assert place_effects(shots_for(200), a, bars_for(200), EffectSettings(motion=ON))[0].effects[0].amount == pytest.approx(0.036)
 
 

@@ -41,12 +41,16 @@ export interface Recording {
 
 export type Role = string;
 export type Motion = "fixed" | "mobile" | "gimbal";
+export type CameraZoom = "full" | "half" | "off";
 
 export interface Camera {
   id: string;
   label: string;
   role: Role;
+  /** the camera's mount (the UI calls it Mount) */
   motion: Motion;
+  /** how much of the Motion zoom this camera's cuts take; null/absent follows the mount (cameraZoom) */
+  zoom?: CameraZoom | null;
   recordings: Recording[];
 }
 
@@ -253,6 +257,7 @@ export interface CameraPatch {
   label?: string;
   role?: Role;
   motion?: Motion;
+  zoom?: CameraZoom;
 }
 
 /** Events pushed over /ws. */
@@ -486,7 +491,7 @@ export interface ShotEffect {
   end: number;
   /** Motion: z, the zoom amount (the scale difference). */
   amount: number;
-  /** the scale at the shot's start and end (one is 1, the other 1 + the zoom) */
+  /** the scale at the event's start and end (one is 1, the other 1 + the zoom); a cut holding a drop past its start has two events, split at the drop */
   scale_from: number | null;
   scale_to: number | null;
 }
@@ -630,6 +635,8 @@ export interface Shot {
   motion?: EffectSetting | null;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
+  /** the zoom direction a locked cut (or one with its own Motion) keeps across re-rolls; null otherwise */
+  zoom_dir?: "in" | "out" | null;
 }
 
 export interface CameraShare {
