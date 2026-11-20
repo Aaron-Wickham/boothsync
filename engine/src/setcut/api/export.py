@@ -197,12 +197,16 @@ def clip_extras(project: Project, shots, span: tuple[float, float], master: Path
     return ClipExtras(crowd_camera_id=cam, crowd_db=db, colour=colour_lumetri(project, shots, span))
 
 
-def settings_fingerprint(project: Project) -> str:
+def settings_fingerprint(project: Project, set_shots) -> str:
     """The clip-wide settings a clip's export depends on beyond its own edit; "" when both are off, so
-    clips exported before these settings existed still read as exported."""
+    clips exported before these settings existed still read as exported. With colour matching on, the
+    reference camera is the one in use (the automatic one follows the full set's cuts, `set_shots`)."""
     if project.clip_crowd.level == "off" and not project.colour_match.on:
         return ""
-    return ":" + project.clip_crowd.model_dump_json() + project.colour_match.model_dump_json()
+    colour = project.colour_match
+    if colour.on:
+        colour = colour.model_copy(update={"reference_id": colour_reference(project, set_shots)})
+    return ":" + project.clip_crowd.model_dump_json() + colour.model_dump_json()
 
 
 def _too_short(exc: ValueError) -> ApiError:
@@ -491,6 +495,7 @@ def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, 
     calls this: the others are "never" or "changed" without building a sequence)."""
     out: dict[str, str] = {}
     people = people_of(project, es.svc.store.project_dir(pid))  # one read per recording for the whole list
+    set_shots: list | None = None
     for cl in project.clips:
         if cl.last_export is None:
             continue
@@ -499,8 +504,13 @@ def clip_fingerprints(es: EditService, pid: str, project: Project) -> dict[str, 
         except ApiError:
             continue
         clip = next(x for x in c.project.clips if x.id == cl.id)
+        if set_shots is None:  # as write_clips reads them (the automatic colour reference)
+            try:
+                set_shots = es.current(pid)[0].shots
+            except ApiError:
+                set_shots = []
         # channels are not in it; the crowd and colour are, by their settings
-        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people) + settings_fingerprint(c.project)
+        out[cl.id] = clip_fingerprint(c.project, clip, edit, c.a, people) + settings_fingerprint(c.project, set_shots)
     return out
 
 
@@ -574,7 +584,7 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         project = cc.project
         clip = next(x for x in project.clips if x.id == cid)
         seqs.append(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=extras))
-        fingerprints[cid] = clip_fingerprint(project, clip, edit, cc.a, people) + settings_fingerprint(project)
+        fingerprints[cid] = clip_fingerprint(project, clip, edit, cc.a, people) + settings_fingerprint(project, set_shots)
         exported.append(cid)
         unframed += [label for label in unfollowed_cameras(project, edit, clip, people) if label not in unframed]
     if not seqs:
