@@ -10,7 +10,7 @@ from setcut import trackfiles as T
 from setcut.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
                                        song_names)
 from setcut.project.models import AnalysisOverrides, Track, Tracklist
-from test_analysis_effective import bar_t, make_stored
+from test_analysis_effective import BAR, bar_t, make_stored
 
 SR = T.SR
 BPM = 128.0
@@ -260,3 +260,60 @@ def test_adding_a_drop_near_a_file_drop_keeps_both():
     ov = apply_ops(st, AnalysisOverrides(), [AddDrop(op="add_drop", t=bar_t(110))], tl)  # the suggestion's Add
     after = [round(d.t, 3) for d in effective_analysis(st, ov, tl).drops if d.visible]
     assert after == [round(bar_t(33), 3), round(bar_t(100), 3), round(bar_t(110), 3)]
+
+
+def _two_tracks():
+    """Two tracks placed by their files: A over bars 1-60 (drops at bars 34 and 63), B over bars 66-128
+    (drops at bars 68 and 100). The analysis has a shown drop at bar 33 and a possible one at bar 81."""
+    st = make_stored(song_bounds=(65,))
+    tl = Tracklist(tracks=[
+        Track(title="A", found_t=0.0, found_end=bar_t(60), found_by="file", drops=[bar_t(34), bar_t(63)]),
+        Track(title="B", found_t=bar_t(66), found_end=bar_t(128), found_by="file", drops=[bar_t(68), bar_t(100)]),
+    ])
+    return st, tl
+
+
+def _shown(st, ov, tl):
+    return [round(d.t, 2) for d in effective_analysis(st, ov, tl).drops if d.visible]
+
+
+def test_two_tracks_drops_a_few_bars_apart_both_show_and_removing_one_keeps_the_other():
+    st, tl = _two_tracks()
+    both = _shown(st, AnalysisOverrides(), tl)
+    assert round(bar_t(63), 2) in both and round(bar_t(68), 2) in both  # the next track's drop is its own
+    ov = apply_ops(st, AnalysisOverrides(), [RemoveDrop(op="remove_drop", t=bar_t(63))], tl)
+    left = _shown(st, ov, tl)
+    assert round(bar_t(63), 2) not in left and round(bar_t(68), 2) in left
+
+
+def test_splitting_a_song_keeps_its_file_drops_their_yes_and_what_was_dismissed():
+    from setcut.analysis.effective import SplitSong
+    st, tl = _two_tracks()
+    ov = apply_ops(st, AnalysisOverrides(), [ConfirmDrop(op="confirm_drop", t=bar_t(63))], tl)
+    before = effective_analysis(st, ov, tl)
+    for t in (bar_t(20), bar_t(50), bar_t(90)):
+        after = effective_analysis(st, apply_ops(st, ov, [SplitSong(op="split_song", t=t)], tl), tl)
+        assert [(round(d.t, 2), d.visible, d.dismissed, d.confirmed) for d in after.drops] == \
+               [(round(d.t, 2), d.visible, d.dismissed, d.confirmed) for d in before.drops]
+        assert not any(e["orphaned"] for es in after.overrides.values() for e in es)
+
+
+def test_merging_two_songs_keeps_both_tracks_drops():
+    from setcut.analysis.effective import MergeSongs
+    st, tl = _two_tracks()
+    before = effective_analysis(st, AnalysisOverrides(), tl)
+    b = before.songs[1].start
+    after = effective_analysis(st, apply_ops(st, AnalysisOverrides(), [MergeSongs(op="merge_songs", t=b)], tl), tl)
+    assert len(after.songs) == len(before.songs) - 1
+    assert [(round(d.t, 2), d.visible, d.dismissed) for d in after.drops] == \
+           [(round(d.t, 2), d.visible, d.dismissed) for d in before.drops]
+
+
+def test_a_song_split_one_bar_in_keeps_its_name_on_the_rest_of_the_song():
+    from setcut.analysis.effective import SplitSong
+    st, tl = _two_tracks()
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    s2 = eff.songs[1]
+    ov = apply_ops(st, AnalysisOverrides(), [SplitSong(op="split_song", t=s2.start + BAR)], tl)
+    names = [(round(s.start, 2), s.name) for s in effective_analysis(st, ov, tl).songs]
+    assert names[1][1] is None and names[2][1] == "B"
