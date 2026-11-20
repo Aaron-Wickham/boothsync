@@ -34,10 +34,13 @@
 
 /* Export and clip Sound rows: every label on one line */
 .export-panel .segmented [role="radio"], .clip-crowd .segmented [role="radio"], .export-panel .btn, .clip-crowd .btn { white-space: nowrap; }
-.export-plays, .export-crowd-row, .clip-crowd-level { flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.export-plays, .export-crowd-row { flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+/* the level and its ▶ on one line: the choices share the width, the button never drops below them */
+.row.clip-crowd-level { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1); align-items: center; }
+.clip-crowd-level .segmented { width: 100%; }
 .export-music-moves { flex-wrap: nowrap; gap: var(--sp-1); align-items: center; }
 .export-music-moves .term, .export-plays .term, .export-crowd-row .term, .clip-crowd-level .term { min-width: 56px; }
 .export-fade-lengths .disclosure-btn { white-space: nowrap; }
 .colour-head .switch-label { white-space: nowrap; }
 .clip-crowd-note { margin: 0; }
-.export-crowd-row .segmented, .clip-crowd-level .segmented { flex: 0 1 auto; min-width: 0; }
+.export-crowd-row .segmented { flex: 0 1 auto; min-width: 0; }

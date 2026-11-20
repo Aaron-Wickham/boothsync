@@ -958,7 +958,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .export-room .segmented [role="radio"], .clip-crowd .segmented [role="radio"] { flex: 1; }
 .export-room .btn.sm, .clip-crowd .btn.sm { flex: none; white-space: nowrap; }
 .colour-cams { border: 1px solid var(--border); border-radius: var(--r-sm); }
-.colour-cam { gap: var(--sp-2); min-height: 34px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.colour-cam { gap: var(--sp-2); min-height: var(--ctl-h); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .colour-cam + .colour-cam { border-top: 1px solid var(--border); }
 .colour-cam-name { width: 72px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog:has(.colour-compare) { width: min(900px, calc(100vw - 2 * var(--sp-4))); }
@@ -1192,7 +1192,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .master-format-row > .muted { width: 84px; font-size: var(--fs-sm); }
 .segmented.sm { flex-wrap: wrap; }
 .cam-pic-wrap { position: relative; }
-.cam-role-tag { position: absolute; left: var(--sp-2); top: var(--sp-2); height: 26px; padding: 0 var(--sp-3); border-radius: var(--r-pill); border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); background: color-mix(in srgb, var(--bg) 78%, transparent); color: var(--text); font: 500 var(--fs-sm) var(--font-ui); cursor: pointer; }
+.cam-role-tag { position: absolute; left: var(--sp-2); top: var(--sp-2); height: var(--ctl-h-sm); padding: 0 var(--sp-3); border-radius: var(--r-pill); border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); background: color-mix(in srgb, var(--bg) 78%, transparent); color: var(--text); font: 500 var(--fs-sm) var(--font-ui); cursor: pointer; }
 .cam-role-tag:hover:not(:disabled) { border-color: var(--accent); }
 .cam-role-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cam-role-new { position: absolute; left: var(--sp-2); top: var(--sp-2); }
@@ -1224,7 +1224,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .cam-grid > .cam-add .btn { border-color: transparent; background: none; color: var(--text-muted); }
 .cam-grid > .cam-add .btn:hover:not(:disabled) { color: var(--text); }
 /* the role palette sizes to its tiles (a role name never truncates); a long custom role wraps to a second line */
-.ui-popover:has(> .role-palette) { width: max-content; max-width: calc(100vw - 16px); overflow-x: hidden; }
+.ui-popover:has(> .role-palette) { width: max-content; max-width: calc(100vw - 2 * var(--sp-2)); overflow-x: hidden; }
 
 /* every step's strip: one quiet line (the title is one fact; the explanation is read out, not shown) */
 .next-step:not(.compact) { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; background: none; }
