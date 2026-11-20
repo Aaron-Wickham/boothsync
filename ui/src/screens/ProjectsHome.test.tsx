@@ -48,7 +48,6 @@ function renderHome() {
   );
 }
 
-const newProjectButtons = () => screen.getAllByRole("button", { name: /New project/ });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -188,17 +187,29 @@ describe("ProjectsHome", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
   });
 
-  it("shows the empty state with its own New project as the one amber button (the rail's stays plain)", async () => {
+  it("a first launch (no projects): the welcome, with Choose set folder as the one amber", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
-    const heading = await screen.findByRole("heading", { name: "Start your first project" });
-    const card = within(heading.closest(".empty") as HTMLElement).getByRole("button", { name: /New project/ });
-    expect(card).toHaveClass("primary");
-    expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
-    expect(newProjectButtons().filter((b) => b !== card)).toHaveLength(1);
-    expect(newProjectButtons().find((b) => b !== card)).not.toHaveClass("primary");
-    await userEvent.click(card);
+    expect(await screen.findByRole("heading", { name: "Make your first edit" })).toBeInTheDocument();
+    const choose = screen.getByRole("button", { name: "Choose set folder…" });
+    expect(document.querySelectorAll(".btn.primary")).toEqual(expect.objectContaining({ length: 1 }));
+    expect(document.querySelector(".btn.primary")).toBe(choose);
+    expect(within(screen.getByRole("list", { name: "What's in a set folder" })).getAllByRole("listitem").map((li) => li.querySelector(".welcome-part-name")?.textContent)).toEqual([
+      "Master audio", "Cameras", "Tracks · optional",
+    ]);
+    expect(screen.queryByRole("navigation", { name: "Projects home" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
     expect(screen.getByRole("dialog", { name: "New project" })).toBeInTheDocument();
+  });
+
+  it("a set folder picked on the welcome makes the project named after it and opens Import with it", async () => {
+    listProjects.mockResolvedValue([]);
+    vi.mocked(api.pick).mockResolvedValue({ paths: ["/Volumes/T7/#014 Rooftop"] });
+    vi.mocked(api.createProject).mockResolvedValue({ id: "p9" } as never);
+    renderHome();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose set folder…" }));
+    await waitFor(() => expect(api.createProject).toHaveBeenCalledWith("#014 Rooftop"));
+    expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
   it("shows an error with Try again and the MultiCut.command hint", async () => {
@@ -284,8 +295,8 @@ describe("ProjectsHome keyboard", () => {
 
 describe("New project dialog", () => {
   async function openDialog() {
-    await screen.findByRole("heading", { name: "Start your first project" });
-    await userEvent.click(newProjectButtons()[0]);
+    await screen.findByRole("heading", { name: "Make your first edit" });
+    await userEvent.click(screen.getByRole("button", { name: "Start an empty project instead" }));
     return screen.getByRole("dialog", { name: "New project" });
   }
 
@@ -299,7 +310,7 @@ describe("New project dialog", () => {
     expect(within(dialog).queryByText("Put it on the drive with your footage.")).toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(newProjectButtons()[0]).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Start an empty project instead" })).toHaveFocus();
   });
 
   it("the name has an example placeholder; Create is off until there's a name, with the reason on hover, no extra line", async () => {

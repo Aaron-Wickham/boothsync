@@ -1262,8 +1262,17 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .drops-progress { flex: 1; height: 3px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
 .drops-progress > span { display: block; height: 100%; background: var(--text); transition: width var(--t-slow); }
 .drops-suggest { padding-top: var(--sp-2); border-top: 1px solid var(--border); }
-.drops-suggestion { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row-h); }
-.drops-suggestion .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drops-suggest-head { align-items: center; gap: var(--sp-2); }
+.drops-suggest-head .side-sub { margin: 0; }
+.drop-card.answered { opacity: 0.55; }
+.drop-card.answered .drop-card-main { cursor: default; }
+.drops-answer { align-self: center; flex: none; font-size: var(--fs-xs); }
+.drops-answer.ok { color: var(--st-ok); }
+.drops-why { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); }
+.drops-dots { display: inline-flex; gap: 3px; }
+.drops-dots span { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--border-strong); }
+.drops-dots span.on { background: var(--text); }
+.drops-fold { align-self: flex-start; }
 .drop-card-acts kbd { margin-left: var(--sp-1); }
 .drop-move { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-size: var(--fs-sm); }
 .drops-foot { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border); }
@@ -1474,3 +1483,17 @@ body.ws-dragging-y { cursor: row-resize; user-select: none; }
     var(--surface);
 }
 .import-broken > .row > .grow { flex-basis: 100%; }
+
+/* First launch (no projects): Projects home's welcome */
+.welcome { min-height: calc(100dvh - var(--appbar-h)); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-5); }
+.welcome-head { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; }
+.welcome-head h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+.welcome-head p { margin: 0; font-size: var(--fs-lg); }
+.welcome-drop { width: min(720px, 100%); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); padding: var(--sp-6) var(--sp-5); border: 1.5px dashed var(--border-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--text-muted); transition: border-color var(--t-fast), background var(--t-fast); }
+.welcome-drop.over { border-color: var(--text-muted); background: var(--surface-2); }
+.welcome-drop .field-error { margin: 0; }
+.welcome-parts { list-style: none; margin: 0; padding: 0; width: min(720px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
+.welcome-parts li { display: flex; flex-direction: column; gap: 6px; padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.welcome-part-name { font-size: var(--fs-md); font-weight: 500; }
+.welcome-foot { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.welcome-note { font-size: var(--fs-xs); }

@@ -267,6 +267,13 @@ export const edits = {
     target: t,
   }),
   /** Drops › Maybe "No, not a drop": it stays a possible drop, marked (and off the Maybe list) */
+  /** Drops › Suggestions "No" on a "bass jumps here" moment: it isn't offered again (one undo step) */
+  dismissMissed: (_a: AnalysisData, t: number): Edit => ({
+    ops: [{ op: "dismiss_missed", t }],
+    label: "Not a drop",
+    done: "Marked not a drop.",
+    target: t,
+  }),
   dismiss: (_a: AnalysisData, d: EffectiveDrop): Edit => ({
     ops: [{ op: "dismiss_possible", t: d.t }],
     label: "Not a drop",

@@ -64,6 +64,10 @@ The .dmg's MultiCut.app needs nothing installed on the Mac (no Homebrew, Python 
 
 Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
 
+**Art.** The app icon (`build/icon.icns`, from `docs/brand/app-icon.svg` and `app-icon-small.svg`) and the
+installer window's background (`build/background.tiff`, from `build/dmg-background.html`) are drawn by
+`npm run art` (Electron renders them at every size, sharp at 2x); run it after changing either source.
+
 **Signing.** Until there is an Apple Developer ID the app is signed ad hoc, so a downloaded copy opens
 with "Apple could not verify MultiCut": the first time, System Settings › Privacy & Security › Open
 Anyway. With a Developer ID ($99/yr): set `mac.identity` in `electron-builder.bundled.js`,

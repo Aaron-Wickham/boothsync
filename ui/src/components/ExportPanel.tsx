@@ -1,18 +1,18 @@
 /**
  * The Export step's panel (spec §5): Start and end, Room sound (with Hear it), Check the fades (Play the intro /
  * outro and the Fade lengths fold), then the one amber Export to Premiere button and what it saved. It sits beside
- * the video like the Cuts and Motion panels. Every change goes through `useExport`, which waits for the engine's
+ * the video like the Cuts and Motion panels. Once a file is written its foot is the hand-off to Premiere (ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportPreviewUrl } from "../api/client";
-import type { ExportResult, ExportSettings, ExportView, Project } from "../api/types";
+import type { ExportResult, ExportSettings, ExportView, PremiereInfo, Project } from "../api/types";
 import { createAuditionPlayer, type AuditionPlayer } from "../lib/audition";
 import {
   blockedText,
   changeErrorText,
-  chaptersPath,
+  clock as fmtClock,
   endsNotes,
   type ErrorWords,
   exportErrorText,
@@ -34,8 +34,8 @@ import { Disclosure } from "../ui/Panel";
 import { Skeleton } from "../ui/Skeleton";
 import { useToast } from "../ui/Toast";
 import { CameraTiles, type CameraTileOption } from "./CameraTiles";
-import { ExportChapters } from "./ExportChapters";
-import { SavedLine } from "./SavedLine";
+import { ExportChapters, useChaptersCopy } from "./ExportChapters";
+import { ExportHandoff } from "./ExportHandoff";
 import { ColourMatchSection } from "./ColourMatch";
 import { CrowdLevelControl, crowdNote } from "./CrowdLevel";
 import type { FadePreview } from "../lib/exportFades";
@@ -108,6 +108,22 @@ export function useRevealExport(projectId: string) {
   );
 }
 
+/** Whether Premiere Pro is on this Mac, asked once per panel; a failed ask reads as not installed. */
+function usePremiere() {
+  const [info, setInfo] = useState<PremiereInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.getPremiere().then(
+      (p) => live && setInfo(p),
+      () => live && setInfo({ installed: false, name: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return [info, setInfo] as const;
+}
+
 /** The ⋯ menu's music edges: back to the master's own edges, or to what MultiCut found. */
 function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuItem[] {
   if (!music || !view.music) return [];
@@ -160,15 +176,6 @@ function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
       )}
     </div>
   );
-}
-
-/** 0:12 or 1:02:05, to the second (the music's edges). */
-function fmtClock(t: number): string {
-  const s = Math.max(0, Math.round(t));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
 /** The start and end presets (whole seconds from the music; the engine takes 0–600). */
@@ -416,11 +423,24 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
   useEffect(() => () => own?.dispose(), [own]);
   const toast = useToast();
   const reveal = useRevealExport(project.id);
+  const [premiere, setPremiere] = usePremiere();
+  const copier = useChaptersCopy(exp.view?.chapters?.text ?? "");
   const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [failed, setFailed] = useState<ErrorWords | null>(null);
   const { view, status, patch } = exp;
   const menu = view && view.effective ? musicMenuItems(view, music) : [];
+
+  const openInPremiere = (path: string) => {
+    api.openInPremiere(project.id, path).catch((e: unknown) => {
+      const code = e instanceof ApiError ? e.code : null;
+      if (code === "premiere_not_found") {
+        // gone since the panel asked: the hand-off falls back to Show in Finder
+        setPremiere({ installed: false, name: null });
+        toast("Premiere isn't on this Mac now. Show the file in Finder instead.");
+      } else toast(code === "not_found" ? "That file is gone. Export again to make a new one." : "Couldn't open Premiere. Try again.");
+    });
+  };
 
   const run = async () => {
     setExporting(true);
@@ -473,8 +493,6 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
     const last = view.done ? view.last_export : null;
     const mine = last && result?.path === last.path ? result : null;
     const warnings = mine ? mine.warnings : [];
-    // the .txt's name comes from the XML's, so it shows after a reload too; this session's answer can say it wasn't written
-    const txt = last && view.chapters && mine?.chapters_path !== null ? fileName(chaptersPath(last.path)) : null;
     body = (
       <>
         <Ends view={view} patch={patch} music={music} />
@@ -495,20 +513,17 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
         </div>
         <h3 className="export-group-title">Picture</h3>
         <ColourMatchSection project={project} view={view} onChange={exp.patchColour} />
-        {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} />}
+        {view.chapters && <ExportChapters chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">
           {last && (
-            <SavedLine
-              name={fileName(last.path)}
+            <ExportHandoff
+              path={last.path}
+              result={mine}
+              premiere={premiere}
+              onCopyChapters={view.chapters ? copier.copy : undefined}
+              onOpen={() => openInPremiere(last.path)}
               onReveal={() => reveal(last.path)}
-              extra={
-                txt ? (
-                  <span className="muted saved-extra" title={`${txt}, beside it`}>
-                    + YouTube chapters<span className="sr-only">{`: ${txt}`}</span>
-                  </span>
-                ) : undefined
-              }
             />
           )}
           {warnings.length > 0 && (
@@ -521,7 +536,8 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
             </ul>
           )}
           {failed && <ErrorLine className="notice error" words={failed} />}
-          <Button variant="primary" size="lg" className="export-go" busy={exporting} busyLabel="Exporting…" disabled={exp.saving} onClick={() => void run()}>
+          {/* after an export the hand-off has the amber button: Export again goes plain until something changes */}
+          <Button variant={last ? "secondary" : "primary"} size="lg" className="export-go" busy={exporting} busyLabel="Exporting…" disabled={exp.saving} onClick={() => void run()}>
             {view.last_export ? "Export again" : "Export to Premiere"}
           </Button>
         </div>

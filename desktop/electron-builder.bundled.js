@@ -21,6 +21,8 @@ module.exports = {
   },
   dmg: {
     title: "MultiCut",
+    background: "build/background.tiff", // npm run art draws it (1x and 2x) from build/dmg-background.html
+    iconSize: 96,
     artifactName: "MultiCut-${version}-arm64.${ext}",
     contents: [
       { x: 150, y: 190, type: "file" },

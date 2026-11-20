@@ -391,6 +391,7 @@ export type OverrideKey =
   | "bars_confirmed"
   | "drops_confirmed"
   | "drops_dismissed"
+  | "missed_dismissed"
   | "song_maybes_dismissed"
   | "music_bounds"
   /** section edits: {op: "move_edge" | "split" | "delete" | "set_kind", t, to?, kind?} */
@@ -401,7 +402,7 @@ export type OverridesSnapshot = Partial<Record<OverrideKey, Record<string, unkno
 
 /** PATCH /analysis/overrides ops (engine analysis/effective.py). Times are seconds on the master. */
 export type OverrideOp =
-  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "split_song" | "merge_songs" | "dismiss_song_maybe"; t: number }
+  | { op: "add_drop" | "remove_drop" | "promote_drop" | "confirm_drop" | "dismiss_possible" | "dismiss_missed" | "split_song" | "merge_songs" | "dismiss_song_maybe"; t: number }
   | { op: "move_drop"; t: number; to: number }
   | { op: "rename_song" | "rename_part"; t: number; name: string | null }
   | { op: "shift_bars"; start: number; end: number; shift: -1 | 1 }
@@ -930,6 +931,24 @@ export interface ExportResult {
   warnings: string[];
   /** the YouTube chapters .txt written beside the XML, or null when it couldn't be */
   chapters_path?: string | null;
+  /** the sequence as the XML writes it: frame size, rate (29.97 for 30 NTSC) and length in seconds */
+  sequence?: ExportSequenceFacts;
+  /** how many song and drop markers the XML carries */
+  markers?: { songs: number; drops: number };
+}
+
+/** engine api/export.py sequence_facts */
+export interface ExportSequenceFacts {
+  width: number;
+  height: number;
+  fps: number;
+  duration_s: number;
+}
+
+/** GET /api/system/premiere: whether Premiere Pro is on this Mac, and the newest one's name */
+export interface PremiereInfo {
+  installed: boolean;
+  name: string | null;
 }
 
 /** POST /export/clips: one vertical sequence per exported clip, all in one file */

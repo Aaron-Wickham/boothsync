@@ -508,6 +508,7 @@ const ORPHAN_TEXT: [OverrideKey, (e: OverrideEntry) => string][] = [
   ["bars_confirmed", (e) => `Bar lines confirmed in ${fmtShort(num(e, "start"))} – ${fmtShort(num(e, "end"))}: no bar start unsure stretch there now`],
   ["drops_confirmed", (e) => `Drop time confirmed at ${fmtShort(num(e, "t"))}: no drop found there now`],
   ["drops_dismissed", () => "A \u201cnot a drop\u201d you marked no longer matches a suggestion."],
+  ["missed_dismissed", () => "A \u201cnot a drop\u201d you marked on a bass jump no longer matches one."],
   ["part_edits", (e) => `Section edit at ${fmtShort(num(e, "t"))}: no section there now`],
 ];
 

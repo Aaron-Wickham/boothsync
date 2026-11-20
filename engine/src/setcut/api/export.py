@@ -1,5 +1,5 @@
 """Export routes: the Premiere (FCP7 XML) full-set export, its settings, a preview of the intro and
-outro sound, the vertical clips export and revealing the written file.
+outro sound, the vertical clips export, revealing the written file and opening it in Premiere.
 
 Mutating routes (POST / PATCH) pass the app's Host and Origin guards (setcut.local_guard).
 `GET ""` answers `{status: ready|blocked, blocked_reason, settings, effective, limits, music,
@@ -21,6 +21,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import ValidationError
 
+from setcut.api import system as system_api
 from setcut.api.edit_service import Ctx, EditService, GenerateBody
 from setcut.api.services import ApiError, Services, get_services
 from setcut.clips import CLIP_MAX_S, CLIP_MIN_S, clip_views, mmss
@@ -61,6 +62,11 @@ def now() -> datetime:
 def run_reveal(path: Path) -> None:
     """Show `path` selected in Finder (tests replace it: they must never open Finder)."""
     subprocess.run(["open", "-R", str(path)], check=False)
+
+
+def run_open(app: Path, path: Path) -> None:
+    """Open `path` in the app at `app` (tests replace it: they must never launch Premiere)."""
+    subprocess.run(["open", "-a", str(app), str(path)], check=False)
 
 
 # ------------------------------------------------------------------ the sequence
@@ -445,7 +451,9 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
                    svc: Services = Depends(get_services)) -> dict:
     """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
     no_synced_camera / master_offline / music_too_short / cannot_write. Answers `{path, warnings, chapters_path}`;
-    the YouTube chapters are written beside the XML as a .txt (`chapters_path` is null if that failed)."""
+    the YouTube chapters are written beside the XML as a .txt (`chapters_path` is null if that failed).
+    Also `sequence` {width, height, fps, duration_s} and `markers` {songs, drops}: what the file holds,
+    for the panel's facts."""
     svc.store.project_dir(project_id)
     seq, xml, c, eff, unread, capped = _sequence(es, project_id)
     exports = c.project_dir / "exports"
@@ -468,7 +476,20 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
         chapters_path = target
     except (OSError, ValueError):
         warnings.append("Couldn't save the YouTube chapters file. Copy them from the panel.")
-    return {"path": str(path), "warnings": warnings, "chapters_path": str(chapters_path) if chapters_path else None}
+    return {"path": str(path), "warnings": warnings, "chapters_path": str(chapters_path) if chapters_path else None,
+            "sequence": sequence_facts(seq), "markers": marker_counts(seq)}
+
+
+def sequence_facts(seq: ExportSequence) -> dict:
+    """The sequence's frame size, its rate as Premiere shows it (29.97 for 30 NTSC) and its length in seconds."""
+    fps = seq.rate.timebase * 1000 / 1001 if seq.rate.ntsc else float(seq.rate.timebase)
+    return {"width": seq.width, "height": seq.height, "fps": round(fps, 3), "duration_s": round(seq.duration / fps, 3)}
+
+
+def marker_counts(seq: ExportSequence) -> dict:
+    """How many song and drop markers the XML carries, counted from the markers written."""
+    kinds = [m.kind for m in seq.markers]
+    return {"songs": kinds.count("song"), "drops": kinds.count("drop")}
 
 
 # ------------------------------------------------------------------ clips
@@ -775,9 +796,8 @@ def colour_frame(project_id: str, camera_id: str, moment: int = Query(ge=0, lt=1
 # ------------------------------------------------------------------ reveal
 
 
-@router.post("/reveal")
-def reveal(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> Response:
-    """Body `{path}`: show a file of the project's `exports/` folder in Finder. 400 for any other path."""
+def _exported(svc: Services, project_id: str, body: Any) -> Path:
+    """The `{path}` of a body, resolved: 400 unless it is inside the project's `exports/` folder, 404 if it is gone."""
     exports = (svc.store.project_dir(project_id) / "exports").resolve()
     raw = body.get("path") if isinstance(body, dict) else None
     if not isinstance(raw, str) or not raw:
@@ -787,5 +807,25 @@ def reveal(project_id: str, body: Any = Body(None), svc: Services = Depends(get_
         raise ApiError(400, {"error": "outside_exports", "detail": "That file is not in this project's exports folder."})
     if not path.exists():
         raise ApiError(404, {"error": "not_found", "detail": "That file is gone."})
-    run_reveal(path)
+    return path
+
+
+@router.post("/reveal")
+def reveal(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> Response:
+    """Body `{path}`: show a file of the project's `exports/` folder in Finder. 400 for any other path."""
+    run_reveal(_exported(svc, project_id, body))
+    return Response(status_code=204)
+
+
+@router.post("/open-premiere")
+def open_premiere(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> Response:
+    """Body `{path}`: open an exported .xml in the newest Premiere Pro. 400 for a path outside `exports/`
+    or a file that isn't an .xml; 404 if it is gone; 409 premiere_not_found with no Premiere installed."""
+    path = _exported(svc, project_id, body)
+    if not path.is_file() or path.suffix.lower() != ".xml":
+        raise ApiError(400, {"error": "not_xml", "detail": "Only an exported .xml opens in Premiere."})
+    app = system_api.find_premiere()
+    if app is None:
+        raise ApiError(409, {"error": "premiere_not_found", "detail": "Premiere Pro isn't installed on this Mac."})
+    run_open(app, path)
     return Response(status_code=204)

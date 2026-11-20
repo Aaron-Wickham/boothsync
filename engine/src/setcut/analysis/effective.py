@@ -765,7 +765,7 @@ def _containing(items, t: float):
 
 
 def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop], songs: list[EffectiveSong],
-            removed: list[float]) -> list[MissedMoment]:
+            removed: list[float], dismissed: list[float] | None = None, hit: list[bool] | None = None) -> list[MissedMoment]:
     """See the module docstring. Bars are the stored feature bars (analysed bar lines); each moment
     takes the effective downbeat nearest its bar start for its time and bar number. The 2x rule is
     a ratio of the mapped 0-1 `low` levels (dB mapped over the set), not of energy. `removed` are
@@ -793,9 +793,16 @@ def _missed(stored: StoredAnalysis, g: Grid, drops: list[EffectiveDrop], songs: 
         return downs[int(np.argmin(np.abs(down_t - t)))].bar
 
     clear = [d.bar for d in drops] + [bar_near(t) for t in removed]
+    said_no = [bar_near(t) for t in (dismissed or [])]
     out = []
     for i in events:
         db = downs[int(np.argmin(np.abs(down_t - feats[i].start)))]
+        no = [k for k, b in enumerate(said_no) if abs(db.bar - b) <= 1]
+        if no:  # the user heard it and said it isn't a drop
+            for k in no:
+                if hit is not None:
+                    hit[k] = True
+            continue
         if any(abs(db.bar - b) <= MISSED_CLEAR_BARS for b in clear):
             continue
         song = _containing(songs, db.t)
@@ -880,6 +887,10 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
         if target is not None:
             target.name = n.name
     maybes = [] if tracklist is not None and len(tracklist.tracks) > 1 else _song_maybes(stored, ov, g, songs, flags)
+    missed_hit = [False] * len(ov.missed_dismissed)
+    missed = _missed(stored, g, drops, songs, [e.t for e, o in zip(ov.drops_removed, flags["drops_removed"]) if not o],
+                     [e.t for e in ov.missed_dismissed], missed_hit)
+    flags["missed_dismissed"] = [not h for h in missed_hit]
     overrides = {k: [{**e.model_dump(), "orphaned": flags[k][i]} for i, e in enumerate(getattr(ov, k))]
                  for k in AnalysisOverrides.model_fields}
     return EffectiveAnalysis(
@@ -887,8 +898,7 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
         music_span=span, device=stored.device, grid=g, grid_stats=stored.grid_stats,
         energy=_energy(stored, g, shifted), mix=stored.mix, drops=drops, songs=songs, parts=parts,
         overrides=overrides, timings=stored.timings, kick_cuts=stored.kick_cuts,
-        missed=_missed(stored, g, drops, songs,
-                       [e.t for e, o in zip(ov.drops_removed, flags["drops_removed"]) if not o]),
+        missed=missed,
         song_maybes=maybes,
         tracklist_note=note,
     )
@@ -979,6 +989,13 @@ class DismissPossible(_Op):
     t: float
 
 
+class DismissMissed(_Op):
+    """"Not a drop" on a "bass jumps here" moment: it isn't offered again (by its time)."""
+
+    op: Literal["dismiss_missed"]
+    t: float
+
+
 class DismissSongMaybe(_Op):
     """"Not a new song": hide a possible song change (by its time)."""
 
@@ -1046,7 +1063,7 @@ class Restore(_Op):
 
 Op = Annotated[
     Union[AddDrop, RemoveDrop, MoveDrop, PromoteDrop, SplitSong, MergeSongs, RenameSong, RenamePart, ShiftBars, Reset,
-          ConfirmBars, ConfirmDrop, DismissPossible, DismissSongMaybe, SetMusicEdge, MovePartEdge, SplitPart, DeletePart, SetPartKind,
+          ConfirmBars, ConfirmDrop, DismissPossible, DismissMissed, DismissSongMaybe, SetMusicEdge, MovePartEdge, SplitPart, DeletePart, SetPartKind,
           Restore],
     Field(discriminator="op"),
 ]
@@ -1262,8 +1279,17 @@ def _apply_one(stored: StoredAnalysis, ov: AnalysisOverrides, op, tracklist: Tra
         d = target_drop(op.t)
         if d.visible or d.anchor_t is None:
             raise ValueError(f"the drop at {_fmt(d.t)} is not a possible drop")
-        if not d.dismissed:
+        # a possible drop a track's file passed over reads dismissed too: the user's own no is kept as well,
+        # so it leaves the suggestions
+        if (not d.dismissed or d.from_file) and not any(abs(e.t - d.anchor_t) <= _EPS for e in ov.drops_dismissed):
             ov.drops_dismissed.append(DropRef(t=d.anchor_t))
+    elif isinstance(op, DismissMissed):
+        bar_s = BEATS_PER_BAR * _period(g)
+        m = min((x for x in eff.missed if abs(x.t - op.t) <= bar_s + _EPS), key=lambda x: abs(x.t - op.t), default=None)
+        if m is None:
+            raise ValueError(f"no bass jump near {_fmt(op.t)}")
+        if not any(abs(e.t - m.t) <= _EPS for e in ov.missed_dismissed):
+            ov.missed_dismissed.append(DropRef(t=m.t))
     elif isinstance(op, DismissSongMaybe):
         bar_s = BEATS_PER_BAR * _period(g)
         t = next((t for t in stored.song_maybes if abs(t - op.t) <= bar_s + _EPS), None)
