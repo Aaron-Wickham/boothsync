@@ -14,7 +14,7 @@ from setcut.project.models import (
     AnalysisOverrides, Camera, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
 )
 from setcut.project.store import ProjectExistsError
-from setcut.project.sync_state import pending_result
+from setcut.project.sync_state import is_stale, pending_result
 from setcut.analysis.beats import decode_mono
 from setcut.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope
 
@@ -141,6 +141,12 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
         raise ApiError(400, {"error": "unreadable_media", "path": body.path, "detail": exc.stderr_tail}) from None
     if not info.has_audio:
         raise ApiError(400, {"error": "no_audio", "path": body.path})
+    current = svc.load(project_id)
+    results = list(current.sync.values())
+    if current.master_audio == info and results and all(r.master_path and not is_stale(r, info) for r in results):
+        # the same file, unchanged since the cameras were synced to it: nothing to redo, and every
+        # sync decision (accepts, nudges, offsets set by hand) stays
+        return project_view(current)
 
     def set_it(p: Project) -> None:
         if p.master_audio is not None and p.master_audio.path != info.path:

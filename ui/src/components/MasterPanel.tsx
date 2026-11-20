@@ -149,7 +149,9 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
 
   /** Replacing asks first (the returned promise settles when the dialog does); setting the first master does not. */
   function requestMaster(path: string): Promise<void | "keep"> {
-    if (master) {
+    // the file already in use (picked again, or re-exported in place): no replacement to warn about;
+    // the engine keeps every sync result when it is unchanged and re-syncs only when it changed
+    if (master && path !== master.path) {
       setReplaceError(null);
       setReplacePath(path);
       return new Promise((resolve) => {
