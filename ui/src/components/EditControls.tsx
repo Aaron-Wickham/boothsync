@@ -3,6 +3,7 @@
  * the camera mix with actual shares and their reasons, Alive, the stale and footage-check notices.
  * Also the part inspector's additions (Cut every, Cameras, Re-roll this part) and the Unlock all dialog.
  */
+import { Icon } from "../ui/Icon";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ApiError } from "../api/client";
@@ -308,6 +309,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
     return (
       <section className={`panel edit-panel ${step}-panel`} aria-label={name.label}>
         <div className="panel-head">
+          <Icon name={step === "motion" ? "motion" : "cuts"} className="panel-icon" />
           <h2 className="grow side-title" tabIndex={-1}>{name.title}</h2>
         </div>
         <div className="panel-body">
@@ -382,6 +384,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   return (
     <section className={`panel edit-panel ${step}-panel`} aria-label={name.label}>
       <div className="panel-head">
+        <Icon name={step === "motion" ? "motion" : "cuts"} className="panel-icon" />
         <h2 className="grow side-title" tabIndex={-1}>
           {name.title}
         </h2>

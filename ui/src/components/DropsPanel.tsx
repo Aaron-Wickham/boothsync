@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Icon } from "../ui/Icon";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
 import { dropsProgress, foundList, likelihood, likelihoodWhy, LIKELY, nextIndex, suggestionList, UNLIKELY, type DropsProgress } from "../lib/dropsWalk";
 import { useHelpTour } from "../lib/help";
@@ -348,6 +349,7 @@ function DropsPanel(props: Props) {
     return (
       <section className="tl-side panel drops-panel" aria-label="Drops">
         <div className="panel-head">
+          <Icon name="drops" className="panel-icon" />
           <h2 className="grow side-title">Drops</h2>
         </div>
         <div className="panel-body stack">

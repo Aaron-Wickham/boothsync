@@ -139,7 +139,7 @@ describe("step nav", () => {
     getProject.mockResolvedValue(project({ cameras: [cam("Cam 1", [rec("r1")])], sync: { r1: sync("ok") } }));
     const { unmount } = renderAt();
     const synced = await screen.findByRole("link", { name: "Sync, done" });
-    expect(within(synced).getByText("✓")).toBeInTheDocument();
+    expect(synced.querySelector(".trail-check")).not.toBeNull();
     expect(synced.querySelector(".badge")).toBeNull();
     unmount();
 
@@ -147,7 +147,7 @@ describe("step nav", () => {
     renderAt();
     const link = await screen.findByRole("link", { name: "Sync" });
     expect(link.querySelector(".badge")).toBeNull();
-    expect(within(link).queryByText("✓")).toBeNull();
+    expect(link.querySelector(".trail-check")).toBeNull();
   });
 
   it("hides the step nav and shows a skeleton while loading", () => {
@@ -250,7 +250,7 @@ describe("project menu", () => {
     expect(rows).toEqual(["#013 Boiler", "#011 Old"]);
     expect(c.getByRole("button", { name: /#011 Old/ })).toBeDisabled();
     expect(c.getByRole("button", { name: "All projects" })).toBeInTheDocument();
-    expect(c.getByRole("button", { name: "＋ New project" })).toBeInTheDocument();
+    expect(c.getByRole("button", { name: "New project" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemradio")).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
   });
@@ -291,7 +291,7 @@ describe("project menu", () => {
     const user = userEvent.setup();
     renderAt();
     await user.click(await projectButton());
-    await user.click(within(card()).getByRole("button", { name: "＋ New project" }));
+    await user.click(within(card()).getByRole("button", { name: "New project" }));
     expect(await screen.findByRole("dialog", { name: "New project" })).toBeInTheDocument();
     expect(where()).toBe("/");
   });

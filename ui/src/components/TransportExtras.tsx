@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { useId } from "react";
 
 /** The one undo history, as the transport shows it (the same functions ⌘Z / ⇧⌘Z call). */
@@ -24,7 +25,7 @@ export function HistoryButtons({ history }: { history: TransportHistory }) {
         disabled={!undoLabel}
         onClick={history.undo}
       >
-        <span aria-hidden="true">↶</span>
+        <Icon name="undo" />
       </button>
       {!undoLabel && (
         <span id={undoWhy} className="sr-only">
@@ -40,7 +41,7 @@ export function HistoryButtons({ history }: { history: TransportHistory }) {
         disabled={!redoLabel}
         onClick={history.redo}
       >
-        <span aria-hidden="true">↷</span>
+        <Icon name="redo" />
       </button>
       {!redoLabel && (
         <span id={redoWhy} className="sr-only">

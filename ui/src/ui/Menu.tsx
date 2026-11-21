@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLayer } from "./layers";
+import { Icon } from "./Icon";
+import { menuIcon } from "./menuIcon";
 
 export type MenuItem = {
   label: string;
@@ -104,6 +106,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
   }, [subAt, returnTo, rootRef]);
   const rows: ReactNode[] = list.map((m, i) => {
     const hid = m.hint ? `${hintId}-${i}` : undefined;
+    const auto = m.icon || m.checked !== undefined ? null : menuIcon(m.label);
     return (
       <Fragment key={`${m.label}-${i}`}>
         {m.divider && i > 0 && <div role="separator" className="menu-sep" />}
@@ -130,7 +133,7 @@ function MenuList({ items, onDone, rootRef }: { items: MenuItem[]; onDone: () =>
             {m.checked ? "✓" : ""}
           </span>
           <span className="menu-label">
-            {m.icon}
+            {m.icon ?? (auto ? <Icon name={auto} /> : null)}
             {m.icon && " "}
             {m.label}
             {m.detail && (
@@ -199,12 +202,46 @@ interface MenuButtonProps {
   onOpen?: () => void;
 }
 
+const EDGE = 8; // px kept clear between a menu and the window's edge
+
+/**
+ * Where an open menu sits, in the window: under its trigger, lined up on the side `align` asks for, but
+ * moved or flipped so all of it is on screen (a trigger near the left edge opens rightward, one near the
+ * bottom opens upward). Fixed to the window, so a panel or lane that clips its overflow can't cut it off.
+ */
+export function placeMenu(trigger: DOMRect, menu: { width: number; height: number }, view: { width: number; height: number }, align: "start" | "end", gap = 4) {
+  let left = align === "end" ? trigger.right - menu.width : trigger.left;
+  if (left + menu.width > view.width - EDGE) left = view.width - EDGE - menu.width;
+  if (left < EDGE) left = EDGE;
+  const below = trigger.bottom + gap;
+  const above = trigger.top - gap - menu.height;
+  const top = below + menu.height <= view.height - EDGE || above < EDGE ? Math.min(below, Math.max(EDGE, view.height - EDGE - menu.height)) : above;
+  return { left: Math.round(left), top: Math.round(top) };
+}
+
 /** A trigger (text or icon) that opens a menu under it. Esc, an outside click or a choice closes it; focus returns to the trigger. */
 export function MenuButton({ label, items, trigger, align = "end", triggerLabel, triggerClass, triggerTitle, className, disabled, describedBy, note, onOpen }: MenuButtonProps) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return setPos(null);
+    const place = () => {
+      const t = btn.current?.getBoundingClientRect();
+      const m = menu.current;
+      if (!t || !m) return;
+      setPos(placeMenu(t, { width: m.offsetWidth, height: m.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, align));
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, align, items.length]);
   const close = (focus = true) => {
     setOpen(false);
     if (focus) btn.current?.focus();
@@ -229,10 +266,17 @@ export function MenuButton({ label, items, trigger, align = "end", triggerLabel,
           setOpen(!open);
         }}
       >
-        {trigger ?? label}
+        {trigger === "⋯" ? <Icon name="more" /> : (trigger ?? label)}
       </button>
       {open && (
-        <div ref={menu} className={`menu${align === "start" ? " menu-start" : ""}`} role="menu" aria-label={label} onPointerDown={(e) => e.stopPropagation()}>
+        <div
+          ref={menu}
+          className={`menu menu-placed${align === "start" ? " menu-start" : ""}`}
+          role="menu"
+          aria-label={label}
+          style={pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { visibility: "hidden" }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           <MenuList items={items} rootRef={menu} onDone={close} />
           <Note text={note} />
         </div>

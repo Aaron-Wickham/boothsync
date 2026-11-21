@@ -55,6 +55,30 @@ export function rampSteps(start: number, end: number): [number, number, number, 
 export const kindDefault = (kind: PartKind, energy: number): number | [number, number] =>
   kind === "build" ? [scaleRate(BUILD_RAMP[0], energy), scaleRate(BUILD_RAMP[1], energy)] : scaleRate(KIND_RATE[kind], energy);
 
+/**
+ * Whether a section type's own setting differs from what it would get anyway: a rate or a build ramp equal
+ * to the default at this Energy, or a camera mix equal to the whole set's, is not a custom choice (picking
+ * the default back clears the override; an override saved at the default reads as the default).
+ */
+export function kindOverrideIsCustom(
+  kind: PartKind,
+  energy: number,
+  o: { rate?: number | null; ramp?: [number, number] | null; ratios?: Record<string, number> | null } | undefined,
+  setRatios: Record<string, number>,
+): boolean {
+  if (!o) return false;
+  const def = kindDefault(kind, energy);
+  const rate = o.rate != null && o.rate !== (typeof def === "number" ? def : null);
+  const ramp = o.ramp != null && !(Array.isArray(def) && o.ramp[0] === def[0] && o.ramp[1] === def[1]);
+  const ratios = o.ratios != null && Object.keys(o.ratios).length > 0 && !sameRatios(o.ratios, setRatios);
+  return rate || ramp || ratios;
+}
+
+const sameRatios = (a: Record<string, number>, b: Record<string, number>) => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((k) => (a[k] ?? 0) === (b[k] ?? 0));
+};
+
 /** "Drops cut every {n} beats.": the drop rate at that Energy (Calmer 16, Normal 8, Faster 4). */
 export const energyHelp = (e: number) => `Drops cut every ${clampBeats(KIND_RATE.drop / e)} beats.`;
 

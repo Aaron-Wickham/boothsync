@@ -34,6 +34,8 @@
 /* Overlays: one elevation (--shadow-pop, --r-md), stacked menu < popover < dialog < toast */
 .menu { z-index: var(--z-menu); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
 .menu.menu-start { right: auto; left: 0; }
+/* an open menu is placed in the window from its trigger (placeMenu): never clipped by a panel, never off screen */
+.menu.menu-placed { position: fixed; right: auto; max-height: calc(100vh - 16px); overflow-y: auto; }
 .menu-item { display: flex; align-items: center; gap: var(--sp-1); }
 .menu-item .menu-check { flex: none; width: 1em; text-align: center; }
 .menu-item .menu-label { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; } /* wraps, never "…" */
@@ -143,3 +145,7 @@
 }
 .empty.with-icon { align-items: center; text-align: center; padding: var(--sp-5) var(--sp-4); }
 .empty-icon { color: var(--text-muted); }
+.menu-item .menu-label > .icon { margin-right: var(--sp-2); vertical-align: -3px; color: var(--text-muted); }
+.menu-item:hover .menu-label > .icon, .menu-item:focus-visible .menu-label > .icon { color: var(--text); }
+.menu-item.danger-text .menu-label > .icon { color: inherit; }
+.trail-step .trail-icon { opacity: 0.8; }

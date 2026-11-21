@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ContextMenu, MenuButton, type MenuItem } from "./Menu";
+import { ContextMenu, MenuButton, placeMenu, type MenuItem } from "./Menu";
 
 const items = (onSelect = vi.fn()): MenuItem[] => [
   { label: "Copy", onSelect },
@@ -128,5 +128,25 @@ describe("ContextMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Copy" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("placeMenu", () => {
+  const view = { width: 1440, height: 900 };
+  const rect = (left: number, top: number, w = 24, h = 24) => ({ left, top, right: left + w, bottom: top + h, width: w, height: h, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+  const menu = { width: 220, height: 160 };
+  it("opens under its trigger, lined up on its end", () => {
+    expect(placeMenu(rect(700, 100), menu, view, "end")).toEqual({ left: 504, top: 128 });
+    expect(placeMenu(rect(700, 100), menu, view, "start")).toEqual({ left: 700, top: 128 });
+  });
+  it("a trigger near the left edge opens rightward, inside the window", () => {
+    // the lane-header ⋯ sits about 260 px from the left: lined up on its end the menu would start off screen
+    expect(placeMenu(rect(60, 300), menu, view, "end").left).toBe(8);
+  });
+  it("a trigger near the right edge stays inside the window", () => {
+    expect(placeMenu(rect(1420, 300), menu, view, "start").left).toBe(1440 - 8 - 220);
+  });
+  it("near the bottom it opens upward", () => {
+    expect(placeMenu(rect(700, 820), menu, view, "end").top).toBe(820 - 4 - 160);
   });
 });

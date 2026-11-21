@@ -1,5 +1,8 @@
 import { Link } from "react-router-dom";
 import { Badge, type BadgeTone } from "./Badge";
+import { Icon, type IconName } from "./Icon";
+
+const STEP_ICONS: Record<string, IconName> = { import: "import", sync: "sync", drops: "drops", cuts: "cuts", motion: "motion", export: "export", clips: "clips" };
 
 export interface TrailStep {
   id: string;
@@ -23,11 +26,11 @@ export function StepTrail({ steps }: { steps: TrailStep[] }) {
           aria-current={s.state === "current" ? "page" : undefined}
           aria-label={s.name ?? (s.state === "done" ? `${s.label}, done` : s.label)}
         >
-          {s.state === "done" && (
-            <span className="trail-check" aria-hidden="true">
-              ✓
-            </span>
-          )}
+          {s.state === "done" ? (
+            <Icon name="check" size={14} className="trail-check" />
+          ) : STEP_ICONS[s.id] ? (
+            <Icon name={STEP_ICONS[s.id]} size={14} className="trail-icon" />
+          ) : null}
           {s.label}
           {s.badge && <Badge tone={s.badge.tone}>{s.badge.text}</Badge>}
         </Link>

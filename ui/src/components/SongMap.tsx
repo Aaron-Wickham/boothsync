@@ -1,3 +1,5 @@
+import { useEdgeDrag } from "../lib/edgeDrag";
+import { Icon } from "../ui/Icon";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { AnalysisData, EffectiveDrop, GridBeat } from "../api/types";
 import {
@@ -726,8 +728,9 @@ function SongBar({ data, index, view, widthPx, editor }: { data: AnalysisData; i
  */
 function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, data: AnalysisData | null) {
   const [drag, setDrag] = useState<DragState | null>(null);
-  const live = useRef({ view, widthPx, editor, data });
-  live.current = { view, widthPx, editor, data };
+  const report = useEdgeDrag();
+  const live = useRef({ view, widthPx, editor, data, report });
+  live.current = { view, widthPx, editor, data, report };
   const cleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => cleanup.current?.(), []);
 
@@ -748,6 +751,7 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
         target = b;
         setDrag({ kind: spec.kind, originT: spec.originT, to: b });
         p.editor?.onPreview(spec.preview(b.t));
+        p.report(b.t);
       }
     };
     const edgePan = () => {
@@ -775,6 +779,7 @@ function useDrag(view: View, widthPx: number, editor: StripEditor | undefined, d
       const ed = live.current.editor;
       ed?.onPreview(null);
       ed?.onDragActive(false);
+      live.current.report(null);
       setDrag(null);
       if (commit && target && Math.abs(target.t - spec.originT) > 1e-6) ed?.onEdit(spec.commit(target));
     };
@@ -878,6 +883,7 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
   return (
     <div className="tl-head song-map-head" data-testid="song-map-head">
       <div className="song-map-title">
+        <Icon name="songMap" className="lane-icon" />
         <span className="strong grow">Song map</span>
         <MenuButton label="Song map actions" trigger="⋯" items={items} onOpen={onMenuOpen} />
       </div>

@@ -156,7 +156,8 @@ describe("Booth tokens", () => {
 
   test("accent only in allowed places", () => {
     // .shot-range is a selection outline, so match range sliders (type=range / slider-range), not the bare word
-    const banned = /progress|\[type="?range"?\]|slider|divider:hover/;
+    // a panel divider or lane edge turns amber on hover: the handle you are about to drag (the timeline refresh mockup)
+    const banned = /progress|\[type="?range"?\]|slider/;
     for (const [f, text] of Object.entries({ app: appCss, ui: uiCss })) {
       const flat = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/,\s*\n\s*/g, ", ");
       for (const m of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

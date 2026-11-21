@@ -4,6 +4,7 @@
  * the video like the Cuts and Motion panels. Once a file is written its foot is the hand-off to Premiere (ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
+import { Icon } from "../ui/Icon";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, exportPreviewUrl } from "../api/client";
@@ -548,6 +549,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
   return (
     <section className="panel edit-panel export-panel" aria-label="Export">
       <div className="panel-head">
+        <Icon name="export" className="panel-icon" />
         <h2 className="grow side-title" tabIndex={-1} title="The whole set as one sequence, with your cuts, Motion and fades. Your original 4K files stay where they are.">
           Export to Premiere
         </h2>

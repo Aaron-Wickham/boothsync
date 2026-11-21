@@ -600,6 +600,24 @@ describe("Timeline: transport and seeking", () => {
     expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveStyle({ left: "50px", width: "500px" });
   });
 
+  it("lanes: S M L sizes every lane, a lane's bottom edge sizes just it, ⌥ + wheel scales them all", async () => {
+    window.localStorage.removeItem("multicut:lanes");
+    renderScreen();
+    const tl = await screen.findByRole("region", { name: "Timeline" });
+    const group = screen.getByRole("radiogroup", { name: "Lane height" });
+    expect(within(group).getByRole("radio", { name: "M" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(group).getByRole("radio", { name: "L" }));
+    expect(tl.style.getPropertyValue("--master-lane-h")).toBe("90px");
+    const grip = screen.getByRole("separator", { name: "Music lane height" });
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    expect(tl.style.getPropertyValue("--master-lane-h")).toBe("99px");
+    fireEvent.doubleClick(grip);
+    expect(tl.style.getPropertyValue("--master-lane-h")).toBe("90px");
+    fireEvent.wheel(tl, { deltaY: 500, altKey: true });
+    expect(within(group).getByRole("radio", { name: "L" })).toHaveAttribute("aria-checked", "false");
+    window.localStorage.removeItem("multicut:lanes");
+  });
+
   it("pinch or ⌘ + wheel zooms around the pointer; shift + wheel pans; a plain wheel scrolls the page", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
@@ -1302,14 +1320,17 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(grey).toHaveLength(2);
     expect(grey[0]).toHaveStyle({ left: "0px", width: "42.5px" });
     expect(grey[1]).toHaveStyle({ left: "957.5px" });
-    const before = Number(playhead().getAttribute("aria-valuenow"));
     fireEvent.pointerDown(start, { clientX: 42, pointerId: 1, button: 0 });
     fireEvent.pointerMove(window, { clientX: 35, pointerId: 1 });
     fireEvent.pointerMove(window, { clientX: 30, pointerId: 1 }); // 60 s: 40 s before the music
+    // the playhead follows the handle, and a guide line runs through the timeline at it
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(60);
+    expect(screen.getByTestId("drag-guide")).toHaveStyle({ left: "30px" });
     fireEvent.pointerUp(window, { clientX: 30, pointerId: 1 });
+    expect(screen.queryByTestId("drag-guide")).toBeNull();
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(patch).toHaveBeenCalledWith("p1", { lead_s: 40 });
-    expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(before); // the drag was no scrub
+    expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(60); // left at the edge it was dragged to
     expect(await screen.findByRole("button", { name: "Start: 40 s before the music. Use arrow keys to move." })).toBeInTheDocument();
   });
 

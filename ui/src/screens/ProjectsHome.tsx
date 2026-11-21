@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type Ref } from "react";
+import { Icon } from "../ui/Icon";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { ProjectHome, ProjectSummary } from "../api/types";
@@ -235,7 +236,8 @@ export default function ProjectsHome() {
           aria-keyshortcuts="N"
           onClick={() => setCreating(true)}
         >
-          <span aria-hidden="true">＋</span> New project
+          <Icon name="add" />
+          New project
           <kbd aria-hidden="true">N</kbd>
         </button>
         <div className="rail-links">
@@ -304,6 +306,7 @@ export default function ProjectsHome() {
               hint="Make one project per set, on the drive with your footage. You'll add the master audio and each camera next."
               action={
                 <button type="button" className="btn primary empty-new" disabled={lost} aria-keyshortcuts="N" onClick={() => setCreating(true)}>
+                  <Icon name="add" />
                   New project <kbd aria-hidden="true">N</kbd>
                 </button>
               }

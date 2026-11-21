@@ -32,3 +32,5 @@ export type { TrailStep } from "./StepTrail";
 export { InfoTip } from "./InfoTip";
 export { Tour, useTour } from "./Tour";
 export type { TourStep } from "./Tour";
+export { Icon } from "./Icon";
+export type { IconName } from "./Icon";

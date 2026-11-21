@@ -129,7 +129,8 @@ describe("Cuts panel: whole set", () => {
     // the section types are tiles: a short name and value, the full line as each one's name
     const tiles = within(p.getByRole("list", { name: "Cut every (beats)" })).getAllByRole("button");
     expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
-    expect(tiles.map((b) => b.textContent)).toEqual(["Intro16", "Groove8", "Build16→2", "Drop8", "Mix16"]);
+    // on Auto a row says so; a row with its own setting gets the amber dot and a reset beside it
+    expect(tiles.map((b) => b.textContent)).toEqual(["Intro16 · Auto", "Groove8 · Auto", "Build16→2 · Auto", "Drop8 · Auto", "Mix16 · Auto"]);
     // one quiet footer: cuts, median length and liveliness on one line
     expect(p.getByText(/^\d+ cuts? · median \d+ beats · liveliness \d+$/)).toBeInTheDocument();
     expect(p.queryByText(/How much moves on screen/)).toBeNull();
@@ -287,6 +288,17 @@ describe("Cuts panel: a kind", () => {
     const p = await openDrops();
     expect(p.getByText("Custom for all drops · Whole set: 8 beats")).toBeInTheDocument();
     fireEvent.click(p.getAllByRole("button", { name: "↺ Reset" })[0]);
+    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { kind_overrides: {} }));
+  });
+
+  it("Cut every: a changed row has a dot and its own reset back to Auto; Auto rows have none", async () => {
+    a.getEdit.mockResolvedValue(mkView({ ...base, kind_overrides: { drop: { rate: 4 } } }));
+    renderScreen();
+    const p = await panel();
+    const list = within(p.getByRole("list", { name: "Cut every (beats)" }));
+    expect(list.getByRole("button", { name: "All drops · every 4 beats · custom" })).toHaveTextContent("Drop4");
+    expect(list.getAllByRole("button", { name: /^Reset .* to Auto$/ })).toHaveLength(1);
+    fireEvent.click(list.getByRole("button", { name: "Reset Drop to Auto" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { kind_overrides: {} }));
   });
 });
@@ -658,6 +670,9 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     await press(230);
     drag(handle("End of cut"), 250, 260.1); // 520.2 s: snaps to 520
     expect(screen.getByTestId("edge-readout")).toHaveTextContent("220 beats");
+    // the playhead sits on the dragged edge, so the picture shows the frame there
+    expect(Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"))).toBe(520);
+    expect(screen.getByTestId("drag-guide")).toBeInTheDocument();
     fireEvent.pointerUp(window, { clientX: 260.1, pointerId: 1 });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "move_edge", t: 500, to: 520 }]));
     expect(screen.queryByTestId("edge-readout")).toBeNull();
@@ -697,6 +712,7 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     expect(screen.getByTestId("edge-readout")).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
     expect(screen.queryByTestId("edge-readout")).toBeNull();
+    expect(screen.queryByTestId("drag-guide")).toBeNull();
     fireEvent.pointerUp(window, { clientX: 270, pointerId: 1 });
     expect((await shotButtons())[2]).toHaveAccessibleName(/selected\.$/);
     // back to where it was: nothing to send
@@ -821,6 +837,8 @@ describe("Cuts row: drag a cut's edges; why it cut", () => {
     drag(handle("Start of cut"), 205, 210);
     fireEvent.pointerUp(window, { clientX: 210, pointerId: 1 });
     await waitFor(() => expect(screen.getByTestId("edit-head")).toHaveTextContent("Not saved"));
+    // the drag left the playhead at the edge; put it back inside the cut
+    await press(230);
     const p = await panel();
     fireEvent.click(p.getByRole("button", { name: "Split at playhead" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenLastCalledWith("p1", [{ op: "split", t: 460 }]));

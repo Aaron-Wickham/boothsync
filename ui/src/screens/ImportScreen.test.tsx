@@ -550,7 +550,7 @@ describe("Import screen", () => {
       renderScreen();
       expect(await screen.findByText("No cameras yet. Add one for each camera you filmed with.")).toBeInTheDocument();
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [], "c9")], sync: {} }));
-      await userEvent.click(strip().getByRole("button", { name: "+ Add camera" }));
+      await userEvent.click(strip().getByRole("button", { name: "Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");
       expect(await screen.findByLabelText("Camera name")).toHaveFocus();
     });
@@ -1027,8 +1027,8 @@ describe("Import screen", () => {
       a.getProject.mockResolvedValue(set012({ cameras: [], sync: {} }));
       renderScreen();
       expect(await screen.findByText("No cameras yet. Add one for each camera you filmed with.")).toBeInTheDocument();
-      expect(strip().getByRole("button", { name: "+ Add camera" })).toHaveClass("primary");
-      expect(screen.getAllByRole("button", { name: "+ Add camera" }).filter((b) => b.classList.contains("primary"))).toHaveLength(1);
+      expect(strip().getByRole("button", { name: "Add camera" })).toHaveClass("primary");
+      expect(screen.getAllByRole("button", { name: "Add camera" }).filter((b) => b.classList.contains("primary"))).toHaveLength(1);
     });
 
     it("names no frame rate as the cameras' own when there are no cameras", async () => {
@@ -1175,7 +1175,7 @@ describe("Import screen", () => {
       await screen.findByText("No cameras yet. Add one for each camera you filmed with.");
       expect(strip().getByText("Add a camera's footage.")).toBeInTheDocument();
       onePrimary();
-      await userEvent.click(strip().getByRole("button", { name: "+ Add camera" }));
+      await userEvent.click(strip().getByRole("button", { name: "Add camera" }));
       expect(a.addCamera).toHaveBeenCalledWith("p1");
     });
 

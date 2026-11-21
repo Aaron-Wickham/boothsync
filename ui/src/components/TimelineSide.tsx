@@ -1,4 +1,5 @@
 import { memo, useRef, type ReactNode } from "react";
+import { Icon } from "../ui/Icon";
 import type { AnalysisData, EffectiveDrop, EffectivePart, Job } from "../api/types";
 import {
   analysedFooter,
@@ -512,6 +513,7 @@ function TimelineSide(props: Props) {
   return (
     <section className="tl-side panel" aria-label="Song map details">
       <div className="panel-head">
+        <Icon name="songMap" className="panel-icon" />
         <h2 className="grow side-title">{title(a, sel)}</h2>
         {onBack && (
           <button type="button" className="btn ghost" onClick={onBack}>

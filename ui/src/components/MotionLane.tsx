@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { AnalysisData, Edit, EffectSettings, Shot } from "../api/types";
 import { selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
@@ -8,6 +9,7 @@ import { xToTime, type View } from "../lib/timeline";
 export function MotionLaneHead({ label = "Motion" }: { label?: string }) {
   return (
     <div className="tl-head motion-head" data-testid="motion-head">
+      <Icon name="motion" className="lane-icon" />
       <span className="strong">{label}</span>
     </div>
   );

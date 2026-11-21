@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Icon } from "../ui/Icon";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { Health } from "../api/types";
@@ -141,7 +142,7 @@ export default function ImportScreen() {
   const setFolder = (useLocation().state as { setFolder?: string } | null)?.setFolder ?? null;
   const addButton = (
     <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
-      {adding ? "Adding…" : "+ Add camera"}
+      {adding ? "Adding…" : <><Icon name="add" />Add camera</>}
     </button>
   );
   const goSync = () => navigate(`/p/${project.id}/sync`);
@@ -157,7 +158,7 @@ export default function ImportScreen() {
       case "camera":
         return (
           <button type="button" className="btn primary" disabled={adding || readOnly} onClick={() => void addCamera()}>
-            {adding ? "Adding…" : "+ Add camera"}
+            {adding ? "Adding…" : <><Icon name="add" />Add camera</>}
           </button>
         );
       case "restart":

@@ -173,7 +173,7 @@ describe("Song map editing: dragging a drop", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "move_drop", t: 410, to: 602 }]));
   });
 
-  it("suspends auto-follow only while dragging (playback is never paused)", async () => {
+  it("suspends auto-follow only while dragging", async () => {
     renderScreen();
     await loaded();
     expect(screen.queryByRole("button", { name: /Follow/ })).toBeNull();
@@ -189,7 +189,11 @@ describe("Song map editing: dragging a drop", () => {
     await loaded();
     fireEvent.pointerDown(songsRow(), { clientX: 500, pointerId: 1, button: 0 }); // the boundary at 1000 s
     fireEvent.pointerMove(window, { clientX: 550, pointerId: 1 }); // 1100 s
+    // the playhead follows the dragged start, and a guide line marks it through the timeline
+    expect(playheadAt()).toBe(1100);
+    expect(screen.getByTestId("drag-guide")).toBeInTheDocument();
     fireEvent.pointerUp(window, { clientX: 550, pointerId: 1 });
+    expect(screen.queryByTestId("drag-guide")).toBeNull();
     await waitFor(() =>
       expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "merge_songs", t: 1000 }, { op: "split_song", t: 1100 }]),
     );
