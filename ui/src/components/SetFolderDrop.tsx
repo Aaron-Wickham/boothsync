@@ -19,6 +19,7 @@ export default function SetFolderDrop({
   onChanged,
   initialFolder,
   onPlanShown,
+  onOpen,
 }: {
   project: Project;
   readOnly: boolean;
@@ -27,6 +28,8 @@ export default function SetFolderDrop({
   initialFolder?: string | null;
   /** the plan is the one way forward (shown, and no part of it failed): the screen hides its manual parts meanwhile */
   onPlanShown?: (shown: boolean) => void;
+  /** a list is up (also after a part of it failed): the screen keeps this card mounted so Try again still has it */
+  onOpen?: (open: boolean) => void;
 }) {
   const titleId = useId();
   const [plan, setPlan] = useState<FolderPlan | null>(null);
@@ -39,13 +42,29 @@ export default function SetFolderDrop({
   const [error, setError] = useState<string | null>(null);
   // a Start import that couldn't add everything: the rest is added by hand, so the manual parts come back
   const [partial, setPartial] = useState(false);
+  // what a Start import already added: a finished row is never added twice, and a camera that was made but whose
+  // files didn't start is reused (by its id) when Start import is pressed again
+  const [added, setAdded] = useState<{ master: boolean; tracks: boolean; cams: Record<number, true> }>({ master: false, tracks: false, cams: {} });
+  const made = useRef<Record<number, string>>({});
   const shown = plan !== null && !partial;
   const report = useRef(onPlanShown);
   report.current = onPlanShown;
+  const reportOpen = useRef(onOpen);
+  reportOpen.current = onOpen;
   useEffect(() => {
     report.current?.(shown);
   }, [shown]);
-  useEffect(() => () => report.current?.(false), []);
+  const isOpen = plan !== null;
+  useEffect(() => {
+    reportOpen.current?.(isOpen);
+  }, [isOpen]);
+  useEffect(
+    () => () => {
+      report.current?.(false);
+      reportOpen.current?.(false);
+    },
+    [],
+  );
 
   async function read(path: string) {
     setError(null);
@@ -53,6 +72,8 @@ export default function SetFolderDrop({
     try {
       const p = await api.sortFolder(project.id, path);
       setPartial(false);
+      setAdded({ master: false, tracks: false, cams: {} });
+      made.current = {};
       setPlan(p);
       setInclude(p.cameras.map((c) => c.include));
       setUseMaster(p.master !== null);
@@ -101,27 +122,35 @@ export default function SetFolderDrop({
     setStarting(true);
     setError(null);
     const failed: string[] = [];
-    try {
-      if (useMaster && plan.master) await api.setMaster(project.id, plan.master.path);
-    } catch (e) {
-      failed.push(`the master (${describeError(e, "", { plainOnly: true })})`.replace(" ()", ""));
+    const done = { master: added.master, tracks: added.tracks, cams: { ...added.cams } };
+    if (useMaster && plan.master && !done.master) {
+      try {
+        await api.setMaster(project.id, plan.master.path);
+        done.master = true;
+      } catch (e) {
+        failed.push(`the master (${describeError(e, "", { plainOnly: true })})`.replace(" ()", ""));
+      }
     }
     for (const [i, cam] of plan.cameras.entries()) {
-      if (!include[i]) continue;
+      if (!include[i] || done.cams[i]) continue;
       try {
-        const c = await api.addCamera(project.id, cam.label);
-        await api.importFiles(project.id, c.id, cam.files);
+        // made on an earlier try whose files didn't start: the same camera, not a second one
+        const id = made.current[i] ?? (made.current[i] = (await api.addCamera(project.id, cam.label)).id);
+        await api.importFiles(project.id, id, cam.files);
+        done.cams[i] = true;
       } catch {
         failed.push(cam.label);
       }
     }
-    if (useTracks && plan.tracks.length && (useMaster ? plan.master : project.master_audio)) {
+    if (useTracks && plan.tracks.length && !done.tracks && (useMaster ? plan.master : project.master_audio)) {
       try {
         await api.addTrackFiles(project.id, plan.tracks);
+        done.tracks = true;
       } catch {
         failed.push("the track files");
       }
     }
+    setAdded(done);
     try {
       await onChanged();
     } catch {
@@ -130,12 +159,19 @@ export default function SetFolderDrop({
     setStarting(false);
     if (failed.length) {
       setPartial(true);
-      setError(`Couldn't add ${failed.join(", ")}. Add ${failed.length === 1 ? "it" : "them"} by hand below.`);
+      setError(`Couldn't add ${failed.join(", ")}. Try again, or add ${failed.length === 1 ? "it" : "them"} by hand below.`);
     } else setPlan(null);
   }
 
-  const chosen = plan ? include.filter(Boolean).length : 0;
-  const nothing = plan !== null && chosen === 0 && !(useMaster && plan.master) && !(useTracks && plan.tracks.length);
+  // what Start import would still add: ticked rows that are not in yet
+  const chosen = plan ? include.filter((on, i) => on && !added.cams[i]).length : 0;
+  const nothing = plan !== null && chosen === 0 && !(useMaster && plan.master && !added.master) && !(useTracks && plan.tracks.length && !added.tracks);
+  const addedMark = (
+    <span className="ok-text set-plan-added">
+      {" "}
+      · ✓ Added
+    </span>
+  );
   const left = plan ? plan.left_out.long_audio + plan.left_out.unreadable + plan.left_out.over_limit : 0;
 
   return (
@@ -163,26 +199,27 @@ export default function SetFolderDrop({
               {reading ? "Reading…" : "Choose set folder…"}
             </button>
           </div>
-          <p className="hint">Or add the master and each camera one by one below.</p>
+          <p className="hint">Or add them one by one below.</p>
         </div>
       ) : (
         <div className="panel panel-body stack set-plan">
           <h2 id={titleId}>
-            Found in “{baseName(plan.folder)}” <span className="muted">· check, then start</span>
+            Found in “{baseName(plan.folder)}”
           </h2>
           <ul className="set-plan-list">
             {plan.master && (
               <li>
                 <label className="check">
-                  <input type="checkbox" checked={useMaster} onChange={(e) => setUseMaster(e.target.checked)} />
+                  <input type="checkbox" checked={useMaster} disabled={added.master || starting} onChange={(e) => setUseMaster(e.target.checked)} />
                   <span className="set-plan-kind">Master</span>{" "}
                   <span>{baseName(plan.master.path)}</span>{" "}
                   <span className="muted mono">{formatDuration(plan.master.duration_s)}</span>
+                  {added.master && addedMark}
                 </label>
               </li>
             )}
             {!plan.master && (
-              <li className="muted">No master audio found: choose it below after the import.</li>
+              <li className="muted" title="Choose the master audio below after the import.">No master audio found</li>
             )}
             {plan.cameras.map((c, i) => (
               <li key={`${c.label}-${i}`}>
@@ -190,6 +227,7 @@ export default function SetFolderDrop({
                   <input
                     type="checkbox"
                     checked={include[i] ?? false}
+                    disabled={!!added.cams[i] || starting}
                     onChange={(e) => setInclude((cur) => cur.map((v, j) => (j === i ? e.target.checked : v)))}
                   />
                   <span className="set-plan-kind">Camera</span>{" "}
@@ -199,42 +237,31 @@ export default function SetFolderDrop({
                     {plural(c.clips, "clip")} · <span className="mono">{formatDuration(c.duration_s)}</span>
                     {!c.include && " · looks like finished videos"}
                   </span>
+                  {added.cams[i] && addedMark}
                 </label>
               </li>
             ))}
             {plan.tracks.length > 0 && (
               <li>
                 <label className="check">
-                  <input type="checkbox" checked={useTracks} onChange={(e) => setUseTracks(e.target.checked)} />
+                  <input type="checkbox" checked={useTracks} disabled={added.tracks || starting} onChange={(e) => setUseTracks(e.target.checked)} />
                   <span className="set-plan-kind">Tracks</span>{" "}
-                  <span>{plural(plan.tracks.length, "track file")}</span>{" "}
-                  <span className="muted">name the songs where each plays</span>
+                  <span>{plural(plan.tracks.length, "track file")}</span>
+                  {added.tracks && addedMark}
                 </label>
               </li>
             )}
           </ul>
-          {left > 0 && (
-            <p className="hint">
-              {[
-                plan.left_out.long_audio && `${plural(plan.left_out.long_audio, "long audio file")} left out`,
-                plan.left_out.unreadable && `${plural(plan.left_out.unreadable, "file")} MultiCut can't read`,
-                plan.left_out.over_limit && `${plural(plan.left_out.over_limit, "file")} past the first 400`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              .
-            </p>
+          {(left > 0 || (plan.skipped && plan.skipped.length > 0)) && (
+            <LeftOut plan={plan} />
           )}
-          {plan.skipped && plan.skipped.length > 0 && (
-            <p className="hint">Skipped: {plan.skipped.map((s) => `${s.folder} (${s.reason})`).join(", ")}</p>
-          )}
-          <div className="row">
+          <div className="row wrap">
             <button type="button" className="btn ghost" disabled={starting} onClick={() => setPlan(null)}>
-              Choose another folder
+              {partial ? "Close the list" : "Choose another folder"}
             </button>
             <span className="grow" />
             <button type="button" className="btn primary" disabled={readOnly || starting || nothing} onClick={() => void start()}>
-              {starting ? "Starting…" : "Start import"}
+              {starting ? "Starting…" : partial ? "Try again" : "Start import"}
             </button>
           </div>
         </div>
@@ -245,5 +272,25 @@ export default function SetFolderDrop({
         </p>
       )}
     </section>
+  );
+}
+
+/** What the sort left out, as one quiet line: the count on screen, the list in its tooltip and for screen readers. */
+function LeftOut({ plan }: { plan: FolderPlan }) {
+  const parts = [
+    plan.left_out.long_audio && `${plural(plan.left_out.long_audio, "long audio file")} left out`,
+    plan.left_out.unreadable && `${plural(plan.left_out.unreadable, "file")} MultiCut can't read`,
+    plan.left_out.over_limit && `${plural(plan.left_out.over_limit, "file")} past the first 400`,
+  ].filter((x): x is string => !!x);
+  const skipped = plan.skipped?.length ? `Skipped: ${plan.skipped.map((s) => `${s.folder} (${s.reason})`).join(", ")}` : null;
+  const full = [parts.length ? `${parts.join(" · ")}.` : null, skipped].filter(Boolean).join(" ");
+  // one fact on screen: the first, and how many more are in the tooltip
+  const facts = [...parts, ...(plan.skipped?.length ? [`${plural(plan.skipped.length, "folder")} skipped`] : [])];
+  const short = facts.length > 1 ? `${facts[0]} · +${facts.length - 1} more` : facts[0];
+  return (
+    <p className="hint" title={full}>
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{full}</span>
+    </p>
   );
 }

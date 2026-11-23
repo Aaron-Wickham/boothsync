@@ -10,7 +10,7 @@ function Demo() {
   const [open, setOpen] = useState(true);
   return open ? (
     <Dialog title="Settings" onClose={() => setOpen(false)}>
-      <MenuButton label="More" items={[{ label: "Reset", onSelect: () => {} }]} />
+      <MenuButton label="More" items={[{ label: "Reset", onSelect: () => {} }, { label: "Rename", onSelect: () => {} }]} />
     </Dialog>
   ) : null;
 }

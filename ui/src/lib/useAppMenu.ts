@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Project } from "../api/types";
-import { KEY_ACTIONS, handlerFor, pressKey, useMenuState } from "./appMenu";
+import { KEY_ACTIONS, SCREEN_ACTIONS, handlerFor, pressKey, runScreenAction, useMenuState } from "./appMenu";
 import { desktop } from "./desktop";
 import type { HelpTour } from "./help";
 import { STEP_PATHS } from "./steps";
@@ -16,9 +16,15 @@ export function screenOf(pathname: string): string {
 }
 
 const later = (fn: () => void, ms = 250) => window.setTimeout(fn, ms);
-/** A button on screen by the start of its text (Re-roll all, Watch every drop): pressed as if clicked. */
-const clickButton = (start: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.disabled && b.textContent?.replace(/^[^A-Za-z]+/, "").startsWith(start))?.click();
+/** How long a step is given to mount before its action is asked for, and how often it is asked again until it is there. */
+const STEP_WAIT_MS = 400;
+const RETRY_MS = 100;
+const RETRIES = 10;
+/** A screen's action (see SCREEN_ACTIONS), asked again for a second if its screen hasn't registered it yet (a step still mounting). */
+function runWhenReady(id: Parameters<typeof runScreenAction>[0], left = RETRIES) {
+  if (runScreenAction(id) || left <= 0) return;
+  later(() => runWhenReady(id, left - 1), RETRY_MS);
+}
 
 export function useAppMenu({ projectId, project, pathname, tour }: { projectId?: string; project: Project | null; pathname: string; tour: HelpTour | null }) {
   const navigate = useNavigate();
@@ -44,7 +50,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
         if (!pid) return;
         if (here !== s) {
           go(`/p/${pid}/${s}`);
-          if (then) later(then, 400);
+          if (then) later(then, STEP_WAIT_MS);
         } else then?.();
       };
       switch (id) {
@@ -67,7 +73,8 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
           return step("import", () => {
             const card = document.querySelector<HTMLElement>(".import-tracklist");
             card?.scrollIntoView({ block: "center" });
-            if (!card?.querySelector(".tracklist-field")) clickButton("Edit");
+            // a saved list shows as rows: the panel opens its text field when it has registered the action
+            if (!card?.querySelector(".tracklist-field")) runScreenAction(SCREEN_ACTIONS.editTracklist);
             later(() => card?.querySelector<HTMLTextAreaElement>(".tracklist-field")?.focus(), 50);
           });
         case "file.reanalyze":
@@ -86,12 +93,9 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
         case "edit.redo":
           return void document.execCommand(id === "edit.undo" ? "undo" : "redo"); // a text field's own (the timeline registers its history)
         case "tl.watch":
-          return step("drops", () => {
-            clickButton("Found");
-            later(() => clickButton("Watch every drop"), 100);
-          });
+          return step("drops", () => runWhenReady(SCREEN_ACTIONS.watchAll));
         case "tl.rerollAll":
-          return step("cuts", () => clickButton("Re-roll all"));
+          return step("cuts", () => runWhenReady(SCREEN_ACTIONS.rerollAll));
         case "help.tour":
           return t?.start();
         case "help.tourStep": {

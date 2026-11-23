@@ -1,4 +1,6 @@
+import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,16 +11,51 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from setcut import paths
 from setcut.analysis import models
 from setcut.api import analysis, clip_edit as clip_edit_api, clips as clips_api, defaults as defaults_api, edit, export as export_api, framing as framing_api, jobs as jobs_api, media, projects, soundcloud_api, sync, system, ws
+from setcut.api import music_features
 from setcut.api.edit_service import EditService
+from setcut.api.export_watch import ExportRegistry, ExportWatch
 from setcut.api.services import ApiError, Services
 from setcut.jobs.queue import JobQueue
 from setcut.local_guard import LOCAL_HOSTS, OriginGuard, TokenGuard, allowed_origins, engine_port, engine_token
-from setcut.project.store import ProjectStore
+from setcut.project.store import NotFound, ProjectStore, RegistryUnreadableError
 from setcut.media.ffmpeg import ensure_tool_path
+from setcut.housekeeping import start_sweep
 
 
 # engine/src/setcut/app.py -> repo root is three levels up; independent of the CWD.
 DEFAULT_UI_DIST = Path(__file__).resolve().parents[3] / "ui" / "dist"
+
+
+log = logging.getLogger(__name__)
+
+
+class _Stderr(logging.StreamHandler):
+    """Writes to whatever sys.stderr is now (the Mac app sends it to engine.log)."""
+
+    multicut = True
+
+    def __init__(self) -> None:
+        logging.Handler.__init__(self)
+
+    @property
+    def stream(self):
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, _value) -> None:
+        pass
+
+
+def configure_logging() -> None:
+    """The engine's own log lines (the `setcut` loggers): INFO and up, with a timestamp and level,
+    on stderr. Done once however many apps are made; uvicorn's own lines are left as they are."""
+    root = logging.getLogger("setcut")
+    if any(getattr(h, "multicut", False) for h in root.handlers):
+        return
+    handler = _Stderr()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
 
 
 def _resolve_ui_dist(ui_dist: Path | None) -> Path:
@@ -40,7 +77,12 @@ def _mount_ui(app: FastAPI, dist: Path) -> None:
         candidate = (root / full_path).resolve()
         if full_path and candidate.is_relative_to(root) and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(index)
+        if full_path.startswith("assets/"):
+            # A window left open across an update asks for the old build's script: answering the
+            # page here would hand it HTML where it expects JavaScript.
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        # The page names the build's hashed files, so it is always asked for again.
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 def create_app(
@@ -49,22 +91,30 @@ def create_app(
     allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     """`allowed_hosts` defaults to the loopback names; tests add TestClient's "testserver"."""
+    configure_logging()
     ensure_tool_path()  # ffmpeg/ffprobe, even when the app was opened from the Dock with the bare system PATH
     jobs = JobQueue()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         models.warm_device()
+        # half-written proxies and unused crowd stems, in every project that is there (in the background)
+        app.state.sweep = start_sweep(app.state.store)
         yield
         jobs.shutdown()
 
     app = FastAPI(title="MultiCut engine", lifespan=lifespan)
+    # Innermost: exports under way count as active work (GET /api/jobs) and are followed by pruning
+    # the crowd stems no XML uses (setcut.api.export_watch).
+    app.state.exports = ExportRegistry()
+    app.add_middleware(ExportWatch, registry=app.state.exports)
     # Last added runs first: Host is checked before Origin (see setcut.local_guard).
     app.add_middleware(OriginGuard, origins=allowed_origins(engine_port()))
     token = engine_token()
     if token:  # the Mac app's per-launch key: only its own windows reach the engine
         app.add_middleware(TokenGuard, token=token)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or LOCAL_HOSTS)
+    app.state.token = token  # /api/health is open without it, and says less then
     app.state.data_dir = data_dir
     app.state.jobs = jobs
     app.state.store = ProjectStore(data_dir if data_dir is not None else paths.app_dir() / "projects")
@@ -72,8 +122,19 @@ def create_app(
     app.state.edit = EditService(app.state.services)
 
     @app.exception_handler(KeyError)
-    async def _not_found(_: Request, exc: KeyError) -> JSONResponse:
+    async def _not_found(request: Request, exc: KeyError) -> JSONResponse:
+        # NotFound is a lookup that says "no such project / camera / recording / job": a plain 404.
+        # Any other KeyError is most likely a bug: it still answers 404, but never silently: the
+        # traceback goes to the log.
+        if not isinstance(exc, NotFound):
+            log.warning("KeyError answered as 404: %s %s", request.method, request.url.path, exc_info=exc)
         return JSONResponse({"error": "not_found", "detail": str(exc.args[0]) if exc.args else ""}, status_code=404)
+
+    @app.exception_handler(RegistryUnreadableError)
+    async def _registry_unreadable(_: Request, exc: RegistryUnreadableError) -> JSONResponse:
+        return JSONResponse({"error": "registry_unreadable",
+                             "detail": "MultiCut's list of projects can't be read. Your project folders are untouched."},
+                            status_code=500)
 
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -84,8 +145,10 @@ def create_app(
     app.include_router(media.router)
     app.include_router(sync.router)
     app.include_router(analysis.router)
+    app.include_router(music_features.router)
     app.include_router(edit.router)
     app.include_router(export_api.router)
+    app.include_router(__import__("setcut.api.export_features", fromlist=["router"]).router)
     app.include_router(clips_api.router)
     app.include_router(clip_edit_api.router)
     app.include_router(framing_api.router)
@@ -93,6 +156,7 @@ def create_app(
     app.include_router(defaults_api.router)
     app.include_router(jobs_api.router)
     app.include_router(ws.router)
+    app.include_router(__import__("setcut.api.cut_features", fromlist=["router"]).router)  # shuffle with choices
     dist = _resolve_ui_dist(ui_dist)
     if (dist / "index.html").is_file():
         _mount_ui(app, dist)  # last: the catch-all must not shadow the routers above

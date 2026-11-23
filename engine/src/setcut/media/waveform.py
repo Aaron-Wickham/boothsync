@@ -4,6 +4,7 @@ three frequency bands (low / mid / high) per bucket for a coloured waveform."""
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -99,36 +100,39 @@ def _decode(path: Path, start: float, end: float, points: int,
     acc = _Bands(points, total) if bands else None
     lo = np.full(points, np.inf)
     hi = np.full(points, -np.inf)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert proc.stdout is not None and proc.stderr is not None
-    offset = 0
-    carry = b""
-    try:
-        while True:
-            raw = proc.stdout.read(_CHUNK_SAMPLES * 2)
-            if not raw:
-                break
-            raw = carry + raw
-            usable = len(raw) - len(raw) % 2
-            carry = raw[usable:]
-            chunk = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float32) / 32768.0
-            n = min(len(chunk), total - offset)  # ignore anything beyond the requested span
-            if n <= 0:
-                break
-            chunk = chunk[:n]
-            idx = np.minimum((np.arange(offset, offset + n, dtype=np.int64) * points) // total, points - 1)
-            starts = np.concatenate(([0], np.flatnonzero(np.diff(idx)) + 1))
-            buckets = idx[starts]
-            lo[buckets] = np.minimum(lo[buckets], np.minimum.reduceat(chunk, starts))
-            hi[buckets] = np.maximum(hi[buckets], np.maximum.reduceat(chunk, starts))
-            if acc is not None:
-                acc.feed(chunk)
-            offset += n
-    finally:
-        proc.stdout.close()  # ffmpeg gets SIGPIPE if we stopped early
-        stderr = proc.stderr.read().decode("utf-8", "replace")
-        proc.stderr.close()
-        proc.wait()
+    # stderr goes to a temp file, never a pipe: a chatty ffmpeg (a damaged file warns per packet)
+    # would fill a pipe nobody reads while stdout is drained, and both sides would wait for ever.
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err)
+        assert proc.stdout is not None
+        offset = 0
+        carry = b""
+        try:
+            while True:
+                raw = proc.stdout.read(_CHUNK_SAMPLES * 2)
+                if not raw:
+                    break
+                raw = carry + raw
+                usable = len(raw) - len(raw) % 2
+                carry = raw[usable:]
+                chunk = np.frombuffer(raw[:usable], dtype="<i2").astype(np.float32) / 32768.0
+                n = min(len(chunk), total - offset)  # ignore anything beyond the requested span
+                if n <= 0:
+                    break
+                chunk = chunk[:n]
+                idx = np.minimum((np.arange(offset, offset + n, dtype=np.int64) * points) // total, points - 1)
+                starts = np.concatenate(([0], np.flatnonzero(np.diff(idx)) + 1))
+                buckets = idx[starts]
+                lo[buckets] = np.minimum(lo[buckets], np.minimum.reduceat(chunk, starts))
+                hi[buckets] = np.maximum(hi[buckets], np.maximum.reduceat(chunk, starts))
+                if acc is not None:
+                    acc.feed(chunk)
+                offset += n
+        finally:
+            proc.stdout.close()  # ffmpeg gets SIGPIPE if we stopped early
+            proc.wait()
+        err.seek(0)
+        stderr = err.read().decode("utf-8", "replace")
     if proc.returncode != 0 and offset == 0:
         raise FFmpegError(stderr[-2000:])
     lo[np.isinf(lo)] = 0.0

@@ -166,3 +166,72 @@ def test_run_ffmpeg_progress_not_duplicated(tmp_path):
     assert seen[-1] == 1.0
     pairs = [(a, b) for a, b in zip(seen, seen[1:]) if a == b and a != 1.0]
     assert pairs == []
+
+
+def test_unknown_duration_does_not_make_the_file_unreadable(monkeypatch, tmp_path):
+    # ffprobe writes "N/A" for a length it does not know: float("N/A") raised, and the file was
+    # reported unreadable (audit S5). The next known length is used, else 0.
+    import setcut.media.probe as probe
+
+    def fake(fmt_dur, v_dur):
+        return lambda path: {
+            "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
+                         "avg_frame_rate": "30/1", "pix_fmt": "yuv420p", "duration": v_dur}],
+            "format": {"duration": fmt_dur},
+        }
+
+    monkeypatch.setattr(probe, "detect_color_profile", lambda path, data: ("standard", 1.0))
+    monkeypatch.setattr(probe, "run_ffprobe", fake("N/A", "12.5"))
+    assert probe_file(tmp_path / "a.mp4").duration_s == 12.5
+    monkeypatch.setattr(probe, "run_ffprobe", fake("N/A", "N/A"))
+    assert probe_file(tmp_path / "a.mp4").duration_s == 0.0
+    monkeypatch.setattr(probe, "run_ffprobe", fake("nan", None))
+    assert probe_file(tmp_path / "a.mp4").duration_s == 0.0
+
+
+def test_portrait_phone_clip_reports_its_display_size(tmp_path):
+    # a phone held upright stores 640x360 with a 90 degree turn in its metadata: the size
+    # everything else uses is the one it is shown at (audit E2)
+    import subprocess
+
+    flat = make_video(tmp_path, "flat.mp4", w=640, h=360, seconds=1.0)
+    for turn, size, label in ((90, (360, 640), "9:16"), (270, (360, 640), "9:16"), (180, (640, 360), "16:9")):
+        out = tmp_path / f"turned{turn}.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-display_rotation", str(turn),
+                        "-i", str(flat), "-c", "copy", str(out)], check=True)
+        info = probe_file(out)
+        assert (info.width, info.height) == size, turn
+        assert info.aspect_label == label
+    assert (probe_file(flat).width, probe_file(flat).height) == (640, 360)
+
+
+def test_rotation_from_the_older_rotate_tag(monkeypatch, tmp_path):
+    import setcut.media.probe as probe
+
+    monkeypatch.setattr(probe, "detect_color_profile", lambda path, data: ("standard", 1.0))
+    monkeypatch.setattr(probe, "run_ffprobe", lambda path: {
+        "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "r_frame_rate": "30/1",
+                     "avg_frame_rate": "30/1", "pix_fmt": "yuv420p", "tags": {"rotate": "90"}}],
+        "format": {"duration": "3"}})
+    info = probe_file(tmp_path / "a.mov")
+    assert (info.width, info.height) == (1080, 1920)
+
+
+def test_portrait_clip_proxy_is_upright(tmp_path):
+    import json
+    import subprocess
+
+    from setcut.media.proxy import make_proxy
+    from setcut.project.models import Recording
+
+    flat = make_video(tmp_path, "flat.mp4", w=640, h=360, seconds=1.0)
+    out = tmp_path / "up.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-display_rotation", "90",
+                    "-i", str(flat), "-c", "copy", str(out)], check=True)
+    m = probe_file(out)
+    proxy = make_proxy(Recording(id="rp", files=[str(out)], media=[m], duration_s=m.duration_s), tmp_path / "proj",
+                       lambda f, s: None)
+    v = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(proxy)],
+                                  capture_output=True, text=True, check=True).stdout)["streams"][0]
+    assert v["width"] == 960 and v["height"] > v["width"]  # same shape as the size probe reports
+    assert not any("rotation" in sd for sd in v.get("side_data_list") or [])

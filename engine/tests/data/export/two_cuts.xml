@@ -283,6 +283,15 @@
         </track>
       </audio>
     </media>
+    <timecode>
+      <rate>
+        <timebase>30</timebase>
+        <ntsc>TRUE</ntsc>
+      </rate>
+      <string>00:00:00;00</string>
+      <frame>0</frame>
+      <displayformat>DF</displayformat>
+    </timecode>
     <marker>
       <name>Drop 1</name>
       <comment />

@@ -2,23 +2,46 @@
 # Keeps MultiCut on main, on this Mac and for everyone else. launchd runs it every 15 minutes
 # (scripts/setup-auto-release.sh); `npm run auto-release` runs it now (`-- --force` builds again).
 #
-#   1. The shared installer. When main has moved since the last release, a clean copy of main
-#      (~/.multicut/build) builds the .dmg numbered 0.1.<commits on main> and publishes it, with
-#      latest.json, as a release of the public repo below. Every shared copy's update check reads that
-#      latest.json (package.json "updateFeed"), and so can the download page (site/). The same release,
-#      with the same notes, goes to the main repo too, tagged on the commit it was built from, and the
-#      notes are the app's What's New (src/whatsnew.json, written into the build): one set of notes,
-#      three places (scripts/release-notes.js). The download page (site/) is published from the
-#      releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it, and its
-#      product images taken fresh from this release's app on a copy of a real set (~/.multicut/demo,
-#      made by setup-auto-release.sh --demo; scripts/capture-site.js).
+#   1. The shared installer. When main has moved since the last release, and the last release is at
+#      least a day old (see "One release a day" below), a clean copy of main (~/.multicut/build) is
+#      tested (engine, UI and desktop suites), builds the .dmg numbered 0.1.<commits on main>, starts the
+#      frozen engine once to see that it answers (scripts/smoke-engine.sh, inside `npm run dist`) and only
+#      then publishes it, with latest.json, as a release of the public repo below. Every shared copy's
+#      update check reads that latest.json (package.json "updateFeed"), and so can the download page
+#      (site/). The same release, with the same notes, goes to the main repo too, tagged on the commit it
+#      was built from, and the notes are the app's What's New (src/whatsnew.json, written into the build):
+#      one set of notes, three places (scripts/release-notes.js). The download page (site/) is published
+#      from the releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it,
+#      and its product images taken from this release's app on a copy of a real set (~/.multicut/demo,
+#      made by setup-auto-release.sh --demo; scripts/capture-site.js) when the screens changed.
 #   2. This Mac's MultiCut. ~/Applications/MultiCut.app runs from its own clean copy of main
 #      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
 #      That copy moves to the new main only while MultiCut is closed: replacing the code under a
 #      running engine would break it mid-session.
 #
-# Nothing here touches ~/.setcut (your projects) or the folder you work in. A build that fails is not
-# tried again until main moves (or --force); a notification says what happened, the log has the rest.
+# One release a day. The app isn't signed by Apple yet, so everyone who updates has to allow the new copy
+# once (System Settings › Open Anyway). A release per merge would ask that of them several times a day:
+# so a release goes out only when the last one is MULTICUT_RELEASE_EVERY_HOURS old (default 24). Merges
+# in between wait and go out together, with all their notes. `--force` releases now.
+#
+# What stops a release: a failing test, a build that fails, an engine that doesn't start. That commit is
+# not tried again until main moves (or --force); a notification says which step, the log has the rest.
+# A blip (npm, GitHub, the network) is not the commit's fault: the step is tried again first, with a
+# longer pause each time (retry), and if it still fails the whole release is tried again on the next
+# runs (try_later: four runs, then it counts as failed like the rest). The main repo's release and the website each have their
+# own state (state/source-released, state/site-published): one that didn't go through is tried again on
+# every run until it does, without building anything again.
+#
+# The small installer (not yet the default). With MULTICUT_RUNTIME_PACK=1 the release is built with
+# `npm run dist:runtime`: an installer of the app and its screens only, whose engine, ffmpeg and models are
+# the runtime pack (scripts/runtime-pack.js, src/runtime.js), published once per engine key as its own
+# release here (tag runtime-<key>, never marked latest). A release whose engine key is already published
+# doesn't pack or upload it again. Without the variable, the full installer (`npm run dist`), as before.
+#
+# Nothing here touches ~/.setcut (your projects) or the folder you work in.
+#
+# No `set -e` here, on purpose: every step's failure is handled where it happens (a release that fails
+# must still write its state and send its notification, and part 2 must still run).
 set -uo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -30,12 +53,87 @@ APPDIR="$ROOT/app"
 PAGES="$ROOT/pages"   # a clone of the releases repo: its docs/ is the download page (GitHub Pages)
 STATE="$ROOT/state"
 LOG="$ROOT/auto-release.log"
+LOG_MAX_BYTES=5000000                                   # then it becomes auto-release.log.1 (one is kept)
+RELEASE_EVERY_HOURS="${MULTICUT_RELEASE_EVERY_HOURS:-24}"
+CAPTURE_PORT="${MULTICUT_CAPTURE_PORT:-8798}"          # the demo engine the website's images are taken from
 FORCE="${1:-}"
-mkdir -p "$STATE"
-exec >>"$LOG" 2>&1
+CAPTURE_EPID=""
+STEP=""
 
 say() { echo "[$(date '+%F %T')] $*"; }
 notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
+
+# retry <tries> <first pause, seconds> <command…>: run it until it succeeds, at most <tries> times, the
+# pause doubling each time. Returns the last failure's status.
+retry() {
+  # (its own names start with _retry: a function it runs sees them, and must not mistake them for its own)
+  local _retry_tries="$1" _retry_pause="$2" _retry_n=1 _retry_code
+  shift 2
+  while true; do
+    "$@" && return 0
+    _retry_code=$?
+    if (( _retry_n >= _retry_tries )); then return "$_retry_code"; fi
+    say "failed ($_retry_code), trying again in ${_retry_pause}s ($_retry_n of $((_retry_tries - 1))): $*"
+    sleep "$_retry_pause"
+    _retry_pause=$((_retry_pause * 2))
+    _retry_n=$((_retry_n + 1))
+  done
+}
+
+# release_due <main's sha> <released sha> <failed sha> <released at, epoch seconds> <now> <hours> <force>
+# Says why on stdout and returns 0 only when a release should be built now:
+#   due | nothing-new | failed-before | wait:<seconds until the last release is old enough>
+release_due() {
+  local new="$1" released="$2" failed="$3" at="$4" now="$5" hours="$6" force="$7"
+  if [[ "$force" == "--force" ]]; then echo "due"; return 0; fi
+  if [[ "$new" == "$released" ]]; then echo "nothing-new"; return 1; fi
+  if [[ "$new" == "$failed" ]]; then echo "failed-before"; return 1; fi
+  [[ "$hours" =~ ^[0-9]+$ ]] || hours=24
+  if [[ "$at" =~ ^[0-9]+$ ]] && (( now - at < hours * 3600 )); then
+    echo "wait:$(( at + hours * 3600 - now ))"
+    return 1
+  fi
+  echo "due"
+}
+
+# shots_stale <git folder> <sha the images were last taken at> <released sha>: 0 when the screens (ui/) or
+# the way they are captured changed between the two, or when that can't be told.
+shots_stale() {
+  local dir="$1" taken="$2" released="$3"
+  [[ -n "$taken" ]] || return 0
+  [[ "$taken" == "$released" ]] && return 1
+  git -C "$dir" cat-file -e "$taken" 2>/dev/null || return 0
+  if git -C "$dir" diff --quiet "$taken" "$released" -- ui desktop/scripts/capture-site.js desktop/scripts/site-variants.js 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
+# try_later <record file> <sha> <max runs>: a step that failed for a reason that isn't the commit's (the
+# network, GitHub, npm) after its retries. Counts the runs that ended that way for this commit; returns
+# 0 ("try again on the next run") until it has happened <max runs> times, then 1 ("give up on it").
+try_later() {
+  local file="$1" sha="$2" max="$3" seen=0 was=""
+  if [[ -f "$file" ]]; then read -r was seen <"$file" || true; fi
+  if [[ "$was" != "$sha" || ! "$seen" =~ ^[0-9]+$ ]]; then seen=0; fi
+  seen=$((seen + 1))
+  echo "$sha $seen" >"$file"
+  (( seen < max ))
+}
+
+# rotate_log <file> <max bytes>: a log past its size becomes <file>.1
+rotate_log() {
+  local log="$1" max="$2" size
+  size=$(stat -f %z "$log" 2>/dev/null || echo 0)
+  if (( size > max )); then mv -f "$log" "$log.1"; fi
+}
+
+# the tests (desktop/test/release-auto.test.js) load the functions above and stop here: nothing below runs
+if [[ "${MULTICUT_AUTO_RELEASE_LIB:-}" == "1" ]]; then return 0 2>/dev/null || exit 0; fi
+
+mkdir -p "$STATE"
+rotate_log "$LOG" "$LOG_MAX_BYTES"
+exec >>"$LOG" 2>&1
 
 # one run at a time (a release takes several minutes; launchd starts the next tick regardless)
 if ! mkdir "$STATE/lock" 2>/dev/null; then
@@ -44,7 +142,12 @@ if ! mkdir "$STATE/lock" 2>/dev/null; then
   rm -rf "$STATE/lock" && mkdir "$STATE/lock" || exit 0
 fi
 echo $$ >"$STATE/lock/pid"
-trap 'rm -rf "$STATE/lock"' EXIT
+cleanup() {
+  # the demo engine never outlives this run, however it ends
+  if [[ -n "$CAPTURE_EPID" ]]; then kill "$CAPTURE_EPID" 2>/dev/null; wait "$CAPTURE_EPID" 2>/dev/null; fi
+  rm -rf "$STATE/lock"
+}
+trap cleanup EXIT
 
 [[ -d "$BUILD" && -d "$APPDIR" ]] || { say "not set up: run desktop/scripts/setup-auto-release.sh"; exit 1; }
 
@@ -53,90 +156,247 @@ NEW=$(git -C "$BUILD" rev-parse origin/main)
 COUNT=$(git -C "$BUILD" rev-list --count "$NEW")
 VERSION="0.1.$COUNT"
 
+state() { cat "$STATE/$1" 2>/dev/null || true; }
+version_of() { echo "0.1.$(git -C "$BUILD" rev-list --count "$1")"; }
+
+# A setup from before the website and the main repo's release had their own state: what is out is taken
+# as fully out, and as old as its record.
+if [[ -n "$(state released)" && ! -f "$STATE/released-at" ]]; then
+  stat -f %m "$STATE/released" >"$STATE/released-at" 2>/dev/null || date +%s >"$STATE/released-at"
+  [[ -f "$STATE/source-released" ]] || state released >"$STATE/source-released"
+  [[ -f "$STATE/site-published" ]] || state released >"$STATE/site-published"
+fi
+
 # Move a clean copy to `NEW` and bring its engine environment and node modules up to date.
+# Node modules are installed without running the packages' own install scripts (nothing the build uses
+# needs one), except Electron's, which fetches the Electron app the website's images are taken with.
 checkout() {
-  local dir=$1
-  git -C "$dir" fetch -q origin main || return 1  # each copy is its own clone: it needs main's commits too
+  local dir="$1"
+  retry 3 20 git -C "$dir" fetch -q origin main || return 1  # each copy is its own clone: it needs main's commits too
   # -f: a clean copy is never edited by hand, so a stray file in it (a leftover from a test) never blocks a release
   git -C "$dir" checkout -q -f --detach "$NEW" && git -C "$dir" reset -q --hard "$NEW" && git -C "$dir" clean -qfd -e build/ || return 1
-  (cd "$dir/engine" && uv sync --frozen -q) || return 1
+  (cd "$dir/engine" && retry 3 20 uv sync --frozen -q) || return 1
   local mod
   for mod in ui desktop; do
     local lock="$dir/$mod/package-lock.json" stamp="$dir/$mod/node_modules/.lock-sha"
     local sha; sha=$(shasum "$lock" | cut -d' ' -f1)
     if [[ ! -d "$dir/$mod/node_modules" || "$(cat "$stamp" 2>/dev/null)" != "$sha" ]]; then
-      (cd "$dir/$mod" && npm ci --no-audit --no-fund --loglevel=error) || return 1
+      (cd "$dir/$mod" && retry 3 20 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error) || return 1
+      if [[ "$mod" == "desktop" ]]; then
+        (cd "$dir/$mod" && retry 3 20 node node_modules/electron/install.js) || return 1
+      fi
       echo "$sha" >"$stamp"
     fi
   done
 }
 
+# The three suites, on the clean copy. A failure stops the release.
+run_tests() {
+  STEP="the engine tests"
+  (cd "$BUILD/engine" && uv run --frozen pytest -q) || return 1
+  STEP="the UI checks"
+  (cd "$BUILD/ui" && npx tsc --noEmit && npx vitest run) || return 1
+  STEP="the desktop tests"
+  (cd "$BUILD/desktop" && npm test) || return 1
+}
+
+# The installer and its latest.json, as a release of the public repo (a release of the same version from
+# an earlier try is replaced).
+upload_release() {
+  if gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1; then
+    gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag || return 1
+  fi
+  gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES_MD" --latest \
+    "$BUILD/desktop/dist/MultiCut-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
+}
+
+# The runtime pack (MULTICUT_RUNTIME_PACK=1): when runtime-$RUNTIME_KEY is already a release, its
+# runtime.json goes where `runtime-pack.js pack` looks, so this build points at that archive and makes none.
+fetch_runtime_manifest() {
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY"
+  if gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1; then
+    mkdir -p "$dir" && rm -f "$dir/runtime.json" \
+      && gh release download "runtime-$RUNTIME_KEY" --repo "$RELEASES" --pattern runtime.json --dir "$dir" || return 1
+    say "runtime pack $RUNTIME_KEY is already published: reused"
+  fi
+}
+
+# A runtime pack that isn't published yet, before the installer that needs it.
+upload_runtime() {
+  [[ -n "${RUNTIME_KEY:-}" ]] || return 0
+  gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1 && return 0  # the engine didn't change
+  local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha
+  sha=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/runtime.json") || return 1
+  gh release create "runtime-$RUNTIME_KEY" --repo "$RELEASES" --latest=false --title "MultiCut runtime $RUNTIME_KEY" \
+    --notes "MultiCut's engine, ffmpeg and analysis models, downloaded once by the app itself (not an installer). SHA-256: \`$sha\`" \
+    "$dir/multicut-runtime-$RUNTIME_KEY.tar.gz" "$dir/runtime.json" || return 1
+  rm -f "$dir/multicut-runtime-$RUNTIME_KEY.tar.gz"  # published; runtime.json is all a later build needs
+}
+
+# Test, build, check and publish main as $VERSION. STEP names what was being done when it stopped.
+# Returns 1 when the commit itself is at fault (a test, the build, the engine's smoke test) and 2 when
+# the world was (fetching main or its dependencies, the upload, both after their retries).
+build_release() {
+  local notes_json="$STATE/notes/$VERSION.json" notes_line dist_cmd="dist" dmg_sha
+  RUNTIME_KEY=""
+  STEP="getting main and its dependencies"
+  checkout "$BUILD" || return 2
+  run_tests || return 1
+  STEP="the release notes"
+  node "$BUILD/desktop/scripts/release-notes.js" "$BUILD" "$(state released)" "$NEW" "$VERSION" "$notes_json" || return 1
+  cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1
+  notes_line=$(node -e 'const n=require(process.argv[1]); console.log(n.items.join("; ").slice(0, 300))' "$notes_json") || return 1
+  NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes_json") || return 1
+  if [[ "${MULTICUT_RUNTIME_PACK:-}" == "1" ]]; then
+    STEP="the runtime pack's key"
+    RUNTIME_KEY=$(cd "$BUILD/desktop" && node scripts/runtime-pack.js key) || return 1
+    STEP="looking for runtime pack $RUNTIME_KEY"
+    retry 3 20 fetch_runtime_manifest || return 2
+    dist_cmd="dist:runtime"
+  fi
+  STEP="the build (npm run $dist_cmd: the installer, and the frozen engine's smoke test)"
+  (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run "$dist_cmd") || return 1
+  STEP="latest.json"
+  (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$notes_line") || return 1
+  node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$notes_json" || return 1
+  # the .dmg's SHA-256 (latest.json has it for the download page) ends the release's notes, here and in the main repo
+  dmg_sha=$(node -e 'const f=require(process.argv[1]); const { checksumLine } = require(process.argv[2]); console.log(checksumLine(f.sha256, f.url.split("/").pop()))' \
+    "$BUILD/desktop/dist/latest.json" "$BUILD/desktop/scripts/write-feed.js") || return 1
+  echo "$dmg_sha" >"$STATE/notes/$VERSION.sha256"
+  NOTES_MD="$NOTES_MD"$'\n\n'"$dmg_sha"
+  if [[ -n "$RUNTIME_KEY" ]]; then
+    STEP="the runtime pack's upload"
+    retry 3 30 upload_runtime || return 2
+  fi
+  STEP="the upload"
+  retry 3 30 upload_release || return 2
+  # what the website is published from, kept so a publish that fails can be tried again on a later run
+  STEP="keeping the website's files"
+  rm -rf "$STATE/site.new" && cp -R "$BUILD/site" "$STATE/site.new" && cp "$BUILD/desktop/dist/latest.json" "$STATE/site.new/latest.json" \
+    && rm -rf "$STATE/site" && mv "$STATE/site.new" "$STATE/site" || say "the website's files weren't kept (the installer is out)"
+  STEP=""
+}
+
+# The main repo's release: same version and notes, tagged on the built commit, linking the download.
+source_release() {
+  local version="$1" sha="$2" notes="$STATE/notes/$1.json" md
+  [[ -f "$notes" ]] || return 0  # nothing to say (a release from before notes were kept)
+  md=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes") || return 1
+  if [[ -s "$STATE/notes/$version.sha256" ]]; then md="$md"$'\n\n'"$(cat "$STATE/notes/$version.sha256")"; fi
+  if gh release view "v$version" --repo "$SOURCE" >/dev/null 2>&1; then
+    gh release delete "v$version" --repo "$SOURCE" --yes --cleanup-tag || return 1
+  fi
+  gh release create "v$version" --repo "$SOURCE" --target "$sha" --title "MultiCut $version" --latest \
+    --notes "$md"$'\n\n'"**Download:** [MultiCut-$version-arm64.dmg](https://github.com/$RELEASES/releases/download/v$version/MultiCut-$version-arm64.dmg)" >/dev/null
+}
+
 # The website's images: this release's engine and screens on the demo copy (never ~/.setcut), shot by
-# scripts/capture-site.js into the page's shots/. Without a demo copy, the images in site/ stand.
+# scripts/capture-site.js, then copied into the page's shots/. Without a demo copy, the images in site/ stand.
 capture_site() {
   [[ -f "$ROOT/demo.json" ]] || return 0
-  local pid port=8798 epid ok=1
+  local pid port="$CAPTURE_PORT" ok=1
   pid=$(node -e 'console.log(require(process.argv[1]).project)' "$ROOT/demo.json") || return 1
-  (cd "$BUILD/engine" && SETCUT_HOME="$ROOT/demo" SETCUT_PORT=$port SETCUT_UI_DIST="$BUILD/ui/dist" \
-     exec .venv/bin/python -m uvicorn --app-dir src setcut.app:create_app --factory --host 127.0.0.1 --port $port) >"$ROOT/demo-engine.log" 2>&1 &
-  epid=$!
+  if curl -fs --max-time 2 "http://127.0.0.1:$port/api/health" >/dev/null; then
+    say "port $port already has an engine on it: set MULTICUT_CAPTURE_PORT to a free one"
+    return 1
+  fi
+  (cd "$BUILD/engine" && SETCUT_HOME="$ROOT/demo" SETCUT_PORT="$port" SETCUT_UI_DIST="$BUILD/ui/dist" \
+     exec .venv/bin/python -m uvicorn --app-dir src setcut.app:create_app --factory --host 127.0.0.1 --port "$port") >"$ROOT/demo-engine.log" 2>&1 &
+  CAPTURE_EPID=$!
   for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:$port/api/health" >/dev/null && ok=0 && break; sleep 1; done
   if [[ $ok -eq 0 ]]; then
-    (cd "$BUILD/desktop" && npx electron scripts/capture-site.js "http://127.0.0.1:$port" "$pid" "$PAGES/docs/shots") || ok=1
+    # into a folder of their own first: the page gets the new images only when all of them were taken
+    rm -rf "$ROOT/shots.new"
+    (cd "$BUILD/desktop" && npx electron scripts/capture-site.js "http://127.0.0.1:$port" "$pid" "$ROOT/shots.new") || ok=1
   fi
-  kill "$epid" 2>/dev/null; wait "$epid" 2>/dev/null
+  kill "$CAPTURE_EPID" 2>/dev/null; wait "$CAPTURE_EPID" 2>/dev/null
+  CAPTURE_EPID=""
+  if [[ $ok -eq 0 ]]; then rsync -a "$ROOT/shots.new/" "$PAGES/docs/shots/" || ok=1; fi
+  rm -rf "$ROOT/shots.new"
   return $ok
 }
 
-# The download page: main's site/ and this release's latest.json into the releases repo's docs/, which
-# GitHub Pages serves, with fresh images (capture_site). Only a change is committed.
+# The download page: the released site/ and its latest.json (state/site) into the releases repo's docs/,
+# which GitHub Pages serves. The images in docs/shots are the last ones taken from the app: they stay,
+# files the page newly needs are filled in from main's copies, and they are taken again only when the
+# screens (ui/) or the capture changed since they were last taken. Only a change is committed.
 publish_site() {
-  if [[ ! -d "$PAGES/.git" ]]; then git clone -q "https://github.com/$RELEASES.git" "$PAGES" || return 1; fi
-  git -C "$PAGES" pull -q --ff-only || return 1
-  rsync -a --delete --exclude latest.json --exclude .nojekyll "$BUILD/site/" "$PAGES/docs/" || return 1
-  cp "$BUILD/desktop/dist/latest.json" "$PAGES/docs/latest.json" && touch "$PAGES/docs/.nojekyll" || return 1
-  capture_site || say "the website's images weren't retaken (the last ones stand)"
-  git -C "$PAGES" add -A docs
-  git -C "$PAGES" diff --cached --quiet && return 0
-  git -C "$PAGES" commit -q -m "Website for MultiCut $VERSION" && git -C "$PAGES" push -q
+  local released="$1" version="$2"
+  [[ -d "$STATE/site" ]] || return 0
+  if [[ ! -d "$PAGES/.git" ]]; then retry 3 20 git clone -q "https://github.com/$RELEASES.git" "$PAGES" || return 1; fi
+  retry 3 20 git -C "$PAGES" pull -q --ff-only || return 1
+  mkdir -p "$PAGES/docs/shots" || return 1
+  rsync -a --delete --exclude .nojekyll --exclude shots/ "$STATE/site/" "$PAGES/docs/" || return 1
+  rsync -a --ignore-existing "$STATE/site/shots/" "$PAGES/docs/shots/" || return 1
+  touch "$PAGES/docs/.nojekyll" || return 1
+  if [[ ! -f "$ROOT/demo.json" ]]; then
+    : # no demo copy: main's images stand
+  elif [[ "$(git -C "$BUILD" rev-parse HEAD 2>/dev/null)" != "$released" ]]; then
+    say "the website's images stay as they are (the build copy has moved on from $version)"
+  elif shots_stale "$BUILD" "$(state shots-taken)" "$released" || [[ "$ROOT/demo.json" -nt "$STATE/shots-taken" ]]; then
+    if capture_site; then echo "$released" >"$STATE/shots-taken"; else say "the website's images weren't retaken (the last ones stand)"; fi
+  else
+    say "the website's images stay as they are (the screens haven't changed since they were taken)"
+  fi
+  git -C "$PAGES" add -A docs || return 1
+  if ! git -C "$PAGES" diff --cached --quiet; then
+    git -C "$PAGES" commit -q -m "Website for MultiCut $version" || return 1
+  fi
+  # also sends a commit an earlier run made but couldn't push
+  retry 3 20 git -C "$PAGES" push -q origin HEAD
 }
 
 # ---- 1. the shared installer ---------------------------------------------------------------------------
-if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/released" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/failed" 2>/dev/null)" != "$NEW" ) ]]; then
+WHY=$(release_due "$NEW" "$(state released)" "$(state failed)" "$(state released-at)" "$(date +%s)" "$RELEASE_EVERY_HOURS" "$FORCE")
+if [[ "$WHY" == "due" ]]; then
   say "release $VERSION from $NEW"
-  NOTES_JSON="$STATE/notes/$VERSION.json"
-  DMG_URL="https://github.com/$RELEASES/releases/download/v$VERSION/MultiCut-$VERSION-arm64.dmg"
-  if checkout "$BUILD" \
-     && node "$BUILD/desktop/scripts/release-notes.js" "$BUILD" "$(cat "$STATE/released" 2>/dev/null)" "$NEW" "$VERSION" "$NOTES_JSON" \
-     && cp "$NOTES_JSON" "$BUILD/desktop/src/whatsnew.json" \
-     && NOTES_LINE=$(node -e 'const n=require(process.argv[1]); console.log(n.items.join("; ").slice(0, 300))' "$NOTES_JSON") \
-     && NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$NOTES_JSON") \
-     && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run dist) \
-     && (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$NOTES_LINE") \
-     && node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$NOTES_JSON" \
-     && { gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1 && gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag; true; } \
-     && gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES_MD" --latest \
-          "$BUILD/desktop/dist/MultiCut-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"; then
-    echo "$NEW" >"$STATE/released"; rm -f "$STATE/failed"
+  NOTES_MD=""
+  build_release
+  BUILT=$?
+  if [[ $BUILT -eq 0 ]]; then
+    echo "$NEW" >"$STATE/released"; date +%s >"$STATE/released-at"
+    rm -f "$STATE/failed" "$STATE/try-later" "$STATE/source-released" "$STATE/site-published" "$STATE/waiting"
     rm -f "$BUILD"/desktop/dist/MultiCut-*.dmg "$BUILD"/desktop/dist/*.blockmap  # published: no need to keep 500 MB around
-    # the main repo's release: same version and notes, tagged on the built commit, linking the download
-    { gh release view "v$VERSION" --repo "$SOURCE" >/dev/null 2>&1 && gh release delete "v$VERSION" --repo "$SOURCE" --yes --cleanup-tag; true; }
-    gh release create "v$VERSION" --repo "$SOURCE" --target "$NEW" --title "MultiCut $VERSION" --latest \
-      --notes "$NOTES_MD"$'\n\n'"**Download:** [MultiCut-$VERSION-arm64.dmg]($DMG_URL)" >/dev/null \
-      || say "the main repo's release of $VERSION FAILED (the installer is out)"
-    publish_site || say "the download page didn't update (the installer is out)"
     say "released $VERSION"
     notify "MultiCut $VERSION is out" "The installer is published."
+  elif [[ $BUILT -eq 2 ]] && try_later "$STATE/try-later" "$NEW" 4; then
+    # not the commit's fault: nothing is marked failed, the next run (15 minutes) starts again
+    say "release $VERSION stopped at: $STEP (after its retries); trying again on the next run"
   else
     echo "$NEW" >"$STATE/failed"
-    say "release $VERSION FAILED"
-    notify "MultiCut installer didn't build" "Version $VERSION. See ~/.multicut/auto-release.log"
+    say "release $VERSION FAILED at: $STEP"
+    notify "MultiCut $VERSION wasn't released" "Stopped at $STEP. See ~/.multicut/auto-release.log"
+  fi
+elif [[ "$WHY" == wait:* && "$(state waiting)" != "$NEW" ]]; then
+  # said once per commit, not every 15 minutes
+  say "main is at $VERSION; it goes out in about $(( (${WHY#wait:} + 3599) / 3600 )) h (one release every $RELEASE_EVERY_HOURS h; --force releases now)"
+  echo "$NEW" >"$STATE/waiting"
+fi
+
+# ---- 1b. what follows a release, each tried again on every run until it has gone through ----------------
+RELEASED=$(state released)
+if [[ -n "$RELEASED" ]]; then
+  RELEASED_VERSION=$(version_of "$RELEASED")
+  if [[ "$(state source-released)" != "$RELEASED" ]]; then
+    if retry 3 30 source_release "$RELEASED_VERSION" "$RELEASED"; then
+      echo "$RELEASED" >"$STATE/source-released"
+    else
+      say "the main repo's release of $RELEASED_VERSION FAILED (the installer is out; tried again next run)"
+    fi
+  fi
+  if [[ "$(state site-published)" != "$RELEASED" ]]; then
+    if publish_site "$RELEASED" "$RELEASED_VERSION"; then
+      echo "$RELEASED" >"$STATE/site-published"
+      say "the download page is on $RELEASED_VERSION"
+    else
+      say "the download page didn't update (the installer is out; tried again next run)"
+    fi
   fi
 fi
 
 # ---- 2. this Mac's MultiCut ----------------------------------------------------------------------------
 # what's installed is recorded when it's installed (the copy itself may already sit on main: a fresh setup)
-if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/app-installed" 2>/dev/null)" != "$NEW" && "$(cat "$STATE/app-failed" 2>/dev/null)" != "$NEW" ) ]]; then
+if [[ "$FORCE" == "--force" || ( "$(state app-installed)" != "$NEW" && "$(state app-failed)" != "$NEW" ) ]]; then
   if pgrep -qf "MultiCut.app/Contents/MacOS/MultiCut"; then
     say "MultiCut is open: it moves to $VERSION once it's closed"
   elif checkout "$APPDIR" \
@@ -152,7 +412,13 @@ if [[ "$FORCE" == "--force" || ( "$(cat "$STATE/app-installed" 2>/dev/null)" != 
   fi
 fi
 
-# launchd runs ~/.multicut/auto-release.sh, a copy: the next run uses main's version of this script
-# (a new file moved into place, never this one rewritten while bash still reads it)
-cp "$BUILD/desktop/scripts/auto-release.sh" "$ROOT/auto-release.sh.new" && chmod +x "$ROOT/auto-release.sh.new" \
-  && mv -f "$ROOT/auto-release.sh.new" "$ROOT/auto-release.sh"
+# launchd runs ~/.multicut/auto-release.sh, a copy: the next run uses main's version of this script, read
+# straight from main (the build copy only moves when a release is built), checked to be a script bash can
+# read, and moved into place as a new file (never this one rewritten while bash still reads it).
+if git -C "$BUILD" show "$NEW:desktop/scripts/auto-release.sh" >"$ROOT/auto-release.sh.new" 2>/dev/null \
+   && [[ -s "$ROOT/auto-release.sh.new" ]] && bash -n "$ROOT/auto-release.sh.new"; then
+  chmod +x "$ROOT/auto-release.sh.new" && mv -f "$ROOT/auto-release.sh.new" "$ROOT/auto-release.sh"
+else
+  rm -f "$ROOT/auto-release.sh.new"
+  say "main's auto-release.sh couldn't be read: this one stays"
+fi

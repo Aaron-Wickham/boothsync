@@ -1,5 +1,6 @@
 import type { AnalysisData, Edit, EffectSettings, Shot } from "../api/types";
-import { motionEvents } from "./effects";
+import type { MotionStyle } from "../api/types";
+import { motionEvents, motionStyles } from "./effects";
 import { cutLabel, cutMotionLine, MOTION_TOP, motionZoom, type CamZoom } from "./ladder";
 import { timeToX, type View } from "./timeline";
 
@@ -33,6 +34,8 @@ export interface MotionWedge {
   label: string;
   /** "Zoom in 6% · from All drops" (the ladder's words); "" without the song map */
   text: string;
+  /** how the cut's Motion moves beyond a straight zoom (aim, pan, snap, pulse, whip, flash); a punch-in shows on the Cuts row */
+  styles: MotionStyle[];
 }
 
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -77,6 +80,7 @@ export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: Eff
       own: s.motion != null,
       label: edit ? cutLabel(s, edit) : "Cut",
       text: pieces.length && line ? `${line} · out from the drop` : line,
+      styles: motionStyles(s).filter((x) => x !== "punch"),
     });
   }
   return out;

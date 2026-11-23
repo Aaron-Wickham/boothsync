@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <PRODUCT Name="rekordbox" Version="6.8.5" Company="AlphaTheta"/>
+  <COLLECTION Entries="4">
+    <TRACK TrackID="11" Name="Opening Track" Artist="Artist One" TotalTime="372" AverageBpm="128.00" Tonality="8A"
+           Location="file://localhost/Users/dj/Music/Artist%20One%20-%20Opening%20Track.mp3"/>
+    <TRACK TrackID="12" Name="Second Tune" Artist="Artist Two" TotalTime="301" AverageBpm="128.00"
+           Location="file://localhost/Users/dj/Music/Second%20Tune.mp3"/>
+    <TRACK TrackID="13" Name="Third One" Artist="Artist Three" TotalTime="410"
+           Location="file://localhost/Users/dj/Music/Third.mp3"/>
+    <TRACK TrackID="14" Name="Not Played" Artist="Nobody" TotalTime="200"
+           Location="file://localhost/Users/dj/Music/NotPlayed.mp3"/>
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE Type="0" Name="ROOT" Count="2">
+      <NODE Type="1" Name="Warmup ideas" KeyType="0" Entries="1">
+        <TRACK Key="14"/>
+      </NODE>
+      <NODE Type="0" Name="HISTORY" Count="2">
+        <NODE Type="1" Name="HISTORY 2026-11-01" KeyType="0" Entries="1">
+          <TRACK Key="14"/>
+        </NODE>
+        <NODE Type="1" Name="HISTORY 2026-11-20" KeyType="0" Entries="4">
+          <TRACK Key="11"/>
+          <TRACK Key="12"/>
+          <TRACK Key="12"/>
+          <TRACK Key="13"/>
+        </NODE>
+      </NODE>
+    </NODE>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>

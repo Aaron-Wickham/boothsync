@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Fps, SyncResult } from "../api/types";
 import { statusClass, statusLabel } from "../lib/status";
@@ -43,7 +43,8 @@ interface TileProps {
   program: boolean;
   onAir: boolean;
   chip: CamChipInfo | null;
-  style?: CSSProperties;
+  /** its column in the Cameras grid ("1 / span 2"); a string, so the memo holds between renders */
+  gridColumn?: string;
   onSelect: (camId: string) => void;
   onToggleMax: (camId: string) => void;
   events: VideoEvents;
@@ -53,8 +54,10 @@ interface TileProps {
   selectRef: (camId: string, el: HTMLButtonElement | null) => void;
 }
 
-function CameraTile(p: TileProps) {
-  const { lane, projectId, sync, fps, activeRec, outputAspect, selected, maximised, hiddenCount, hidden, program, onAir, chip, style, onSelect, onToggleMax, events } = p;
+/** One camera. Memoised (audit U4): it renders when its own recording, its on-air state or its lane changes, not when another camera's does. */
+const CameraTile = memo(function CameraTile(p: TileProps) {
+  const { lane, projectId, sync, fps, activeRec, outputAspect, selected, maximised, hiddenCount, hidden, program, onAir, chip, gridColumn, onSelect, onToggleMax, events } = p;
+  const style = useMemo<CSSProperties | undefined>(() => (gridColumn ? { gridColumn } : undefined), [gridColumn]);
   const { camera, blocks, badge } = lane;
   const name = `${camera.label}, ${roleLabel(camera.role)}`;
   const [stalled, setStalled] = useState(false);
@@ -233,7 +236,7 @@ function CameraTile(p: TileProps) {
       </div>
     </div>
   );
-}
+});
 
 interface Props {
   lanes: LaneInfo[];
@@ -305,7 +308,7 @@ function VideoGrid({ lanes, projectId, sync, fps, active, outputAspect, selected
             program={isProgram}
             onAir={program?.cameraId === l.camera.id}
             chip={chips?.[l.camera.id] ?? null}
-            style={cell ? { gridColumn: `${cell.col} / span 2` } : undefined}
+            gridColumn={cell ? `${cell.col} / span 2` : undefined}
             onSelect={onSelect}
             onToggleMax={onToggleMax}
             events={events}

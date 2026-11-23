@@ -595,6 +595,11 @@ const active = (s: EffectSetting) => s.on && s.intensity > 0;
 /** strength × 12 / 100 × factor × camera, in whole % (0 when off) */
 const zoomPctOf = (m: MotionHere, cam = 1) => (active(m.setting) ? Math.round(m.setting.intensity * m.factor * MOTION_MAX * cam) : 0);
 /** "6%", or "under 1%" when there is a zoom that rounds to nothing */
+/**
+ * Motion runs at an even speed, so a level's percent is what an 8-beat cut zooms (a 4-beat cut zooms half
+ * that, a 16-beat cut twice): said with the number, briefly.
+ */
+export const PER_8_BEATS = " per 8 beats";
 const pctWords = (pct: number, m: MotionHere, cam = 1) => (pct === 0 && active(m.setting) && m.setting.intensity * m.factor * cam > 0 ? "under 1%" : `${pct}%`);
 const CAM_OFF = "No zoom · camera set to Off";
 
@@ -620,7 +625,7 @@ function motionResult(m: MotionHere, own: { levelName: string; next: MotionHere 
   const c = shown === "cut" ? cam : 1;
   const zoomPct = zoomPctOf(at, c);
   const live = active(m.setting);
-  const pct = pctWords(zoomPct, at, c);
+  const pct = pctWords(zoomPct, at, c) + PER_8_BEATS;
   const zoom = !live
     ? "Motion off"
     : shown === "upTo"
@@ -702,7 +707,7 @@ export function effectiveMotion(level: Level, fx: EffectSettings, a: Data, edit:
       const pcts = all.map((x) => x.zoomPct);
       const lo = Math.min(...pcts);
       const hi = Math.max(...pcts);
-      const zoom = lo === hi || first.zoom === "Motion off" ? first.zoom : `In and out · ${lo}–${hi}%`;
+      const zoom = lo === hi || first.zoom === "Motion off" ? first.zoom : `In and out · ${lo}–${hi}%${PER_8_BEATS}`;
       if (all.every((x) => x.text === first.text)) return { ...first, zoomPct: hi, zoom };
       const several = { ...sectionHere(fx, a, parts[0]), from: "section" as const, name: "several levels" };
       return { ...motionResult(several, null, "many"), zoomPct: hi, zoom };

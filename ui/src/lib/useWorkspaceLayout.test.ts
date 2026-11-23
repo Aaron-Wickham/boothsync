@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushStorage, SETTLE_MS } from "./storage";
 import { DEFAULT_LAYOUT, SIDE_W, TIMELINE_PRESET_H, loadLayout, sanitize, useWorkspaceLayout, videoMax } from "./useWorkspaceLayout";
 
 const clear = () => Object.keys(localStorage).filter((k) => k.startsWith("multicut:layout:")).forEach((k) => localStorage.removeItem(k));
@@ -83,5 +84,63 @@ describe("useWorkspaceLayout", () => {
   it("a stored layout is made safe", () => {
     expect(sanitize({ sideW: "wide", side: "up", preset: "x", videoH: 5 })).toEqual({ ...DEFAULT_LAYOUT, videoH: 140 });
     expect(sanitize(null)).toEqual(DEFAULT_LAYOUT);
+  });
+});
+
+describe("useWorkspaceLayout: storage and small windows (U5, U13)", () => {
+  const setHeight = (h: number) => {
+    Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+    window.dispatchEvent(new Event("resize"));
+  };
+  let was = 0;
+  beforeEach(() => {
+    was = window.innerHeight;
+    flushStorage();
+    clear();
+  });
+  afterEach(() => {
+    Object.defineProperty(window, "innerHeight", { value: was, configurable: true });
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("a drag is stored once it settles, not on every pixel", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useWorkspaceLayout("cuts"));
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    for (let w = 300; w <= 360; w += 2) act(() => result.current.setSideW(w));
+    expect(result.current.layout.sideW).toBe(360); // the screen follows the drag
+    expect(set).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS));
+    expect(set).toHaveBeenCalledTimes(2); // the layout and My layout, once each
+    expect(JSON.parse(localStorage.getItem("multicut:layout:cuts")!).sideW).toBe(360);
+    // a hook mounted before the write still reads the dragged value
+    act(() => result.current.setSideW(400));
+    expect(renderHook(() => useWorkspaceLayout("cuts")).result.current.layout.sideW).toBe(400);
+  });
+
+  it("a click (fold, preset) is stored at once", () => {
+    const { result } = renderHook(() => useWorkspaceLayout("cuts"));
+    act(() => result.current.toggleVideo());
+    expect(JSON.parse(localStorage.getItem("multicut:layout:cuts")!).videoCollapsed).toBe(true);
+  });
+
+  it("a picture height stored on a big screen is held to what a small window allows, on load", () => {
+    localStorage.setItem("multicut:layout:cuts", JSON.stringify({ videoH: 900, preset: "custom" }));
+    setHeight(700);
+    const { result } = renderHook(() => useWorkspaceLayout("cuts"));
+    expect(result.current.layout.videoH).toBe(videoMax(700));
+    expect(videoMax(700)).toBeLessThan(900);
+  });
+
+  it("and when the window is made smaller; the height comes back when it grows again", () => {
+    setHeight(1400);
+    const { result } = renderHook(() => useWorkspaceLayout("cuts"));
+    act(() => result.current.setVideoH(800));
+    expect(result.current.layout.videoH).toBe(800);
+    act(() => setHeight(700));
+    expect(result.current.layout.videoH).toBe(videoMax(700));
+    act(() => setHeight(1400));
+    expect(result.current.layout.videoH).toBe(800);
   });
 });

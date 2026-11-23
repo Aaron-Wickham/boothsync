@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
 import ImportSkeleton from "../components/ImportSkeleton";
 import SyncSkeleton from "../components/SyncSkeleton";
@@ -7,10 +7,16 @@ import { useEngineLost } from "../lib/engine";
 import { TimelineStatusProvider } from "../lib/timelineStatus";
 import { stepOfPath } from "../lib/timelineStep";
 import { describeError } from "../lib/errors";
-import { ProjectContext, useProject } from "../lib/useProject";
+import { JobsContext, ProjectContext, useProject, type ProjectCoreValue } from "../lib/useProject";
 import AppFrame from "./AppFrame";
 
-/** Layout for /p/:id/*: loads the project once and hands it to the screen through context. */
+/**
+ * Layout for /p/:id/*: loads the project once and hands it to the screen through context.
+ *
+ * Two contexts (audit U2): `ProjectContext` holds the project and each job's state, and changes only
+ * when one of those does; `JobsContext` holds the jobs with their progress, which changes several times
+ * a second while jobs run. A screen that reads only the first is not rendered again by a progress tick.
+ */
 export default function ProjectShell() {
   const { id = "" } = useParams();
   const state = useProject(id);
@@ -19,44 +25,53 @@ export default function ProjectShell() {
   const onImport = pathname.endsWith("/import");
   const onSync = pathname.endsWith("/sync");
   const onTimeline = stepOfPath(pathname) !== null;
-  const { project } = state;
+  const { project, jobs, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob } = state;
 
-  let body;
-  if (state.offline) {
-    body = <ProjectOffline folder={state.offlineFolder} onCheck={state.refetch} />;
-  } else if (state.notFound) {
-    body = (
-      <main className="workspace">
-        <h1>This project isn't in MultiCut anymore</h1>
-        <p>
-          <Link to="/">Back to projects</Link>
-        </p>
-      </main>
-    );
-  } else if (project) {
-    body = (
-      <ProjectContext.Provider value={{ ...state, project, readOnly: lost }}>
+  // built from the fields, not from `state`: `state` is a new object on every progress tick
+  const core = useMemo<ProjectCoreValue | null>(
+    () => (project ? { project, jobs: jobStatuses, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob, readOnly: lost } : null),
+    [project, jobStatuses, loading, notFound, offline, offlineFolder, error, refetch, upsertJob, lost],
+  );
+
+  // the screen's element is kept while nothing it depends on changed, so the shell rendering for a
+  // progress tick (the app bar's job count) doesn't reach down into it
+  const body = useMemo(() => {
+    if (offline) return <ProjectOffline folder={offlineFolder} onCheck={refetch} />;
+    if (notFound) {
+      return (
         <main className="workspace">
-          <Outlet />
+          <h1>This project isn't in MultiCut anymore</h1>
+          <p>
+            <Link to="/">Back to projects</Link>
+          </p>
         </main>
-      </ProjectContext.Provider>
-    );
-  } else if (state.error) {
-    body = (
-      <main className="workspace">
-        <div className="notice error" role="alert">
-          <span className="grow">{describeError(state.error, "Couldn't load this project. Try again.")}</span>
-          <button className="btn" onClick={() => void state.refetch()}>
-            Try again
-          </button>
-        </div>
-        <p>
-          <Link to="/">Back to projects</Link>
-        </p>
-      </main>
-    );
-  } else {
-    body = (
+      );
+    }
+    if (core) {
+      return (
+        <ProjectContext.Provider value={core}>
+          <main className="workspace">
+            <Outlet />
+          </main>
+        </ProjectContext.Provider>
+      );
+    }
+    if (error) {
+      return (
+        <main className="workspace">
+          <div className="notice error" role="alert">
+            <span className="grow">{describeError(error, "Couldn't load this project. Try again.")}</span>
+            <button className="btn" onClick={() => void refetch()}>
+              Try again
+            </button>
+          </div>
+          <p>
+            <Link to="/">Back to projects</Link>
+          </p>
+        </main>
+      );
+    }
+    return (
       <main className="workspace" aria-busy="true">
         <span className="sr-only" role="status">
           Loading project
@@ -66,13 +81,15 @@ export default function ProjectShell() {
         {onTimeline && <TimelineSkeleton />}
       </main>
     );
-  }
+  }, [core, offline, offlineFolder, notFound, error, refetch, onImport, onSync, onTimeline]);
 
   return (
     <TimelineStatusProvider projectId={id}>
-      <AppFrame projectId={id} state={state}>
-        {body}
-      </AppFrame>
+      <JobsContext.Provider value={jobs}>
+        <AppFrame projectId={id} state={state}>
+          {body}
+        </AppFrame>
+      </JobsContext.Provider>
     </TimelineStatusProvider>
   );
 }

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -12,30 +15,53 @@ from scipy.signal import butter, resample_poly, sosfiltfilt
 from setcut.media.concat import CHAPTER_TIMELINE_AF, write_concat_list
 from setcut.media.ffmpeg import FFmpegError
 
-_READ_CHUNK = 1 << 22  # 4 MiB
+_READ_CHUNK = 1 << 20  # 1 MiB: about 16 s of audio between two cancel checks
 _ENV_CHUNK_S = 60.0
 
 
-def load_audio(paths: list[Path], sr: int = 16000) -> np.ndarray:
+_local = threading.local()
+
+
+@contextmanager
+def cancel_with(check: Callable[[], None]) -> Iterator[None]:
+    """While inside, every `load_audio` on this thread calls `check` between chunks; whatever it
+    raises (JobCancelled) stops the decode. A job body wraps its work in this, so a long decode
+    ends soon after the job is cancelled."""
+    prev = getattr(_local, "check", None)
+    _local.check = check
+    try:
+        yield
+    finally:
+        _local.check = prev
+
+
+def load_audio(paths: list[Path], sr: int = 16000, timeline: bool = True) -> np.ndarray:
     """Decode the first audio stream of `paths` (concatenated in order) to mono float32.
 
-    Several paths are chapters of one recording: their audio is laid on the chapters'
-    video timeline (see `setcut.media.concat`), so a chapter whose audio is shorter than its
-    video leaves silence rather than pulling later chapters early.
+    With `timeline` (a recording: one file or several chapters) the audio is laid on the
+    files' video timeline (see `setcut.media.concat`): a chapter whose audio is shorter than its
+    video leaves silence rather than pulling later chapters early, and audio that starts after
+    the picture (a start offset: phones, screen recorders) starts with that much silence, for a
+    single file as for chapters. Without it (the master: an audio file, sample 0 is its start)
+    the file is decoded as it is.
 
     ffmpeg resamples to `sr` and writes raw f32le to a pipe. Chunks are read into
-    one growing buffer so peak memory stays near one copy of the result.
+    one growing buffer so peak memory stays near one copy of the result. Inside `cancel_with`
+    the decode can be stopped between chunks.
     """
     if not paths:
         raise ValueError("load_audio needs at least one path")
+    check = getattr(_local, "check", None)
     with tempfile.TemporaryDirectory(prefix="setcut-audio-") as tmp:
-        if len(paths) == 1:
-            inp = ["-i", str(paths[0])]
-            af: list[str] = []
-        else:
+        if timeline:
             lst = write_concat_list((Path(p).resolve() for p in paths), Path(tmp) / "concat.txt")
             inp = ["-copyts", "-f", "concat", "-safe", "0", "-i", str(lst)]
             af = ["-af", CHAPTER_TIMELINE_AF]
+        else:
+            if len(paths) != 1:
+                raise ValueError("several files are always decoded on their timeline")
+            inp = ["-i", str(paths[0])]
+            af = []
         cmd = [
             "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
             *inp, "-map", "0:a:0", "-vn", *af, "-ac", "1", "-ar", str(sr),
@@ -48,6 +74,8 @@ def load_audio(paths: list[Path], sr: int = 16000) -> np.ndarray:
             try:
                 while chunk := proc.stdout.read(_READ_CHUNK):
                     buf += chunk
+                    if check is not None:
+                        check()
             except BaseException:
                 proc.kill()
                 proc.wait()

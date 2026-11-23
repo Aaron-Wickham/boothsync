@@ -2,7 +2,7 @@ import { memo, useId, useMemo, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { effectLabels } from "../lib/effects";
-import { clockWords, footageIn, placedBlocks, plural, whyCut } from "../lib/editPanel";
+import { clockWords, placedBlocks, plural, whyCut } from "../lib/editPanel";
 import { selectedShots, type EditSelection } from "../lib/editSelection";
 import { recordingLabel } from "../lib/recordingLabel";
 import { shotLabel } from "../lib/shotLabel";
@@ -15,7 +15,7 @@ import { rangeSpec } from "../lib/clipBank";
 import type { ClipUi } from "../lib/useClipBank";
 import { uncovered } from "./EditLane";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
-import { Segmented, type RadioOption } from "../ui/Segmented";
+import { CutCameraTiles } from "./cuts/CutLevel";
 
 interface Props {
   shots: Shot[];
@@ -62,33 +62,6 @@ function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label
           {reason}
         </p>
       )}
-    </div>
-  );
-}
-
-/** The shot's camera: every camera side by side, each with its chip. One with footage for part of the shot
- * can be chosen (another camera fills the rest); one with none in it can't (it would never be on screen). */
-function CameraMenu({ shot, project, blocks, actions, describedBy }: { shot: Shot; project: Project; blocks: Props["blocks"]; actions: EditActions; describedBy?: string }) {
-  const options: RadioOption<string>[] = project.cameras.map((c, i) => ({
-    value: c.id,
-    label: c.label,
-    title: { all: undefined, part: "No footage for part of it", none: "No footage in this cut" }[footageIn(blocks[c.id], shot)],
-    disabled: c.id !== shot.camera_id && footageIn(blocks[c.id], shot) === "none",
-    icon: <CamChip n={i + 1} color={cameraColor(project.cameras, c.id)} reuse={cameraReuses(project.cameras, c.id)} />,
-  }));
-  return (
-    <div className={options.length > 5 ? "seg-wrap" : undefined}>
-      <Segmented
-        label="Camera for this shot"
-        size="sm"
-        options={options}
-        value={shot.camera_id}
-        onChange={(id) => {
-          if (id) actions.setCamera(shot, id); // the current camera too: choosing locks the cut
-        }}
-        disabled={!!actions.blocked}
-        describedBy={actions.blocked ? describedBy : undefined}
-      />
     </div>
   );
 }
@@ -196,6 +169,12 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
   const seconds = s.end - s.start;
   const fx = effectLabels(s);
   const only = s.flags.includes("only_footage");
+  const why = whyCut(s.cut);
+  const beatsN = beatPeriod ? Math.round(seconds / beatPeriod) : null;
+  const recLine = camera && rec ? `Recording ${recordingLabel(rec, camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}` : null;
+  const fact = [beatsN !== null ? plural(beatsN, "beat") : `${seconds.toFixed(2)} s`, why.charAt(0).toLowerCase() + why.slice(1)].join(" · ");
+  // how lively the picture is here, in words (the 0–100 score stays out of sight)
+  const full = [beatsN !== null ? plural(beatsN, "beat") : null, `${seconds.toFixed(2)} s`, `Why it cut: ${why}`, `Liveliness ${Math.round(s.alive * 100)}`, recLine].filter(Boolean).join(" · ");
   // who has no footage (the engine's notes: no_footage when nobody has picture, no_cut_point when another camera does)
   const othersHave = Object.entries(blocks).some(([id, b]) => id !== camera?.id && spans(b).some(([a, z]) => a < gapTo - 1e-6 && z > gapFrom + 1e-6));
   const noFootageWords = !camera
@@ -213,16 +192,17 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
         </>,
       )}
       <div className="panel-body stack">
+        {/* one fact line (length and why it cut here); the seconds, the recording and how lively it is are its tooltip */}
         <div className="stack-tight">
-          <p className="mono">{fmtRange(s.start, s.end)}</p>
-          <p>{`${beatPeriod ? `${plural(Math.round(seconds / beatPeriod), "beat")} · ` : ""}${seconds.toFixed(2)} s`}</p>
-          <p>{`Why it cut: ${whyCut(s.cut)}`}</p>
-          <p data-testid="shot-effects">
+          <p className="mono muted cut-range">{fmtRange(s.start, s.end)}</p>
+          <p className="cut-fact" title={full}>
+            <span aria-hidden="true">{fact}</span>
+            <span className="sr-only">{full}</span>
+          </p>
+          <p className="muted" data-testid="shot-effects">
             {`Effects: ${fx.length ? fx.join(", ") : "None"}`}
             {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
           </p>
-          <p>{`Liveliness ${Math.round(s.alive * 100)}`}</p>
-          {camera && rec && <p>{`Recording ${recordingLabel(rec, camera, project).name}${l.suffix ? ` · ${l.suffix}` : ""}`}</p>}
         </div>
         {s.flags.length > 0 && (
           <ul className="reasons">
@@ -234,8 +214,17 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           </ul>
         )}
         <div className="stack-tight">
-          <CameraMenu shot={s} project={project} blocks={blocks} actions={actions} describedBy={bid} />
-          <p className="muted">Choosing a camera locks the cut.</p>
+          <CutCameraTiles
+            project={project}
+            shot={s}
+            blocks={blocks}
+            label="Camera for this shot"
+            disabled={!!blocked}
+            describedBy={bid}
+            recLine={recLine}
+            onPick={(id) => actions.setCamera(s, id)}
+          />
+          <span className="sr-only">Choosing a camera locks the cut.</span>
         </div>
         <div className="row wrap">
           <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>

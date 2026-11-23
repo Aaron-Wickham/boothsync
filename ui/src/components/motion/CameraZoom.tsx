@@ -54,6 +54,8 @@ export function CameraZoomRows({ project, disabled, describedBy, say }: { projec
             size="sm"
             options={CAMERA_ZOOMS}
             value={pending[cam.id] ?? cameraZoom(cam)}
+            // not picked yet: it follows the camera's mount, shown as a quiet mark rather than a choice
+            inherited={!pending[cam.id] && cam.zoom == null}
             disabled={disabled}
             describedBy={describedBy}
             onChange={(z) => void pick(cam.id, cam.label, z)}

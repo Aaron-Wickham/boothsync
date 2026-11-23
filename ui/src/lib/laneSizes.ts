@@ -3,8 +3,9 @@
  * lane's own height on top (drag its bottom edge; double-click puts it back), and the lane names' column width.
  * Kept on this Mac; storage can be missing or throw, and the timeline still works with the defaults.
  */
-import { useCallback, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { TimelineRow } from "./stepRows";
+import { flushStorage, readStored, writeSoon } from "./storage";
 
 export interface LaneSizes {
   /** every lane's height, times its own (1: the design's sizes) */
@@ -90,20 +91,11 @@ export function sanitizeSizes(v: unknown): LaneSizes {
 
 const KEY = "multicut:lanes";
 function load(): LaneSizes {
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    return raw ? sanitizeSizes(JSON.parse(raw)) : DEFAULT_SIZES;
-  } catch {
-    return DEFAULT_SIZES;
-  }
+  const raw = readStored(KEY);
+  return raw ? sanitizeSizes(raw) : DEFAULT_SIZES;
 }
-function save(s: LaneSizes) {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
-    /* no storage: the sizes last until the window closes */
-  }
-}
+/** Lane sizes change by drag and by ⌥ + scroll: stored once the changes settle, not on every step (lib/storage.ts). */
+const save = (s: LaneSizes) => writeSoon(KEY, s);
 
 export interface LaneSizesApi {
   sizes: LaneSizes;
@@ -116,6 +108,8 @@ export interface LaneSizesApi {
 
 export function useLaneSizes(): LaneSizesApi {
   const [sizes, setSizes] = useState<LaneSizes>(load);
+  // a change still settling when the screen goes is written then
+  useEffect(() => flushStorage, []);
   const update = useCallback((fn: (s: LaneSizes) => LaneSizes) => {
     setSizes((cur) => {
       const next = fn(cur);

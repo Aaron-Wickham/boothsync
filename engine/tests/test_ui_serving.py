@@ -45,3 +45,16 @@ def test_env_var_selects_dist(tmp_path, monkeypatch):
     monkeypatch.setenv("SETCUT_UI_DIST", str(_dist(tmp_path)))
     client = TestClient(create_app(data_dir=tmp_path / "d", allowed_hosts=TEST_HOSTS))
     assert "setcut-ui" in client.get("/anything").text
+
+
+def test_a_missing_asset_is_a_404_not_the_page(tmp_path):
+    """A window left open across an update asks for the old build's script: it got the page (200,
+    HTML) where it expected JavaScript."""
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
+    assert client.get("/assets/index-oldhash.js").status_code == 404
+
+
+def test_the_page_is_never_cached(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/p/abc123/cuts").headers["cache-control"] == "no-cache"

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLayer } from "./layers";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { menuIcon } from "./menuIcon";
 
 export type MenuItem = {
@@ -200,6 +200,15 @@ interface MenuButtonProps {
   note?: string;
   /** Called each time the menu opens. */
   onOpen?: () => void;
+  /** With one item the menu is a plain button instead; this draws it as an icon button (named by the item) where a row has no room for words. */
+  singleIcon?: IconName;
+  /** The icon button's own name, when the item's words alone would repeat on every row ("Remove GX010044…"). */
+  singleLabel?: string;
+  /**
+   * The trigger runs this instead of opening a menu: for a trigger that stays the same control while what it
+   * offers comes and goes (Help: a menu on a screen with a tour, straight to the shortcut sheet without one).
+   */
+  direct?: () => void;
 }
 
 const EDGE = 8; // px kept clear between a menu and the window's edge
@@ -220,7 +229,41 @@ export function placeMenu(trigger: DOMRect, menu: { width: number; height: numbe
 }
 
 /** A trigger (text or icon) that opens a menu under it. Esc, an outside click or a choice closes it; focus returns to the trigger. */
-export function MenuButton({ label, items, trigger, align = "end", triggerLabel, triggerClass, triggerTitle, className, disabled, describedBy, note, onOpen }: MenuButtonProps) {
+export function MenuButton(props: MenuButtonProps) {
+  // a menu of one is never a menu: its one action is a plain button (DESIGN §9, Calm screens)
+  const only = props.items.length === 1 && !props.items[0].submenu ? props.items[0] : null;
+  return only && !props.direct ? <SingleAction {...props} item={only} /> : <MenuTrigger {...props} />;
+}
+
+/** The one action of a one-item menu, as a quiet button; why it is off shows beside it, never only in a tooltip. */
+function SingleAction({ item, className, disabled, describedBy, note, singleIcon, singleLabel }: MenuButtonProps & { item: MenuItem }) {
+  const whyId = useId();
+  const off = disabled || item.disabled;
+  const why = (item.disabled ? item.hint : undefined) ?? (off ? note : undefined);
+  return (
+    <div className={`menu-wrap menu-single${className ? ` ${className}` : ""}`}>
+      {why && (
+        <span id={whyId} className="muted menu-single-why">
+          {why}
+        </span>
+      )}
+      <button
+        type="button"
+        className={`btn ghost ${singleIcon ? "icon-btn" : "sm"}${item.danger ? " danger-text" : ""}`}
+        aria-label={singleIcon ? (singleLabel ?? item.label) : undefined}
+        title={singleIcon ? item.label : (item.hint ?? undefined)}
+        aria-describedby={[describedBy, why ? whyId : null].filter(Boolean).join(" ") || undefined}
+        disabled={off}
+        onClick={item.onSelect}
+      >
+        {singleIcon ? <Icon name={singleIcon} /> : item.label}
+        {!singleIcon && item.detail ? <span className="muted">{` ${item.detail}`}</span> : null}
+      </button>
+    </div>
+  );
+}
+
+function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, triggerClass, triggerTitle, className, disabled, describedBy, note, onOpen, direct }: MenuButtonProps) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -257,18 +300,19 @@ export function MenuButton({ label, items, trigger, align = "end", triggerLabel,
         className={triggerClass ?? (trigger ? "btn ghost icon-btn" : "btn")}
         aria-label={triggerLabel ?? (trigger ? label : undefined)}
         title={triggerTitle ?? (trigger ? (triggerLabel ?? label) : undefined)}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        aria-haspopup={direct ? "dialog" : "menu"}
+        aria-expanded={direct ? undefined : open}
         aria-describedby={describedBy}
         disabled={disabled}
         onClick={() => {
+          if (direct) return direct();
           if (!open) onOpen?.();
           setOpen(!open);
         }}
       >
         {trigger === "⋯" ? <Icon name="more" /> : (trigger ?? label)}
       </button>
-      {open && (
+      {open && !direct && (
         <div
           ref={menu}
           className={`menu menu-placed${align === "start" ? " menu-start" : ""}`}

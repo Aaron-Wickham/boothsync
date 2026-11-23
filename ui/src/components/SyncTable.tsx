@@ -26,7 +26,7 @@ interface Props {
   onOpen: (recId: string) => void;
 }
 
-/** Recordings in frozen attention-first order, as cards: picture, camera, a status dot and how it sits. A real table inside role="grid" (headers for screen readers) with a roving tabindex. */
+/** Recordings in camera-then-time order (frozen while you work), as cards: picture, camera, a status dot and how it sits. A real table inside role="grid" (headers for screen readers) with a roving tabindex. */
 export default function SyncTable({ rows, project, selected, onSelect, onOpen }: Props) {
   const focusIdx = Math.max(0, rows.findIndex((r) => r.recording.id === selected));
   // Check speaks only for a row that needs you ("Weak match", "No sound on this camera"); a settled row stays quiet,
@@ -65,6 +65,8 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
           const isSel = rec.id === selected;
           const active = syncJob?.status === "running" || syncJob?.status === "queued";
           const offset = sync && placed ? sync.offset_s + sync.nudge_s : null;
+          // placed from the camera's clock and not decided by hand: a neutral dot, not a confident green
+          const byClock = status === "ok" && placedByClock(sync) && (sync?.decision_rev ?? 0) === 0;
           // the file only when a camera has more than one recording (which one is this?)
           const many = camera.recordings.length > 1;
           return (
@@ -102,8 +104,8 @@ export default function SyncTable({ rows, project, selected, onSelect, onOpen }:
                   </span>
                 )}
                 <span className="sync-card-line">
-                  <span className={`dot ${statusClass(status)}`} aria-hidden="true" />
-                  <span className="sr-only">{syncStatusLabel(status)} </span>
+                  <span className={`dot ${byClock ? "offline" : statusClass(status)}`} aria-hidden="true" />
+                  <span className="sr-only">{byClock ? "Placed by camera clock" : syncStatusLabel(status)} </span>
                   <span className="muted" aria-hidden="true">
                     {[role, status === "ok" || status === "manual" ? (offset !== null ? earlyLate(offset) : null) : syncStatusLabel(status)].filter(Boolean).join(" · ")}
                   </span>

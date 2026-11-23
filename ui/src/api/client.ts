@@ -60,17 +60,142 @@ function describe(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/** Send one request; resolves with the response when it is ok, else throws the ApiError (network failures too). */
-async function send(method: string, url: string, body?: unknown): Promise<Response> {
+/**
+ * How long a request may take before it fails as `timeout` (ms). Reads are short: a view that hasn't
+ * come in 20 s isn't coming. A change gets a minute. `long` is for the calls that do real work before
+ * they answer (generate, export, sorting a folder, an upload).
+ */
+export const TIMEOUTS = { read: 20_000, change: 60_000, long: 600_000 };
+let limits = TIMEOUTS;
+/** Tests only: shorter limits; null puts the real ones back. */
+export function setTimeoutsForTest(t: typeof TIMEOUTS | null): void {
+  limits = t ?? TIMEOUTS;
+}
+
+interface SendOptions {
+  /** "long": the call does real work before it answers; null: it waits for the person (the file picker), so no limit */
+  timeout?: "long" | null;
+  /** a body sent as it is (a file's bytes) instead of JSON */
+  raw?: BodyInit;
+}
+
+let ambient: AbortSignal | undefined;
+/**
+ * Run `call`; the reads (GETs) it starts are cancelled when `signal` aborts (a screen left, another
+ * project opened). They then reject with ApiError `aborted` (see `isAborted`). Changes are never
+ * cancelled this way: a change the person made is sent even if they move on.
+ */
+export function withAbort<T>(signal: AbortSignal, call: () => T): T {
+  const was = ambient;
+  ambient = signal;
+  try {
+    return call();
+  } finally {
+    ambient = was;
+  }
+}
+
+/** The request was cancelled by its own caller (`withAbort`): nothing to show. */
+export const isAborted = (e: unknown): boolean => e instanceof ApiError && e.code === "aborted";
+/** The request ran out of time. For a change: it wasn't confirmed, and nothing later waits on it. */
+export const isTimeout = (e: unknown): boolean => e instanceof ApiError && e.code === "timeout";
+
+/** One signal that aborts when any of `signals` does. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (signals.length === 1) return signals[0];
+  if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
+  const ctl = new AbortController();
+  for (const s of signals) {
+    if (s.aborted) ctl.abort(s.reason);
+    else s.addEventListener("abort", () => ctl.abort(s.reason), { once: true });
+  }
+  return ctl.signal;
+}
+
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(new DOMException("timed out", "TimeoutError")), ms);
+  return ctl.signal;
+}
+
+const PROJECT_URL = /^\/api\/projects\/([^/?]+)/;
+const changes = new Map<string, { out: number; settledAt: number | null }>();
+/**
+ * This window's own change requests to a project: how many are out, and when the last one settled
+ * (`performance.now()`). The engine's `project_changed` doesn't say who caused it; with this a hook can
+ * tell that a read it started after our last change settled already has that change in it (audit U3).
+ */
+export function ownChanges(projectId: string): { out: number; settledAt: number | null } {
+  return changes.get(projectId) ?? { out: 0, settledAt: null };
+}
+/** Count a change request to a project while it is out; returns what to call when it settles. */
+function noteChange(url: string): () => void {
+  const m = PROJECT_URL.exec(url);
+  if (!m) return () => {};
+  const id = decodeURIComponent(m[1]);
+  const cur = changes.get(id) ?? { out: 0, settledAt: null };
+  changes.set(id, { ...cur, out: cur.out + 1 });
+  return () => {
+    const now = changes.get(id)!;
+    changes.set(id, { out: Math.max(0, now.out - 1), settledAt: performance.now() });
+  };
+}
+
+const removedListeners = new Set<(projectId: string) => void>();
+/**
+ * Call `fn` with a project's id once the engine has removed it from MultiCut (a `DELETE` of the project
+ * itself that succeeded), whoever asked. For dropping what this Mac remembers about it. Returns a
+ * function that stops listening.
+ */
+export function onProjectRemoved(fn: (projectId: string) => void): () => void {
+  removedListeners.add(fn);
+  return () => void removedListeners.delete(fn);
+}
+const PROJECT_ITSELF = /^\/api\/projects\/([^/?]+)\/?(?:\?.*)?$/;
+function noteRemoved(method: string, url: string) {
+  const m = method === "DELETE" ? PROJECT_ITSELF.exec(url) : null;
+  if (!m) return;
+  const id = decodeURIComponent(m[1]);
+  for (const fn of removedListeners) {
+    try {
+      fn(id);
+    } catch {
+      /* a listener's trouble is not the caller's */
+    }
+  }
+}
+
+interface Sent {
+  res: Response;
+  /** what a failure while reading the body was: a timeout, a cancel, or the network */
+  failure: (e: unknown) => ApiError;
+}
+
+/** Send one request; resolves with the response when it is ok, else throws the ApiError (network failures, timeouts and cancels too). */
+async function send(method: string, url: string, body?: unknown, opts: SendOptions = {}): Promise<Sent> {
+  // read synchronously, at call time: `withAbort` only covers the call it wraps
+  const read = method === "GET";
+  const scope = read ? ambient : undefined;
+  const ms = opts.timeout === null ? null : opts.timeout === "long" ? limits.long : read ? limits.read : limits.change;
+  const timer = ms === null ? undefined : timeoutSignal(ms);
+  const signals = [timer, scope].filter((s): s is AbortSignal => !!s);
+  const failure = (e: unknown): ApiError => {
+    if (scope?.aborted) return new ApiError(0, "aborted", "");
+    // `detail` says what ran out of time, for the message: a read can be asked again, a change wasn't saved
+    if (timer?.aborted) return new ApiError(0, "timeout", read ? "read" : "change");
+    return new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+  };
   let res: Response;
   try {
     res = await fetch(url, {
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: opts.raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+      signal: signals.length ? anySignal(signals) : undefined,
     });
   } catch (e) {
-    throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
+    throw failure(e);
   }
   if (!res.ok) {
     let data: Record<string, unknown> | null = null;
@@ -84,18 +209,37 @@ async function send(method: string, url: string, body?: unknown): Promise<Respon
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
     throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined);
   }
-  return res;
+  return { res, failure };
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await send(method, url, body);
-  return (await res.json()) as T;
+async function request<T>(method: string, url: string, body?: unknown, opts?: SendOptions): Promise<T> {
+  const settled = method === "GET" ? null : noteChange(url);
+  try {
+    const { res, failure } = await send(method, url, body, opts);
+    noteRemoved(method, url);
+    try {
+      return (await res.json()) as T;
+    } catch (e) {
+      throw failure(e); // the body stalled or was cut off after the headers
+    }
+  } finally {
+    settled?.();
+  }
 }
 
 /** Like `request` for an answer with no body (204). */
-async function requestVoid(method: string, url: string, body?: unknown): Promise<void> {
-  await send(method, url, body);
+async function requestVoid(method: string, url: string, body?: unknown, opts?: SendOptions): Promise<void> {
+  const settled = method === "GET" ? null : noteChange(url);
+  try {
+    await send(method, url, body, opts);
+    noteRemoved(method, url);
+  } finally {
+    settled?.();
+  }
 }
+
+/** For the calls that do real work before they answer. */
+const LONG: SendOptions = { timeout: "long" };
 
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 const seg = encodeURIComponent;
@@ -114,46 +258,35 @@ export const api = {
 
   listProjects: () => request<ProjectSummary[]>("GET", "/api/projects"),
   createProject: (name: string, folder?: string) =>
-    request<Project>("POST", "/api/projects", folder ? { name, folder } : { name }),
+    request<Project>("POST", "/api/projects", folder ? { name, folder } : { name }, LONG),
   getProject: (id: string) => request<Project>("GET", base(id)),
   /** the display name only: the project's folder on disk keeps its name */
   renameProject: (id: string, name: string) => request<Project>("PATCH", base(id), { name }),
   projectJobs: (id: string) => request<Job[]>("GET", `${base(id)}/jobs`),
   setMaster: (id: string, path: string) => request<Project>("PUT", `${base(id)}/master`, { path }),
   /** pasted text, or a SoundCloud playlist link (in `text` or `url`) */
-  setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body),
+  setTracklist: (id: string, body: { text?: string; url?: string }) => request<Tracklist>("PUT", `${base(id)}/tracklist`, body, LONG),
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
   /** what new projects start from (Settings) */
   getDefaults: () => request<ProjectDefaults>("GET", "/api/defaults"),
   patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan">> & { motion?: EffectSettingT }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
   /** a dropped track file's bytes, kept in the project's tracks/ folder; its path for addTrackFiles */
-  uploadTrackFile: async (id: string, file: File): Promise<{ path: string }> => {
-    let res: Response;
-    try {
-      res = await fetch(`${base(id)}/tracklist/upload?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file });
-    } catch (e) {
-      throw new ApiError(0, "network", e instanceof Error ? e.message : String(e));
-    }
-    if (!res.ok) {
-      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      throw new ApiError(res.status, typeof data?.error === "string" ? data.error : `http_${res.status}`, typeof data?.detail === "string" ? data.detail : res.statusText);
-    }
-    return (await res.json()) as { path: string };
-  },
+  uploadTrackFile: (id: string, file: File): Promise<{ path: string }> =>
+    request<{ path: string }>("PUT", `${base(id)}/tracklist/upload?name=${encodeURIComponent(file.name)}`, undefined, { timeout: "long", raw: file }),
   /** find the user's own track files in the set (a job) */
-  addTrackFiles: (id: string, paths: string[]) => request<Job>("POST", `${base(id)}/tracklist/files`, { paths }),
+  addTrackFiles: (id: string, paths: string[]) => request<Job>("POST", `${base(id)}/tracklist/files`, { paths }, LONG),
   /** the user's own SoundCloud API key (Artist Pro): whether one is set; the secret never comes back */
   soundcloudStatus: () => request<SoundCloudStatus>("GET", "/api/soundcloud"),
   connectSoundcloud: (client_id: string, client_secret: string) => request<SoundCloudStatus>("PUT", "/api/soundcloud", { client_id, client_secret }),
   disconnectSoundcloud: () => request<SoundCloudStatus>("DELETE", "/api/soundcloud"),
   /** what a dropped set folder holds, sorted (nothing is changed) */
-  sortFolder: (id: string, path: string) => request<FolderPlan>("POST", `${base(id)}/sort-folder`, { path }),
+  sortFolder: (id: string, path: string) => request<FolderPlan>("POST", `${base(id)}/sort-folder`, { path }, LONG),
   addCamera: (id: string, label?: string) => request<Camera>("POST", `${base(id)}/cameras`, label ? { label } : {}),
   patchCamera: (id: string, camId: string, patch: CameraPatch) =>
     request<Camera>("PATCH", `${base(id)}/cameras/${seg(camId)}`, patch),
   deleteCamera: (id: string, camId: string) => request<{ ok: true }>("DELETE", `${base(id)}/cameras/${seg(camId)}`),
   importFiles: (id: string, camId: string, paths: string[]) =>
-    request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }),
+    request<Job>("POST", `${base(id)}/cameras/${seg(camId)}/files`, { paths }, LONG),
   patchSettings: (id: string, patch: ProjectSettingsPatch) => request<Project>("PATCH", `${base(id)}/settings`, patch),
 
   setColor: (id: string, recId: string, profile: ColorProfile | null) =>
@@ -176,6 +309,8 @@ export const api = {
   /** A JPEG of recording time `t` (s): the frame a held_frame cut shows. */
   stillUrl: (id: string, recId: string, t: number) => `${base(id)}/proxies/${seg(recId)}/still?${new URLSearchParams({ t: t.toFixed(3) })}`,
   masterUrl: (id: string) => `${base(id)}/master`,
+  /** A finished MP4 render, by its file name in the project's exports/ folder (the engine serves only those). */
+  renderUrl: (id: string, path: string) => `${base(id)}/export/renders/${seg(path.split("/").pop() ?? path)}`,
   /** A 108 x 192 JPEG of the clip's first cut; `key` is the list's `thumb_key`, so a changed picture is fetched again. */
   clipThumbUrl: (id: string, clipId: string, key: string) => `${base(id)}/clips/${seg(clipId)}/thumb?${new URLSearchParams({ k: key })}`,
   /** 16-bit PCM WAV of exactly [start, end] (master time for "master", recording time for a recording id), max 30 s. */
@@ -208,7 +343,7 @@ export const api = {
   /** The effective music analysis with its status (GET also queues a due analysis on the engine). */
   getAnalysis: (id: string) => request<AnalysisView>("GET", `${base(id)}/analysis`),
   /** Re-run the music analysis: 409 analysis_running, 400 master_offline / no_master. */
-  reanalyze: (id: string) => request<Job>("POST", `${base(id)}/analysis`),
+  reanalyze: (id: string) => request<Job>("POST", `${base(id)}/analysis`, undefined, LONG),
   /** Apply override ops, all or nothing; answers with the new analysis view. 400 invalid_op, 409 stale / no_analysis. */
   patchOverrides: (id: string, ops: OverrideOp[]) => request<AnalysisView>("PATCH", `${base(id)}/analysis/overrides`, { ops }),
   deleteStems: (id: string) => request<{ deleted: boolean; freed_bytes: number }>("DELETE", `${base(id)}/analysis/stems`),
@@ -216,9 +351,9 @@ export const api = {
   /** The generated edit with its status (GET also queues the footage checks). 409s: none. */
   getEdit: (id: string) => request<EditView>("GET", `${base(id)}/edit`),
   /** Generate, re-roll (all or a range) or Update edit (keep_seed). 409 no_analysis / no_synced_camera / no_edit. */
-  generateEdit: (id: string, body: GenerateBody = {}) => request<EditView>("POST", `${base(id)}/edit/generate`, body),
+  generateEdit: (id: string, body: GenerateBody = {}) => request<EditView>("POST", `${base(id)}/edit/generate`, body, LONG),
   /** Save settings; an existing edit is regenerated with the same seed. 400 invalid_settings. */
-  patchEditSettings: (id: string, patch: EditSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/settings`, patch),
+  patchEditSettings: (id: string, patch: EditSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/settings`, patch, LONG),
   /** Shot ops, all or nothing. 400 invalid_op (with index), 409 no_edit / edit_unreadable. */
   patchShots: (id: string, ops: ShotOp[]) => request<EditView>("PATCH", `${base(id)}/edit/shots`, { ops }),
   /** Save effect settings (any kinds; `parts` replaces the list) and re-place the edit's effects; the cut is untouched. 400 invalid_body. */
@@ -232,8 +367,8 @@ export const api = {
     const url = `${base(id)}/clips/${seg(clipId)}/edit`;
     return {
       getEdit: () => request<EditView>("GET", url),
-      generateEdit: (body: GenerateBody = {}) => request<EditView>("POST", `${url}/generate`, body),
-      patchEditSettings: (patch: EditSettingsPatch) => request<EditView>("PATCH", `${url}/settings`, patch),
+      generateEdit: (body: GenerateBody = {}) => request<EditView>("POST", `${url}/generate`, body, LONG),
+      patchEditSettings: (patch: EditSettingsPatch) => request<EditView>("PATCH", `${url}/settings`, patch, LONG),
       patchShots: (ops: ShotOp[]) => request<EditView>("PATCH", `${url}/shots`, { ops }),
       patchEffects: (patch: EffectSettingsPatch) => request<EditView>("PATCH", `${url}/effects`, patch),
     };
@@ -251,17 +386,17 @@ export const api = {
   /** The Premiere export: its settings, what they come to, and whether it can run. */
   getExport: (id: string) => request<ExportView>("GET", `${base(id)}/export`),
   /** Matched camera colour: switch it, or choose the reference camera. Answers the export view. */
-  patchColour: (id: string, patch: { on?: boolean; reference_id?: string | null }) => request<ExportView>("PATCH", `${base(id)}/export/colour`, patch),
+  patchColour: (id: string, patch: { on?: boolean; reference_id?: string | null }) => request<ExportView>("PATCH", `${base(id)}/export/colour`, patch, LONG),
   /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */
   patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
   /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
-  exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`),
+  exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`, undefined, LONG),
   /**
    * One vertical sequence per clip, all in one file. Clips that can't go (length, stale edit) are
    * `skipped` with a reason. 400 invalid_body; 404 unknown_clip; 409 no_analysis / no_synced_camera /
    * master_offline / nothing_to_export.
    */
-  exportClips: (id: string, ids: string[] | "all") => request<ClipsExportResult>("POST", `${base(id)}/export/clips`, { ids }),
+  exportClips: (id: string, ids: string[] | "all") => request<ClipsExportResult>("POST", `${base(id)}/export/clips`, { ids }, LONG),
   /** Show a file of the exports folder in Finder. */
   revealExport: (id: string, path: string) => requestVoid("POST", `${base(id)}/export/reveal`, { path }),
   /** Open an exported .xml in the newest Premiere Pro. 400 outside_exports / not_xml; 404 not_found; 409 premiere_not_found. */
@@ -275,12 +410,12 @@ export const api = {
   patchFraming: (id: string, patch: FramingPatch) => request<FramingState>("PATCH", `${base(id)}/framing`, patch),
   /** Queue a people job for each of the camera's recordings not done or running; `no_proxy`: the recordings without a proxy file (framed Fixed). 404 unknown_camera. */
   findPeople: (id: string, cameraId: string) =>
-    request<{ jobs: Job[]; no_proxy: string[] }>("POST", `${base(id)}/framing/${seg(cameraId)}/find-people`),
+    request<{ jobs: Job[]; no_proxy: string[] }>("POST", `${base(id)}/framing/${seg(cameraId)}/find-people`, undefined, LONG),
   /** The people seen in a recording's proxy (what a Follow path is computed from). 404 no_people. */
   peopleSamples: (id: string, recId: string) => request<PeopleSamples>("GET", `${base(id)}/people/${seg(recId)}`),
 
   /** Native macOS picker run by the engine. Resolves with no paths when cancelled. */
-  pick: (kind: PickKind): Promise<PickResult> => desktop()?.pick(kind) ?? request<PickResult>("POST", "/api/system/pick", { kind }),
+  pick: (kind: PickKind): Promise<PickResult> => desktop()?.pick(kind) ?? request<PickResult>("POST", "/api/system/pick", { kind }, { timeout: null }),
 };
 
 /** The audio of the first or last seconds of the export (for a play button); the answer carries X-Window-Start. */
@@ -336,3 +471,95 @@ export function subscribe(onEvent: (e: EngineEvent) => void): () => void {
     ws?.close();
   };
 }
+
+// ---- Projects on the list: open an existing folder, remove from the list, undo a removed tracklist ----
+// (appended; its own import so the block above stays as it was)
+import type { RemovedProject, RemovedTracklist } from "./types";
+
+/**
+ * Put an existing project folder (one with a project.json) on the list: a removed project, or one
+ * whose folder moved (the same project then points at the new place). Refusals carry plain words in
+ * `detail` (folder_not_found, not_a_project, already_open, project_copy, project_unreadable).
+ */
+export const openProjectFolder = (folder: string) => request<Project>("POST", "/api/projects/open", { folder });
+
+/** Remove a project from MultiCut's list only: its folder, footage and exports are not touched. */
+export const removeProject = (id: string) => request<RemovedProject>("DELETE", base(id));
+
+/** Remove the tracklist, getting it back as it was: what `restoreTracklist` takes to undo it. */
+export const removeTracklist = (id: string) => request<RemovedTracklist>("DELETE", `${base(id)}/tracklist`);
+
+/** Put a removed tracklist back exactly as it was (its files and where each track plays too). */
+export const restoreTracklist = (id: string, tracklist: Tracklist) => request<Tracklist>("PUT", `${base(id)}/tracklist/restore`, tracklist);
+
+// ---- Shuffle with choices (engine api/cut_features.py) ----
+// (appended; its own import so the block above stays as it was)
+import type { ShuffleResult } from "./types";
+
+/** The set's edit routes, or a clip's (`clipId`). */
+const editBase = (id: string, clipId: string | null) => (clipId === null ? `${base(id)}/edit` : `${base(id)}/clips/${seg(clipId)}/edit`);
+
+/** Up to three different cuts of [start, end] (widened to whole shots, locks kept); nothing is saved. 409 no_edit. */
+export const shuffleEdit = (id: string, start: number, end: number, clipId: string | null = null) =>
+  request<ShuffleResult>("POST", `${editBase(id, clipId)}/shuffle`, { start, end }, LONG);
+
+/** Keep one choice: the range cut again from its seed, saved like a range re-roll. Answers with the edit view. */
+export const applyShuffle = (id: string, start: number, end: number, seed: number, clipId: string | null = null) =>
+  request<EditView>("POST", `${editBase(id, clipId)}/shuffle/apply`, { start, end, seed }, LONG);
+
+// ---- Export sound and other outputs (engine api/export_features.py) ----
+// (appended; its own import so the block above stays as it was)
+import type { ExportProgress, FcpxmlResult, LoudnessInfo, MicDelay, RenderResult } from "./types";
+
+/** A camera's mic distance from the speakers (m, 0–200). Answers the camera. */
+export const patchCameraMic = (id: string, camId: string, mic_distance_m: number) =>
+  request<Camera>("PATCH", `${base(id)}/export/cameras/${seg(camId)}`, { mic_distance_m });
+
+/** How far the camera's mic was, measured from the lights; `distance_m` null with a `reason` when it can't be told. */
+export const getMicDelay = (id: string, camId: string) => request<MicDelay>("GET", `${base(id)}/export/cameras/${seg(camId)}/mic-delay`, undefined, LONG);
+
+/** The clips' sound (PA, ride, loudness). Answers the whole clip crowd setting. */
+export const patchClipAudio = (id: string, patch: Partial<ClipCrowd>) => request<ClipCrowd>("PATCH", `${base(id)}/export/clip-audio`, patch);
+
+/** The keys of ClipCrowd that …/export/clip-audio takes (the camera and level go to …/clips/crowd). */
+export const CLIP_AUDIO_KEYS: readonly string[] = ["remove_pa", "ride", "loudness", "loudness_custom_lufs"];
+
+/** The full set's mix measured as it would export now (it may render the crowd sound first). */
+/** What the full-set export under way is doing (asked while POST /export/premiere waits). */
+export const getExportProgress = (id: string) => request<ExportProgress>("GET", `${base(id)}/export/progress`);
+
+export const getLoudness = (id: string) => request<LoudnessInfo>("GET", `${base(id)}/export/loudness`, undefined, LONG);
+
+/** A Resolve / Final Cut file (FCPXML): the full set, or clips. */
+export const exportFcpxml = (id: string, ids?: string[] | "all") =>
+  request<FcpxmlResult>("POST", `${base(id)}/export/fcpxml`, ids === undefined ? {} : { ids }, LONG);
+
+/** Start an MP4 render (a job, kind "render"): one clip, or the full set. */
+export const startRender = (id: string, what: { clip_id: string } | { full_set: true }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+
+/** The finished render's file; 404 not_ready before it is done. */
+export const renderResult = (id: string, jobId: string) => request<RenderResult>("GET", `${base(id)}/export/render/${seg(jobId)}`);
+
+// ---- Music features: app-wide music settings, drop intensity, track matches, DJ history, music folder, online lookup ----
+// (appended; engine setcut/api/music_features.py)
+import type { MusicDrop, MusicLearning, MusicSettingsPatch, MusicSettingsView, MusicTrack, HistoryAlignment } from "./types";
+
+export const music = {
+  settings: () => request<MusicSettingsView>("GET", "/api/music/settings"),
+  patchSettings: (patch: MusicSettingsPatch) => request<MusicSettingsView>("PATCH", "/api/music/settings", patch),
+  learning: () => request<MusicLearning>("GET", "/api/music/learning"),
+  /** learn again from every project's answers */
+  train: () => request<MusicLearning>("POST", "/api/music/learning/train", undefined, LONG),
+  /** forget what was learned (the analysis' own scores stand) */
+  forget: () => request<MusicLearning>("DELETE", "/api/music/learning"),
+  drops: (id: string) => request<{ drops: MusicDrop[]; crowd_heard: boolean }>("GET", `${base(id)}/music/drops`),
+  tracks: (id: string) => request<{ tracks: MusicTrack[]; alignment: HistoryAlignment | null }>("GET", `${base(id)}/music/tracks`),
+  /** a DJ history (rekordbox XML / text, Serato CSV, Traktor NML, CUE) becomes the tracklist: job "history" */
+  importHistory: (id: string, body: { path: string; playlist?: string; place_files?: boolean }) => request<Job>("POST", `${base(id)}/music/history`, body, LONG),
+  /** index the music folder and find its tracks in the set: job "library" */
+  findInLibrary: (id: string, folder?: string) => request<Job>("POST", `${base(id)}/music/library`, folder ? { folder } : {}, LONG),
+  library: (id: string) => request<{ folder: string | null; indexed: number; failed: number; found: { folder: string; tracks: unknown[] } | null }>("GET", `${base(id)}/music/library`),
+  /** AcoustID: job "lookup"; 409 lookup_unavailable without a key or fpcalc */
+  lookup: (id: string) => request<Job>("POST", `${base(id)}/music/lookup`),
+  lookupState: (id: string) => request<{ available: { ready: boolean; key_set: boolean; fpcalc: boolean; detail: string | null }; results: unknown[] | null }>("GET", `${base(id)}/music/lookup`),
+};

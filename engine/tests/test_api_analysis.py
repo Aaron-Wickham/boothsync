@@ -552,3 +552,34 @@ def test_patch_dismiss_possible_and_undo(client, media, fake):
     assert next(d for d in r.json()["drops"] if d["t"] == bar_t(81))["dismissed"] is False
     r = patch(client, pid, {"op": "dismiss_possible", "t": bar_t(33)})
     assert r.status_code == 400 and r.json()["error"] == "invalid_op"
+
+
+def test_a_song_map_edit_builds_the_sections_once_in_the_service(client, media, fake, monkeypatch):
+    # one op used to work the effective analysis out four times here (before, after, the result,
+    # the view the route returns) on top of the op's own: now once, the rest are reused (audit N7)
+    from setcut.api import services as services_mod
+
+    master, _ = media
+    pid = with_master(client, master)
+    wait_status(client, pid, "ready")
+    calls = []
+    real = services_mod.effective_analysis
+
+    def counted(stored, ov, tracklist=None):
+        calls.append(1)
+        return real(stored, ov, tracklist)
+
+    monkeypatch.setattr(services_mod, "effective_analysis", counted)
+    assert analysis(client, pid)["status"] == "ready"
+    assert len(calls) <= 1  # the read (nothing if the wait above already built it)
+    calls.clear()
+    r = patch(client, pid, {"op": "move_drop", "t": bar_t(33), "to": bar_t(36)})
+    assert r.status_code == 200, r.text
+    assert len(calls) == 1  # the analysis after the op; before it and the returned view are reused
+    assert bar_t(36) in [d["t"] for d in r.json()["drops"] if d["visible"]]
+    calls.clear()
+    again = analysis(client, pid)
+    assert calls == [] and again["drops"] == r.json()["drops"]
+    # a different edit is never served the kept one
+    r2 = patch(client, pid, {"op": "rename_song", "t": 5.0, "name": "Opener"})
+    assert r2.json()["songs"][0]["name"] == "Opener" and analysis(client, pid)["songs"][0]["name"] == "Opener"

@@ -15,6 +15,26 @@ class Fps(BaseModel):
         return self.num / self.den
 
 
+# The rates an edit can be built at (Premiere's timebases). A file's own rate is often written
+# another way (2997/100, 30000/1001, 90000/3003): standard_fps reads it as one of these.
+STANDARD_FPS: tuple[tuple[int, int], ...] = (
+    (24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1),
+)
+STANDARD_FPS_TOLERANCE = 0.0005  # 23.976 and 24 are 0.1% apart: a rate snaps only well inside that
+
+
+def standard_fps(fps: Fps) -> Fps | None:
+    """The standard rate `fps` is another spelling of; None when it is none of them
+    (a variable-rate phone clip's 28.7, a container's 90000 tick rate)."""
+    if fps.num <= 0 or fps.den <= 0:
+        return None
+    value = fps.num / fps.den
+    num, den = min(STANDARD_FPS, key=lambda r: abs(r[0] / r[1] - value))
+    if abs(num / den - value) > value * STANDARD_FPS_TOLERANCE:
+        return None
+    return Fps(num=num, den=den)
+
+
 ColorProfile = Literal["standard", "hdr_hlg", "hdr_pq", "gp_log", "unknown"]
 
 
@@ -82,6 +102,9 @@ class Camera(BaseModel):
     # the user's own zoom for this camera's cuts; None follows the mount (MOUNT_ZOOM)
     zoom: CameraZoom | None = None
     recordings: list[Recording] = Field(default_factory=list)
+    # how far the camera's mic was from the speakers (m): its sound arrives this much late, so sync
+    # puts its picture early by distance / 343 s; the export moves the picture back (0: no change)
+    mic_distance_m: float = Field(default=0.0, ge=0.0, le=200.0)
 
     def zoom_level(self) -> CameraZoom:
         return self.zoom if self.zoom is not None else MOUNT_ZOOM.get(self.motion, "full")
@@ -335,6 +358,13 @@ class EditSettings(BaseModel):
     part_overrides: list[PartOverride] = Field(default_factory=list)
     kind_overrides: Annotated[dict[PartKind, KindOverride], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     song_overrides: list[SongOverride] = Field(default_factory=list)
+    # cut features (setcut.edit.generate). punch_ins: same-camera cuts to a tighter crop; None = automatic
+    # ("some" when the set has at most two cameras with picture, else "off")
+    punch_ins: Literal["off", "some", "lots"] | None = None
+    hero_drops: bool = True  # a drop opens on the DJ for one or two bars, never the same camera twice running
+    strobe: bool = False  # the last bar before a drop flips between two cameras on every beat
+    pace_from_energy: bool = True  # busier bars of a section get shorter shots, calmer ones longer
+    role_rules: bool = True  # crowd only while it moves, crowd shots kept short, a wide shot every few close ones
 
 
 EffectKind = Literal["motion"]
@@ -378,8 +408,14 @@ class EffectSettings(BaseModel):
     parts: list[PartEffects] = Field(default_factory=list)
     kinds: Annotated[dict[PartKind, EffectSetting], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     songs: list[SongEffects] = Field(default_factory=list)
+    # Motion styles (setcut.edit.effects). Never named after a 2c kind (flash, pulse, ...): a saved 2c
+    # file still carries those keys.
+    aim_at_dj: bool = True  # zooms close in on where the DJ stands (people check) instead of the middle
+    pan_wides: bool = True  # wide shots drift slowly sideways instead of zooming
+    snap_on_drop: bool = False  # a quick zoom on the hit of each drop
+    beat_pulse: bool = False  # a small push (at most 2 %) on every beat of a drop
+    drop_in: Literal["off", "flash", "whip"] = "off"  # into each drop: a white flash or a fast whip move
 
-    @model_validator(mode="before")
     @classmethod
     def _untouched_2c_takes_the_new_defaults(cls, v):
         """A 2c dict nobody edited (punch_in and push_in on, pulse / flash / stutter off, all at 50, no
@@ -462,6 +498,18 @@ class ExportSettings(BaseModel):
     room_fade_s: float = 1.0
     crossfade_s: float = 2.0
     last_export: LastExport | None = None
+    # the crowd bed with the PA taken out (the master subtracted, else a high-pass); used when the crowd is on
+    crowd_remove_pa: bool = True
+    crowd_pa_method: Literal["subtract", "high_pass"] = "subtract"
+    # the crowd's level follows the music (lift in breakdowns, swell into drops) as sparse Level keys
+    crowd_ride: bool = True
+    # a master trim so the mix lands on a loudness (never over -1 dBTP); off: only the peak warning
+    loudness: Literal["off", "youtube", "custom"] = "off"
+    loudness_custom_lufs: float = Field(default=-14.0, ge=-30.0, le=-6.0)
+    song_sequences: bool = False  # one more sequence per song in the same XML
+    multicam_sequence: bool = False  # one more sequence: every camera on its own track over the master
+    posters: bool = True  # a JPEG per chapter (and per clip) beside the export
+    render_codec: Literal["h264", "hevc"] = "h264"  # the direct MP4 render's picture
 
     @field_validator("picture_fade_s", "room_fade_s", "crossfade_s")
     @classmethod
@@ -477,6 +525,10 @@ class ClipCrowd(BaseModel):
     camera_id: str | None = None
     level: CrowdLevel = "off"
     custom_db: int = Field(default=-15, ge=CROWD_CUSTOM_MIN, le=CROWD_CUSTOM_MAX)  # used when "custom"
+    remove_pa: bool = True  # as ExportSettings.crowd_remove_pa, for every clip
+    ride: bool = True  # as ExportSettings.crowd_ride
+    loudness: Literal["off", "youtube", "custom"] = "off"  # the clips' MP4 render and XML master trim
+    loudness_custom_lufs: float = Field(default=-14.0, ge=-30.0, le=-6.0)
 
 
 class ColourMatch(BaseModel):
@@ -506,6 +558,11 @@ class Track(BaseModel):
     drops: list[float] = Field(default_factory=list)
     sung: list[tuple[float, float]] = Field(default_factory=list)
     vocals_checked: bool = False  # its own vocals were separated and `sung` read from them
+    # how sure its place is: found_score less the best fit anywhere else (0-1; None: found before this was kept)
+    found_margin: float | None = None
+    # every stretch it is heard in the set (master s), not only the longest (setcut.trackfiles / tracklist.locate)
+    heard_spans: list[tuple[float, float]] = Field(default_factory=list)
+    file_hint: str | None = None  # a file a DJ history named for it (setcut.history_import), not yet found in the set
 
 
 def track_name(artist: str | None, title: str) -> str:
@@ -520,12 +577,27 @@ def track_name(artist: str | None, title: str) -> str:
     return f"{artist} – {title}"
 
 
+class HistoryAlignment(BaseModel):
+    """How a DJ history's clock times were put on the set's (setcut.history_import): set time = history
+    time - offset_s. `confidence` high: several tracks placed in the set agree; medium: one or two do, or
+    the times were the recording's own (a CUE sheet); low: nothing to check against (the first track at the
+    music's start)."""
+
+    format: str  # rekordbox_xml, rekordbox_txt, serato_csv, traktor_nml, cue
+    offset_s: float = 0.0
+    confidence: Literal["high", "medium", "low"] = "low"
+    anchors: int = 0  # tracks whose place in the set agreed with the offset
+    spread_s: float | None = None  # how far those anchors disagree (median distance from the offset)
+    timed: bool = True  # False: the history had no times (an order only)
+
+
 class Tracklist(BaseModel):
     """What was played, in order (setcut.tracklist): sets the song count and names the songs."""
 
     tracks: list[Track] = Field(default_factory=list)
     source: str | None = None  # "paste" or the SoundCloud link it came from
     complete: bool = True  # False: some names are placeholders (SoundCloud shared only the first few)
+    alignment: HistoryAlignment | None = None  # from a DJ history: how its times were put on the set's
 
     def placeholder(self, i: int) -> bool:
         """A "Track n" stand-in for a name SoundCloud didn't share."""
@@ -538,6 +610,12 @@ class Tracklist(BaseModel):
     @property
     def timed(self) -> bool:
         return len(self.tracks) > 1 and all(t.t is not None for t in self.tracks)
+
+    @property
+    def some_timed(self) -> bool:
+        """Some tracks say where they start and some don't (one "ID - ID" line without a time): the
+        times there are still hold, as anchors (setcut.analysis.effective)."""
+        return len(self.tracks) > 1 and not self.timed and any(t.t is not None for t in self.tracks)
 
 
 class Project(BaseModel):
@@ -567,3 +645,11 @@ class Project(BaseModel):
 def framing_for(project: Project, camera_id: str) -> Framing:
     """The camera's vertical framing, or the default (fixed, centred) when none is set."""
     return project.vertical_framing.get(camera_id) or Framing()
+
+
+class MusicSettings(BaseModel):
+    """App-wide music settings, kept in app_dir()/music.json (setcut.music_settings)."""
+
+    learn_from_answers: bool = True  # drop scores learn from the user's drop answers (setcut.analysis.learning)
+    library_folder: str | None = None  # the user's music library (setcut.library)
+    acoustid_key: str = ""  # the user's own AcoustID key: online song lookup only when set (setcut.acoustid)

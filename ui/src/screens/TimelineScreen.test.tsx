@@ -873,10 +873,13 @@ describe("Timeline: deep zoom and follow", () => {
     expect(within(lane("Cam 1")).getByRole("button", { name: /GX010021/ })).toHaveStyle({ left: "100px" });
   });
 
-  it("the zoom slider says how much time is visible", async () => {
+  it("the zoom presets say how much time is visible", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    expect(screen.getByRole("slider", { name: "Zoom" })).toHaveAttribute("aria-valuetext", "2000.0 s visible");
+    // zoom is presets beside Fit (no slider); the seconds in view are on the row
+    expect(screen.queryByRole("slider", { name: "Zoom" })).toBeNull();
+    expect(within(screen.getByRole("radiogroup", { name: "Zoom" })).getByRole("radio", { name: "Set" })).toBeChecked();
+    expect(document.querySelector(".zoom-presets")).toHaveAttribute("data-visible-s", "2000.0");
   });
 });
 
@@ -1075,8 +1078,8 @@ describe("Timeline: rows follow the step", () => {
     await waitFor(() => expect(undo).toBeEnabled());
     const undoTitle = undo.getAttribute("title");
     fireEvent.keyDown(window, { key: "=", code: "Equal" });
-    const zoom = screen.getByRole("slider", { name: "Zoom" }) as HTMLInputElement;
-    const zoomed = zoom.value;
+    const zoomNow = () => document.querySelector(".zoom-presets")!.getAttribute("data-visible-s");
+    const zoomed = zoomNow();
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
     const audio = masterAudio();
@@ -1087,7 +1090,7 @@ describe("Timeline: rows follow the step", () => {
       await waitFor(() => expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page"));
       expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
       expect(masterAudio()).toBe(audio);
-      expect((screen.getByRole("slider", { name: "Zoom" }) as HTMLInputElement).value).toBe(zoomed);
+      expect(zoomNow()).toBe(zoomed);
       expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(at, 0);
       expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("title", undoTitle);
@@ -1228,7 +1231,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(go).toHaveClass("primary");
     expect(strip()).toHaveTextContent("Set the start, end and room sound, then export");
     expect(strip()).toHaveTextContent("The picture fades up from black and the room sound rises, then hands over to your master as the music starts.");
-    expect(within(strip()).queryByRole("button")).toBeNull();
+    // the next step, plain (audit U20): the panel's Export to Premiere stays the one amber
+    expect(within(strip()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue to Clips"]);
+    expect(within(strip()).getByRole("button", { name: "Continue to Clips" })).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 
@@ -1521,6 +1526,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const watch = within(s).getByRole("button", { name: "▶ Watch drop 1" });
     expect(watch).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
+    expect(within(s).getByRole("button", { name: "Continue to Motion" })).not.toHaveClass("primary"); // the next step, plain (audit U20)
     fireEvent.click(watch);
     expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(406, 0); // 2 bars of 2 s before 410
@@ -1577,8 +1583,11 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     expect(strip()).toHaveTextContent("Drops first: 3 to check");
     expect(strip()).toHaveTextContent("Zooms on every cut, bigger on drops");
-    expect(within(strip()).queryByRole("button")).toBeNull();
+    // the only button is the next step, plain (audit U20)
+    expect(within(strip()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue to Export"]);
     expect(primaries()).toHaveLength(0);
+    fireEvent.click(within(strip()).getByRole("button", { name: "Continue to Export" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/export"));
   });
 
   it("Motion with a stale edit: a plain Go to Cuts to update the cut", async () => {
@@ -1661,8 +1670,10 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   it("the song map summary opened on Drops closes when the step changes", async () => {
     noEdit();
     renderScreen("/p/p1/drops");
-    fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
+    // a plain button while it is the panel's one rare action; in the ⋯ menu once there are more
+    const opener = await screen.findByRole("button", { name: /^(Song map summary|Drops actions)$/ });
+    fireEvent.click(opener);
+    if (opener.getAttribute("aria-haspopup") === "menu") fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
     expect(await screen.findByRole("button", { name: "Back to Drops" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Cuts" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
@@ -1791,16 +1802,21 @@ describe("Timeline: the workspace (resize, fold, move, layouts)", () => {
     expect(await screen.findByRole("button", { name: "Show Cuts" })).toBeInTheDocument();
   });
 
-  it("folding the picture leaves a Video rail and moves the panel beside the timeline", async () => {
+  it("the step's panel runs the window's height beside the picture and the timeline; folding the picture leaves a Video rail", async () => {
     renderScreen("/p/p1/cuts");
     await screen.findByRole("region", { name: "Edit controls" });
+    const side = () => screen.getByRole("region", { name: "Edit controls" }).closest(".ws-side-slot");
+    // one column of panels beside one column of picture, transport and timeline (audit U14)
+    expect(side()?.parentElement).toHaveClass("tl-work");
+    expect(document.querySelector(".tl-main")?.querySelector(".ws-video")).not.toBeNull();
+    expect(document.querySelector(".tl-main")?.querySelector('[aria-label="Timeline"]')).not.toBeNull();
+    const panel = screen.getByRole("region", { name: "Edit controls" });
     fireEvent.click(screen.getByRole("button", { name: "Collapse video" }));
     const rail = screen.getByRole("button", { name: "Show video" });
     expect(rail).toHaveAttribute("aria-expanded", "false");
-    const panel = screen.getByRole("region", { name: "Edit controls" });
-    expect(panel.closest(".tl-body")).not.toBeNull();
     expect(document.querySelector(".ws-video")).toHaveClass("ws-hidden"); // still mounted: playback goes on
+    expect(screen.getByRole("region", { name: "Edit controls" })).toBe(panel); // the panel stays put, never remounted
     fireEvent.click(rail);
-    expect(screen.getByRole("region", { name: "Edit controls" }).closest(".tl-top")).not.toBeNull();
+    expect(side()).not.toBeNull();
   });
 });

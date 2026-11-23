@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from conftest import make_wav
 from setcut.export.loudness import room_gain_db
@@ -93,3 +94,33 @@ def test_a_failed_probe_is_not_cached(tmp_path, monkeypatch):
     assert probe.audio_channels(wav, default=2) == 2  # failed: the default, not remembered
     assert probe.audio_channels(wav, default=2) == 1  # probed again
     assert probe.audio_channels(wav, default=2) == 1 and len(calls) == 2  # now cached
+
+
+def test_a_window_across_a_chapter_boundary_reads_both_files(tmp_path):
+    """A level window that starts in one chapter and ends in the next used to read only the first file
+    (silence, or the wrong sound, for the rest)."""
+    from setcut.export.loudness import recording_window
+    from test_export_crowd_stem import _media
+
+    a = make_wav(tmp_path, "a.wav", np.full(4 * SR, 0.25, dtype=np.float32))
+    b = make_wav(tmp_path, "b.wav", np.full(4 * SR, 0.5, dtype=np.float32))
+    rec = Recording(id="r1", files=[str(a), str(b)], media=[_media(a, 4.0), _media(b, 4.0)], duration_s=8.0)
+    x = recording_window(rec, 2.0, 4.0)  # recording 2-6 s: two seconds of each file
+    assert len(x) == 4 * SR
+    assert np.allclose(x[: 2 * SR - 100], 0.25, atol=1e-3) and np.allclose(x[2 * SR + 100:], 0.5, atol=1e-3)
+    # and a window wholly in the second file is read from it at the right place
+    assert np.allclose(recording_window(rec, 5.0, 2.0), 0.5, atol=1e-3)
+
+
+def test_master_peak_reads_the_true_peak_once(tmp_path, monkeypatch):
+    from setcut.export import loudness
+
+    t = np.arange(6 * SR) / SR
+    # a sine at a quarter of the sample rate, 45 degrees off the samples: every sample is 0.5, the wave peaks at 0.707
+    tone = (0.7071 * np.sin(2 * np.pi * (SR / 4) * t + np.pi / 4)).astype(np.float32)
+    path = make_wav(tmp_path, "m.wav", tone)
+    db = loudness.master_peak_db(path)
+    assert db == pytest.approx(20 * np.log10(0.7071), abs=0.3)  # not the -6 dB the samples alone show
+    monkeypatch.setattr(loudness.subprocess, "Popen", lambda *a, **k: pytest.fail("measured again"))
+    assert loudness.master_peak_db(path) == db
+    assert loudness.master_peak_db(tmp_path / "gone.wav") is None

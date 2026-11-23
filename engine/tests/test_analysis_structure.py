@@ -476,6 +476,122 @@ def test_two_drops_get_distinct_ids_in_time_order():
     assert len({d.id for d in drops}) == 2
 
 
+# ---------------------------------------------------------------- drop shapes (audit N3, N4)
+
+def test_a_return_that_ramps_up_over_a_bar_lands_where_it_reaches_its_level():
+    # kick and bass at half level for one bar, then full: the drop is the full bar, not the ramp bar
+    bars = build_drop()
+    bars[48] = dict(BREAK, kick=0.5, bass=0.5, low=0.5, loudness=0.6, riser=0.9)
+    grid, feats = make(bars)
+    drops = fd(feats, grid)
+    assert [(d.bar, d.kind, d.confidence) for d in drops] == [(50, "full", "high")]
+    # two ramp bars: still the bar it lands on
+    bars = build_drop()
+    bars[48] = dict(BREAK, kick=0.4, bass=0.4, low=0.4, loudness=0.5, riser=0.9)
+    bars[49] = dict(BREAK, kick=0.65, bass=0.65, low=0.65, loudness=0.7, riser=0.9)
+    grid, feats = make(bars)
+    assert [(d.bar, d.kind, d.visible) for d in fd(feats, grid)] == [(51, "full", True)]
+
+
+def roll_build(kick, gap_low=0.5, before=24):
+    """A groove, then 8 bars with the bass out and the kick at `kick` (per bar), then the groove."""
+    bars = [dict(FULL) for _ in range(before)]
+    bars += [dict(FULL, bass=0.05, kick=k, low=0.9 * k, loudness=0.7) for k in kick]
+    bars[-1]["low"] = gap_low
+    return bars + [dict(FULL) for _ in range(24)]
+
+
+def test_a_kick_roll_build_is_a_visible_drop_where_the_bass_returns():
+    # the kick never leaves: it rolls up through the build and breaks off in the last bar
+    grid, feats = make(roll_build([0.7, 0.7, 0.7, 0.75, 0.8, 0.9, 1.0, 0.6]))
+    drops = fd(feats, grid)
+    assert [(d.bar, d.kind, d.shape, d.confidence) for d in drops] == [(33, "full", "roll", "high")]
+    assert drops[0].visible and drops[0].absence_bars == 8
+
+
+def test_a_bass_swap_under_a_steady_kick_is_not_a_kick_roll_drop():
+    # the next track's kick plays on steadily while the basses are swapped, with a bar's gap before
+    # the bass comes in: a DJ's transition, a possible drop at most
+    grid, feats = make(roll_build([0.9] * 7 + [0.05], gap_low=0.05))
+    drops = fd(feats, grid)
+    assert drops and not any(d.visible for d in drops)
+    assert all(d.shape != "roll" for d in drops)
+    # a moving kick with no breath before the bass (the low band doesn't dip, nothing steps up): no roll either
+    grid, feats = make(roll_build([0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.0], gap_low=0.9))
+    assert not any(d.visible for d in fd(feats, grid))
+
+
+def short_break(n=2, other=0.1, after=None, riser=0.0):
+    bars = [dict(FULL) for _ in range(32)]
+    if riser:
+        for i in range(26, 30):
+            bars[i] = dict(FULL, riser=riser)
+    bars += [dict(BREAK, other=other, loudness=0.4) for _ in range(n)]
+    return bars + [dict(after or FULL) for _ in range(24)]
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_a_short_break_where_everything_stops_is_a_visible_drop(n):
+    grid, feats = make(short_break(n))
+    drops = fd(feats, grid)
+    assert [(d.bar, d.kind, d.shape, d.visible, d.absence_bars) for d in drops] == [(33 + n, "full", "break", True, n)]
+
+
+def test_a_short_break_that_comes_back_harder_is_a_visible_drop():
+    bars = short_break(2, other=0.8, after=dict(FULL))
+    for i in range(32):
+        bars[i] = dict(FULL, kick=0.7, bass=0.7, low=0.7)  # the groove before is 4 dB under what comes back
+    grid, feats = make(bars)
+    assert [(d.bar, d.shape, d.visible) for d in fd(feats, grid)] == [(35, "break", True)]
+
+
+def test_a_fill_is_not_a_drop():
+    # the lows out for a bar or two with the rest playing on and the same groove after: a fill, or a DJ's cut
+    for n in (1, 2, 3):
+        grid, feats = make(short_break(n, other=0.8))
+        assert fd(feats, grid) == []
+    # a fill that only thins the kick (it never really stops) is not a break, whatever else stops
+    bars = short_break(1, other=0.0)
+    bars[32] = dict(BREAK, kick=0.3, bass=0.05, low=0.25, other=0.0, loudness=0.5)
+    grid, feats = make(bars)
+    assert fd(feats, grid) == []
+
+
+def test_a_short_break_the_track_only_built_into_is_a_possible_drop():
+    grid, feats = make(short_break(2, other=0.8, riser=0.9))
+    drops = fd(feats, grid)
+    assert [(d.bar, d.shape) for d in drops] == [(35, "break")] and not drops[0].visible
+
+
+def test_a_return_that_breaks_off_again_is_the_tease_before_the_real_drop():
+    # 6 bars of groove after the breakdown, a 2-bar stop, then the drop that holds
+    bars = build_drop(post=6) + [dict(BREAK, other=0.1, loudness=0.3) for _ in range(2)] + [dict(FULL) for _ in range(24)]
+    grid, feats = make(bars)
+    drops = fd(feats, grid)
+    assert [d.bar for d in drops if d.visible] == [57]
+    assert next(d for d in drops if d.bar == 49).confidence == "medium"
+
+
+def test_a_one_bar_tease_of_the_bass_in_the_build_is_bridged():
+    # the bass shows for one bar two bars before the drop: the 4 bars before still count as absent
+    bars = build_drop()
+    bars[46] = dict(BREAK, bass=0.9, low=0.6, loudness=0.6, riser=0.9)
+    grid, feats = make(bars)
+    assert [(d.bar, d.kind, d.visible) for d in fd(feats, grid)] == [(49, "full", True)]
+
+
+def test_the_arrangement_cutting_out_in_the_bar_before_is_not_a_low_cut():
+    # pads up through the breakdown, no riser, never near silent -- but they cut out for the last bar
+    bars = build_drop(riser=False)
+    for i in range(32, 48):
+        bars[i] = dict(BREAK, other=0.9, loudness=0.5)
+    grid, feats = make(bars)
+    assert not fd(feats, grid)[0].visible  # nothing a DJ's low-cut couldn't do
+    bars[47] = dict(BREAK, other=0.1, loudness=0.4)
+    grid, feats = make(bars)
+    assert [d.visible for d in fd(feats, grid)] == [True]
+
+
 # ---------------------------------------------------------------- energy
 
 def test_energy_curve_is_per_bar_smoothed_and_bounded():
@@ -880,3 +996,61 @@ def test_a_sliver_opening_a_song_never_takes_the_last_songs_kind():
     song_of = ["s1"] * 24 + ["s2"] * 26
     # the 2 groove bars open song 2: they join its build, not song 1's drop
     assert sections(lab, song_of) == [("build", 8), ("drop", 16), ("build", 10), ("drop", 16)]
+
+
+# ---------------------------------------------------------------- audit N6, N7
+
+def many_tracks(lengths, seed=7, spread=0.3):
+    rng = np.random.default_rng(seed)
+    tone, cuts = [], []
+    for n in lengths:
+        base = rng.normal(0, 1, 25)
+        tone += [list(base + spread * rng.standard_normal(25)) for _ in range(n)]
+        cuts.append(len(tone))
+    return tone, cuts[:-1]
+
+
+def test_song_bounds_finds_every_change_in_a_long_set_of_uneven_tracks():
+    # N6: the summed similarity of a song grows with the square of its length, so two songs merged
+    # into one long one outscored the two apart and changes went missing (37 of 59 on ideal data)
+    lengths = [64, 180, 96, 48, 200, 120, 72, 160, 56, 144, 88, 190, 64, 110, 76, 150]
+    tone, cuts = many_tracks(lengths)
+    found = [i for i, c in song_bounds(section_feats(len(tone), tone=tone)) if c >= SONG_SURE]
+    assert len(found) == len(cuts)
+    assert all(any(abs(c - f) <= 2 for f in found) for c in cuts)
+
+
+def test_song_bounds_does_not_split_a_track_at_its_own_sections():
+    # one track whose breakdown sounds a little unlike its groove, then another track: one boundary
+    rng = np.random.default_rng(5)
+    a, b = rng.normal(0, 1, 25), rng.normal(0, 1, 25)
+    a2 = a + 0.4 * rng.normal(0, 1, 25)
+    tone = [list(x + 0.3 * rng.standard_normal(25)) for x in [a] * 48 + [a2] * 16 + [a] * 48 + [b] * 112]
+    found = [i for i, c in song_bounds(section_feats(len(tone), tone=tone)) if c >= SONG_SURE]
+    assert len(found) == 1 and abs(found[0] - 112) <= 2
+
+
+def test_the_tone_similarity_is_kept_per_analysis_and_never_a_bars_by_bars_matrix(monkeypatch):
+    # N7: 2 GB at 3 hours, rebuilt five times per song-map edit
+    import tracemalloc
+
+    from setcut.analysis import structure as ST
+
+    tone, _ = many_tracks([120] * 40)  # 4800 bars: 2.5 hours; bars x bars float64 would be 184 MB
+    feats = section_feats(len(tone), tone=tone)
+    ST._TONE_CACHE.clear()
+    ST._BOUNDS_CACHE.clear()
+    tracemalloc.start()
+    first = song_bounds(feats)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 60e6
+    assert len([c for _, c in first if c >= SONG_SURE]) == 39
+    calls = []
+    real = ST._Tone.__init__
+    monkeypatch.setattr(ST._Tone, "__init__", lambda self, x: calls.append(1) or real(self, x))
+    monkeypatch.setattr(ST, "_song_bounds", lambda *a: calls.append(2) or [])
+    again = [f.model_copy() for f in feats]  # the same analysis loaded again
+    assert song_bounds(again) == first and ST.song_bounds_k(again, 40) is not None and calls == []
+    parts(again, Grid(), [])  # the sections ask for it too
+    assert calls == []

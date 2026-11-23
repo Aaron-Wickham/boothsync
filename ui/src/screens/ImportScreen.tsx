@@ -2,9 +2,10 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { Health } from "../api/types";
-import CameraCard from "../components/CameraCard";
+import type { Camera, Health, Job } from "../api/types";
+import CameraCard, { roleUnset } from "../components/CameraCard";
 import MasterPanel from "../components/MasterPanel";
+import { useSteadyStats } from "../components/useSteadyStats";
 import SetFolderDrop from "../components/SetFolderDrop";
 import TracklistPanel from "../components/TracklistPanel";
 import { describeError, ENGINE_LOST_COPY } from "../lib/errors";
@@ -24,13 +25,35 @@ const openJobs = () => {
   if (btn && btn.getAttribute("aria-expanded") !== "true") btn.click();
 };
 
+/** A camera added with Add camera that nobody touched: still empty, still on the name and role it was made with. */
+export function abandoned(projectId: string, c: Camera, madeLabel: string, jobs: Job[]): boolean {
+  return c.recordings.length === 0 && c.label === madeLabel && roleUnset(projectId, c) && !jobs.some((j) => j.target === c.id);
+}
+const pendingKey = (projectId: string) => `setcut:new-cameras:${projectId}`;
+function readPending(projectId: string): Map<string, string> {
+  try {
+    const v: unknown = JSON.parse(window.localStorage.getItem(pendingKey(projectId)) ?? "[]");
+    return new Map(Array.isArray(v) ? (v as [string, string][]).filter((x) => Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string") : []);
+  } catch {
+    return new Map();
+  }
+}
+function writePending(projectId: string, ids: Map<string, string>) {
+  try {
+    if (ids.size) window.localStorage.setItem(pendingKey(projectId), JSON.stringify([...ids]));
+    else window.localStorage.removeItem(pendingKey(projectId));
+  } catch {
+    /* storage blocked: an untouched camera is still removed on leaving, just not after a closed window */
+  }
+}
+
 /** A stage's dot: done (all of them), review (some need the DJ), else running. */
 const stageTone = (done: number, total: number, review = 0) => (review > 0 ? "review" : total > 0 && done >= total ? "done" : total === 0 ? "idle" : "running");
 
 export default function ImportScreen() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
-  const stats = useJobStats(jobs, project);
+  const stats = useSteadyStats(useJobStats(jobs, project));
   const r = readiness(project, jobs);
   const step = nextStep(project, jobs, stats.etaMin);
   const reasonId = useId();
@@ -60,12 +83,39 @@ export default function ImportScreen() {
   const [focusCam, setFocusCam] = useState<string | null>(null);
   const clearFocus = useCallback(() => setFocusCam(null), []);
 
+  // cameras added here and never touched (no footage, name or role): removed again on leaving Import
+  const untouched = useRef(new Map<string, string>());
+  const latest = useRef({ project, jobs, refetch });
+  latest.current = { project, jobs, refetch };
+  useEffect(() => {
+    const pid = project.id;
+    const sweep = (ids: Map<string, string>) => {
+      const { project: p, jobs: js, refetch: again } = latest.current;
+      const gone = [...ids].filter(([id, label]) => {
+        const c = p.cameras.find((x) => x.id === id);
+        return !!c && abandoned(pid, c, label, js);
+      });
+      if (!gone.length) return;
+      void Promise.allSettled(gone.map(async ([id]) => api.deleteCamera(pid, id))).then(() => again().catch(() => {}));
+    };
+    // one left by a window that closed on Import: cleared on the next visit
+    sweep(readPending(pid));
+    writePending(pid, new Map());
+    const added = untouched.current; // the same Map for the screen's life: what was added by the time it leaves
+    return () => {
+      sweep(added);
+      writePending(pid, new Map());
+    };
+  }, [project.id]);
+
   async function addCamera() {
     if (adding || readOnly) return;
     setAdding(true);
     setAddError(null);
     try {
       const cam = await api.addCamera(project.id);
+      untouched.current.set(cam.id, cam.label);
+      writePending(project.id, untouched.current);
       await refetch();
       setFocusCam(cam.id);
     } catch (e) {
@@ -124,7 +174,7 @@ export default function ImportScreen() {
           e.preventDefault();
           live.current.go();
         }
-      } else if (e.key === "A" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
+      } else if (e.shiftKey && e.code === "KeyA" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
         e.preventDefault();
         void live.current.addCamera();
       }
@@ -136,6 +186,8 @@ export default function ImportScreen() {
   const noCameras = project.cameras.length === 0;
   // the set folder's list is up: it is the one way forward, so the manual parts and the header's own button wait
   const [planShown, setPlanShown] = useState(false);
+  // the folder's list stays up after a part of it failed (the project is no longer empty then), so Try again has it
+  const [planOpen, setPlanOpen] = useState(false);
   // a new set: the folder drop is the way in (its button is the amber one)
   const fresh = noCameras && !project.master_audio;
   // the set folder picked in New project (router state): sorted straight away by SetFolderDrop
@@ -249,7 +301,7 @@ export default function ImportScreen() {
         </p>
       )}
 
-      {fresh && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} />}
+      {(fresh || planOpen) && <SetFolderDrop project={project} readOnly={readOnly} onChanged={refetch} initialFolder={setFolder} onPlanShown={setPlanShown} onOpen={setPlanOpen} />}
       {!(planShown && fresh) && (
       <div className={`import-layout${project.master_audio ? " with-side" : ""}`}>
         <div className="stack-lg import-main">

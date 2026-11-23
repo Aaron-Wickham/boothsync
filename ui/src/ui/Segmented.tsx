@@ -14,7 +14,32 @@ export interface RadioOption<T> {
 }
 
 /** `.segmented` radiogroup with arrow-key movement; a choice is applied at once (it commits on release). */
-export function Segmented<T extends string | number | boolean | null>({ label, options, value, onChange, disabled, describedBy, size = "md", dataSpace }: { label: string; options: RadioOption<T>[]; value: T; onChange: (v: T) => void; disabled?: boolean; describedBy?: string; size?: "sm" | "md"; dataSpace?: string }) {
+export function Segmented<T extends string | number | boolean | null>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+  describedBy,
+  size = "md",
+  dataSpace,
+  inherited,
+}: {
+  label: string;
+  options: RadioOption<T>[];
+  value: T;
+  onChange: (v: T) => void;
+  disabled?: boolean;
+  describedBy?: string;
+  size?: "sm" | "md";
+  dataSpace?: string;
+  /**
+   * The value shown is not this row's own choice: it follows a level above (a section following the whole set, a
+   * camera following its mount). It is marked quietly, an underline with no fill, so only a value chosen here is
+   * ever filled and a row never shows two highlighted states.
+   */
+  inherited?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const move = (e: React.KeyboardEvent, i: number) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return; // ⌥→ etc. belong to global shortcuts
@@ -35,7 +60,7 @@ export function Segmented<T extends string | number | boolean | null>({ label, o
   const none = !options.some((o) => o.value === value);
   const firstOn = options.findIndex((o) => !o.disabled);
   return (
-    <div className={size === "sm" ? "segmented sm" : "segmented"} role="radiogroup" aria-label={label} aria-describedby={describedBy} ref={ref}>
+    <div className={`segmented${size === "sm" ? " sm" : ""}${inherited ? " inherited" : ""}`} role="radiogroup" aria-label={label} aria-describedby={describedBy} ref={ref}>
       {options.map((o, i) => (
         <button
           key={String(o.value)}

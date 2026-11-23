@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client";
-import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
+import type { AnalysisData, EditRange, EditSettings, EditSettingsPatch, EditView, EffectSetting, EffectSettings, EffectSettingsPatch, PartKind, PartRate, Project, Shot, ShotOp, ShotPlan } from "../api/types";
 import { energyPatch, kindPatch, rangePatch, setMixPatch, songPatch, type KindChange, type SectionChange, type SongChange } from "./cutsEdit";
 import { settingsLabel } from "./edit";
 import { cutLabel, kindName, sectionName } from "./ladder";
@@ -101,6 +101,12 @@ export interface EditActions {
   /** cuts' own Motion (null: back to what the settings say); the engine locks them */
   motionCuts: (shots: Shot[], setting: (shot: Shot) => EffectSetting | null) => void;
   say: (text: string) => void;
+  /** a cut feature of the whole set or clip (punch-ins, hero drops, strobe, pace, camera rules): the cut is made again, one undo step */
+  setCutFeature: (patch: EditSettingsPatch, ok: string, label: string) => void;
+  /** a Motion style (aim, pans, snap, pulse, into the drop): the cut is untouched, one undo step */
+  setMotionStyle: (patch: EffectSettingsPatch, ok: string, label: string) => void;
+  /** keep one of Shuffle's choices for the range (as the engine widened it), one undo step */
+  keepShuffle: (range: EditRange, seed: number, n: number) => void;
 }
 
 interface Args {
@@ -438,6 +444,23 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
     [settings],
   );
 
+  const setCutFeature = useCallback<EditActions["setCutFeature"]>((patch, ok, label) => settings(patch, ok, label), [settings]);
+  const setMotionStyle = useCallback<EditActions["setMotionStyle"]>(
+    (patch, ok, label) => {
+      run("Saving…", () => live.current.edit.setEffects(patch, label), () => ok);
+      setFxSave(true);
+    },
+    [run],
+  );
+  const keepShuffle = useCallback<EditActions["keepShuffle"]>(
+    (range, seed, n) => {
+      const all = live.current.shots;
+      const locked = shotsIn(all, range).filter((s) => s.locked).length;
+      run("Updating…", () => live.current.edit.applyShuffle(range, seed, `Shuffle ${plural(n, "cut")}`), (v) => `Shuffled: ${plural(shotsIn(v?.edit?.shots ?? [], range).length, "cut")} here now.${kept(locked)}`);
+    },
+    [run],
+  );
+
   // ---- Motion ----
   const clampFx = (x: EffectSetting): EffectSetting => ({ on: x.on, intensity: Math.min(100, Math.max(0, Math.round(x.intensity))) });
   const words = (x: EffectSetting) => `Motion ${presetName(x).toLowerCase()}`;
@@ -550,9 +573,9 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
   return useMemo(
     () => ({
       blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate,
-      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say,
+      toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setCutFeature, setMotionStyle, keepShuffle,
       setKind: setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts,
     }),
-    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
+    [blocked, busy, generating, changed, genFail, saveFail, motionPartial, generate, updateEdit, rerollAll, rerollRange, retryGenerate, toggleLock, toggleLockKey, projectId, retrySave, lock, unlock, setCamera, askUnlock, unlockAsk, confirmUnlock, cancelUnlock, setEnergy, setPlan, setRatios, setPart, fxSave, motionSet, motionKind, motionSong, motionSections, motionCuts, say, setCutFeature, setMotionStyle, keepShuffle, setKindV, setSong, setRange, rerollMany, setLength, moveEdge, split, mergeNext, opFail, opTick, handCuts],
   );
 }

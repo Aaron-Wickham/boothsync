@@ -8,11 +8,14 @@
   "updateFeed": "https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json",
   "scripts": {
     "start": "npm --prefix ../ui run build && electron .",
-    "pack": "npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir --config electron-builder.repo.js",
+    "pack": "node scripts/write-licences.js && npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir --config electron-builder.repo.js",
     "install-local": "npm run pack && node scripts/install-local.js",
-    "dist": "npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
+    "dist": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/write-engine-json.js bundled && electron-builder --config electron-builder.bundled.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
+    "dist:runtime": "node scripts/write-licences.js && npm --prefix ../ui run build && ./scripts/build-ffmpeg.sh && ./scripts/build-engine.sh && ./scripts/build-models.sh && ./scripts/smoke-engine.sh && node scripts/runtime-pack.js pack && electron-builder --config electron-builder.runtime.js && rm -rf dist/mac-arm64 && node scripts/write-engine-json.js repo",
     "test": "node --test test/",
     "feed": "node scripts/write-feed.js",
+    "licences": "node scripts/write-licences.js",
+    "smoke": "./scripts/smoke-engine.sh",
     "auto-release": "./scripts/auto-release.sh",
     "setup-auto-release": "./scripts/setup-auto-release.sh",
     "art": "electron scripts/make-art.js"

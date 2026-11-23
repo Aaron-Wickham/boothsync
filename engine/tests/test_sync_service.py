@@ -143,6 +143,28 @@ def test_running_fit_recovers_drift_over_long_recording(master900, ppm):
     json.loads(res.model_dump_json())
 
 
+@pytest.mark.parametrize("ppm", [800.0, 1500.0])
+def test_drift_wider_than_the_seed_search_is_still_synced(master900, ppm):
+    # 0.72 s and 1.35 s of drift over 900 s: what 67 and 125 ppm give over a 3 h recording (audit
+    # S5). The whole-recording match smears wider than its own exclusion zone (it used to read
+    # "music repeats"), and the first check points sit outside the seed search around the average
+    # offset (they used to be lost: 7 of 29 agreed at 1500 ppm).
+    cam = make_camera(master900, start_s=0.0, seconds=900, drift_ppm=ppm, pre_noise_s=2.0)
+    res = sync_arrays(master900, cam, SR, FPS, _noop)
+    assert res.status == "ok", res.reasons
+    assert abs(res.drift_ppm - ppm) < 5.0
+    assert abs(res.offset_s - (-2.0)) < 0.005
+    assert sum(w.inlier for w in res.windows) >= 27
+
+
+def test_repeating_music_still_warns_without_drift(master900):
+    # the smear waiver needs drift that explains it: a real repeat keeps its warning
+    loop = np.tile(master900[: 60 * SR], 8)
+    cam = make_camera(loop, start_s=120.0, seconds=100, seed=9)
+    res = sync_arrays(loop, cam, SR, FPS, _noop)
+    assert "ambiguous_match" in [r.code for r in res.reasons]
+
+
 def test_windows_outside_master_are_skipped(master900):
     # Recording starts 700 s into a 1000 s master and runs 600 s: the tail is past the master end.
     cam = make_camera(master900, start_s=700.0, seconds=290, seed=3)
@@ -226,7 +248,7 @@ def test_progress_called_per_window_and_cancel_propagates(master900):
 def test_master_cache_keyed_by_path_mtime_sr_holds_one(tmp_path, monkeypatch):
     calls: list[Path] = []
 
-    def fake_load(paths, sr=16000):
+    def fake_load(paths, sr=16000, timeline=True):
         calls.append(paths[0])
         return np.zeros(10, dtype=np.float32)
 
@@ -275,3 +297,15 @@ def test_sync_recording_end_to_end(tmp_path, video_factory):
     assert abs(res.offset_s - 42.0) < 0.001
     assert abs(res.drift_ppm) < 2.0
     json.loads(res.model_dump_json())
+
+
+def test_default_fps_is_always_a_standard_rate():
+    """Footage whose rate is written another way counts as the standard rate it is; footage at a
+    rate no edit can be built at (variable rate, a container tick rate) has no say."""
+    odd = Fps(num=2997, den=100)
+    p = _project([_rec([_media("a", fps=odd, dur=30), _media("b", fps=Fps(num=24, den=1), dur=10)])])
+    assert default_project_fps(p) == Fps(num=30000, den=1001)
+    p = _project([_rec([_media("a", fps=Fps(num=90000, den=1), dur=99), _media("b", fps=Fps(num=25, den=1), dur=1)])])
+    assert default_project_fps(p) == Fps(num=25, den=1)
+    p = _project([_rec([_media("a", fps=Fps(num=287, den=10), dur=99)])])
+    assert default_project_fps(p) == Fps(num=30, den=1)

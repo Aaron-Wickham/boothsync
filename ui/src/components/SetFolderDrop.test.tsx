@@ -82,13 +82,18 @@ describe("SetFolderDrop", () => {
     expect(region.getByRole("checkbox", { name: /Camera GOPRO 1 HERO13 Black · 2 clips/ })).toBeChecked();
     expect(region.getByRole("checkbox", { name: /Camera Clips .*looks like finished videos/ })).not.toBeChecked();
     expect(region.getByRole("checkbox", { name: /Tracks 2 track files/ })).toBeChecked();
-    expect(region.getByText(/1 long audio file left out/)).toBeInTheDocument();
+    // one short line; the full list is its tooltip and for screen readers
+    expect(region.getByText("1 long audio file left out")).toHaveAttribute("aria-hidden", "true");
+    expect(region.getByText("1 long audio file left out.")).toHaveClass("sr-only");
   });
 
   it("names the folders it skipped, and why, in one line", async () => {
     a.sortFolder.mockResolvedValue({ ...plan, skipped: [{ folder: "#013 Clips", reason: "empty" }, { folder: "Notes", reason: "no audio or video" }] });
     const { region } = await showPlan();
-    expect(region.getByText("Skipped: #013 Clips (empty), Notes (no audio or video)")).toBeInTheDocument();
+    // one fact on screen, the rest counted; the folders and why are the line's tooltip and for screen readers
+    const line = region.getByText("1 long audio file left out · +1 more");
+    expect(line.parentElement).toHaveAttribute("title", "1 long audio file left out. Skipped: #013 Clips (empty), Notes (no audio or video)");
+    expect(region.getByText("1 long audio file left out. Skipped: #013 Clips (empty), Notes (no audio or video)")).toHaveClass("sr-only");
   });
 
   it("starts the import: the master first, then each ticked camera with its files, then the tracks", async () => {
@@ -108,8 +113,47 @@ describe("SetFolderDrop", () => {
     a.importFiles.mockRejectedValueOnce(new Error("boom"));
     const { region } = await showPlan();
     await userEvent.click(region.getByRole("button", { name: "Start import" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add GOPRO 1. Add it by hand below.");
-    expect(screen.getByRole("button", { name: "Start import" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add GOPRO 1. Try again, or add it by hand below.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("Try again after a camera failed adds only what is missing: no camera twice, the made one reused", async () => {
+    const two: FolderPlan = { ...plan, cameras: [plan.cameras[0], { ...plan.cameras[1], label: "GOPRO 2", include: true }] };
+    a.sortFolder.mockResolvedValue(two);
+    // GOPRO 2 is made, but its files don't start
+    a.importFiles.mockImplementation(async (_p, id) => {
+      if (id === "c-GOPRO 2") throw new Error("boom");
+      return { id: "j" } as Job;
+    });
+    const { region } = await showPlan();
+    await userEvent.click(region.getByRole("button", { name: "Start import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't add GOPRO 2.");
+    // what went in is ticked off and can't be sent again
+    expect(region.getByRole("checkbox", { name: /Master Master\.wav.*Added/ })).toBeDisabled();
+    expect(region.getByRole("checkbox", { name: /Camera GOPRO 1 .*Added/ })).toBeDisabled();
+    expect(region.getByRole("checkbox", { name: /Camera GOPRO 2/ })).toBeEnabled();
+    expect(region.getByRole("checkbox", { name: /Tracks 2 track files.*Added/ })).toBeDisabled();
+    a.importFiles.mockResolvedValue({ id: "j2" } as Job);
+    await userEvent.click(region.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Found in/ })).toBeNull());
+    // each camera made once; the master and the tracks sent once
+    expect(a.addCamera.mock.calls.map((c) => c[1])).toEqual(["GOPRO 1", "GOPRO 2"]);
+    expect(a.importFiles.mock.calls.map((c) => c[1])).toEqual(["c-GOPRO 1", "c-GOPRO 2", "c-GOPRO 2"]);
+    expect(a.setMaster).toHaveBeenCalledTimes(1);
+    expect(a.addTrackFiles).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says while a list is up, also after a part failed, so the screen keeps it for Try again", async () => {
+    a.importFiles.mockRejectedValueOnce(new Error("boom"));
+    const open = vi.fn();
+    render(<SetFolderDrop project={project} readOnly={false} onChanged={vi.fn(() => Promise.resolve())} onOpen={open} />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose set folder…" }));
+    await screen.findByRole("region", { name: /Found in “SET 014”/ });
+    expect(open).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole("button", { name: "Start import" }));
+    await screen.findByRole("alert");
+    expect(open).toHaveBeenLastCalledWith(true);
   });
 
   it("disables Start import with nothing ticked", async () => {

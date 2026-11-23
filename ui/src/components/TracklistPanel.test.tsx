@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { Project, Tracklist } from "../api/types";
@@ -6,10 +6,11 @@ import { project } from "../test/fixtures";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn() } };
+  return { ...actual, removeTracklist: vi.fn(), restoreTracklist: vi.fn(), api: { setTracklist: vi.fn(), clearTracklist: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn(), pick: vi.fn(), addTrackFiles: vi.fn(), uploadTrackFile: vi.fn(), getAnalysis: vi.fn(), patchOverrides: vi.fn() }, music: { settings: vi.fn(), tracks: vi.fn(), importHistory: vi.fn(), findInLibrary: vi.fn(), lookup: vi.fn(), lookupState: vi.fn() } };
 });
 
-import { api } from "../api/client";
+import { api, music, removeTracklist, restoreTracklist } from "../api/client";
+import { ToastProvider } from "../ui/Toast";
 import TracklistPanel from "./TracklistPanel";
 
 const a = vi.mocked(api);
@@ -23,14 +24,26 @@ const list = (over: Partial<Tracklist> = {}): Tracklist => ({
   ...over,
 });
 const show = (p: Project, onChanged = vi.fn().mockResolvedValue(undefined)) => {
-  render(<TracklistPanel project={p} readOnly={false} onChanged={onChanged} />);
+  render(
+    <ToastProvider>
+      <TracklistPanel project={p} readOnly={false} onChanged={onChanged} />
+    </ToastProvider>,
+  );
   return onChanged;
 };
 
 const OFF = { connected: false, key_help: "https://developers.soundcloud.com/docs/api/register-app" };
+const mu = vi.mocked(music);
+const SETTINGS = {
+  learn_from_answers: true, library_folder: null as string | null, acoustid_key_set: false,
+  learning: { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, needed: 20, in_use: false, share: 0 },
+  library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: null as string | null },
+};
 beforeEach(() => {
   vi.resetAllMocks();
   a.soundcloudStatus.mockResolvedValue(OFF);
+  mu.settings.mockResolvedValue(SETTINGS);
+  mu.tracks.mockResolvedValue({ tracks: [], alignment: null });
 });
 
 const rows = () => screen.getAllByRole("listitem").map((li) => li.textContent);
@@ -75,16 +88,35 @@ describe("Tracklist", () => {
   });
 
   it("shows the saved list in order, times and names only; Edit puts it back as text with the times; Remove clears it", async () => {
-    a.clearTracklist.mockResolvedValue({ ok: true });
-    show(project({ tracklist: list({ tracks: [{ artist: "A", title: "x", t: 0 }, { artist: "B", title: "y", t: 754 }] }) }));
+    const saved = list({ tracks: [{ artist: "A", title: "x", t: 0 }, { artist: "B", title: "y", t: 754 }] });
+    vi.mocked(removeTracklist).mockResolvedValue({ ok: true, removed: saved });
+    vi.mocked(restoreTracklist).mockResolvedValue(saved);
+    show(project({ tracklist: saved }));
     expect(screen.getByRole("heading", { name: /Tracklist/ })).toHaveTextContent("Tracklist 2");
     expect(screen.getByRole("heading", { name: /Tracklist/ })).not.toHaveTextContent("Optional");
     expect(rows()).toEqual(["0:00A – x", "12:34B – y"]);
     await menuItem("Edit…");
     expect(screen.getByLabelText("Tracks or link")).toHaveValue("0:00 A – x\n12:34 B – y");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await menuItem("Remove tracklist");
-    await waitFor(() => expect(a.clearTracklist).toHaveBeenCalledWith("p1"));
+    // Remove asks first (it can't be undone): Cancel is the safe default, the confirm is the danger button
+    await menuItem("Remove tracklist…");
+    const ask = screen.getByRole("dialog", { name: "Remove the tracklist?" });
+    expect(ask).toHaveTextContent("The 2 tracks and where they play go. Songs go back to how they sound.");
+    expect(within(ask).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(removeTracklist).not.toHaveBeenCalled();
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(removeTracklist).not.toHaveBeenCalled();
+    await menuItem("Remove tracklist…");
+    const confirm = within(screen.getByRole("dialog", { name: "Remove the tracklist?" })).getByRole("button", { name: "Remove tracklist" });
+    expect(confirm).toHaveClass("danger");
+    fireEvent.click(confirm);
+    await waitFor(() => expect(removeTracklist).toHaveBeenCalledWith("p1"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // and it can be taken back: the toast's Undo puts back exactly what the engine handed over
+    expect(await screen.findByText("Tracklist removed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(restoreTracklist).toHaveBeenCalledWith("p1", saved));
   });
 
   it("says when SoundCloud left names out, and shows the engine's reason when a list is refused", async () => {
@@ -145,7 +177,7 @@ describe("Tracklist", () => {
     rerender(<TracklistPanel project={finding} readOnly={false} onChanged={vi.fn()} jobs={[job]} />);
     fireEvent.click(screen.getByRole("button", { name: "Tracklist actions" }));
     expect(await screen.findByRole("menuitem", { name: "Edit…" })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: "Remove tracklist" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Remove tracklist…" })).toBeDisabled();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const done = project({ master_audio: { path: "/m.wav" } as never, tracklist: list({ tracks: [
       { artist: "K.ONE", title: "TTML", t: null, file: "/x/ttml.mp3", found_t: 664, found_by: "file" },
@@ -205,5 +237,113 @@ describe("Tracklist", () => {
     } finally {
       delete window.multicut;
     }
+  });
+});
+
+describe("Tracklist: music sources and match confidence", () => {
+  const withMaster = (over: Partial<Project> = {}) => project({ master_audio: { path: "/m.wav", duration_s: 2000 } as never, ...over });
+
+  it("each placed track has a sure / unsure marker, and where it is heard shows on focus, rows staying one line", async () => {
+    mu.tracks.mockResolvedValue({
+      alignment: null,
+      tracks: [
+        { index: 0, name: "Fred again.. – Delilah", t: null, found_t: 5, found_end: 280, found_by: "file", score: 0.8, margin: 0.4, sure: "high", heard_spans: [[5, 280], [600, 640]], file: "/a.mp3", file_hint: null },
+        { index: 1, name: "Disclosure – Latch", t: null, found_t: 300, found_end: 500, found_by: "waveform", score: 0.4, margin: 0.02, sure: "low", heard_spans: [[300, 500]], file: null, file_hint: null },
+      ],
+    });
+    show(withMaster({ tracklist: list({ tracks: [
+      { artist: "Fred again..", title: "Delilah", t: null, found_t: 5, found_by: "file", file: "/a.mp3" },
+      { artist: "Disclosure", title: "Latch", t: null, found_t: 300, found_by: "waveform", waveform: [1] },
+    ] }) }));
+    await waitFor(() => expect(screen.getByText("sure")).toBeInTheDocument());
+    const [first, second] = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(within(first).getByTitle("Sure where it plays")).toBeInTheDocument();
+    expect(within(second).getByTitle("Not sure where it plays")).toBeInTheDocument();
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(first).toHaveAccessibleDescription("Heard 0:05–4:40, 10:00–10:40");
+    expect(second).toHaveAccessibleDescription("Heard 5:00–8:20");
+  });
+
+  it("Find in my music folder waits for a folder, with the reason beside it; Look up online shows only with a key", async () => {
+    show(withMaster());
+    const find = await screen.findByRole("button", { name: "Find in my music folder" });
+    await waitFor(() => expect(find).toBeDisabled());
+    expect(find).toHaveAccessibleDescription(/No music folder yet/);
+    expect(screen.queryByRole("button", { name: "Look up online" })).toBeNull();
+  });
+
+  it("with a folder, starts the find and follows its job; a lookup refused without the tool says why", async () => {
+    mu.settings.mockResolvedValue({ ...SETTINGS, library_folder: "/Users/me/Music", acoustid_key_set: true, lookup: { ready: true, key_set: true, fpcalc: true, detail: null } });
+    mu.findInLibrary.mockResolvedValue({} as never);
+    mu.lookup.mockRejectedValue(new ApiError(409, "lookup_unavailable", "Looking songs up needs Chromaprint's fpcalc. Install it (brew install chromaprint), then try again."));
+    const p = withMaster();
+    const { rerender } = render(
+      <ToastProvider>
+        <TracklistPanel project={p} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} />
+      </ToastProvider>,
+    );
+    const find = await screen.findByRole("button", { name: "Find in my music folder" });
+    await waitFor(() => expect(find).toBeEnabled());
+    fireEvent.click(find);
+    await waitFor(() => expect(mu.findInLibrary).toHaveBeenCalledWith("p1"));
+    const job = { id: "j1", kind: "library" as const, project_id: "p1", target: null, status: "running" as const, progress: 0.4, message: "Reading Delilah.mp3 (3 of 9)", error: null };
+    rerender(
+      <ToastProvider>
+        <TracklistPanel project={p} readOnly={false} onChanged={vi.fn().mockResolvedValue(undefined)} jobs={[job]} />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("Reading Delilah.mp3 (3 of 9) · 40%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Finding…" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Look up online" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Looking songs up needs Chromaprint's fpcalc.");
+  });
+
+  it("Import DJ history… takes a path, starts the job, and once done shows how sure the times are", async () => {
+    mu.importHistory.mockResolvedValue({} as never);
+    show(withMaster());
+    fireEvent.click(await screen.findByRole("button", { name: "Import DJ history…" }));
+    fireEvent.change(screen.getByLabelText("DJ history file"), { target: { value: "'/Users/me/set.cue'" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/set.cue" }));
+    expect(screen.queryByLabelText("DJ history file")).toBeNull();
+  });
+
+  it("Choose… opens the app's DJ-history picker (rekordbox, Serato, Traktor, CUE), not a plain file picker", async () => {
+    mu.importHistory.mockResolvedValue({} as never);
+    a.pick.mockResolvedValue({ paths: ["/Users/me/Music/rekordbox.xml"] });
+    window.multicut = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: () => "", notify: vi.fn() };
+    try {
+      show(withMaster());
+      fireEvent.click(await screen.findByRole("button", { name: "Import DJ history…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Choose…" }));
+      await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/Music/rekordbox.xml" }));
+      expect(a.pick).toHaveBeenCalledWith("history");
+    } finally {
+      delete window.multicut;
+    }
+  });
+
+  it("an online lookup shows the name it found for each song, and Use this name names that song", async () => {
+    mu.settings.mockResolvedValue({ ...SETTINGS, acoustid_key_set: true, lookup: { ready: true, key_set: true, fpcalc: true, detail: null } });
+    mu.lookupState.mockResolvedValue({ available: { ready: true, key_set: true, fpcalc: true, detail: null }, results: [
+      { song_id: "s2", start: 300, end: 500, found: { artist: "Disclosure", title: "Latch", score: 0.9, id: "r1" } },
+      { song_id: "s3", start: 500, end: 700, found: null },
+      { song_id: "s4", start: 700, end: 760.5, found: { artist: null, title: "Untitled Dub", score: 0.7, id: "r2" } },
+    ] });
+    a.patchOverrides.mockResolvedValue({} as never);
+    const changed = show(withMaster());
+    const list = await screen.findByRole("list", { name: "Names found online" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["5:00Disclosure – LatchUse this name", "11:40Untitled DubUse this name"]);
+    fireEvent.click(within(list).getByRole("button", { name: "Use this name: Disclosure – Latch" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledWith("p1", [{ op: "rename_song", t: 400, name: "Disclosure – Latch" }]));
+    expect(await within(list).findByRole("button", { name: "Named Disclosure – Latch" })).toBeDisabled();
+    expect(changed).toHaveBeenCalled();
+    expect(within(list).getByRole("button", { name: "Use this name: Untitled Dub" })).toBeEnabled();
+  });
+
+  it("a list from a DJ history says where it came from and how sure its times are, in one line", () => {
+    show(withMaster({ tracklist: list({ alignment: { format: "rekordbox_xml", offset_s: 12, confidence: "medium", anchors: 2, spread_s: 3, timed: true } }) }));
+    const line = screen.getByText("From rekordbox · times fairly sure");
+    expect(line).toHaveAttribute("title", "2 tracks placed in the set agree, within 3 s.");
   });
 });

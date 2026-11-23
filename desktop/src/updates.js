@@ -3,11 +3,13 @@
 // installs anything itself: replacing the app is the user's (drag the new one to Applications).
 //
 // The feed is a public JSON file: {"version": "0.2.0", "url": "https://…/MultiCut-0.2.0-arm64.dmg", "notes": "…"}.
-// Its address is package.json "updateFeed" (or MULTICUT_UPDATE_FEED); empty: no checking at all.
+// Its address is package.json "updateFeed" (or MULTICUT_UPDATE_FEED); empty: no checking at all. Both the
+// feed and the download it names must be https addresses in MultiCut's releases repo on GitHub.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const { app, dialog, net, shell } = require("electron");
+const { releasesUrl } = require("./rules");
 
 const FEED = process.env.MULTICUT_UPDATE_FEED || require("../package.json").updateFeed || "";
 const TIMEOUT_MS = 8000;
@@ -33,10 +35,13 @@ function compareVersions(a, b) {
   return 0;
 }
 
-/** The feed's answer, when it names a newer version with an https download page; else null. */
+/**
+ * The feed's answer, when it names a newer version whose download is in MultiCut's releases on GitHub
+ * (https, that host, that repo: a feed can't send anyone anywhere else); else null.
+ */
 function newer(feed, current) {
   if (!feed || typeof feed.version !== "string" || typeof feed.url !== "string") return null;
-  if (!/^https:\/\//.test(feed.url)) return null;
+  if (!releasesUrl(feed.url)) return null;
   return compareVersions(feed.version, current) > 0 ? feed : null;
 }
 
@@ -60,6 +65,7 @@ async function readFeed() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
+    if (!releasesUrl(FEED)) return null; // only ever MultiCut's releases
     const res = await net.fetch(FEED, { signal: ctl.signal, cache: "no-cache" });
     return res.ok ? await res.json() : null;
   } catch {

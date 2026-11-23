@@ -18,6 +18,7 @@ export function MotionControl({
   onChange,
   disabled,
   describedBy,
+  inherited,
   children,
 }: {
   /** the row's name: "Motion", or "Motion on this cut" */
@@ -31,6 +32,8 @@ export function MotionControl({
   disabled: boolean;
   describedBy?: string;
   actions?: EditActions;
+  /** the preset shown is followed from a level above, not set here: marked quietly, not filled */
+  inherited?: boolean;
   children?: ReactNode;
 }) {
   const zoomId = useId();
@@ -47,6 +50,7 @@ export function MotionControl({
           onChange={(v) => onChange(motionPick(setting, v))}
           disabled={disabled}
           describedBy={disabled ? describedBy : zoomId}
+          inherited={inherited && !mixed}
         />
       </div>
       <p id={zoomId} className="muted help motion-zoom">

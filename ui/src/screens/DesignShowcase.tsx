@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import tokensCss from "../styles/tokens.css?raw";
 import {
-  Badge, Button, ContextMenu, Dialog, Disclosure, EmptyState, Field, IconButton, InfoTip, KeyHint, Ladder, Logo,
-  MenuButton, NextStepStrip, Notice, Panel, Popover, Progress, Segmented, Skeleton, Slider, StepTrail, Switch, Tabs,
+  Badge, Button, ChoiceTiles, ContextMenu, Dialog, Disclosure, EmptyState, Field, Icon, IconButton, InfoTip, KeyHint, Ladder, Logo,
+  MenuButton, NextStepStrip, Notice, Panel, Popover, Progress, Segmented, Skeleton, StepTrail, Switch, Tabs,
   Tour, useToast, type BadgeTone, type MenuItem,
 } from "../ui";
 
@@ -47,7 +47,7 @@ export default function DesignShowcase() {
   const toast = useToast();
   const [seg, setSeg] = useState("b");
   const [on, setOn] = useState(true);
-  const [vol, setVol] = useState(40);
+  const [tile, setTile] = useState<string | null>(null);
   const [tab, setTab] = useState("one");
   const [level, setLevel] = useState("two");
   const [dialog, setDialog] = useState(false);
@@ -109,9 +109,34 @@ export default function DesignShowcase() {
         <Switch label="Disabled switch" checked disabled onChange={() => {}} />
       </Section>
 
-      <Section title="Slider">
-        <Slider label="Volume" value={vol} min={0} max={100} onChange={setVol} withNumber valueText={`${vol} percent`} />
-        <Slider label="Disabled slider" value={20} min={0} max={100} onChange={() => {}} disabled />
+      <Section title="ChoiceTiles">
+        <div style={{ width: 320 }}>
+          <ChoiceTiles
+            label="Tile choice"
+            columns={4}
+            value={tile}
+            onChange={setTile}
+            options={[
+              { value: "wide", label: "Wide", icon: <Icon name="roleWide" size={20} /> },
+              { value: "decks", label: "Decks", icon: <Icon name="roleDecks" size={20} /> },
+              { value: "behind", label: "Behind the DJ", icon: <Icon name="roleBehind" size={20} /> },
+              { value: "off", label: "Disabled", icon: <Icon name="roleOther" size={20} />, disabled: true },
+            ]}
+          />
+        </div>
+      </Section>
+
+      {/* labels fit: the longest button, segment and chip words in the app, in a 240 px column (the narrowest panel) */}
+      <Section title="Labels fit">
+        <div className="ds-fit" data-testid="fit-240" style={{ width: 240 }}>
+          <div className="row wrap">
+            <Button>Use these settings for new projects</Button>
+            <Button variant="primary">Export to Premiere</Button>
+            <Button size="sm">Earlier bar</Button>
+            <Button size="sm">Later bar</Button>
+          </div>
+          <Segmented label="Zoom presets" size="sm" value="set" onChange={() => {}} options={[{ value: "set", label: "Set" }, { value: "song", label: "Song" }, { value: "30", label: "30 s" }, { value: "10", label: "10 s" }]} />
+        </div>
       </Section>
 
       <Section title="MenuButton">

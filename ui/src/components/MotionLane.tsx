@@ -5,6 +5,12 @@ import { selectedShots, shotSelection, type EditSelection } from "../lib/editSel
 import type { CamZoom } from "../lib/ladder";
 import { motionWedges } from "../lib/motionRow";
 import { xToTime, type View } from "../lib/timeline";
+import { DenseWedges, isDense } from "./DenseCuts";
+import { STYLE_GLYPH, STYLE_WORDS } from "../lib/effects";
+import "../styles/cutfeatures.css";
+
+/** A cut this wide (px) or more shows its Motion style's glyph. */
+const STYLE_MIN_PX = 14;
 
 export function MotionLaneHead({ label = "Motion" }: { label?: string }) {
   return (
@@ -71,11 +77,40 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onS
     onSeek(Math.min(s.end, Math.max(s.start, xToTime(x, view, widthPx))));
   };
 
+  // far zoom (audit U4): the wedges are drawn on a canvas; the tab stop and the selection stay buttons
+  const dense = isDense(wedges.length, widthPx);
+  const mounted = dense ? wedges.filter((w) => w.shot === stop || picked.has(w.shot)) : wedges;
+  const drawn = useMemo(
+    () => (dense ? wedges.map((w) => ({ left: w.left, width: w.width, styled: w.styles.length > 0, pieces: w.pieces.length ? w.pieces : [{ left: 0, width: 1, height: w.height, dir: w.dir }] })) : null),
+    [dense, wedges],
+  );
+  /** a click on a drawn wedge: the cut under the pointer */
+  const onLaneClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!dense || (e.target as Element).closest("button.motion-cut")) return;
+    const el = laneRef.current;
+    if (!el) return;
+    const x = e.clientX - el.getBoundingClientRect().left;
+    const w = wedges.find((v) => x >= v.left && x < v.left + v.width);
+    if (w) onClick(w.shot)(e as unknown as ReactMouseEvent<HTMLButtonElement>);
+  };
+
   return (
-    <div ref={laneRef} className="motion-lane" role="group" aria-label="Motion" data-testid="motion-lane">
-      {wedges.map((w) => {
+    <div
+      ref={laneRef}
+      className="motion-lane"
+      role="group"
+      aria-label="Motion"
+      data-testid="motion-lane"
+      data-dense={dense ? "true" : undefined}
+      onPointerDown={dense ? (e) => e.stopPropagation() : undefined}
+      onClick={dense ? onLaneClick : undefined}
+    >
+      {drawn && <DenseWedges wedges={drawn} widthPx={widthPx} />}
+      {mounted.map((w) => {
         const isPicked = picked.has(w.shot);
-        const name = `${w.label}${w.text ? `: ${w.text}` : ""}${w.own ? ", has its own Motion" : ""}${isPicked ? ", selected" : ""}.`;
+        const styleWords = w.styles.map((x) => STYLE_WORDS[x]).join(", ");
+        const name = `${w.label}${w.text ? `: ${w.text}` : ""}${styleWords ? ` · ${styleWords}` : ""}${w.own ? ", has its own Motion" : ""}${isPicked ? ", selected" : ""}.`;
+        const tipText = [w.text, styleWords].filter(Boolean).join(" · ");
         return (
           <button
             key={w.key}
@@ -85,17 +120,22 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onS
             tabIndex={w.shot === stop ? 0 : -1}
             aria-label={name}
             aria-current={isPicked ? "true" : undefined}
-            title={w.text || undefined}
+            title={tipText || undefined}
             // never a scrub: the click selects the cut and seeks
             onPointerDown={(e) => e.stopPropagation()}
             onClick={onClick(w.shot)}
-            onFocus={onFocus(w.text)}
+            onFocus={onFocus(tipText)}
             onBlur={() => setTip(null)}
           >
             {w.pieces.length > 0
               ? w.pieces.map((p, k) => p.height > 0 && <span key={k} className={`motion-wedge ${p.dir}`} style={{ left: `${p.left * 100}%`, width: `${p.width * 100}%`, right: "auto", height: `${Math.max(8, Math.round(p.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />)
               : w.height > 0 && <span className={`motion-wedge ${w.dir}`} style={{ height: `${Math.max(8, Math.round(w.height * 100))}%`, minHeight: 3 }} aria-hidden="true" />}
             {w.own && <span className="custom-dot" aria-hidden="true" />}
+            {w.styles.length > 0 && w.width >= STYLE_MIN_PX && (
+              <span className="style-mark" data-testid="style-mark" aria-hidden="true">
+                {STYLE_GLYPH[w.styles[0]]}
+              </span>
+            )}
           </button>
         );
       })}

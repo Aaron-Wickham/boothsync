@@ -79,3 +79,14 @@ describe("plainImportError", () => {
     expect(plainImportError("ffprobe not found", false)).toBe("Couldn't read the footage.");
   });
 });
+
+describe("timeouts (U6)", () => {
+  it("a change that ran out of time says it wasn't saved; a read says it didn't load", async () => {
+    const { ApiError } = await import("../api/client");
+    const { describeError, CHANGE_TIMEOUT_COPY, READ_TIMEOUT_COPY, ENGINE_LOST_COPY } = await import("./errors");
+    expect(describeError(new ApiError(0, "timeout", "change"), "Couldn't save.")).toBe(CHANGE_TIMEOUT_COPY);
+    expect(describeError(new ApiError(0, "timeout", "read"), "Couldn't load.")).toBe(READ_TIMEOUT_COPY);
+    expect(CHANGE_TIMEOUT_COPY).toMatch(/wasn't saved/);
+    expect(describeError(new ApiError(0, "network", "x"), "Couldn't save.")).toBe(ENGINE_LOST_COPY);
+  });
+});

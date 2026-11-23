@@ -276,3 +276,40 @@ def test_real_separation_short_loop(tmp_path, monkeypatch):
     total = sum(sf.read(str(p))[0] for p in st.paths.values())
     n = min(len(mix), len(total))
     assert np.corrcoef(mix[:n], total[:n])[0, 1] > 0.95
+
+
+def test_a_full_disk_on_the_gpu_is_not_retried_on_the_cpu(tmp_path, master, fake_demucs, monkeypatch):
+    # audit N10: only an error of the GPU itself is worth the CPU; anything else is the real cause and is raised
+    monkeypatch.setattr(models, "device", lambda: "mps")
+
+    def _apply(model, mix, dev):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(S, "_apply", _apply)
+    with pytest.raises(OSError, match="No space left"):
+        S.separate(master, tmp_path / "stems", lambda f, m="": None)
+    assert ("load", "cpu") not in fake_demucs
+
+
+def test_the_gpu_failure_behind_a_cpu_run_is_logged(tmp_path, master, fake_demucs, monkeypatch, caplog):
+    monkeypatch.setattr(models, "device", lambda: "mps")
+    real_apply = S._apply
+
+    def _apply(model, mix, dev):
+        if dev == "mps":
+            raise RuntimeError("MPS backend out of memory")
+        return real_apply(model, mix, dev)
+
+    monkeypatch.setattr(S, "_apply", _apply)
+    with caplog.at_level("WARNING"):
+        S.separate(master, tmp_path / "stems", lambda f, m="": None)
+    assert "MPS backend out of memory" in caplog.text
+
+
+def test_which_errors_are_the_gpus():
+    assert models.gpu_error(RuntimeError("MPS backend out of memory"))
+    assert models.gpu_error(NotImplementedError("The operator 'aten::x' is not currently implemented for the MPS device"))
+    assert not models.gpu_error(OSError(28, "No space left on device"))
+    assert not models.gpu_error(MemoryError())
+    assert not models.gpu_error(RuntimeError("boom"))  # ours, not torch's
+    assert not models.gpu_error(models.ModelUnavailable("offline"))

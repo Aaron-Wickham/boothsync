@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, isAborted } from "../api/client";
 import type { Framing, FramingState, PeopleState } from "../api/types";
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
+import { createEchoGate } from "./selfEcho";
+import { nextStamp } from "./stamp";
+import { useAbortScope } from "./useAbortScope";
 import { DEFAULT_FRAMING } from "./verticalWindow";
+import { supersede } from "./seq";
 
 export const FRAMING_LABEL = "Change framing";
 
-/** One undo or redo step: `snap` is each camera the change touched with its framing before it; `at` is when it was made (ms, for merging with the other histories). */
+/** One undo or redo step: `snap` is each camera the change touched with its framing before it; `at` orders it among every hook's steps (`nextStamp`: later is greater). */
 export interface FramingHistoryEntry {
   label: string;
   at: number;
@@ -35,7 +39,7 @@ export interface FramingHook {
   canRedo: boolean;
   undoLabel: string | null;
   redoLabel: string | null;
-  /** ms timestamps of the next undo / redo step's change; null when there is none. For merging with the other histories. */
+  /** the order stamps (`nextStamp`) of the next undo / redo step; null when there is none. For merging with the other histories. */
   undoAt: number | null;
   redoAt: number | null;
   refetch: () => Promise<void>;
@@ -78,6 +82,10 @@ export function useFraming(projectId: string, active = true): FramingHook {
   const staleGet = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const jobStates = useRef(new Map<string, string>());
+  /** tells the `project_changed` our own requests cause from other changes (audit U3) */
+  const [gate] = useState(() => createEchoGate());
+  /** reads end with the project they were for */
+  const read = useAbortScope(projectId);
 
   const setState = useCallback((s: FramingState) => {
     stateRef.current = s;
@@ -93,7 +101,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
       const mine = ++seq.current;
       const id = idRef.current;
       return Promise.resolve()
-        .then(() => api.getFraming(id))
+        .then(() => read(() => api.getFraming(id)))
         .then(
           (r) => {
             if (mine !== seq.current || id !== idRef.current) return;
@@ -106,13 +114,13 @@ export function useFraming(projectId: string, active = true): FramingHook {
             if (!keepError) setError(null);
           },
           (e) => {
-            if (mine !== seq.current || id !== idRef.current) return;
+            if (mine !== seq.current || id !== idRef.current || isAborted(e)) return;
             setStatus((s) => (s === "ready" ? s : "failed"));
             if (!keepError) setError(asApiError(e));
           },
         );
     },
-    [setState],
+    [setState, read],
   );
   const refetch = useCallback(() => load(false), [load]);
 
@@ -124,7 +132,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
     setNoProxy({});
     jobStates.current.clear();
     return () => {
-      seq.current++;
+      supersede(seq);
     };
   }, [projectId, setState, setStacks]);
   useEffect(() => {
@@ -135,7 +143,8 @@ export function useFraming(projectId: string, active = true): FramingHook {
     if (!onRef.current) return;
     if (e.type === "reconnected") void refetch();
     else if (e.type === "project_changed") {
-      if (e.project_id === idRef.current) void refetch();
+      // our own change's echo: its answer was the whole framing state
+      if (e.project_id === idRef.current && !gate.isOwn()) void refetch();
     } else if (e.type === "job" && e.job.kind === "people" && e.job.project_id === idRef.current) {
       // the people state follows the jobs: refetch on each state change, not each tick
       if (jobStates.current.get(e.job.id) === e.job.status) return;
@@ -173,7 +182,7 @@ export function useFraming(projectId: string, active = true): FramingHook {
       for (const [cam, part] of Object.entries(patch)) drawn[cam] = { ...(drawn[cam] ?? DEFAULT_FRAMING), ...part };
       setState({ ...prev, framing: drawn });
       try {
-        const r = await api.patchFraming(id, patch);
+        const r = await gate.track(() => api.patchFraming(id, patch));
         if (id !== idRef.current) return false;
         seq.current++;
         setState(r);
@@ -186,18 +195,18 @@ export function useFraming(projectId: string, active = true): FramingHook {
         setState(prev);
         const err = asApiError(e);
         setError(err);
-        if (err.status === 409) void load(true);
+        if (err.status === 409 || err.code === "timeout") void load(true);
         return false;
       }
     },
-    [load, setState],
+    [load, setState, gate],
   );
 
   const set = useCallback(
     (cameraId: string, patch: Partial<Framing>, label = FRAMING_LABEL) =>
       enqueue((id) =>
         patchNow(id, { [cameraId]: patch }, (prev) => {
-          const entry: FramingHistoryEntry = { label, at: Date.now(), snap: pick(prev, [cameraId]) };
+          const entry: FramingHistoryEntry = { label, at: nextStamp(), snap: pick(prev, [cameraId]) };
           setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
         }),
       ),

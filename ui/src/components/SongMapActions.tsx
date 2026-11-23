@@ -11,6 +11,7 @@ import { ClipAction, clipMenuItem } from "./ClipAction";
 import ConfirmDialog from "./ConfirmDialog";
 import { NameField, type NameFocus } from "./NameField";
 import { useLayer } from "../ui/layers";
+import { ChoiceTiles } from "../ui/ChoiceTiles";
 import { ContextMenu as UiContextMenu, MenuButton, type MenuItem as UiMenuItem } from "../ui/Menu";
 
 const SPLIT_BLOCKED = "Move the playhead into this song to split it.";
@@ -178,19 +179,27 @@ function partMenu(p: EffectivePart, c: EditCtx, at?: number): MenuItem[] {
   const t = at ?? c.now();
   const split = t > p.start && t < p.end ? edits.splitPart(a, p, t) : null;
   const del = edits.deletePart(a, p);
+  // the panel shows the type as tiles, always in view (PartActions): only the right-click menu, which has no
+  // panel beside it, still opens them (as a palette of tiles, never a list of checked items)
+  const type: MenuItem[] =
+    at === undefined
+      ? []
+      : [
+          {
+            label: "Type ▸",
+            edit: true,
+            tiles: "Section type",
+            run: () => {}, // the tiles open instead
+            submenu: KINDS.map((k) => ({
+              label: kindWord(k),
+              edit: true,
+              checked: k === p.kind,
+              run: () => k !== p.kind && c.onEdit(edits.setPartKind(p, k)),
+            })),
+          },
+        ];
   return [
-    {
-      label: "Type ▸",
-      edit: true,
-      tiles: "Section type",
-      run: () => {}, // the tiles open instead
-      submenu: KINDS.map((k) => ({
-        label: kindWord(k),
-        edit: true,
-        checked: k === p.kind,
-        run: () => k !== p.kind && c.onEdit(edits.setPartKind(p, k)),
-      })),
-    },
+    ...type,
     {
       label: "Split here",
       edit: true,
@@ -347,7 +356,7 @@ export function PanelMenu({ items, readOnly, reason, label = "Item actions" }: {
   );
 }
 
-/** Head ⋯ menu items: Undo / Redo (each naming its step), Reset edits…, Free stem cache (its result shows under it, the menu stays open). */
+/** Head ⋯ menu items: Undo / Redo (each naming its step), Reset edits…, Free up disk space (its result shows under it, the menu stays open). */
 export function useHeadMenuItems(p: {
   undoLabel: string | null;
   redoLabel: string | null;
@@ -367,7 +376,7 @@ export function useHeadMenuItems(p: {
     try {
       setStemsNote(await p.onFreeStems());
     } catch (e) {
-      setStemsNote(describeError(e, "Couldn't free the stem cache."));
+      setStemsNote(describeError(e, "Couldn't free the space."));
     } finally {
       setBusy(false);
     }
@@ -376,7 +385,8 @@ export function useHeadMenuItems(p: {
     { label: p.undoLabel ? `Undo ${p.undoLabel}` : "Undo", disabled: !p.undoLabel || p.readOnly, onSelect: p.onUndo },
     { label: p.redoLabel ? `Redo ${p.redoLabel}` : "Redo", disabled: !p.redoLabel || p.readOnly, onSelect: p.onRedo },
     { label: "Reset edits…", danger: true, disabled: !p.canReset || p.readOnly, onSelect: p.onReset },
-    { label: "Free stem cache", keep: true, disabled: busy || !!p.stemsBlocked, hint: stemsNote ?? p.stemsBlocked ?? undefined, onSelect: () => void free() },
+    // "stem cache" is our word, not the DJ's: it frees disk space (the split-out drums, bass and vocals the analysis keeps)
+    { label: "Free up disk space", keep: true, disabled: busy || !!p.stemsBlocked, hint: stemsNote ?? p.stemsBlocked ?? undefined, onSelect: () => void free() },
   ];
   // a fresh menu: the last result is not shown again
   return { items, onOpen: () => setStemsNote(null) };
@@ -424,12 +434,12 @@ function MoveBeat({ label, range, c }: { label: string; range: [number, number];
 
 function Nudges({ item, c }: { item: Resolved; c: EditCtx }) {
   return (
-    <div className="row nudge">
-      <button type="button" className="btn" aria-label="Move one bar earlier" onClick={() => nudge(c, item, -1)}>
-        ◀ 1 bar
+    <div className="row wrap nudge">
+      <button type="button" className="btn" aria-label="Move one bar earlier" title="Move one bar earlier (or drag it on the song map)" onClick={() => nudge(c, item, -1)}>
+        Earlier bar
       </button>
-      <button type="button" className="btn" aria-label="Move one bar later" onClick={() => nudge(c, item, 1)}>
-        1 bar ▶
+      <button type="button" className="btn" aria-label="Move one bar later" title="Move one bar later (or drag it on the song map)" onClick={() => nudge(c, item, 1)}>
+        Later bar
       </button>
     </div>
   );
@@ -460,6 +470,11 @@ function PartActions({ p, c, focus }: { p: EffectivePart; c: EditCtx; focus: Nam
   return (
     <>
       <NameField key={`part:${p.start}`} name={p.name} placeholder={kindWord(p.kind)} focus={focus} onEscape={toStripItem} onSave={(v) => c.onEdit(edits.renamePart(p, v))} />
+      {/* what kind of section it is: tiles in view, one click, in the order the kinds come in a song */}
+      <div className="stack-tight part-type">
+        <h3 className="side-sub">Type</h3>
+        <ChoiceTiles<PartKind> label="Section type" columns={3} value={p.kind} options={KINDS.map((k) => ({ value: k, label: kindWord(k) }))} onChange={(k) => k !== p.kind && c.onEdit(edits.setPartKind(p, k))} />
+      </div>
       <MoveBeat label="Move beat 1 in this part" range={[p.start, p.end]} c={c} />
       {p.kind === "mix" && (
         <button

@@ -12,12 +12,16 @@ else its camera's):
   data is framed Fixed.
 Model audio track 0 is the master over the clip (the writer makes it A1/A2): up from silence over
 the first 2 frames, down to silence over the clip's fade out on the equal-power curve. With the crowd
-on (`ClipExtras`), track 1 (A3/A4) is the crowd camera's sound at the crowd gain, on the same fades.
-With colour matching on, each camera's cuts carry its Lumetri.
+on (`ClipExtras`), track 1 (A3/A4) is the crowd camera's sound at the crowd gain, on the same fades:
+one item, the bed rendered on the master's clock over the clip (export/crowd_stem.py), ramped where
+the camera's sound starts or stops inside the clip. With colour matching on, each camera's cuts carry
+its Lumetri. Frame 0 is the clip's start moved to the nearest frame of the master, so the master's
+in-point is that very moment.
 """
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -28,10 +32,13 @@ from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, follow_path, offset_px
 from setcut.edit.models import Edit, Shot
 from setcut.edit.people import PeopleAnalysis
 from setcut.export.common import (
-    Builder, MediaTable, Piece, apply_colour, colour_marker, gap_markers, held_markers, held_recording, item_name, merge_keys, Motion,
-    motion_frames, motion_of, music_markers, shot_recording, still_item, video_item, zoom_at,
+    CROWD_STEM, Builder, MediaTable, Piece, apply_colour, colour_marker, flash_transitions, gap_markers, held_markers,
+    held_recording, item_name, merge_keys, Motion, motion_frames, motion_of, music_markers, shot_recording, snap,
+    still_item, still_problems, video_item, zoom_at,
 )
-from setcut.export.fades import fade_keys, rise
+from setcut.export.crowd_ride import Ride
+from setcut.export.crowd_stem import Stem, bed_stretches, edge_gain
+from setcut.export.fades import KEY_STEP_S, fade_keys, rise
 from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from setcut.export.xmeml import write_xmeml
 from setcut.project.models import Clip, Framing, Project, Recording, framing_for
@@ -45,20 +52,31 @@ People = Callable[[str], PeopleAnalysis | None]
 @dataclass(frozen=True)
 class ClipExtras:
     """What the API measured for every clip: the crowd camera and its gain (dB; None = no crowd), and a
-    Lumetri per camera id (empty = no colour matching)."""
+    Lumetri per camera id (empty = no colour matching). `crowd_stem` is this clip's own rendered bed
+    over `clip_window` (None: named only)."""
 
     crowd_camera_id: str | None = None
     crowd_db: float | None = None
     colour: dict[str, Lumetri] = field(default_factory=dict)
+    crowd_stem: Stem | None = None
+    ride: Ride | None = None  # the crowd's level riding the music (export/crowd_ride.py); None: flat
+
+
+def clip_window(project: Project, clip: Clip) -> tuple[float, float]:
+    """The master moment of the clip sequence's frame 0 and its length in seconds: what a crowd stem covers."""
+    fps = project.settings.fps or default_project_fps(project)
+    start = snap(clip.start, fps)
+    return start, round((clip.end - start) * fps.value) / fps.value
 
 
 def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis, people: People,
                   channels: Callable[[str], int] | None = None, extras: ClipExtras | None = None,
-                  stills: Path | None = None) -> ExportSequence:
+                  stills: Path | None = None, problems: list[str] | None = None) -> ExportSequence:
     """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed); `stills`:
-    where held frames' still images are written (None: named only)."""
+    where held frames' still images are written (None: named only); `problems`: what went wrong that
+    the user should hear about is added to it."""
     fps = project.settings.fps or default_project_fps(project)
-    b = Builder(project, fps, clip.start, stills)
+    b = Builder(project, fps, snap(clip.start, fps), stills)
     duration = b.frame(clip.end)
     media = MediaTable(b.fps, channels)
     video = _video_items(b, edit.shots, clip, media, people)
@@ -68,15 +86,19 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
         if extras.colour:
             apply_colour(project, video, extras.colour)
         if extras.crowd_db is not None and extras.crowd_camera_id and master is not None:
-            crowd = _crowd_items(b, clip, master, extras.crowd_camera_id, extras.crowd_db, media)
+            crowd = _crowd_items(b, clip, master, extras.crowd_camera_id, extras.crowd_db, media, extras.crowd_stem,
+                                 project.export_settings.room_fade_s, extras.ride)
             if crowd:
                 audio.append(crowd)
+    if problems is not None:
+        problems += still_problems(b)
     markers = [colour_marker(project), *music_markers(b, a, duration, songs=False), *gap_markers(video, duration),
                *held_markers(b, edit.shots, duration)]
     markers.sort(key=lambda m: m.frame)
     return ExportSequence(
         name=clip_views([clip], a)[0].name, width=WINDOW_W, height=WINDOW_H, rate=rate_of(fps),
         duration=duration, video=[video], audio=audio, media=media.all(), markers=markers,
+        transitions=flash_transitions(edit.shots, b.frame, duration),
     )
 
 
@@ -249,23 +271,42 @@ def _master_item(b: Builder, project: Project, clip: Clip, duration: int, media:
                     params=[Param(name="level", value=1.0, keys=merge_keys(keys))])
 
 
-def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: float,
-                 media: MediaTable) -> list[ClipItem]:
-    """The crowd camera's sound over the clip at `db`, following the master's own level (its fade in and
-    fade out), so both end together."""
+def _crowd_items(b: Builder, clip: Clip, master: ClipItem, cam_id: str, db: float, media: MediaTable,
+                 stem: Stem | None = None, ramp: float = 1.0, ride: Ride | None = None) -> list[ClipItem]:
+    """The crowd over the clip at `db`: the rendered bed as one item under the master, following the
+    master's own level (its fade in and fade out), so both end together. Where the camera's sound
+    starts or stops inside the clip the level rises from and sinks to that moment over `ramp` seconds
+    (the full set's room fade), never a hard cut. Empty when the camera has no sound over the clip."""
+    t0, t1 = b.time(0), b.time(master.end)
+    stretches = [s for s in bed_stretches(b.project, cam_id) if s.b > t0 and s.a < t1]
+    if not stretches or master.end <= 0:
+        return []
+    stem = stem or CROWD_STEM
     level = min(10 ** (db / 20), LEVEL_MAX)
     keys = master.params[0].keys
-    out: list[ClipItem] = []
-    for p in b.camera_pieces(cam_id, clip.start, clip.end, need_sound=True):
-        item = ClipItem(name=item_name(p.rec.media[p.file].path), media_id=media.recording(p.rec, p.file),
-                        start=p.start, end=min(p.end, master.end), src_in=p.src_in,
-                        src_out=p.src_in + min(p.end, master.end) - p.start)
-        if item.end <= item.start:
+    last = master.end - 1
+    frames = {k.frame for k in keys if 0 <= k.frame <= last}
+    # a key every 0.1 s through each ramp, as the full set's fades are keyed
+    zones = [z for s in stretches for z in ((s.a, s.a + ramp) if s.a > t0 + 1e-9 else None,
+                                            (s.b - ramp, s.b) if s.b < t1 - 1e-9 else None) if z is not None]
+    for z0, z1 in zones:
+        w0, w1 = max(z0, t0), min(z1, t1)
+        if ramp <= 0 or w1 <= w0:
             continue
-        own = [Keyframe(frame=k.frame, value=k.value * level) for k in keys if item.start <= k.frame < item.end]
-        item.params.append(Param(name="level", value=_master_level_at(keys, item.start) * level, keys=own))
-        out.append(item)
-    return out
+        n = max(1, math.ceil((w1 - w0) / KEY_STEP_S - 1e-9))
+        frames |= {min(max(b.frame(w0 + (w1 - w0) * i / n), 0), last) for i in range(n + 1)}
+    if ride is not None:
+        frames |= {min(max(b.frame(t), 0), last) for t in ride.times(t0, t1)}
+
+    def at(frame: int) -> float:
+        rides = ride.gain(b.time(frame)) if ride is not None else 1.0
+        return min(_master_level_at(keys, frame) * level * rides * edge_gain(stretches, b.time(frame), ramp, t0, t1),
+                   LEVEL_MAX)
+
+    item = ClipItem(name=item_name(stem.path), media_id=media.stem(stem, master.end), start=0, end=master.end,
+                    src_in=0, src_out=master.end)
+    item.params.append(Param(name="level", value=at(0), keys=[Keyframe(frame=fr, value=at(fr)) for fr in sorted(frames)]))
+    return [item]
 
 
 def _master_level_at(keys: list[Keyframe], frame: int) -> float:

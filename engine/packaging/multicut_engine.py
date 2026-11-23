@@ -1,6 +1,8 @@
-"""The shared app's engine entry point (frozen by PyInstaller into resources/engine/multicut-engine).
+"""The app's engine entry point: frozen by PyInstaller into resources/engine/multicut-engine for the
+shared app, and run from source (`--source`, engine/src on PYTHONPATH) by this Mac's own copy.
 
-Same server as `uvicorn setcut.app:create_app --factory`, with the app's --host and --port.
+Same server as `uvicorn setcut.app:create_app --factory`, with the app's --host and --port, and it
+leaves when the app does.
 """
 import argparse
 import multiprocessing
@@ -23,8 +25,10 @@ def trust_macos_certificates() -> None:
 
 def exit_with_the_app() -> None:
     """The app stops the engine when it quits; if the app is killed or crashes instead, the engine would
-    keep the port and the projects. Watch the parent and leave with it."""
+    keep the port and the projects. Watch the parent and leave with it, taking along what the engine
+    started (ffmpeg): the app runs the engine as the leader of its own process group."""
     import os
+    import signal
     import threading
     import time
 
@@ -33,9 +37,87 @@ def exit_with_the_app() -> None:
     def watch() -> None:
         while os.getppid() == parent:
             time.sleep(2)
+        if os.getpgrp() == os.getpid():  # only a group of our own: never the terminal's or the app's
+            try:
+                os.killpg(os.getpgrp(), signal.SIGKILL)
+            except OSError:
+                pass
         os._exit(0)
 
     threading.Thread(target=watch, name="multicut-parent-watch", daemon=True).start()
+
+
+SELF_TEST_IMPORTS = ("numpy", "librosa", "torch", "demucs", "demucs.apply", "demucs.pretrained", "beat_this", "beat_this.inference")
+
+
+def _default_models_dir():
+    """Where the app keeps the weights beside this engine: SETCUT_BUNDLED_MODELS, else `models/` next to
+    the engine's folder (resources/engine + resources/models in the app; <key>/engine + <key>/models in
+    a runtime pack). None when neither is there."""
+    import os
+    import sys
+    from pathlib import Path
+
+    env = os.environ.get("SETCUT_BUNDLED_MODELS")
+    if env:
+        return Path(env)
+    beside = Path(sys.executable).resolve().parent.parent / "models"
+    return beside if getattr(sys, "frozen", False) and beside.is_dir() else None
+
+
+def check_safetensors(path) -> None:
+    """A .safetensors file's header: an 8-byte length, then that much JSON naming at least one tensor."""
+    import json
+    import struct
+
+    with open(path, "rb") as fh:
+        (n,) = struct.unpack("<Q", fh.read(8))
+        if not 2 <= n <= 100_000_000:
+            raise ValueError(f"header length {n} is not plausible")
+        header = json.loads(fh.read(n))
+    if not any(isinstance(v, dict) and "dtype" in v and "shape" in v for v in header.values()):
+        raise ValueError("no tensors in the header")
+
+
+def check_torch_checkpoint(path) -> None:
+    """A PyTorch checkpoint (a zip): its table of contents only, with the pickle that indexes the weights."""
+    import zipfile
+
+    with zipfile.ZipFile(path) as z:
+        if not any(name.endswith("/data.pkl") or name == "data.pkl" for name in z.namelist()):
+            raise ValueError("no data.pkl inside")
+
+
+def self_test(models=None) -> int:
+    """`--self-test`: the libraries the analysis needs import, and the bundled weights' headers read.
+    Prints one line per check and OK at the end; 1 on the first failure (`scripts/smoke-engine.sh`)."""
+    import importlib
+    from pathlib import Path
+
+    try:
+        for name in SELF_TEST_IMPORTS:
+            importlib.import_module(name)
+            print(f"import {name}: ok", flush=True)
+        folder = Path(models) if models else _default_models_dir()
+        if folder is None:
+            print("models: none beside this engine (not checked)", flush=True)
+        else:
+            if not folder.is_dir():
+                raise FileNotFoundError(f"no models folder at {folder}")
+            found = {".safetensors": 0, ".ckpt": 0}
+            for f in sorted(folder.rglob("*")):
+                if f.suffix in found and f.is_file():
+                    (check_safetensors if f.suffix == ".safetensors" else check_torch_checkpoint)(f)
+                    found[f.suffix] += 1
+                    print(f"model {f.relative_to(folder)}: ok", flush=True)
+            missing = [k for k, v in found.items() if not v]
+            if missing:
+                raise FileNotFoundError(f"no {' or '.join(missing)} weights in {folder}")
+    except Exception as exc:  # anything at all: the build must stop, saying what
+        print(f"self-test FAILED: {type(exc).__name__}: {exc}", flush=True)
+        return 1
+    print("OK", flush=True)
+    return 0
 
 
 def main() -> None:
@@ -43,8 +125,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="multicut-engine")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--source", action="store_true", help="run from the source folder: Python's own certificates")
+    parser.add_argument("--self-test", action="store_true", help="check the libraries and the bundled weights, print OK, exit")
+    parser.add_argument("--models", help="with --self-test: the models folder to check (default: the one beside the engine)")
     args = parser.parse_args()
-    trust_macos_certificates()
+    if args.self_test:
+        raise SystemExit(self_test(args.models))
+    if not args.source:
+        trust_macos_certificates()
     exit_with_the_app()
 
     import uvicorn

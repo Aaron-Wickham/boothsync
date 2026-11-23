@@ -136,3 +136,59 @@ def test_other_level_follows_the_other_stem(tmp_path):
     assert min(f[b].other for b in (9, 10)) > 0.6
     assert all(f[b].other < 0.2 for b in (2, 3, 4, 5, 14, 15, 16))
     assert all(0.0 <= f[b].other <= 1.0 for b in f)
+
+
+# ---------------------------------------------------------------- audit N2, N5
+
+def test_measuring_in_blocks_gives_the_whole_signals_numbers(tmp_path, monkeypatch):
+    # N2: the tone was measured on the whole set at once (130 MB a minute); now block by block
+    from setcut.analysis import features as F
+
+    st, grid = synth_stems(tmp_path), synth_grid()
+    whole = bar_features(st, grid)
+    monkeypatch.setattr(F, "BLOCK_S", 4.0)  # a couple of bars a block
+    monkeypatch.setattr(F, "PAD_S", 1.0)
+    blocks = bar_features(st, grid)
+    assert len(blocks) == len(whole) == BARS
+    for a, b in zip(whole, blocks):
+        for k in ("kick", "bass", "low", "vocal", "loudness", "other", "riser"):
+            assert getattr(a, k) == pytest.approx(getattr(b, k), abs=0.01), (a.bar, k)
+        assert a.vocal_rel == pytest.approx(b.vocal_rel, abs=0.1)
+        assert np.allclose(a.tone, b.tone, atol=0.02), a.bar
+
+
+def test_blocks_are_whole_bars_of_bounded_length():
+    from setcut.analysis.features import BLOCK_S, _blocks
+
+    edges = [(i + 1, i * 1.7, (i + 1) * 1.7) for i in range(400)]
+    blocks = _blocks(edges)
+    assert blocks[0][0] == 0 and blocks[-1][1] == 400
+    assert all(a[1] == b[0] for a, b in zip(blocks, blocks[1:]))
+    assert all(edges[j - 1][2] - edges[i][1] <= BLOCK_S for i, j in blocks)
+    assert len(blocks) > 5
+
+
+def test_a_level_is_the_same_db_whatever_else_the_set_holds():
+    # N5: a set's levels were stretched over its own p5-p95, so "gone" meant 19 dB under in a set with
+    # many breakdowns and 4 dB under in one with few, and one loud track moved every other track
+    from setcut.analysis.features import LEVEL_RANGE_DB, _level
+
+    def track(level, gap_db, n=200):
+        v = np.full(n, float(level))
+        v[100:108] = level - gap_db
+        return v
+
+    few = _level(track(-10.0, 12.0))  # one 12 dB cut in a set that never breaks down
+    many = track(-10.0, 12.0)
+    many[20:90] = -60.0  # the same cut in a set full of breakdowns
+    many = _level(many)
+    want = 1.0 - 12.0 / LEVEL_RANGE_DB
+    assert few[104] == pytest.approx(want, abs=0.01) and many[104] == pytest.approx(want, abs=0.01)
+    assert few[50] == pytest.approx(1.0) and many[150] == pytest.approx(1.0)
+    # a quieter track after a loud one is read against its own level, not the loud one's
+    both = _level(np.concatenate([track(-10.0, 30.0), track(-18.0, 30.0)]))
+    assert both[350] == pytest.approx(1.0, abs=0.01) and both[304] == 0.0
+    assert both[50] == pytest.approx(1.0, abs=0.01) and both[104] == 0.0
+    # but a stem that only whispers for minutes is not "present" against its own whisper
+    quiet = _level(np.concatenate([np.full(300, -10.0), np.full(300, -45.0)]))
+    assert quiet[500] == 0.0

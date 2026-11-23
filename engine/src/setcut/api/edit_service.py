@@ -24,34 +24,82 @@ from setcut.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpan
 from setcut.api.services import ApiError, Services
 from setcut.edit import store
 from setcut.edit.clip_edit import clip_inputs_hash
-from setcut.edit.effects import effects_hash, place_effects
+from setcut.edit.effects import anchors_of, effects_hash, place_effects
 from setcut.edit.picture import ensure_picture
 from setcut.edit import people as people_mod
 from setcut.edit.footage import PERSON_ROLES, CamTrack, covers, footage_tracks, most_overlap, recording_spans, recording_owner
-from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, restat
+from setcut.edit.generate import BeatGrid, alive_over, generate, reroll_range, reroll_window, restat, same_cut
 from setcut.edit.models import Edit, EditNote, Reroll, Shot
-from setcut.edit.video import VideoAnalysis, load_video
+from setcut.edit.video import VideoAnalysis, load_video, video_path
 from setcut.project.models import Clip, EditSettings, EffectSetting, EffectSettings, Project, camera_zoom
 
 EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
 UNREADABLE = {"code": "edit_unreadable",
               "text": "The saved edit could not be read. Update the edit to make a new one; the old file is kept."}
+REROLL_TRIES = 8  # seeds a range re-roll goes through until the range comes out different
+
+
+# A recording's analysis, parsed: every route here reads each one several times over (the context,
+# the footage status, the view after a change) and the files are megabytes of JSON. Kept per file
+# and read again only when the file or its proxy changed.
+_parsed: dict[tuple[str, str], tuple[tuple, Any]] = {}
+_parsed_guard = threading.Lock()
+
+
+def _stamp(path: Path, proxy: Path) -> tuple | None:
+    """What a parsed analysis depends on: the file as written and the proxy it was made from."""
+    try:
+        st = path.stat()
+        return st.st_mtime_ns, st.st_size, str(proxy), Path(proxy).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _cached(kind: str, path: Path, proxy: Path, load):
+    """`load()` unless this file was already parsed as it is now."""
+    stamp = _stamp(path, proxy)
+    if stamp is None:
+        return load()  # missing: nothing to parse, and nothing worth keeping
+    key = (kind, str(path))
+    with _parsed_guard:
+        hit = _parsed.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    value = load()
+    with _parsed_guard:
+        _parsed[key] = (stamp, value)
+    return value
+
+
+def cached_video(project_dir: Path, rec_id: str, proxy: Path) -> VideoAnalysis | None:
+    """`load_video`, parsed once per file."""
+    return _cached("video", video_path(project_dir, rec_id), proxy, lambda: load_video(project_dir, rec_id, proxy))
+
+
+def cached_people(project_dir: Path, rec_id: str, proxy: Path):
+    """`people.load_people`, parsed once per file."""
+    return _cached("people", people_mod.people_path(project_dir, rec_id), proxy,
+                   lambda: people_mod.load_people(project_dir, rec_id, proxy))
 
 
 
 def _people(c) -> dict:
-    """The people checks already made for the recordings of person cameras (dj_face, booth, ...)."""
+    """The people checks already made for the recordings (a person camera's alive reads them, every
+    camera's drop-opener presence and Motion's aim at the DJ do too)."""
     out = {}
     for cam in c.project.cameras:
-        if cam.role not in PERSON_ROLES:
-            continue
         for rec in cam.recordings:
             if rec.id in c.recs and rec.proxy_path:
-                pa = people_mod.load_people(c.project_dir, rec.id, Path(rec.proxy_path))
+                pa = cached_people(c.project_dir, rec.id, Path(rec.proxy_path))
                 if pa is not None:
                     out[rec.id] = pa
     return out
+
+def _look(c) -> dict:
+    """What Motion's styles read besides the settings: where the DJ stands per recording, each camera's role."""
+    return {"dj": anchors_of(_people(c)), "roles": {cam.id: cam.role for cam in c.project.cameras}}
+
 
 class InvalidOp(Exception):
     """`reason`: a plain-words refusal the UI can show as it is (None for a malformed op)."""
@@ -208,7 +256,7 @@ class EditService:
             for cam in project.cameras:
                 for rec in cam.recordings:
                     if rec.id in recs:
-                        videos[rec.id] = (load_video(pdir, rec.id, Path(rec.proxy_path))
+                        videos[rec.id] = (cached_video(pdir, rec.id, Path(rec.proxy_path))
                                           if rec.proxy_path else None)
         blocked = "no_analysis" if a is None else ("no_synced_camera" if not recs else None)
         bars = list(stored.features) if stored is not None else []
@@ -251,7 +299,7 @@ class EditService:
             for rid, (lo, hi) in c.recs.items():
                 if rid not in videos and hi > window[0] and lo < window[1]:
                     rec = recs_by_id[rid]
-                    videos[rid] = load_video(c.project_dir, rid, Path(rec.proxy_path)) if rec.proxy_path else None
+                    videos[rid] = cached_video(c.project_dir, rid, Path(rec.proxy_path)) if rec.proxy_path else None
             cc = replace(self._for_clip(replace(c, videos=videos), cl), clip_id=cl.id)
             if cc.legacy and edit.inputs_hash == cc.legacy:
                 self._upgrade(pid, cc)
@@ -333,11 +381,12 @@ class EditService:
         With `keep_matching`, effects that already carry the current hash are kept as they are."""
         assert c.a is not None
         cams = camera_zoom(c.project.cameras)
-        if keep_matching and edit.effects_hash == effects_hash(c.a, c.bars, c.fx, edit.shots, cams):
+        look = _look(c)
+        if keep_matching and edit.effects_hash == effects_hash(c.a, c.bars, c.fx, edit.shots, cams, **look):
             return edit
-        shots = place_effects(edit.shots, c.a, c.bars, c.fx, cams)
+        shots = place_effects(edit.shots, c.a, c.bars, c.fx, cams, **look)
         # hashed as placed: placement sets the direction a locked cut keeps
-        return edit.model_copy(update={"shots": shots, "effects_hash": effects_hash(c.a, c.bars, c.fx, shots, cams)})
+        return edit.model_copy(update={"shots": shots, "effects_hash": effects_hash(c.a, c.bars, c.fx, shots, cams, **look)})
 
     @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
@@ -363,7 +412,7 @@ class EditService:
                 if not rec.proxy_path or not Path(rec.proxy_path).is_file():
                     out[rec.id] = "no_proxy"
                     continue
-                if load_video(c.project_dir, rec.id, Path(rec.proxy_path)) is not None:
+                if cached_video(c.project_dir, rec.id, Path(rec.proxy_path)) is not None:
                     out[rec.id] = "done"
                     continue
                 mine = [j for j in jobs if j.target == rec.id]
@@ -444,7 +493,7 @@ class EditService:
 
     @staticmethod
     def _effects_stale(edit: Edit, c: Ctx) -> bool:
-        return edit.effects_hash != effects_hash(c.a, c.bars, c.fx, edit.shots, camera_zoom(c.project.cameras))
+        return edit.effects_hash != effects_hash(c.a, c.bars, c.fx, edit.shots, camera_zoom(c.project.cameras), **_look(c))
 
     def _replace_effects(self, pid: str, edit: Edit, c: Ctx) -> tuple[Edit | None, Ctx]:
         """The song map or effect settings moved since the effects were placed: place them again and
@@ -545,10 +594,35 @@ class EditService:
             elif window is not None:
                 # the range from a fresh seed, the rest as it is; the edit keeps its own seed and
                 # remembers the range, so making it again (an update) makes the same pick
-                fixed, notes = self._fixed(prev, c, window)
-                edit = self._generate(c, self._tracks(c), seed, fixed)
+                tracks = self._tracks(c)
+                wide = reroll_window(prev, window.start, window.end)
+                # an earlier re-roll inside this one's range is made over by it: forgotten, so an
+                # update doesn't replay cuts that no longer show
+                older = [r for r in prev.rerolls if wide is None
+                         or not (r.start >= wide[0] - EPS and r.end <= wide[1] + EPS)]
+                base, notes = prev, []
+                if len(older) < len(prev.rerolls):
+                    # a forgotten re-roll can reach past this range (it was widened to the shots of its
+                    # own day) and the ones after it were cut beside it: the range is re-rolled over the
+                    # edit as an update makes it without them, so an update makes this very edit again
+                    locks, notes = self._fixed(prev, c, None)
+                    base, more = self._replay(c, tracks, prev.seed, locks, older)
+                    notes = [*notes, *more]
+                fixed, more = self._fixed(base, c, window)
+                notes = [*notes, *more]
+                # a re-roll that changes nothing reads as a button that does nothing: the next seeds
+                # are tried until the range differs (a range with a single way to cut it stays)
+                tries = []
+                for k in range(REROLL_TRIES):
+                    tries.append(((seed + k) % (1 << 48), None))
+                    tries[-1] = (tries[-1][0], self._generate(c, tracks, tries[-1][0], fixed))
+                    if wide is None or not same_cut(tries[-1][1].shots, prev.shots, *wide):
+                        break
+                else:
+                    del tries[1:]  # every seed cut it the same way: the first stands
+                seed, edit = tries[-1]
                 edit = edit.model_copy(update={
-                    "seed": prev.seed, "rerolls": [*prev.rerolls, Reroll(start=window.start, end=window.end, seed=seed)]})
+                    "seed": prev.seed, "rerolls": [*older, Reroll(start=window.start, end=window.end, seed=seed)]})
                 edit.notes.extend(notes)
                 self._save_made(pid, c, edit, unreadable)
             else:
@@ -574,21 +648,27 @@ class EditService:
         assert c.a is not None
         return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, fixed,
                         inputs_hash=c.hash, span=c.span if c.clip_id is not None else None,
-                        owner=recording_owner(c.project))
+                        owner=recording_owner(c.project), bars=c.bars)
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False, *, rerolls: Sequence[Reroll] = ()) -> None:
         """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-rolled
         ranges) made again in order over those cuts from its own seed, as when it was re-rolled."""
-        tracks = self._tracks(c)
-        edit = self._generate(c, tracks, seed, fixed)
+        edit, more = self._replay(c, self._tracks(c), seed, fixed, rerolls)
+        edit = edit.model_copy(update={"seed": seed, "rerolls": list(rerolls)})
+        edit.notes.extend([*notes, *more])
+        self._save_made(pid, c, edit, unreadable)
+
+    def _replay(self, c: Ctx, tracks: list[CamTrack], seed: int, fixed: list[Shot],
+                rerolls: Sequence[Reroll]) -> tuple[Edit, list[EditNote]]:
+        """The edit made from `seed` around `fixed`, then each of `rerolls` made again in order over
+        those cuts from its own seed; and the notes of the locks the re-rolls could not keep."""
+        edit, notes = self._generate(c, tracks, seed, fixed), []
         for r in rerolls:
             kept, more = self._fixed(edit, c, Range(start=r.start, end=r.end))
             notes = [*notes, *more]
             edit = self._generate(c, tracks, r.seed, kept)
-        edit = edit.model_copy(update={"seed": seed, "rerolls": list(rerolls)})
-        edit.notes.extend(notes)
-        self._save_made(pid, c, edit, unreadable)
+        return edit, notes
 
     def _save_made(self, pid: str, c: Ctx, edit: Edit, unreadable: bool) -> None:
         edit = self._with_effects(edit, c)

@@ -1,4 +1,5 @@
 import asyncio
+import time
 import threading
 
 import pytest
@@ -268,3 +269,84 @@ def test_submit_after_shutdown_returns_a_cancelled_job():
     seen: list = []
     q.on_done(job.id, seen.append)
     assert [j.status for j in seen] == ["cancelled"]
+
+
+def test_cancel_check_raises_once_cancelled_without_reporting_progress(queue):
+    import threading
+
+    from setcut.jobs.queue import JobCancelled, cancel_check
+
+    started, go = threading.Event(), threading.Event()
+    seen = []
+
+    def body(progress):
+        check = cancel_check(progress)
+        check()  # not cancelled: nothing
+        started.set()
+        go.wait(5)
+        try:
+            check()
+        except JobCancelled:
+            seen.append("cancelled")
+            raise
+
+    job = queue.submit("sync", "p1", "r1", body)
+    assert started.wait(5)
+    queue.cancel(job.id)
+    go.set()
+    assert queue.wait(job.id, 5)
+    assert seen == ["cancelled"] and queue.get(job.id).status == "cancelled"
+    assert queue.get(job.id).progress == 0.0  # a check is not a progress report
+    cancel_check(lambda f, m: None)()  # a plain function: a no-op
+
+
+def test_import_and_sync_lanes_run_while_the_default_lane_is_full(queue):
+    import threading
+
+    gate = threading.Event()
+    blockers = [queue.submit("proxy", "p1", None, lambda p: gate.wait(10)) for _ in range(3)]
+    try:
+        imp = queue.submit("import", "p1", "cam", lambda p: None, lane="import")
+        syn = queue.submit("sync", "p1", "r1", lambda p: None, lane="sync")
+        assert queue.wait(imp.id, 5) and queue.wait(syn.id, 5)
+        assert queue.any_live(("proxy",)) and not queue.any_live(("sync", "import"))
+    finally:
+        gate.set()
+    for b in blockers:
+        assert queue.wait(b.id, 5)
+    assert not queue.any_live(("proxy",))
+
+
+def test_settled_waits_for_a_done_jobs_callbacks_and_what_they_queue():
+    """A job reads done a moment before its done callbacks queue the next one (a proxy's footage check):
+    `settled` is False through that gap, so a test (or a caller) waiting for quiet doesn't read it early."""
+    import threading
+
+    from setcut.jobs.queue import JobQueue
+
+    q = JobQueue()
+    in_cb, release, go = threading.Event(), threading.Event(), threading.Event()
+    follow: list = []
+    try:
+        first = q.submit("proxy", "p", "r", lambda progress: go.wait(5))
+
+        def cb(job):
+            in_cb.set()
+            release.wait(5)
+            follow.append(q.submit("video", "p", "r", lambda progress: None))
+
+        q.on_done(first.id, cb)
+        go.set()
+        assert in_cb.wait(5)
+        assert q.get(first.id).status == "done" and not q.settled("p") and not q.settled("p", ("proxy",))
+        assert q.settled("other")
+        release.set()
+        q.wait(first.id, 5)
+        deadline = time.monotonic() + 5
+        while not q.settled("p") and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert q.settled("p") and q.get(follow[0].id).status == "done"
+    finally:
+        go.set()
+        release.set()
+        q.shutdown()

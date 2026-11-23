@@ -15,6 +15,16 @@ RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cu
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure", "held_frame"]
 
 
+MotionStyle = Literal["punch", "aim", "pan", "snap", "pulse", "whip", "flash"]
+
+
+class MotionKey(BaseModel):
+    t: float  # master seconds
+    scale: float
+    x: float = 0.5  # the window's centre across the picture (0 = left edge)
+    y: float = 0.5  # ... and down it (0 = top edge)
+
+
 class ShotEffect(BaseModel):
     """One effect event on a shot, clipped to it. The UI evaluates the shape (ui/src/lib/effects.ts).
     A cut holding a drop past its start carries two Motion events (before the drop, from the drop)."""
@@ -25,6 +35,15 @@ class ShotEffect(BaseModel):
     amount: float  # motion: z, the zoom amount (the scale difference)
     scale_from: float | None = None  # scale at the shot's start (1.0 or 1 + amount)
     scale_to: float | None = None  # scale at the shot's end
+    # what shapes the event beyond a straight zoom about the middle (None = that plain zoom): "punch" (a
+    # punch-in's crop held), "aim" (zoom toward the DJ), "pan" (a wide drifting sideways), "snap" (a quick
+    # zoom on a drop's hit), "pulse" (a push on every beat), "whip" (a fast move into or out of a drop),
+    # "flash" (a white flash into a drop: no Motion, scale_from / scale_to None, `amount` its peak 0-1)
+    style: MotionStyle | None = None
+    # the event's path when it is more than one straight line, or the window moves: straight lines
+    # through these (time, scale, window centre x / y as fractions of the picture, 0.5 = the middle).
+    # Interpolate scale and x / y linearly; scale >= 1 and the window stays inside the picture at every key
+    keys: list[MotionKey] | None = None
 
 
 class Shot(BaseModel):
@@ -52,6 +71,9 @@ class Shot(BaseModel):
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
     # in holds still for the whole shot; None for every shot with picture
     hold: float | None = None
+    # a punch-in: a cut on the same camera to a tighter crop, this scale (1.15-1.3) held for the shot
+    # (its Motion runs on top of it, never under it); None = the camera's full picture
+    punch: float | None = None
 
     @field_validator("effects", mode="before")
     @classmethod

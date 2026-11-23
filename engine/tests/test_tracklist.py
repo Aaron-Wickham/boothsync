@@ -12,7 +12,7 @@ from setcut.analysis.effective import OpsBody, apply_ops, effective_analysis
 from setcut.app import create_app
 from setcut.project.models import AnalysisOverrides, Track, Tracklist
 from setcut.tracklist import TracklistError, make_tracklist, parse_line, parse_text, tracks_from_hydration
-from test_analysis_effective import bar_t, make_stored
+from test_analysis_effective import BAR, bar_t, make_stored
 
 
 def ops_from(*items):
@@ -261,3 +261,90 @@ def test_editing_a_list_whose_names_repeat_the_artist_keeps_where_each_track_pla
     text = "\n".join(old.name(i) for i in range(len(old.tracks)))
     new = keep_waveforms(make_tracklist(text, None), old)
     assert [(t.found_by, t.found_t, t.drops) for t in new.tracks] == [("file", 10.0, [40.0]), ("file", 100.0, [])]
+
+
+# ------------------------------------------------------------------ a list with some times (audit N8)
+
+def test_a_time_over_99_minutes_is_read():
+    t = parse_line("100:05 Bicep - Glue")
+    assert (t.artist, t.title, t.t) == ("Bicep", "Glue", 6005.0)
+    t = parse_line("2. 125:30 Overmono - So U Kno")
+    assert (t.artist, t.title, t.t) == ("Overmono", "So U Kno", 7530.0)
+
+
+def test_a_list_with_one_untimed_line_keeps_the_times_it_has():
+    # "ID - ID" has no time: the tracks around it still start where the list says, and the song
+    # without a time is cut between them by its sound
+    st = toned(make_stored(bars=192, song_bounds=(), drops=[]), split_bar=49)
+    tl = Tracklist(tracks=[Track(artist="A", title="One", t=0.0), Track(artist="ID", title="ID"),
+                           Track(artist="C", title="Three", t=bar_t(129) + 0.3)])
+    assert not tl.timed and tl.some_timed
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    assert len(eff.songs) == 3
+    assert abs(eff.songs[1].start - bar_t(49)) <= bar_t(3)  # by its sound
+    assert eff.songs[2].start == bar_t(129)  # the list's own time, on the downbeat
+    assert [s.name for s in eff.songs] == ["A – One", "ID – ID", "C – Three"]
+
+
+def test_untimed_tracks_at_either_end_share_what_the_timed_ones_leave():
+    st = toned(make_stored(bars=192, song_bounds=(), drops=[]), split_bar=145)
+    tl = Tracklist(tracks=[Track(title="First"), Track(title="Second", t=bar_t(65)), Track(title="Third"), Track(title="Fourth")])
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    assert len(eff.songs) == 4 and eff.songs[1].start == bar_t(65)
+    assert abs(eff.songs[3].start - bar_t(145)) <= bar_t(3)  # the sound changes there: the last two tracks part on it
+    assert bar_t(65) < eff.songs[2].start < eff.songs[3].start
+
+
+def test_times_that_run_backwards_down_the_list_are_not_trusted_as_anchors():
+    st = toned(make_stored(bars=192, song_bounds=(), drops=[]), split_bar=97)
+    tl = Tracklist(tracks=[Track(title="First", t=bar_t(129)), Track(title="Second"), Track(title="Third", t=bar_t(33))])
+    eff = effective_analysis(st, AnalysisOverrides(), tl)
+    assert len(eff.songs) == 3  # still that many songs, cut by their sound
+
+
+def test_the_masters_level_has_a_shape_even_when_every_second_peaks_at_full_scale():
+    # a limited master (audit N11): a full-scale click every second, loud and quiet stretches under it
+    from setcut.tracklist import master_envelope
+
+    sr = 4000
+    rng = np.random.default_rng(0)
+    y = np.concatenate([g * rng.standard_normal(10 * sr) for g in (0.3, 0.03, 0.3)]).astype(np.float32)
+    y[::sr] = 1.0
+    env = master_envelope(y, sr)
+    assert len(env) == 30
+    assert env[10:20].mean() < 0.3 * env[:10].mean()  # the quiet stretch shows; by peak it was flat
+
+
+# ------------------------------------------------------------------ every track placed by its file
+
+
+def _placed(a_end_heard: int, b_start_heard: int, **b_over):
+    return Tracklist(tracks=[
+        Track(title="A", found_t=0.0, found_end=bar_t(70), found_by="file", heard=(0.0, bar_t(a_end_heard))),
+        Track(title="B", found_t=bar_t(66), found_end=bar_t(128), found_by="file", heard=(bar_t(b_start_heard), bar_t(128)), **b_over),
+    ])
+
+
+def test_with_every_track_placed_the_song_turns_over_where_the_sound_changes_inside_their_blend():
+    """B is found from bar 66 while A plays on to bar 76: the song changes where the sound does (bar 73),
+    not where B is first found (the start of the blend)."""
+    st = toned(make_stored(song_bounds=(), drops=[]), split_bar=73)
+    eff = effective_analysis(st, AnalysisOverrides(), _placed(76, 62))
+    assert len(eff.songs) == 2 and abs(eff.songs[1].start - bar_t(73)) <= 2 * BAR
+    assert [s.name for s in eff.songs] == ["A", "B"]
+
+
+def test_with_every_track_placed_and_no_change_heard_near_the_blend_the_song_starts_where_the_one_before_ends():
+    # the sound changes at bar 20, far from where the files hand over: it isn't that change
+    st = toned(make_stored(song_bounds=(), drops=[]), split_bar=20)
+    eff = effective_analysis(st, AnalysisOverrides(), _placed(76, 62))
+    assert [s.start for s in eff.songs] == [0.0, bar_t(76)]
+
+
+def test_a_tracks_file_drop_after_the_next_track_is_found_playing_is_not_a_drop():
+    """A's file has drops at bars 33 and 68, but B is found playing from bar 66: the DJ has handed over."""
+    st = toned(make_stored(song_bounds=(), drops=[]), split_bar=73)
+    tl = _placed(76, 62)
+    tl.tracks[0].drops = [bar_t(33), bar_t(68)]
+    shown = [d.t for d in effective_analysis(st, AnalysisOverrides(), tl).drops if d.visible]
+    assert shown == [bar_t(33)]

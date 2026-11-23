@@ -62,6 +62,44 @@ def test_load_audio_chapters_sit_on_the_video_timeline(tmp_path):
     assert clicks[1] == pytest.approx(probe_file(a).duration_s, abs=0.001)
 
 
+def test_load_audio_single_file_keeps_its_audio_start_offset(tmp_path):
+    # Audio that starts 0.48 s after the picture (phones, screen recorders): a single file's audio
+    # sits on its video timeline too, as chapters' audio does (audit S3). It used to read as if it
+    # started with the picture, so the sync was 0.48 s out.
+    import subprocess
+
+    from conftest import click_track
+
+    v = make_short_audio_chapters(tmp_path)[0]  # 3.003 s of video, a click at its audio's start
+    out = tmp_path / "late.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(v), "-itsoffset", "0.48",
+                    "-i", str(v), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", str(out)], check=True)
+    assert click_track(1.0)[0] > 0
+    (click,) = onsets(load_audio([out], sr=SR), SR)
+    assert click == pytest.approx(0.48, abs=0.03)
+    # the master is an audio file: decoded as it is
+    (plain,) = onsets(load_audio([out], sr=SR, timeline=False), SR)
+    assert plain == pytest.approx(0.0, abs=0.03)
+
+
+def test_load_audio_stops_when_the_job_is_cancelled(tmp_path):
+    from setcut.jobs.queue import JobCancelled
+    from setcut.sync.audio import cancel_with
+
+    wav = make_wav(tmp_path, "long.wav", noise_bursts(120.0, 48000, seed=5))
+    calls = []
+
+    def check():
+        calls.append(1)
+        raise JobCancelled()
+
+    with pytest.raises(JobCancelled):
+        with cancel_with(check):
+            load_audio([wav], sr=SR)
+    assert len(calls) == 1  # stopped at the first chunk, not after the whole decode
+    assert len(load_audio([wav], sr=SR)) == pytest.approx(120 * SR, abs=64)  # outside: no check
+
+
 def test_envelope_rate(master):
     env = envelope(master[: 10 * SR], SR)
     assert env.dtype == np.float32

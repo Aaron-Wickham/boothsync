@@ -1,0 +1,166 @@
+"""The direct MP4 render (export/render.py): the same picture the XML describes (scale, position and zoom
+as clips_framing computes them for the app's preview), the camera's colour match, black where V1 is
+empty, the sequence's own mix as its sound, stopping cleanly; and poster frames drawn the same way."""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
+from setcut.colour_match import apply
+from setcut.export.posters import frame_score, write_poster
+from setcut.export.render import Look, RenderCancelled, piecewise, render_mp4, value_at
+from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
+
+RATE = Rate(timebase=30, ntsc=True)
+FPS = 30000 / 1001
+SX, SY = 1200, 540  # the square's centre in the source
+
+
+def _ffmpeg(*args):
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True)
+
+
+@pytest.fixture(scope="module")
+def src(tmp_path_factory):
+    d = tmp_path_factory.mktemp("render") / "#013 (Gig)"  # a "#" in the folder: ffmpeg's concat reads URLs
+    d.mkdir()
+    path = d / "src.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=black:s=1920x1080:r=30000/1001:d=6",
+            "-f", "lavfi", "-i", "sine=f=440:d=6:sample_rate=48000",
+            "-vf", f"drawbox=x={SX - 20}:y={SY - 20}:w=40:h=40:color=white:t=fill",
+            "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path))
+    gray = d / "gray.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=c=0x646464:s=1920x1080:r=30000/1001:d=2", "-c:v", "libx264", "-preset",
+            "ultrafast", "-qp", "0", "-pix_fmt", "yuv444p", str(gray))
+    return d, path, gray
+
+
+def _frame(path: Path, n: int) -> np.ndarray:
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-vf",
+                          f"select=eq(n\\,{n})", "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo",
+                          "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(out, dtype=np.uint8).reshape(WINDOW_H, WINDOW_W, 3)
+
+
+def _centre(img: np.ndarray) -> tuple[float, float]:
+    ys, xs = np.nonzero(img.mean(axis=2) > 128)
+    return float(xs.mean()), float(ys.mean())
+
+
+def _clip(path, items, duration):
+    m = Media(id="file-1", path=str(path), duration=180, width=1920, height=1080, audio_channels=2)
+    au = ClipItem(name="m", media_id="file-1", start=0, end=duration, src_in=0, src_out=duration,
+                  params=[Param(name="level", value=0.5)])
+    return ExportSequence(name="Clip", width=WINDOW_W, height=WINDOW_H, rate=RATE, duration=duration,
+                          video=[items], audio=[[au]], media=[m])
+
+
+def test_the_picture_lands_where_the_app_puts_it(src):
+    d, path, _ = src
+    s = fit(1920, 1080) * 100
+    dx0 = offset_px(0.7, 1920, 1080, 1.0)
+    dx1 = offset_px(0.7, 1920, 1080, 1.3)
+    moving = ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=10, src_out=70, params=[
+        Param(name="scale", value=s, keys=[Keyframe(frame=0, value=s), Keyframe(frame=59, value=s * 1.3)]),
+        Param(name="position", point=(dx0, 0.0), keys=[Keyframe(frame=0, point=(dx0, 0.0)), Keyframe(frame=59, point=(dx1, 0.0))])])
+    still = ClipItem(name="b", media_id="file-1", start=75, end=120, src_in=0, src_out=45,
+                     params=[Param(name="scale", value=s), Param(name="position", point=(0.0, 0.0))])
+    seq = _clip(path, [moving, still], 120)
+    seen = []
+    res = render_mp4(seq, d / "out.mp4", lambda i: None, progress=lambda f, m: seen.append(f))
+    assert res.path.is_file() and res.frames == 120 and seen[-1] == 1.0
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(res.path)],
+                                     capture_output=True, text=True).stdout)["streams"]
+    v = next(x for x in info if x["codec_type"] == "video")
+    a = next(x for x in info if x["codec_type"] == "audio")
+    assert (v["width"], v["height"], int(v["nb_frames"])) == (WINDOW_W, WINDOW_H, 120)
+    assert abs(float(a["duration"]) - float(v["duration"])) < 0.05
+    # where the square should be: the frame's centre + Position + (its place in the source - the source's centre) * Scale
+    for n, scale, dx in ((0, s, dx0), (59, s * 1.3, dx1)):
+        cx, cy = _centre(_frame(res.path, n))
+        assert cx == pytest.approx(WINDOW_W / 2 + dx + (SX - 960) * scale / 100, abs=3)
+        assert cy == pytest.approx(WINDOW_H / 2 + (SY - 540) * scale / 100, abs=3)
+    assert _frame(res.path, 66).max() < 20  # V1 empty there: black
+    cx, _ = _centre(_frame(res.path, 90))
+    assert cx == pytest.approx(WINDOW_W / 2 + (SX - 960) * s / 100, abs=3)
+
+
+def test_the_colour_match_is_the_compare_views_sum(src):
+    d, _, gray = src
+    lum = Lumetri(temperature=40.0, tint=0.0, exposure=0.5)
+    m = Media(id="file-1", path=str(gray), duration=60, width=1920, height=1080, audio_channels=0)
+    item = ClipItem(name="g", media_id="file-1", start=0, end=10, src_in=0, src_out=10,
+                    params=[Param(name="scale", value=fit(1920, 1080) * 100)], lumetri=lum)
+    seq = ExportSequence(name="g", width=WINDOW_W, height=WINDOW_H, rate=RATE, duration=10, video=[[item]], media=[m])
+    res = render_mp4(seq, d / "gray-out.mp4", lambda i: Look(lumetri=i.lumetri))
+    got = _frame(res.path, 3)[900:1000, 500:600].reshape(-1, 3).mean(axis=0)
+    plain = render_mp4(seq, d / "gray-plain.mp4", lambda i: None)
+    base = _frame(plain.path, 3)[900:1000, 500:600].reshape(-1, 3).mean(axis=0)
+    want = apply(base[None, None] / 255, lum)[0, 0] * 255
+    assert got == pytest.approx(want, abs=5)  # within 2 %: two 8-bit YUV round trips
+    assert got[0] > base[0] + 10  # warmer and brighter, visibly
+
+
+def test_a_stopped_render_leaves_nothing(src):
+    d, path, _ = src
+    item = ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=0, src_out=60,
+                    params=[Param(name="scale", value=fit(1920, 1080) * 100)])
+    with pytest.raises(RenderCancelled):
+        render_mp4(_clip(path, [item], 60), d / "stopped.mp4", lambda i: None, cancel=lambda: True)
+    assert not list(d.glob("stopped*")) and not list(d.glob("multicut-render-*"))
+
+
+def test_piecewise_expression_matches_straight_lines():
+    pts = [(0, 10.0), (30, 40.0), (50, 40.0), (59, 22.0)]
+    expr = piecewise(pts)
+    for n in (0, 15, 30, 40, 55, 59, 80):
+        got = eval(expr.replace("if(", "_if(").replace("lt(", "_lt("), {"_if": lambda c, a, b: a if c else b,  # noqa: S307
+                                                                          "_lt": lambda a, b: a < b, "n": n})
+        assert got == pytest.approx(value_at(pts, n))
+
+
+def test_a_poster_is_the_sharp_frame_not_the_black_one(src, tmp_path):
+    d, path, _ = src
+    s = fit(1920, 1080) * 100
+    items = [ClipItem(name="a", media_id="file-1", start=0, end=30, src_in=0, src_out=30, params=[Param(name="scale", value=s)])]
+    seq = _clip(path, items, 120)  # frames 30+ are empty
+    out = write_poster(seq, 0, lambda i: None, tmp_path / "p.jpg", tmp_path)
+    assert out is not None and out.stat().st_size > 1000
+    assert frame_score(np.zeros((10, 10))) == 0.0
+    assert write_poster(seq, 60, lambda i: None, tmp_path / "none.jpg", tmp_path) is None  # nothing on V1 there
+
+
+def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_original(src, tmp_path):
+    from setcut.export.posters import score_command, write_posters
+    from setcut.export.render import Look, frame_command
+
+    d, path, _ = src
+    s = fit(1920, 1080) * 100
+    items = [ClipItem(name="a", media_id="file-1", start=0, end=60, src_in=30, src_out=90,
+                      params=[Param(name="scale", value=s)], rec_id="r1")]
+    seq = _clip(path, items, 120)
+    lut = tmp_path / "log.cube"
+    looks = lambda i: Look(lut=lut)  # noqa: E731
+    cmd = score_command(seq, 15, looks, tmp_path, lambda item, m: ("/p/r1.mp4", 100.0))
+    assert cmd[cmd.index("-i") + 1] == "/p/r1.mp4"
+    assert abs(float(cmd[cmd.index("-ss") + 1]) - (100.0 + 45 / FPS)) < 1e-4  # the file's start in the proxy
+    assert "lut3d" not in cmd[cmd.index("-filter_complex") + 1]  # the proxy has the LUT in it
+    assert cmd[-5:] == ["-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    own = score_command(seq, 15, looks, tmp_path)
+    assert own[own.index("-i") + 1] == str(path) and "lut3d" in own[own.index("-filter_complex") + 1]
+    graph = frame_command(seq, 15, lambda i: None, tmp_path, tmp_path / "x.jpg", 480)[-8]
+    h = 2 * round(WINDOW_H * 480 / WINDOW_W / 2)
+    assert f"s=480x{h}" in graph and "scale=480:" not in graph  # composed small, not drawn big and shrunk
+
+    jobs = [(seq, 0, tmp_path / f"p{n}.jpg") for n in range(3)] + [(seq, 70, tmp_path / "none.jpg")]
+    made = write_posters(jobs, lambda i: None, tmp_path, lambda item, m: (str(path), -1.0))
+    assert made[:3] == [tmp_path / f"p{n}.jpg" for n in range(3)] and made[3] is None
+    img = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                          str(made[0])], capture_output=True, text=True).stdout.strip()
+    w = min(1920, WINDOW_W)
+    assert img == f"{w},{2 * round(WINDOW_H * w / WINDOW_W / 2)}"

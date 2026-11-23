@@ -83,12 +83,14 @@ describe("audition player", () => {
     expect([c.loop, c.loopStart, c.loopEnd]).toEqual([true, 0, 4]);
   });
 
-  it("plays the master in both ears when there is no camera clip", async () => {
+  it("plays one clip straight to the output, so a stereo preview (Hear it) keeps both channels", async () => {
     const p = createAuditionPlayer();
-    await p.start({ masterUrl: "/audio?source=master", cameraUrl: null, loop: false });
+    await p.start({ masterUrl: "/export/preview?which=crowd", cameraUrl: null, loop: false });
     const ctx = created[0];
     expect(ctx.sources).toHaveLength(1);
-    expect(ctx.sources[0].connections.map((x) => x[2])).toEqual([0, 1]);
+    // no merger: its one-channel inputs would fold a stereo WAV to mono
+    expect(ctx.mergers).toHaveLength(0);
+    expect(ctx.sources[0].connections).toEqual([[ctx.destination, 0, 0]]);
   });
 
   it("keeps the master clip's response headers (the export preview's X-Window-Start), cached clips too", async () => {

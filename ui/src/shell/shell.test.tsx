@@ -18,10 +18,11 @@ vi.mock("../api/client", async (orig) => {
       getPremiere: vi.fn(async () => ({ installed: false, name: null })),
     },
     subscribe: vi.fn(),
+    removeProject: vi.fn(),
   };
 });
 
-import { api, subscribe } from "../api/client";
+import { api, removeProject, subscribe } from "../api/client";
 import App from "../App";
 import { Tour } from "../ui/Tour";
 import AppFrame from "./AppFrame";
@@ -296,6 +297,29 @@ describe("project menu", () => {
     expect(where()).toBe("/");
   });
 
+  it("Remove from MultiCut… asks first (the folder and footage stay), then forgets it and goes home", async () => {
+    vi.mocked(removeProject).mockResolvedValue({ ok: true, folder: "/Sets/p1" });
+    const user = userEvent.setup();
+    renderAt();
+    await user.click(await projectButton());
+    const btn = within(card()).getByRole("button", { name: "Remove from MultiCut…" });
+    expect(btn).toHaveClass("danger");
+    await user.click(btn);
+    expect(screen.queryByRole("dialog", { name: "Project" })).toBeNull(); // the confirm takes over from the card
+    const confirm = screen.getByRole("dialog", { name: "Remove #012 Warehouse from MultiCut?" });
+    expect(confirm).toHaveTextContent("Its folder and footage stay where they are.");
+    expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(removeProject).not.toHaveBeenCalled();
+    expect(where()).toBe("/p/p1/import");
+    await user.click(await projectButton());
+    await user.click(within(card()).getByRole("button", { name: "Remove from MultiCut…" }));
+    vi.mocked(api.listProjects).mockResolvedValue([summary("p2", "#013 Boiler", "2026-11-12T12:00:00")]);
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removeProject).toHaveBeenCalledWith("p1"));
+    await waitFor(() => expect(where()).toBe("/"));
+  });
+
   it("says so when the list can't load", async () => {
     vi.mocked(api.listProjects).mockRejectedValue(new Error("down"));
     const user = userEvent.setup();
@@ -531,9 +555,10 @@ describe("help menu", () => {
     renderAt();
     await screen.findByText("#012 Warehouse");
     expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
+    // Import has a tour, so Help is a menu here (with only the shortcut sheet to offer it opens the sheet directly)
     const help = screen.getByRole("button", { name: "Help" });
     expect(help).toHaveTextContent("?");
-    expect(help).toHaveAttribute("title", "Help (?)");
+    await waitFor(() => expect(help).toHaveAttribute("title", "Help (?)"));
     await userEvent.click(help);
     const menu = screen.getByRole("menu", { name: "Help" });
     // Import offers its own tour; screens without one list only the shortcuts

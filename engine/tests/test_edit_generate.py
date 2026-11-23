@@ -81,8 +81,9 @@ def real(shots):
 
 def no_repeats(shots):
     # a held frame is a still, not a camera choice: the camera it comes from may play next to it
+    # a punch-in is the same camera at another crop: a cut all the same
     shots = [s for s in shots if s.recording_id is not None and s.hold is None]
-    return all(x.camera_id != y.camera_id or x.end != y.start for x, y in zip(shots, shots[1:]))
+    return all((x.camera_id, x.punch) != (y.camera_id, y.punch) or x.end != y.start for x, y in zip(shots, shots[1:]))
 
 
 def picture_everywhere(e, recs):
@@ -326,7 +327,7 @@ def test_grid_contract_randomised():
         tracks, recs = rig(a, cams)
         ratios = {f"c{i}": int(rng.integers(0, 100)) for i in range(ncam) if rng.random() < 0.7}
         s = EditSettings(ratios=ratios, energy=[0.5, 1, 2][trial % 3])
-        cands = candidates(a, s)
+        cands = candidates(a, s, halves=True)  # the generator's: half-rate beats too
         allowed = {round(c.t, 9) for c in cands} | {0.0}
         forced = {round(c.t, 9) for c in cands if c.forced}
         e = generate(a, tracks, recs, s, trial, d)
@@ -362,32 +363,28 @@ def test_same_seed_identical_new_seed_differs():
 
 
 @pytest.mark.parametrize("ratios", [{"a": 60, "b": 40}, {"a": 40, "b": 60}], ids=["60-40", "40-60"])
-def test_two_cameras_reroll_varies_the_cut(ratios, monkeypatch):
+def test_two_cameras_reroll_varies_the_cut(ratios):
     """With two cameras the camera at every cut is forced, so the seed varies where cuts fall:
     Re-roll all and a range re-roll both give a different cut, at the same shares and pace."""
-    import setcut.edit.generate as G
-
     a = long_set(1200)
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
     s = EditSettings(ratios=ratios)
     key = lambda e: [(round(x.start, 6), x.camera_id) for x in e.shots]  # noqa: E731
     base = gen(a, tracks, recs, s, seed=1)
     keep = reroll_range(base, a.duration_s * 0.3, a.duration_s * 0.7)
-    edits = {}
     for seed in range(2, 7):
-        e = edits[seed] = gen(a, tracks, recs, s, seed=seed)
+        e = gen(a, tracks, recs, s, seed=seed)
         assert key(e) != key(base), seed
         assert no_repeats(e.shots)
         for c, r in ratios.items():
             assert shares(e)[c] == pytest.approx(r / 100, abs=0.05), (seed, shares(e))
+        # the same pace: shots of half, one and two rates, so the mean (not the median) is what holds
+        mean = lambda x: np.mean([beat_pos(a, y.end) - beat_pos(a, y.start) for y in x.shots])  # noqa: E731
+        assert mean(e) == pytest.approx(mean(base), rel=0.15), seed
         r = gen(a, tracks, recs, s, seed=seed, fixed=keep)
         check_valid(r, a.duration_s)
         assert key(r) != key(base), seed
         assert no_repeats(r.shots)
-    monkeypatch.setattr(G, "VARY", 0.0)
-    for seed, e in edits.items():
-        plain = gen(a, tracks, recs, s, seed=seed).stats.median_shot_beats
-        assert abs(e.stats.median_shot_beats - plain) <= 1.0, (seed, e.stats.median_shot_beats, plain)
 
 
 def _video(rid, motion):
@@ -673,14 +670,18 @@ def test_no_confident_beats_no_kicks_is_one_long_hold():
 def test_one_usable_camera_long_holds_and_a_note():
     a = long_set(1200)
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", [])])
-    e = gen(a, tracks, recs)
+    e = gen(a, tracks, recs, EditSettings(punch_ins="off"))
     check_valid(e, a.duration_s)
     assert len(e.shots) == 1 and e.shots[0].camera_id == "a"
+    # with punch-ins (the default for one camera) the one shot becomes wide and tight pieces of it
+    p = gen(a, tracks, recs)
+    check_valid(p, a.duration_s)
+    assert len(p.shots) > 10 and {x.camera_id for x in p.shots} == {"a"} and no_repeats(p.shots)
     n = [n for n in e.notes if n.code == "one_camera"]
     assert n and n[0].text == "One camera: nothing to cut between. Sync another camera to get cuts."
     # one camera with locks: still valid, locks untouched
     lock = Shot(start=50.0, end=60.0, camera_id="a", recording_id="a-r", locked=True, cut="lock", alive=0.5)
-    e = gen(a, tracks, recs, fixed=[lock])
+    e = gen(a, tracks, recs, EditSettings(punch_ins="off"), fixed=[lock])
     check_valid(e, a.duration_s)
     assert lock in e.shots and len(e.shots) == 3
 

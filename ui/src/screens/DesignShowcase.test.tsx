@@ -18,7 +18,7 @@ const open = () =>
   );
 
 const SECTIONS = [
-  "Logo", "Button", "IconButton", "Field", "Segmented", "Switch", "Slider", "MenuButton", "ContextMenu", "Popover",
+  "Logo", "Button", "IconButton", "Field", "Segmented", "Switch", "ChoiceTiles", "Labels fit", "MenuButton", "ContextMenu", "Popover",
   "Dialog", "Toast", "Notice", "Badge", "Progress", "Skeleton", "EmptyState", "KeyHint", "Panel", "Disclosure",
   "Tabs", "NextStepStrip", "Ladder", "StepTrail", "InfoTip", "Tour", "Tokens",
 ];
@@ -36,10 +36,33 @@ describe("/_design showcase", () => {
     expect(screen.getAllByRole("button").length).toBeGreaterThan(10);
     expect(screen.getAllByRole("radiogroup").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("switch").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("slider").length).toBeGreaterThan(0);
+    // no sliders and no number spinners anywhere in the system (DESIGN §9, Calm screens)
+    expect(screen.queryAllByRole("slider")).toHaveLength(0);
+    expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
     expect(screen.getAllByRole("tab").length).toBeGreaterThan(1);
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
     expect(screen.getAllByRole("img", { name: /multicut/i }).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("tiles are a radiogroup with nothing lit until one is chosen", async () => {
+    open();
+    const tiles = await screen.findByRole("radiogroup", { name: "Tile choice" });
+    expect(within(tiles).queryByRole("radio", { checked: true })).toBeNull();
+    await userEvent.click(within(tiles).getByRole("radio", { name: "Decks" }));
+    expect(within(tiles).getByRole("radio", { name: "Decks" })).toBeChecked();
+    // arrows move and choose; a tile that is off is skipped
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(within(tiles).getByRole("radio", { name: "Wide" })).toBeChecked();
+    expect(within(tiles).getByRole("radio", { name: "Disabled" })).toBeDisabled();
+  });
+
+  it("the 240 px fit sample holds the app's longest labels, each a .btn that cannot shrink or wrap", async () => {
+    open();
+    const fit = await screen.findByTestId("fit-240");
+    const labels = within(fit).getAllByRole("button").map((b) => b.textContent);
+    expect(labels).toContain("Use these settings for new projects");
+    for (const b of within(fit).getAllByRole("button")) expect(b).toHaveClass("btn");
+    expect(within(fit).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Set", "Song", "30 s", "10 s"]);
   });
 
   it("lists tokens read from tokens.css", async () => {

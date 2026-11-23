@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, CLIP_AUDIO_KEYS, isAborted, patchClipAudio } from "../api/client";
 import type { Clip, ClipCrowd, ClipOp, ClipRecord, ClipsResult } from "../api/types";
 import {
   ADD_CLIP_LABEL,
@@ -44,7 +44,7 @@ export interface ClipsHook {
   canRedo: boolean;
   undoLabel: string | null;
   redoLabel: string | null;
-  /** ms timestamps of the next undo / redo step's change; null when there is none. For merging with the other histories. */
+  /** the order stamps (`nextStamp`) of the next undo / redo step; null when there is none. For merging with the other histories. */
   undoAt: number | null;
   redoAt: number | null;
   refetch: () => Promise<void>;
@@ -58,6 +58,21 @@ export interface ClipsHook {
   crowd: ClipCrowd;
   /** Change it (drawn at once, rolled back with `error` when the engine refuses; no undo step). */
   setCrowd: (patch: Partial<ClipCrowd>) => Promise<boolean>;
+}
+
+import { createEchoGate } from "./selfEcho";
+import { nextStamp } from "./stamp";
+import { useAbortScope } from "./useAbortScope";
+import { supersede } from "./seq";
+
+/** One crowd change: the camera and level to …/clips/crowd, the sound (PA, ride, loudness) to …/export/clip-audio. */
+async function sendCrowd(id: string, patch: Partial<ClipCrowd>): Promise<ClipCrowd> {
+  const entries = Object.entries(patch);
+  const sound = Object.fromEntries(entries.filter(([k]) => CLIP_AUDIO_KEYS.includes(k))) as Partial<ClipCrowd>;
+  const crowd = Object.fromEntries(entries.filter(([k]) => !CLIP_AUDIO_KEYS.includes(k))) as Partial<ClipCrowd>;
+  if (!Object.keys(sound).length) return api.patchClipCrowd(id, crowd);
+  const first = Object.keys(crowd).length ? await api.patchClipCrowd(id, crowd) : null;
+  return { ...first, ...(await patchClipAudio(id, sound)) };
 }
 
 const NO_CROWD: ClipCrowd = { camera_id: null, level: "off", custom_db: -15 };
@@ -89,6 +104,16 @@ export function useClips(projectId: string): ClipsHook {
   const inFlight = useRef(0);
   const staleGet = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** tells the `project_changed` our own requests cause from other changes (audit U3) */
+  const [gate] = useState(() => createEchoGate());
+  /** reads end with the project they were for */
+  const read = useAbortScope(projectId);
+  /** the crowd sound as the engine last confirmed it, and the order of its requests */
+  const crowdSaved = useRef<ClipCrowd>(NO_CROWD);
+  const crowdSeq = useRef(0);
+  const crowdChain = useRef<Promise<unknown>>(Promise.resolve());
+  /** crowd requests not yet answered */
+  const crowdOut = useRef(0);
 
   const setClips = useCallback((c: Clip[]) => {
     clipsRef.current = c;
@@ -104,7 +129,7 @@ export function useClips(projectId: string): ClipsHook {
       const mine = ++seq.current;
       const id = idRef.current;
       return Promise.resolve()
-        .then(() => api.getClips(id))
+        .then(() => read(() => api.getClips(id)))
         .then(
           (r) => {
             if (mine !== seq.current || id !== idRef.current) return;
@@ -114,20 +139,24 @@ export function useClips(projectId: string): ClipsHook {
             }
             setClips(r.clips);
             if (r.crowd) {
-              crowdRef.current = r.crowd;
-              setCrowdState(r.crowd);
+              crowdSaved.current = r.crowd;
+              // a crowd change still on its way is newer than this read: its answer will set what is drawn
+              if (crowdOut.current === 0) {
+                crowdRef.current = r.crowd;
+                setCrowdState(r.crowd);
+              }
             }
             setStatus("ready");
             if (!keepError) setError(null);
           },
           (e) => {
-            if (mine !== seq.current || id !== idRef.current) return;
+            if (mine !== seq.current || id !== idRef.current || isAborted(e)) return;
             setStatus((s) => (s === "ready" ? s : "failed"));
             if (!keepError) setError(asApiError(e));
           },
         );
     },
-    [setClips],
+    [setClips, read],
   );
   const refetch = useCallback(() => load(false), [load]);
 
@@ -138,15 +167,17 @@ export function useClips(projectId: string): ClipsHook {
     outcome.current = { added: null, existing: null, error: null };
     setLast({ added: null, existing: null });
     setStacks({ undo: [], redo: [] });
+    gate.reset();
     void refetch();
     return () => {
-      seq.current++;
+      supersede(seq);
     };
-  }, [projectId, refetch, setClips, setStacks]);
+  }, [projectId, refetch, setClips, setStacks, gate]);
 
   useEngineEvents((e) => {
     if (e.type === "reconnected") void refetch();
-    else if (e.type === "project_changed" && e.project_id === idRef.current) void refetch();
+    // our own change's echo: its answer was the whole bank, nothing to ask for
+    else if (e.type === "project_changed" && e.project_id === idRef.current && !gate.isOwn()) void refetch();
   });
 
   /** One request, after every earlier one. `onDone` runs inside the request's turn so the stacks are right for the next one. */
@@ -161,7 +192,7 @@ export function useClips(projectId: string): ClipsHook {
         if (!ops.some((o) => o.op === "add_drop" || o.op === "add_span")) setLast({ added: null, existing: null });
         if (optimistic) setClips(applyClipOpsOptimistic(prev, ops));
         try {
-          const r = await api.patchClips(id, ops);
+          const r = await gate.track(() => api.patchClips(id, ops));
           if (id !== idRef.current) return false;
           seq.current++;
           setClips(r.clips);
@@ -176,7 +207,8 @@ export function useClips(projectId: string): ClipsHook {
           const err = asApiError(e);
           outcome.current = { added: null, existing: null, error: err };
           setError(err);
-          if (err.status === 409) void load(true);
+          // a 409, or a change that ran out of time (the engine may have taken it): read the bank again
+          if (err.status === 409 || err.code === "timeout") void load(true);
           return false;
         }
       };
@@ -191,12 +223,12 @@ export function useClips(projectId: string): ClipsHook {
         }
       });
     },
-    [load, setClips],
+    [load, setClips, gate],
   );
 
   const record = useCallback(
     (label: string, prev: Clip[]) => {
-      const entry: ClipHistoryEntry = { label, at: Date.now(), snap: toRecords(prev) };
+      const entry: ClipHistoryEntry = { label, at: nextStamp(), snap: toRecords(prev) };
       setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
     },
     [setStacks],
@@ -248,7 +280,7 @@ export function useClips(projectId: string): ClipsHook {
         const prev = clipsRef.current;
         setLast({ added: null, existing: null });
         try {
-          const r = await api.patchClips(id, [{ op: "restore", clips: entry.snap }]);
+          const r = await gate.track(() => api.patchClips(id, [{ op: "restore", clips: entry.snap }]));
           if (id !== idRef.current) return false;
           seq.current++;
           setClips(r.clips);
@@ -261,7 +293,7 @@ export function useClips(projectId: string): ClipsHook {
           if (id !== idRef.current) return false;
           const err = asApiError(e);
           setError(err);
-          if (err.status === 409) void load(true);
+          if (err.status === 409 || err.code === "timeout") void load(true);
           return false;
         }
       };
@@ -272,7 +304,7 @@ export function useClips(projectId: string): ClipsHook {
         setPending((n) => n - 1);
       });
     },
-    [load, setClips, setStacks],
+    [load, setClips, setStacks, gate],
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
@@ -281,29 +313,48 @@ export function useClips(projectId: string): ClipsHook {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
 
-  const setCrowd = useCallback(async (patch: Partial<ClipCrowd>) => {
-    const before = crowdRef.current;
-    const next = { ...before, ...patch };
-    crowdRef.current = next;
-    setCrowdState(next);
-    const id = idRef.current;
-    try {
-      const r = await api.patchClipCrowd(id, patch);
-      if (id === idRef.current) {
-        crowdRef.current = r;
-        setCrowdState(r);
-        setError(null);
-      }
-      return true;
-    } catch (e) {
-      if (id === idRef.current) {
-        crowdRef.current = before;
-        setCrowdState(before);
-        setError(asApiError(e));
-      }
-      return false;
-    }
-  }, []);
+  /**
+   * The crowd sound, drawn at once. Requests go out one at a time, in the order they were made, and
+   * only the newest one's answer is drawn: an older answer arriving late can't put an older setting
+   * back on screen (audit U13). When the newest fails, the last setting the engine confirmed is shown.
+   */
+  const setCrowd = useCallback(
+    (patch: Partial<ClipCrowd>): Promise<boolean> => {
+      const id = idRef.current;
+      const mine = ++crowdSeq.current;
+      const next = { ...crowdRef.current, ...patch };
+      crowdRef.current = next;
+      setCrowdState(next);
+      crowdOut.current++;
+      const send = () => gate.track(() => sendCrowd(id, patch));
+      const run = crowdChain.current.then(send, send);
+      crowdChain.current = run.catch(() => undefined);
+      return run
+        .then(
+          (r) => {
+            if (id !== idRef.current) return true;
+            crowdSaved.current = r;
+            if (mine === crowdSeq.current) {
+              crowdRef.current = r;
+              setCrowdState(r);
+              setError(null);
+            }
+            return true;
+          },
+          (e) => {
+            if (id !== idRef.current) return false;
+            if (mine === crowdSeq.current) {
+              crowdRef.current = crowdSaved.current;
+              setCrowdState(crowdSaved.current);
+            }
+            setError(asApiError(e));
+            return false;
+          },
+        )
+        .finally(() => void crowdOut.current--);
+    },
+    [gate],
+  );
 
   const topUndo = stacks.undo[stacks.undo.length - 1];
   const topRedo = stacks.redo[stacks.redo.length - 1];

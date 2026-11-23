@@ -1277,6 +1277,15 @@
         </track>
       </audio>
     </media>
+    <timecode>
+      <rate>
+        <timebase>25</timebase>
+        <ntsc>FALSE</ntsc>
+      </rate>
+      <string>00:00:00:00</string>
+      <frame>0</frame>
+      <displayformat>NDF</displayformat>
+    </timecode>
     <marker>
       <name>Colour</name>
       <comment>GOPRO 1: no LUT

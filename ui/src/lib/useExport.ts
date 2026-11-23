@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, isAborted } from "../api/client";
 import type { ExportResult, ExportSettings, ExportView } from "../api/types";
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
+import { createEchoGate } from "./selfEcho";
+import { nextStamp } from "./stamp";
+import { useAbortScope } from "./useAbortScope";
+import { supersede } from "./seq";
 
-/** One undo or redo step: `snap` is the settings to restore, `at` is when the change was made (ms, for merging with the other histories by time). */
+/** One undo or redo step: `snap` is the settings to restore, `at` orders it among every hook's steps (`nextStamp`: later is greater). */
 export interface ExportHistoryEntry {
   label: string;
   at: number;
@@ -53,6 +57,15 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   picture_fade_s: "Change the picture fade",
   room_fade_s: "Change the room fade",
   crossfade_s: "Change the crossfade",
+  crowd_remove_pa: "Change Remove the PA",
+  crowd_pa_method: "Change Remove the PA",
+  crowd_ride: "Change Ride the music",
+  loudness: "Change the loudness",
+  loudness_custom_lufs: "Change the loudness",
+  song_sequences: "Change Sequence per song",
+  multicam_sequence: "Change Multicam sequence",
+  posters: "Change Poster frames",
+  render_codec: "Change the MP4 picture",
 };
 
 const KEYS = Object.keys(EXPORT_LABELS) as (keyof ExportSettings)[];
@@ -87,6 +100,10 @@ export function useExport(projectId: string, active = true): ExportHook {
   const inFlight = useRef(0);
   const staleGet = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** tells the `project_changed` our own requests cause from other changes (audit U3) */
+  const [gate] = useState(() => createEchoGate());
+  /** reads end with the project they were for */
+  const read = useAbortScope(projectId);
 
   const setView = useCallback((v: ExportView | null) => {
     viewRef.current = v;
@@ -102,7 +119,7 @@ export function useExport(projectId: string, active = true): ExportHook {
       const mine = ++seq.current;
       const id = idRef.current;
       return Promise.resolve()
-        .then(() => api.getExport(id))
+        .then(() => read(() => api.getExport(id)))
         .then(
           (r) => {
             if (mine !== seq.current || id !== idRef.current) return;
@@ -115,13 +132,13 @@ export function useExport(projectId: string, active = true): ExportHook {
             if (!keepError) setError(null);
           },
           (e) => {
-            if (mine !== seq.current || id !== idRef.current) return;
+            if (mine !== seq.current || id !== idRef.current || isAborted(e)) return;
             setStatus((s) => (s === "ready" ? s : "failed"));
             if (!keepError) setError(asApiError(e));
           },
         );
     },
-    [setView],
+    [setView, read],
   );
   const refetch = useCallback(() => load(false), [load]);
 
@@ -130,11 +147,12 @@ export function useExport(projectId: string, active = true): ExportHook {
     setError(null);
     setStatus("loading");
     setStacks({ undo: [], redo: [] });
+    gate.reset();
     void refetch();
     return () => {
-      seq.current++;
+      supersede(seq);
     };
-  }, [projectId, refetch, setView, setStacks]);
+  }, [projectId, refetch, setView, setStacks, gate]);
 
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -149,7 +167,8 @@ export function useExport(projectId: string, active = true): ExportHook {
     const wanted = activeRef.current || !!viewRef.current?.done;
     // a first read that never answered (engine away at load) is retried on reconnect, step or not
     if (e.type === "reconnected" && (wanted || !viewRef.current)) void refetch();
-    else if (e.type === "project_changed" && e.project_id === idRef.current && wanted) void refetch();
+    // our own change's echo is skipped (its answer was the whole view), on the step or off it
+    else if (e.type === "project_changed" && e.project_id === idRef.current && !gate.isOwn() && wanted) void refetch();
   });
 
   /** One request, after every earlier one, for the project it was asked for. */
@@ -181,7 +200,7 @@ export function useExport(projectId: string, active = true): ExportHook {
   const send = useCallback(
     async (id: string, body: Partial<ExportSettings>): Promise<ExportView | null> => {
       try {
-        const r = await api.patchExport(id, body);
+        const r = await gate.track(() => api.patchExport(id, body));
         if (id !== idRef.current) return null;
         seq.current++;
         setView(r);
@@ -192,11 +211,12 @@ export function useExport(projectId: string, active = true): ExportHook {
         if (id !== idRef.current) return null;
         const err = asApiError(e);
         setError(err);
-        if (err.status === 409) void load(true);
+        // a 409, or a change that ran out of time (the engine may have taken it): read the view again
+        if (err.status === 409 || err.code === "timeout") void load(true);
         return null;
       }
     },
-    [load, setView],
+    [load, setView, gate],
   );
 
   const patch = useCallback(
@@ -206,7 +226,7 @@ export function useExport(projectId: string, active = true): ExportHook {
         const r = await send(id, partial);
         if (!r) return false;
         if (prev && KEYS.some((k) => r.settings[k] !== prev[k])) {
-          const entry: ExportHistoryEntry = { label: labelOf(partial, prev), at: Date.now(), snap: prev };
+          const entry: ExportHistoryEntry = { label: labelOf(partial, prev), at: nextStamp(), snap: prev };
           setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
         }
         return true;
@@ -246,7 +266,7 @@ export function useExport(projectId: string, active = true): ExportHook {
     async (p: { on?: boolean; reference_id?: string | null }) => {
       const id = idRef.current;
       try {
-        const r = await enqueue((pid) => api.patchColour(pid, p));
+        const r = await enqueue((pid) => gate.track(() => api.patchColour(pid, p)));
         if (id !== idRef.current) return false;
         setView(r);
         setError(null);
@@ -256,7 +276,7 @@ export function useExport(projectId: string, active = true): ExportHook {
         return false;
       }
     },
-    [enqueue, setView],
+    [enqueue, setView, gate],
   );
 
   const clearRedo = useCallback(() => {

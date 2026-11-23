@@ -20,6 +20,7 @@ import { KindTiles, Refused, Source, useLadderScope } from "../cuts/controls";
 import { Info, MotionControl, PreviewSwitch } from "./controls";
 import { LockIcon } from "../cuts/CutLevel";
 import { CameraZoomRows } from "./CameraZoom";
+import { MotionStyle } from "./Styles";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -76,7 +77,8 @@ function LevelControl({ c, r, label, onChange, onFlush, source }: { c: MotionCtx
   const shown = c.asker.shown<EffectSetting>(ASK_ID, r.setting);
   return (
     <Asked id={ASK_ID} asker={c.asker}>
-      <MotionControl label={label} setting={shown} zoom={r.zoom} onChange={onChange} onFlush={onFlush} disabled={c.disabled} describedBy={c.describedBy} actions={c.actions}>
+      {/* a level with no Motion of its own shows the one it follows, marked quietly (r.text is "" at the whole set, which follows nothing) */}
+      <MotionControl label={label} setting={shown} zoom={r.zoom} onChange={onChange} onFlush={onFlush} disabled={c.disabled} describedBy={c.describedBy} actions={c.actions} inherited={!r.own && r.text !== "" && shown === r.setting}>
         {source}
       </MotionControl>
     </Asked>
@@ -123,6 +125,7 @@ export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
       {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
       {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
       {!clip && c.project && <CameraZoomRows project={c.project} disabled={!!c.readOnly} say={c.actions.say} />}
+      <MotionStyle fx={c.fx} actions={c.actions} disabled={c.disabled} describedBy={c.describedBy} />
       {/* a clip's panel has no head of its own: its eye sits here */}
       {clip && <PreviewSwitch actions={c.actions} />}
       {/* the ⋯ menu's "Use these settings for new projects" failed: say so where it can be tried again */}

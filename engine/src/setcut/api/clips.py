@@ -53,13 +53,18 @@ def get_clips(project_id: str, svc: Services = Depends(get_services),
     return {"clips": [v.model_dump(mode="json") for v in views], "crowd": project.clip_crowd.model_dump(mode="json")}
 
 
+_CROWD_KEYS = {"camera_id", "level", "custom_db", "remove_pa", "ride", "loudness", "loudness_custom_lufs"}
+
+
 @router.patch("/crowd")
 def patch_crowd(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
-    """Body: a partial {camera_id, level, custom_db}: the crowd sound every clip gets. 400 invalid_body (a camera
-    without sound too). Answers the new setting."""
+    """Body: a partial {camera_id, level, custom_db, remove_pa, ride, loudness, loudness_custom_lufs}: the
+    crowd and the sound every clip gets (PATCH .../export/clip-audio still sets the last four on their own).
+    400 invalid_body (a camera without sound too). Answers the new setting."""
     svc.store.project_dir(project_id)
-    if not isinstance(body, dict) or set(body) - {"camera_id", "level", "custom_db"}:
-        raise ApiError(400, {"error": "invalid_body", "detail": "Send an object with any of: camera_id, level, custom_db."})
+    if not isinstance(body, dict) or set(body) - _CROWD_KEYS:
+        raise ApiError(400, {"error": "invalid_body",
+                             "detail": f"Send an object with any of: {', '.join(sorted(_CROWD_KEYS))}."})
     out: dict = {}
 
     def apply(p: Project) -> None:

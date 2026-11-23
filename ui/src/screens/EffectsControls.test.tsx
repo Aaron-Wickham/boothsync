@@ -125,9 +125,9 @@ describe("Motion section", () => {
     expect((await motion()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "Low", "Medium", "High"]);
     expect(await opt("Medium")).toBeChecked();
     expect(e.getAllByTestId("fx-motion")).toHaveLength(1);
-    expect(e.getByText("In and out · up to 6% on drops")).toBeInTheDocument();
+    expect(e.getByText("In and out · up to 6% per 8 beats on drops")).toBeInTheDocument();
     expect(e.queryByRole("slider")).toBeNull();
-    expect(e.queryByRole("switch")).toBeNull();
+    expect(e.queryByRole("switch", { name: "Motion" })).toBeNull(); // Motion is presets; the switches are the Style group's
     expect(await eye()).toHaveAttribute("aria-checked", "true");
   });
 
@@ -241,11 +241,14 @@ describe("Use these settings for new projects", () => {
     return within(panel).getByRole("menuitem", { name: /Use these settings for new projects/ });
   };
 
-  it("is in the ⋯ menu, not the panel; it saves and says Saved for new projects.", async () => {
+  it("is in Motion's ⋯ menu, which holds no Cuts actions; it saves and says Saved for new projects.", async () => {
     a.saveDefaultsFromProject.mockResolvedValue({ energy: 1, effects: FX } as never);
     renderScreen();
     expect((await effects()).queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
-    fireEvent.click(await menuItem());
+    const item = await menuItem();
+    // the Motion panel's menu: re-rolling, unlocking and the camera mix belong to Cuts
+    for (const cutsOnly of ["Re-roll all", "Unlock all cuts…", "Reset camera mix"]) expect(screen.queryByRole("menuitem", { name: cutsOnly })).toBeNull();
+    fireEvent.click(item);
     await waitFor(() => expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1"));
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects."));
   });

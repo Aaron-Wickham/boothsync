@@ -30,8 +30,10 @@ a.btn, .brand { text-decoration: none; }
 .btn {
   height: var(--ctl-h); padding: 0 var(--sp-3);
   background: var(--surface-2); color: var(--text);
-  border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  border: 1px solid var(--control-edge); border-radius: var(--r-sm);
   font: 500 var(--fs-md)/1 var(--font-ui); cursor: pointer;
+  /* a label always fits: one line, never squeezed under its words; the row around it wraps instead */
+  white-space: nowrap; flex-shrink: 0;
   transition: background var(--t-fast), border-color var(--t-fast);
 }
 .btn:hover:not(:disabled) { background: var(--surface-3); }
@@ -47,7 +49,7 @@ a.btn, .brand { text-decoration: none; }
 .input {
   height: var(--ctl-h); padding: 0 var(--sp-2);
   background: var(--bg); color: var(--text);
-  border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  border: 1px solid var(--control-edge); border-radius: var(--r-sm);
   font: 400 var(--fs-md) var(--font-ui);
 }
 .input:focus-visible { border-color: var(--accent); outline-offset: 0; }
@@ -185,7 +187,7 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .shortcuts td:first-child { flex: none; min-width: 56px; }
 .shortcuts td:last-child { min-width: 0; }
 .shortcuts kbd { display: inline-block; font-family: var(--font-mono); font-size: var(--fs-xs); padding: 1px 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--surface-2); white-space: nowrap; }
-.app-bar .help-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); padding: 0; border-radius: var(--r-pill); border: 1px solid var(--border-strong); justify-content: center; font-weight: 600; }
+.app-bar .help-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); padding: 0; border-radius: var(--r-pill); border: 1px solid var(--control-edge); justify-content: center; font-weight: 600; }
 kbd { font: 500 var(--fs-sm) var(--font-mono); padding: 0 var(--sp-1); background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
 
 /* ---- Projects home ---- */
@@ -265,6 +267,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .divider::after { content: ""; position: absolute; inset: 0 calc(50% - 0.5px); background: var(--border); transition: background var(--t-fast); }
 .divider:hover::after { background: var(--text-muted); }
 .divider:focus-visible::after { background: var(--accent); }
+/* keyboard focus on a divider: the full ring, inside its own 12px so nothing clips it */
+.divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 .sync-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .sync-table th {
   position: sticky; top: 0; z-index: var(--z-1); background: var(--surface); /* sticks inside the scrolling list */
@@ -326,7 +330,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .sk-split { margin-top: var(--sp-4); }
 .sk-frame { width: min(100%, var(--proxy-max-w)); aspect-ratio: 16 / 9; }
 .sk-wave { height: var(--wave-h); width: 100%; }
-.btn.ghost[aria-pressed="true"] { color: var(--text); background: var(--surface-2); border-color: var(--border-strong); }
+.btn.ghost[aria-pressed="true"] { color: var(--text); background: var(--surface-2); border-color: var(--control-edge); }
 .frame-box.seeking video { opacity: var(--disabled-opacity); }
 .sub-row { align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .jump .btn { height: auto; min-height: var(--hit-min); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
@@ -385,17 +389,18 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tile:hover .tile-max, .tile:focus-within .tile-max, .tile-max:focus-visible { opacity: 1; }
 .transport {
   position: sticky; top: var(--appbar-h); z-index: var(--z-transport);
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-height: var(--transport-h); padding: 0 var(--sp-3); margin-bottom: var(--sp-2);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--transport-h); padding: 0 var(--sp-2); margin-bottom: var(--sp-2);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
 }
-.transport .tc { font-size: var(--fs-lg); font-weight: 500; }
+.transport .tc { font-size: var(--fs-md); font-weight: 500; }
 .transport .fps, .transport-note { font-size: var(--fs-sm); }
 .play-btn { min-width: var(--ctl-h); padding: 0; }
-/* one row at 1024 px: the zoom slider gives way first */
-.transport .zoom { margin-left: auto; flex: 1 1 auto; min-width: 0; justify-content: flex-end; gap: var(--sp-1); }
-.transport .zoom-slider { flex: 1 1 48px; width: auto; min-width: 48px; max-width: 120px; } /* starts small so the row never wraps; grows into what is left */
+/* the right-hand group: zoom presets, lane height, Fit, Layout (it wraps as a group when the row runs out) */
+.transport .zoom { margin-left: auto; flex: 1 1 auto; min-width: 0; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-1); }
+.transport .zoom-presets { flex: none; }
 .transport .chip-toggle, .transport .btn { white-space: nowrap; }
-.zoom-slider { accent-color: var(--text-muted); }
+.transport .lane-density { gap: var(--sp-1); }
+.transport .segmented .btn { padding-inline: calc(var(--sp-2) - 2px); }
 .inline-btn { height: auto; padding: 0 var(--sp-1); font-size: inherit; color: var(--text); text-decoration: underline; }
 .inline-btn.check-next { padding: 2px 6px; min-height: 22px; border-radius: var(--r-sm); color: var(--text-muted); }
 .inline-btn.check-next:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
@@ -480,11 +485,22 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .lane-head-note .muted { white-space: nowrap; }
 
 /* ---- Song map (Phase 2a; spec docs/superpowers/specs/2026-11-16-setcut-ui-phase2a-ux.md) ---- */
-.tl-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-rows: minmax(var(--side-min-h), auto); gap: var(--sp-2); align-items: stretch; }
-.tl-body.solo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
-/* On Drops the step's panel sits beside the timeline, so the picture gives way and that panel ends above the fold:
-   576px is the chrome around it (app bar, strip, transport, a --side-min-h panel, gaps). Set per step, never per
-   selection, so selecting a cut never resizes the picture. */
+/* The timeline steps' workspace (audit U14): the picture, the transport and the timeline in one column; the step's
+   panel (stacked over the song map's or the cut's when one shows) in the other, the window's height, so its settings
+   never squeeze into a box beside the picture. The panel column sticks under the app bar while the page scrolls. */
+.tl-work { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--side-w); align-items: start; }
+.tl-work.solo { grid-template-columns: minmax(0, 1fr); }
+.tl-main { min-width: 0; }
+.tl-work > .ws-side-slot, .tl-work > .ws-rail-side {
+  position: sticky; top: calc(var(--appbar-h) + var(--sp-4));
+  height: calc(100dvh - var(--appbar-h) - 2 * var(--sp-4)); min-height: var(--side-min-h);
+}
+.tl-work > .ws-divider-v { align-self: stretch; }
+/* after an export the hand-off sits under the settings, never over all of them (1100 × 700): it scrolls past 40% */
+.tl-work .export-panel .export-foot { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
+/* On Drops the picture gives way to the song map and the drop lines, which are the step's work: 576px is the
+   chrome under it (app bar, strip, transport, the rows). Set per step, never per selection, so selecting a cut never
+   resizes the picture. */
 .tl-screen.tight {
   --grid-max-h: clamp(200px, calc(100dvh - 576px), 55dvh);
   --program-max-h: clamp(200px, calc(100dvh - 576px), 45dvh);
@@ -621,6 +637,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none;
 }
 .menu.context-menu { position: fixed; right: auto; min-width: calc(5 * var(--sp-6)); }
+/* the right-click "Camera…": the cut's camera tiles at the pointer (never a pick-one submenu) */
+.popover.cut-camera-pop { position: fixed; right: auto; z-index: var(--z-popover); box-shadow: var(--shadow-pop); border-radius: var(--r-md); }
 .save-state.danger-text, .danger-text { color: var(--danger); }
 .save-state .inline-btn.danger-text { color: var(--danger); }
 .name-field { display: flex; flex-direction: column; font-size: var(--fs-sm); }
@@ -692,7 +710,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* the Cuts row (Phase 4b): the selected cut's edge handles (accent, not a button), the drag readout, the focus tip */
 .cut-edge { position: absolute; top: 0; bottom: 0; width: var(--hit-min); transform: translateX(-50%); cursor: ew-resize; touch-action: none; z-index: var(--z-5); }
 .cut-edge::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); border-radius: var(--r-pill); background: var(--accent); }
-.cut-edge:hover::before, .cut-edge.dragging::before { width: 5px; }
+.cut-edge:hover::before, .cut-edge.dragging::before, .cut-edge:focus-visible::before { width: 5px; }
+/* a cut edge takes keyboard focus (← → move it a beat): the ring sits inside the lane, which clips anything outside */
+.cut-edge:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 .edge-readout {
   position: absolute; top: var(--shot-edge); transform: translateX(-50%); padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap;
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); pointer-events: none; z-index: var(--z-5);
@@ -705,7 +725,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 /* ---- Generator controls, shot inspector, part additions (Phase 2b) ---- */
 .edit-panel { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }
-.tl-top .edit-panel { align-self: stretch; } /* the row is as tall as the video; the panel scrolls inside it */
 .edit-panel .panel-head { flex: none; }
 .edit-panel .side-title { font-size: var(--fs-lg); font-weight: 600; }
 .edit-panel p, .tl-side .panel-body p { margin: 0; }
@@ -725,7 +744,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 /* ---- Effects controls (Phase 2c) ---- */
 .switch { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-min); padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; text-align: left; }
-.switch-track { position: relative; flex: none; width: var(--switch-w); height: var(--switch-h); box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-3); }
+.switch-track { position: relative; flex: none; width: var(--switch-w); height: var(--switch-h); box-sizing: border-box; border: 1px solid var(--control-edge); border-radius: var(--r-md); background: var(--surface-3); }
 .switch-knob { position: absolute; top: var(--switch-inset); left: var(--switch-inset); width: var(--switch-knob); height: var(--switch-knob); border-radius: var(--r-sm); background: var(--text-muted); transition: transform var(--t-fast); }
 .switch[aria-checked="true"] .switch-track { background: var(--text); border-color: var(--text); }
 .switch[aria-checked="true"] .switch-knob { background: var(--bg); transform: translateX(calc(var(--switch-w) - var(--switch-travel))); }
@@ -812,6 +831,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* the Motion row: one button per cut, its wedge's height the zoom size; a click selects the cut */
 .motion-head { height: var(--motion-lane-h); }
 .motion-lane { position: relative; height: var(--motion-lane-h); border-bottom: 1px solid var(--border); background: var(--bg); overflow: hidden; }
+/* far zoom (audit U4): the Cuts and Motion rows draw their cuts here; only the tab stop and the selection are buttons over it */
+.dense-cuts { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.motion-lane[data-dense="true"] { cursor: pointer; }
 .tl-row[data-row="motion"][data-size="short"] :is(.motion-head, .motion-lane) { height: var(--motion-lane-short-h); }
 .motion-cut {
   position: absolute; top: 0; bottom: 0; padding: 0; border: 0; border-right: 1px solid var(--border); background: transparent; cursor: pointer;
@@ -844,7 +866,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tl-cams[data-size="line"] .block { top: 0; bottom: 0; padding: 0; border: 0; border-radius: 1px; background: var(--cam-color, var(--border-strong)); }
 .tl-cams[data-size="line"] .block > * { display: none; }
 /* Undo / Redo and the Show toggles on the transport */
-.transport-history .btn { padding: 0 var(--sp-2); }
+.transport-history { gap: 0; }
+.transport-history .btn { padding: 0; }
 .transport-shows { gap: var(--sp-3); }
 .transport-check { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-min); font-size: var(--fs-sm); color: var(--text-muted); cursor: pointer; white-space: nowrap; }
 .transport-check input { accent-color: var(--text); margin: 0; }
@@ -970,6 +993,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .colour-cam { gap: var(--sp-2); min-height: var(--ctl-h); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .colour-cam + .colour-cam { border-top: 1px solid var(--border); }
 .colour-cam-name { width: 72px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Compare cameras: the 16 measured moments as a strip of small pictures; the lit one has the selection's amber edge */
+.colour-moments { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-1); }
+.colour-moment { aspect-ratio: 16 / 9; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--text-muted); border: 1px solid var(--control-edge); border-radius: var(--r-sm); font-size: var(--fs-xs); cursor: pointer; }
+.colour-moment img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.colour-moment:hover { border-color: var(--text-muted); }
+.colour-moment[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.colour-moment:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dialog:has(.colour-compare) { width: min(900px, calc(100vw - 2 * var(--sp-4))); }
 .colour-compare .segmented { flex: none; }
 .colour-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
@@ -1044,7 +1074,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .card-name { font-weight: 600; font-size: var(--fs-md); line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; text-overflow: clip; overflow-wrap: anywhere; min-width: 0; }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .card-when { font-size: var(--fs-xs); white-space: nowrap; flex: none; }
-.card.offline { opacity: 0.55; }
+/* the card dims, its Locate… row does not: the one thing to do here reads at full strength */
+.card.offline > :not(.card-locate) { opacity: 0.55; }
 .card.offline .thumb img { filter: grayscale(1); }
 .card-path { font-size: var(--fs-xs); color: var(--text-muted); padding: 0 var(--sp-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-grid.sk { margin-top: var(--sp-6); }
@@ -1123,10 +1154,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .settings-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .settings-row .term { min-width: 88px; }
 .settings-group { padding-block: var(--sp-3); }
-.settings-state { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.settings-state { display: inline-flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }
 .settings-state .dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: none; background: var(--st-offline); }
 .settings-state.tone-ok .dot { background: var(--st-ok); }
 .settings-state.tone-review .dot { background: var(--st-review); }
+.settings-state.tone-failed .dot { background: var(--st-failed); }
 .settings-saved { font-size: var(--fs-sm); }
 .settings-foot { text-align: center; font-size: var(--fs-sm); margin: 0; }
 .settings-row .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1201,14 +1233,11 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .master-format-row > .muted { width: 84px; font-size: var(--fs-sm); }
 .segmented.sm { flex-wrap: wrap; }
 .cam-pic-wrap { position: relative; }
-.cam-role-tag { position: absolute; left: var(--sp-2); top: var(--sp-2); height: var(--ctl-h-sm); padding: 0 var(--sp-3); border-radius: var(--r-pill); border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); background: color-mix(in srgb, var(--bg) 78%, transparent); color: var(--text); font: 500 var(--fs-sm) var(--font-ui); cursor: pointer; }
-.cam-role-tag:hover:not(:disabled) { border-color: var(--accent); }
-.cam-role-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cam-role-new { position: absolute; left: var(--sp-2); top: var(--sp-2); }
-.cam-pic.none + .cam-role-tag, .cam-pic.none ~ .cam-role-new { position: static; margin: var(--sp-2) var(--sp-3) 0; }
-.role-palette { display: grid; grid-template-columns: repeat(3, minmax(112px, max-content)); gap: var(--sp-2); padding: var(--sp-1); }
-.role-tile { justify-content: center; white-space: normal; max-width: 200px; min-height: var(--ctl-h); height: auto; line-height: 1.25; padding-block: var(--sp-1); text-align: center; overflow-wrap: anywhere; }
-.role-tile[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--selected-bg); }
+/* the camera's role: icon tiles on the card, always in view; a quiet prompt until one is picked */
+.cam-role-body { padding-block: var(--sp-2); }
+.cam-role-prompt { margin: 0; font-size: var(--fs-sm); }
+.cam-role-add { align-self: flex-start; }
+.cam-role-body .cam-role-input { width: 100%; }
 .cam-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; height: auto; }
 .cam-foot .cam-label { font-size: var(--fs-md); margin: 0; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; text-overflow: clip; overflow-wrap: anywhere; min-width: 0; }
 .cam-rename { color: var(--text-muted); padding: 0 var(--sp-1); }
@@ -1232,8 +1261,6 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .cam-grid > .cam-add { grid-column: 1 / -1; min-height: 0; flex-direction: row; padding: var(--sp-2); border-width: 1px; }
 .cam-grid > .cam-add .btn { border-color: transparent; background: none; color: var(--text-muted); }
 .cam-grid > .cam-add .btn:hover:not(:disabled) { color: var(--text); }
-/* the role palette sizes to its tiles (a role name never truncates); a long custom role wraps to a second line */
-.ui-popover:has(> .role-palette) { width: max-content; max-width: calc(100vw - 2 * var(--sp-2)); overflow-x: hidden; }
 
 /* every step's strip: one quiet line (the title is one fact; the explanation is read out, not shown) */
 .next-step:not(.compact) { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); min-height: 48px; background: none; }
@@ -1263,7 +1290,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .drop-card-mark.maybe { color: var(--text-muted); }
 .drop-card-acts { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-2); }
 .drop-card-q { font-size: var(--fs-sm); }
-.drop-card-answer { display: flex; align-items: center; gap: var(--sp-2); }
+.drop-card-answer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .drop-card-answer .drop-move { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .drops-count { font-size: var(--fs-sm); white-space: nowrap; }
 .drops-count.done { color: var(--st-ok); }
@@ -1312,6 +1339,8 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .clip-tile .reason, .clip-tile .save-state { padding: var(--sp-1) var(--sp-2); }
 .clip-tile .rename-field, .clip-tile .clip-rename { position: absolute; left: var(--sp-1); right: var(--sp-1); bottom: var(--sp-1); }
 .clip-tile .clip-main { justify-content: flex-end; align-items: stretch; }
+/* rename: a pencil on the tile, top left (the ⋯ is top right) */
+.clip-tile .clip-line > .clip-rename-btn { position: absolute; top: var(--sp-1); left: var(--sp-1); }
 
 /* Sync: the recordings as cards (still a table for keys and screen readers) */
 .sync-cards { border-collapse: separate; border-spacing: 0 var(--sp-1); padding: var(--sp-1) var(--sp-2); }
@@ -1345,6 +1374,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .badge-extra { opacity: 0.8; }
 .tracklist-sc { align-items: flex-start; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .tracklist-sc > .term { min-width: 80px; line-height: var(--ctl-h); }
+.tracklist-sc > .grow { flex: 1 1 200px; }
 .tracklist-sc .soundcloud-key { padding-top: 0; border-top: 0; }
 .tracklist-short { align-items: center; gap: var(--sp-2); }
 .job-row .job-line .progress-bar { flex: 1; min-width: 40px; }
@@ -1352,12 +1382,13 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .job-amount { font-size: var(--fs-sm); flex: none; }
 .job-row .job-line .job-title + .btn { margin-left: auto; }
 .transport-view { gap: var(--sp-1); }
-.chip-toggle { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: transparent; color: var(--text-muted); font-size: var(--fs-xs); cursor: pointer; }
+.chip-toggle { display: inline-flex; align-items: center; gap: var(--sp-1); height: 24px; padding: 0 var(--sp-2); white-space: nowrap; border: 1px solid var(--control-edge); border-radius: var(--r-pill); background: transparent; color: var(--text-muted); font-size: var(--fs-xs); cursor: pointer; }
 .chip-toggle:hover { color: var(--text); }
 .chip-toggle.on { color: var(--text); background: var(--surface-2); border-color: var(--text-muted); }
 .chip-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* names show whole: up to two lines, then they scroll */
-.name-input { resize: none; field-sizing: content; min-height: var(--ctl-h); max-height: calc(2lh + 2 * var(--sp-1) + 2px); line-height: 1.35; padding-block: var(--sp-1); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* height: auto, or .input's fixed 32px keeps it to one clipped line */
+.name-input { resize: none; field-sizing: content; height: auto; min-height: var(--ctl-h); max-height: calc(3lh + 2 * var(--sp-1) + 2px); line-height: 1.35; padding-block: var(--sp-1); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* a picture on its way: a soft shimmer in the box it will fill (no layout shift); the img fades in over it */
 .pic-loading { background: linear-gradient(100deg, var(--surface-2) 30%, var(--surface-3, var(--border)) 50%, var(--surface-2) 70%); background-size: 300% 100%; animation: pic-shimmer var(--pulse); }
@@ -1410,7 +1441,9 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .ws-divider::after { content: ""; position: absolute; background: var(--border); transition: background var(--t-fast), opacity var(--t-fast); }
 .ws-divider-v::after { inset: 0 calc(50% - 0.5px); }
 .ws-divider-h::after { inset: calc(50% - 0.5px) 0; }
-.ws-divider:hover::after, .ws-divider:focus-visible::after { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.ws-divider:hover::after { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.ws-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ws-divider:focus-visible::after { background: var(--accent); }
 .ws-divider-v:hover::after, .ws-divider-v:focus-visible::after { inset: 0 calc(50% - 1px); }
 .ws-divider-h:hover::after, .ws-divider-h:focus-visible::after { inset: calc(50% - 1px) 0; }
 .ws-divider[data-dragging]::after { background: var(--accent); }
@@ -1499,7 +1532,7 @@ body.ws-dragging-y { cursor: row-resize; user-select: none; }
 .lane-dot.running { background: var(--text); }
 /* a side panel that scrolls inside its row says so: a soft shadow at an edge only while there is more that way
    (the classic local/scroll background pair; macOS hides the scrollbar until you scroll) */
-.tl-top .edit-panel, .tl-body > .panel {
+.tl-side-stack > .panel {
   background:
     linear-gradient(var(--surface) 30%, transparent) top / 100% 24px no-repeat local,
     linear-gradient(transparent, var(--surface) 70%) bottom / 100% 24px no-repeat local,

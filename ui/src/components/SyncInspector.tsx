@@ -5,7 +5,7 @@ import { createAuditionPlayer, type AuditionSpec } from "../lib/audition";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
-import { checkedByUser, openWarn, reasonText } from "../lib/reasons";
+import { checkedByUser, openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { statusClass, syncStatusLabel } from "../lib/status";
 import { toMaster, toRecording } from "../lib/syncMap";
@@ -49,6 +49,8 @@ const FALLBACK_WIDTH = 800;
 const shortTime = (t: number) => formatOffset(Math.round(t * 10) / 10).replace(/\d\d$/, "");
 /** Debounce for refetching peaks and audition clips after a nudge, zoom or resize. */
 const REFETCH_MS = 150;
+/** seconds: a recording shorter than this is a "short clip" (a camera restart), placed by its clock */
+const SHORT_CLIP_S = 10;
 const MS10 = 0.01;
 /** PageUp/PageDown and [ ] step on the time bar (no check points): one engine window step. */
 const TIMEBAR_STEP_S = 30;
@@ -112,7 +114,7 @@ function initialPoint(sync: SyncResult | undefined, durationS: number): PointSta
 
 export default function SyncInspector(props: Props) {
   const { project, camera, recording: rec, sync, queue, syncJob, etaMin, readOnly, onNudge, refetch, upsertJob, headingRef } = props;
-  const fps: Fps = project.settings.fps ?? { num: 30, den: 1 };
+  const fps: Fps = useMemo(() => project.settings.fps ?? { num: 30, den: 1 }, [project.settings.fps]);
   const frame = frameOf(fps);
   const status = rowStatus(sync, syncJob);
   const running = syncJob?.status === "running" || syncJob?.status === "queued";
@@ -183,6 +185,7 @@ export default function SyncInspector(props: Props) {
     if (!lineUpShown) setCamT(clampCam(mappedRecT));
     setLineUp(true);
     // clampCam only reads rec.duration_s, fixed for this inspector (keyed by recording)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasResult, needsOffset, lineUpShown, mappedRecT]);
   /** M: the flow with its typed field open and focused. */
   const openManual = useCallback(() => {
@@ -241,6 +244,7 @@ export default function SyncInspector(props: Props) {
       clearTimeout(t);
     };
     // pts() follows width and zoom, which are dependencies
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id, masterAvailable, masterStart, masterEnd, width, zoom, mode, retryToken]);
 
   const range = sync && hasResult ? cameraRange(sync, win, rec.duration_s) : null;
@@ -273,6 +277,7 @@ export default function SyncInspector(props: Props) {
       clearTimeout(t);
     };
     // rangeKey stands for range: a nudge only refetches once the mapped range really moved
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id, rec.id, rangeKey, width, zoom, mode, retryToken]);
 
   const camSpan: PeakSpan | null =
@@ -293,7 +298,8 @@ export default function SyncInspector(props: Props) {
   const player = useMemo(() => createAuditionPlayer(), []);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(true);
-  const [playhead, setPlayhead] = useState<number | null>(null);
+  // the playhead moves every frame: written straight to its element, never through state (no render per frame)
+  const playheadEl = useRef<HTMLSpanElement>(null);
   const [auditionError, setAuditionError] = useState<string | null>(null);
   const camClip = hasResult && !!rec.proxy_path;
   // lining up by hand: the master alone, so you hear the moment, not the old fit
@@ -322,7 +328,7 @@ export default function SyncInspector(props: Props) {
   useEffect(() => {
     player.onEnded(() => {
       setPlaying(false);
-      setPlayhead(null);
+      showPlayhead.current(null);
     });
   }, [player]);
 
@@ -337,7 +343,7 @@ export default function SyncInspector(props: Props) {
     let raf = 0;
     const tick = () => {
       const p = player.position();
-      setPlayhead(p === null ? null : p / Math.max(1e-6, specLen.current));
+      showPlayhead.current(p === null ? null : p / Math.max(1e-6, specLen.current));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -345,12 +351,19 @@ export default function SyncInspector(props: Props) {
       live = false;
       cancelAnimationFrame(raf);
       player.stop();
-      setPlayhead(null);
+      showPlayhead.current(null);
     };
   }, [playing, settledKey, player]);
   // The playhead runs across the audition clip; map it onto the drawn window when they differ (zoomed in).
-  const phFrac = playhead === null ? null : (ranges.master.start + playhead * clipLen - win.start) / (win.end - win.start);
-  const playheadOnWindow = phFrac !== null && phFrac >= 0 && phFrac <= 1 ? phFrac : null;
+  const showPlayhead = useRef<(clipFrac: number | null) => void>(() => {});
+  showPlayhead.current = (clipFrac) => {
+    const el = playheadEl.current;
+    if (!el) return;
+    const frac = clipFrac === null ? null : (ranges.master.start + clipFrac * clipLen - win.start) / (win.end - win.start);
+    const on = frac !== null && frac >= 0 && frac <= 1;
+    el.hidden = !on;
+    if (on) el.style.left = `${frac * 100}%`;
+  };
 
   const playingRef = useRef(playing);
   playingRef.current = playing;
@@ -566,6 +579,8 @@ export default function SyncInspector(props: Props) {
 
   // how sure the engine is, for a fitted result that isn't a placement by hand
   const sure = fitted && sync && (stored === "ok" || stored === "needs_review") ? Math.round(sync.confidence * 100) : null;
+  // a fine result that was placed from the camera's clock, not matched by sound, and that nobody has decided on
+  const byClock = status === "ok" && placedByClock(sync) && (sync?.decision_rev ?? 0) === 0;
   // a sync without its files can only fail, and a failed job reads "couldn't sync" on a good row
   const rerunOffline = project.master_audio && project.master_offline ? "Master audio is offline. Connect its drive." : rec.offline ? "This recording is offline. Connect its drive." : null;
   const menuItems = [
@@ -611,7 +626,8 @@ export default function SyncInspector(props: Props) {
         ticks={ticks}
         loading={loadingMaster || loadingCam}
         label={`Master and ${camera.label} ${noun === "beats" ? "beats" : "waveforms"}, ${ZOOM_LABEL[zoom]} around the selected spot`}
-        playhead={playheadOnWindow}
+        playhead={null}
+        playheadRef={playheadEl}
         onWidth={onWidth}
         onDrag={hasResult && sync && canNudge && !lineUpShown ? nudge : undefined}
         title={`Filled: the master · line: ${camera.label}${ticks.length > 0 ? " · gridlines are frames" : ""}${hasResult && !lineUpShown ? " · drag the line to move it" : ""}`}
@@ -641,10 +657,17 @@ export default function SyncInspector(props: Props) {
             )}
           </span>
         )}
-        <span className={`badge ${statusClass(status)}`}>
-          {syncStatusLabel(status)}
-          {sure !== null && <span className="badge-extra">{` · ${sure}% sure`}</span>}
-        </span>
+        {byClock ? (
+          // placed from the camera's clock (a clip too short to match by sound): said plainly, never a confident green
+          <span className="badge offline" title="Too short to line up by sound: it sits where the camera's clock puts it, after the recording before it.">
+            {rec.duration_s < SHORT_CLIP_S ? "Short clip · placed by camera clock" : "Placed by camera clock"}
+          </span>
+        ) : (
+          <span className={`badge ${statusClass(status)}`}>
+            {syncStatusLabel(status)}
+            {sure !== null && <span className="badge-extra">{` · ${sure}% sure`}</span>}
+          </span>
+        )}
         {rec.offline && <span className="badge offline">Offline</span>}
         <span className="grow" />
         {showResultBody && menuItems.length > 0 && <MenuButton label="Recording actions" trigger={<span aria-hidden="true">⋯</span>} items={menuItems} />}
@@ -652,9 +675,9 @@ export default function SyncInspector(props: Props) {
 
       <div className="panel-body stack">
         {stored === "needs_review" && !running && !lineUpShown && (
-          <p className="how-to">
-            {warnReason && <span className="how-to-reason">{`${reasonText(warnReason, project)}.`}</span>} Press Space to hear the master (left ear) and this camera (right ear). If they sound like one,
-            accept.
+          <p className="how-to" title="Press Space to hear the master (left ear) and this camera (right ear). If they sound like one, accept.">
+            {warnReason && <span className="how-to-reason">{`${reasonText(warnReason, project)}.`}</span>} <span aria-hidden="true">Listen, then accept.</span>
+            <span className="sr-only">Press Space to hear the master (left ear) and this camera (right ear). If they sound like one, accept.</span>
           </p>
         )}
         {running && (

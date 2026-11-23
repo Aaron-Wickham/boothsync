@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import NamedTuple
 from urllib.parse import quote
 
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate
+from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate, Transition
 
 _HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
 # control characters XML 1.0 does not allow (tab, newline and return it does): a clip or song name
@@ -182,8 +182,10 @@ def _file(parent: ET.Element, media: Media, rate: Rate, written: set[str]) -> No
 def _clipitem(
     track: ET.Element, item: ClipItem, kind: str, media: dict[str, Media],
     rate: Rate, written: set[str], counter: list[int],
-    channel: int = 1, pan: int | None = None,
-) -> None:
+    channel: int = 1, pan: int | None = None, head: int = 0, tail: int = 0,
+) -> ET.Element:
+    """`head` / `tail`: a transition's frames over the item's start / end (FCP7 writes that edge as -1
+    and the in / out point that far into the handle)."""
     if item.media_id not in media:
         raise ValueError(f"clip {item.name!r} uses unknown media id {item.media_id!r}")
     counter[0] += 1
@@ -192,10 +194,10 @@ def _clipitem(
     _text(el, "name", item.name)
     _text(el, "duration", source.duration)
     _rate(el, rate)
-    _text(el, "start", item.start)
-    _text(el, "end", item.end)
-    _text(el, "in", item.src_in)
-    _text(el, "out", item.src_out)
+    _text(el, "start", -1 if head else item.start)
+    _text(el, "end", -1 if tail else item.end)
+    _text(el, "in", item.src_in - head)
+    _text(el, "out", item.src_out + tail)
     _file(el, source, rate, written)
     if kind == "audio":
         st = ET.SubElement(el, "sourcetrack")
@@ -206,6 +208,54 @@ def _clipitem(
     _filters(el, item, source)
     if kind == "video" and item.lumetri is not None:
         _lumetri_filter(el, item.lumetri)
+    return el
+
+
+def _placed_transitions(items: list[ClipItem], transitions: list[Transition],
+                        media: dict[str, Media]) -> dict[int, tuple[int, int, int]]:
+    """Index of the item a transition follows -> (its start, its end, frames each side): a transition
+    sits on a cut between two touching items, as far each side as both files reach past the cut."""
+    out: dict[int, tuple[int, int, int]] = {}
+    for tr in transitions:
+        i = next((n for n, it in enumerate(items[:-1]) if it.end == tr.frame and items[n + 1].start == tr.frame), None)
+        if i is None or i in out:
+            continue
+        a, b = items[i], items[i + 1]
+        if a.media_id not in media or b.media_id not in media:
+            continue
+        # at most half of either item: two transitions on one item never overlap
+        h = min(tr.frames, media[a.media_id].duration - a.src_out, b.src_in,
+                (a.end - a.start) // 2, (b.end - b.start) // 2)
+        if h >= 1:
+            out[i] = (tr.frame - h, tr.frame + h, h)
+    return out
+
+
+def _transitionitem(track: ET.Element, start: int, end: int, rate: Rate) -> None:
+    """A Dip to White, centred on the cut. Premiere's own name for it; the FCP7 Dip to Color colour
+    parameter (white) for readers that know that one."""
+    el = ET.SubElement(track, "transitionitem")
+    _rate(el, rate)
+    _text(el, "start", start)
+    _text(el, "end", end)
+    _text(el, "alignment", "center")
+    effect = ET.SubElement(el, "effect")
+    _text(effect, "name", "Dip to White")
+    _text(effect, "effectid", "Dip to White")
+    _text(effect, "effectcategory", "Dissolve")
+    _text(effect, "effecttype", "transition")
+    _text(effect, "mediatype", "video")
+    _text(effect, "wipecode", 0)
+    _text(effect, "wipeaccuracy", 100)
+    _text(effect, "startratio", 0)
+    _text(effect, "endratio", 1)
+    _text(effect, "reverse", "FALSE")
+    colour = ET.SubElement(effect, "parameter")
+    _text(colour, "parameterid", "color")
+    _text(colour, "name", "Color")
+    value = ET.SubElement(colour, "value")
+    for tag, v in (("alpha", 255), ("red", 255), ("green", 255), ("blue", 255)):
+        _text(value, tag, v)
 
 
 def _marker(parent: ET.Element, marker: Marker) -> None:
@@ -255,6 +305,23 @@ def _audio_tracks(
                 _clipitem(track, item, "audio", media, rate, written, counter, channel, pan)
 
 
+def drop_frame(rate: Rate) -> bool:
+    """Whether the sequence counts in drop-frame timecode: 29.97 and 59.94, the two rates it is
+    defined for. Counted non-drop, their timecode runs 3.6 s an hour behind the clock, so a marker's
+    timecode would not read as its chapter time."""
+    return rate.ntsc and rate.timebase in (30, 60)
+
+
+def _timecode(parent: ET.Element, rate: Rate) -> None:
+    """The sequence's timecode: from zero, drop-frame (`;`, DF) where the rate has it, else NDF."""
+    df = drop_frame(rate)
+    el = ET.SubElement(parent, "timecode")
+    _rate(el, rate)
+    _text(el, "string", "00:00:00;00" if df else "00:00:00:00")
+    _text(el, "frame", 0)
+    _text(el, "displayformat", "DF" if df else "NDF")
+
+
 def _sequence(
     seq: ExportSequence, index: int, written: set[str], counter: list[int],
     doc_ids: dict[tuple[int, str], str], doc_media: dict[str, Media],
@@ -271,16 +338,22 @@ def _sequence(
     _rate(fmt, seq.rate)
     _text(fmt, "width", seq.width)
     _text(fmt, "height", seq.height)
-    for items in seq.video:
+    for n, items in enumerate(seq.video):
         track = ET.SubElement(video, "track")
-        for item in items:
-            _clipitem(track, item, "video", media, seq.rate, written, counter)
+        placed = _placed_transitions(items, seq.transitions, media) if n == 0 and seq.transitions else {}
+        for i, item in enumerate(items):
+            head = placed[i - 1][2] if i - 1 in placed else 0
+            tail = placed[i][2] if i in placed else 0
+            _clipitem(track, item, "video", media, seq.rate, written, counter, head=head, tail=tail)
+            if i in placed:
+                _transitionitem(track, placed[i][0], placed[i][1], seq.rate)
 
     audio = ET.SubElement(media_el, "audio")
     _audio_outputs(audio)
     for items in seq.audio:
         _audio_tracks(audio, items, media, seq.rate, written, counter)
 
+    _timecode(el, seq.rate)
     for marker in seq.markers:
         _marker(el, marker)
     return el

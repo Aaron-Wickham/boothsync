@@ -80,6 +80,50 @@ export function handlerFor(id: string): (() => void) | undefined {
   return handlers.get(id);
 }
 
+/**
+ * What the menu asks a screen to do that has no key: the screen that owns it registers it with
+ * `useMenuHandler(SCREEN_ACTIONS.x, fn)` and the menu calls that (audit U13). The menu used to find a
+ * button by its words and click it, which broke without a sound whenever the words changed ("Watch
+ * every drop" became "Play through" and the menu item did nothing).
+ */
+export const SCREEN_ACTIONS = {
+  /** Cuts: re-roll every unlocked cut */
+  rerollAll: "cuts.rerollAll",
+  /** Drops: play every drop, one after another */
+  watchAll: "drops.watchAll",
+  /** Import: open the tracklist for editing (its text field) */
+  editTracklist: "import.editTracklist",
+} as const;
+export type ScreenAction = (typeof SCREEN_ACTIONS)[keyof typeof SCREEN_ACTIONS];
+
+/**
+ * Until a screen registers its action: the button to press instead, by the start of its text, and the
+ * file that draws it. appMenu.test reads that file and fails when the words are no longer in it, so a
+ * renamed button can't quietly break its menu item again.
+ */
+export const BUTTON_FALLBACKS: Partial<Record<ScreenAction, { label: string; source: string }>> = {
+  "cuts.rerollAll": { label: "Re-roll all", source: "components/cuts/levels.tsx" },
+  "drops.watchAll": { label: "Play through", source: "components/DropsPanel.tsx" },
+};
+
+/** An enabled button on screen by the start of its text (leading symbols aside), or null. */
+export function buttonByLabel(start: string): HTMLButtonElement | null {
+  return [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.disabled && b.textContent?.replace(/^[^A-Za-z]+/, "").trim().startsWith(start)) ?? null;
+}
+
+/** Do a screen's action: its registered handler, else its fallback button. False when neither is there. */
+export function runScreenAction(id: ScreenAction): boolean {
+  const own = handlers.get(id);
+  if (own) {
+    own();
+    return true;
+  }
+  const fb = BUTTON_FALLBACKS[id];
+  const btn = fb ? buttonByLabel(fb.label) : null;
+  btn?.click();
+  return !!btn;
+}
+
 interface KeySpec {
   key: string;
   code: string;

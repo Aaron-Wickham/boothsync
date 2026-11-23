@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type EditCalls } from "../api/client";
+import { api, ApiError, applyShuffle as applyShuffleCall, isAborted, type EditCalls } from "../api/client";
 import type { EditRange, EditSettings, EditSettingsPatch, EditView, EffectSettings, EffectSettingsPatch, GenerateBody, Shot, ShotOp } from "../api/types";
 import {
   applyOpsOptimistic,
@@ -14,7 +14,11 @@ import {
   UPDATE_LABEL,
 } from "./edit";
 import { useEngineEvents } from "./engine";
+import { createEchoGate } from "./selfEcho";
 import { UNDO_MAX } from "./songMapEdit";
+import { nextStamp } from "./stamp";
+import { useAbortScope } from "./useAbortScope";
+import { supersede } from "./seq";
 
 /**
  * What undo puts back: the edit's shots, settings, seed and inputs hash (sent as a `restore` op) and the
@@ -30,7 +34,7 @@ export interface Snapshot {
   effects: EffectSettings;
 }
 
-/** One undo or redo step: `snap` is the state to restore, `at` is when the change was made (ms, for merging with the song map's history by time). */
+/** One undo or redo step: `snap` is the state to restore, `at` orders it among every hook's steps (`nextStamp`, a counter: later is greater). */
 export interface HistoryEntry {
   label: string;
   at: number;
@@ -75,6 +79,8 @@ export interface EditHook {
   setEffectsAndOps: (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => Promise<boolean>;
   /** Shot ops, all or nothing, one undo step; `label` overrides the default undo label. */
   applyOps: (ops: ShotOp[], label?: string) => Promise<boolean>;
+  /** Keep one of Shuffle's choices for [range]: the range cut again from `seed`, one undo step. */
+  applyShuffle: (range: EditRange, seed: number, label: string) => Promise<boolean>;
   undo: () => Promise<boolean>;
   redo: () => Promise<boolean>;
   canUndo: boolean;
@@ -82,7 +88,7 @@ export interface EditHook {
   /** Labels of the next undo / redo step, or null. */
   undoLabel: string | null;
   redoLabel: string | null;
-  /** ms timestamps of the next undo / redo step's change; null when there is none. For merging with the song map's history. */
+  /** the order stamps (`nextStamp`) of the next undo / redo step; null when there is none. For merging with the song map's history. */
   undoAt: number | null;
   redoAt: number | null;
   /** Time of the latest change that can be undone (= undoAt). */
@@ -161,6 +167,12 @@ function editCalls(projectId: string, clipId: string | null): EditCalls {
  *
  * `enabled` false: nothing is asked for and the view stays null (the screen's clip edit while no clip is open).
  *
+ * A change belongs to the edit it was made in (audit U8): when another clip is opened while it is in
+ * flight or queued, it is still sent through its own clip's routes and its undo step goes to that
+ * clip's kept history. A request that runs out of time fails like any other (the view goes back, `error`
+ * says so, the view is read again) and the next one in the queue starts (audit U6). The echo of our own
+ * change (`project_changed`) is not fetched again: its answer was the whole view (audit U3).
+ *
  * Undo / redo keep their own stacks of snapshots (the song map has its own; the screen merges the two
  * by `undoAt` / `redoAt`). A step is sent as a `restore` op. The first generate (no edit before) has
  * nothing to restore, so it is not an undo step; settings changed with no edit are not either.
@@ -192,10 +204,27 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   clipRef.current = clipId;
   const onRef = useRef(enabled);
   onRef.current = enabled;
+  /** tells the `project_changed` our own requests cause from other changes */
+  const [gate] = useState(() => createEchoGate());
+  /** the calls of an edit, each change counted by the gate */
+  const boundCalls = useCallback(
+    (pid: string, clip: string | null): EditCalls => {
+      const c = editCalls(pid, clip);
+      const counted = <A extends unknown[]>(fn: (...a: A) => Promise<EditView>) => (...a: A) => gate.track(() => fn(...a));
+      return { getEdit: c.getEdit, generateEdit: counted(c.generateEdit), patchEditSettings: counted(c.patchEditSettings), patchShots: counted(c.patchShots), patchEffects: counted(c.patchEffects) };
+    },
+    [gate],
+  );
   /** the calls of the current edit */
-  const calls = useCallback(() => editCalls(idRef.current, clipRef.current), []);
+  const calls = useCallback(() => boundCalls(idRef.current, clipRef.current), [boundCalls]);
+  /** the last view the engine gave for each edit (by scope): what a change sent after its clip closed starts from */
+  const lastViews = useRef(new Map<string, EditView>());
+  /** reads end with the edit they were for */
+  const read = useAbortScope(`${scope}\u0000${enabled}`);
   const seq = useRef(0);
   const inFlight = useRef(0);
+  /** changes not yet settled, per edit (scope): only those make a GET of that edit stale */
+  const outFor = useRef(new Map<string, number>());
   const staleGet = useRef(false);
   /** GETs not yet answered */
   const gets = useRef(0);
@@ -222,13 +251,14 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     const c = calls();
     gets.current++;
     return Promise.resolve()
-      .then(() => c.getEdit())
+      .then(() => read(() => c.getEdit()))
       .finally(() => void gets.current--)
       .then(
         (v) => {
+          if (id === scopeRef.current || lastViews.current.has(id)) lastViews.current.set(id, v);
           if (mine !== seq.current || id !== scopeRef.current) return null;
-          if (inFlight.current > 0) {
-            // a change is on its way: its answer is newer than this GET
+          if ((outFor.current.get(id) ?? 0) > 0) {
+            // a change to this edit is on its way: its answer is newer than this GET
             staleGet.current = true;
             return null;
           }
@@ -237,12 +267,12 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
           return v;
         },
         (e) => {
-          if (mine !== seq.current || id !== scopeRef.current) return null;
+          if (mine !== seq.current || id !== scopeRef.current || isAborted(e)) return null;
           if (!keepError) setError(asApiError(e), "load");
           return null;
         },
       );
-  }, [setView, setError, calls]);
+  }, [setView, setError, calls, read]);
   const refetch = useCallback(() => load(false), [load]);
 
   useEffect(() => {
@@ -252,6 +282,8 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     const was = held.current;
     held.current = { projectId, clipId };
     if (was.projectId !== projectId) {
+      lastViews.current.clear();
+      gate.reset();
       parkedRef.current.clear();
       setParkedVer((n) => n + 1);
       setStack(NO_STACKS);
@@ -265,15 +297,16 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     jobStates.current.clear();
     if (enabled) void refetch();
     return () => {
-      seq.current++;
+      supersede(seq);
     };
-  }, [projectId, clipId, enabled, refetch, setView, setStack, setError, setParked]);
+  }, [projectId, clipId, enabled, refetch, setView, setStack, setError, setParked, gate]);
 
   useEngineEvents((e) => {
     if (!onRef.current) return;
     if (e.type === "reconnected") void refetch();
     else if (e.type === "project_changed") {
-      if (e.project_id === idRef.current) void refetch();
+      // our own change's echo: its answer was the whole view, nothing to ask for
+      if (e.project_id === idRef.current && !gate.isOwn()) void refetch();
     } else if (e.type === "job" && e.job.kind === "video" && e.job.project_id === idRef.current) {
       // footage checks change `footage` (and the edit's picture flags): refetch on each state change, not each tick
       if (jobStates.current.get(e.job.id) === e.job.status) return;
@@ -301,6 +334,18 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     [load],
   );
 
+  /** What a request works with in its turn: the calls, view and history of the edit it was made in. */
+  interface Turn {
+    calls: EditCalls;
+    /** the edit it was asked for: its project and clip (null: the set's) */
+    pid: string;
+    clip: string | null;
+    /** that edit as the engine last gave it (the open view, or the last answer of a clip closed since) */
+    view: EditView | null;
+    stacks: () => Stacks;
+    setStacks: (s: Stacks) => void;
+  }
+
   interface Plan {
     call: () => Promise<EditView>;
     optimistic: ((v: EditView) => EditView) | null;
@@ -317,47 +362,92 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   }
 
   /**
-   * One request. `plan` runs when it is this request's turn (so it sees the stacks and view as the
-   * earlier requests left them) and may return null to skip. `optimistic` is drawn first; the
-   * engine's answer replaces it, a failure puts the previous view back. A request made for another
-   * project than the current one is dropped. Resolves true when the engine took it.
+   * One request, for the edit that is open when it is asked for. `plan` runs when it is this request's
+   * turn (so it sees the stacks and view as the earlier requests left them) and may return null to skip.
+   * `optimistic` is drawn first; the engine's answer replaces it, a failure puts the previous view back.
+   * Resolves true when the engine took it.
+   *
+   * When another clip has been opened by its turn (or while it is out), the request still goes to its
+   * own clip and its undo step to that clip's kept history; only the drawing is skipped. After a move
+   * to another project it is sent too, but there is no history left to keep its step in.
    */
   const mutate = useCallback(
-    (plan: () => Plan | null): Promise<boolean> => {
-      const id = scopeRef.current; // the edit at call time
+    (plan: (t: Turn) => Plan | null, isStep = false): Promise<boolean> => {
+      // the edit at call time
+      const at = { scope: scopeRef.current, pid: idRef.current, clip: clipRef.current };
+      const c = boundCalls(at.pid, at.clip);
+      const open = () => at.scope === scopeRef.current;
+      /** this edit's history: the live stacks while they are its own, its parked ones once another clip is open */
+      const liveStacks = () => held.current.projectId === at.pid && held.current.clipId === at.clip;
+      const kept = () => at.pid === idRef.current && at.clip !== null;
+      const stacks = () => (liveStacks() ? stackRef.current : (kept() && parkedRef.current.get(at.clip!)) || NO_STACKS);
+      const setStacks = (st: Stacks) => {
+        if (liveStacks()) setStack(st);
+        else if (kept()) setParked(at.clip!, st);
+      };
+      outFor.current.set(at.scope, (outFor.current.get(at.scope) ?? 0) + 1);
+      const settle = () => {
+        const n = (outFor.current.get(at.scope) ?? 1) - 1;
+        if (n > 0) outFor.current.set(at.scope, n);
+        else outFor.current.delete(at.scope);
+      };
       return enqueue(async (): Promise<boolean> => {
-        if (id !== scopeRef.current) return false;
-        const p = plan();
+        try {
+          return await turn();
+        } finally {
+          settle();
+        }
+      });
+      async function turn(): Promise<boolean> {
+        const here = open();
+        if (!here && at.pid !== idRef.current && isStep) return false; // an undo of a project that was left: its history is gone
+        // away: start from the engine's last answer for that edit (the request before this one), or read it
+        let prev = here ? viewRef.current : (lastViews.current.get(at.scope) ?? null);
+        if (!here && !prev) prev = await c.getEdit().catch(() => null);
+        const p = plan({ calls: c, pid: at.pid, clip: at.clip, view: prev, stacks, setStacks });
         if (!p) return false;
-        const prev = viewRef.current;
-        setRefused(null);
-        if (p.optimistic && prev) setView(p.optimistic(prev));
+        if (here) {
+          setRefused(null);
+          if (p.optimistic && prev) setView(p.optimistic(prev));
+        }
         try {
           const next = await p.call();
-          if (id !== scopeRef.current) return false;
-          seq.current++;
-          if (gets.current > 0) staleGet.current = true; // a GET still out is older than this answer
-          setView(next);
-          setError(null);
+          lastViews.current.set(at.scope, next);
+          if (at.pid !== idRef.current) return false; // another project is open: nowhere to land
+          if (open()) {
+            seq.current++;
+            if (gets.current > 0) staleGet.current = true; // a GET still out is older than this answer
+            if (here) {
+              setView(next);
+              setError(null);
+            } else void load(true); // the clip was closed and opened again meanwhile: read what it is now
+          }
           p.onDone(prev);
           return true;
         } catch (e) {
-          if (id !== scopeRef.current) return false;
-          setView(prev);
+          if (at.pid !== idRef.current) return false;
           const err = asApiError(e);
+          const half = !!p.partial?.();
+          if (p.recordPartial && half) p.onDone(prev);
+          if (!open() || !here) {
+            // made in a clip that isn't the open one any more: say it wasn't saved; there is no view of it to put back
+            if (!(p.refusable && err.status === 400 && err.reason)) setError(err);
+            if (open()) void load(true);
+            return false;
+          }
+          setView(prev);
           if (p.refusable && err.status === 400 && err.reason) {
             setRefused(err);
             return false;
           }
-          const half = !!p.partial?.();
           if (!(half && p.quietPartial)) setError(err);
-          if (p.recordPartial && half) p.onDone(prev);
-          if (err.status === 409 || p.partial?.()) void load(true); // the view may be stale; keep the reason on screen
+          // the view may be stale (a 409, a half-done step), or the engine may have taken a change that ran out of time: read it, keep the reason on screen
+          if (err.status === 409 || err.code === "timeout" || half) void load(true);
           return false;
         }
-      });
+      }
     },
-    [enqueue, load, setView, setError],
+    [enqueue, load, setView, setError, setStack, setParked, boundCalls],
   );
 
   const dropParkedRedo = useCallback(() => {
@@ -365,64 +455,75 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   }, [setParked]);
 
   const record = useCallback(
-    (label: string, prev: EditView | null) => {
+    (t: Turn, label: string, prev: EditView | null) => {
       if (!prev?.edit) return;
-      const entry: HistoryEntry = { label, at: Date.now(), snap: snapshotOf(prev) };
-      setStack({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
+      const entry: HistoryEntry = { label, at: nextStamp(), snap: snapshotOf(prev) };
+      t.setStacks({ undo: [...t.stacks().undo, entry].slice(-UNDO_MAX), redo: [] });
       dropParkedRedo(); // a fresh change ends every clip's redo line
     },
-    [setStack, dropParkedRedo],
+    [dropParkedRedo],
   );
 
   const applyOps = useCallback(
     async (ops: ShotOp[], label?: string) => {
-      return mutate(() => ({
-        call: () => calls().patchShots(ops),
+      return mutate((t) => ({
+        call: () => t.calls.patchShots(ops),
         optimistic: (v) => applyOpsOptimistic(v, ops),
         refusable: true,
-        onDone: (prev) => record(label ?? opsLabel(ops, prev?.edit?.shots ?? []), prev),
+        onDone: (prev) => record(t, label ?? opsLabel(ops, prev?.edit?.shots ?? []), prev),
       }));
     },
-    [mutate, record, calls],
+    [mutate, record],
+  );
+
+  const applyShuffle = useCallback(
+    async (range: EditRange, seed: number, label: string) => {
+      return mutate((t) => ({
+        call: () => gate.track(() => applyShuffleCall(t.pid, range.start, range.end, seed, t.clip)),
+        optimistic: null,
+        onDone: (prev) => record(t, label, prev),
+      }));
+    },
+    [mutate, record, gate],
   );
 
   const setSettings = useCallback(
     async (patch: EditSettingsPatch, label?: string) => {
-      return mutate(() => ({
-        call: () => calls().patchEditSettings(patch),
+      return mutate((t) => ({
+        call: () => t.calls.patchEditSettings(patch),
         optimistic: (v) => applySettingsOptimistic(v, patch),
-        onDone: (prev) => record(label ?? settingsLabel(patch), prev),
+        onDone: (prev) => record(t, label ?? settingsLabel(patch), prev),
       }));
     },
-    [mutate, record, calls],
+    [mutate, record],
   );
 
   const setEffects = useCallback(
     async (patch: EffectSettingsPatch, label?: string) => {
-      return mutate(() => ({
-        call: () => calls().patchEffects(patch),
+      return mutate((t) => ({
+        call: () => t.calls.patchEffects(patch),
         optimistic: (v) => ({ ...v, effects: { ...v.effects, ...patch } }),
-        onDone: (prev) => record(label ?? EFFECTS_LABEL, prev),
+        onDone: (prev) => record(t, label ?? EFFECTS_LABEL, prev),
       }));
     },
-    [mutate, record, calls],
+    [mutate, record],
   );
 
   const setEffectsAndOps = useCallback(
     async (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => {
       const both = Object.keys(patch).length > 0 && ops.length > 0;
       let took = false;
-      return mutate(() => ({
+      return mutate((t) => ({
         // the settings first, then the cuts: a failure after the first leaves the engine changed (still one step back)
         call: async () => {
           let v: EditView | null = null;
           if (Object.keys(patch).length) {
-            v = await calls().patchEffects(patch);
+            v = await t.calls.patchEffects(patch);
             took = true;
           }
           if (ops.length) {
             try {
-              v = await calls().patchShots(ops);
+              v = await t.calls.patchShots(ops);
             } catch (e) {
               if (took) onPartial?.();
               throw e;
@@ -435,10 +536,10 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
         quietPartial: !!onPartial,
         refusable: !both,
         optimistic: (v) => applyOpsOptimistic({ ...v, effects: { ...v.effects, ...patch } }, ops),
-        onDone: (prev) => record(label, prev),
+        onDone: (prev) => record(t, label, prev),
       }));
     },
-    [mutate, record, calls],
+    [mutate, record],
   );
 
   const generate = useCallback(
@@ -449,18 +550,18 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       if (opts.copy) body.copy = true;
       const many = opts.rerolls;
       let sent = 0;
-      return mutate(() => ({
+      return mutate((t) => ({
         // several ranges: one request each, in order; a failure after the first leaves the engine changed
         call: many
           ? async () => {
               let v: EditView | null = null;
               for (const r of many) {
-                v = await calls().generateEdit({ reroll: r });
+                v = await t.calls.generateEdit({ reroll: r });
                 sent++;
               }
               return v!;
             }
-          : () => calls().generateEdit(body),
+          : () => t.calls.generateEdit(body),
         partial: () => sent > 0,
         recordPartial: !!many,
         optimistic: null,
@@ -477,20 +578,21 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
                 : many
                   ? rerollLabel(many.reduce((n, r) => n + overlapping(shots, r.start, r.end), 0))
                   : GENERATE_LABEL;
-          record(label, prev);
+          record(t, label, prev);
         },
       }));
     },
-    [mutate, record, calls],
+    [mutate, record],
   );
 
   const step = useCallback(
     async (dir: "undo" | "redo") => {
       const from = dir;
-      return mutate(() => {
+      return mutate((t) => {
         // resolved in this request's turn: the top of the stack as earlier requests left it
-        const entry = stackRef.current[from][stackRef.current[from].length - 1];
-        const prevView = viewRef.current;
+        const st = t.stacks();
+        const entry = st[from][st[from].length - 1];
+        const prevView = t.view;
         if (!entry || !prevView?.edit) return null;
         const { op, effects, effectsMoved, cutMoved } = restorePlan(entry, prevView);
         let engineMoved = false;
@@ -500,10 +602,10 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
           call: async () => {
             let v: EditView | null = null;
             if (effectsMoved) {
-              v = await calls().patchEffects(effects);
+              v = await t.calls.patchEffects(effects);
               engineMoved = cutMoved; // a second call follows: if it fails, the engine already holds the new effects
             }
-            if (cutMoved || !effectsMoved) v = await calls().patchShots([op]);
+            if (cutMoved || !effectsMoved) v = await t.calls.patchShots([op]);
             return v!;
           },
           optimistic: (v) => {
@@ -512,13 +614,13 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
           },
           onDone: (prev) => {
             const moved: HistoryEntry = { ...entry, snap: prev?.edit ? snapshotOf(prev) : entry.snap };
-            setStack(moveEntry(stackRef.current, from, entry, moved));
+            t.setStacks(moveEntry(t.stacks(), from, entry, moved));
             setRestores((n) => n + 1);
           },
         };
-      });
+      }, true);
     },
-    [mutate, setStack, calls],
+    [mutate],
   );
 
   /** A closed clip's step: its edit is read as it is now, then the step is sent through its own routes. */
@@ -529,7 +631,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
         const st = parkedRef.current.get(clip);
         const entry = st?.[dir][st[dir].length - 1];
         if (!entry || pid !== idRef.current || clip === clipRef.current) return false;
-        const c = editCalls(pid, clip);
+        const c = boundCalls(pid, clip);
         try {
           const cur = await c.getEdit();
           if (!cur.edit) return false;
@@ -545,7 +647,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
         }
       });
     },
-    [enqueue, setParked],
+    [enqueue, setParked, boundCalls],
   );
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStack({ undo: stackRef.current.undo, redo: [] });
@@ -579,6 +681,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       setEffects,
       setEffectsAndOps,
       applyOps,
+      applyShuffle,
       undo,
       redo,
       canUndo: !!topUndo,
@@ -594,6 +697,6 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       parked,
       stepParked,
     }),
-    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyOps, undo, redo, topUndo, topRedo, restores, refetch, clearRedo, parked, stepParked],
+    [view, error, failure, refused, pending, generate, setSettings, setEffects, setEffectsAndOps, applyOps, applyShuffle, undo, redo, topUndo, topRedo, restores, refetch, clearRedo, parked, stepParked],
   );
 }

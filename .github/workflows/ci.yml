@@ -1,0 +1,82 @@
+# Checks on every pull request (and on main): the same three commands README.md gives under "Tests",
+# plus the UI's type check and lint. Nothing here releases anything; releases are built by the Mac
+# set up with `npm run setup-auto-release` (desktop/README.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# a newer push to the same pull request replaces the run in progress
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: UI (types, lint, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Lint (errors fail; warnings are listed)
+        run: npx eslint src
+      - name: Tests
+        run: npx vitest run
+
+  engine:
+    name: Engine (pytest)
+    # the engine is Apple-silicon macOS only (engine/pyproject.toml: tool.uv.environments)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg
+        run: brew install ffmpeg
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: engine/uv.lock
+      - run: uv sync --locked
+      # the real-model tests stay off (SETCUT_SLOW_TESTS): they need the 170 MB of models
+      - name: Tests
+        run: uv run pytest -q
+        env:
+          SETCUT_HOME: ${{ runner.temp }}/setcut-home
+
+  desktop:
+    name: Desktop (node tests)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      # no package's install script (the auto-release installs the same way); the tests stub Electron out
+      - run: npm ci --ignore-scripts
+      - name: Tests
+        run: npm test

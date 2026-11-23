@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import type { Project, ProjectSummary } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
-import { ago, clock } from "../screens/ProjectsHome";
+import { ago, clock, RemoveProjectDialog } from "../screens/ProjectsHome";
 import { useLayer } from "../ui/layers";
 import { Popover } from "../ui/Popover";
 
@@ -30,7 +30,7 @@ function Pic({ p, small }: { p: ProjectSummary | undefined; small?: boolean }) {
 
 /**
  * The open project's name in the app bar opens a small card: this project (picture, one fact line,
- * Rename and Show in Finder), up to three recent others (one click to open), All projects and
+ * Rename, Show in Finder and Remove from MultiCut…, which asks first), up to three recent others (one click to open), All projects and
  * New project. Not a pick-one list. The project list loads each time the card opens.
  */
 export default function ProjectMenu({ project }: { project: Project }) {
@@ -43,6 +43,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
   const [draft, setDraft] = useState(project.name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [shownName, setShownName] = useState(project.name);
   useEffect(() => setShownName(project.name), [project.name]);
   const app = desktop();
@@ -166,6 +167,17 @@ export default function ProjectMenu({ project }: { project: Project }) {
                       Show in Finder
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn danger sm"
+                    title="Takes it off the list. Its folder and footage stay."
+                    onClick={() => {
+                      close(); // the confirm takes over from the card
+                      setRemoving(true);
+                    }}
+                  >
+                    Remove from MultiCut…
+                  </button>
                 </span>
               )}
               {error && (
@@ -207,6 +219,16 @@ export default function ProjectMenu({ project }: { project: Project }) {
           </div>
         </div>
       </Popover>
+      {removing && (
+        <RemoveProjectDialog
+          project={{ id: project.id, name: shownName }}
+          onClose={() => setRemoving(false)}
+          onRemoved={() => {
+            setRemoving(false);
+            navigate("/");
+          }}
+        />
+      )}
     </>
   );
 }

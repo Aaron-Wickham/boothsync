@@ -45,8 +45,10 @@ async function renderSummary() {
       <App />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
+  // a plain button while it is the panel's one rare action; in the ⋯ menu once there are more
+  const opener = await screen.findByRole("button", { name: /^(Song map summary|Drops actions)$/ });
+  fireEvent.click(opener);
+  if (opener.getAttribute("aria-haspopup") === "menu") fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
 }
 
 /** The engine's answer: the fixture with `change` applied (ids renumbered like the engine's). */
@@ -502,6 +504,24 @@ describe("Song map editing: side panel and menus", () => {
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "split_song", t: 1100 }]));
   });
 
+  it("a section's type is tiles in its panel, always in view: one click sets it; the ⋯ has no Type item", async () => {
+    renderScreen();
+    await loaded();
+    fireEvent.pointerDown(parts(), { clientX: 520, pointerId: 1, button: 0 }); // 1040 s, the mix
+    await waitFor(() => expect(sideTitle()).toHaveTextContent(/^Mix ⇄/));
+    const tiles = within(side()).getByRole("radiogroup", { name: "Section type" });
+    // the kinds in the order they come in a song, the current one lit
+    const kinds = within(tiles).getAllByRole("radio").map((r) => r.textContent ?? "");
+    expect(kinds).toHaveLength(9);
+    expect(kinds.map((k) => k.split(" ")[0])).toEqual(["Intro", "Verse", "Hook", "Groove", "Build", "Drop", "Breakdown", "Outro", "Mix"]);
+    expect(within(tiles).getByRole("radio", { checked: true })).toHaveTextContent(/^Mix/);
+    fireEvent.click(within(side()).getByRole("button", { name: "Item actions" }));
+    expect(within(side()).queryByRole("menuitem", { name: "Type ▸" })).toBeNull();
+    key("Escape");
+    fireEvent.click(within(tiles).getByRole("radio", { name: "Groove" }));
+    await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [expect.objectContaining({ op: "set_part_kind", kind: "groove" })]));
+  });
+
   it("right-click on a drop opens its menu; Remove drop sends", async () => {
     renderScreen();
     await loaded();
@@ -544,12 +564,12 @@ describe("Song map editing: side panel and menus", () => {
     );
   });
 
-  it("Free stem cache deletes the stems and says how much was freed", async () => {
+  it("Free up disk space deletes the stems and says how much was freed", async () => {
     a.deleteStems.mockResolvedValue({ deleted: true, freed_bytes: 334 * 1024 * 1024 });
     renderScreen();
     await loaded();
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Free stem cache" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Free up disk space" }));
     await waitFor(() => expect(a.deleteStems).toHaveBeenCalledWith("p1"));
     await waitFor(() => expect(screen.getByRole("menu")).toHaveTextContent("Freed 334 MB. Stems are rebuilt on the next analysis."));
   });

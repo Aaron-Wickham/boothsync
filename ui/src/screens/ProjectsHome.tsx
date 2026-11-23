@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type Ref } from "react";
 import { Icon } from "../ui/Icon";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, ApiError } from "../api/client";
-import type { ProjectHome, ProjectSummary } from "../api/types";
+import { api, ApiError, openProjectFolder, removeProject } from "../api/client";
+import type { Project, ProjectHome, ProjectSummary } from "../api/types";
+import ConfirmDialog from "../components/ConfirmDialog";
 import { desktop } from "../lib/desktop";
 import { useEngineEvents, useEngineLost } from "../lib/engine";
 import { describeError } from "../lib/errors";
-import { projectFolder, truncateMiddle } from "../lib/path";
+import { normalizePath, projectFolder, truncateMiddle } from "../lib/path";
 import { isTyping } from "../lib/shortcuts";
 import { topLayerOpen } from "../ui/layers";
 import { Dialog } from "../ui/Dialog";
@@ -91,6 +92,9 @@ function Status({ home }: { home: ProjectHome }) {
   );
 }
 
+/** The project's own folder can't be found (moved, renamed, its drive away): Locate… can point at it again. */
+const folderMissing = (p: ProjectSummary) => p.offline && !p.sync_summary;
+
 const facts = (p: ProjectSummary) => {
   const h = p.home;
   const out: string[] = [];
@@ -106,6 +110,9 @@ export default function ProjectsHome() {
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; p: ProjectSummary } | null>(null);
   const [version, setVersion] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ProjectSummary | null>(null);
+  // the folder dialog: open a project folder, or (with `locate`) point a missing project at its folder
+  const [opening, setOpening] = useState<{ locate?: ProjectSummary; path?: string; error?: string } | null>(null);
   const lost = useEngineLost();
   const toast = useToast();
   // the app bar's project menu sends "New project…" here as ?new=1
@@ -186,8 +193,41 @@ export default function ProjectsHome() {
 
   const navigate = useNavigate();
   const app = desktop();
+  /** a project folder was opened: a located project is back in the grid; any other one opens */
+  const opened = (project: Project, locate?: ProjectSummary) => {
+    setOpening(null);
+    if (!locate) return navigate(`/p/${project.id}/import`);
+    refresh(true);
+    toast(project.id === locate.id ? `Found ${project.name}.` : `${project.name} is in your projects now.`);
+  };
+  /** In the app Finder's picker comes first; a browser (or a folder that didn't open) gets the path field. */
+  async function openFolder(locate?: ProjectSummary) {
+    if (!app) return setOpening({ locate });
+    let path: string | undefined;
+    try {
+      path = (await api.pick("folder")).paths[0];
+      if (path) opened(await openProjectFolder(path), locate);
+    } catch (e) {
+      setOpening({ locate, path, error: describeError(e, path ? "Couldn't open that folder. Try again." : "The folder picker failed.") });
+    }
+  }
+  const removed = (p: ProjectSummary, folder: string) => {
+    setRemoving(null);
+    refresh(true);
+    toast(`Removed ${p.name}.`, {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          void openProjectFolder(folder).then(
+            () => refresh(true),
+            (e) => toast(describeError(e, "Couldn't put it back. Open its folder instead.")),
+          ),
+      },
+    });
+  };
   const menuItems = (p: ProjectSummary): MenuItem[] => [
     ...(!p.offline ? [{ label: "Open", onSelect: () => navigate(openPath(p)) }] : []),
+    ...(folderMissing(p) ? [{ label: "Locate…", onSelect: () => void openFolder(p) }] : []),
     ...(app?.reveal ? [{ label: "Show in Finder", disabled: p.offline, onSelect: () => void app.reveal!(p.folder) }] : []),
     {
       label: "Copy folder path",
@@ -197,6 +237,7 @@ export default function ProjectsHome() {
           () => toast("Couldn't copy the path."),
         ),
     },
+    { label: "Remove from MultiCut…", danger: true, divider: true, onSelect: () => setRemoving(p) },
   ];
   const onContext = (p: ProjectSummary) => (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -216,11 +257,15 @@ export default function ProjectsHome() {
   );
 
   // no projects yet (a first launch): one screen that says what MultiCut needs, and starts from the set folder
+  const folderDialog = opening && (
+    <OpenFolderDialog key={opening.locate?.id ?? "open"} {...opening} onClose={() => setOpening(null)} onOpened={(p) => opened(p, opening.locate)} />
+  );
   if (empty)
     return (
       <>
-        <Welcome lost={lost} onEmpty={() => setCreating(true)} emptyRef={newBtn} />
+        <Welcome lost={lost} onEmpty={() => setCreating(true)} onOpen={() => void openFolder()} emptyRef={newBtn} />
         {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+        {folderDialog}
       </>
     );
 
@@ -239,6 +284,9 @@ export default function ProjectsHome() {
           <Icon name="add" />
           New project
           <kbd aria-hidden="true">N</kbd>
+        </button>
+        <button type="button" className="rail-link" disabled={lost} title="Open a project folder that's already on this Mac or a drive" onClick={() => void openFolder()}>
+          Open project…
         </button>
         <div className="rail-links">
           <span className="rail-link current" aria-current="page">
@@ -371,6 +419,14 @@ export default function ProjectsHome() {
                     <span id={descId} className="card-path mono" title={p.folder}>
                       Connect the drive with {truncateMiddle(p.folder, PATH_CHARS)}
                     </span>
+                    {folderMissing(p) && (
+                      // not dimmed with the card: Locate… is the one thing to do here
+                      <span className="row card-locate">
+                        <button type="button" className="btn sm" disabled={lost} title="Moved or renamed the folder? Point MultiCut at it." onClick={() => void openFolder(p)}>
+                          Locate…
+                        </button>
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <Link
@@ -396,7 +452,119 @@ export default function ProjectsHome() {
 
       {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.p.name} items={menuItems(menu.p)} onClose={() => setMenu(null)} />}
       {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
+      {removing && <RemoveProjectDialog project={removing} onClose={() => setRemoving(null)} onRemoved={(folder) => removed(removing, folder)} />}
+      {folderDialog}
     </main>
+  );
+}
+
+/**
+ * "Remove from MultiCut…": the project leaves the list and nothing else happens (its folder,
+ * footage and exports stay; opening the folder brings it back). Also used by the app bar's project card.
+ */
+export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: { id: string; name: string }; onClose: () => void; onRemoved: (folder: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      onRemoved((await removeProject(project.id)).folder);
+    } catch (e) {
+      setError(describeError(e, "Couldn't remove it. Try again.", { plainOnly: true }));
+      setBusy(false);
+    }
+  }
+  return (
+    <ConfirmDialog title={`Remove ${project.name} from MultiCut?`} confirmLabel="Remove" busyLabel="Removing…" busy={busy} error={error} onConfirm={() => void confirm()} onCancel={onClose}>
+      Its folder and footage stay where they are.
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * A project folder by its path: "Open a project folder" (one that was removed, or made elsewhere), or
+ * "Locate {name}" for a project whose folder moved. In the app Choose… opens Finder's picker.
+ */
+function OpenFolderDialog({ locate, path: startPath = "", error: startError, onClose, onOpened }: { locate?: ProjectSummary; path?: string; error?: string; onClose: () => void; onOpened: (p: Project) => void }) {
+  const formId = useId();
+  const app = desktop();
+  const [path, setPath] = useState(startPath);
+  const [busy, setBusy] = useState<"open" | "pick" | null>(null);
+  const [error, setError] = useState<string | null>(startError ?? null);
+
+  async function open(raw: string) {
+    const folder = normalizePath(raw);
+    if (!folder || busy) return;
+    setBusy("open");
+    setError(null);
+    try {
+      onOpened(await openProjectFolder(folder));
+    } catch (e) {
+      setError(describeError(e, "Couldn't open that folder. Try again."));
+      setBusy(null);
+    }
+  }
+  async function choose() {
+    setBusy("pick");
+    try {
+      const { paths } = await api.pick("folder");
+      if (paths[0]) setPath(paths[0]);
+    } catch (e) {
+      setError(describeError(e, "The folder picker failed."));
+    }
+    setBusy(null);
+  }
+
+  const verb = locate ? "Locate" : "Open";
+  return (
+    <Dialog
+      title={locate ? `Locate ${locate.name}` : "Open a project folder"}
+      onClose={onClose}
+      dismissible={!busy}
+      actions={
+        <>
+          <button type="button" className="btn" disabled={busy === "open"} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" form={formId} className="btn primary" disabled={!path.trim() || !!busy}>
+            {busy === "open" ? (locate ? "Locating…" : "Opening…") : verb}
+          </button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void open(path);
+        }}
+      >
+        <Field label="Project folder" error={error}>
+          {({ id, describedBy }) => (
+            <span className="row">
+              <input
+                id={id}
+                className="input grow mono"
+                autoFocus
+                placeholder="/Volumes/T7/Sets/#013 Panorama Bar"
+                title="The folder with project.json in it"
+                aria-describedby={describedBy}
+                aria-invalid={error ? true : undefined}
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+              />
+              {app && (
+                <button type="button" className="btn" disabled={!!busy} onClick={() => void choose()}>
+                  {busy === "pick" ? "Choosing…" : "Choose…"}
+                </button>
+              )}
+            </span>
+          )}
+        </Field>
+      </form>
+    </Dialog>
   );
 }
 
@@ -581,7 +749,7 @@ function NewProjectDialog({ onClose }: { onClose: () => void }) {
  * project is made from it, named after it, and Import sorts it), what a set folder holds in three tiles,
  * and an empty project for anyone whose files aren't in one folder.
  */
-function Welcome({ lost, onEmpty, emptyRef }: { lost: boolean; onEmpty: () => void; emptyRef: Ref<HTMLButtonElement> }) {
+function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: () => void; onOpen: () => void; emptyRef: Ref<HTMLButtonElement> }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState<"pick" | "make" | null>(null);
   const [over, setOver] = useState(false);
@@ -682,6 +850,9 @@ function Welcome({ lost, onEmpty, emptyRef }: { lost: boolean; onEmpty: () => vo
       <div className="welcome-foot">
         <button ref={emptyRef} type="button" className="btn ghost sm" disabled={lost} aria-keyshortcuts="N" onClick={onEmpty}>
           Start an empty project instead
+        </button>
+        <button type="button" className="btn ghost sm" disabled={lost} title="A MultiCut project that's already on this Mac or a drive" onClick={onOpen}>
+          Open a project folder…
         </button>
         {lost ? (
           <span className="home-status tone-review" role="status">

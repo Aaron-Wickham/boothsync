@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KEY_ACTIONS, pressKey, useMenuHandler, useMenuState } from "./appMenu";
+import { BUTTON_FALLBACKS, KEY_ACTIONS, SCREEN_ACTIONS, pressKey, runScreenAction, useMenuHandler, useMenuState } from "./appMenu";
 import { screenOf, useAppMenu } from "./useAppMenu";
 
 let menuCb: ((id: string, arg?: string) => void) | null = null;
@@ -92,5 +92,83 @@ describe("the desktop menu bar, page side", () => {
   it("in a browser it does nothing", () => {
     mount();
     expect(menuCb).toBeNull();
+  });
+});
+
+describe("menu actions a screen does itself (U13)", () => {
+  function Owner({ run }: { run: () => void }) {
+    useMenuHandler(SCREEN_ACTIONS.rerollAll, run);
+    return <button onClick={() => clicked()}>Re-roll all</button>;
+  }
+  const clicked = vi.fn();
+  afterEach(() => {
+    clicked.mockReset();
+    vi.useRealTimers();
+  });
+
+  it("the screen's registered handler runs, not a button found by its words", () => {
+    app();
+    const run = vi.fn();
+    render(<Owner run={run} />);
+    expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("with no handler yet, the fallback presses the button with that label; a disabled one or none is not pressed", () => {
+    app();
+    const view = render(<button onClick={() => clicked()}>↻ Re-roll all</button>);
+    expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(true);
+    expect(clicked).toHaveBeenCalledTimes(1);
+    view.rerender(<button disabled onClick={() => clicked()}>Re-roll all</button>);
+    expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(false);
+    view.unmount();
+    expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(false);
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it("Re-roll All from the menu goes to Cuts, then runs the action once that step has registered it", async () => {
+    app();
+    vi.useFakeTimers();
+    const run = vi.fn();
+    function Late() {
+      const { pathname } = useLocation();
+      return pathname.endsWith("/cuts") ? <Owner run={run} /> : null;
+    }
+    const view = render(
+      <MemoryRouter initialEntries={["/p/p1/drops"]}>
+        <Routes>
+          <Route path="*" element={<><Frame /><Late /></>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    act(() => menuCb!("tl.rerollAll"));
+    expect(view.getByTestId("where")).toHaveTextContent("/p/p1/cuts");
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(500));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("every fallback's label is still the text of a button in the file that draws it", async () => {
+    // a renamed button fails here, instead of its menu item quietly doing nothing
+    const fs = await import("node:fs");
+    const entries = Object.entries(BUTTON_FALLBACKS);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [id, fb] of entries) {
+      const path = `../${fb!.source}`; // a variable: Vite rewrites `new URL("literal", import.meta.url)` as an asset
+      const src = fs.readFileSync(new URL(path, import.meta.url), "utf8");
+      // as JSX text (`> Label <`), a label="" prop, or a string
+      const asText = new RegExp(`>[^<>{}A-Za-z]*${fb!.label}\\s*<|label="${fb!.label}"|["'\`]${fb!.label}["'\`]`);
+      expect(asText.test(src), `${id}: no button reads "${fb!.label}" in ${fb!.source}`).toBe(true);
+    }
+  });
+
+  it("the old words are gone from the menu code: nothing clicks a button by a label that isn't checked", async () => {
+    const fs = await import("node:fs");
+    const path = "./useAppMenu.ts";
+    const src = fs.readFileSync(new URL(path, import.meta.url), "utf8");
+    expect(src).not.toMatch(/clickButton\(/);
+    expect(src).not.toMatch(/Watch every drop/);
   });
 });

@@ -10,6 +10,8 @@ import { cleanClipName, CLIP_NAME_MAX } from "../lib/clips";
 import { clipLengthLine, clipRowState } from "../lib/clipsStep";
 import type { ClipUi } from "../lib/useClipBank";
 import type { ClipsHook } from "../lib/useClips";
+import { Icon } from "../ui/Icon";
+import { useToast } from "../ui/Toast";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 
 // ---- the Clips list ---------------------------------------------------------------------------------------
@@ -36,10 +38,19 @@ const byStart = (a: Clip, b: Clip) => a.start - b.start || a.end - b.end;
 /** The automatic name a blank field returns to: a drop clip's "{song} · Drop n", a range clip's time range. */
 const blankHelp = (c: Clip, autoName: string) => (c.source === "drop" ? `${autoName} if left empty.` : `${hms(c.start)}–${hms(c.end)} if left empty.`);
 
-function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoName: string; hook: ClipsHook; say: (t: string) => void; onDone: (saved: boolean) => void }) {
+/** The automatic name a clip left empty goes back to: "{Song} · Drop {n}", or "Drop at m:ss" once its drop is gone. */
+export function clipAutoName(c: Clip): string {
+  if (c.auto_name) return c.name;
+  if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
+  if (c.source === "drop" && c.drop_t !== null) return `Drop at ${Math.floor(c.drop_t / 60)}:${String(Math.floor(c.drop_t % 60)).padStart(2, "0")}`;
+  return c.name;
+}
+
+/** A clip's name, being typed: ↵ or leaving the field saves, Esc gives up. It grows to a second line, so a long name shows whole. */
+export function RenameField({ clip, autoName, hook, say = () => {}, onDone }: { clip: Clip; autoName: string; hook: ClipsHook; say?: (t: string) => void; onDone: (saved: boolean) => void }) {
   const [value, setValue] = useState(clip.name);
   const [err, setErr] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const skip = useRef(false);
   const id = useId();
   useEffect(() => {
@@ -58,9 +69,10 @@ function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoNa
   };
   return (
     <div className="stack-tight clip-rename">
-      <input
+      <textarea
         ref={input}
-        className="input"
+        className="input name-input"
+        rows={1}
         aria-label="Clip name"
         aria-describedby={err ? `${id}-e` : `${id}-h`}
         aria-invalid={err ? true : undefined}
@@ -68,7 +80,7 @@ function RenameField({ clip, autoName, hook, say, onDone }: { clip: Clip; autoNa
         maxLength={CLIP_NAME_MAX}
         placeholder={clip.source === "drop" ? autoName : `${hms(clip.start)}–${hms(clip.end)}`}
         onChange={(e) => {
-          setValue(e.target.value);
+          setValue(e.target.value.replace(/\n/g, " "));
           setErr(null);
         }}
         onBlur={() => {
@@ -139,13 +151,28 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
     else empty.current?.focus();
   }, [focusId]);
 
-  // what the engine names a drop clip left empty: "{Song} · Drop {n}", or "Drop at m:ss" once its drop is gone
-  const autoName = (c: Clip) => {
-    if (c.auto_name) return c.name;
-    if (c.source === "drop" && c.song_label && c.drop_n !== null) return `${c.song_label} · Drop ${c.drop_n}`;
-    if (c.source === "drop" && c.drop_t !== null) return `Drop at ${Math.floor(c.drop_t / 60)}:${String(Math.floor(c.drop_t % 60)).padStart(2, "0")}`;
-    return c.name;
-  };
+  const autoName = clipAutoName;
+  // "Clip deleted · Undo": the toast belongs to that one delete. It goes as soon as the clips change again, so its
+  // Undo (the clip bank's own undo, whatever was edited elsewhere since) can only bring that clip back.
+  const toast = useToast();
+  const deleted = useRef<{ dismiss: () => void; at: number | null | undefined } | null>(null);
+  const bank = useRef(hook);
+  bank.current = hook;
+  useEffect(() => {
+    const d = deleted.current;
+    if (!d) return;
+    if (d.at === undefined) d.at = hook.undoAt; // the delete's own step has landed
+    else if (hook.undoAt !== d.at) {
+      d.dismiss?.();
+      deleted.current = null;
+    }
+  }, [hook.undoAt]);
+  useEffect(
+    () => () => {
+      deleted.current?.dismiss?.();
+    },
+    [],
+  );
 
   const del = async (c: Clip) => {
     if (blocked) return say(blocked);
@@ -155,6 +182,18 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
     const ok = await hook.remove(c.id);
     if (!ok) return setDelFail(c.id);
     say(`Deleted clip ${c.name}. ⌘Z brings it back.`);
+    deleted.current?.dismiss?.();
+    const dismiss = toast(`Clip “${c.name}” deleted`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const d = deleted.current;
+          deleted.current = null;
+          if (d && (d.at === undefined || bank.current.undoAt === d.at)) void bank.current.undo();
+        },
+      },
+    });
+    deleted.current = { dismiss, at: undefined };
     setFocusId((f) => ({ id: next?.id ?? null, n: f.n + 1 }));
   };
   const startRename = (c: Clip) => {
@@ -238,8 +277,9 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
                   }}
                 />
               ) : (
-                // the whole tile opens the clip (↵ too); Jump to is in its ⋯
-                <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}, ${state.text}`} onClick={() => onOpen(c)} onDoubleClick={() => startRename(c)}>
+                // the whole tile opens the clip (↵ too); its name is renamed with the pencil beside it (or R), never by a
+                // double-click the first click of which already opened the clip
+                <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}, ${state.text}`} onClick={() => onOpen(c)}>
                   <span className="clip-cap">
                     <span className="clip-name clamp">{c.name}</span>
                     <span className="clip-facts muted mono-times">
@@ -247,6 +287,11 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
                       <span className={`clip-dot ${state.tone}`} title={state.text} />
                     </span>
                   </span>
+                </button>
+              )}
+              {renaming !== c.id && (
+                <button type="button" className="btn ghost icon-btn clip-rename-btn" aria-label={`Rename ${c.name}`} title="Rename (R)" disabled={!!blocked} onClick={() => startRename(c)}>
+                  <Icon name="rename" size={14} />
                 </button>
               )}
               <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label={`Actions for ${c.name}`} />

@@ -165,16 +165,22 @@ def test_a_drops_first_shot_favours_the_plans_drop_camera():
     a = make(1024, parts=parts, drops=drops)
     tracks, recs = rig(a, [("a", "crowd", FULL), ("b", "decks", FULL), ("c", "booth", FULL)])
 
-    def opened_by_a(plan):
+    def opened_by_a(plan, **kw):
         hits = total = 0
         for seed in range(1, 6):
-            e = gen(a, tracks, recs, EditSettings(plan=plan), seed)
+            e = gen(a, tracks, recs, EditSettings(plan=plan, **kw), seed)
+            openers = []
             for d in a.drops:
                 first = next(x for x in e.shots if x.start <= d.t + 1e-6 < x.end)
                 total += 1
                 hits += first.camera_id == "a"
+                openers.append(first.camera_id)
+            if kw.get("hero_drops", True):  # the hero opener: never the same camera on two drops running
+                assert all(x != y for x, y in zip(openers, openers[1:])), (plan, seed, openers)
         return hits / total
 
-    assert opened_by_a("crowd") >= 0.75
-    assert opened_by_a("club") >= 0.75  # club's drop camera is the room too
-    assert opened_by_a("even") < 0.5  # no plan: no favourite
+    assert opened_by_a("crowd", hero_drops=False) >= 0.75
+    assert opened_by_a("club", hero_drops=False) >= 0.75  # club's drop camera is the room too
+    assert opened_by_a("even", hero_drops=False) < 0.5  # no plan: no favourite
+    # with the hero opener (the default) the plan's camera still opens every other drop at least
+    assert opened_by_a("crowd") >= 0.45 and opened_by_a("club") >= 0.45

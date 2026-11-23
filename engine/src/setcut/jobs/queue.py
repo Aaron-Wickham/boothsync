@@ -5,7 +5,9 @@ from __future__ import annotations
 Work runs on a ThreadPoolExecutor (ffmpeg subprocesses and GIL-releasing numpy). Jobs
 submitted with ``lane="analysis"`` run on their own single worker instead: a multi-minute music
 analysis (ML models, GBs of memory) never takes a sync / proxy worker, and two analyses never
-run at once.
+run at once. ``lane="import"`` (one worker: reading the files of a camera) and ``lane="sync"``
+(sync and place: they read only the originals' audio) are their own workers too, so neither waits
+behind the proxy encodes on the default lane.
 Events are appended to a log (``events_since`` for sync inspection) and pushed
 to async subscribers via ``loop.call_soon_threadsafe``.
 """
@@ -34,7 +36,8 @@ class JobCancelled(Exception):
 
 class Job(BaseModel):
     id: str
-    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks"]
+    kind: Literal["probe", "proxy", "sync", "import", "place", "analyze", "video", "people", "tracks", "render",
+                  "library", "history", "lookup"]
     project_id: str
     target: str | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"] = "queued"
@@ -44,6 +47,13 @@ class Job(BaseModel):
 
 
 _TERMINAL = ("done", "failed", "cancelled")
+
+
+def cancel_check(progress: ProgressFn) -> Callable[[], None]:
+    """A call that raises JobCancelled once the job behind `progress` is cancelled, without
+    reporting progress: for long steps (an audio decode) that have no fraction to report.
+    A plain function passed as `progress` (tests, scripts) gives a no-op."""
+    return getattr(progress, "check", lambda: None)
 
 
 class Subscription:
@@ -74,6 +84,11 @@ class JobQueue:
         self._lanes = {
             "default": self._executor,
             "analysis": ThreadPoolExecutor(max_workers=1, thread_name_prefix="setcut-analysis"),
+            "import": ThreadPoolExecutor(max_workers=1, thread_name_prefix="setcut-import"),
+            "sync": ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="setcut-sync"),
+            # music library index, DJ history, online lookup (setcut.api.music_features): an hour-long
+            # library read never holds up a proxy, a sync or the analysis
+            "music": ThreadPoolExecutor(max_workers=1, thread_name_prefix="setcut-music"),
         }
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
@@ -83,6 +98,9 @@ class JobQueue:
         self._events: list[dict] = []
         self._events_base = 0  # absolute index of self._events[0]
         self._done_callbacks: dict[str, list[Callable[[Job], None]]] = {}
+        # jobs terminal but whose done callbacks are still running (they may queue the next job: a
+        # proxy's footage check); `settled` waits for those too
+        self._settling: dict[str, int] = {}
         self._subs: list[Subscription] = []
         # set when shutdown starts: a job submitted after that (e.g. a sync queued by a proxy that just
         # finished) is recorded as cancelled instead of reaching an executor that no longer takes work
@@ -127,6 +145,28 @@ class JobQueue:
     def list(self, project_id: str) -> list[Job]:
         with self._lock:
             return [self._jobs[i].model_copy() for i in self._order if self._jobs[i].project_id == project_id]
+
+    def active(self) -> list[Job]:
+        """Every queued or running job, in any project, oldest first."""
+        with self._lock:
+            return [self._jobs[i].model_copy() for i in self._order if self._jobs[i].status not in _TERMINAL]
+
+    def settled(self, project_id: str | None = None, kinds: tuple[str, ...] | None = None) -> bool:
+        """No job (of `kinds`, in `project_id`; None: any) is queued or running, and no finished one is
+        still running the callbacks that may queue the next. A job shows as done a moment before its
+        callbacks queue what follows it, so "every job is done" alone can be read in that gap."""
+        with self._lock:
+            def mine(j: Job) -> bool:
+                return (project_id is None or j.project_id == project_id) and (kinds is None or j.kind in kinds)
+
+            if any(mine(self._jobs[i]) for i in self._settling):
+                return False
+            return not any(mine(j) and j.status not in _TERMINAL for j in self._jobs.values())
+
+    def any_live(self, kinds: tuple[str, ...]) -> bool:
+        """Whether a job of one of `kinds` is queued or running, in any project."""
+        with self._lock:
+            return any(j.kind in kinds and j.status not in _TERMINAL for j in self._jobs.values())
 
     def cancel(self, job_id: str) -> None:
         with self._lock:
@@ -231,6 +271,8 @@ class JobQueue:
     def _finish(self, job: Job) -> None:
         """Emit the terminal state (lock held by caller) and release waiters."""
         self._publish_job(job)
+        if self._done_callbacks.get(job.id):  # settling from now (still under the lock) until they've run
+            self._settling[job.id] = self._settling.get(job.id, 0) + 1
         self._done_events[job.id].set()
 
     def _run(self, job_id: str, fn: Callable[[ProgressFn], Any]) -> None:
@@ -256,6 +298,12 @@ class JobQueue:
                     last_emit = now
                     self._publish_job(job)
 
+        def check() -> None:
+            if flag.is_set():
+                raise JobCancelled()
+
+        progress.check = check  # type: ignore[attr-defined]  # see cancel_check
+
         try:
             fn(progress)
         except JobCancelled:
@@ -279,8 +327,16 @@ class JobQueue:
     def _fire_done(self, job: Job) -> None:
         with self._lock:
             cbs = self._done_callbacks.pop(job.id, [])
-        for cb in cbs:
-            self._call(cb, job)
+            if not cbs:
+                return
+        try:
+            for cb in cbs:
+                self._call(cb, job)
+        finally:
+            with self._lock:
+                n = self._settling.pop(job.id) - 1
+                if n:
+                    self._settling[job.id] = n
 
     @staticmethod
     def _call(cb: Callable[[Job], None], job: Job) -> None:

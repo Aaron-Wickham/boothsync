@@ -11,6 +11,7 @@ import "./styles/sync.css";
 import "./styles/panels.css";
 import "./styles/markers.css";
 import "./styles/pickers.css";
+import "./styles/music.css";
 
 // the desktop app: MultiCut's top bar is the window's title bar (styles: html.is-app)
 if (desktop()) document.documentElement.classList.add("is-app");

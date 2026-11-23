@@ -3,6 +3,7 @@ import { api, ApiError } from "../api/client";
 import type { AnalysisData, AnalysisView, OverrideOp } from "../api/types";
 import { hasData, type Selection } from "./songMap";
 import { applyOptimistic, PAUSED, pushStep, rejectionText, snapshot, type Edit, type Step, type UndoStack } from "./songMapEdit";
+import { nextStamp } from "./stamp";
 
 /** "" until the first edit of the session. */
 export type SaveState =
@@ -19,7 +20,7 @@ interface Pending {
   edit?: Edit;
   /** the selection before the gesture, put back if the edit does not land */
   prevSelection: Selection | null;
-  /** when the gesture was made (ms) */
+  /** the gesture's place in the one undo history (`nextStamp`: later is greater) */
   at: number;
 }
 
@@ -34,7 +35,7 @@ export interface SongMapEdits {
   /** the labels of the next undo / redo steps, or null */
   undoLabel: string | null;
   redoLabel: string | null;
-  /** ms timestamps of those steps' changes (for the merged undo history), or null */
+  /** the order stamps of those steps (for the merged undo history), or null */
   undoAt: number | null;
   redoAt: number | null;
   /** drop the redo steps (an edit was changed: one history, one redo line) */
@@ -146,7 +147,15 @@ export function useSongMapEdits(o: Options): SongMapEdits {
           return;
         }
         if (err.status >= 400 && err.status < 500) {
-          const text = head.edit && cc.data ? rejectionText(err.detail, head.edit, cc.data.grid) : `Couldn't make that change: ${err.detail}`;
+          let text = head.edit && cc.data ? rejectionText(err.detail, head.edit, cc.data.grid) : `Couldn't make that change: ${err.detail}`;
+          if (step) {
+            // the engine won't take this step back (or forward) any more, and never will: leave it out, so the
+            // next Undo reaches the step under it instead of sending the same refused one for good (audit U13)
+            const st = step;
+            const side = head.kind === "undo" ? "undo" : "redo";
+            setStack((s) => ({ ...s, [side]: s[side].filter((x) => x !== st) }));
+            text = `Couldn't ${side} "${st.label}", so that step was left out.`;
+          }
           setSave({ kind: "rejected", text });
           cc.announce(text);
           if (head.edit?.select) cc.setSelection(head.prevSelection);
@@ -176,13 +185,13 @@ export function useSongMapEdits(o: Options): SongMapEdits {
     if (refused(c)) return;
     const prevSelection = c.selection;
     if (edit.select) c.setSelection(edit.select);
-    setQueue((q) => [...q, { kind: "edit", edit, prevSelection, at: Date.now() }]);
+    setQueue((q) => [...q, { kind: "edit", edit, prevSelection, at: nextStamp() }]);
   }, []);
 
   const history = useCallback((kind: "undo" | "redo") => {
     const c = ctx.current;
     if (refused(c)) return;
-    setQueue((q) => [...q, { kind, prevSelection: c.selection, at: Date.now() }]);
+    setQueue((q) => [...q, { kind, prevSelection: c.selection, at: nextStamp() }]);
   }, []);
   const undo = useCallback(() => history("undo"), [history]);
   const redo = useCallback(() => history("redo"), [history]);

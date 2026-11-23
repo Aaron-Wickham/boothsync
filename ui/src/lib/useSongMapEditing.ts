@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { AnalysisData, Job } from "../api/types";
 import { useClaimAnnouncements, useSpeechQueue } from "./announce";
 import { describeError } from "./errors";
-import { useJobStats } from "./jobs";
+import { usePlayheadSelect, type PlayheadStore } from "./playhead";
 import {
   COPY,
   mapState,
@@ -27,7 +27,6 @@ import type { Project } from "../api/types";
 
 interface Options {
   project: Project;
-  jobs: Job[];
   /** engine lost: the last map stays, read-only */
   engineLost: boolean;
   masterSet: boolean;
@@ -35,8 +34,8 @@ interface Options {
   play: () => void;
   /** the playhead now (read at key time) */
   now: () => number;
-  /** the playhead as rendered (Split at playhead) */
-  t: number;
+  /** the playhead (Split at playhead reads the song under it, re-rendering only when that song changes) */
+  playhead: PlayheadStore;
 }
 
 export interface SongMapEditing {
@@ -69,8 +68,8 @@ export interface SongMapEditing {
   rerunNow: () => void;
   rerunError: string | null;
   reload: () => void;
+  /** the music analysis as a job, for its progress bar (its time left is drawn where the bar is, from the live jobs) */
   analysisJob: Job | null;
-  etaMin: number | null;
   /** the song map's keys; true when the key was handled */
   onKey: (e: KeyboardEvent) => boolean;
 }
@@ -83,7 +82,7 @@ const sizeText = (b: number) => (b >= 1024 * MB ? `${(b / (1024 * MB)).toFixed(1
  * kind and time, never by id), the edit queue with undo, re-run, and the song map keys.
  */
 export function useSongMapEditing(o: Options): SongMapEditing {
-  const { project, jobs, engineLost, masterSet, seekTo, play } = o;
+  const { project, engineLost, masterSet, seekTo, play } = o;
   const opts = useRef(o);
   opts.current = o;
   const [spoken, say] = useSpeechQueue();
@@ -189,7 +188,7 @@ export function useSongMapEditing(o: Options): SongMapEditing {
     },
     [base.readOnly, say],
   );
-  const playheadSong = data ? (songAt(data, o.t)?.index ?? -1) : -1;
+  const playheadSong = usePlayheadSelect(o.playhead, (t) => (data ? (songAt(data, t)?.index ?? -1) : -1));
 
   // ---- re-run, stems, progress ----
   const rerunFromDialog = useCallback(async () => {
@@ -209,7 +208,6 @@ export function useSongMapEditing(o: Options): SongMapEditing {
     say(text);
     return text;
   }, [project.id, say]);
-  const jobStats = useJobStats(jobs);
   const analysisJob = useMemo<Job | null>(() => {
     const v = analysis.view;
     if (!v || typeof v.progress !== "number") return null;
@@ -315,7 +313,6 @@ export function useSongMapEditing(o: Options): SongMapEditing {
 
   return {
     ms, spoken, announce: say, selection, resolved, select, setSelection, checkNext, edits: queue, edit, setPreview, playFrom, rename, renameToken, renameConsumed,
-    playheadSong, freeStems, rerunFromDialog, rerunNow, rerunError, reload, analysisJob,
-    etaMin: analysisJob ? (jobStats.jobEta[analysisJob.id] ?? null) : null, onKey,
+    playheadSong, freeStems, rerunFromDialog, rerunNow, rerunError, reload, analysisJob, onKey,
   };
 }

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, isAborted } from "../api/client";
 import type { AnalysisView, Job } from "../api/types";
 import { useEngineEvents } from "./engine";
 import { COPY, hasData } from "./songMap";
+import { useAbortScope } from "./useAbortScope";
+import { supersede } from "./seq";
 
 export interface AnalysisHook {
   /** The last GET response (kept on screen when a refetch fails); null before the first one. */
@@ -52,12 +54,14 @@ export function useAnalysis(
   announce.current = opts.onAnnounce;
   /** set by a terminal job event; spoken when the refetch it triggered lands */
   const pending = useRef<"done" | "failed" | null>(null);
+  /** reads end with the project (and master) they were for */
+  const read = useAbortScope(`${projectId}\u0000${opts.masterKey}`);
 
   const refetch = useCallback(() => {
     const mine = ++seq.current;
     // a client without getAnalysis (or one that throws) is a failed GET, never a crash
     return Promise.resolve()
-      .then(() => api.getAnalysis(idRef.current))
+      .then(() => read(() => api.getAnalysis(idRef.current)))
       .then(
         (v) => {
           if (mine !== seq.current) return null;
@@ -72,12 +76,12 @@ export function useAnalysis(
           return v;
         },
         (e) => {
-          if (mine !== seq.current) return null;
+          if (mine !== seq.current || isAborted(e)) return null;
           setError(e instanceof ApiError ? e : new ApiError(0, "unknown", String(e)));
           return null;
         },
       );
-  }, []);
+  }, [read]);
 
   useEffect(() => {
     setView(null);
@@ -85,7 +89,7 @@ export function useAnalysis(
     pending.current = null;
     void refetch();
     return () => {
-      seq.current++;
+      supersede(seq);
     };
     // a new master (path or online state) gets a fresh view: the engine queues its analysis on GET
   }, [projectId, opts.masterKey, refetch]);

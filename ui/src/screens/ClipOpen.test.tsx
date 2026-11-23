@@ -134,6 +134,20 @@ describe("one clip open", () => {
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Export this clip"]);
   });
 
+  it("the clip is renamed in its own panel: the pencil beside its name opens the field, ↵ saves", async () => {
+    a.patchClips.mockResolvedValue({ clips: [{ ...clip(), name: "Big one", auto_name: false }], added: [], existing: null } as never);
+    renderAt();
+    const p = await panel();
+    await p.findByRole("heading", { name: "Song 1 · Drop 1" });
+    fireEvent.click(p.getByRole("button", { name: "Rename this clip" }));
+    const field = p.getByRole("textbox", { name: "Clip name" });
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: "Big one" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [expect.objectContaining({ op: "rename", id: "c", name: "Big one" })]));
+    await waitFor(() => expect(p.queryByRole("textbox", { name: "Clip name" })).toBeNull());
+  });
+
   it("makes the clip's first edit by copying the set's cuts, and says when they are fresh", async () => {
     c.getEdit.mockResolvedValue(NO_EDIT);
     c.generateEdit.mockResolvedValue(clipView(SHOTS, {}, [{ code: "fresh_not_copied", text: "Your full set has no cuts here yet, so these cuts are fresh.", camera_id: null }]));

@@ -1,0 +1,108 @@
+// node --test test/  (npm test): the shell's decisions (src/rules.js), no Electron needed
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const { sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, releasesUrl } = require("../src/rules.js");
+
+const APP = "http://127.0.0.1:8765";
+
+test("a window shows only the app's own origin, not addresses that start like it", () => {
+  assert.ok(sameOrigin("http://127.0.0.1:8765/", APP));
+  assert.ok(sameOrigin("http://127.0.0.1:8765/p/abc/drops?x=1#y", APP));
+  assert.equal(sameOrigin("http://127.0.0.1:8765.evil.com/", APP), false);
+  assert.equal(sameOrigin("http://127.0.0.1:8765@evil.com/", APP), false);
+  assert.equal(sameOrigin("http://127.0.0.1:87650/", APP), false);
+  assert.equal(sameOrigin("https://127.0.0.1:8765/", APP), false);
+  assert.equal(sameOrigin("http://localhost:8765/", APP), false);
+  assert.equal(sameOrigin("file:///etc/passwd", APP), false);
+  assert.equal(sameOrigin("javascript:alert(1)", APP), false);
+  assert.equal(sameOrigin("not a url", APP), false);
+  assert.equal(sameOrigin("http://127.0.0.1:8765/", null), false); // before the engine is up: nothing is the app's
+  assert.equal(sameOrigin("file:///a", "file:///a"), false); // opaque origins never match
+});
+
+test("an engine on the usual port is used only when it takes this launch's key", () => {
+  assert.equal(enginePlan({ healthy: true, probe: 200, free: false }), "adopt"); // MultiCut.command's: no key of its own
+  assert.equal(enginePlan({ healthy: true, probe: 403, free: false }), "other"); // a leftover with another launch's key
+  assert.equal(enginePlan({ healthy: true, probe: null, free: false }), "other"); // healthy, then silent
+  assert.equal(enginePlan({ healthy: true, probe: 500, free: false }), "other");
+  assert.equal(enginePlan({ healthy: false, probe: null, free: true }), "usual");
+  assert.equal(enginePlan({ healthy: false, probe: null, free: false }), "other"); // something else has the port
+});
+
+test("quitting asks only when work is queued or running, and names it", () => {
+  assert.equal(quitQuestion([]), null);
+  assert.equal(quitQuestion(null), null);
+  assert.equal(quitQuestion([{ kind: "proxy", status: "done" }, { kind: "analyze", status: "failed" }, { kind: "sync", status: "cancelled" }]), null);
+  assert.equal(quitQuestion([null]), null);
+
+  // GET /api/jobs: every project's work under way, in one list (exports too)
+  const projects = [
+    { kind: "analyze", status: "running", project_id: "a", project_name: "Friday", title: "Music analysis" },
+    { kind: "proxy", status: "queued", project_id: "a", project_name: "Friday", title: "Making a proxy: Cam 1" },
+    { kind: "something-new", status: "running", project_id: "c", project_name: "", title: "" },
+    { kind: "proxy", status: "running", project_id: "a", project_name: "Friday", title: "Making a proxy: Cam 2" },
+    { kind: "export", status: "running", project_id: "b", project_name: "Saturday", title: "Exporting to Premiere" },
+    { kind: "import", status: "done", project_id: "b", project_name: "Saturday" },
+  ];
+  assert.deepEqual(runningWork(projects), ["Friday: Music analysis, Making proxies", "A project: Working", "Saturday: Exporting to Premiere"]);
+  const q = quitQuestion(projects);
+  assert.deepEqual(q.buttons, ["Keep working", "Quit anyway"]);
+  assert.equal(q.defaultId, 0); // Return and Esc both keep working
+  assert.equal(q.cancelId, 0);
+  assert.match(q.detail, /Friday: Music analysis, Making proxies/);
+});
+
+test("pages are refused everything but copying and full screen, and only the app's pages get those", () => {
+  assert.ok(allowPermission("clipboard-sanitized-write", "http://127.0.0.1:8765/p/x/export", APP));
+  assert.ok(allowPermission("fullscreen", "http://127.0.0.1:8765", APP));
+  for (const p of ["media", "geolocation", "notifications", "clipboard-read", "openExternal", "midi", "hid", "serial", "usb", "display-capture", "fileSystem"]) {
+    assert.equal(allowPermission(p, "http://127.0.0.1:8765/", APP), false, p);
+  }
+  assert.equal(allowPermission("clipboard-sanitized-write", "https://evil.example/", APP), false);
+  assert.equal(allowPermission("clipboard-sanitized-write", "http://127.0.0.1:8765.evil.com/", APP), false);
+  assert.equal(allowPermission("clipboard-sanitized-write", "http://127.0.0.1:8765/", null), false);
+});
+
+test("the window opens where it was left, when that is still on a screen", () => {
+  const usual = { width: 1440, height: 900, minWidth: 1100, minHeight: 700 };
+  const one = [{ x: 0, y: 25, width: 1728, height: 1050 }];
+  assert.deepEqual(windowBounds(null, one, usual), { width: 1440, height: 900 });
+  assert.deepEqual(windowBounds({ x: "a" }, one, usual), { width: 1440, height: 900 });
+  assert.deepEqual(windowBounds({ x: 100, y: 80, width: 1300, height: 800 }, one, usual), { x: 100, y: 80, width: 1300, height: 800 });
+  assert.deepEqual(windowBounds({ x: 100, y: 80, width: 400, height: 300 }, one, usual), { x: 100, y: 80, width: 1100, height: 700 }); // never under the smallest
+  // left on a second screen that is gone: the usual size, centred
+  assert.deepEqual(windowBounds({ x: 2000, y: 80, width: 1300, height: 800 }, one, usual), { width: 1440, height: 900 });
+  assert.deepEqual(windowBounds({ x: 2000, y: 80, width: 1300, height: 800 }, [...one, { x: 1728, y: 0, width: 1920, height: 1080 }], usual), { x: 2000, y: 80, width: 1300, height: 800 });
+  assert.deepEqual(windowBounds({ x: 100, y: 5000, width: 1300, height: 800 }, one, usual), { width: 1440, height: 900 });
+  assert.deepEqual(windowBounds({ x: 100, y: 80, width: 1300, height: 800 }, [], usual), { width: 1440, height: 900 });
+});
+
+test("only https addresses in MultiCut's releases on GitHub count as releases", () => {
+  assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json"));
+  assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/MultiCut-0.1.60-arm64.dmg"));
+  assert.ok(releasesUrl("https://github.com/aaron-wickham/multicut-releases/releases")); // GitHub ignores case
+  assert.equal(releasesUrl("http://github.com/Aaron-Wickham/multicut-releases/releases/x.dmg"), false);
+  assert.equal(releasesUrl("https://github.com.evil.com/Aaron-Wickham/multicut-releases/x.dmg"), false);
+  assert.equal(releasesUrl("https://evil.com/github.com/Aaron-Wickham/multicut-releases/x.dmg"), false);
+  assert.equal(releasesUrl("https://github.com@evil.com/Aaron-Wickham/multicut-releases/x.dmg"), false);
+  assert.equal(releasesUrl("https://github.com/Someone-Else/multicut-releases/releases/x.dmg"), false);
+  assert.equal(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases-evil/x.dmg"), false);
+  assert.equal(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/../../evil/x.dmg"), false); // the path is resolved first
+  assert.equal(releasesUrl("https://github.com:8443/Aaron-Wickham/multicut-releases/x.dmg"), false);
+  assert.equal(releasesUrl("file:///Applications/x.app"), false);
+  assert.equal(releasesUrl(""), false);
+  assert.equal(releasesUrl(undefined), false);
+});
+
+test("the shipped update feed is in the releases repo", () => {
+  assert.ok(releasesUrl(require("../package.json").updateFeed));
+});
+
+test("the picker has a kind for a DJ history: one file of the formats the import reads", () => {
+  const { PICK } = require("../src/rules.js");
+  assert.deepEqual(Object.keys(PICK).sort(), ["audio", "files", "folder", "history", "tracks"]);
+  assert.equal(PICK.history.title, "Choose your DJ history");
+  assert.deepEqual(PICK.history.properties, ["openFile"]);
+  assert.deepEqual(PICK.history.filters[0].extensions, ["xml", "txt", "csv", "nml", "cue"]);
+});

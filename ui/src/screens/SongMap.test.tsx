@@ -42,8 +42,10 @@ async function renderSummary() {
       <App />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Drops actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
+  // a plain button while it is the panel's one rare action; in the ⋯ menu once there are more
+  const opener = await screen.findByRole("button", { name: /^(Song map summary|Drops actions)$/ });
+  fireEvent.click(opener);
+  if (opener.getAttribute("aria-haspopup") === "menu") fireEvent.click(await screen.findByRole("menuitem", { name: "Song map summary" }));
 }
 
 beforeEach(() => {
@@ -218,6 +220,19 @@ describe("Song map: selection", () => {
     fireEvent.pointerDown(parts(), { clientX: 350, pointerId: 1, button: 0, shiftKey: true }); // 700 s, the groove
     await waitFor(() => expect(sideTitle()).toHaveTextContent("3 parts selected"));
     expect(side()).toHaveTextContent("0:05:00.000 – 0:15:00.000");
+  });
+
+  it("a song's key rides with its BPM on the map and in the panel", async () => {
+    const v = ready();
+    v.songs![1] = { ...v.songs![1], key: "8A", key_name: "A minor", key_confidence: 0.9 };
+    a.getAnalysis.mockResolvedValue(v);
+    renderScreen();
+    await loaded();
+    const song2 = within(strip()).getByRole("button", { name: "Song 2, 121.0 → 123.0 BPM, key 8A · A minor, 0:16:40.000 to 0:33:10.000." });
+    expect(song2).toHaveAttribute("title", "Song 2 · 121.0 → 123.0 BPM · 8A · A minor");
+    fireEvent.click(song2);
+    await waitFor(() => expect(sideTitle()).toHaveTextContent("Song 2"));
+    expect(side()).toHaveTextContent("121.0 → 123.0 BPM · 8A");
   });
 
   it("a click on a song selects it; the panel shows range, bars, BPM and drop counts", async () => {
@@ -500,12 +515,22 @@ describe("Song map: analysis states", () => {
     expect(head()).toHaveTextContent("Master offline");
   });
 
-  it("master unset: the strip says so and there is no side panel", async () => {
-    a.getProject.mockResolvedValue(project({ master_audio: null }));
+  it("master unset with cameras: the strip says so and there is no side panel", async () => {
+    a.getProject.mockResolvedValue(project({ master_audio: null, cameras: [cam("Cam 1", [rec("r1")], "c1")], sync: { r1: { ...sync("ok", 0.97), offset_s: 0 } } }));
     view({ status: "pending", detail: "no_master" });
     renderScreen();
     expect(await within(await stripReady()).findByText("No master audio yet.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Song map details" })).toBeNull();
+  });
+
+  it("an empty project (no master, no cameras): one way back to Import, no empty timeline (audit U20)", async () => {
+    a.getProject.mockResolvedValue(project({ master_audio: null }));
+    view({ status: "pending", detail: "no_master" });
+    renderScreen();
+    expect(await screen.findByRole("heading", { name: "Nothing imported yet" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Import" })).toHaveAttribute("href", "/p/p1/import");
+    expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
+    expect(screen.queryByRole("group", { name: /^Song map/ })).toBeNull();
   });
 });
 

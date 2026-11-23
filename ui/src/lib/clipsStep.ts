@@ -5,6 +5,7 @@
 import { ApiError } from "../api/client";
 import type { Clip, ClipsExportResult } from "../api/types";
 import { plural } from "./editPanel";
+import { CHANGE_TIMEOUT_COPY } from "./errors";
 import type { ErrorWords } from "./exportPanel";
 
 /** m:ss, whole seconds floored (the engine's `mmss`, so a row reads as the export's reason does). */
@@ -115,6 +116,7 @@ const EXPORT_WORDS: Record<string, string> = {
 /** A refused or failed clips export: the known refusals in plain words; anything else says to try again, with the engine's words for Details. */
 export function clipsExportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
+  if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
   if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: e.detail ? `${e.code}: ${e.detail}` : e.code };
@@ -135,6 +137,7 @@ export function addEveryDropText(added: Clip["id"][] | string | null, clips: Cli
 /** Why "Add a clip for every drop" was refused: a plain reason where trying again can't help, else "Try again". */
 export function addEveryDropError(e: ApiError | null): string {
   if (e?.code === "no_analysis") return "Wait for the music analysis to finish, then add the clips.";
+  if (e?.code === "timeout") return CHANGE_TIMEOUT_COPY;
   if (e?.status === 0) return "Can't reach the engine. Try again once it's back.";
   if (e?.code === "invalid_op" && e.detail) return e.detail; // the engine's plain reason (the bank is full)
   return "Couldn't add the clips. Try again.";

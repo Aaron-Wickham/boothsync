@@ -59,7 +59,7 @@ describe("Booth tokens", () => {
   test("Booth values", () => {
     const expected: Record<string, string> = {
       "--bg": "#070708", "--surface": "#111113", "--surface-2": "#18181B", "--surface-3": "#232327",
-      "--border": "#26262B", "--border-strong": "#3A3A41", "--text": "#F2F2F0", "--text-muted": "#A1A1A8",
+      "--border": "#26262B", "--border-strong": "#3A3A41", "--control-edge": "#6E6E77", "--text": "#F2F2F0", "--text-muted": "#A1A1A8",
       "--accent": "#FFB23E", "--accent-ink": "#1A1000", "--danger": "#FF6B6B",
       "--st-ok": "#5FD38D", "--st-review": "#E9E46A", "--st-failed": "#FF6B6B", "--st-running": "var(--text)",
       "--wave-low": "#2F6BFF", "--wave-mid": "#FF9A3C", "--wave-high": "#F2F2F0",
@@ -148,6 +148,33 @@ describe("Booth tokens", () => {
     expect(rule![2]).not.toMatch(/overflow:\s*hidden/);
     expect(rule![2]).toMatch(/min-height:\s*var\(--cam-line-h\)/);
     expect(rule![2]).not.toMatch(/(^|[^-])height:/);
+  });
+
+  test("control edges read against every surface they sit on (WCAG 1.4.11: 3:1)", () => {
+    for (const on of ["--bg", "--surface", "--surface-2", "--surface-3"]) expect(ratio(get("--control-edge"), get(on)), on).toBeGreaterThanOrEqual(3);
+    const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
+    // the controls you press or type in carry it; decoration keeps --border-strong
+    for (const sel of [".btn", ".input", ".segmented", ".switch-track", ".chip-toggle", ".choice-tile"]) expect(rule(sel), sel).toMatch(/var\(--control-edge\)/);
+  });
+
+  test("labels fit: a button never wraps or shrinks under its words, and rows of them wrap", () => {
+    const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
+    expect(rule(".btn")).toMatch(/white-space:\s*nowrap/);
+    expect(rule(".btn")).toMatch(/flex-shrink:\s*0/);
+    expect(rule(".row.wrap")).toMatch(/flex-wrap:\s*wrap/);
+    // a name field grows with its words (the .input height would hold it to one clipped line)
+    expect(rule(".name-input")).toMatch(/height:\s*auto/);
+    expect(rule(".name-input")).toMatch(/field-sizing:\s*content/);
+  });
+
+  test("icon buttons are 28px, above the 24px floor; dividers and cut edges show a focus ring", () => {
+    expect(raw["--icon-hit"]).toBe("28px");
+    const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
+    expect(rule(".icon-btn")).toMatch(/height:\s*var\(--icon-hit\)/);
+    for (const sel of [".divider:focus-visible", ".ws-divider:focus-visible", ".cut-edge:focus-visible"]) expect(rule(sel), sel).toMatch(/outline:\s*2px solid var\(--accent\)/);
   });
 
   test("no network URLs", () => {

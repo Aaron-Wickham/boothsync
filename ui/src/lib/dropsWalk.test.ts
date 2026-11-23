@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { analysisData, drop } from "../test/analysisFixtures";
 import {
+  readWalk,
+  saveWalk,
+  WALK_KEY,
   defaultTab,
   dropsProgress,
   dropsTodo,
@@ -10,6 +13,7 @@ import {
   maybePosition,
   nextIndex,
   nextUnconfirmed,
+  openSuggestions,
   suggestionList,
   unsureChip,
 } from "./dropsWalk";
@@ -52,6 +56,12 @@ describe("dropsWalk", () => {
       drop(500, { visible: true }),
     ]);
     expect(suggestionList(a).map((d) => d.t)).toEqual([200, 400, 100]);
+  });
+
+  it("one list for the panel's walk and the transport's chip (audit U12): the suggestions, then the bass jumps none sits on", () => {
+    const a = { ...data([drop(100, { visible: false, score: 0.9 }), drop(300, { visible: false, dismissed: true }), drop(500, { visible: true })]), missed: [{ t: 100.5 }, { t: 700 }] } as ReturnType<typeof data>;
+    // the dismissed guess and the visible drop are not offered; the jump at 100.5 s is the suggestion at 100 s
+    expect(openSuggestions(a).map((x) => [x.t, x.drop ? "drop" : "jump"])).toEqual([[100, "drop"], [700, "jump"]]);
   });
 
   it("a view without missed moments counts none", () => {
@@ -118,5 +128,17 @@ describe("dropsWalk", () => {
     expect(defaultTab(dropsProgress(data([drop(100), drop(300, { visible: false })])))).toBe("found");
     expect(defaultTab(dropsProgress(data([drop(100, { confirmed: true }), drop(300, { visible: false })])))).toBe("maybe");
     expect(defaultTab(dropsProgress(data([drop(100, { confirmed: true })])))).toBe("missed");
+  });
+});
+
+
+describe("the Drops review's place (feature 34)", () => {
+  it("is kept per project and read back; a broken value reads as none", () => {
+    localStorage.clear();
+    saveWalk("p9", { at: 810, sug: 600, answered: [{ t: 600, label: "Added" }], skipped: true, dropsOpen: false, unlikely: true });
+    expect(readWalk("p9")).toEqual({ at: 810, sug: 600, answered: [{ t: 600, label: "Added" }], skipped: true, dropsOpen: false, unlikely: true });
+    expect(readWalk("other")).toBeNull();
+    localStorage.setItem(WALK_KEY + "p9", JSON.stringify({ at: "x", answered: [{ t: 1, label: "Maybe" }] }));
+    expect(readWalk("p9")).toEqual({ at: null, sug: null, answered: [], skipped: false, dropsOpen: false, unlikely: false });
   });
 });

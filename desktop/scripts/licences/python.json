@@ -1,0 +1,547 @@
+{
+  "annotated-doc": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2025 Sebastián Ramírez"
+    ],
+    "home": "https://github.com/fastapi/annotated-doc"
+  },
+  "annotated-types": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2022 the contributors"
+    ],
+    "home": "https://github.com/annotated-types/annotated-types"
+  },
+  "anyio": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2018 Alex Grönholm"
+    ],
+    "home": ""
+  },
+  "audioread": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2011-2018 Adrian Sampson"
+    ],
+    "home": "https://github.com/beetbox/audioread"
+  },
+  "beat-this": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria"
+    ],
+    "home": "https://github.com/CPJKU/beat_this"
+  },
+  "certifi": {
+    "licence": "MPL-2.0",
+    "holders": [
+      "Kenneth Reitz and the certifi contributors"
+    ],
+    "home": "https://github.com/certifi/python-certifi"
+  },
+  "cffi": {
+    "licence": "MIT-0",
+    "holders": [
+      "Armin Rigo, Maciej Fijalkowski and the cffi contributors"
+    ],
+    "home": "https://github.com/python-cffi/cffi"
+  },
+  "charset-normalizer": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2025 TAHRI Ahmed R."
+    ],
+    "home": ""
+  },
+  "click": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright 2014 Pallets"
+    ],
+    "home": "https://github.com/pallets/click/"
+  },
+  "cloudpickle": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2015, Cloudpickle contributors.",
+      "Copyright (c) 2012, Regents of the University of California.",
+      "Copyright (c) 2009 PiCloud, Inc. http://www.picloud.com."
+    ],
+    "home": "https://github.com/cloudpipe/cloudpickle"
+  },
+  "decorator": {
+    "licence": "BSD-2-Clause",
+    "holders": [
+      "Copyright (c) 2005-2026, Michele Simionato"
+    ],
+    "home": ""
+  },
+  "demucs": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) Meta Platforms, Inc. and affiliates."
+    ],
+    "home": "https://github.com/adefossez/demucs"
+  },
+  "einops": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2018 Alex Rogozhnikov"
+    ],
+    "home": "https://github.com/arogozhnikov/einops"
+  },
+  "fastapi": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2018 Sebastián Ramírez"
+    ],
+    "home": "https://github.com/fastapi/fastapi"
+  },
+  "filelock": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2025 Bernát Gábor and contributors"
+    ],
+    "home": "https://github.com/tox-dev/filelock"
+  },
+  "fsspec": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2018, Martin Durant"
+    ],
+    "home": "https://github.com/fsspec/filesystem_spec"
+  },
+  "h11": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2016 Nathaniel J. Smith and other contributors"
+    ],
+    "home": "https://github.com/python-hyper/h11"
+  },
+  "hf-xet": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "Hugging Face, Inc."
+    ],
+    "home": "https://github.com/huggingface/xet-core"
+  },
+  "httpcore2": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright © 2026 to present Pydantic Services Inc. and individual contributors.",
+      "Copyright © 2020, Encode OSS Ltd."
+    ],
+    "home": "https://github.com/pydantic/httpx2"
+  },
+  "httptools": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2015 MagicStack Inc. http://magic.io"
+    ],
+    "home": "https://github.com/MagicStack/httptools"
+  },
+  "httpx2": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright © 2026 to present Pydantic Services Inc. and individual contributors.",
+      "Copyright © 2019, Encode OSS Ltd."
+    ],
+    "home": "https://github.com/pydantic/httpx2"
+  },
+  "huggingface-hub": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "The Hugging Face team"
+    ],
+    "home": "https://github.com/huggingface/huggingface_hub"
+  },
+  "idna": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2013-2026, Kim Davies and contributors."
+    ],
+    "home": "https://github.com/kjd/idna"
+  },
+  "jinja2": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright 2007 Pallets"
+    ],
+    "home": "https://github.com/pallets/jinja/"
+  },
+  "joblib": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2008-2021, The joblib developers."
+    ],
+    "home": "https://joblib.readthedocs.io"
+  },
+  "julius": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright 2020 Alexandre Défossez"
+    ],
+    "home": "https://github.com/adefossez/julius"
+  },
+  "lameenc": {
+    "licence": "LGPL-3.0-or-later",
+    "holders": [],
+    "home": "https://github.com/chrisstaite/lameenc"
+  },
+  "lazy-loader": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2022--2023, Scientific Python project"
+    ],
+    "home": "https://scientific-python.org/specs/spec-0001/"
+  },
+  "librosa": {
+    "licence": "ISC",
+    "holders": [
+      "Copyright (c) 2013--2023, librosa development team."
+    ],
+    "home": "https://librosa.org"
+  },
+  "llvmlite": {
+    "licence": "BSD-2-Clause AND Apache-2.0 WITH LLVM-exception",
+    "holders": [
+      "Copyright (c) 2014, Anaconda Inc."
+    ],
+    "home": "http://llvmlite.readthedocs.io"
+  },
+  "markupsafe": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright 2010 Pallets"
+    ],
+    "home": "https://github.com/pallets/markupsafe/"
+  },
+  "mpmath": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2005-2021 Fredrik Johansson and mpmath contributors"
+    ],
+    "home": "http://mpmath.org/"
+  },
+  "msgpack": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "Copyright (C) 2008-2011 INADA Naoki"
+    ],
+    "home": "https://msgpack.org/"
+  },
+  "narwhals": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2024 to present, Marco Gorelli"
+    ],
+    "home": "https://github.com/narwhals-dev/narwhals"
+  },
+  "networkx": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2004-2026, NetworkX Developers"
+    ],
+    "home": "https://networkx.org/"
+  },
+  "numba": {
+    "licence": "BSD-2-Clause",
+    "holders": [
+      "Copyright (c) 2012, Anaconda, Inc.",
+      "Copyright (c) 2010 ActiveState Software Inc.",
+      "Copyright (C) 2004-2019, NetworkX Developers",
+      "Copyright (c) 2015 Mountainstorm"
+    ],
+    "home": "https://numba.pydata.org"
+  },
+  "numpy": {
+    "licence": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+    "holders": [
+      "Copyright (c) 2005-2025, NumPy Developers.",
+      "Copyright (c) 2011-2014, The OpenBLAS Project",
+      "Copyright (c) 1992-2013 The University of Tennessee and The University",
+      "Copyright (c) 2000-2013 The University of California Berkeley. All"
+    ],
+    "home": "https://numpy.org"
+  },
+  "opentelemetry-api": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "The OpenTelemetry Authors"
+    ],
+    "home": "https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api"
+  },
+  "packaging": {
+    "licence": "Apache-2.0 OR BSD-2-Clause",
+    "holders": [
+      "Copyright (c) Donald Stufft and individual contributors"
+    ],
+    "home": "https://github.com/pypa/packaging"
+  },
+  "platformdirs": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2010-202x The platformdirs developers"
+    ],
+    "home": "https://github.com/tox-dev/platformdirs"
+  },
+  "pooch": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2018 The Pooch Developers"
+    ],
+    "home": "https://github.com/fatiando/pooch"
+  },
+  "pycparser": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2008-2027, Eli Bendersky"
+    ],
+    "home": "https://github.com/eliben/pycparser"
+  },
+  "pydantic": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2017 to present Pydantic Services Inc. and individual contributors."
+    ],
+    "home": "https://github.com/pydantic/pydantic"
+  },
+  "pydantic-core": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2022 Samuel Colvin"
+    ],
+    "home": "https://github.com/pydantic"
+  },
+  "pyobjc-core": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright 2002, 2003 - Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax, et.al.",
+      "Copyright 2003-2025 - Ronald Oussoren"
+    ],
+    "home": "https://github.com/ronaldoussoren/pyobjc"
+  },
+  "pyobjc-framework-cocoa": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright 2002, 2003 - Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax, et.al.",
+      "Copyright 2003-2025 - Ronald Oussoren"
+    ],
+    "home": "https://github.com/ronaldoussoren/pyobjc"
+  },
+  "pyobjc-framework-coreml": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright 2002, 2003 - Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax, et.al.",
+      "Copyright 2003-2025 - Ronald Oussoren"
+    ],
+    "home": "https://github.com/ronaldoussoren/pyobjc"
+  },
+  "pyobjc-framework-quartz": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright 2002, 2003 - Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax, et.al.",
+      "Copyright 2003-2025 - Ronald Oussoren"
+    ],
+    "home": "https://github.com/ronaldoussoren/pyobjc"
+  },
+  "pyobjc-framework-vision": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright 2002, 2003 - Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax, et.al.",
+      "Copyright 2003-2025 - Ronald Oussoren"
+    ],
+    "home": "https://github.com/ronaldoussoren/pyobjc"
+  },
+  "python-dotenv": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2014, Saurabh Kumar (python-dotenv), 2013, Ted Tieken (django-dotenv-rw), 2013, Jacob Kaplan-Moss (django-dotenv)"
+    ],
+    "home": "https://github.com/theskumar/python-dotenv"
+  },
+  "pyyaml": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2017-2021 Ingy döt Net",
+      "Copyright (c) 2006-2016 Kirill Simonov"
+    ],
+    "home": "https://pyyaml.org/"
+  },
+  "requests": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "Copyright 2019 Kenneth Reitz"
+    ],
+    "home": "https://github.com/psf/requests"
+  },
+  "rotary-embedding-torch": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2021 Phil Wang"
+    ],
+    "home": "https://github.com/lucidrains/rotary-embedding-torch"
+  },
+  "safetensors": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "Hugging Face, Inc."
+    ],
+    "home": "https://github.com/huggingface/safetensors"
+  },
+  "scikit-learn": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2007-2026 The scikit-learn developers.",
+      "Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign."
+    ],
+    "home": "https://scikit-learn.org"
+  },
+  "scipy": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.",
+      "Copyright (c) 2011-2014, The OpenBLAS Project",
+      "Copyright (c) 1992-2013 The University of Tennessee and The University",
+      "Copyright (c) 2000-2013 The University of California Berkeley. All"
+    ],
+    "home": "https://scipy.org/"
+  },
+  "setuptools": {
+    "licence": "MIT",
+    "holders": [
+      "Python Packaging Authority and the setuptools contributors"
+    ],
+    "home": "https://github.com/pypa/setuptools"
+  },
+  "soundfile": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2013, Bastian Bechtold"
+    ],
+    "home": "https://github.com/bastibe/python-soundfile"
+  },
+  "soxr": {
+    "licence": "LGPL-2.1-or-later",
+    "holders": [
+      "Copyright (c) 2013 Julien Pommier ( pommier@modartt.com )",
+      "Copyright (c) 2004 the University Corporation for Atmospheric",
+      "Copyright (c) 2021 Myungchul Keum"
+    ],
+    "home": "https://github.com/dofuuz/python-soxr"
+  },
+  "sphn": {
+    "licence": "Apache-2.0",
+    "holders": [
+      "Kyutai"
+    ],
+    "home": ""
+  },
+  "starlette": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright © 2018, Encode OSS Ltd."
+    ],
+    "home": "https://github.com/Kludex/starlette"
+  },
+  "sympy": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2006-2023 SymPy Development Team",
+      "Copyright (c) 2006-2018 SymPy Development Team",
+      "Copyright (c) 2014 Matthew Rocklin",
+      "Copyright (c) 2009-2023, PyDy Authors"
+    ],
+    "home": "https://sympy.org"
+  },
+  "threadpoolctl": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2019, threadpoolctl contributors"
+    ],
+    "home": "https://github.com/joblib/threadpoolctl"
+  },
+  "torch": {
+    "licence": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib",
+    "holders": [
+      "Copyright (c) 2016- Facebook, Inc (Adam Paszke)",
+      "Copyright (c) 2014- Facebook, Inc (Soumith Chintala)",
+      "Copyright (c) 2011-2014 Idiap Research Institute (Ronan Collobert)",
+      "Copyright (c) 2012-2014 Deepmind Technologies (Koray Kavukcuoglu)"
+    ],
+    "home": "https://pytorch.org"
+  },
+  "torchaudio": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) 2017 Facebook Inc. (Soumith Chintala),"
+    ],
+    "home": "https://github.com/pytorch/audio"
+  },
+  "tqdm": {
+    "licence": "MPL-2.0 AND MIT",
+    "holders": [
+      "Copyright (c) 2013 noamraph"
+    ],
+    "home": "https://tqdm.github.io"
+  },
+  "truststore": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2022 Seth Michael Larson"
+    ],
+    "home": "https://github.com/sethmlarson/truststore"
+  },
+  "typing-extensions": {
+    "licence": "PSF-2.0",
+    "holders": [
+      "Python Software Foundation"
+    ],
+    "home": "https://github.com/python/typing_extensions"
+  },
+  "typing-inspection": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) Pydantic Services Inc. 2025 to present"
+    ],
+    "home": "https://github.com/pydantic/typing-inspection"
+  },
+  "urllib3": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2008-2020 Andrey Petrov and contributors."
+    ],
+    "home": ""
+  },
+  "uvicorn": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright © 2017-present, Encode OSS Ltd."
+    ],
+    "home": "https://uvicorn.dev/"
+  },
+  "uvloop": {
+    "licence": "MIT OR Apache-2.0",
+    "holders": [
+      "Copyright (C) 2016-present the uvloop authors and contributors.",
+      "Copyright (c) 2015-present MagicStack Inc. http://magic.io"
+    ],
+    "home": ""
+  },
+  "watchfiles": {
+    "licence": "MIT",
+    "holders": [
+      "Copyright (c) 2017 to present Samuel Colvin"
+    ],
+    "home": "https://github.com/samuelcolvin/watchfiles"
+  },
+  "websockets": {
+    "licence": "BSD-3-Clause",
+    "holders": [
+      "Copyright (c) Aymeric Augustin and contributors"
+    ],
+    "home": "https://github.com/python-websockets/websockets"
+  }
+}

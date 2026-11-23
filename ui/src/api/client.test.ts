@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, subscribe } from "./client";
+import { api, ApiError, isAborted, onProjectRemoved, ownChanges, removeProject, setTimeoutsForTest, subscribe, TIMEOUTS, withAbort } from "./client";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  setTimeoutsForTest(null);
 });
 
 describe("api errors", () => {
@@ -233,5 +234,133 @@ describe("export", () => {
     vi.stubGlobal("fetch", fetchMock);
     expect(await api.exportPremiere("p1")).toEqual({ path: "/e/a.xml", warnings: [] });
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", headers: undefined, body: undefined });
+  });
+});
+
+describe("request timeouts and aborts (U6)", () => {
+  /** a fetch that never answers, but honours its signal like the browser's */
+  const hangingFetch = () =>
+    vi.fn((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => {
+        const s = init?.signal;
+        if (!s) return;
+        const fail = () => rej(s.reason ?? new DOMException("aborted", "AbortError"));
+        if (s.aborted) fail();
+        else s.addEventListener("abort", fail);
+      }),
+    );
+
+  it("every request carries a signal", async () => {
+    const f = vi.fn().mockImplementation(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", f);
+    await api.getProject("p1");
+    await api.patchShots("p1", []);
+    expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    expect(f.mock.calls[1][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("the native picker waits for the person: no timeout", async () => {
+    const f = vi.fn().mockImplementation(() => Promise.resolve(new Response('{"paths":[]}', { status: 200 })));
+    vi.stubGlobal("fetch", f);
+    await api.pick("folder");
+    expect(f.mock.calls[0][1].signal).toBeUndefined();
+  });
+
+  it("a read that never answers fails as a timeout, saying it was a read", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+    setTimeoutsForTest({ read: 20, change: 40, long: 60 });
+    const err = await api.getProject("p1").catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 0, code: "timeout", detail: "read" });
+  });
+
+  it("a change that never answers fails as a timeout, saying it was a change", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+    setTimeoutsForTest({ read: 20, change: 20, long: 20 });
+    await expect(api.patchShots("p1", [])).rejects.toMatchObject({ status: 0, code: "timeout", detail: "change" });
+    await expect(api.exportPremiere("p1")).rejects.toMatchObject({ code: "timeout", detail: "change" });
+  });
+
+  it("reads and long jobs get different limits", () => {
+    expect(TIMEOUTS.read).toBeLessThan(TIMEOUTS.change);
+    expect(TIMEOUTS.change).toBeLessThan(TIMEOUTS.long);
+  });
+
+  it("withAbort cancels the reads made inside it, and only those", async () => {
+    const f = hangingFetch();
+    vi.stubGlobal("fetch", f);
+    setTimeoutsForTest({ read: 5000, change: 5000, long: 5000 });
+    const ctl = new AbortController();
+    const read = withAbort(ctl.signal, () => api.getEdit("p1")).catch((e) => e);
+    ctl.abort();
+    expect(await read).toMatchObject({ status: 0, code: "aborted" });
+    expect(isAborted(await read)).toBe(true);
+    // a change made inside the scope is not cancelled by it
+    const ctl2 = new AbortController();
+    let settled = false;
+    void withAbort(ctl2.signal, () => api.patchShots("p1", [])).catch(() => (settled = true));
+    ctl2.abort();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBe(false);
+  });
+
+  it("a body that stalls after the headers is a timeout too, not a raw DOMException", async () => {
+    setTimeoutsForTest({ read: 20, change: 20, long: 20 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_u: string, init?: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => new Promise((_r, rej) => init!.signal!.addEventListener("abort", () => rej(init!.signal!.reason))),
+        } as unknown as Response),
+      ),
+    );
+    await expect(api.getProject("p1")).rejects.toMatchObject({ code: "timeout" });
+  });
+});
+
+describe("what the request core tells the hooks", () => {
+  it("removing a project announces it once the engine has; removing a recording or a failed removal doesn't", async () => {
+    const seen: string[] = [];
+    const stop = onProjectRemoved((id) => seen.push(id));
+    const ok = () => Promise.resolve(new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(ok));
+    await api.deleteRecording("p 1", "r1");
+    await api.deleteCamera("p 1", "c1");
+    expect(seen).toEqual([]);
+    await removeProject("p 1");
+    expect(seen).toEqual(["p 1"]);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"error":"nope"}', { status: 500 })));
+    await removeProject("p2").catch(() => {});
+    expect(seen).toEqual(["p 1"]);
+    stop();
+  });
+
+  it("removing a project drops this Mac's stored keys for it", async () => {
+    await import("../lib/storage");
+    localStorage.setItem("setcut:view:gone", "cuts");
+    localStorage.setItem("setcut:view:kept", "cuts");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"folder":"/x"}', { status: 200 })));
+    await removeProject("gone");
+    expect(localStorage.getItem("setcut:view:gone")).toBeNull();
+    expect(localStorage.getItem("setcut:view:kept")).toBe("cuts");
+  });
+
+  it("counts this window's changes to a project while they are out, and when the last settled", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    expect(ownChanges("px")).toEqual({ out: 0, settledAt: null });
+    const done = api.patchShots("px", []);
+    expect(ownChanges("px").out).toBe(1);
+    answer(new Response("{}", { status: 200 }));
+    await done;
+    expect(ownChanges("px").out).toBe(0);
+    expect(typeof ownChanges("px").settledAt).toBe("number");
+    // a read is not a change
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 200 })));
+    const before = ownChanges("px").settledAt;
+    await api.getProject("px");
+    expect(ownChanges("px").settledAt).toBe(before);
   });
 });

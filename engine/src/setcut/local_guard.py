@@ -5,7 +5,8 @@ there. Two checks stop that:
 
 - Host allowlist (TrustedHostMiddleware, set up in app.py): defeats DNS rebinding.
 - Origin allowlist (OriginGuard): a browser request that changes something (any method but
-  GET/HEAD) or opens /ws must come from the app's own origin or the Vite dev server. Requests
+  GET/HEAD) or opens /ws must come from the app's own origin, or the Vite dev server when the
+  engine runs from source (never in the packaged app). Requests
   without an Origin header (curl, tests, the engine's own tools) are not browser cross-site
   requests and pass.
 - The app's key (TokenGuard): the Mac app starts the engine with a fresh random key each launch
@@ -18,6 +19,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import sys
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -37,8 +39,16 @@ def engine_port() -> int:
         return DEFAULT_PORT
 
 
-def allowed_origins(port: int) -> frozenset[str]:
-    return frozenset(f"http://{h}:{p}" for h in LOCAL_HOSTS for p in (port, DEV_PORT))
+def packaged() -> bool:
+    """Whether this is the engine inside the packaged Mac app: frozen with its own Python, or
+    started by the app in bundled mode (desktop/src/config.js sets SETCUT_BUNDLED_MODELS)."""
+    return bool(getattr(sys, "frozen", False) or os.environ.get("SETCUT_BUNDLED_MODELS"))
+
+
+def allowed_origins(port: int, dev: bool | None = None) -> frozenset[str]:
+    """The engine's own pages, plus the Vite dev server when `dev` (default: not the packaged app)."""
+    ports = (port, DEV_PORT) if (not packaged() if dev is None else dev) else (port,)
+    return frozenset(f"http://{h}:{p}" for h in LOCAL_HOSTS for p in ports)
 
 
 class OriginGuard:
@@ -85,6 +95,16 @@ def _cookie(headers, name: str) -> str | None:
     return None
 
 
+def has_token(headers, token: str) -> bool:
+    """Whether the request carries the app's key (its header, else the window's cookie). Compared
+    as bytes: a header may hold any byte, and comparing text that isn't ASCII raises."""
+    given = next((v for k, v in headers if k == TOKEN_HEADER), None)
+    if not given:
+        cookie = _cookie(headers, TOKEN_COOKIE)
+        given = cookie.encode("latin-1") if cookie else None
+    return bool(given) and hmac.compare_digest(given, token.encode("utf-8"))
+
+
 class TokenGuard:
     """Every request (but the health check) carries the app's key: the window's cookie, or the
     header the app's own process sends. 403 otherwise."""
@@ -95,9 +115,7 @@ class TokenGuard:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket") and scope.get("path") not in _OPEN_PATHS:
-            headers = scope["headers"]
-            given = next((v.decode("latin-1") for k, v in headers if k == TOKEN_HEADER), None) or _cookie(headers, TOKEN_COOKIE)
-            if given is None or not hmac.compare_digest(given, self.token):
+            if not has_token(scope["headers"], self.token):
                 await OriginGuard._deny(scope, send, "forbidden_token")
                 return
         await self.app(scope, receive, send)

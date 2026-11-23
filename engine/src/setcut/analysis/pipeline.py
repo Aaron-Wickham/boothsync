@@ -2,7 +2,8 @@
 
 Order (each stage needs the ones before it):
 1. beats      `track_beats` (beat_this; raw beats cached in analysis/beats_raw.json by master stamp)
-2. grid       the master decoded at ENV_SR -> low-band onset envelope and `music_span` (silence,
+2. grid       the master (decoded once for the run, B.shared_decodes: the beats, this stage and the
+              band envelopes read the same decode) -> low-band onset envelope and `music_span` (silence,
               talk and a beatless intro/outro are outside it) -> `build_grid`
 3. stems      `separate` (Demucs; cached in analysis/stems/ by master stamp, deletable)
 4. envelopes  drums-stem `kick_onset_envelope` at ENV_RATE (refine, drops) and ALIGN_RATE
@@ -40,8 +41,15 @@ from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
 ProgressFn = Callable[[float, str], None]
 
 
+# the master is held decoded from the grid stage to the band envelopes (so it is decoded once) only
+# when it is this short; a longer one is let go before the stems and decoded again after them
+HOLD_MASTER_S = 75 * 60.0
+
+
 def _decode_low(master: Path) -> np.ndarray:
-    return B.decode_mono(Path(master), G.ENV_SR)
+    """The master at G.ENV_SR, taken from its one decode at G.ALIGN_SR (the rate the beats and the
+    band envelopes read it at: B.shared_decodes)."""
+    return B.to_rate(B.decode_mono(Path(master), G.ALIGN_SR), G.ALIGN_SR, G.ENV_SR)
 
 
 @dataclass(frozen=True)
@@ -111,46 +119,51 @@ def analyze_project(master_path: Path, project_dir: Path, progress: ProgressFn,
     st = _Stages(progress)
     t_all = time.monotonic()
 
-    st.begin("beats")
-    raw = steps.track_beats(master_path, project_dir, st.sub)
+    with B.shared_decodes():  # the master and the drums stem are each decoded once
+        st.begin("beats")
+        raw = steps.track_beats(master_path, project_dir, st.sub)
 
-    st.begin("grid")
-    x = steps.decode_low(master_path)
-    duration = len(x) / G.ENV_SR
-    env = G.low_onset_from_signal(x, G.ENV_SR, G.ENV_RATE)
-    span = ST.music_span(x, G.ENV_SR)
-    del x
-    grid = G.build_grid(raw, env, G.ENV_RATE, span)
-    del env
+        st.begin("grid")
+        x = steps.decode_low(master_path)
+        duration = len(x) / G.ENV_SR
+        env = G.low_onset_from_signal(x, G.ENV_SR, G.ENV_RATE)
+        span = ST.music_span(x, G.ENV_SR)
+        del x
+        grid = G.build_grid(raw, env, G.ENV_RATE, span)
+        del env
+        if duration > HOLD_MASTER_S:
+            B.forget(master_path)
 
-    st.begin("stems")
-    stems = steps.separate(master_path, S.stems_dir(project_dir), st.sub)
+        st.begin("stems")
+        stems = steps.separate(master_path, S.stems_dir(project_dir), st.sub)
 
-    st.begin("envelopes")
-    kick, kick_rate = steps.kick_envelope(stems.paths["drums"], G.ENV_RATE)
-    kick_fine, fine_rate = steps.kick_envelope(stems.paths["drums"], G.ALIGN_RATE)
-    st.sub(0.4, "Measuring the master's bands")
-    bands, band_rate = steps.band_envelopes(master_path, G.ALIGN_RATE)
+        st.begin("envelopes")
+        kick, kick_rate = steps.kick_envelope(stems.paths["drums"], G.ENV_RATE)
+        kick_fine, fine_rate = steps.kick_envelope(stems.paths["drums"], G.ALIGN_RATE)
+        st.sub(0.4, "Measuring the master's bands")
+        bands, band_rate = steps.band_envelopes(master_path, G.ALIGN_RATE)
+        B.forget(master_path)
+        B.forget(stems.paths["drums"])
 
-    st.begin("refine")
-    grid = G.refine_grid(grid, raw, kick, kick_rate)
-    grid = G.align_grid(grid, kick_fine, fine_rate, bands)
-    del kick_fine, bands
-    cuts = K.kick_cuts(grid, kick, kick_rate)
+        st.begin("refine")
+        grid = G.refine_grid(grid, raw, kick, kick_rate)
+        grid = G.align_grid(grid, kick_fine, fine_rate, bands)
+        del kick_fine, bands
+        cuts = K.kick_cuts(grid, kick, kick_rate)
 
-    st.begin("features")
-    feats = steps.bar_features(stems, grid)
+        st.begin("features")
+        feats = steps.bar_features(stems, grid)
 
-    st.begin("structure")
-    drops = ST.find_drops(feats, grid, kick_env=kick, env_rate=kick_rate)
-    energy = ST.energy_curve(feats)
-    mix = ST.mix_spans(grid, feats) if feats else []
-    tone = ST.song_bounds(feats, drops)
-    song_list = ST.songs(grid, feats, mix, tone=tone)
-    starts = {s.start for s in song_list}
-    song_maybes = [round(feats[i].start, 4) for i, c in tone
-                   if ST.SONG_MAYBE <= c < ST.SONG_SURE and feats[i].start not in starts]
-    part_list = ST.parts(feats, grid, drops, song_list=song_list, mix=mix)
+        st.begin("structure")
+        drops = ST.find_drops(feats, grid, kick_env=kick, env_rate=kick_rate)
+        energy = ST.energy_curve(feats)
+        mix = ST.mix_spans(grid, feats) if feats else []
+        tone = ST.song_bounds(feats, drops)
+        song_list = ST.songs(grid, feats, mix, tone=tone)
+        starts = {s.start for s in song_list}
+        song_maybes = [round(feats[i].start, 4) for i, c in tone
+                       if ST.SONG_MAYBE <= c < ST.SONG_SURE and feats[i].start not in starts]
+        part_list = ST.parts(feats, grid, drops, song_list=song_list, mix=mix)
     st.end()
     timings = {**st.timings, "total": round(time.monotonic() - t_all, 3)}
     progress(1.0, "Analysis done")

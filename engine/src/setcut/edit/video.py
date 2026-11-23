@@ -6,6 +6,11 @@ global shift magnitude from FFT phase correlation (`shake`, px per frame at 64 p
 0.5 s of recording time (proxy time = recording time) averages its frames into one sample;
 `usable` says whether the shot is worth cutting to (not black, not blown out, not flat, not
 shaking). The thresholds are constants checked against real sets.
+
+Two picture-quality scores per sample, from the same frames at no extra decode: `sharp`, the mean
+absolute Laplacian over the spatial std (detail against contrast, so a dim but focused picture is
+not marked soft; only comparable within one camera), and `exposure` 0-1 (1 = well exposed: luma
+near the middle, few clipped pixels). Analyses saved before them carry None (no opinion).
 """
 from __future__ import annotations
 
@@ -47,6 +52,8 @@ class VideoAnalysis(BaseModel):
     usable: list[bool]
     motion: list[float]
     shake: list[float]
+    sharp: list[float] | None = None  # see the module docstring; None = analysed before the scores existed
+    exposure: list[float] | None = None
 
 
 def video_path(project_dir: Path, rec_id: str) -> Path:
@@ -108,6 +115,20 @@ def _shift(prev: np.ndarray, cur: np.ndarray) -> float:
     return float(np.hypot(dx, dy))
 
 
+def _sharp(f: np.ndarray) -> float:
+    """Mean absolute Laplacian over the frame's std: focus, independent of contrast."""
+    lap = 4 * f[1:-1, 1:-1] - f[:-2, 1:-1] - f[2:, 1:-1] - f[1:-1, :-2] - f[1:-1, 2:]
+    sd = float(f.std())
+    return float(np.abs(lap).mean()) / sd if sd > 1e-3 else 0.0
+
+
+def _exposure(f: np.ndarray) -> float:
+    """1 for a well exposed frame; less for one far from mid grey or with clipped shadows / highlights."""
+    off = min(abs(float(f.mean()) - 0.45) / 0.4, 1.0)
+    clipped = float(((f > 0.97) | (f < 0.02)).mean())
+    return float(np.clip(1.0 - 0.5 * off - 1.5 * clipped, 0.0, 1.0))
+
+
 def _frames(proc: subprocess.Popen):
     size = W * H
     assert proc.stdout is not None
@@ -142,7 +163,7 @@ def analyze_video(proxy: Path, rec_id: str, on_progress: ProgressFn) -> VideoAna
     t = threading.Thread(target=drain, daemon=True)
     t.start()
     per = int(FPS / RATE)
-    lum, spread, motion, shake = [], [], [], []
+    lum, spread, motion, shake, sharp, expo = [], [], [], [], [], []
     prev: np.ndarray | None = None
     n = 0
     try:
@@ -150,6 +171,8 @@ def analyze_video(proxy: Path, rec_id: str, on_progress: ProgressFn) -> VideoAna
         for f in _frames(proc):
             lum.append(float(f.mean()))
             spread.append(float(f.std()))
+            sharp.append(_sharp(f))
+            expo.append(_exposure(f))
             if prev is None:
                 motion.append(np.nan)
                 shake.append(np.nan)
@@ -172,7 +195,7 @@ def analyze_video(proxy: Path, rec_id: str, on_progress: ProgressFn) -> VideoAna
     if n == 0:
         raise FFmpegError("no video frames decoded")
 
-    usable, mot, shk = [], [], []
+    usable, mot, shk, shp, exq = [], [], [], [], []
     for i in range(0, n, per):
         sl = slice(i, i + per)
         m, s = float(np.mean(lum[sl])), float(np.mean(spread[sl]))
@@ -183,5 +206,8 @@ def analyze_video(proxy: Path, rec_id: str, on_progress: ProgressFn) -> VideoAna
         usable.append(bool(ok))
         mot.append(round(mo, 5))
         shk.append(round(sh, 4))
+        shp.append(round(float(np.mean(sharp[sl])), 4))
+        exq.append(round(float(np.mean(expo[sl])), 4))
     on_progress(1.0, "Footage checked")
-    return VideoAnalysis(rec_id=rec_id, proxy_mtime_ns=mtime, usable=usable, motion=mot, shake=shk)
+    return VideoAnalysis(rec_id=rec_id, proxy_mtime_ns=mtime, usable=usable, motion=mot, shake=shk,
+                         sharp=shp, exposure=exq)

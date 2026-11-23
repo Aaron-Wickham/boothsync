@@ -4,8 +4,13 @@
  * on. A layout preset (Edit, Timeline, Watch) sets them in one go; arranging by hand makes it "custom" and is kept
  * as My layout. Storage can be missing or throw (private window, cleared data): every read and write is guarded and
  * the screen still works with the defaults.
+ *
+ * A drag (the panel's width, the picture's height) is stored once it settles, not on every pixel (lib/storage.ts).
+ * The picture's height is kept as it was set and shown no taller than the window allows, on load and whenever
+ * the window is resized: a height set on a big screen can't push the timeline off a small one.
  */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { flushStorage, readStored, writeNow, writeSoon } from "./storage";
 
 export type LayoutPreset = "edit" | "timeline" | "watch" | "custom";
 export type PanelSide = "right" | "left";
@@ -44,30 +49,20 @@ export const clampSideW = (w: number) => Math.round(clamp(w, SIDE_W.min, SIDE_W.
 export const videoMax = (viewportH: number = typeof window === "undefined" ? 900 : window.innerHeight) => Math.max(VIDEO_H.min, viewportH - CHROME_H - TIMELINE_MIN_H);
 export const clampVideoH = (h: number, viewportH?: number) => Math.round(clamp(h, VIDEO_H.min, videoMax(viewportH)));
 
-function read(k: string): unknown {
-  try {
-    const raw = window.localStorage.getItem(k);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-function write(k: string, v: unknown) {
-  try {
-    if (v === null) window.localStorage.removeItem(k);
-    else window.localStorage.setItem(k, JSON.stringify(v));
-  } catch {
-    /* no storage: the layout lasts until the window closes */
-  }
-}
+const read = readStored;
+/** `settle`: the value comes from a drag, so it is written once the drag settles */
+const write = (k: string, v: unknown, settle: boolean) => (settle ? writeSoon(k, v) : writeNow(k, v));
 
-/** A stored layout made safe: unknown or out-of-range values fall back to the defaults. */
-export function sanitize(v: unknown): WorkspaceLayout {
+/**
+ * A stored layout made safe: unknown or out-of-range values fall back to the defaults, and the picture is
+ * no taller than this window allows (`viewportH`: the window's height by default).
+ */
+export function sanitize(v: unknown, viewportH?: number): WorkspaceLayout {
   if (!v || typeof v !== "object") return DEFAULT_LAYOUT;
   const o = v as Partial<Record<keyof WorkspaceLayout, unknown>>;
   return {
     sideW: typeof o.sideW === "number" && Number.isFinite(o.sideW) ? clampSideW(o.sideW) : SIDE_W.def,
-    videoH: typeof o.videoH === "number" && Number.isFinite(o.videoH) ? Math.max(VIDEO_H.min, Math.round(o.videoH)) : null,
+    videoH: typeof o.videoH === "number" && Number.isFinite(o.videoH) ? clampVideoH(o.videoH, viewportH) : null,
     sideCollapsed: o.sideCollapsed === true,
     videoCollapsed: o.videoCollapsed === true,
     side: o.side === "left" ? "left" : "right",
@@ -119,8 +114,23 @@ export function useWorkspaceLayout(step: string): WorkspaceApi {
   const [all, setAll] = useState<Record<string, { layout: WorkspaceLayout; mine: Arrangement | null }>>({});
   const entry = useMemo(() => all[step] ?? { layout: loadLayout(step), mine: loadMine(step) }, [all, step]);
 
+  // a drag still settling when the screen goes is written then
+  useEffect(() => flushStorage, []);
+  // the tallest the picture may be in this window; followed through resizes, changing only when the limit does
+  const [maxH, setMaxH] = useState(() => videoMax());
+  useEffect(() => {
+    const onResize = () => setMaxH(videoMax());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  // what is shown: the stored height, held to the window's limit (the stored one comes back when the window grows)
+  const shown = useMemo<WorkspaceLayout>(
+    () => (entry.layout.videoH !== null && entry.layout.videoH > maxH ? { ...entry.layout, videoH: maxH } : entry.layout),
+    [entry.layout, maxH],
+  );
+
   const update = useCallback(
-    (fn: (cur: WorkspaceLayout) => WorkspaceLayout, byHand: boolean) => {
+    (fn: (cur: WorkspaceLayout) => WorkspaceLayout, byHand: boolean, settle = false) => {
       setAll((a) => {
         const cur = a[step] ?? { layout: loadLayout(step), mine: loadMine(step) };
         const next = fn(cur.layout);
@@ -130,9 +140,9 @@ export function useWorkspaceLayout(step: string): WorkspaceApi {
           layout = { ...next, preset: "custom" };
           const { preset: _p, ...arr } = layout;
           mine = arr;
-          write(myKey(step), mine);
+          write(myKey(step), mine, settle);
         }
-        write(key(step), layout);
+        write(key(step), layout, settle);
         return { ...a, [step]: { layout, mine } };
       });
     },
@@ -141,10 +151,11 @@ export function useWorkspaceLayout(step: string): WorkspaceApi {
 
   return useMemo<WorkspaceApi>(
     () => ({
-      layout: entry.layout,
+      layout: shown,
       mine: entry.mine,
-      setSideW: (w) => update((l) => ({ ...l, sideW: clampSideW(w) }), true),
-      setVideoH: (h) => update((l) => ({ ...l, videoH: h === null ? null : clampVideoH(h) }), true),
+      // the two a drag calls on every pixel: stored when the drag settles
+      setSideW: (w) => update((l) => ({ ...l, sideW: clampSideW(w) }), true, true),
+      setVideoH: (h) => update((l) => ({ ...l, videoH: h === null ? null : clampVideoH(h) }), true, true),
       toggleSide: () => update((l) => ({ ...l, sideCollapsed: !l.sideCollapsed }), true),
       setSideCollapsed: (v) => update((l) => ({ ...l, sideCollapsed: v }), true),
       toggleVideo: () => update((l) => ({ ...l, videoCollapsed: !l.videoCollapsed }), true),
@@ -158,6 +169,6 @@ export function useWorkspaceLayout(step: string): WorkspaceApi {
         }, false),
       reset: () => update(() => DEFAULT_LAYOUT, false),
     }),
-    [entry, update],
+    [entry, shown, update],
   );
 }

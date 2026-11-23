@@ -20,8 +20,10 @@ const TIMELINE = new Set(["drops", "cuts", "motion", "export", "clips"]);
  * @param {() => void} o.openAbout
  * @param {() => void} o.showLogs
  * @param {(what: "project"|"exports") => void} o.reveal
+ * @param {() => void} o.openProject  File › Open Project…: Finder's folder picker, then the project (main.js)
  * @param {() => void} o.whatsNew
  * @param {() => void} o.checkUpdates
+ * @param {boolean} [o.nativeEdit]  a window other than the main one is in front: Undo / Redo are its text field's
  * @param {boolean} o.dev
  */
 function buildMenu(o) {
@@ -54,7 +56,8 @@ function buildMenu(o) {
       label: "File",
       submenu: [
         item("New Project…", "file.new", { accelerator: "CmdOrCtrl+N" }),
-        item("Open Project…", "file.projects", { accelerator: "CmdOrCtrl+O" }),
+        { label: "Open Project…", accelerator: "CmdOrCtrl+O", click: () => o.openProject?.() },
+        item("All Projects", "file.projects"),
         {
           label: "Open Recent",
           enabled: o.recent.length > 0,
@@ -79,8 +82,13 @@ function buildMenu(o) {
     {
       label: "Edit",
       submenu: [
-        item(s.undoLabel ? `Undo ${s.undoLabel}` : "Undo", "edit.undo", { accelerator: "CmdOrCtrl+Z" }),
-        item(s.redoLabel ? `Redo ${s.redoLabel}` : "Redo", "edit.redo", { accelerator: "CmdOrCtrl+Shift+Z" }),
+        // the edit's own Undo and Redo in the main window; a text field's in Settings or About
+        ...(o.nativeEdit
+          ? [{ role: "undo" }, { role: "redo" }]
+          : [
+              item(s.undoLabel ? `Undo ${s.undoLabel}` : "Undo", "edit.undo", { accelerator: "CmdOrCtrl+Z" }),
+              item(s.redoLabel ? `Redo ${s.redoLabel}` : "Redo", "edit.redo", { accelerator: "CmdOrCtrl+Shift+Z" }),
+            ]),
         { type: "separator" },
         { role: "cut" },
         { role: "copy" },
@@ -182,6 +190,7 @@ function buildMenu(o) {
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  return template;
 }
 
 module.exports = { buildMenu };

@@ -7,6 +7,9 @@
   --surface-3: #232327;
   --border: #26262B;
   --border-strong: #3A3A41;
+  /* the edge of a control you can press or type in (buttons, inputs, segmented rows, switches, chips):
+     3:1 or more against --bg, --surface, --surface-2 and --surface-3 (WCAG 1.4.11). Decoration keeps --border-strong. */
+  --control-edge: #6E6E77;
 
   --text: #F2F2F0;
   --text-muted: #A1A1A8;
@@ -94,6 +97,7 @@
   --tile-tool-rest: 0.6;
   --reason-max-w: 24ch;
   --hit-min: 24px;
+  --icon-hit: 28px; /* icon buttons: above the 24px WCAG floor */
   --selected-bg: color-mix(in oklab, var(--accent) 14%, var(--surface));
   --outside-master: color-mix(in srgb, var(--bg) 55%, transparent);
   /* outside the Export step's Start and End handles: clearly darker than the camera pre-roll veil */

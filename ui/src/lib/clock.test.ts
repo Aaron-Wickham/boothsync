@@ -299,3 +299,31 @@ function countWrites(a: AudioLike): () => number {
   });
   return () => n;
 }
+
+describe("MasterClock output latency (U27)", () => {
+  const audio = () => ({ currentTime: 10, paused: true, duration: 100, play() {}, pause() {} });
+  it("has none by default: a plain <audio>'s time is already what is heard", () => {
+    const c = new MasterClock(audio(), { masterDuration: 100, extent: { start: -5, end: 105 } });
+    expect(c.outputLatency).toBe(0);
+  });
+  it("reads its source while the audio is the clock, and is 0 on the silent virtual clock", async () => {
+    const { contextLatency } = await import("./outputLatency");
+    const ctx = { baseLatency: 0.01, outputLatency: 0.19 };
+    const c = new MasterClock(audio(), { masterDuration: 100, extent: { start: -5, end: 105 }, latency: () => contextLatency(ctx) });
+    expect(c.outputLatency).toBeCloseTo(0.2, 6);
+    c.currentTime = -2; // before the master: nothing is heard
+    expect(c.outputLatency).toBe(0);
+    c.currentTime = 10;
+    c.setLatencySource(() => NaN);
+    expect(c.outputLatency).toBe(0);
+    c.setLatencySource(null);
+    expect(c.outputLatency).toBe(0);
+  });
+  it("contextLatency adds what the browser exposes and ignores what it doesn't", async () => {
+    const { contextLatency } = await import("./outputLatency");
+    expect(contextLatency({ baseLatency: 0.005, outputLatency: 0.15 })).toBeCloseTo(0.155, 6);
+    expect(contextLatency({ baseLatency: 0.005 })).toBeCloseTo(0.005, 6);
+    expect(contextLatency({ outputLatency: NaN })).toBe(0);
+    expect(contextLatency(null)).toBe(0);
+  });
+});

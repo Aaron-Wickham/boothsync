@@ -1,7 +1,7 @@
 // The TypeScript twin of engine/tests/test_clips_framing.py: the same numbers, one test for each.
 import { describe, expect, it } from "vitest";
 import type { PeopleBox } from "../api/types";
-import { clampX, fit, followPath, offsetPx, simulate } from "./framing";
+import { ACCEL, MAX_SPEED, clampX, djSpot, fit, followPath, headX, offsetPx, simulate } from "./framing";
 
 const W = 5312;
 const H = 2988; // GoPro 5.3K 16:9
@@ -47,11 +47,6 @@ describe("followPath", () => {
     const [[ta, xa], [tb, xb]] = path;
     expect([ta, tb]).toEqual([1, 9]);
     expect(xa).toBe(xb);
-  });
-
-  it("starts on the person nearest the slider", () => {
-    const samples = fill(8, [box(0.3), box(0.62)]);
-    expect(followPath(samples, RATE, 0, 2, 0.7, W, H, zoom1)).toEqual([[0, 0.62], [2, 0.62]]);
   });
 
   it("max speed", () => {
@@ -111,19 +106,20 @@ describe("followPath", () => {
     const path = followPath(samples, RATE, 0, 11, 0.3, W, H, zoom1);
     const movedAt = path.slice(1).filter(([, x], k) => x !== path[k][1]).map(([t]) => t);
     close(Math.max(...movedAt), 2.75); // kept going for 1 s after the last sighting, then held
-    close(path[path.length - 1][1], 0.3 + 0.15 * 0.25 * 8);
+    // eased: from rest it gains ACCEL x a step each step (0.075 / s, then MAX_SPEED), 8 steps of 0.25 s
+    close(path[path.length - 1][1], 0.3 + 0.25 * (0.3 * 0.25 + 7 * 0.15));
     expect(path[path.length - 1][1]).toBeLessThan(0.7);
   });
 
-  it("takes whoever is nearest after a long loss", () => {
-    // nobody within 0.15 of the person for over 1 s: the window takes the one nearest itself
+  it("takes the DJ again after a long loss", () => {
+    // nobody within 0.15 of the person for over 1 s: the window takes the DJ again (the box nearest their spot)
     const samples = [...fill(8, one(0.3)), ...fill(60, one(0.7))];
     const path = followPath(samples, RATE, 0, 16, 0.3, W, H, zoom1);
     let i = 1;
     while (path[i][1] === path[i - 1][1]) i++;
     // last seen at 1.75 s; lost for more than 1 s at 3.0 s, so the move starts after 2.75 s
     expect(path[i - 1]).toEqual([2.75, 0.3]);
-    close(path[i][1], 0.3 + 0.15 * 0.5);
+    close(path[i][1], 0.3 + 0.3 * 0.25 * 0.25); // eased: one step from rest
     close(path[path.length - 1][1], 0.7);
   });
 
@@ -176,13 +172,113 @@ describe("followPath", () => {
 
     // the engine's follow_path on these same inputs, printed by Python: the app and the export agree to the bit
     expect(path).toEqual([
-      [0.0, 0.5], [1.0, 0.5], [1.5, 0.575], [2.0, 0.6499999999999999], [2.25, 0.6874999999999999], [2.75, 0.6124999999999999],
-      [3.25, 0.5375], [3.75, 0.4625], [4.25, 0.38750000000000007], [4.75, 0.3125000000000001], [5.25, 0.23750000000000013],
-      [5.75, 0.16250000000000012], [6.0, 0.1250000000000001], [6.25, 0.09887695312499999], [7.0, 0.09887695312499999],
-      [7.25, 0.10206653225806452], [7.5, 0.10546875], [7.75, 0.10910560344827584], [8.0, 0.11300223214285714],
-      [8.25, 0.11718749999999997], [8.5, 0.12169471153846152], [8.75, 0.1265625], [9.0, 0.13183593749999997],
-      [9.25, 0.13756793478260868], [9.5, 0.1438210227272727], [9.75, 0.15066964285714285], [10.0, 0.158203125],
-      [11.9, 0.158203125],
+      [0.0, 0.5], [1.0, 0.5], [1.25, 0.51875], [1.75, 0.59375], [2.0, 0.63125], [2.25, 0.665625], [2.5, 0.646875],
+      [3.0, 0.571875], [3.5, 0.49687500000000007], [4.0, 0.4218750000000001], [4.5, 0.34687500000000016], [5.0,
+      0.2718750000000002], [5.5, 0.1968750000000002], [5.75, 0.15937500000000018], [6.0, 0.12912597656250008],
+      [6.25, 0.11400146484375004], [6.5, 0.106439208984375], [7.0, 0.09887695312499999], [7.25,
+      0.10206653225806452], [7.5, 0.10546875], [7.75, 0.10910560344827584], [8.0, 0.11300223214285714], [8.25,
+      0.11718749999999997], [8.5, 0.12169471153846152], [8.75, 0.1265625], [9.0, 0.13183593749999997], [9.25,
+      0.13756793478260868], [9.5, 0.1438210227272727], [9.75, 0.15066964285714285], [10.0, 0.158203125], [11.9,
+      0.158203125]
     ]);
+  });
+});
+
+// M3: Follow the DJ follows the DJ (their spot and size, sure boxes only). The twin of the engine's tests.
+describe("followPath: the DJ, not whoever is nearest", () => {
+  const dj = (x = 0.5) => box(x, 0.2, 0.6, 0.9);
+  const friend = (x: number, conf = 0.9) => box(x, 0.08, 0.25, conf); // further back: under 0.6 of the DJ's height
+  const xsOf = (path: [number, number][]) => new Set(path.map(([, x]) => x));
+
+  it("djSpot is the median of the largest sure person (the engine's dj_spot)", () => {
+    expect(djSpot([[dj(0.4), friend(0.9)], [dj(0.5)], [box(0.9, 0.5, 0.9, 0.3), dj(0.6)], [], [dj(0.7)]])).toEqual([0.55, 0.6]);
+    expect(djSpot([[], [box(0.5, 0.2, 0.6, 0.49)]])).toBeNull();
+  });
+
+  it("starts on the DJ, not the person nearest the slider", () => {
+    const samples = fill(40, [friend(0.72), dj(0.5)]);
+    expect(followPath(samples, RATE, 0, 5, 0.7, W, H, zoom1)).toEqual([[0, 0.5], [5, 0.5]]);
+  });
+
+  it("ignores unsure boxes", () => {
+    const ghost = box(0.7, 0.2, 0.6, 0.3);
+    const samples = [...fill(8, [ghost, dj(0.5)]), ...fill(12, [ghost]), ...fill(20, [ghost, dj(0.5)])];
+    expect(xsOf(followPath(samples, RATE, 0, 9, 0.7, W, H, zoom1))).toEqual(new Set([0.5]));
+  });
+
+  it("a friend leaning in does not steal the window when the DJ is lost", () => {
+    const samples = [...fill(8, [dj(0.5)]), ...fill(16, [friend(0.62)]), ...fill(16, [friend(0.62), dj(0.5)])];
+    expect(xsOf(followPath(samples, RATE, 0, 9, 0.5, W, H, zoom1))).toEqual(new Set([0.5]));
+  });
+
+  it("of two people the DJ's size, the one at the DJ's spot is taken, not the one nearest the window", () => {
+    const other = box(0.72, 0.2, 0.6, 0.9);
+    // the DJ (spot 0.3) walks to 0.45 and their box drops out for 4 s; when both show, the DJ is taken
+    const samples = [...fill(100, [dj(0.3)]), ...fill(20, [dj(0.45)]), ...fill(16, [] as PeopleBox[]), ...fill(40, [dj(0.3), other])];
+    const path = followPath(samples, RATE, 25, 40, 0.5, W, H, zoom1);
+    expect(path[0]).toEqual([25, 0.45]);
+    close(path[path.length - 1][1], 0.3); // 0.72 is as near the window as 0.3 is far
+  });
+
+  it("with no DJ at the start the window waits at the slider and takes the DJ when seen", () => {
+    const samples = [...fill(8, [friend(0.3)]), ...fill(60, [friend(0.3), dj(0.6)])];
+    const path = followPath(samples, RATE, 0, 10, 0.4, W, H, zoom1);
+    expect(path[0]).toEqual([0, 0.4]);
+    expect(path[1]).toEqual([1.75, 0.4]); // held at the slider until the DJ shows at 2 s
+    close(path[path.length - 1][1], 0.6);
+  });
+
+  it("the DJ is still followed when they walk away from their spot", () => {
+    const walk = Array.from({ length: 40 }, (_, i) => [dj(Math.min(0.9, 0.5 + 0.02 * i))]); // far from their spot
+    const samples = [...fill(200, [dj(0.5)]), ...walk];
+    const path = followPath(samples, RATE, 50, 59.75, 0.5, W, H, zoom1);
+    close(path[path.length - 1][1], clampX(0.9, W, H, 1));
+  });
+
+  it("a friend right beside the DJ is not tracked in their place", () => {
+    const samples = [...fill(20, [dj(0.6)]), ...fill(20, [friend(0.62)]), ...fill(40, [dj(0.72), friend(0.62)])];
+    const path = followPath(samples, RATE, 0, 19, 0.4, W, H, zoom1);
+    expect(path.filter(([t]) => t < 10).every(([, x]) => x === 0.6)).toBe(true);
+    close(path[path.length - 1][1], 0.72);
+  });
+
+  it("agrees with the engine to the bit", () => {
+    // a friend alone, the DJ arrives, drops out beside the friend, an unsure ghost, the DJ again further over;
+    // the engine's follow_path on these same inputs, printed by Python
+    const samples = [
+      ...fill(8, [friend(0.3)]), ...fill(20, [friend(0.3), dj(0.6)]), ...fill(12, [friend(0.62)]),
+      ...fill(8, [box(0.66, 0.2, 0.6, 0.4), friend(0.62)]), ...fill(40, [dj(0.72), friend(0.62)]),
+    ];
+    expect(followPath(samples, RATE, 0, 20, 0.4, W, H, zoom1)).toEqual([
+      [0.0, 0.4], [1.75, 0.4], [2.0, 0.41875], [2.5, 0.49374999999999997], [2.75, 0.53125], [3.0, 0.565625], [3.25,
+      0.5828125], [3.5, 0.5914062499999999], [3.75, 0.595703125], [4.25, 0.6], [11.75, 0.6], [12.0, 0.61875],
+      [12.25, 0.65625], [12.5, 0.688125], [12.75, 0.7040625], [13.0, 0.71203125], [13.5, 0.72], [20.0, 0.72]
+    ]);
+  });
+});
+
+describe("eased follow and head tracking", () => {
+  it("eases in and out with no jump in speed", () => {
+    const samples = [...fill(8, one(0.3)), ...fill(72, one(0.75))]; // a jump of 0.45 at 2 s
+    const [times, xs] = simulate(samples, RATE, 0, 20, 0.3, W, H, zoom1);
+    const v = times.slice(1).map((t, k) => (xs[k + 1] - xs[k]) / (t - times[k]));
+    const moving = v.flatMap((x, k) => (x !== 0 ? [k] : []));
+    expect(moving.length).toBeGreaterThan(0);
+    const a = moving[0];
+    const b = moving[moving.length - 1];
+    expect(v[a]).toBeLessThanOrEqual(ACCEL * 0.25 + 1e-9); // starts slowly ...
+    expect(Math.max(...v)).toBeLessThanOrEqual(MAX_SPEED + 1e-9);
+    close(Math.max(...v), MAX_SPEED); // ... reaches full speed ...
+    for (let k = a; k < b; k++) expect(v[k + 1] - v[k]).toBeLessThanOrEqual(ACCEL * 0.25 + 1e-9);
+    for (let k = b - 3; k < b; k++) expect(v[k + 1]).toBeLessThanOrEqual(v[k] + 1e-12); // ... and slows into the stop
+    close(xs[xs.length - 1], 0.75);
+  });
+
+  it("follows the face when the people check found one", () => {
+    const b = { x: 0.5, w: 0.2, h: 0.6, conf: 0.9, fx: 0.62, fy: 0.3 } as PeopleBox;
+    const path = followPath(fill(40, [b]), RATE, 0, 9, 0.5, W, H, zoom1);
+    close(path[0][1], 0.62);
+    close(path[path.length - 1][1], 0.62);
+    expect(headX(box(0.4, 0.2, 0.6))).toBe(0.4); // no face: the box's centre
   });
 });

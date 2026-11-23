@@ -1,5 +1,5 @@
 import type { Camera, Fps, Job, JobStatus, Project, Recording, SyncResult } from "../api/types";
-import { latestJob } from "./jobs";
+import { jobStatusKey, latestJob } from "./jobs";
 import type { DisplayStatus } from "./status";
 import { toMaster } from "./syncMap";
 import { formatTimecode } from "./timecode";
@@ -129,7 +129,22 @@ const URGENCY: DisplayStatus[] = ["manual_required", "needs_review", "failed", "
 /** Cameras with any footage: one whose only import failed has no recordings, so no lane, tile, mix share or room-sound choice. */
 export const camerasWithFootage = <C extends { recordings: unknown[] }>(project: { cameras: C[] }): C[] => project.cameras.filter((c) => c.recordings.length > 0);
 
+let laneMemo: { project: Project; key: string; lanes: LaneInfo[] } | null = null;
+
+/**
+ * The lanes of the timeline. They depend on the project and on each job's state, never on its
+ * progress: called again with the same project and jobs that only moved along, it hands back the
+ * same array, so a progress tick doesn't redraw the lanes (audit U2).
+ */
 export function laneData(project: Project, jobs: Job[]): LaneInfo[] {
+  const key = jobStatusKey(jobs);
+  if (laneMemo && laneMemo.project === project && laneMemo.key === key) return laneMemo.lanes;
+  const lanes = buildLanes(project, jobs);
+  laneMemo = { project, key, lanes };
+  return lanes;
+}
+
+function buildLanes(project: Project, jobs: Job[]): LaneInfo[] {
   return camerasWithFootage(project).map((camera) => {
     const blocks: CoverageBlock[] = [];
     const unsynced: Recording[] = [];

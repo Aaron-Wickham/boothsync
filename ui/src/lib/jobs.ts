@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
 
-export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks" };
+export const KIND_LABEL: Record<JobKind, string> = { import: "Import", proxy: "Proxy", sync: "Sync", probe: "Probe", place: "Clock check", analyze: "Music analysis", video: "Footage check", people: "Find people", tracks: "Find tracks", render: "Render MP4", history: "DJ history", library: "Music folder", lookup: "Song lookup" };
 
 export interface EtaSample {
   /** ms timestamp */
@@ -43,6 +43,17 @@ export function overallEta(jobEta: Record<string, number>): number | null {
 }
 
 const isActive = (j: Job) => j.status === "queued" || j.status === "running";
+
+/**
+ * Everything about the jobs but how far along they are: the same string for as long as no job is
+ * added, removed or changes state. What only asks "is it running / did it fail" (the lanes, the gate,
+ * the step bar) keys on this, so a progress tick redoes none of it (audit U2).
+ */
+export function jobStatusKey(jobs: Job[]): string {
+  let key = "";
+  for (const j of jobs) key += `${j.id}\u0001${j.kind}\u0001${j.target ?? ""}\u0001${j.status}\u0001${j.error ?? ""}\u0002`;
+  return key;
+}
 
 /** Mean progress (0-100) of queued and running jobs. */
 export function overallPct(jobs: Job[]): number {
@@ -108,7 +119,8 @@ export function groupJobs(jobs: Job[], dismissed: ReadonlySet<string> = NO_DISMI
 /** "{Kind} · {camera label} · {recording label}". Proxy and sync jobs target a recording; import and place target a camera. */
 export function jobTitle(job: Job, project: Project | null): string {
   const parts: string[] = [KIND_LABEL[job.kind]];
-  if (project && job.target) {
+  if (job.kind === "render") parts.push(job.target === "full_set" ? "Full set" : "Clip");
+  else if (project && job.target) {
     for (const cam of project.cameras) {
       const byCamera = job.kind === "import" || job.kind === "place";
       if (byCamera && cam.id === job.target) parts.push(cam.label);

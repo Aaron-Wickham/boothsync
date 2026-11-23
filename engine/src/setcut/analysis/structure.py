@@ -6,8 +6,17 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   regular low-band (kick) pulse. Silence, talking and a beatless intro/outro are outside it, so no
   beats or drops are invented there.
 - `find_drops(features, grid, *, kick_env, env_rate)`: a drop candidate is a downbeat after 4
-  bars of low/absent kick or bass where kick and/or bass come back as a step (not a fade-in),
-  sustained >= 4 bars. Candidates within MERGE_BARS of the first one are one event, and a
+  bars of low/absent kick or bass (a 1-bar blip inside them bridged) where kick and/or bass come
+  back as a step (not a fade-in), sustained >= 4 bars. A return that takes a bar or two to come up
+  lands on the bar where it reaches the level it holds (PLATEAU_TOL, RAMP_BARS), not on its first
+  rising bar. Two more shapes (`Drop.shape`): a kick-roll build ("roll": the bass out, the kick
+  playing on but moving -- ROLL_MOVE -- then a dip and the bass back: a full drop where the bass
+  returns, its confidence from the bass's jump, not the build's length) and a short break
+  ("break": kick and bass both really stopped, BREAK_GONE, for 1-3 bars of a playing groove, both
+  back as a step; a drop only when everything stopped for it or it came back harder, a possible
+  drop when a riser led in, and no candidate at all otherwise: most are fills). A "high" drop also
+  holds for HOLD_BARS bars: one that breaks off sooner is the tease before the real one.
+  Candidates within MERGE_BARS of the first one are one event, and a
   single-stem return is joined by the other stem's return up to STAGED_BARS later if the first
   stem stayed up (>= SUSTAIN) all the way to it. A drop is
   the FULL return: when both stems come back, the drop is at the later of the kick and bass
@@ -16,7 +25,8 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   big low-band jump (from before the first stage) and big kick and bass jumps (each at its own
   return bar); an absence of >= HIGH_RUN bars; an arrangement change a DJ low-cut doesn't make
   (the "other" stem fell by >= OTHER_FALL in the absence, a riser >= RISER_BUILD led into the
-  drop, or the whole mix went near-silent, loudness <= QUIET, in some bar of the absence --
+  drop, the "other" stem cut out in the bar before it, OTHER_CUT, or the whole mix went
+  near-silent, loudness <= QUIET, in some bar of the absence --
   a low-cut leaves the mids and highs playing) -- a loudness fall or the lows alone never count; no tempo glide
   (a blend) overlapping the 4 bars either side; and trustworthy timing (below). Single-stem
   returns are at most "medium". Visible drop = full + high (`Drop.visible`); the rest are
@@ -51,8 +61,9 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   `groove` (shorter dips are absorbed into the groove); `mix` = `mix_spans` over that. Only
   visible or user-promoted drops make parts (possible drops make none): `drop` = from the drop bar
   for DROP_HOLD bars, then on while the base label stays `groove`, at most DROP_MAX_BARS, stopping
-  at a mix, the next build or sustained low energy; `build` = the 8..16 bars before such a drop
-  (its absence run, clamped), never starting before the previous drop's hold ends. Build and
+  at a mix, the next build or sustained low energy; `build` = the build heard leading into such a
+  drop (`Drop.build_bars`, setcut.analysis.builds), else the 8..16 bars before it (its absence run,
+  clamped), never starting before the previous drop's hold ends. Build and
   drop hold override mix. With `song_list`, parts are split at song boundaries and carry
   `song_id`.
 - `songs(grid, features, mix, novelty=None)`: songs only at confident boundaries, erring
@@ -61,11 +72,13 @@ All pure (numpy in, models out); the only audio this module reads is what `music
   e.g. timbre/key novelty computed elsewhere) is given -- a peak >= NOVELTY_STRONG inside a mix
   span. Boundaries sit on a downbeat at the centre of the tempo change (or the novelty peak);
   songs are never shorter than MIN_SONG_BARS.
-Levels are the 0-1 set-normalised features from `features.py` (kick/bass/low ~ dB / range).
+Levels are the 0-1 features from `features.py`: dB under the level the music around the bar plays
+at, over a fixed range, so every threshold here is the same number of dB in every set.
 The `vocal` feature is bleed-normalised in instrumental sets and is not used here.
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Literal
 
 import numpy as np
@@ -75,21 +88,42 @@ from setcut.analysis.features import BarFeatures
 from setcut.analysis.grid import LOW_BAND, Grid, band_onset_from_signal
 from setcut.project.models import PartKind, legacy_kind
 
-# drops
-ABSENT = 0.35  # a stem below this is low/absent
-PRESENT = 0.55  # mean of the 4 bars from the drop must reach this ...
-SUSTAIN = 0.4  # ... and none of them fall below this
-JUMP = 0.3  # returning stem: drop bar vs mean of the 4 bars before
-STEP = 0.25  # ... and vs the bar right before (a step, not a fade-in)
-MIN_ABSENT_BARS = 4  # of the 4 bars before
+# drops. Levels are 0-1 over features.LEVEL_RANGE_DB (20 dB) below the level the music around
+# the bar plays at, so each threshold is a fixed number of dB in every set (given beside it)
+ABSENT = 0.35  # a stem below this is low/absent: 13 dB or more under the music's level
+PRESENT = 0.55  # mean of the 4 bars from the drop must reach this (within 9 dB) ...
+SUSTAIN = 0.4  # ... and none of them fall below this (12 dB under)
+JUMP = 0.3  # returning stem: drop bar vs mean of the 4 bars before (6 dB)
+STEP = 0.25  # ... and vs the bar it rose from (5 dB: a step, not a fade-in)
+PLATEAU_TOL = 0.15  # the drop bar is on the level it holds (within 3 dB of the 4 bars from it) ...
+RAMP_BARS = 2  # ... reached over at most this many rising bars, which are part of the way up, not the drop
+MIN_ABSENT_BARS = 4  # of the 4 bars before (a 1-bar blip inside them is bridged when the bar before those is absent too)
 MERGE_BARS = 4  # candidates this close to the first one are one (staged) event
 HIGH_RUN = 6  # bars of absence for "high"
-HIGH_JUMP = 0.45  # low band, 4 bars after vs 4 before, for "high" ...
-HIGH_STEM_JUMP = 0.35  # ... and each of kick and bass
-OTHER_FALL = 0.2  # the "other" stem, 4 bars after vs the absence: the arrangement dropped out
-QUIET = 0.15  # or the whole mix (loudness) this quiet in some bar of the absence: not a low-cut
-RISER_BUILD = 0.5  # or a riser this strong in the 8 bars before
+# a drop holds: kick and bass both stay in for this many bars, a single bar's gap aside. One that
+# breaks off sooner is the tease before the real drop, and is not "high"
+HOLD_BARS = 8
+HIGH_JUMP = 0.45  # low band, 4 bars after vs 4 before, for "high" (9 dB) ...
+HIGH_STEM_JUMP = 0.35  # ... and each of kick and bass (7 dB)
+OTHER_FALL = 0.2  # the "other" stem, 4 bars after vs the absence: the arrangement dropped out (4 dB)
+OTHER_CUT = 0.4  # or the "other" stem cut out in the bar before the drop (8 dB under the 4 bars before it)
+QUIET = 0.3  # or the whole mix (loudness) this quiet in some bar of the absence (14 dB under): not a low-cut
+RISER_BUILD = 0.5  # or a riser this strong in the 8 bars before (1.5 dB a bar over 4 bars)
 MEDIUM_RUN = 8  # a single-stem return this long and big is "medium", else "low"
+# a kick-roll build: the bass is out and the kick plays on, but not steadily -- its level moves this
+# much over the build (a roll thickening, a filter sweep; 4 dB), unlike the steady kick of the
+# track a DJ is mixing in under a bass swap ...
+ROLL_MOVE = 0.2
+ROLL_DIP = 0.25  # ... and the low band dips in the last bar by this much under the drop (5 dB): the breath before it
+# a short break: kick and bass both out for 1 to BREAK_MAX bars of a playing groove, then both back.
+# Most are fills, and those make no candidate. It is a drop when the track stopped whole for it
+# (OTHER_CUT) or came back harder (the low band this much up on the groove before the break: 3 dB);
+# when it only built into it (a riser this strong in the 8 bars before the break) it is a possible
+# drop: the riser is read from the separated "other" stem's highs, the least steady measure here
+BREAK_MAX = 3
+BREAK_GONE = 0.2  # in a break the kick and the bass really stop (16 dB under); a fill only thins them
+BREAK_RISER = 0.75
+BREAK_HARDER = 0.15
 ONSET_FRAC = 0.3  # a kick-onset peak this strong (vs the typical post-drop peak) is a hit
 ONSET_WIN = 0.25  # beats: an unsure drop is retimed at most this far from its grid beat
 CHAIN_TOL = 0.08  # beats: hits one, two and three beats on must sit this close ...
@@ -130,6 +164,11 @@ SONG_MAX_BARS = 224  # a song (one track as played) is at most this long: ~7 min
 TONE_SMOOTH = 4  # bars: the tone is averaged over this many bars before comparing
 TONE_CHROMA_W = 0.5  # harmony vs timbre in the bar-to-bar similarity
 TONE_FAR_BARS = 200  # bars this far apart are "unrelated": their median similarity is the zero
+TONE_EXACT_BARS = 2000  # a set up to this long takes that median over every pair of bars
+# what a song change must gain to be cut (song_bounds): two equal songs of L bars gain L x clarity,
+# so a change as clear as SONG_SURE is cut between songs of 80 bars (2.5 min) or more, and only a
+# clearer one between shorter songs -- a track's own drop and breakdown differ too, over fewer bars
+SONG_COST = 16.0
 SONG_SURE = 0.2  # a tone boundary this clear (within-song minus across, see song_bounds) is a song
 SONG_MAYBE = 0.1  # ... this clear is a possible song change the user can accept
 SONG_SNAP_BARS = 16
@@ -170,6 +209,12 @@ class Drop(BaseModel):
     # how likely a possible drop is a real one, 0-1 (for ordering the Maybe list; see SCORE). Set
     # on every drop; a visible drop is near 1.
     score: float = 0.0
+    # how it was found: "return" (kick / bass back after 4+ absent bars), "roll" (a kick-roll build:
+    # the bass back where the kick settles) or "break" (both back after a 1-3 bar break)
+    shape: Literal["return", "roll", "break"] = "return"
+    # the build's length in bars when one was heard leading in (setcut.analysis.builds: a roll, a sweep, a
+    # riser), set at read time; None: the parts take the absence before the drop (BUILD_MIN..BUILD_MAX)
+    build_bars: int | None = None
 
     @property
     def visible(self) -> bool:
@@ -242,15 +287,41 @@ def _absence_run(k: np.ndarray, b: np.ndarray, i: int) -> int:
     return i - 1 - j
 
 
+def _ramp(x: np.ndarray, i: int) -> int | None:
+    """x is up and stays up from bar i, and bar i is on that level -> how many rising bars led up
+    to it (0 to RAMP_BARS: a return that takes a bar or two lands where it reaches the level, not
+    on its first rising bar). None: x is not up from bar i, or bar i is still on the way up."""
+    post = x[i : i + 4]
+    level = float(post.mean())
+    if level < PRESENT or post.min() < SUSTAIN or x[i] < level - PLATEAU_TOL:
+        return None
+    r = 0
+    while r < RAMP_BARS and i - r - 1 >= 4 and ABSENT <= x[i - r - 1] < min(x[i - r], level - PLATEAU_TOL):
+        r += 1
+    return r
+
+
 def _back(x: np.ndarray, i: int) -> bool:
-    """x is up and stays up from bar i, clearly above the 4 bars before."""
-    pre, post = x[i - 4 : i], x[i : i + 4]
-    return post.mean() >= PRESENT and post.min() >= SUSTAIN and x[i] - pre.mean() >= JUMP
+    """x is up and stays up from bar i, clearly above the 4 bars before (its ramp aside)."""
+    r = _ramp(x, i)
+    return r is not None and x[i] - x[i - r - 4 : i - r].mean() >= JUMP
 
 
 def _steps(x: np.ndarray, i: int) -> bool:
     """x comes back at bar i as a step (not a fade-in)."""
-    return _back(x, i) and x[i] - x[i - 1] >= STEP
+    r = _ramp(x, i)
+    return r is not None and _back(x, i) and x[i] - x[i - r - 1] >= STEP
+
+
+def _absent_before(gone: np.ndarray, i: int) -> bool:
+    """The 4 bars before bar i are absent; a 1-bar blip inside them (a fill, a tease of the bass) is
+    bridged when the bar before those 4 is absent too."""
+    if i < 4:
+        return False
+    if gone[i - 4 : i].all():
+        return True
+    return (i >= 5 and bool(gone[i - 1]) and bool(gone[i - 4]) and bool(gone[i - 5])
+            and int(gone[i - 4 : i].sum()) >= MIN_ABSENT_BARS - 1)
 
 
 def _beat_period(grid: Grid, t: float) -> float:
@@ -385,9 +456,8 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
     gone = (k < ABSENT) | (b < ABSENT)
     cands = []  # (bar index, kick steps, bass steps, kick back, bass back)
     for i in range(4, n - 3):
-        if int(np.sum(gone[i - 4 : i])) < MIN_ABSENT_BARS:
-            continue
-        ks, bs = _steps(k, i), _steps(b, i)
+        # a stem that ramps up over a bar or two was absent before its ramp
+        ks, bs = (_steps(x, i) and _absent_before(gone, i - _ramp(x, i)) for x in (k, b))
         if ks or bs:
             cands.append((i, ks, bs, _back(k, i), _back(b, i)))
     groups: list[list[tuple]] = []
@@ -413,13 +483,18 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
     def ret_bar(g, step, back):
         return next((c[0] for c in g if c[step]), next((c[0] for c in g if c[back]), None))
 
-    def drop(i: int, kind: str, first: int, ki, bi) -> Drop:
+    def drop(i: int, kind: str, first: int, ki, bi, shape: str = "return", run: int | None = None,
+             sure: bool = True) -> Drop:
         f = features[i]
-        run = _absence_run(k, b, i)
+        if run is None:  # the bars a stem took to ramp up are still part of the absence it ends
+            ramp = max(_ramp(x, i) or 0 for x in (k, b))
+            run = _absence_run(k, b, i - ramp) + ramp
         absent = slice(max(0, i - max(run, 1)), i)
+        other_cut = float(other[max(0, i - 5) : i - 1].mean()) - other[i - 1] >= OTHER_CUT if i >= 2 else False
         arrangement = (other[i : i + 4].mean() - other[absent].mean() >= OTHER_FALL
                        or riser[max(0, i - 8) : i].max(initial=0.0) >= RISER_BUILD
-                       or loud[absent].min(initial=1.0) <= QUIET)
+                       or loud[absent].min(initial=1.0) <= QUIET
+                       or other_cut)
         lo_t, hi_t = features[max(0, i - 4)].start, features[min(n - 1, i + 3)].end
         in_mix = any(a < hi_t and z > lo_t for a, z in mix)
         t0, bar = f.start, f.bar
@@ -438,10 +513,20 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             if x is not None:
                 t, time_ok = round(x, 4), True
         timed = phase_ok and time_ok
-        if kind == "full":
+        after = slice(i, min(n, i + HOLD_BARS))
+        holds = int(np.sum((k[after] < SUSTAIN) | (b[after] < SUSTAIN))) <= 1
+        if shape == "break":  # `sure`: it stopped whole or came back harder (BREAK_HARDER), not a riser alone
+            arrangement = True
+            conf = "high" if sure and timed and holds and not in_mix else "low"
+        elif shape == "roll":
+            # the roll is the build (a DJ's low-cut takes the kick's lows too), so its length needn't
+            # prove a breakdown; the bass must come back big
+            arrangement = True
+            conf = "high" if _jump(b, i) >= HIGH_STEM_JUMP and timed and holds and not in_mix else "medium"
+        elif kind == "full":
             lj = low[i : i + 4].mean() - low[first - 4 : first].mean()  # from before any stage
             strong = lj >= HIGH_JUMP and _jump(k, ki) >= HIGH_STEM_JUMP and _jump(b, bi) >= HIGH_STEM_JUMP
-            if strong and run >= HIGH_RUN and arrangement and not in_mix and timed:
+            if strong and run >= HIGH_RUN and arrangement and not in_mix and timed and holds:
                 conf = "high"
             elif strong or run >= HIGH_RUN:
                 conf = "medium"
@@ -452,8 +537,15 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
             conf = "medium" if run >= MEDIUM_RUN and j >= HIGH_STEM_JUMP and not in_mix else "low"
         score = SCORE[kind][conf] + 0.05 * arrangement - 0.05 * in_mix - 0.05 * (not timed)
         return Drop(id="", t=float(t), bar=int(bar), confidence=conf, kind=kind, beat_unsure=beat_unsure,
-                    phase_contested=contested, absence_bars=run, timed=timed,
+                    phase_contested=contested, absence_bars=run, timed=timed, shape=shape,
                     score=round(float(np.clip(score, 0.0, 1.0)), 3))
+
+    def rolls(i: int) -> bool:
+        """A bass return at bar i ends a kick-roll build (ROLL_MOVE, ROLL_DIP)."""
+        run = min(_absence_run(k, b, i), 8)
+        build = k[i - run : i - 1]  # the last bar aside: a one-bar gap before a drop is not a roll
+        return (run >= MIN_ABSENT_BARS and len(build) >= 2 and float(build.mean()) >= PRESENT
+                and float(np.ptp(build)) >= ROLL_MOVE and low[i : i + 4].mean() - low[i - 1] >= ROLL_DIP)
 
     drops = []
     for g in groups:
@@ -466,8 +558,27 @@ def find_drops(features: list[BarFeatures], grid: Grid, *, kick_env: np.ndarray,
                 drops.append(drop(e, "kick_only" if e == ki else "bass_only", first, ki, bi))
         elif ki is not None:
             drops.append(drop(ki, "kick_only", first, ki, None))
+        elif bi is not None and rolls(bi):  # the kick settles where the bass returns: the full drop
+            drops.append(drop(bi, "full", first, bi, bi, shape="roll"))
         elif bi is not None:
             drops.append(drop(bi, "bass_only", first, None, bi))
+    # short breaks: both stems out for 1-3 bars of a playing groove and both back as a step, where
+    # no longer absence was found
+    taken = {c[0] for g in groups for c in g}
+    for i in range(5, n - 3):
+        if i in taken or _absent_before(gone, i) or not (k[i - 1] < BREAK_GONE and b[i - 1] < BREAK_GONE):
+            continue
+        run = 1
+        while run < i and k[i - run - 1] < BREAK_GONE and b[i - run - 1] < BREAK_GONE:
+            run += 1
+        before = slice(max(0, i - run - 4), i - run)
+        if run > BREAK_MAX or i - run < 4 or min(k[before].mean(), b[before].mean()) < PRESENT:
+            continue
+        sure = (float(other[before].mean()) - other[i - run : i].min() >= OTHER_CUT
+                or low[i : i + 4].mean() - low[before].mean() >= BREAK_HARDER)
+        built = riser[max(0, i - 8) : i - run].max(initial=0.0) >= BREAK_RISER
+        if (sure or built) and all(_ramp(x, i) == 0 and x[i] - x[i - 1] >= JUMP for x in (k, b)):
+            drops.append(drop(i, "full", i, i, i, shape="break", run=run, sure=sure))
     drops.sort(key=lambda d: d.t)
     for j, d in enumerate(drops):
         d.id = f"d{j + 1}"
@@ -561,58 +672,126 @@ def songs(grid: Grid, features: list[BarFeatures], mix: list[tuple[float, float]
     return out
 
 
-def _tone_sim(features: list[BarFeatures]) -> np.ndarray | None:
-    """Bar-to-bar similarity of the stored tone (chroma, MFCC), centred so unrelated bars are ~0
-    and bars of the same track are > 0. None without tone (an analysis before 3.0)."""
+class _Tone:
+    """The bar-to-bar similarity of the stored tone (chroma, MFCC), centred so unrelated bars are ~0
+    and bars of the same track are > 0 -- kept as running sums of the bars' unit vectors, never as a
+    bars x bars matrix: the similarity summed over any block of bar pairs is a dot product of two
+    differences of those sums, so memory is the set's length (a 4-hour set: under 2 MB)."""
+
+    def __init__(self, x: np.ndarray):
+        n = len(x)
+        k = np.ones(TONE_SMOOTH) / TONE_SMOOTH
+
+        def unit(y: np.ndarray) -> np.ndarray:
+            y = (y - y.mean(0)) / (y.std(0) + 1e-9)
+            y = np.array([np.convolve(y[:, j], k, mode="same") for j in range(y.shape[1])]).T
+            return y / (np.linalg.norm(y, axis=1, keepdims=True) + 1e-9)
+
+        # one vector per bar whose dot products are the weighted chroma + MFCC similarity
+        v = np.hstack([np.sqrt(TONE_CHROMA_W) * unit(x[:, :12]), np.sqrt(1 - TONE_CHROMA_W) * unit(x[:, 12:])])
+        self.n = n
+        self.zero = self._far_median(v)
+        self.cum = np.concatenate([np.zeros((1, v.shape[1])), np.cumsum(v, axis=0)])
+
+    @staticmethod
+    def _far_median(v: np.ndarray) -> float:
+        """The median similarity of bars far apart (the zero). A quarter of a short set: its far
+        pairs mix within- and across-track pairs, so two different tracks still read as unalike
+        (half of it would be across-track pairs only, centred to 0). Every pair of a set up to
+        TONE_EXACT_BARS; of a longer one, the pairs of evenly spaced bars with every bar."""
+        n = len(v)
+        far = min(TONE_FAR_BARS, n // 4)
+        rows = np.arange(0, n, max(1, -(-n * n // TONE_EXACT_BARS ** 2)))
+        v32 = v.astype(np.float32)
+        sim = v32[rows] @ v32.T
+        sel = sim[np.abs(rows.astype(np.int32)[:, None] - np.arange(n, dtype=np.int32)[None, :]) > far]
+        del sim
+        if not len(sel):
+            return 0.0
+        mid = len(sel) // 2
+        sel.partition([mid - 1, mid] if mid else [mid])  # in place: no second copy for the median
+        return float(sel[mid]) if len(sel) % 2 else 0.5 * (float(sel[mid - 1]) + float(sel[mid]))
+
+    def block(self, a: int, z: int, a2: int | None = None, z2: int | None = None) -> float:
+        """The centred similarity summed over bars [a, z) x [a2, z2) (the same span when not given)."""
+        a2, z2 = (a, z) if a2 is None else (a2, z2)
+        return float((self.cum[z] - self.cum[a]) @ (self.cum[z2] - self.cum[a2])) - self.zero * (z - a) * (z2 - a2)
+
+    def squares(self, a: np.ndarray, z: int) -> np.ndarray:
+        """block(a, z) for every start in `a` at once."""
+        d = self.cum[z] - self.cum[a]
+        return np.einsum("ij,ij->i", d, d) - self.zero * (z - a) ** 2
+
+    def mean(self, a: int, z: int, a2: int, z2: int) -> float:
+        return self.block(a, z, a2, z2) / ((z - a) * (z2 - a2))
+
+
+_TONE_CACHE: dict[bytes, _Tone] = {}
+_BOUNDS_CACHE: dict[tuple, list] = {}
+
+
+def _tone(features: list[BarFeatures]) -> _Tone | None:
+    """The set's tone similarity, kept per analysis (by what its bars sound like): the song map
+    asks for it several times on every edit. None without tone (an analysis before 3.0)."""
     n = len(features)
     if n < 2 * MIN_SONG_BARS or any(not f.tone for f in features):
         return None
     x = np.array([f.tone for f in features], dtype=float)
-    k = np.ones(TONE_SMOOTH) / TONE_SMOOTH
+    key = hashlib.blake2b(x.tobytes(), digest_size=16).digest()
+    if key not in _TONE_CACHE:
+        if len(_TONE_CACHE) >= 8:
+            _TONE_CACHE.clear()
+        _TONE_CACHE[key] = _Tone(x)
+        _TONE_CACHE[key].key = key
+    return _TONE_CACHE[key]
 
-    def unit(y: np.ndarray) -> np.ndarray:
-        y = (y - y.mean(0)) / (y.std(0) + 1e-9)
-        y = np.array([np.convolve(y[:, j], k, mode="same") for j in range(y.shape[1])]).T
-        return y / (np.linalg.norm(y, axis=1, keepdims=True) + 1e-9)
 
-    c, m = unit(x[:, :12]), unit(x[:, 12:])
-    sim = TONE_CHROMA_W * (c @ c.T) + (1 - TONE_CHROMA_W) * (m @ m.T)
-    gap = np.abs(np.subtract.outer(np.arange(n), np.arange(n)))
-    # a quarter of a short set: its far pairs mix within- and across-track pairs, so two different
-    # tracks still read as unalike (half of it would be across-track pairs only, centred to 0)
-    far = gap > min(TONE_FAR_BARS, n // 4)
-    return sim - float(np.median(sim[far]))
+def _kept(key: tuple, make):
+    if key not in _BOUNDS_CACHE:
+        if len(_BOUNDS_CACHE) >= 32:
+            _BOUNDS_CACHE.clear()
+        _BOUNDS_CACHE[key] = make()
+    return _BOUNDS_CACHE[key]
 
 
 def song_bounds(features: list[BarFeatures], drops: list[Drop] | None = None) -> list[tuple[int, float]]:
     """Song changes from the tone: (bar index, clarity), clarity = mean similarity inside the two
     songs minus across them (0 = no difference). The set is cut into songs of MIN_SONG_BARS ..
-    SONG_MAX_BARS bars maximising the similarity inside each song (dynamic programming over the
-    centred similarity: bars of one track, its drops and breakdowns included, are alike; bars of
-    two tracks are not). A boundary within SONG_SNAP_BARS of a visible drop moves back to the
+    SONG_MAX_BARS bars maximising, over the songs, each song's summed similarity divided by its
+    length, less SONG_COST a song (dynamic programming over the centred similarity: bars of one
+    track, its drops and breakdowns included, are alike; bars of two tracks are not). Dividing by
+    the length matters: a song's summed similarity grows with the square of its length, so unscaled
+    two songs merged into one long one outscore the two apart and changes go missing; scaled, a cut
+    between two equal songs gains their length times its clarity, and SONG_COST is what a cut must
+    gain to be made at all. A boundary within SONG_SNAP_BARS of a visible drop moves back to the
     start of that drop's build: a track's first drop belongs to it, and the chapter starts as it
     builds. Empty without tone."""
-    sim = _tone_sim(features)
-    if sim is None:
+    tone = _tone(features)
+    if tone is None:
         return []
     n = len(features)
-    acc = np.zeros((n + 1, n + 1))
-    acc[1:, 1:] = sim.cumsum(0).cumsum(1)
+    starts = np.array([f.start for f in features])
+    dbars = []  # bars of the visible drops and their builds
+    for d in drops or []:
+        if d.visible or d.promoted:
+            i = int(np.clip(np.searchsorted(starts, d.t + 1e-6) - 1, 0, n - 1))
+            if d.t > features[i].start + 1e-6 and i + 1 < n and features[i + 1].start - d.t < d.t - features[i].start:
+                i += 1  # the nearer bar line, as parts() and the effective snap read it
+            dbars.append((i, int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))))
+    return list(_kept(("bounds", tone.key, tuple(dbars)), lambda: _song_bounds(tone, dbars)))
 
-    def block(a: int, z: int, a2: int | None = None, z2: int | None = None) -> float:
-        a2, z2 = (a, z) if a2 is None else (a2, z2)
-        return float(acc[z, z2] - acc[a, z2] - acc[z, a2] + acc[a, a2])
 
+def _song_bounds(tone: _Tone, dbars: list[tuple[int, int]]) -> list[tuple[int, float]]:
+    n = tone.n
     best = np.full(n + 1, -np.inf)
     best[0] = 0.0
     arg = np.zeros(n + 1, int)
     for z in range(MIN_SONG_BARS, n + 1):
-        for a in range(max(0, z - SONG_MAX_BARS), z - MIN_SONG_BARS + 1):
-            if best[a] == -np.inf:
-                continue
-            v = best[a] + block(a, z)
-            if v > best[z]:
-                best[z], arg[z] = v, a
+        a = np.arange(max(0, z - SONG_MAX_BARS), z - MIN_SONG_BARS + 1)
+        v = best[a] + tone.squares(a, z) / (z - a) - SONG_COST
+        i = int(np.argmax(v))
+        if v[i] > -np.inf:
+            best[z], arg[z] = v[i], a[i]
     if best[n] == -np.inf:  # shorter than a song or no valid cut: one song
         return []
     cuts, z = [], n
@@ -620,15 +799,6 @@ def song_bounds(features: list[BarFeatures], drops: list[Drop] | None = None) ->
         cuts.append(z)
         z = arg[z]
     cuts = sorted(cuts)[:-1]
-    # snap around drops (bars of the visible drops and their builds)
-    starts = np.array([f.start for f in features])
-    dbars = []
-    for d in drops or []:
-        if d.visible or d.promoted:
-            i = int(np.clip(np.searchsorted(starts, d.t + 1e-6) - 1, 0, n - 1))
-            if d.t > features[i].start + 1e-6 and i + 1 < n and features[i + 1].start - d.t < d.t - features[i].start:
-                i += 1  # the nearer bar line, as parts() and the effective snap read it
-            dbars.append((i, int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))))
     snapped = []
 
     def fits(c: int) -> bool:
@@ -648,9 +818,8 @@ def song_bounds(features: list[BarFeatures], drops: list[Drop] | None = None) ->
     out = []
     for j in range(1, len(bounds) - 1):
         a, b, z = bounds[j - 1], bounds[j], bounds[j + 1]
-        wa, wb = block(a, b) / (b - a) ** 2, block(b, z) / (z - b) ** 2
-        cross = block(a, b, b, z) / ((b - a) * (z - b))
-        out.append((b, round(0.5 * (wa + wb) - cross, 3)))
+        wa, wb = tone.block(a, b) / (b - a) ** 2, tone.block(b, z) / (z - b) ** 2
+        out.append((b, round(0.5 * (wa + wb) - tone.mean(a, b, b, z), 3)))
     return out
 
 
@@ -659,26 +828,29 @@ def song_bounds_k(features: list[BarFeatures], k: int) -> list[int] | None:
     says so): the same centred-tone objective as `song_bounds`, cut into exactly k songs of at
     least MIN_SONG_BARS (less when the set is too short for that), no upper limit. None without
     tone or when k songs can't fit."""
-    sim = _tone_sim(features)
+    tone = _tone(features)
     n = len(features)
-    if sim is None or k < 2 or n < 2 * k:
+    if tone is None or k < 2 or n < 2 * k:
         return None
+    out = _kept(("k", tone.key, k), lambda: _song_bounds_k(tone, k))
+    return None if out is None else list(out)
+
+
+def _song_bounds_k(tone: _Tone, k: int) -> list[int] | None:
+    n = tone.n
     lo = min(MIN_SONG_BARS, n // k)
-    acc = np.zeros((n + 1, n + 1))
-    acc[1:, 1:] = sim.cumsum(0).cumsum(1)
-    diag = np.diag(acc)
     best = np.full((k + 1, n + 1), -np.inf)
     best[0, 0] = 0.0
     arg = np.zeros((k + 1, n + 1), int)
-    for j in range(1, k + 1):
-        prev = best[j - 1]
-        for z in range(j * lo, n - (k - j) * lo + 1):
-            a = np.arange(0, z - lo + 1)
-            # block(a, z) / (z - a) for every a at once: the summed block grows with the square of
-            # a song's length, so unscaled it would make one huge song and k - 1 slivers
-            v = prev[a] + (diag[z] - acc[a, z] - acc[z, a] + diag[a]) / (z - a)
-            i = int(np.argmax(v))
-            best[j, z], arg[j, z] = v[i], a[i]
+    rows = np.arange(k)
+    for z in range(lo, n + 1):
+        a = np.arange(0, z - lo + 1)
+        # block(a, z) / (z - a) for every a at once: the summed block grows with the square of
+        # a song's length, so unscaled it would make one huge song and k - 1 slivers. It is the
+        # same for a 1st, 2nd ... kth song ending at z, so it is worked out once per z
+        v = best[:k, : z - lo + 1] + (tone.squares(a, z) / (z - a))[None, :]
+        i = np.argmax(v, axis=1)
+        best[1:, z], arg[1:, z] = v[rows, i], i
     if best[k, n] == -np.inf:
         return None
     cuts, z = [], n
@@ -714,7 +886,8 @@ def parts(features: list[BarFeatures], grid: Grid, drops: list[Drop], *, song_li
         if d.t > features[i].start + 1e-6 and i + 1 < n and features[i + 1].start - d.t < d.t - features[i].start:
             i += 1  # a drop timed between downbeats belongs to the nearer bar line
         if not idx or i >= idx[-1][0] + 1:
-            idx.append((i, int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))))
+            blen = d.build_bars if d.build_bars else int(np.clip(d.absence_bars, BUILD_MIN, BUILD_MAX))
+            idx.append((i, blen))
     builds, prev_hold = [], 0
     for i, blen in idx:
         builds.append((min(i, max(0, i - blen, prev_hold)), i))
@@ -781,7 +954,7 @@ def _sections(label: np.ndarray, features: list[BarFeatures], song_of: list, ene
     n = len(label)
     out = label.copy()
     vocal = _file_vocal(features, _vocal_mask(features), sung, sung_cover)
-    sim = _tone_sim(features) if vocal is not None else None
+    sim = _tone(features) if vocal is not None else None
     ids = list(dict.fromkeys(song_of))
     for sid in ids:
         idx = np.array([i for i in range(n) if song_of[i] == sid])
@@ -819,7 +992,7 @@ def _sections(label: np.ndarray, features: list[BarFeatures], song_of: list, ene
             hook = False
             if sim is not None:
                 others = [(a2, z2) for a2, z2 in runs if (a2, z2) != (a, z)]
-                hook = any(float(sim[a:z, a2:z2].mean()) >= HOOK_SIM for a2, z2 in others) \
+                hook = any(sim.mean(a, z, a2, z2) >= HOOK_SIM for a2, z2 in others) \
                     and float(energy[a:z].mean()) >= gmed + HOOK_ENERGY
             out[a:z] = "hook" if hook else "verse"
     # a sliver (an outro of one bar between a drop and the next song) joins the run before it in

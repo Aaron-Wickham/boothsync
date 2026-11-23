@@ -5,7 +5,7 @@
  * can't go) and a plain Export all clips (N), and what the export saved.
  */
 import { presetName } from "../../lib/motionPresets";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { AnalysisData, Camera, Clip, EditNote, EditView } from "../../api/types";
 import { BEATS_PER_BAR, clipOpenLine, tenths, type ClipEdge, type ClipSpanTimes } from "../../lib/clipHandles";
@@ -18,10 +18,15 @@ import { secs } from "../../lib/exportPanel";
 import { effectiveMotion, effectiveRate, inScope, scopeWords, type Level } from "../../lib/ladder";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { clipAutoName, RenameField } from "../ClipList";
 import { Notice } from "../../ui/Notice";
 import { Segmented, type RadioOption } from "../../ui/Segmented";
 import { Why } from "../EditControls";
 import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
+import { useRenders } from "../../lib/useRenders";
+import { RenderStatus } from "../ExportPanelOut";
+import { useRevealExport } from "../ExportPanel";
 import { ClipCrowdSection } from "./ClipCrowd";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
@@ -153,7 +158,20 @@ export function ClipPanel(p: Props) {
   const uid = useId();
   const [open, setOpen] = useState<"cuts" | "motion" | null>(null);
   const exp = useClipsExport(p.projectId, p.hook);
+  const renders = useRenders(p.projectId);
+  const reveal = useRevealExport(p.projectId);
   const { clip, view } = p;
+  // the clip's name is renamed here, in its own panel (the pencil beside it); focus goes back to the pencil after
+  const [renaming, setRenaming] = useState(false);
+  const renameBtn = useRef<HTMLButtonElement>(null);
+  const refocusRename = useRef(false);
+  useEffect(() => {
+    if (renaming || !refocusRename.current) return;
+    refocusRename.current = false;
+    renameBtn.current?.focus();
+  }, [renaming]);
+  const clipId = clip?.id;
+  useEffect(() => setRenaming(false), [clipId]);
   const back = (
     <Link className="next-step-link" to={`/p/${p.projectId}/clips`} aria-keyshortcuts="Escape">
       ‹ All clips
@@ -204,9 +222,26 @@ export function ClipPanel(p: Props) {
     body = (
       <>
         <div className="stack-tight">
-          <h2 className="side-title" tabIndex={-1}>
-            {clip.name}
-          </h2>
+          {renaming ? (
+            <RenameField
+              clip={clip}
+              autoName={clipAutoName(clip)}
+              hook={p.hook}
+              onDone={() => {
+                setRenaming(false);
+                refocusRename.current = true;
+              }}
+            />
+          ) : (
+            <div className="row clip-title-row">
+              <h2 className="side-title grow" tabIndex={-1}>
+                {clip.name}
+              </h2>
+              <button ref={renameBtn} type="button" className="btn ghost icon-btn" aria-label="Rename this clip" title="Rename this clip" disabled={!!p.blocked} aria-describedby={blockedId} onClick={() => setRenaming(true)}>
+                <Icon name="rename" size={14} />
+              </button>
+            </div>
+          )}
           <p className="muted mono-times">{clipOpenLine(span, p.bars ?? clip.bars, null)}</p>
         </div>
         {p.blocked && <Why id={blockedId!}>{p.blocked}</Why>}
@@ -289,7 +324,8 @@ export function ClipPanel(p: Props) {
           <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} />
         )}
         <div className="export-foot clips-foot clip-export stack-tight">
-          <ClipsExportOutcome projectId={p.projectId} exp={exp} />
+          <ClipsExportOutcome projectId={p.projectId} exp={exp} crowdOn={p.hook.crowd.level !== "off"} />
+          <RenderStatus projectId={p.projectId} state={renders.state(clip.id)} onCancel={() => renders.cancel(clip.id)} onReveal={reveal} />
           {thisWhy && <Why id={`${uid}-this`}>{thisWhy}</Why>}
           {waitWhy === `${uid}-loading` && <Why id={waitWhy}>Loading this clip's cuts…</Why>}
           <Button
@@ -304,6 +340,18 @@ export function ClipPanel(p: Props) {
           >
             Export this clip
           </Button>
+          <div className="row export-others">
+            <Button
+              busy={renders.state(clip.id).starting || renders.active(clip.id)}
+              busyLabel="Rendering…"
+              disabled={!!reason || !edit || !!p.blocked}
+              aria-describedby={thisIds}
+              title="This clip as a 1080×1920 MP4, from your original files"
+              onClick={() => void renders.start(clip.id)}
+            >
+              Render MP4
+            </Button>
+          </div>
         </div>
       </>
     );

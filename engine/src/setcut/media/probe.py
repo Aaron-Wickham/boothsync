@@ -68,6 +68,36 @@ def _parse_time(s: str | None) -> datetime | None:
         return None
 
 
+def _duration(*values: object) -> float:
+    """The first value that reads as a finite, positive number of seconds, else 0: ffprobe writes
+    "N/A" for a length it does not know (a stream copy cut short, some live recordings)."""
+    for v in values:
+        try:
+            x = float(v)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(x) and x > 0:
+            return x
+    return 0.0
+
+
+def _rotation(video: dict) -> int:
+    """Degrees the picture is turned for display (0, 90, 180 or 270), from the stream's display
+    matrix (phones) or the older `rotate` tag."""
+    raw: object = None
+    for side in video.get("side_data_list") or []:
+        if "rotation" in side:
+            raw = side["rotation"]
+            break
+    if raw is None:
+        raw = {k.lower(): v for k, v in (video.get("tags") or {}).items()}.get("rotate")
+    try:
+        deg = round(float(raw))  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return deg % 360 if deg % 90 == 0 else 0
+
+
 def probe_file(path: Path) -> MediaInfo:
     path = Path(path)
     data = run_ffprobe(path)
@@ -87,9 +117,13 @@ def probe_file(path: Path) -> MediaInfo:
     tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
     vtags = {k.lower(): v for k, v in ((video or {}).get("tags") or {}).items()}
 
-    duration = float(fmt.get("duration") or (video or audio or {}).get("duration") or 0.0)
+    duration = _duration(fmt.get("duration"), (video or {}).get("duration"), (audio or {}).get("duration"))
     width = int(video["width"]) if video else 0
     height = int(video["height"]) if video else 0
+    if video and _rotation(video) in (90, 270):
+        # Portrait phone footage is stored lying down with a turn in its metadata: report the size
+        # it is shown at (ffmpeg and Premiere both apply the turn), so every user sizes it upright.
+        width, height = height, width
     pix_fmt = (video or {}).get("pix_fmt") or ""
     bit_depth = _bit_depth(pix_fmt) if video else (_audio_bit_depth(audio) if audio else None)
 

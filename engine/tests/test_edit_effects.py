@@ -55,7 +55,7 @@ def test_without_effect_drops_direction_is_index_parity_and_cuts_line_up():
     a = make(200, parts=[("drop", 0, 200)])
     out = place_effects(shots_for(200, every=4), a, bars_for(200), fx(motion=ON))
     es = [m[0] for m in mshots(out)]
-    z = 0.06
+    z = 0.03  # 4-beat shots at Medium on a drop: the speed of 6 % over 8 beats
     for i, e in enumerate(es):
         assert e.amount == pytest.approx(z, abs=1e-9)
         want = (1.0, 1 + z) if i % 2 == 0 else (1 + z, 1.0)
@@ -84,7 +84,7 @@ def test_the_drop_shot_zooms_out_and_the_shot_before_it_zooms_in(drop_beat):
         assert d[round(s.start / P)] == ((k - i) % 2 == 0)
 
 
-def test_two_drops_both_get_the_out_in_pair_and_the_seam_sits_at_the_build_start():
+def test_two_drops_both_get_the_out_in_pair_and_the_build_pushes_in():
     # drops at beats 32 and 80 with a 4-beat shot cadence; the second drop's build starts at beat 58
     a = make(200, parts=[("drop", 32, 50), ("groove", 50, 58), ("build", 58, 80), ("drop", 80, 200)],
              drops=[dict(beat=32), dict(beat=80)])
@@ -97,8 +97,8 @@ def test_two_drops_both_get_the_out_in_pair_and_the_seam_sits_at_the_build_start
     seam = starts.index(58)
     for k in range(ia, seam):  # forward from the first drop
         assert d[starts[k]] == ((k - ia) % 2 == 0)
-    for k in range(seam, ib + 1):  # backward from the second
-        assert d[starts[k]] == ((ib - k) % 2 == 0)
+    for k in range(seam, ib):  # the build: every shot pushes in (audit M1: no in / out pumping up to the drop)
+        assert d[starts[k]] is False
 
 
 def test_the_seam_falls_back_to_the_midpoint_when_the_part_before_a_drop_starts_at_or_before_the_previous_drop():
@@ -140,11 +140,12 @@ def test_z_at_50_is_6_percent_in_a_drop_part_and_2_4_in_a_breakdown_part_and_the
     a = make(200, parts=[("breakdown", 0, 36), ("drop", 36, 200)])
     out = place_effects(shots_for(200, every=8, cuts=(36,)), a, bars_for(200), fx(motion=ON))
     amounts = {round(s.start / P): m[0].amount for s, m in zip(out, mshots(out))}
-    assert amounts[0] == pytest.approx(0.024, abs=1e-9) and amounts[32] == pytest.approx(0.024, abs=1e-9)
-    assert amounts[36] == pytest.approx(0.06, abs=1e-9)
+    assert amounts[0] == pytest.approx(0.024, abs=1e-9) and amounts[40] == pytest.approx(0.06, abs=1e-9)
+    # the 4-beat shots either side of beat 36 zoom at their part's speed: half as far in half the time
+    assert amounts[32] == pytest.approx(0.012, abs=1e-9) and amounts[36] == pytest.approx(0.03, abs=1e-9)
     straddle = place_effects(shots_for(200, every=40), make(200, parts=[("breakdown", 0, 15), ("drop", 15, 200)]),
                              bars_for(200), fx(motion=ON))
-    assert mshots(straddle)[0][0].amount == pytest.approx(0.06, abs=1e-9)  # midpoint 20 is in the drop
+    assert mshots(straddle)[0][0].amount == pytest.approx(0.12, abs=1e-9)  # midpoint 20 is in the drop (40 beats: twice Medium, the most)
 
 
 def test_a_shot_outside_every_part_uses_half():
@@ -189,14 +190,15 @@ def test_off_and_zero_intensity_place_no_motion():
     assert events(out, "motion") and {e.kind for s in out for e in s.effects} == {"motion"}
 
 
-def test_a_very_short_shot_gets_a_valid_event_and_parity_holds_at_the_edges():
+def test_a_very_short_shot_gets_no_event_and_takes_no_turn():
+    # audit M2: a piece under a beat holds still, and the cuts after it keep their order
     a = make(200, parts=[("drop", 0, 200)])
     shots = [Shot(start=0, end=0.2 * P, camera_id="c1", recording_id="r", cut="start"),
              Shot(start=0.2 * P, end=8 * P, camera_id="c1", recording_id="r", cut="beat"),
              Shot(start=8 * P, end=200 * P, camera_id="c1", recording_id="r", cut="beat")]
-    es = [m[0] for m in mshots(place_effects(shots, a, bars_for(200), fx(motion=ON)))]
-    assert all(e.end > e.start for e in es) and es[0].end - es[0].start == pytest.approx(0.2 * P)
-    assert [e.scale_from for e in es] == [1.0, pytest.approx(1.06), 1.0]
+    ms = mshots(place_effects(shots, a, bars_for(200), fx(motion=ON)))
+    assert ms[0] == [] and all(e.end > e.start for m in ms for e in m)
+    assert [m[0].scale_from for m in ms[1:]] == [1.0, pytest.approx(1.12)]  # in, then out (192 beats: twice Medium)
 
 
 def test_replacing_after_the_shot_list_changes_recomputes_the_parity():
@@ -320,14 +322,15 @@ def test_the_untouched_2c_dict_takes_the_new_defaults_but_any_edit_migrates_as_s
     assert off_kept.motion.on
 
 
-def check_pairs(out, d_beats, ia_beat, seam_beat, ib_beat):
+def check_pairs(out, d_beats, ia_beat, seam_beat, ib_beat, build=False):
+    """`build`: the shots from the seam up to the drop are in a build, so every one pushes in."""
     d = dirs_of(out)
     starts = [round(s.start / P) for s in out]
     ia, seam, ib = starts.index(ia_beat), starts.index(seam_beat), starts.index(ib_beat)
     for k in range(ia, seam):
         assert d[starts[k]] == ((k - ia) % 2 == 0)
     for k in range(seam, ib + 1):
-        assert d[starts[k]] == ((ib - k) % 2 == 0)
+        assert d[starts[k]] == ((ib - k) % 2 == 0 if not build or k == ib else False)
     assert d[ib_beat] is True and d[starts[ib - 1]] is False
 
 
@@ -337,7 +340,7 @@ def test_a_drop_part_starting_20_ms_before_the_drop_still_seams_at_the_build_and
              drops=[dict(beat=32), dict(beat=80)])
     assert a.parts[3].start == pytest.approx(ds)
     out = place_effects(shots_for(200, every=4, cuts=(58,)), a, bars_for(200), fx(motion=ON))
-    check_pairs(out, None, 32, 58, 80)
+    check_pairs(out, None, 32, 58, 80, build=True)
 
 
 def test_the_seam_is_clamped_to_the_shot_before_the_drop_when_the_build_starts_after_that_shots_start():
@@ -402,17 +405,21 @@ def test_motion_events_for_a_whole_set_fixture_are_unchanged():
     a = make(200, parts=parts, drops=[dict(beat=0)])
     out = place_effects(shots_for(200, every=20), a, bars_for(200), fx(motion=ON))
     zs = [round(e.amount, 4) for s in out for e in s.effects if e.kind == "motion"]
-    assert zs[:5] == [0.06, 0.051, 0.036, 0.03, 0.024]
+    assert zs[:5] == [0.12, 0.102, 0.072, 0.06, 0.048]  # 20-beat shots: twice the preset (the most a long shot zooms)
 
 
 # ---------------------------------------------------------------- Phase 4c: the Motion ladder
 
-from setcut.edit.effects import motion_at  # noqa: E402
+from setcut.edit.effects import LONG_MAX, REF_BEATS, motion_at  # noqa: E402
 from setcut.project.models import SongEffects  # noqa: E402
 
 
 def z_by_start(out):
-    return {round(s.start / P): (m[0].amount if m else None) for s, m in zip(out, mshots(out))}
+    """The preset's amount behind each shot's zoom (what an 8-beat shot would zoom): the zoom over the
+    shot's share of it (beats / REF_BEATS, at most LONG_MAX)."""
+    def share(s):
+        return min((s.end - s.start) / P / REF_BEATS, LONG_MAX)
+    return {round(s.start / P): (m[0].amount / share(s) if m else None) for s, m in zip(out, mshots(out))}
 
 
 def S(intensity, on=True):
@@ -433,7 +440,7 @@ def test_review_focus_1_a_whole_set_only_project_places_the_same_zooms_with_empt
     f = EffectSettings(motion=ON, kinds={}, songs=[])
     out = place_effects(shots_for(200, every=20), a, bars_for(200), f)
     zs = [round(e.amount, 4) for s in out for e in s.effects if e.kind == "motion"]
-    assert zs[:5] == [0.06, 0.051, 0.036, 0.03, 0.024]
+    assert zs[:5] == [0.12, 0.102, 0.072, 0.06, 0.048]  # 20-beat shots: twice the preset (the most a long shot zooms)
     assert EffectSettings().kinds == {} and EffectSettings().songs == []
     sh = shots_for(200, every=20)[2]
     assert motion_at(sh, f, a) == (ON, 0.6, "set")

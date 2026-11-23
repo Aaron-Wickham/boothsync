@@ -9,14 +9,16 @@ as "Track n" placeholders with `complete` False.
 
 A track read from SoundCloud also brings its length and its public waveform (a peak level per
 1/1800 of the track). `locate` finds each such track in the set by sliding the shape of its
-waveform (its middle 60 %: a DJ trims intros and outros) along the master's level at one value
-per second, at tempos from -8 % to +8 %; the best match is kept when it is clearly better than the
+waveform (its middle 60 %: a DJ trims intros and outros) along the master's level (RMS) at one
+value per second, at tempos from -8 % to +8 %; the best match is kept when it is clearly better than the
 next one elsewhere. Playlists are not always in play order, so this is where each song's name
 comes from (setcut.analysis.effective names a song after the found track that covers most of it).
 
 How the analysis uses it (setcut.analysis.effective): with times on every track, the songs start
 at those times (snapped to downbeats); without, the set is cut into exactly that many songs by
-how they sound (structure.song_bounds_k). Songs are named from the tracks found there, the rest
+how they sound (structure.song_bounds_k); with times on some (an "ID - ID" line has none), the
+timed tracks start where the list says and the stretches between them are cut by sound into the
+songs of the untimed ones. Songs are named from the tracks found there, the rest
 in list order.
 """
 from __future__ import annotations
@@ -34,7 +36,7 @@ from setcut.project.models import Track, Tracklist, track_name
 
 MAX_TRACKS = 200
 MAX_TEXT = 40_000
-_TIME = r"(?:(\d{1,2}):)?(\d{1,2}):(\d{2})"
+_TIME = r"(?:(\d{1,2}):)?(\d{1,3}):(\d{2})"  # h:mm:ss, or minutes alone past 99 ("100:05")
 _LEAD = re.compile(r"^\s*(?:#?\d{1,3}\s*[.)\]:-]\s+|#\d{1,3}\s+)")
 _TIME_AT = re.compile(r"^\s*[\[(]?" + _TIME + r"[\])]?\s*[-–—|.]?\s*")
 _SEP = re.compile(r"\s+[-–—]\s+")
@@ -55,7 +57,7 @@ def parse_line(line: str) -> Track | None:
     t = None
     for _ in range(2):  # "1. 12:34 Artist - Title" or "12:34 1. Artist - Title"
         m = _TIME_AT.match(s)
-        if m and (m.group(1) or len(m.group(2)) <= 2) and m.end() < len(s):
+        if m and (not m.group(1) or len(m.group(2)) <= 2) and m.end() < len(s):
             t = _secs(m.group(1), m.group(2), m.group(3))
             s = s[m.end():]
         s = _LEAD.sub("", s, count=1)
@@ -261,10 +263,14 @@ GAP_AWAY_S = 60.0
 
 
 def master_envelope(audio: np.ndarray, sr: int) -> np.ndarray:
-    """The master's peak level per 1/ENV_RATE s."""
+    """The master's level (RMS) per 1/ENV_RATE s. Not its peak: a mastered or limited recording
+    peaks at full scale every second, breakdowns included, so the peak has no shape to match; the
+    RMS still falls where the arrangement thins, as the track's own waveform does."""
     hop = int(sr / ENV_RATE)
     n = len(audio) // hop
-    return np.abs(audio[: n * hop]).reshape(n, hop).max(axis=1) if n else np.zeros(0)
+    if not n:
+        return np.zeros(0)
+    return np.sqrt(np.mean(np.square(audio[: n * hop].astype(np.float64)).reshape(n, hop), axis=1))
 
 
 def _match(env: np.ndarray, track: Track, covered: np.ndarray | None = None,
@@ -319,26 +325,29 @@ def locate(tracks: list[Track], env: np.ndarray) -> list[Track]:
     OVERLAP_MAX of the shorter."""
     # a track found by its own file (setcut.trackfiles) keeps its place: it is surer than any waveform
     out = [t.model_copy() if t.found_by == "file" else
-           t.model_copy(update={"found_t": None, "found_end": None, "found_score": None, "found_by": None}) for t in tracks]
+           t.model_copy(update={"found_t": None, "found_end": None, "found_score": None, "found_by": None,
+                                "found_margin": None, "heard_spans": []}) for t in tracks]
     hits = []
     for i, t in enumerate(out):
         if t.found_by == "file":
             continue
         r = _match(env, t)
         if r is not None and r[2] >= LOCATE_MIN and r[2] - r[3] >= LOCATE_MARGIN:
-            hits.append((r[2], i, r[0], r[1]))
+            hits.append((r[2], i, r[0], r[1], r[3]))
     placed: list[tuple[float, float]] = [(t.found_t, t.found_end) for t in out
                                          if t.found_by == "file" and t.found_t is not None and t.found_end is not None]
 
-    def place(i: int, s: float, e: float, score: float) -> None:
+    def place(i: int, s: float, e: float, score: float, other: float) -> None:
         placed.append((s, e))
         out[i].found_t, out[i].found_end, out[i].found_score = round(max(0.0, s), 2), round(e, 2), round(score, 3)
         out[i].found_by = "waveform"
+        out[i].found_margin = round(score - max(other, 0.0), 3)  # how much better than its best fit elsewhere
+        out[i].heard_spans = [(out[i].found_t, out[i].found_end)]
 
-    for score, i, s, e in sorted(hits, reverse=True):
+    for score, i, s, e, other in sorted(hits, reverse=True):
         clash = any(min(e, z) - max(s, a) > OVERLAP_MAX * min(e - s, z - a) for a, z in placed)
         if not clash:
-            place(i, s, e, score)
+            place(i, s, e, score, other)
     # second pass: the rest, in the gaps
     while placed:
         covered = np.zeros(len(env), bool)
@@ -353,8 +362,8 @@ def locate(tracks: list[Track], env: np.ndarray) -> list[Track]:
                 best = (i, r)
         if best is None:
             break
-        i, (s, e, score, _) = best
-        place(i, s, e, score)
+        i, (s, e, score, other) = best
+        place(i, s, e, score, other)
     return out
 
 
@@ -378,7 +387,7 @@ def make_tracklist(text: str | None, url: str | None) -> Tracklist:
 _BLANK = Track(title="")
 # what a track brought from SoundCloud or its own file (setcut.trackfiles), and where it was found
 KEPT_FIELDS = ("duration_s", "waveform", "found_t", "found_end", "found_score", "found_by", "file", "heard",
-               "drops", "sung", "vocals_checked")
+               "drops", "sung", "vocals_checked", "found_margin", "heard_spans", "file_hint")
 
 
 def _key(t: Track) -> str:

@@ -1,3 +1,5 @@
+import { IntensityBar } from "./DropsPanel";
+import { shapeWhy, shapeWord, songKey, songKeyTitle } from "../lib/musicWords";
 import { memo, useRef, type ReactNode } from "react";
 import { Icon } from "../ui/Icon";
 import type { AnalysisData, EffectiveDrop, EffectivePart, Job } from "../api/types";
@@ -201,6 +203,12 @@ function DropBody({ a, d }: { a: AnalysisData; d: EffectiveDrop }) {
         line={`Bar ${d.bar}${d.visible && beat ? ` · beat ${beat.beat_in_bar}` : ""}`}
         rows={[["Time", mono(fmtTime(d.t))], ["Bar", String(d.bar)], ...(d.visible && beat ? [["Beat", String(beat.beat_in_bar)] as [string, ReactNode]] : [])]}
       />
+      {d.visible && (d.intensity != null || d.shape) && (
+        <p className="drop-meta-line muted">
+          {d.intensity != null && <IntensityBar value={d.intensity} />}
+          {shapeWord(d.shape) && <span title={shapeWhy(d.shape) ?? undefined}>{shapeWord(d.shape)}</span>}
+        </p>
+      )}
       <p title={d.visible ? provenance(d) : undefined}>
         {dropDescription(d)} {confidenceText(d)}
         {d.visible && <span className="sr-only"> {provenance(d)}</span>}
@@ -241,11 +249,12 @@ function ItemBody({ a, sel }: { a: AnalysisData; sel: Resolved }) {
       return (
         <Brief
           span={shortRange(s.start, s.end)}
-          line={[bars ? `Bars ${bars.join("–")}` : null, tempo || null, plural(drops.filter((d) => d.visible).length, "drop")].filter(Boolean).join(" · ")}
+          line={[bars ? `Bars ${bars.join("–")}` : null, tempo || null, songKey(s), plural(drops.filter((d) => d.visible).length, "drop")].filter(Boolean).join(" · ")}
           rows={[
             ["Range", mono(fmtRange(s.start, s.end))],
             ...(bars ? [["Bars", bars.join("–")] as [string, ReactNode]] : []),
             ...(tempo ? [["Tempo", tempo] as [string, ReactNode]] : []),
+            ...(s.key ? [["Key", songKeyTitle(s) ?? s.key] as [string, ReactNode]] : []),
             ["Drops", dropCounts(drops)],
           ]}
         />
