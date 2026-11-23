@@ -12,7 +12,7 @@ const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
 const { openProject } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, quitQuestion, sameOrigin, windowBounds } = require("./rules");
+const { PICK, allowPermission, menuTarget, quitQuestion, sameOrigin, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const path = require("node:path");
 
@@ -89,11 +89,7 @@ function rebuildMenu() {
     const focused = BrowserWindow.getFocusedWindow();
     buildMenu({
       // the screens' actions are the main window's: chosen from Settings or About, it comes forward to do them
-      send: (id, arg) => {
-        if (!win) return;
-        if (BrowserWindow.getFocusedWindow() !== win) front();
-        win.webContents.send("menu:action", id, arg);
-      },
+      send: sendToPage,
       // Settings or About in front: Undo and Redo are the text field's own, not the edit's
       nativeEdit: !!focused && focused !== win,
       state: menuState,
@@ -103,11 +99,25 @@ function rebuildMenu() {
       showLogs: () => shell.openPath(app.getPath("logs")),
       reveal,
       openProject: openProjectFolder,
-      whatsNew,
-      checkUpdates: () => void checkForUpdates(win, { quiet: false }),
+      // a dialog sits on the window it was chosen from (Settings, About or the main one)
+      whatsNew: () => whatsNew(inFront()),
+      checkUpdates: () => void checkForUpdates(inFront(), { quiet: false }),
       dev: DEV,
     });
   }, 30);
+}
+
+/** The window a menu's dialog goes on: the one in front, else the main window (src/rules.js menuTarget). */
+function inFront() {
+  return menuTarget("dialog", BrowserWindow.getFocusedWindow(), win).target ?? undefined;
+}
+
+/** A screen's action from the menu bar: always the main window's, brought forward when another was in front. */
+function sendToPage(id, arg) {
+  const { target, bringForward } = menuTarget("page", BrowserWindow.getFocusedWindow(), win);
+  if (!target) return;
+  if (bringForward) front();
+  target.webContents.send("menu:action", id, arg);
 }
 
 /**
@@ -190,9 +200,10 @@ async function activeJobs() {
 /** File › Open Project…: Finder's folder picker, the engine opens it, the window goes to it (src/openproject.js). */
 async function openProjectFolder() {
   if (!win || !engine?.ready) return;
+  const parent = inFront(); // the picker sits on the window it was chosen from; the project opens in the main one
   const id = await openProject({
     pickFolder: async () => {
-      const r = await dialog.showOpenDialog(win, { ...PICK.folder, title: "Open a project folder", buttonLabel: "Open" });
+      const r = await dialog.showOpenDialog(parent, { ...PICK.folder, title: "Open a project folder", buttonLabel: "Open" });
       return r.canceled ? null : r.filePaths[0] || null;
     },
     post: apiPost,
@@ -202,7 +213,7 @@ async function openProjectFolder() {
       front();
       win.webContents.send("menu:action", id, arg);
     },
-    showError: (message, detail) => void dialog.showMessageBox(win, { type: "warning", message, detail, buttons: ["OK"] }),
+    showError: (message, detail) => void dialog.showMessageBox(parent?.isDestroyed?.() ? win : parent, { type: "warning", message, detail, buttons: ["OK"] }),
   });
   if (id) refreshRecent();
 }
