@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -65,24 +66,55 @@ def _resolve_ui_dist(ui_dist: Path | None) -> Path:
     return Path(env) if env else DEFAULT_UI_DIST
 
 
+_HOST_CHARS = re.compile(r"^[A-Za-z0-9.\-]+(:[0-9]{1,5})?$")
+
+
+def ui_csp(host: str | None) -> str:
+    """The page's content security policy: only the engine's own files, its API and its socket.
+
+    The built UI loads one script and one stylesheet from /assets, Inter from /assets, pictures,
+    sound and video from /api, and opens /ws on the same host. React's `style={...}` is set
+    through the DOM (not inline markup), so no 'unsafe-inline' is needed. `host` (already checked
+    by TrustedHostMiddleware) names the socket for browsers that don't count ws: as 'self'.
+    """
+    connect = "'self'"
+    if host and _HOST_CHARS.match(host):
+        connect += f" ws://{host}"
+    return "; ".join([
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "img-src 'self'",
+        "media-src 'self'",
+        "font-src 'self'",
+        f"connect-src {connect}",
+        "object-src 'none'",
+        "frame-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ])
+
+
 def _mount_ui(app: FastAPI, dist: Path) -> None:
     """Serve the built UI at / with SPA fallback to index.html (never for /api or /ws)."""
     root = dist.resolve()
     index = root / "index.html"
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    def spa(full_path: str):
+    def spa(full_path: str, request: Request):
         if full_path in ("api", "ws") or full_path.startswith(("api/", "ws/")):
             return JSONResponse({"error": "not_found"}, status_code=404)
         candidate = (root / full_path).resolve()
+        page = {"Content-Security-Policy": ui_csp(request.headers.get("host"))}
         if full_path and candidate.is_relative_to(root) and candidate.is_file():
-            return FileResponse(candidate)
+            return FileResponse(candidate, headers=page if candidate.suffix == ".html" else None)
         if full_path.startswith("assets/"):
             # A window left open across an update asks for the old build's script: answering the
             # page here would hand it HTML where it expects JavaScript.
             return JSONResponse({"error": "not_found"}, status_code=404)
         # The page names the build's hashed files, so it is always asked for again.
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        return FileResponse(index, headers={"Cache-Control": "no-cache", **page})
 
 
 def create_app(

@@ -58,3 +58,25 @@ def test_the_page_is_never_cached(tmp_path):
     client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
     assert client.get("/").headers["cache-control"] == "no-cache"
     assert client.get("/p/abc123/cuts").headers["cache-control"] == "no-cache"
+
+
+def test_the_page_carries_a_content_security_policy(tmp_path):
+    """Only the engine's own files, API and socket: no inline script, no other site, no plugins or frames."""
+    client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
+    for path in ("/", "/p/abc123/cuts", "/settings", "/index.html"):
+        csp = client.get(path).headers["content-security-policy"]
+        rules = dict((part.split(" ", 1) + [""])[:2] for part in csp.split("; "))
+        assert rules["default-src"] == "'self'"
+        assert rules["script-src"] == "'self'" and "unsafe" not in csp
+        assert rules["connect-src"] == "'self' ws://testserver"
+        assert rules["object-src"] == "'none'" and rules["frame-ancestors"] == "'none'"
+    # the build's files are not pages: no policy of their own
+    assert "content-security-policy" not in client.get("/assets/app.js").headers
+
+
+def test_a_strange_host_never_reaches_the_policy():
+    from setcut.app import ui_csp
+
+    assert "connect-src 'self';" in ui_csp('evil"; script-src *')
+    assert "connect-src 'self';" in ui_csp(None)
+    assert "connect-src 'self' ws://127.0.0.1:8123;" in ui_csp("127.0.0.1:8123")
