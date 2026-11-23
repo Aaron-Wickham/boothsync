@@ -175,6 +175,8 @@ class Services:
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
         self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
+        # learns from the drop answers again, in the background, when they change (setcut.analysis.learning)
+        self.learner = learning.AutoLearner(store)
 
     def forget_project(self, project_id: str) -> None:
         """Drop everything kept in memory for a project taken off the list (DELETE /api/projects/{id}):
@@ -1197,7 +1199,9 @@ class Services:
                 keep_sections(p, before, after_parts)
             return eff
 
-        return self.mutate(project_id, apply)
+        out = self.mutate(project_id, apply)
+        self.learner.schedule()  # an answer may have changed: learn again once things are quiet
+        return out
 
 
 def keep_sections(p: Project, before: list, after: list) -> None:

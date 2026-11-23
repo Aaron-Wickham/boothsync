@@ -5,9 +5,12 @@ App-wide (no project):
   GET    /api/music/settings               MusicSettings (the AcoustID key only as `acoustid_key_set`),
                                            with `learning`, `library` and `lookup` status
   PATCH  /api/music/settings               {learn_from_answers?, library_folder?, acoustid_key?} ("" clears the key)
-  GET    /api/music/learning               what the drop scores learned (setcut.analysis.learning)
-  POST   /api/music/learning/train         learn again from every project's answers
-  DELETE /api/music/learning               forget what was learned (the analysis' own scores stand)
+  GET    /api/music/learning               how many drop answers there are (every project's) and whether the
+                                           model learned from them is in use (setcut.analysis.learning)
+  POST   /api/music/learning/train         learn again from every project's answers now (it also does on its
+                                           own, in the background, a few seconds after an answer changes)
+  DELETE /api/music/learning               forget what was learned and the answers so far (the analysis' own
+                                           scores stand; each project keeps its answers)
 Per project:
   GET    .../music/drops                   every drop with intensity (crowd included when a room camera
                                            heard it), rank among the shown drops, shape and build
@@ -54,34 +57,40 @@ class SettingsPatch(BaseModel):
     acoustid_key: str | None = None
 
 
-def _learning_view() -> dict:
+def _learning_view(svc: Services) -> dict:
+    """The answers counted now (every registered project's, not forgotten), and the kept model: in use
+    once learning is on and it stands on learning.MIN_DECISIONS answers. A read that finds the answers
+    changed since the last learning starts one in the background (never waited for)."""
     s = music_settings.load_settings()
     m = learning.load_model()
+    counted = learning.summary(svc.store)
+    if s.learn_from_answers:
+        svc.learner.nudge()
     return {
         "enabled": s.learn_from_answers,
-        "answers": m.n if m else 0,
-        "positives": m.positives if m else 0,
-        "projects": m.projects if m else 0,
+        **counted,
         "trained_at": m.trained_at.isoformat() if m else None,
+        "trained_on": m.n if m else 0,
         "needed": learning.MIN_DECISIONS,
         "in_use": bool(s.learn_from_answers and m is not None and m.n >= learning.MIN_DECISIONS),
+        "updating": svc.learner.busy(),
         "share": round(learning.share(m.n), 3) if m else 0.0,
     }
 
 
-def _settings_view() -> dict:
+def _settings_view(svc: Services) -> dict:
     s = music_settings.load_settings()
-    return {**music_settings.public(s), "learning": _learning_view(), "library": library.status(s.library_folder),
+    return {**music_settings.public(s), "learning": _learning_view(svc), "library": library.status(s.library_folder),
             "lookup": acoustid.available(s.acoustid_key)}
 
 
 @router.get("/api/music/settings")
-def get_settings() -> dict:
-    return _settings_view()
+def get_settings(svc: Services = Depends(get_services)) -> dict:
+    return _settings_view(svc)
 
 
 @router.patch("/api/music/settings")
-def patch_settings(body: SettingsPatch) -> dict:
+def patch_settings(body: SettingsPatch, svc: Services = Depends(get_services)) -> dict:
     changes = body.model_dump(exclude_unset=True)
     if changes.get("library_folder"):
         folder = Path(changes["library_folder"]).expanduser()
@@ -91,24 +100,26 @@ def patch_settings(body: SettingsPatch) -> dict:
     if "acoustid_key" in changes:
         changes["acoustid_key"] = (changes["acoustid_key"] or "").strip()
     music_settings.update_settings(**changes)  # the effective analyses refresh on their own (learning.model_stamp)
-    return _settings_view()
+    if changes.get("learn_from_answers"):
+        svc.learner.schedule(0)  # switched on: catch up with answers given while it was off
+    return _settings_view(svc)
 
 
 @router.get("/api/music/learning")
-def get_learning() -> dict:
-    return _learning_view()
+def get_learning(svc: Services = Depends(get_services)) -> dict:
+    return _learning_view(svc)
 
 
 @router.post("/api/music/learning/train")
 def train_learning(svc: Services = Depends(get_services)) -> dict:
     learning.retrain(svc.store)
-    return _learning_view()
+    return _learning_view(svc)
 
 
 @router.delete("/api/music/learning")
-def forget_learning() -> dict:
-    learning.forget_model()
-    return _learning_view()
+def forget_learning(svc: Services = Depends(get_services)) -> dict:
+    learning.forget(svc.store)
+    return _learning_view(svc)
 
 
 # ------------------------------------------------------------------ drops, tracks

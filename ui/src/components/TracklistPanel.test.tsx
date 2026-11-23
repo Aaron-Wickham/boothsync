@@ -36,7 +36,7 @@ const OFF = { connected: false, key_help: "https://developers.soundcloud.com/doc
 const mu = vi.mocked(music);
 const SETTINGS = {
   learn_from_answers: true, library_folder: null as string | null, acoustid_key_set: false,
-  learning: { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, needed: 20, in_use: false, share: 0 },
+  learning: { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, trained_on: 0, needed: 20, in_use: false, updating: false, share: 0 },
   library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: null as string | null },
 };
 beforeEach(() => {

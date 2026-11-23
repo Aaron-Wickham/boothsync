@@ -16,7 +16,9 @@ user sees as a drop's score. It never shows or hides a drop by itself: on #013 (
 song by song (each song's drops scored by a model of the other songs' answers) it ranked the answers
 a little better than the analysis' own scores (AUC 0.90 -> 0.92), but still put a dismissed drop
 (31:23) above two real ones, so showing on a learned score would cost right answers.
-Switched off with MusicSettings.learn_from_answers (on by default).
+Switched off with MusicSettings.learn_from_answers (on by default). It keeps itself up to date
+(`AutoLearner`): a few seconds after an answer changes, and at engine start, it learns again in the
+background when the answers changed.
 """
 from __future__ import annotations
 
@@ -174,22 +176,20 @@ def fit(X: np.ndarray, y: np.ndarray, l2: float = L2, iters: int = 50) -> tuple[
 def train(folders: list[Path]) -> DropModel | None:
     """A model from the answers in these project folders; None with fewer than MIN_DECISIONS or one
     class only."""
-    Xs, ys, projects = [], [], 0
-    for f in folders:
-        s = project_samples(Path(f))
-        if s is None:
-            continue
-        Xs.append(s[0])
-        ys.append(s[1])
-        projects += 1
-    if not Xs:
+    return train_samples([s for s in (project_samples(Path(f)) for f in folders) if s is not None])
+
+
+def train_samples(samples: list[tuple[np.ndarray, np.ndarray, list[float]]]) -> DropModel | None:
+    """A model from per-project (X, y, times) (`project_samples`); None as `train`."""
+    samples = [s for s in samples if len(s[1])]
+    if not samples:
         return None
-    X, y = np.vstack(Xs), np.concatenate(ys)
+    X, y = np.vstack([s[0] for s in samples]), np.concatenate([s[1] for s in samples])
     if len(y) < MIN_DECISIONS or y.min() == y.max():
         return None
     mean, std, w, b = fit(X, y)
     return DropModel(mean=mean.tolist(), std=std.tolist(), w=w.tolist(), b=b, n=int(len(y)),
-                     positives=int(y.sum()), projects=projects, trained_at=datetime.now(timezone.utc))
+                     positives=int(y.sum()), projects=len(samples), trained_at=datetime.now(timezone.utc))
 
 
 def share(n: int) -> float:
@@ -236,8 +236,8 @@ def load_model() -> DropModel | None:
     return m
 
 
-def save_model(m: DropModel) -> Path:
-    path = model_path()
+def save_model(m: DropModel, path: Path | None = None) -> Path:
+    path = path or model_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".drops.{os.getpid()}.tmp")
     tmp.write_text(m.model_dump_json(indent=2), encoding="utf-8")
@@ -245,8 +245,8 @@ def save_model(m: DropModel) -> Path:
     return path
 
 
-def forget_model() -> None:
-    model_path().unlink(missing_ok=True)
+def forget_model(path: Path | None = None) -> None:
+    (path or model_path()).unlink(missing_ok=True)
 
 
 def active_model() -> DropModel | None:
@@ -272,18 +272,242 @@ def model_stamp() -> tuple:
     return load_settings().learn_from_answers, file
 
 
-def retrain(store) -> DropModel | None:
-    """Train on every registered project (setcut.project.store.ProjectStore) and keep the model
-    (a model too thin to use is removed: the defaults stand)."""
+# ------------------------------------------------------------------ the answers, counted and kept up to date
+
+def _folders(store) -> list[Path]:
     folders = []
     for pid in store.names():
         try:
-            folders.append(store.project_dir(pid))
+            folders.append(Path(store.project_dir(pid)))
         except KeyError:
             continue
-    m = train(folders)
+    return folders
+
+
+def _file_key(path: Path):
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _folder_key(folder: Path) -> tuple:
+    from setcut.analysis.store import analysis_path
+
+    return _file_key(folder / "project.json"), _file_key(analysis_path(folder))
+
+
+_samples_cache: dict[str, tuple[tuple, tuple | None]] = {}  # folder -> (its files' key, project_samples)
+
+
+def cached_samples(folder: Path):
+    """`project_samples(folder)`, read again only when its project.json or stored analysis changed."""
+    key = _folder_key(folder)
+    with _cache_lock:
+        hit = _samples_cache.get(str(folder))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    s = project_samples(folder)
+    with _cache_lock:
+        _samples_cache[str(folder)] = (key, s)
+    return s
+
+
+def forgotten_path(path: Path | None = None) -> Path:
+    return (path or model_path()).with_name("forgotten.json")
+
+
+def _pair(t: float, y: float) -> tuple[float, int]:
+    return round(float(t), 3), int(y)
+
+
+def _load_forgotten(path: Path | None = None) -> dict[str, set]:
+    try:
+        raw = json.loads(forgotten_path(path).read_text(encoding="utf-8"))
+        return {k: {_pair(t, y) for t, y in v} for k, v in raw.items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError) as exc:
+        log.warning("ignoring unreadable %s: %s", forgotten_path(path), exc)
+        return {}
+
+
+def collect(store, path: Path | None = None) -> list[tuple[np.ndarray, np.ndarray, list[float]]]:
+    """Every registered project's (X, y, times) of the answers not forgotten (`forget`)."""
+    forgotten = _load_forgotten(path)
+    out = []
+    for f in _folders(store):
+        s = cached_samples(f)
+        if s is None:
+            continue
+        gone = forgotten.get(str(f), set())
+        keep = [i for i, (t, y) in enumerate(zip(s[2], s[1])) if _pair(t, y) not in gone]
+        if keep:
+            out.append((s[0][keep], s[1][keep], [s[2][i] for i in keep]))
+    return out
+
+
+def summary(store, path: Path | None = None) -> dict:
+    """How many answers there are now (not forgotten), how many say "a real drop", in how many projects."""
+    samples = collect(store, path)
+    return {"answers": int(sum(len(s[1]) for s in samples)),
+            "positives": int(sum(s[1].sum() for s in samples)), "projects": len(samples)}
+
+
+def answers_stamp(store, path: Path | None = None) -> tuple:
+    """What the answers depend on: every registered project's files and the forgotten list."""
+    return (tuple((str(f), _folder_key(f)) for f in _folders(store)), _file_key(forgotten_path(path)))
+
+
+def retrain(store, path: Path | None = None) -> DropModel | None:
+    """Train on every registered project (setcut.project.store.ProjectStore) and keep the model
+    (a model too thin to use is removed: the defaults stand)."""
+    m = train_samples(collect(store, path))
     if m is None:
-        forget_model()
+        forget_model(path)
     else:
-        save_model(m)
+        save_model(m, path)
     return m
+
+
+def forget(store, path: Path | None = None) -> None:
+    """Forget what was learned: the model goes and the answers given so far stop counting (each project
+    keeps them); answers given after this are learned from again."""
+    forget_model(path)
+    forgotten = _load_forgotten(path)
+    for f in _folders(store):
+        s = cached_samples(f)
+        if s is not None:
+            forgotten.setdefault(str(f), set()).update(_pair(t, y) for t, y in zip(s[2], s[1]))
+    fp = forgotten_path(path)
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    tmp = fp.with_name(f".forgotten.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({k: sorted(v) for k, v in forgotten.items()}), encoding="utf-8")
+    tmp.replace(fp)
+
+
+AUTO_DELAY_S = 3.0  # quiet time after an answer before learning again ...
+AUTO_MAX_WAIT_S = 30.0  # ... but never put off longer than this by answers that keep coming
+
+
+class AutoLearner:
+    """Keeps the model up to date with the answers, in the background: `schedule` (after an answer
+    changed, and at engine start) learns again once things are quiet for `delay` s, only when learning
+    is on and the answers changed since it last learned. Never blocks the caller. The model file and the
+    settings are the ones of the app directory when it was made (SETCUT_HOME then), so a learner
+    outliving its test never writes anywhere else."""
+
+    def __init__(self, store, delay: float | None = None):
+        from setcut.music_settings import settings_path
+
+        self.store = store
+        self.delay = AUTO_DELAY_S if delay is None else delay
+        self.path = model_path()
+        self.settings = settings_path()
+        self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
+        self._since: float | None = None  # when the pending timer was first asked for
+        self._running = False
+        self._again = False
+        self._stopped = False
+        self._trained: tuple | None = None  # answers_stamp it last learned from
+        self._idle = threading.Event()
+        self._idle.set()
+
+    def _start_timer(self, delay: float) -> None:  # under _lock
+        import time
+
+        if self._timer is not None:
+            self._timer.cancel()
+        if self._since is None:
+            self._since = time.monotonic()
+        t = threading.Timer(max(0.0, delay), self._fire)
+        t.daemon = True
+        self._timer = t
+        self._idle.clear()
+        t.start()
+
+    def schedule(self, delay: float | None = None) -> None:
+        """Learn again after `delay` s of quiet (default self.delay)."""
+        import time
+
+        with self._lock:
+            if self._stopped:
+                return
+            if self._running:
+                self._again = True
+                self._idle.clear()
+                return
+            if self._timer is not None and self._since is not None and time.monotonic() - self._since >= AUTO_MAX_WAIT_S:
+                return  # waited long enough: let the pending one fire
+            self._start_timer(self.delay if delay is None else delay)
+
+    def stale(self) -> bool:
+        """The answers changed since it last learned (or it never did)."""
+        try:
+            return answers_stamp(self.store, self.path) != self._trained
+        except Exception:  # an unreadable registry: nothing to learn from now
+            return False
+
+    def nudge(self) -> None:
+        """`schedule` when the answers changed and nothing is pending (a read: never puts it off)."""
+        with self._lock:
+            pending = self._timer is not None or self._running
+        if not pending and self.stale():
+            self.schedule()
+
+    def _fire(self) -> None:
+        with self._lock:
+            self._timer = None
+            self._since = None
+            if self._stopped:
+                self._idle.set()
+                return
+            self._running = True
+        try:
+            self.run_once()
+        except Exception:
+            log.exception("learning from the answers failed")
+        finally:
+            with self._lock:
+                self._running = False
+                if self._again and not self._stopped:
+                    self._again = False
+                    self._start_timer(self.delay)
+                else:
+                    self._again = False
+                    if self._timer is None:
+                        self._idle.set()
+
+    def run_once(self) -> DropModel | None:
+        from setcut.music_settings import load_settings
+
+        if not load_settings(self.settings).learn_from_answers:
+            return None
+        stamp = answers_stamp(self.store, self.path)
+        if stamp == self._trained:
+            return None
+        m = retrain(self.store, self.path)
+        self._trained = stamp
+        log.info("learned from %d drop answers", m.n if m else 0)
+        return m
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Until nothing is pending or running (tests)."""
+        return self._idle.wait(timeout)
+
+    def busy(self) -> bool:
+        return not self._idle.is_set()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        with self._lock:
+            self._stopped = True
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            running = self._running
+            if not running:
+                self._idle.set()
+        if running:
+            self._idle.wait(timeout)

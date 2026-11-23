@@ -100,7 +100,9 @@ def create_app(
         models.warm_device()
         # half-written proxies and unused crowd stems, in every project that is there (in the background)
         app.state.sweep = start_sweep(app.state.store)
+        app.state.services.learner.schedule()  # learn from answers given since the model was kept
         yield
+        app.state.services.learner.stop()
         jobs.shutdown()
 
     app = FastAPI(title="MultiCut engine", lifespan=lifespan)

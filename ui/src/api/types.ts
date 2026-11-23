@@ -1247,16 +1247,21 @@ export interface Tracklist {
   alignment?: HistoryAlignment | null;
 }
 
-/** GET /api/music/learning */
+/** GET /api/music/learning: the answers counted now, and the model learned from them (it keeps itself up to date) */
 export interface MusicLearning {
   enabled: boolean;
+  /** drop answers across every project (not forgotten) */
   answers: number;
   positives: number;
   projects: number;
   trained_at: string | null;
+  /** answers the kept model was learned from */
+  trained_on: number;
   /** answers needed before it is used */
   needed: number;
   in_use: boolean;
+  /** learning again in the background */
+  updating: boolean;
   share: number;
 }
 

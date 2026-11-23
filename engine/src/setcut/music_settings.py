@@ -23,13 +23,15 @@ def settings_path():
     return app_dir() / "music.json"
 
 
-def load_settings() -> MusicSettings:
+def load_settings(path=None) -> MusicSettings:
+    """The settings (from `path`, default settings_path())."""
+    path = path or settings_path()
     try:
-        return MusicSettings.model_validate_json(settings_path().read_text(encoding="utf-8"))
+        return MusicSettings.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return MusicSettings()
     except (OSError, ValueError, ValidationError) as exc:
-        log.warning("ignoring unreadable %s: %s", settings_path(), exc)
+        log.warning("ignoring unreadable %s: %s", path, exc)
         return MusicSettings()
 
 
