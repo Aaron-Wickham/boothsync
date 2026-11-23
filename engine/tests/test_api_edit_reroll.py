@@ -58,6 +58,20 @@ def test_a_re_roll_forgets_the_earlier_ones_it_covers(client, rig):
     assert [(x["start"], x["end"]) for x in r.json()["edit"]["rerolls"]] == [(150, 170), (5, 95)]
 
 
+@pytest.mark.parametrize("run", [12, 14, 54])
+def test_an_update_after_forgetting_re_rolls_makes_the_same_edit_whatever_the_seeds(client, rig, monkeypatch, run):
+    # seeds under which a forgotten re-roll had cut past the range that covered it (a cut at 3.75 that the
+    # covering re-roll widened to, but an update without it did not): the update cut the set again from 0
+    pid, _ = rig
+    seeds = iter(range(run * 1000 + 1, run * 1000 + 100))
+    monkeypatch.setattr(edit_service.secrets, "randbits", lambda n: next(seeds) * 7919)
+    gen(client, pid)
+    for lo, hi in [(10, 30), (10, 30), (10, 30), (70, 90), (150, 170), (5, 95)]:
+        v = gen(client, pid, reroll={"start": lo, "end": hi})
+    assert [(r["start"], r["end"]) for r in v["edit"]["rerolls"]] == [(150, 170), (5, 95)]
+    assert gen(client, pid, keep_seed=True)["edit"]["shots"] == v["edit"]["shots"]
+
+
 # ------------------------------------------------------------------ C7: one parse per analysis file
 
 
