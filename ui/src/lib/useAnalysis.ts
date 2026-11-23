@@ -28,6 +28,7 @@ export function analysisAnnouncement(v: AnalysisView, outcome: "done" | "failed"
     return `Music analysis done: ${plural(v.drops.filter((d) => d.visible).length, "drop")}, ${plural(v.songs.length, "song")}.`;
   if (v.status !== "failed") return null;
   if (v.code === "model_unavailable") return `Music analysis failed: ${COPY.modelUnavailable}`;
+  if (v.code === "model_download_failed") return `Music analysis failed: ${COPY.modelDownload}`;
   if (v.code === "unreadable_analysis") return `Music analysis failed: ${COPY.unreadable}`;
   const why = v.detail?.split("\n")[0].trim();
   return `Music analysis failed${why ? `: ${why}` : ""}${why?.endsWith(".") ? "" : "."}`;

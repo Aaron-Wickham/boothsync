@@ -458,7 +458,7 @@ export interface AnalysisJobState {
   message?: string;
   /** the job error, or "no_master" / "master_offline" on a status-only pending */
   detail?: string;
-  code?: "model_unavailable" | "unreadable_analysis";
+  code?: "model_unavailable" | "model_download_failed" | "unreadable_analysis";
 }
 
 /**

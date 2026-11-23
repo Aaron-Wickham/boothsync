@@ -26,7 +26,7 @@ def home(request, tmp_path, monkeypatch):
     if request.node.get_closest_marker("slow"):
         return  # real model, real device, real SETCUT_HOME
     monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(models, "ensure_demucs_model", lambda: None)
+    monkeypatch.setattr(models, "ensure_demucs_model", lambda *a: None)
     monkeypatch.setattr(models, "device", lambda: "cpu")
     # short pieces so a few seconds of audio exercise the chunking and crossfades
     monkeypatch.setattr(S, "CHUNK_S", 1.0)
@@ -166,12 +166,40 @@ def test_cpu_failure_propagates(tmp_path, master, monkeypatch):
 
 
 def test_model_unavailable_is_reported(tmp_path, master, monkeypatch):
-    def fail():
+    def fail(*a):
         raise models.ModelUnavailable("Could not load the demucs model: offline")
 
     monkeypatch.setattr(models, "ensure_demucs_model", fail)
     with pytest.raises(models.ModelUnavailable):
         S.separate(master, tmp_path / "stems", lambda f, m="": None)
+
+
+def test_the_first_time_the_stem_model_download_shows_on_the_job(tmp_path, master, fake_demucs, monkeypatch):
+    from setcut.analysis import stem_model
+
+    def download(on_progress):
+        on_progress(0.5, stem_model.MESSAGE)
+        on_progress(1.0, stem_model.MESSAGE)
+
+    monkeypatch.setattr(models, "ensure_demucs_model", download)
+    seen = []
+    S.separate(master, tmp_path / "stems", lambda f, m="": seen.append((round(f, 3), m)))
+    assert (0.015, "Downloading the stem model (84 MB) once… 50%") in seen
+    assert (0.03, "Downloading the stem model (84 MB) once… 100%") in seen
+
+
+def test_a_cancel_during_the_download_stops_the_separation(tmp_path, master, monkeypatch):
+    from setcut.jobs.queue import JobCancelled
+
+    monkeypatch.setattr(models, "ensure_demucs_model", lambda on_progress: on_progress(0.1, "Downloading"))
+
+    def progress(f, m=""):
+        if m.startswith("Downloading"):
+            raise JobCancelled()
+
+    monkeypatch.setattr(S, "_load_model", lambda dev: pytest.fail("separated after a cancel"))
+    with pytest.raises(JobCancelled):
+        S.separate(master, tmp_path / "stems", progress)
 
 
 def test_delete_stems(tmp_path, master, fake_demucs):

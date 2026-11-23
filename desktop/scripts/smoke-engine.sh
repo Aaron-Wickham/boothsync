@@ -1,8 +1,10 @@
 #!/bin/bash
 # Does the frozen engine start? Runs build/engine/multicut-engine (or the engine given as $1) the way the
 # shared app does: its own ffmpeg first on the PATH, a spare port, and a scratch SETCUT_HOME (never
-# ~/.setcut). First `multicut-engine --self-test` (the analysis libraries import, and the weights in
-# build/models, or $MULTICUT_SMOKE_MODELS, have readable headers: it prints OK). Then the engine itself:
+# ~/.setcut). First `multicut-engine --self-test` (the analysis libraries import, the stem model's
+# first-use download is pinned to a revision and checksums, and build/models, or $MULTICUT_SMOKE_MODELS,
+# holds the beat tracker's checkpoint with a readable index and none of the stem model, which is never
+# shipped: it prints OK). Then the engine itself:
 # asks /api/health, checks the answer, stops the engine. Exit 0 only when:
 #   - the self-test printed OK and exited 0;
 #   - the engine answered within MULTICUT_SMOKE_WAIT seconds (default 120: a cold start imports PyTorch);

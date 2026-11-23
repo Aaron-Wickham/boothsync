@@ -52,15 +52,16 @@ def test_configure_cache_points_libs_at_models_dir(home, monkeypatch, restore_ca
 
 
 def test_ensure_downloads_once(monkeypatch):
+    from setcut.analysis import stem_model
+
     monkeypatch.setattr(models, "_marker_valid", lambda n: models._marker(n).is_file())
     calls = []
     monkeypatch.setattr(models, "_download_beat_model", lambda: calls.append("beat"))
-    monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append("demucs"))
+    monkeypatch.setattr(stem_model, "ensure", lambda on_progress=None: calls.append("stems"))
     models.ensure_beat_model()
     models.ensure_beat_model()
     models.ensure_demucs_model()
-    models.ensure_demucs_model()
-    assert calls == ["beat", "demucs"]
+    assert calls == ["beat", "stems"]
 
 
 def test_ensure_copies_the_apps_own_weights_instead_of_downloading(home, tmp_path_factory, monkeypatch):
@@ -75,13 +76,21 @@ def test_ensure_copies_the_apps_own_weights_instead_of_downloading(home, tmp_pat
     assert models._marker_valid("beat_this")
 
 
-def test_ensure_downloads_what_the_app_does_not_ship(home, tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(tmp_path_factory.mktemp("empty")))
-    monkeypatch.setattr(models, "_marker_valid", lambda n: models._marker(n).is_file())
+def test_the_stem_model_is_never_taken_from_the_app(home, tmp_path_factory, monkeypatch):
+    """Even an older app's bundle with Demucs weights and a .demucs.ready marker in it: the stem model
+    comes from stem_model (its own checked download), not from the bundle."""
+    from setcut.analysis import stem_model
+
+    shipped = tmp_path_factory.mktemp("shipped")
+    (shipped / "hf").mkdir()
+    (shipped / "hf" / "w.bin").write_text("x")
+    (shipped / ".demucs.ready").write_text("ok")
+    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(shipped))
     calls = []
-    monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append("demucs"))
-    models.ensure_demucs_model()
-    assert calls == ["demucs"]
+    monkeypatch.setattr(stem_model, "ensure", lambda on_progress=None: calls.append(on_progress))
+    progress = lambda f, m: None  # noqa: E731
+    models.ensure_demucs_model(progress)
+    assert calls == [progress]
 
 
 def test_ensure_failure_raises_model_unavailable_and_retries(monkeypatch):
@@ -138,24 +147,6 @@ def test_existing_marker_still_configures_cache(monkeypatch):
     monkeypatch.setattr(models, "_download_beat_model", lambda: called.append("dl"))
     models.ensure_beat_model()
     assert called == [1]
-
-
-def test_existing_demucs_marker_still_configures_cache(monkeypatch):
-    _fake_cache("demucs")
-    called = []
-    monkeypatch.setattr(models, "configure_cache", lambda: called.append(1))
-    monkeypatch.setattr(models, "_download_demucs_model", lambda: called.append("dl"))
-    models.ensure_demucs_model()
-    assert called == [1]
-
-
-def test_marker_ignored_when_cache_empty(monkeypatch):
-    models.models_dir().mkdir(parents=True, exist_ok=True)
-    models._marker("demucs").write_text("ok")
-    calls = []
-    monkeypatch.setattr(models, "_download_demucs_model", lambda: calls.append(1))
-    models.ensure_demucs_model()
-    assert calls == [1]
 
 
 def test_concurrent_ensure_downloads_once(monkeypatch):

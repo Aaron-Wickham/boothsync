@@ -501,6 +501,11 @@ describe("Song map: analysis states", () => {
     const { unmount } = renderScreen();
     expect(await screen.findByText("Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.")).toBeInTheDocument();
     unmount();
+    view({ status: "failed", code: "model_download_failed", detail: "ModelDownloadFailed: Couldn't download the stem model" });
+    const second = renderScreen();
+    expect(await screen.findByText("Couldn't download the stem model (84 MB, needed once). Connect to the internet, then try again.")).toBeInTheDocument();
+    expect(within(side()).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    second.unmount();
     view({ status: "failed", code: "unreadable_analysis", detail: "x" });
     renderScreen();
     expect(await screen.findByText("The saved analysis couldn't be read. Re-run it to rebuild the map.")).toBeInTheDocument();

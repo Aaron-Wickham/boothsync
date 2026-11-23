@@ -90,17 +90,25 @@ The .dmg's MultiCut.app needs nothing installed on the Mac (no Homebrew, Python 
   (`npm run smoke`) starts the frozen engine on a spare port with a scratch data folder, asks
   `/api/health` and stops it: an engine that doesn't start, can't find ffmpeg or can't import PyTorch
   stops the build. Before that it runs `multicut-engine --self-test` (`engine/packaging/multicut_engine.py`):
-  PyTorch, Demucs, beat_this, librosa and NumPy import, and each weight file in `build/models` has a
-  readable header (safetensors' JSON header, the checkpoint's zip index); it prints OK or the first failure.
-  The models are fetched before the smoke test for that.
+  PyTorch, Demucs, beat_this, librosa and NumPy import, the stem model's first-use download is pinned (a
+  revision and a SHA-256 per file), and `build/models` holds the beat tracker's checkpoint with a readable
+  zip index and nothing of the stem model; it prints OK or the first failure. The models are fetched
+  before the smoke test for that.
 - **ffmpeg / ffprobe**: built from FFmpeg's signed release by `scripts/build-ffmpeg.sh` into
   `resources/bin`, first on the engine's PATH. LGPL only (FFmpeg's own codecs, VideoToolbox, lut3d), linked
   to macOS system libraries only, so it's free to share (`FFMPEG-LICENSE.txt` ships beside it).
 - **UI**: `ui/dist` as `resources/ui`.
-- **Models** (beat tracker, Demucs, ~160 MB): fetched by `scripts/build-models.sh` into `resources/models`;
-  the first analysis copies them into `~/.setcut/models`, so it needs no internet (the beat tracker's own
-  server is slow: ~15 min). Each weight file must match the SHA-256 written in the script, wherever it
-  came from, on every build: new weights mean updating the checksum there on purpose.
+- **Models**: the beat tracker's weights (beat_this `final0`, ~80 MB, MIT like its code) are fetched by
+  `scripts/build-models.sh` into `resources/models`; the first analysis copies them into
+  `~/.setcut/models` (the beat tracker's own server is slow: ~15 min). Each weight file must match the
+  SHA-256 written in the script, wherever it came from, on every build: new weights mean updating the
+  checksum there on purpose.
+- **The stem model is not shipped.** Demucs' `htdemucs` weights have no licence stated by their author,
+  so they stay out of the installer (`build-models.sh` and the self-test refuse them). The engine
+  downloads them once, the first time an analysis needs them (84 MB, shown on the analysis job), from
+  https://huggingface.co/adefossez/HTDemucs at a pinned revision, each file checked against its SHA-256
+  (`engine/src/setcut/analysis/stem_model.py`). Offline, the analysis fails with
+  `model_download_failed` and a Try again. A Mac that already has them in `~/.setcut/models` keeps them.
 - **Licences**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
   About › Licences page and the website's from the lock files; see [Licences](#licences).
 

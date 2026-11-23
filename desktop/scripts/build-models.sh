@@ -1,7 +1,12 @@
 #!/bin/bash
-# Fetches the analysis weights (beat tracker, Demucs) into build/models, laid out like ~/.setcut/models,
-# for the shared app to ship as resources/models: its first analysis copies them in (no download, works
-# offline). Starts from this Mac's own copy when it has one; the engine's ensure_* checks and completes it.
+# Fetches the beat tracker's weights (beat_this final0, MIT like its code) into build/models, laid out like
+# ~/.setcut/models, for the shared app to ship as resources/models: its first analysis copies them in (no
+# download for the beat tracker). Starts from this Mac's own copy when it has one; the engine's
+# ensure_beat_model checks and completes it.
+#
+# The stem model (Demucs htdemucs) is NOT shipped: its author states no licence for its weights. The
+# engine downloads it once, on first need, from its author's Hugging Face page, pinned and checked
+# (engine/src/setcut/analysis/stem_model.py). Nothing of it may be in build/models; verify() refuses it.
 #
 # What ships is checked, not trusted: each weight file must have the SHA-256 written below, wherever it
 # came from (a download, this Mac's ~/.setcut/models, an earlier build). build/models is reused only
@@ -12,13 +17,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$HERE/build/models-home"
 
-# "<sha256> <path inside build/models>": Demucs htdemucs (Hugging Face snapshot) and beat_this final0
+# "<sha256> <path inside build/models>": beat_this final0
 WEIGHTS=(
-  "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd hf/models--adefossez--HTDemucs/snapshots/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003/955717e8.safetensors"
   "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331 torch/hub/checkpoints/beat_this-final0.ckpt"
 )
 
-# verify <folder> [quiet]: every weight file is there with its checksum, and both models are marked ready
+# verify <folder> [quiet]: every weight file is there with its checksum, the beat tracker is marked ready,
+# and nothing of the stem model is there
 verify() {
   local dir="$1" quiet="${2:-}" line sum file got
   for line in "${WEIGHTS[@]}"; do
@@ -34,7 +39,11 @@ verify() {
       return 1
     fi
   done
-  [[ -f "$dir/.beat_this.ready" && -f "$dir/.demucs.ready" ]]
+  if [[ -e "$dir/hf" || -e "$dir/htdemucs" || -e "$dir/.demucs.ready" ]]; then
+    [[ -n "$quiet" ]] || echo "models: the stem model (Demucs) is in $dir: it must not ship" >&2
+    return 1
+  fi
+  [[ -f "$dir/.beat_this.ready" ]]
 }
 
 if [[ -f "$HERE/build/models/.complete" ]] && verify "$HERE/build/models" quiet; then
@@ -42,19 +51,19 @@ if [[ -f "$HERE/build/models/.complete" ]] && verify "$HERE/build/models" quiet;
   exit 0
 fi
 
-mkdir -p "$OUT/models"
-if [[ -d "$HOME/.setcut/models" && ! -f "$OUT/models/.demucs.ready" ]]; then
-  cp -R "$HOME/.setcut/models/." "$OUT/models/"
+mkdir -p "$OUT/models/torch"
+if [[ -d "$HOME/.setcut/models/torch" && ! -f "$OUT/models/.beat_this.ready" ]]; then
+  cp -R "$HOME/.setcut/models/torch/." "$OUT/models/torch/"   # read only: the beat tracker's copy
 fi
 cd "$HERE/../engine"
 SETCUT_HOME="$OUT" uv run --frozen python -c \
-  "from setcut.analysis import models; models.ensure_beat_model(); models.ensure_demucs_model()"
+  "from setcut.analysis import models; models.ensure_beat_model()"
 rm -rf "$HERE/build/models"
-cp -RL "$OUT/models" "$HERE/build/models"   # plain files: the HF cache links its snapshots to blobs
+mkdir -p "$HERE/build/models"
+cp -RL "$OUT/models/torch" "$HERE/build/models/torch"   # the beat tracker only: never hf/ (the stem model)
+cp "$OUT/models/.beat_this.ready" "$HERE/build/models/"
 chmod -R u+w,a+r "$HERE/build/models"
 find "$HERE/build/models" -name "*.lock" -delete
-# the snapshots hold the real files now: the blob stores they linked to are copies
-rm -rf "$HERE/build/models/hf/blobs" "$HERE"/build/models/hf/models--*/blobs
 if ! verify "$HERE/build/models"; then
   echo "models: build/models did not pass its checksums; nothing is shipped from it (see the top of $0)." >&2
   echo "models: to fetch them afresh, delete $OUT and run this again." >&2

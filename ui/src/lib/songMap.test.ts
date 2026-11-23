@@ -331,6 +331,11 @@ describe("mapState", () => {
       detail: "ModelUnavailable: x",
       action: "retry",
     });
+    expect(st({ status: "failed", code: "model_download_failed", detail: "ModelDownloadFailed: offline" }).failure).toEqual({
+      text: "Couldn't download the stem model (84 MB, needed once). Connect to the internet, then try again.",
+      detail: "ModelDownloadFailed: offline",
+      action: "retry",
+    });
     expect(st({ status: "failed", code: "unreadable_analysis", detail: "x" }).failure).toMatchObject({
       text: "The saved analysis couldn't be read. Re-run it to rebuild the map.", action: "rerun",
     });

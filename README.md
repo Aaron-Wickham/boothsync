@@ -29,7 +29,7 @@ General video editors treat a DJ set like any long recording. MultiCut is built 
 
 ## Download
 
-**[Download the latest MultiCut](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag MultiCut to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out.
+**[Download the latest MultiCut](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag MultiCut to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
 

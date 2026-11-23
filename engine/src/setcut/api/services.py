@@ -1080,7 +1080,9 @@ class Services:
             out.update(progress=job.progress, message=job.message)
         if job.status == "failed":
             out["detail"] = job.error or "analysis failed"
-            if (job.error or "").startswith("ModelUnavailable"):
+            if (job.error or "").startswith("ModelDownloadFailed"):
+                out["code"] = "model_download_failed"
+            elif (job.error or "").startswith("ModelUnavailable"):
                 out["code"] = "model_unavailable"
         return out
 
@@ -1090,7 +1092,8 @@ class Services:
 
         - ready: a current analysis, no job running
         - running: a job is analysing (with the current analysis, if any, while it re-runs)
-        - failed: the newest job failed (code "model_unavailable" when models are missing), or
+        - failed: the newest job failed (code "model_unavailable" when models are missing,
+          "model_download_failed" when the stem model's one-time download failed), or
           analysis.json will not parse (code "unreadable_analysis"; POST re-runs). A read error
           on it raises 503 `analysis_load_failed` instead (retry the GET; nothing is re-run)
         - stale: the stored analysis is not of the current master. Same master path (edited in
