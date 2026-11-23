@@ -1,4 +1,4 @@
-/* Cut features and Motion styles: the Style groups (Cuts, Motion), Shuffle's choices, and the marks on the Cuts and Motion rows. */
+/* Cut features and Motion styles: the Style groups (Cuts, Motion), Shuffle's choices, and the marks on the Motion row. */
 
 /* ---- the Style groups ---- */
 .style-group { gap: var(--sp-2); }
@@ -17,7 +17,6 @@
 .shuffle-frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-sm); background: var(--bg); border-top: var(--shot-edge) solid var(--shot-color, var(--border-strong)); }
 .shuffle-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .shuffle-frame .cam-chip { position: absolute; left: var(--sp-1); bottom: var(--sp-1); }
-.shuffle-frame .punch-tag { position: absolute; right: var(--sp-1); bottom: var(--sp-1); }
 .shuffle-bar { display: flex; height: 6px; overflow: hidden; border-radius: var(--r-sm); background: var(--surface-3); }
 .shuffle-bar > span { height: 100%; background: var(--shot-color, var(--border-strong)); box-shadow: inset -1px 0 0 var(--bg); }
 .shuffle-choice-meta { margin: 0; font-size: var(--fs-xs); }
@@ -25,11 +24,6 @@
 .shuffle-choice-meta .nowrap { white-space: nowrap; }
 .shuffle-loading { min-height: 160px; }
 
-/* ---- marks on the rows: restrained, muted, never a status colour ---- */
-/* a punch-in cut on the Cuts row: a small crop frame at its top right */
-.shot .punch-mark { position: absolute; top: calc(var(--shot-edge) + 3px); right: 3px; width: 8px; height: 6px; border: 1px solid var(--text-muted); border-radius: 1px; pointer-events: none; }
-.shot .punch-mark::after { content: ""; position: absolute; inset: 1px; border: 1px solid var(--text-muted); border-radius: 1px; opacity: 0.6; }
-.shot.tiny .punch-mark { display: none; }
+/* ---- marks on the Motion row: restrained, muted, never a status colour ---- */
 /* a cut's Motion style on the Motion row: one small glyph at its top left */
 .motion-cut .style-mark { position: absolute; top: 1px; left: 3px; font-size: var(--fs-xs); line-height: 1; color: var(--text-muted); pointer-events: none; }
-.punch-tag { font-size: var(--fs-xs); line-height: 1; padding: 1px var(--sp-1); border-radius: var(--r-sm); background: var(--scrim); color: var(--text); }

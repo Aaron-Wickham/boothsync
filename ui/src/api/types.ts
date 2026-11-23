@@ -476,8 +476,11 @@ export type AnalysisView = AnalysisJobState & {
 // ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
 // the view of engine/src/setcut/api/edit_service.py) ----
 
-/** hand: an edge the user placed (set length, move edge, split); song: a song's start */
-export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song" | "handover" | "hold";
+/**
+ * hand: an edge the user placed (set length, move edge, split); song: a song's start; continue: not a cut,
+ * the camera before carrying on into its next file (one shot record per file; same camera as the shot before)
+ */
+export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song" | "handover" | "hold" | "continue";
 /** the settings level a cut's rate came from, most specific first */
 export type RateLevel = "section" | "kind" | "song" | "set";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure" | "held_frame";
@@ -996,7 +999,7 @@ export interface RemovedTracklist {
 // (appended: these merge into the interfaces above, so the blocks above stay as they were)
 
 /** How a Motion event moves beyond a straight zoom about the middle (engine MotionStyle). */
-export type MotionStyle = "punch" | "aim" | "pan" | "snap" | "pulse" | "whip" | "flash";
+export type MotionStyle = "aim" | "pan" | "snap" | "pulse" | "whip" | "flash";
 
 /** One key of a Motion event's path: straight lines through these. x, y: the window's centre as a fraction of the picture (0.5 = the middle). */
 export interface MotionKey {
@@ -1014,17 +1017,7 @@ export interface ShotEffect {
   keys?: MotionKey[] | null;
 }
 
-export interface Shot {
-  /** a punch-in: the same camera cut to a tighter crop, held at this scale (1.15–1.3); null = the full picture */
-  punch?: number | null;
-}
-
-/** Punch-ins: null = automatic ("some" with at most two cameras, else "off"). */
-export type PunchIns = "off" | "some" | "lots";
-
 export interface EditSettings {
-  /** absent on older engines: read as null (automatic) */
-  punch_ins?: PunchIns | null;
   /** a drop opens on the DJ for a bar or two (default on) */
   hero_drops?: boolean;
   /** the last bar before a drop flips between two cameras on every beat (default off) */

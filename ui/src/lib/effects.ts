@@ -10,9 +10,9 @@ import type { EffectKind, MotionKey, MotionStyle, Shot, ShotEffect } from "../ap
  * air is still that shot, it holds its end scale instead of snapping to 1.
  *
  * Motion styles (the engine's `style` and `keys`): an event with `keys` follows straight lines through them,
- * scale and the window's centre (x, y as fractions of the picture) alike; a punch-in's crop is already the
- * floor of its events' scales (and a cut with no event still holds `Shot.punch`). A "flash" event has no
- * scale: it is a white fade from its peak (`amount`) at its start to nothing at its end.
+ * scale and the window's centre (x, y as fractions of the picture) alike. A style this doesn't know (an old
+ * edit's "punch") is a plain zoom. A "flash" event has no scale: it is a white fade from its peak (`amount`)
+ * at its start to nothing at its end.
  */
 export const SCALE_CAP = 1.35;
 /** A keyed event (a whip, a snap) is the engine's own path, kept inside the picture: it may go further. */
@@ -80,13 +80,7 @@ export function flashAt(shot: Pick<Shot, "effects"> | null, t: number): number {
 export function effectFrame(shot: Shot | null, t: number): EffectFrame {
   const ev = motionEvents(shot);
   const flash = flashAt(shot, t);
-  const punch = shot?.punch && shot.punch > 1 ? shot.punch : 1;
-  if (ev.length === 0) {
-    if (punch === 1 && flash === 0) return NO_EFFECT;
-    const out: EffectFrame = { scale: Math.min(punch, KEYED_CAP) };
-    if (flash > 0) out.flash = flash;
-    return out;
-  }
+  if (ev.length === 0) return flash > 0 ? { scale: 1, flash } : NO_EFFECT;
   let e = ev[0];
   for (const x of ev) if (t >= x.start) e = x;
   const out: EffectFrame = { scale: 1 };
@@ -121,19 +115,17 @@ export function motionDirection(shot: Shot | null): "in" | "out" | null {
   return (m.scale_to ?? 1) >= (m.scale_from ?? 1) ? "in" : "out";
 }
 
-/** The motion styles on a cut, each once, in a fixed order (punch-in first, the drop-in last). */
-const STYLE_ORDER: MotionStyle[] = ["punch", "aim", "pan", "snap", "pulse", "whip", "flash"];
-export function motionStyles(shot: Pick<Shot, "effects" | "punch"> | null): MotionStyle[] {
+/** The motion styles on a cut, each once, in a fixed order (the drop-in last); one it doesn't know is left out. */
+const STYLE_ORDER: MotionStyle[] = ["aim", "pan", "snap", "pulse", "whip", "flash"];
+export function motionStyles(shot: Pick<Shot, "effects"> | null): MotionStyle[] {
   if (!shot) return [];
   const have = new Set<MotionStyle>();
-  if (shot.punch != null) have.add("punch");
   for (const e of shot.effects) if (e.kind === "motion" && e.style) have.add(e.style);
   return STYLE_ORDER.filter((s) => have.has(s));
 }
 
 /** Each style in a few words, for names, tooltips and the inspector line. */
 export const STYLE_WORDS: Record<MotionStyle, string> = {
-  punch: "punch-in",
   aim: "aimed at the DJ",
   pan: "slow pan",
   snap: "snap zoom",
@@ -144,7 +136,6 @@ export const STYLE_WORDS: Record<MotionStyle, string> = {
 
 /** A small mark per style on the Motion row (one meaning each; the words are the name and tooltip). */
 export const STYLE_GLYPH: Record<MotionStyle, string> = {
-  punch: "⊡",
   aim: "◎",
   pan: "↔",
   snap: "⤢",
@@ -157,7 +148,7 @@ export const STYLE_GLYPH: Record<MotionStyle, string> = {
 export function effectLabels(shot: Shot | null): string[] {
   const evs = motionEvents(shot);
   const split = evs.length > 1 ? ", out from the drop" : "";
-  // a punch-in held still, or a pan at one scale, zooms neither way
+  // a pan at one scale, zooms neither way
   const flat = evs.every((e) => Math.abs((e.scale_from ?? 1) - (e.scale_to ?? 1)) < 1e-9);
   const dir = flat ? null : motionDirection(shot);
   const styles = motionStyles(shot).map((s) => STYLE_WORDS[s]);

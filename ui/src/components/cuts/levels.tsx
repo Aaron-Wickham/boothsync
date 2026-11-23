@@ -4,7 +4,7 @@ import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, type Field } from "../../lib/cutsEdit";
 import { ENERGIES, PLANS, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
-import { effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
+import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
 import { kindWord, partSong, songName } from "../../lib/songMap";
 import { ALL_LOCKED, shotsIn, type EditActions } from "../../lib/useEditActions";
 import { Segmented } from "../../ui/Segmented";
@@ -202,7 +202,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
     <div className="stack cuts-level">
       <div className="stack-tight">
         <h3 className="cuts-title">{kindName(kind)}</h3>
-        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}`}</p>
+        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(cutCount(inKind), "cut")}`}</p>
       </div>
       {kind === "build" ? (
         <Asked id="ramp" asker={asker}>
@@ -272,7 +272,7 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
   const sendMix = (id: string, v: Ratios) => askAt(c, id, level, "ratios", v, mixWords(v), (cover) => a.setSong(songId, { ratios: v }, cover));
   return (
     <div className="stack cuts-level">
-      <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(inSong.length, "cut")}`}</h3>
+      <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(cutCount(inSong), "cut")}`}</h3>
       <Asked id="rate" asker={asker}>
         <RateTitle />
         <RateRow

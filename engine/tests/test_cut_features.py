@@ -1,4 +1,4 @@
-"""Cut features: half-rate phrase rhythm, punch-ins, hero drop openers, strobe, pace from energy,
+"""Cut features: half-rate phrase rhythm, hero drop openers, strobe, pace from energy,
 content-aware picks and role rules (setcut.edit.generate), behaviour on the synthetic set."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from test_edit_generate import FULL, check_valid, no_repeats, rig
 from setcut.analysis.features import BarFeatures
 from setcut.edit import video as video_mod
 from setcut.edit.cadence import candidates
-from setcut.edit.generate import CROWD_MOVE, PUNCH_MAX, PUNCH_MIN, WIDE_AFTER, generate
+from setcut.edit.generate import CROWD_MOVE, WIDE_AFTER, generate
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import EditSettings
 
@@ -61,35 +61,16 @@ def test_half_rate_cuts_land_on_half_rate_candidates_never_under_two_beats():
     assert used  # half-rate shots are really cut
 
 
-# ------------------------------------------------------------------ 1: punch-ins
+# ------------------------------------------------------------------ 1: the same camera never jumps (punch-ins gone)
 
 
-def test_punch_ins_default_to_some_with_two_cameras_and_off_with_three():
-    two = run(TWO, 3, plan="even")
-    three = run(THREE, 3, plan="even")
-    punched = [s for s in two.shots if s.punch is not None]
-    assert punched and not [s for s in three.shots if s.punch is not None]
-    for s in punched:
-        prev = two.shots[two.shots.index(s) - 1]
-        assert prev.camera_id == s.camera_id and prev.punch is None and prev.end == s.start  # same camera, tighter
-        assert PUNCH_MIN <= s.punch <= PUNCH_MAX
-    assert no_repeats(two.shots)
-    lots = run(TWO, 3, plan="even", punch_ins="lots")
-    assert sum(s.punch is not None for s in lots.shots) > len(punched)
-    assert not [s for s in run(TWO, 3, plan="even", punch_ins="off").shots if s.punch is not None]
-    assert [s for s in run(THREE, 3, plan="even", punch_ins="some").shots if s.punch is not None]
-
-
-def test_punch_ins_keep_every_cut_on_a_candidate_and_no_three_equal_lengths():
-    s = EditSettings(plan="even", punch_ins="lots")
-    allowed = {round(c.t, 9) for c in candidates(A, s, halves=True)} | {0.0}
-    for seed in (1, 2):
-        e = run(TWO, seed, plan="even", punch_ins="lots")
-        check_valid(e, A.duration_s)
-        assert {round(x.start, 9) for x in e.shots} <= allowed
-        for r in free_drop_shots(e):
-            for x, y, z in zip(r, r[1:], r[2:]):
-                assert not beats(x) == beats(y) == beats(z)
+def test_no_shot_follows_one_on_the_same_camera_and_an_old_punch_ins_setting_is_ignored():
+    for cams in (TWO, THREE):
+        for seed in (1, 2, 3):
+            e = run(cams, seed, plan="even")
+            assert all(x.camera_id != y.camera_id for x, y in zip(e.shots, e.shots[1:]))
+    old = EditSettings.model_validate({"plan": "even", "punch_ins": "lots"})
+    assert "punch_ins" not in old.model_dump() and old == EditSettings(plan="even")
 
 
 # ------------------------------------------------------------------ 2: hero drop openers
@@ -251,7 +232,7 @@ def test_crowd_shots_are_never_long_and_a_wide_comes_back():
 
 
 def test_the_same_seed_gives_the_same_edit_with_every_feature_on():
-    kw = dict(plan="club", strobe=True, punch_ins="lots")
+    kw = dict(plan="club", strobe=True)
     tracks, recs = rig(A, THREE)
     bars = _bars(True)
     e1 = generate(A, tracks, recs, EditSettings(**kw), 9, A.duration_s, bars=bars)

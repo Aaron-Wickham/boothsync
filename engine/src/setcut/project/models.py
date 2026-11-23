@@ -358,9 +358,8 @@ class EditSettings(BaseModel):
     part_overrides: list[PartOverride] = Field(default_factory=list)
     kind_overrides: Annotated[dict[PartKind, KindOverride], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     song_overrides: list[SongOverride] = Field(default_factory=list)
-    # cut features (setcut.edit.generate). punch_ins: same-camera cuts to a tighter crop; None = automatic
-    # ("some" when the set has at most two cameras with picture, else "off")
-    punch_ins: Literal["off", "some", "lots"] | None = None
+    # cut features (setcut.edit.generate). A saved punch_ins (same-camera cuts to a tighter crop, gone: the
+    # same camera never jumps) is an unknown key now, ignored on load
     hero_drops: bool = True  # a drop opens on the DJ for one or two bars, never the same camera twice running
     strobe: bool = False  # the last bar before a drop flips between two cameras on every beat
     pace_from_energy: bool = True  # busier bars of a section get shorter shots, calmer ones longer

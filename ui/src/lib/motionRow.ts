@@ -34,7 +34,7 @@ export interface MotionWedge {
   label: string;
   /** "Zoom in 6% · from All drops" (the ladder's words); "" without the song map */
   text: string;
-  /** how the cut's Motion moves beyond a straight zoom (aim, pan, snap, pulse, whip, flash); a punch-in shows on the Cuts row */
+  /** how the cut's Motion moves beyond a straight zoom (aim, pan, snap, pulse, whip, flash) */
   styles: MotionStyle[];
 }
 
@@ -80,7 +80,7 @@ export function motionWedges(shots: Shot[], view: View, widthPx: number, fx: Eff
       own: s.motion != null,
       label: edit ? cutLabel(s, edit) : "Cut",
       text: pieces.length && line ? `${line} · out from the drop` : line,
-      styles: motionStyles(s).filter((x) => x !== "punch"),
+      styles: motionStyles(s),
     });
   }
   return out;

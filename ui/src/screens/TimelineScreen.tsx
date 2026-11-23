@@ -22,7 +22,7 @@ import { useFadePreview } from "../lib/useFadePreview";
 import { useEngineEvents } from "../lib/engine";
 import { useToast } from "../ui/Toast";
 import { useLadderLevel } from "../lib/useLadderLevel";
-import { customMarks, motionMarks, whyText } from "../lib/ladder";
+import { customMarks, cutCount, motionMarks, whyText } from "../lib/ladder";
 import { useAsk } from "../components/cuts/Ask";
 import { askResetMix } from "../components/cuts/levels";
 
@@ -1667,7 +1667,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the panel's own amber: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
   // one count everywhere: the Cuts row and its tour call each block a cut
-  const cutsN = shots.length;
+  const cutsN = cutCount(shots);
   // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the amber
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView

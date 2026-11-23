@@ -67,10 +67,10 @@ describe("far zoom: cuts drawn, not mounted (audit U4)", () => {
   });
 });
 
-// ---- the marks at far zoom: a punch-in under its camera edge, a Motion style as a dot at the top ----
+// ---- far zoom: a "continue" piece joins its cut with no seam, a Motion style is a dot at the top ----
 import { DenseShots, DenseWedges } from "./DenseCuts";
 
-describe("far zoom: punch-in and Motion style marks", () => {
+describe("far zoom: continue pieces and Motion style marks", () => {
   /** a 2D context that records the rectangles filled */
   const recorder = () => {
     const rects: number[][] = [];
@@ -79,12 +79,13 @@ describe("far zoom: punch-in and Motion style marks", () => {
     return rects;
   };
 
-  it("draws a small mark on a punch-in cut, nothing extra on the others", () => {
+  it("leaves a 1px seam between cuts, none before a piece that continues the cut", () => {
     const rects = recorder();
-    const { unmount } = render(<div style={{ height: 40 }}><DenseShots widthPx={100} shots={[{ left: 0, width: 6, color: "red", locked: false }, { left: 6, width: 6, color: "blue", locked: false, punch: true }]} /></div>);
-    // per cut: base, tint, edge; the punch-in adds one 2 × 2 mark
-    expect(rects).toHaveLength(7);
-    expect(rects[6].slice(2)).toEqual([2, 2]);
+    const { unmount } = render(<div style={{ height: 40 }}><DenseShots widthPx={100} shots={[{ left: 0, width: 6, color: "red", locked: false }, { left: 6, width: 6, color: "red", locked: false, joined: true }, { left: 12, width: 6, color: "red", locked: false }]} /></div>);
+    // per cut: base, tint, edge
+    expect(rects).toHaveLength(9);
+    expect(rects[0][2]).toBe(5);
+    expect(rects[3][2]).toBe(6);
     unmount();
     vi.restoreAllMocks();
   });

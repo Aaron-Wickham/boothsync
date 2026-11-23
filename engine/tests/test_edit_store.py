@@ -185,9 +185,9 @@ def test_the_generator_version_moves_the_hash_and_the_cut_features_at_their_defa
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
     now = store.inputs_hash(a, p, {}, legacy=True)
     assert now != OLD_HASH_SAVED  # the generator's version is hashed: the edit is made again
-    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"hero_drops": True, "strobe": False, "punch_ins": None})
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"hero_drops": True, "strobe": False})
     assert store.inputs_hash(a, p, {}, legacy=True) == now  # the defaults, written out, hash as not there
-    for change in ({"strobe": True}, {"punch_ins": "lots"}, {"hero_drops": False}, {"pace_from_energy": False},
+    for change in ({"strobe": True}, {"hero_drops": False}, {"pace_from_energy": False},
                    {"role_rules": False}):
         p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | change)
         assert store.inputs_hash(a, p, {}, legacy=True) != now, change

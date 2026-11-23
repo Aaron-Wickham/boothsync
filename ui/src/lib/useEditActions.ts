@@ -101,7 +101,7 @@ export interface EditActions {
   /** cuts' own Motion (null: back to what the settings say); the engine locks them */
   motionCuts: (shots: Shot[], setting: (shot: Shot) => EffectSetting | null) => void;
   say: (text: string) => void;
-  /** a cut feature of the whole set or clip (punch-ins, hero drops, strobe, pace, camera rules): the cut is made again, one undo step */
+  /** a cut feature of the whole set or clip (hero drops, strobe, pace, camera rules): the cut is made again, one undo step */
   setCutFeature: (patch: EditSettingsPatch, ok: string, label: string) => void;
   /** a Motion style (aim, pans, snap, pulse, into the drop): the cut is untouched, one undo step */
   setMotionStyle: (patch: EffectSettingsPatch, ok: string, label: string) => void;

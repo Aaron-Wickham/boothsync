@@ -114,6 +114,7 @@ NEXT_SHORT = "The next cut would be shorter than a beat."
 PREV_SHORT = "The cut before would be shorter than a beat."
 CROSS_SONG = "A cut can't cross into the next song."
 SPLIT_SHORT = "Too short to split."
+SPLIT_ONE_CAMERA = "Only this camera has picture there: a cut would jump the same camera."
 NO_BEAT = "There's no beat there."
 NO_CUT = "There's no cut there."
 
@@ -810,15 +811,15 @@ class EditService:
         if isinstance(op, (LockOp, UnlockOp)):
             if op.end <= op.start:
                 raise InvalidOp(i, "end must come after start")
-            hit = False
-            shots = []
-            for s in cur.shots:
+            hit = set()
+            for k, s in enumerate(cur.shots):
                 if s.end > op.start + EPS and s.start < op.end - EPS:
-                    hit = True
-                    s = s.model_copy(update={"locked": isinstance(op, LockOp)})
-                shots.append(s)
+                    a, b = _run_of(cur.shots, k)  # a camera's next file is the same shot: locked with it
+                    hit.update(range(a, b))
             if not hit:
                 raise InvalidOp(i, "no shot in that range")
+            shots = [s.model_copy(update={"locked": isinstance(op, LockOp)}) if k in hit else s
+                     for k, s in enumerate(cur.shots)]
             return cur.model_copy(update={"shots": shots})
         if isinstance(op, SetCameraOp):
             return self._set_camera(i, op, cur, c, tracks)
@@ -827,7 +828,9 @@ class EditService:
             if idx is None:
                 raise InvalidOp(i, "no shot at that time", NO_CUT)
             shots = list(cur.shots)
-            shots[idx] = shots[idx].model_copy(update={"motion": op.motion, "locked": shots[idx].locked or op.motion is not None})
+            a, b = _run_of(shots, idx)  # the whole shot, over every file of it
+            for k in range(a, b):
+                shots[k] = shots[k].model_copy(update={"motion": op.motion, "locked": shots[k].locked or op.motion is not None})
             return cur.model_copy(update={"shots": shots})
         if isinstance(op, (SetLengthOp, MoveEdgeOp, SplitOp, MergeNextOp)):
             out = _Edges(i, cur, c, tracks).apply(op)
@@ -842,7 +845,10 @@ class EditService:
         idx = next((k for k, s in enumerate(cur.shots) if s.start - EPS <= op.t < s.end - EPS), None)
         if idx is None:
             raise InvalidOp(i, "no shot at that time")
-        s = cur.shots[idx]
+        # the whole shot (over every file of its camera) takes the camera; a neighbour already on it becomes
+        # part of it when the edit is checked (setcut.edit.picture.one_camera_shots): the same camera never jumps
+        a, b = _run_of(cur.shots, idx)
+        s = cur.shots[a].model_copy(update={"end": cur.shots[b - 1].end})
         rid = covers(track, s.start, s.end, c.recs)
         flags = [f for f in s.flags if f not in GROUP_FLAGS]
         if rid is None:
@@ -851,8 +857,9 @@ class EditService:
             rid = most_overlap(mine, c.recs, s.start, s.end)
         alive = alive_over(track, s.start, s.end) if rid is not None else 0.0
         shots = list(cur.shots)
-        shots[idx] = s.model_copy(update={"camera_id": op.camera_id, "recording_id": rid, "locked": True,
-                                          "alive": round(alive, 4), "flags": flags})
+        shots[a:b] = [s.model_copy(update={"camera_id": op.camera_id, "recording_id": rid, "locked": True,
+                                           "alive": round(alive, 4), "flags": flags,
+                                           "cut": s.cut if s.cut != "continue" else "hand"})]
         return cur.model_copy(update={"shots": shots})
 
     @classmethod
@@ -886,6 +893,17 @@ class EditService:
             out.shots = [fit_footage(s, s.start, s.end, c, by_cam) if cls._lost(s, c) else s
                          for s in out.shots]
         return out
+
+
+def _run_of(shots: Sequence[Shot], k: int) -> tuple[int, int]:
+    """[a, b): the records of the shot holding record k, as the viewer sees it (it and its "continue" records)."""
+    a = k
+    while a > 0 and shots[a].cut == "continue":
+        a -= 1
+    b = k + 1
+    while b < len(shots) and shots[b].cut == "continue":
+        b += 1
+    return a, b
 
 
 def _check_contiguous(e: Edit, c: Ctx) -> None:
@@ -969,6 +987,18 @@ class _Edges:
         part = _containing(self.c.a.parts, start)
         return self.refit(s, start, end, cut="hand", rate=None, level=None, part_id=part.id if part else None)
 
+    def other_camera(self, cam: str | None, t0: float, t1: float) -> str | None:
+        """The camera, not `cam`, with a recording covering [t0, t1) and the most alive picture there (track order
+        on a tie); None when no other camera has picture all through it."""
+        best, key = None, -1.0
+        for cid, track in self.by_cam.items():
+            if cid == cam or covers(track, t0, t1, self.c.recs) is None:
+                continue
+            k = alive_over(track, t0, t1)
+            if k > key + 1e-12:
+                best, key = cid, k
+        return best
+
     def done(self, shots: list[Shot]) -> Edit:
         return self.cur.model_copy(update={"shots": shots})
 
@@ -992,11 +1022,12 @@ class _Edges:
 
     def apply(self, op) -> Edit:
         if isinstance(op, SetLengthOp):
-            k = self.at(op.t)
+            ra, rb = _run_of(self.cur.shots, self.at(op.t))  # the shot over every file of it
+            k = rb - 1
             if k == len(self.cur.shots) - 1:
                 raise self.refuse(LAST_CUT)
             s = self.cur.shots[k]
-            j = self.first_beat(s.start) + op.beats
+            j = self.first_beat(self.cur.shots[ra].start) + op.beats
             if j >= len(self.bt):
                 nxt = self.cur.shots[k + 1]
                 if self.crosses_song(s.end, nxt.end):
@@ -1012,17 +1043,26 @@ class _Edges:
                 raise self.refuse(NO_CUT)
             return self.move(near[1], self.nearest_beat(op.to))
         if isinstance(op, SplitOp):
-            k = self.at(op.t)
-            s = self.cur.shots[k]
-            if self.count(s.start, s.end) < 2:
+            # the shot as the viewer sees it (over every file of its camera); the part after the split goes to
+            # another camera with picture there: the same camera never jumps
+            ra, rb = _run_of(self.cur.shots, self.at(op.t))
+            run = self.cur.shots[ra:rb]
+            s0, s1 = run[0].start, run[-1].end
+            if self.count(s0, s1) < 2:
                 raise self.refuse(SPLIT_SHORT)
             b = self.nearest_beat(op.t)
-            if b <= s.start + EPS or b >= s.end - EPS or self.count(s.start, b) < 1 or self.count(b, s.end) < 1:
+            if b <= s0 + EPS or b >= s1 - EPS or self.count(s0, b) < 1 or self.count(b, s1) < 1:
                 raise self.refuse(NO_BEAT)  # the nearest beat is this shot's own edge
+            other = self.other_camera(run[0].camera_id, b, s1)
+            if other is None:
+                raise self.refuse(SPLIT_ONE_CAMERA)
+            left = [self.refit(x, x.start, min(x.end, b)) for x in run if x.start < b - EPS]
+            right = run[-1].model_copy(update={"camera_id": other, "motion": None, "zoom_dir": None, "framing": None,
+                                               "effects": [], "flags": []})
             shots = list(self.cur.shots)
-            shots[k:k + 1] = [self.refit(s, s.start, b), self.hand(s, b, s.end)]
+            shots[ra:rb] = [*left, self.hand(right, b, s1)]
             return self.done(shots)
-        k = self.at(op.t)  # merge_next
+        k = _run_of(self.cur.shots, self.at(op.t))[1] - 1  # merge_next: from the shot's last file
         if k == len(self.cur.shots) - 1:
             raise self.refuse(LAST_CUT)
         shots = list(self.cur.shots)

@@ -87,10 +87,11 @@ export function extendBy(shots: Shot[], sel: EditSelection | null, t: number, di
 
 /**
  * `,` / `.`: the cut to go to. Next: the first shot starting after `t`. Previous: the start of the shot
- * under `t`, or when `t` is already on it, the one before. Null at either end.
+ * under `t`, or when `t` is already on it, the one before. Null at either end. A "continue" piece (the
+ * same camera's next file) is no cut: it is skipped.
  */
 export function cutTarget(shots: Shot[], t: number, dir: 1 | -1): Shot | null {
-  if (dir === 1) return shots.find((s) => s.start > t + EPS) ?? null;
-  for (let i = shots.length - 1; i >= 0; i--) if (shots[i].start < t - EPS) return shots[i];
+  if (dir === 1) return shots.find((s) => s.start > t + EPS && s.cut !== "continue") ?? null;
+  for (let i = shots.length - 1; i >= 0; i--) if (shots[i].start < t - EPS && shots[i].cut !== "continue") return shots[i];
   return null;
 }

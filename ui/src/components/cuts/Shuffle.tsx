@@ -122,27 +122,33 @@ export function ShuffleDialog({ project, clipId, range, actions, onClose }: { pr
 function Choice({ n, shots, project, start, end, onUse }: { n: number; shots: Shot[]; project: Project; start: number; end: number; onUse: () => void }) {
   const id = useId();
   const cams = new Set(shots.map((s) => s.camera_id).filter(Boolean));
-  const punches = shots.filter((s) => s.punch != null).length;
   const len = Math.max(1e-6, end - start);
-  const meta = [plural(shots.length, "cut"), plural(cams.size, "camera"), punches ? plural(punches, "punch-in") : null].filter((x): x is string => !!x);
+  // a "continue" piece is the camera before carrying on into its next file, not a cut: one shot with it
+  const runs: Shot[] = [];
+  for (const s of shots) {
+    const last = runs[runs.length - 1];
+    if (s.cut === "continue" && last) runs[runs.length - 1] = { ...last, end: s.end };
+    else runs.push(s);
+  }
+  const meta = [plural(runs.length, "cut"), plural(cams.size, "camera")];
   return (
     <li className="shuffle-choice" aria-labelledby={`${id}-name`} data-testid={`choice-${n}`}>
       <span className="shuffle-choice-name" id={`${id}-name`}>{`Choice ${n}`}</span>
       <div className="shuffle-bar" aria-hidden="true">
-        {shots.map((s) => {
+        {runs.map((s) => {
           const a = Math.max(start, s.start);
           const b = Math.min(end, s.end);
           return <span key={s.start} style={{ width: `${((b - a) / len) * 100}%`, ["--shot-color" as string]: cameraColor(project.cameras, s.camera_id) }} />;
         })}
       </div>
       <div className="shuffle-strip">
-        {pickFrames(shots).map((s) => {
+        {pickFrames(shots.filter((s) => s.cut !== "continue")).map((s) => {
           const cam = project.cameras.find((c) => c.id === s.camera_id);
           const src = shotStill(project, s);
-          const name = `${cam?.label ?? "No camera"}${s.punch != null ? ", punch-in" : ""}`;
+          const name = cam?.label ?? "No camera";
           return (
             <div key={s.start} className="shuffle-frame" style={{ ["--shot-color" as string]: cameraColor(project.cameras, s.camera_id) }} title={name}>
-              {src && <img src={src} alt={name} loading="lazy" style={s.punch != null ? { transform: `scale(${s.punch})` } : undefined} />}
+              {src && <img src={src} alt={name} loading="lazy" />}
               {cam && <CamChip n={cameraNumber(project.cameras, cam.id)} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />}
             </div>
           );

@@ -103,6 +103,7 @@ const WHY: Record<CutKind, string> = {
   song: "Start of a song",
   handover: "The camera before ran out of picture",
   hold: "No camera has picture: a frame holds",
+  continue: "Same camera, next file",
 };
 export const whyCut = (cut: CutKind) => WHY[cut];
 

@@ -30,8 +30,8 @@ export interface DenseShot {
   width: number;
   color: string;
   locked: boolean;
-  /** a punch-in: a small muted mark under its camera edge */
-  punch?: boolean;
+  /** the next piece continues this cut (the same camera's next file): no seam after it */
+  joined?: boolean;
 }
 
 /** The Cuts row's cuts as tinted blocks with their camera edge along the top, as the buttons draw them. */
@@ -50,7 +50,7 @@ export function DenseShots({ shots, widthPx }: { shots: DenseShot[]; widthPx: nu
     const edge = Number.parseFloat(token(box, "--shot-edge")) || 3;
     const tint = (Number.parseFloat(token(box, "--shot-tint")) || 22) / 100;
     for (const s of shots) {
-      const w = Math.max(1, s.width - (s.width > 2 ? 1 : 0)); // a 1px seam between cuts once there is room
+      const w = Math.max(1, s.width - (s.width > 2 && !s.joined ? 1 : 0)); // a 1px seam between cuts once there is room
       const col = colourOf(box, s.color, cache);
       ctx.globalAlpha = 1;
       ctx.fillStyle = base;
@@ -63,10 +63,6 @@ export function DenseShots({ shots, widthPx }: { shots: DenseShot[]; widthPx: nu
       if (s.locked) {
         ctx.fillStyle = lock;
         ctx.fillRect(s.left, h - 2, w, 2);
-      }
-      if (s.punch && w >= 3) {
-        ctx.fillStyle = lock;
-        ctx.fillRect(s.left + Math.max(0, (w - 2) / 2), edge + 2, Math.min(2, w), 2);
       }
     }
   }, [shots, widthPx]);

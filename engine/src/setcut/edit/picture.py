@@ -8,6 +8,13 @@ frame hold still: the last frame of the picture before the gap, else the first o
 
 `ensure_picture` runs over every edit as it is made, changed by hand, undone or redone, so the saved edit,
 the app's program monitor and the export all show the same thing.
+
+The same camera never jumps (`one_camera_shots`, its last step): two shots in a row on one camera are one
+shot. On the same file they become one record (the earlier one's start, cut and reason; locked if either
+was). Across two files of the camera (a GoPro chapter, a restart back to back) the later record stays,
+because every clip of the export is cut from one file, but its cut is "continue": not a cut, and it shares
+the earlier one's lock, Motion, direction and framing, so the two play as one shot with one move.
+Held frames (no camera has picture) are not camera cuts and are left as they are.
 """
 from __future__ import annotations
 
@@ -41,7 +48,56 @@ def ensure_picture(
             out.append(_own(s, s.start, s.end, first=True))
             continue
         out.extend(_fill(s, nxt, out, live, owner))
-    return _join(out)
+    return one_camera_shots(_join(out))
+
+
+def _camera_shot(s: Shot) -> bool:
+    """A shot showing its camera's moving picture (not a held frame, not a stretch with no picture at all)."""
+    return s.camera_id is not None and s.recording_id is not None and s.hold is None and "no_footage" not in s.flags
+
+
+def one_camera_shots(shots: Sequence[Shot]) -> list[Shot]:
+    """`shots` with no two in a row on one camera (see the module docstring)."""
+    out: list[Shot] = []
+    for s in shots:
+        q = out[-1] if out else None
+        if q is None or not (_camera_shot(q) and _camera_shot(s) and q.camera_id == s.camera_id):
+            # a "continue" whose camera no longer carries on from the shot before is a real cut again
+            out.append(s.model_copy(update={"cut": "handover"}) if s.cut == "continue" else s)
+            continue
+        # the run's first record carries the shot's lock, Motion, direction and framing
+        k = len(out) - 1
+        while out[k].cut == "continue" and k > 0:
+            k -= 1
+        head = out[k]
+        locked = head.locked or s.locked
+        motion = head.motion if head.motion is not None else s.motion
+        zoom_dir = head.zoom_dir or s.zoom_dir
+        if (locked, motion, zoom_dir) != (head.locked, head.motion, head.zoom_dir):
+            for j in range(k, len(out)):
+                out[j] = out[j].model_copy(update={"locked": locked, "motion": motion, "zoom_dir": zoom_dir})
+            q = out[-1]
+        if s.recording_id == q.recording_id:
+            span = s.end - q.start
+            alive = (q.alive * (q.end - q.start) + s.alive * (s.end - s.start)) / span if span > 0 else q.alive
+            flags = [*q.flags, *(f for f in s.flags if f not in q.flags)]
+            out[-1] = q.model_copy(update={"end": s.end, "alive": round(alive, 4), "flags": flags, "effects": []})
+        else:
+            out.append(s.model_copy(update={
+                "cut": "continue", "rate": None, "level": None, "locked": locked, "motion": motion,
+                "zoom_dir": zoom_dir, "framing": head.framing}))
+    return out
+
+
+def whole_shots(shots: Sequence[Shot]) -> list[tuple[float, float]]:
+    """(start, end) of each shot as the viewer sees it: a record and the "continue" records after it are one."""
+    out: list[tuple[float, float]] = []
+    for s in shots:
+        if s.cut == "continue" and out:
+            out[-1] = (out[-1][0], s.end)
+        else:
+            out.append((s.start, s.end))
+    return out
 
 
 def _covers(span: tuple[float, float], t0: float, t1: float) -> bool:
