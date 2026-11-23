@@ -7,19 +7,25 @@
 // and <out>/set.json (the set strip: its songs and drops). The step tours are marked as seen first,
 // so none covers the screen. On that copy (only), drops still to check are confirmed and the edit is made
 // again if that left it out of date, and a copy with no clips gets one around every drop: the images show
-// a finished project, not a to-do banner.
+// a finished project, not a to-do banner. Before any of that it waits (up to 10 minutes, saying how it's
+// going) until the engine has a current, finished analysis of the set: a fresh engine redoes it when
+// MultiCut's analysis changed, and the copy can't be edited meanwhile (scripts/capture-wait.js).
+// A capture that fails never holds up the release: auto-release.sh publishes the page with the last images.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { app, BrowserWindow } = require("electron");
 const { variantWindow, variantsOf } = require("./site-variants.js");
+const { waitForAnalysis, retryOn409 } = require("./capture-wait.js");
 
 const [base, pid, out] = process.argv.slice(-3);
 const W = 1440;
 const H = 900;
 const SCALE = 2;
 const TOURS = ["import", "sync", "drops", "cuts", "motion", "export", "clips", "t"];
+const ANALYSIS_WAIT_MS = Number(process.env.MULTICUT_CAPTURE_WAIT_S || 600) * 1000;
+const LIMIT_MS = Number(process.env.MULTICUT_CAPTURE_LIMIT_S || 1800) * 1000; // the whole capture, whatever hangs
 
 /**
  * The shots, in the order the page tells the story. `keys`: keys pressed once the screen has settled
@@ -161,6 +167,10 @@ let win0 = null;
 const fetchJson = (url) => win0.webContents.executeJavaScript(`fetch(${JSON.stringify(url)}).then((r) => r.json())`);
 
 app.disableHardwareAcceleration();
+setTimeout(() => {
+  console.error(`the capture took longer than ${LIMIT_MS / 1000} s: stopped`);
+  app.exit(1);
+}, LIMIT_MS).unref();
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
   const win = new BrowserWindow({ show: false, width: W, height: H, useContentSize: true, backgroundColor: "#070708",
@@ -173,7 +183,10 @@ app.whenReady().then(async () => {
     const encoder = await variantWindow(BrowserWindow);
     await win.loadURL(base + "/");
     await win.webContents.executeJavaScript(`(${JSON.stringify(TOURS)}).forEach((t) => localStorage.setItem("setcut:tour:" + t, "1")); true`);
-    console.log("prepared:", JSON.stringify(await win.webContents.executeJavaScript(PREPARE(pid))));
+    const ready = () => waitForAnalysis(() => fetchJson(`/api/projects/${pid}/analysis`), { timeoutMs: ANALYSIS_WAIT_MS });
+    await ready();
+    const prepared = await retryOn409(() => win.webContents.executeJavaScript(PREPARE(pid)), ready);
+    console.log("prepared:", JSON.stringify(prepared));
     const set = await win.webContents.executeJavaScript(SET(pid));
     fs.writeFileSync(path.join(out, "set.json"), JSON.stringify(set, null, 1) + "\n");
     // the clip shot opens the set's second clip (the first is often the set's opening)

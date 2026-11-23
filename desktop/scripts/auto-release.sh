@@ -56,6 +56,7 @@ LOG="$ROOT/auto-release.log"
 LOG_MAX_BYTES=5000000                                   # then it becomes auto-release.log.1 (one is kept)
 RELEASE_EVERY_HOURS="${MULTICUT_RELEASE_EVERY_HOURS:-24}"
 CAPTURE_PORT="${MULTICUT_CAPTURE_PORT:-8798}"          # the demo engine the website's images are taken from
+SITE_FEED="${MULTICUT_SITE_FEED:-https://aaron-wickham.github.io/multicut-releases/latest.json}"  # the page's own copy
 FORCE="${1:-}"
 CAPTURE_EPID=""
 STEP=""
@@ -128,44 +129,42 @@ rotate_log() {
   if (( size > max )); then mv -f "$log" "$log.1"; fi
 }
 
-# the tests (desktop/test/release-auto.test.js) load the functions above and stop here: nothing below runs
-if [[ "${MULTICUT_AUTO_RELEASE_LIB:-}" == "1" ]]; then return 0 2>/dev/null || exit 0; fi
-
-mkdir -p "$STATE"
-rotate_log "$LOG" "$LOG_MAX_BYTES"
-exec >>"$LOG" 2>&1
-
-# one run at a time (a release takes several minutes; launchd starts the next tick regardless)
-if ! mkdir "$STATE/lock" 2>/dev/null; then
-  pid=$(cat "$STATE/lock/pid" 2>/dev/null || true)
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
-  rm -rf "$STATE/lock" && mkdir "$STATE/lock" || exit 0
-fi
-echo $$ >"$STATE/lock/pid"
-cleanup() {
-  # the demo engine never outlives this run, however it ends
-  if [[ -n "$CAPTURE_EPID" ]]; then kill "$CAPTURE_EPID" 2>/dev/null; wait "$CAPTURE_EPID" 2>/dev/null; fi
-  rm -rf "$STATE/lock"
-}
-trap cleanup EXIT
-
-[[ -d "$BUILD" && -d "$APPDIR" ]] || { say "not set up: run desktop/scripts/setup-auto-release.sh"; exit 1; }
-
-git -C "$BUILD" fetch -q origin main || { say "fetch failed (offline?)"; exit 0; }
-NEW=$(git -C "$BUILD" rev-parse origin/main)
-COUNT=$(git -C "$BUILD" rev-list --count "$NEW")
-VERSION="0.1.$COUNT"
-
 state() { cat "$STATE/$1" 2>/dev/null || true; }
 version_of() { echo "0.1.$(git -C "$BUILD" rev-list --count "$1")"; }
 
-# A setup from before the website and the main repo's release had their own state: what is out is taken
-# as fully out, and as old as its record.
-if [[ -n "$(state released)" && ! -f "$STATE/released-at" ]]; then
+# The version the download page's latest.json (GitHub Pages, what people and the page see) says, or nothing.
+live_site_version() {
+  curl -fsL --max-time 20 "$SITE_FEED?at=$(date +%s)" 2>/dev/null \
+    | node -e 'let s=""; process.stdin.on("data", (d) => s += d).on("end", () => { try { console.log(JSON.parse(s).version || "") } catch { console.log("") } })' 2>/dev/null || true
+}
+
+# yes when the main repo has a release tagged v<version>, else no
+source_has_release() {
+  if gh release view "v$1" --repo "$SOURCE" >/dev/null 2>&1; then echo yes; else echo no; fi
+}
+
+# 0 for a setup from before the website and the main repo's release had their own state (it has
+# state/released but no state/released-at): migrate_state brings it up to date.
+needs_migration() { [[ -n "$(state released)" && ! -f "$STATE/released-at" ]]; }
+
+# migrate_state <released version> <the live page's version> <main repo has that release: yes|no>
+# The last release is taken as as old as its record. The website and the main repo's release count as
+# out only when they really are (the live latest.json says that version; the main repo has its tag):
+# what isn't is left pending, so the runs below try it again (an old run could publish the installer and
+# then fail on the website).
+migrate_state() {
+  local version="$1" live="$2" source="$3" released
+  released=$(state released)
   stat -f %m "$STATE/released" >"$STATE/released-at" 2>/dev/null || date +%s >"$STATE/released-at"
-  [[ -f "$STATE/source-released" ]] || state released >"$STATE/source-released"
-  [[ -f "$STATE/site-published" ]] || state released >"$STATE/site-published"
-fi
+  if [[ ! -f "$STATE/source-released" ]]; then
+    if [[ "$source" == "yes" ]]; then echo "$released" >"$STATE/source-released"
+    else say "the main repo has no release of $version yet: it is made on this run"; fi
+  fi
+  if [[ ! -f "$STATE/site-published" ]]; then
+    if [[ -n "$live" && "$live" == "$version" ]]; then echo "$released" >"$STATE/site-published"
+    else say "the download page is on ${live:-an unknown version}, not $version: it is published on this run"; fi
+  fi
+}
 
 # Move a clean copy to `NEW` and bring its engine environment and node modules up to date.
 # Node modules are installed without running the packages' own install scripts (nothing the build uses
@@ -322,11 +321,19 @@ capture_site() {
 # screens (ui/) or the capture changed since they were last taken. Only a change is committed.
 publish_site() {
   local released="$1" version="$2"
-  [[ -d "$STATE/site" ]] || return 0
+  if [[ ! -d "$STATE/site" ]]; then
+    # a release made before its website files were kept (state/site): the site/ of the commit it was
+    # built from, and the latest.json published with it
+    rm -rf "$STATE/site.new" && mkdir -p "$STATE/site.new" \
+      && git -C "$BUILD" archive "$released" site | tar -x -C "$STATE/site.new" --strip-components 1 \
+      && retry 3 20 gh release download "v$version" --repo "$RELEASES" --pattern latest.json --dir "$STATE/site.new" --clobber \
+      && mv "$STATE/site.new" "$STATE/site" \
+      || { rm -rf "$STATE/site.new"; say "the website's files for $version couldn't be gathered"; return 1; }
+  fi
   if [[ ! -d "$PAGES/.git" ]]; then retry 3 20 git clone -q "https://github.com/$RELEASES.git" "$PAGES" || return 1; fi
   retry 3 20 git -C "$PAGES" pull -q --ff-only || return 1
   mkdir -p "$PAGES/docs/shots" || return 1
-  rsync -a --delete --exclude .nojekyll --exclude shots/ "$STATE/site/" "$PAGES/docs/" || return 1
+  rsync -a --checksum --delete --exclude .nojekyll --exclude shots/ "$STATE/site/" "$PAGES/docs/" || return 1  # by content: a latest.json of the same size and second is still new
   rsync -a --ignore-existing "$STATE/site/shots/" "$PAGES/docs/shots/" || return 1
   touch "$PAGES/docs/.nojekyll" || return 1
   if [[ ! -f "$ROOT/demo.json" ]]; then
@@ -345,6 +352,38 @@ publish_site() {
   # also sends a commit an earlier run made but couldn't push
   retry 3 20 git -C "$PAGES" push -q origin HEAD
 }
+
+# the tests (desktop/test/release-auto.test.js) load the functions above and stop here: nothing below runs
+if [[ "${MULTICUT_AUTO_RELEASE_LIB:-}" == "1" ]]; then return 0 2>/dev/null || exit 0; fi
+
+mkdir -p "$STATE"
+rotate_log "$LOG" "$LOG_MAX_BYTES"
+exec >>"$LOG" 2>&1
+
+# one run at a time (a release takes several minutes; launchd starts the next tick regardless)
+if ! mkdir "$STATE/lock" 2>/dev/null; then
+  pid=$(cat "$STATE/lock/pid" 2>/dev/null || true)
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then exit 0; fi
+  rm -rf "$STATE/lock" && mkdir "$STATE/lock" || exit 0
+fi
+echo $$ >"$STATE/lock/pid"
+cleanup() {
+  # the demo engine never outlives this run, however it ends
+  if [[ -n "$CAPTURE_EPID" ]]; then kill "$CAPTURE_EPID" 2>/dev/null; wait "$CAPTURE_EPID" 2>/dev/null; fi
+  rm -rf "$STATE/lock"
+}
+trap cleanup EXIT
+
+[[ -d "$BUILD" && -d "$APPDIR" ]] || { say "not set up: run desktop/scripts/setup-auto-release.sh"; exit 1; }
+
+git -C "$BUILD" fetch -q origin main || { say "fetch failed (offline?)"; exit 0; }
+NEW=$(git -C "$BUILD" rev-parse origin/main)
+COUNT=$(git -C "$BUILD" rev-list --count "$NEW")
+VERSION="0.1.$COUNT"
+
+if needs_migration; then
+  migrate_state "$(version_of "$(state released)")" "$(live_site_version)" "$(source_has_release "$(version_of "$(state released)")")"
+fi
 
 # ---- 1. the shared installer ---------------------------------------------------------------------------
 WHY=$(release_due "$NEW" "$(state released)" "$(state failed)" "$(state released-at)" "$(date +%s)" "$RELEASE_EVERY_HOURS" "$FORCE")
