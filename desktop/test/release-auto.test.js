@@ -141,3 +141,76 @@ test("the log is set aside once it passes its size, and one old log is kept", ()
     rotate_log "$log" 5; echo "missing: $?"`);
   assert.deepEqual(r.out.split("\n"), ["small: 0123456789 / old", "big: moved / 0123456789", "missing: 0"]);
 });
+
+test("an old setup's first run marks the website and the main repo's release out only when they are", () => {
+  const run = (live, source, pre = "") => sh(`
+    mkdir -p "$STATE"; echo abc >"$STATE/released"; ${pre}
+    needs_migration && echo "needs: yes"
+    migrate_state 0.1.491 "${live}" ${source}
+    needs_migration || echo "needs: no"
+    echo "site=$(cat "$STATE/site-published" 2>/dev/null || echo pending) source=$(cat "$STATE/source-released" 2>/dev/null || echo pending) at=$([[ -s "$STATE/released-at" ]] && echo set)"`).out.split("\n");
+  // the release went out but the website failed (the page still on the one before): both stay pending where not out
+  assert.deepEqual(run("0.1.488", "no").filter((l) => !l.startsWith("[")), ["needs: yes", "needs: no", "site=pending source=pending at=set"]);
+  assert.deepEqual(run("0.1.488", "yes").slice(-1), ["site=pending source=abc at=set"]);
+  // the page couldn't be read: not taken as out
+  assert.deepEqual(run("", "yes").slice(-1), ["site=pending source=abc at=set"]);
+  // everything really is out: nothing is done again
+  assert.deepEqual(run("0.1.491", "yes"), ["needs: yes", "needs: no", "site=abc source=abc at=set"]);
+  // a record that is already there is kept
+  assert.deepEqual(run("0.1.488", "no", `echo old >"$STATE/site-published"`).slice(-1), ["site=old source=pending at=set"]);
+  // what's pending is said in the log
+  assert.ok(run("0.1.488", "no").some((l) => /download page is on 0\.1\.488, not 0\.1\.491/.test(l)));
+});
+
+test("a set-up with its release-at record needs no migration; one never released needs none", () => {
+  assert.equal(sh(`mkdir -p "$STATE"; echo abc >"$STATE/released"; echo 1 >"$STATE/released-at"; needs_migration; echo $?`).out, "1");
+  assert.equal(sh(`needs_migration; echo $?`).out, "1");
+});
+
+test("the website goes out with the new latest.json even when its images can't be taken", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-site-"));
+  const r = sh(`
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
+    g() { git -c commit.gpgsign=false -c init.defaultBranch=main "$@"; }
+    sleep() { :; }  # retries without pauses
+    # the releases repo (its docs/ is the page), with the last release's page and images
+    g init -q --bare -b main "$HOME/remote.git"
+    g clone -q "$HOME/remote.git" "$HOME/seed" 2>/dev/null; mkdir -p "$HOME/seed/docs/shots"
+    echo '{"version":"0.1.488"}' >"$HOME/seed/docs/latest.json"; echo old-shot >"$HOME/seed/docs/shots/cuts.jpg"
+    g -C "$HOME/seed" add -A; g -C "$HOME/seed" commit -qm seed; g -C "$HOME/seed" push -q origin HEAD:main
+    g clone -q "$HOME/remote.git" "$PAGES"
+    # the build copy on the released commit, a demo copy, and this release's website files
+    g init -q -b main "$BUILD"; echo x >"$BUILD/f"; g -C "$BUILD" add -A; g -C "$BUILD" commit -qm r
+    released=$(git -C "$BUILD" rev-parse HEAD)
+    echo '{"project":"p"}' >"$ROOT/demo.json"
+    mkdir -p "$STATE/site/shots"; echo '<html>' >"$STATE/site/index.html"; echo '{"version":"0.1.491"}' >"$STATE/site/latest.json"
+    capture_site() { echo "capture ran"; return 1; }  # the demo engine answered 409, say
+    publish_site "$released" 0.1.491; echo "published: $?"
+    git -C "$HOME/remote.git" show main:docs/latest.json
+    git -C "$HOME/remote.git" show main:docs/shots/cuts.jpg
+    [[ -f "$STATE/shots-taken" ]] && echo "shots-taken written" || echo "shots-taken not written"`, home);
+  assert.match(r.out, /capture ran/);
+  assert.match(r.out, /images weren't retaken \(the last ones stand\)/);
+  assert.match(r.out, /published: 0/, r.err);
+  assert.match(r.out, /\{"version":"0\.1\.491"\}/, "the new latest.json is on the page");
+  assert.match(r.out, /^old-shot$/m, "the last images stand");
+  assert.match(r.out, /shots-taken not written/, "the images are tried again next time");
+});
+
+test("a release from before its website files were kept: they come from its commit and its published latest.json", () => {
+  const r = sh(`
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
+    g() { git -c commit.gpgsign=false "$@"; }
+    sleep() { :; }
+    g init -q --bare -b main "$HOME/remote.git"; g clone -q "$HOME/remote.git" "$PAGES" 2>/dev/null
+    g init -q -b main "$BUILD"; mkdir -p "$BUILD/site/shots"; echo jpg >"$BUILD/site/shots/cuts.jpg"; echo '<html>491' >"$BUILD/site/index.html"; g -C "$BUILD" add -A; g -C "$BUILD" commit -qm r
+    released=$(git -C "$BUILD" rev-parse HEAD)
+    echo '<html>later' >"$BUILD/site/index.html"  # the build copy's files aren't what was released
+    gh() { echo "gh $*" >&2; local d; while [[ $# -gt 0 ]]; do [[ "$1" == --dir ]] && d="$2"; shift; done; echo '{"version":"0.1.491"}' >"$d/latest.json"; }
+    git() { if [[ "$*" == *" pull "* ]]; then return 0; fi; command git "$@"; }  # an empty releases repo has nothing to pull
+    publish_site "$released" 0.1.491; echo "published: $?"
+    cat "$PAGES/docs/index.html" "$PAGES/docs/latest.json"`);
+  assert.match(r.out, /published: 0/, r.err);
+  assert.match(r.out, /<html>491\n\{"version":"0\.1\.491"\}/);
+  assert.match(r.err, /gh release download v0\.1\.491 --repo Aaron-Wickham\/multicut-releases --pattern latest\.json/);
+});

@@ -188,6 +188,8 @@ marked failed: the release starts again on the next run, up to four runs. The ma
 release and the website have their own state (`~/.multicut/state/source-released`, `site-published`):
 if one doesn't go through, the installer is still out, and that one step is tried again on every run
 until it has, from the files kept at release time (`state/site`), without building anything again.
+A setup from before these records existed counts each as done only when it really is: the live
+`latest.json` on the download page says the released version, and the main repo has its tag.
 
 **One set of notes, everywhere**: one item per change that reached main since the last release
 (`scripts/release-notes.js`). For a pull request, merged or squashed: its description's `Release note:`
@@ -253,7 +255,11 @@ trackers from other sites, and a strict content security policy).
   `docs/` (GitHub Pages). The images there stay as they are unless `ui/` or the capture scripts changed
   since they were last taken (so a release that only touched the engine adds nothing to that repo); then
   they are retaken from that release's app on the demo copy, into a folder of their own first, and
-  replace the old ones only when all of them were taken. The demo engine runs on port 8798
+  replace the old ones only when all of them were taken. The capture first waits (up to 10 minutes,
+  logging its progress) for the demo set's analysis to be current and finished: a fresh engine redoes it
+  after an analysis change, and the set can't be edited meanwhile (a 409, waited out and tried again).
+  A capture that fails never holds the page back: it goes out with the new `latest.json` and notes and
+  the last images, and the images are tried again on the next release. The demo engine runs on port 8798
   (`MULTICUT_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
   `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.multicut/demo`
   (its proxies linked, read-only; `~/.setcut` is never touched) and run it again to refresh the copy.
