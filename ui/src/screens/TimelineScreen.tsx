@@ -56,6 +56,7 @@ import { plural } from "../lib/editPanel";
 import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
+import { WaitingSync } from "../components/IssueList";
 import Transport, { type VideoView } from "../components/Transport";
 import { LayoutPicker, SideRail, SideSlot, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
@@ -931,7 +932,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     setEditSel((sel) => {
       if (sel?.kind !== "shot") return sel;
       const at = shotAt(shotsNow.current, by === "end" ? sel.end - 1e-6 : sel.start + 1e-6);
-      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at) : sel;
+      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at, shotsNow.current) : sel;
     });
   }, [opTick]);
   // a refused or failed op ticks nothing: the next op follows the cut's start again, and a held edge goes back
@@ -1206,7 +1207,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           const to = cutTarget(k.shots, now, dir);
           return act(() => {
             if (!to) return;
-            k.selectShots(shotSelection(to));
+            k.selectShots(shotSelection(to, k.shots));
             k.seekTo(to.start);
           });
         }
@@ -1441,12 +1442,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       menu={editMenu}
       onRetryLoad={retryEdit}
       ladder={ladder}
+      onJump={seekTo}
     />
   ) : null;
   const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot } | null>(null);
   const openShotMenu = useCallback(
     (shot: Shot, x: number, y: number) => {
-      selectShots(shotSelection(shot));
+      selectShots(shotSelection(shot, shotsNow.current));
       setShotMenu({ x, y, shot });
     },
     [selectShots],
@@ -1678,7 +1680,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               {`▶ Watch drop ${watchK + 1}`}
             </Button>
           ) : undefined,
-          editView.edit ? continueTo("motion", "Motion") : undefined,
+          <>
+            <WaitingSync projectId={project.id} n={editView.waiting_sync ?? 0} />
+            {editView.edit ? continueTo("motion", "Motion") : null}
+          </>,
         )
       : null;
   const motionStrip =
@@ -1836,7 +1841,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     : undefined;
   const exportPanel = exportOn ? (
-    <ExportPanel project={project} exp={exportHook} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
+    <ExportPanel project={project} exp={exportHook} onJump={seekTo} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =

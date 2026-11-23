@@ -486,9 +486,12 @@ def anchors_of(people: Mapping[str, object]) -> dict[str, tuple[float, float]]:
 
 def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings,
                   cams: Mapping[str, float] | None = None, *, dj: Mapping[str, tuple[float, float]] | None = None,
-                  roles: Mapping[str, str] | None = None) -> list[Shot]:
+                  roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None) -> list[Shot]:
     """`cams`: each camera's zoom multiplier (project.models.camera_zoom); a camera not in it takes 1.
-    `dj`: recording id -> where the DJ stands (`anchors_of`), for the aim; `roles`: camera id -> role, for the pans."""
+    `dj`: recording id -> where the DJ stands (`anchors_of`), for the aim; `roles`: camera id -> role, for the pans.
+    `caps`: each camera's largest scale (setcut.edit.guard.zoom_caps: never past its own pixels); every
+    Motion event of its cuts is held under it (the window kept inside the picture), and one left with no
+    zoom at all is dropped. A camera not in it has no cap."""
     runs = _runs(shots)
     whole = [shots[k].model_copy(update={"end": shots[k + n - 1].end}) for k, n in runs]
     p = _Placer(whole, a, fx, cams or {}, bars, dj or {}, roles or {})
@@ -496,6 +499,9 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
         p.motion()
         for s in p.out:
             s.effects.sort(key=lambda e: (e.start, e.kind))
+            cap = (caps or {}).get(s.camera_id) if s.camera_id is not None else None
+            if cap is not None:
+                s.effects = [x for e in s.effects if (x := capped(e, cap)) is not None]
     out: list[Shot] = []
     for (k, n), w in zip(runs, p.out):
         if n == 1:
@@ -506,6 +512,28 @@ def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeature
                 "effects": [x for e in w.effects if (x := _clip(e, piece.start, piece.end)) is not None],
                 "zoom_dir": w.zoom_dir}, deep=True))
     return out
+
+
+def capped(e: ShotEffect, cap: float) -> ShotEffect | None:
+    """`e` with its scale held at or under `cap` (and the window inside the picture); None when that leaves
+    a Motion event with no zoom left."""
+    if e.kind != "motion" or e.scale_from is None or e.scale_to is None:
+        return e
+    if max([e.scale_from, e.scale_to, *(k.scale for k in e.keys or [])]) <= cap + 1e-9:
+        return e
+    if cap <= 1.0 + 1e-9:
+        return None
+    if e.keys:
+        keys = []
+        for k in e.keys:
+            sc = min(k.scale, cap)
+            half = 0.5 / sc
+            keys.append(k.model_copy(update={"scale": sc, "x": min(max(k.x, half), 1 - half),
+                                             "y": min(max(k.y, half), 1 - half)}))
+        return e.model_copy(update={"keys": keys, "scale_from": keys[0].scale, "scale_to": keys[-1].scale,
+                                    "amount": min(e.amount, max(k.scale for k in keys) - 1.0)})
+    a0, a1 = min(e.scale_from, cap), min(e.scale_to, cap)
+    return e.model_copy(update={"scale_from": a0, "scale_to": a1, "amount": min(e.amount, max(a0, a1) - 1.0)})
 
 
 def _runs(shots: list[Shot]) -> list[tuple[int, int]]:
@@ -551,8 +579,8 @@ def _clip(e: ShotEffect, t0: float, t1: float) -> ShotEffect | None:
 
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot],
                  cams: Mapping[str, float] | None = None, *, dj: Mapping[str, tuple[float, float]] | None = None,
-                 roles: Mapping[str, str] | None = None) -> str:
-    """sha256 over everything placement reads: drops, parts, song bounds and grid, each bar's kick and loudness,
+                 roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None) -> str:
+    """sha256 over everything placement reads (each camera's zoom cap too): drops, parts, song bounds and grid, each bar's kick and loudness,
     settings, each camera's zoom and role, where the DJ stands per recording and, per shot, its edges, camera
     and recording, its own Motion (none, or on and strength), its lock and kept direction, whether it is a held
     frame, whether it is a later piece of a split cut and whether it carries on the shot before ("continue"). Taken over the shots as placed (the
@@ -585,4 +613,6 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
     h.update(b"".join(f"{k}:{v!r};".encode() for k, v in sorted((cams or {}).items())))
     h.update(b"".join(f"{k}:{v};".encode() for k, v in sorted((roles or {}).items())))
     h.update(b"".join(f"{k}:{v[0]!r},{v[1]!r};".encode() for k, v in sorted((dj or {}).items())))
+    if caps:
+        h.update(b"caps|" + b"".join(f"{k}:{v!r};".encode() for k, v in sorted(caps.items())))
     return h.hexdigest()

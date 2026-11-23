@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from setcut.analysis.effective import EffectiveAnalysis
 from setcut.edit.cadence import confirmed_matters
 from setcut.edit.footage import PLACED
+from setcut.edit.guard import confirmed, in_full_set
 from setcut.edit.models import Edit
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import EditSettings, KindOverride, PartOverride, Project, SongOverride
@@ -205,6 +206,11 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
             va = videos.get(rec.id)
             placed.append([cam.id, rec.id, rec.duration_s, sync.offset_s, sync.drift_ppm, sync.nudge_s,
                            va.proxy_mtime_ns if va is not None else None])
+            # left out of the automatic edit (setcut.edit.guard): only then, so other edits keep their hash
+            if not confirmed(project, rec):
+                placed[-1].append("waits")
+            elif not in_full_set(project, cam):
+                placed[-1].append("not_in_full_set")
     song_start = {s.id: s.start for s in a.songs}
     kicks = a.kick_cuts
     if kicks is not None and window is not None:

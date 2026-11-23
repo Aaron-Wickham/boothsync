@@ -186,6 +186,20 @@ describe("Import screen", () => {
     expect(roleTag(c)).toHaveAccessibleName("Crowd");
   });
 
+  it("a portrait camera has a Use in the full set switch, off until turned on; a landscape one has none", async () => {
+    const phone = rec("r3", { media: [{ ...media("/x/IMG_0001.MOV"), width: 1080, height: 1920, aspect_label: "9:16" }] });
+    a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Phone", [phone], "c3")] }));
+    a.patchCamera.mockResolvedValue(cam("Phone", [phone], "c3"));
+    renderScreen();
+    const c = within(await screen.findByRole("region", { name: "Phone" }));
+    const sw = c.getByRole("switch", { name: "Use in the full set" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(c.getByText("Its shape doesn't fit the set. Clips still use it.")).toBeInTheDocument();
+    await userEvent.click(sw);
+    expect(a.patchCamera).toHaveBeenCalledWith("p1", "c3", { full_set: true });
+    expect(within(screen.getByRole("region", { name: "Cam 1" })).queryByRole("switch", { name: "Use in the full set" })).toBeNull();
+  });
+
   it("reverts the role and says why when saving fails", async () => {
     a.patchCamera.mockRejectedValue(new ApiError(500, "boom", "disk full"));
     renderScreen();

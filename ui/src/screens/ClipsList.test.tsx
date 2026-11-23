@@ -208,10 +208,12 @@ describe("the Clips list", () => {
   });
 
   it("Add a clip for every drop (a plain button in the head once there are clips) sends one op and says what it added", async () => {
-    a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
+    // the clips arrive after the panel is on screen (as on a slow runner): the head counts them once they are in
+    a.getClips.mockImplementation(() => new Promise((r) => setTimeout(() => r({ clips: [clip("c", 600)] }), 30)));
     a.patchClips.mockResolvedValue(result([clip("c", 600), clip("n1", 394), clip("n2", 1000)], ["n1", "n2"]));
     renderAt("/p/p1/clips");
     const p = await panel();
+    await p.findByRole("listitem", { name: "Clip c" }); // loaded: the panel itself is on screen before its clips
     expect(p.getByText("1")).toBeInTheDocument(); // the head counts the clips
     // one rare action: a plain quiet button in the head, not a ⋯ menu of one (and not the amber one)
     expect(p.queryByRole("button", { name: "Clips actions" })).toBeNull();

@@ -258,6 +258,8 @@ export interface CameraPatch {
   role?: Role;
   motion?: Motion;
   zoom?: CameraZoom;
+  /** "Use in the full set" for a portrait or odd-shaped camera */
+  full_set?: boolean;
 }
 
 /** Events pushed over /ws. */
@@ -1316,4 +1318,48 @@ export interface MusicTrack {
   heard_spans: [number, number][];
   file: string | null;
   file_hint: string | null;
+}
+
+/** One thing the continuity check (engine edit/continuity.py) found in the final cut: show `text` as sent. */
+export type IssueKind =
+  | "same_camera"
+  | "jump"
+  | "sliver"
+  | "edge_frames"
+  | "bad_frames"
+  | "held_frame"
+  | "unsynced"
+  | "soft_zoom"
+  | "odd_aspect"
+  | "frame_rate";
+
+export interface Issue {
+  kind: IssueKind;
+  /** master seconds: where the playhead jumps */
+  t: number;
+  end: number;
+  /** one short line */
+  text: string;
+  camera_id: string | null;
+}
+
+export interface EditView {
+  /** what the continuity check found in this edit (none: nothing to look at) */
+  issues?: Issue[];
+  /** recordings left out of the automatic edit until they are synced or confirmed */
+  waiting_sync?: number;
+}
+
+export interface ExportView {
+  issues?: Issue[];
+}
+
+export interface ColourView {
+  /** the cameras look clearly different while Match colour is off */
+  suggest?: boolean;
+}
+
+export interface Camera {
+  /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
+  full_set?: boolean | null;
 }

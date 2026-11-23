@@ -317,3 +317,47 @@ describe("marks on the rows", () => {
     expect(within(cut3).getByTestId("style-mark")).toHaveTextContent("◎");
   });
 });
+
+describe("a cut over two files of its camera", () => {
+  const withPiece = () => [...SHOTS.slice(0, 5), shot(900, 1000, "c2", { part_id: "p5" }), shot(1000, 1100, "c2", { part_id: "p5", cut: "continue" }), SHOTS[6]];
+  it("selecting either piece highlights the whole shot", async () => {
+    state = { ...state, shots: withPiece() };
+    renderScreen();
+    await editLane();
+    await press(525); // t = 1050: the second piece
+    const lane = within(await editLane());
+    await waitFor(() => expect(lane.getByRole("button", { name: /^Cut 6, .*selected\.$/ })).toBeInTheDocument());
+    expect(lane.getByRole("button", { name: /^Cut 6 continued, .*selected\.$/ })).toBeInTheDocument();
+    await press(460); // t = 920: the first piece
+    await waitFor(() => expect(lane.getByRole("button", { name: /^Cut 6 continued, .*selected\.$/ })).toBeInTheDocument());
+    expect(lane.getByRole("button", { name: /^Cut 6, .*selected\.$/ })).toBeInTheDocument();
+  });
+});
+
+describe("Cuts: things to look at and recordings waiting for sync", () => {
+  it("lists what the continuity check found in the panel; a row jumps the playhead there", async () => {
+    a.getEdit.mockImplementation(async () => ({
+      ...viewNow(),
+      issues: [{ kind: "sliver" as const, t: 600, end: 600.3, text: "A cut too short to see.", camera_id: "c1" }],
+    }));
+    renderScreen();
+    const p = await cutsPanel();
+    expect(await p.findByRole("heading", { name: "1 thing to look at" })).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "10:00 A cut too short to see." }));
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Playhead" })).toHaveAttribute("aria-valuenow", "600"));
+  });
+
+  it("the strip says how many recordings wait for sync, with a link to Sync", async () => {
+    a.getEdit.mockImplementation(async () => ({ ...viewNow(), waiting_sync: 2 }));
+    renderScreen();
+    const strip = within(await screen.findByRole("region", { name: "Next step" }));
+    expect(await strip.findByText(/2 recordings wait for sync\./)).toBeInTheDocument();
+    expect(strip.getByRole("link", { name: "Sync" })).toHaveAttribute("href", "/p/p1/sync");
+  });
+
+  it("nothing waits: no line", async () => {
+    renderScreen();
+    await cutsPanel();
+    expect(screen.queryByText(/wait for sync/)).toBeNull();
+  });
+});

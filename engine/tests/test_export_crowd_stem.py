@@ -32,7 +32,8 @@ def _rec(rid, files):
 
 
 def _sync(offset, drift=0.0):
-    return SyncResult(offset_s=offset, drift_ppm=drift, confidence=0.9, status="ok")
+    # confirmed (decision_rev): a recording under 5 s is in the crowd sound only once confirmed (setcut.edit.guard)
+    return SyncResult(offset_s=offset, drift_ppm=drift, confidence=0.9, status="ok", decision_rev=1)
 
 
 def _project(recs, syncs):

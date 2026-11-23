@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Switch } from "../ui/Switch";
+import { oddShape } from "../lib/cameraShape";
 import { api } from "../api/client";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError, plainImportError } from "../lib/errors";
@@ -291,6 +293,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   }
 
   const roles = roleOptions(project);
+  const odd = oddShape(project, camera);
   const recs = camera.recordings;
   const total = recs.reduce((s, r) => s + r.duration_s, 0);
   const importJob = latestJob(jobs, "import", camera.id);
@@ -407,6 +410,12 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           />
         )}
       </div>
+      {odd && (
+        <div className="cam-body cam-full-set stack-tight">
+          <Switch label="Use in the full set" checked={view.full_set === true} disabled={readOnly} onChange={() => void save({ full_set: view.full_set !== true }, "full set switch")} />
+          {view.full_set !== true && <p className="muted hint">Its shape doesn't fit the set. Clips still use it.</p>}
+        </div>
+      )}
       {saveError && (
         <p className="field-error cam-body" role="alert">
           {saveError}

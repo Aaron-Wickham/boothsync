@@ -152,6 +152,19 @@ def _unreadable(project_id: str, exc: ValueError) -> ApiError:
                           "detail": f"This project's file can't be read: {exc}"})
 
 
+def rate_lines(p: Project) -> None:
+    """Each recording's frame-rate line (setcut.edit.guard.rate_warning) against the project's rate as it
+    is now: a camera whose rate is neither the set's nor a clean multiple of it says so."""
+    from setcut.edit.guard import RATE_PREFIX, rate_warning
+    from setcut.sync.service import default_project_fps
+
+    pfps = p.settings.fps or default_project_fps(p)
+    for c in p.cameras:
+        for r in c.recordings:
+            line = rate_warning(r, pfps)
+            r.warnings = [w for w in r.warnings if not w.startswith(RATE_PREFIX)] + ([line] if line else [])
+
+
 class Services:
     def __init__(self, store: ProjectStore, jobs: JobQueue):
         self.store = store
@@ -900,6 +913,7 @@ class Services:
             known = {r.id for c in p.cameras for r in c.recordings}
             new = [r for r in recordings if r.id not in known]
             cam.recordings.extend(new)
+            rate_lines(p)
             return new
 
         progress(0.95, "Saving project")

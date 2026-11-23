@@ -100,15 +100,13 @@ describe("followPath", () => {
     expect(new Set(path.map(([, x]) => x))).toEqual(new Set([0.3]));
   });
 
-  it("lost while moving: holds after a second", () => {
+  it("lost while moving: finishes the move where the DJ was last seen, then holds", () => {
     // walks 0.3 -> 0.7 from 1 s, last seen at 1.75 s, then nobody for 10 s
     const samples = [...fill(4, one(0.3)), ...[0.4, 0.5, 0.6, 0.7].map((x) => one(x)), ...fill(40, [] as PeopleBox[])];
     const path = followPath(samples, RATE, 0, 11, 0.3, W, H, zoom1);
-    const movedAt = path.slice(1).filter(([, x], k) => x !== path[k][1]).map(([t]) => t);
-    close(Math.max(...movedAt), 2.75); // kept going for 1 s after the last sighting, then held
-    // eased: from rest it gains ACCEL x a step each step (0.075 / s, then MAX_SPEED), 8 steps of 0.25 s
-    close(path[path.length - 1][1], 0.3 + 0.25 * (0.3 * 0.25 + 7 * 0.15));
-    expect(path[path.length - 1][1]).toBeLessThan(0.7);
+    close(path[path.length - 1][1], 0.7); // held at the last-seen spot, not part way
+    const end = path.findIndex(([, x]) => Math.abs(x - 0.7) < 1e-9);
+    expect(path.slice(end).every(([, x]) => Math.abs(x - 0.7) < 1e-9)).toBe(true);
   });
 
   it("takes the DJ again after a long loss", () => {

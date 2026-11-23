@@ -4,6 +4,7 @@
  * the video like the Cuts and Motion panels. Once a file is written its foot is the hand-off to Premiere (ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
+import { IssueList } from "./IssueList";
 import { Icon } from "../ui/Icon";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -67,6 +68,8 @@ export function ErrorLine({ words, className }: { words: ErrorWords; className: 
 export interface ExportPanelProps {
   project: Project;
   exp: ExportHook;
+  /** the playhead to a moment (a row of "things to look at") */
+  onJump?: (t: number) => void;
   /** ▶ Play the intro / outro: the screen plays the engine's mix and fades the picture with it (lib/useFadePreview). */
   onPlay?: (which: FadePreview) => void;
   /** the preview playing now, if any: its button reads "■ Stop" */
@@ -466,7 +469,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
-export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
+export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -641,6 +644,7 @@ export function ExportPanel({ project, exp, onPlay = noop, playing = null, onHea
               Keep the crowd folder with this file.
             </p>
           )}
+          <IssueList issues={view.issues} onJump={onJump} />
           <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
           {failed && <ErrorLine className="notice error" words={failed} />}
           {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}

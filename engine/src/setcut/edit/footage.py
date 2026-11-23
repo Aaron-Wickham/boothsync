@@ -54,6 +54,7 @@ class CamTrack:
     _cum_breaks: np.ndarray = field(default_factory=lambda: np.zeros(1, dtype=np.int64))
     movement: np.ndarray | None = None  # float 0-1 per beat, NaN unmeasured (None: nothing measured)
     present: np.ndarray | None = None  # DJ in frame 0-1 per beat, NaN not looked for (None: never)
+    shake: np.ndarray | None = None  # mean camera shake (px per frame) per beat, NaN unmeasured (None: never)
 
 
 def recording_spans(project: Project) -> dict[str, tuple[float, float]]:
@@ -138,8 +139,11 @@ def _quality(v: VideoAnalysis, sharp_pool: np.ndarray) -> np.ndarray:
 def footage_tracks(
     project: Project, videos: dict[str, VideoAnalysis | None], beat_times: np.ndarray,
     people: dict | None = None,
+    allowed: set[str] | frozenset[str] | None = None,
 ) -> list[CamTrack]:
-    """`people`: recording id -> PeopleAnalysis for the cameras in PERSON_ROLES (missing = not checked)."""
+    """`people`: recording id -> PeopleAnalysis for the cameras in PERSON_ROLES (missing = not checked).
+    `allowed`: only these recordings (the automatic edit's, setcut.edit.guard.auto_recordings); a camera
+    with none of them gets no track. None = every placed recording."""
     beats = np.asarray(beat_times, dtype=float)
     n = len(beats)
     if n > 1:
@@ -154,9 +158,11 @@ def footage_tracks(
         placed = []
         for rec in cam.recordings:
             sync = project.sync.get(rec.id)
-            if sync is not None and sync.status in PLACED:
+            if sync is not None and sync.status in PLACED and (allowed is None or rec.id in allowed):
                 placed.append((to_master(sync, 0.0), to_master(sync, rec.duration_s), rec, sync))
         placed.sort(key=lambda p: p[0])
+        if allowed is not None and not placed:
+            continue
         w = SHAKE_WEIGHT.get(cam.motion, FIXED_SHAKE_W)
 
         # Normalisation pool: this camera's own usable samples, across its recordings.
@@ -170,6 +176,7 @@ def footage_tracks(
         pq = np.concatenate(pool_q) if pool_q else np.zeros(0)
         movement = np.full(n, np.nan)
         present = np.full(n, np.nan)
+        shake = np.full(n, np.nan)
 
         rec_at: list[str | None] = [None] * n
         covered = np.zeros(n, dtype=bool)
@@ -197,6 +204,7 @@ def footage_tracks(
             sa = np.where(us, sa, 0.0)
             cu, ca = _prefix(us.astype(float)), _prefix(sa)
             cm = _prefix(np.where(us, mn, 0.0))
+            ck = _prefix(np.where(us, np.nan_to_num(sh), 0.0))
             m = len(us)
             k = 1.0 + sync.drift_ppm * 1e-6
             off = sync.offset_s + sync.nudge_s
@@ -211,6 +219,7 @@ def footage_tracks(
             ufrac[idx] = uc / cnt
             alive[idx] = np.where(uc > 0, (ca[np.minimum(s1, m)] - ca[np.minimum(s0, m)]) / np.maximum(uc, 1.0), 0.0)
             movement[idx] = np.where(uc > 0, (cm[np.minimum(s1, m)] - cm[np.minimum(s0, m)]) / np.maximum(uc, 1.0), np.nan)
+            shake[idx] = np.where(uc > 0, (ck[np.minimum(s1, m)] - ck[np.minimum(s0, m)]) / np.maximum(uc, 1.0), np.nan)
             pa = (people or {}).get(rec.id)
             if pa is not None and pa.samples:
                 pr = _presence(pa, r0, r1, cam.role if cam.role in PERSON_ROLES else "booth")
@@ -229,6 +238,7 @@ def footage_tracks(
             _cum_usable=_prefix(np.where(covered, ufrac, 0.0)), _cum_breaks=_prefix(breaks.astype(float)),
             movement=movement if not np.isnan(movement).all() else None,
             present=present if not np.isnan(present).all() else None,
+            shake=shake if not np.isnan(shake).all() else None,
         ))
     return tracks
 

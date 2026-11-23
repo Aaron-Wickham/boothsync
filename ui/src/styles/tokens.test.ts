@@ -194,3 +194,17 @@ describe("Booth tokens", () => {
     }
   });
 });
+
+describe("clip names on the tiles", () => {
+  test("wrap to at most two lines, never cut to one line with …", () => {
+    const panelsCss = read("./panels.css");
+    const rule = panelsCss.match(/([^{}]*\.clip-tile \.clip-name\.clamp[^{}]*)\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    const body = rule![2].replace(/\s+/g, " ");
+    expect(body).toContain("white-space: normal");
+    expect(body).toContain("-webkit-line-clamp: 2");
+    expect(body).toContain("text-overflow: clip");
+    // the tile's name carries the clamp class the rule needs
+    expect(read("../components/ClipList.tsx")).toContain('className="clip-name clamp"');
+  });
+});

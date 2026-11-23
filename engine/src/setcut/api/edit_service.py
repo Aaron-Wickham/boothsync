@@ -9,7 +9,7 @@ import os
 import secrets
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
@@ -22,7 +22,8 @@ from setcut.analysis.store import is_current
 from setcut.api import clip_edit_ops as clip_ops
 from setcut.api.clip_edit_ops import GROUP_FLAGS, Refused, SetFramingOp, SetSpanOp, fit_footage
 from setcut.api.services import ApiError, Services
-from setcut.edit import store
+from setcut.edit import guard, store
+from setcut.edit.continuity import check_edit
 from setcut.edit.clip_edit import clip_inputs_hash
 from setcut.edit.effects import anchors_of, effects_hash, place_effects
 from setcut.edit.picture import ensure_picture
@@ -97,8 +98,11 @@ def _people(c) -> dict:
     return out
 
 def _look(c) -> dict:
-    """What Motion's styles read besides the settings: where the DJ stands per recording, each camera's role."""
-    return {"dj": anchors_of(_people(c)), "roles": {cam.id: cam.role for cam in c.project.cameras}}
+    """What Motion's styles read besides the settings: where the DJ stands per recording, each camera's role,
+    and each camera's zoom cap (never past its own pixels in the sequence: setcut.edit.guard)."""
+    seq = guard.SEQ_SIZE_CLIP if c.clip_id is not None else None
+    return {"dj": anchors_of(_people(c)), "roles": {cam.id: cam.role for cam in c.project.cameras},
+            "caps": guard.zoom_caps(c.project, seq)}
 
 
 class InvalidOp(Exception):
@@ -110,8 +114,10 @@ class InvalidOp(Exception):
 
 
 LAST_CUT = "That's the last cut."
-NEXT_SHORT = "The next cut would be shorter than a beat."
-PREV_SHORT = "The cut before would be shorter than a beat."
+NEXT_SHORT = "The next cut would be shorter than 2 beats."
+PREV_SHORT = "The cut before would be shorter than 2 beats."
+MIN_HAND = 2  # beats: a cut set by hand is at least this long (setcut.edit.picture: no slivers)
+LENGTH_SHORT = "A cut is at least 2 beats."
 CROSS_SONG = "A cut can't cross into the next song."
 SPLIT_SHORT = "Too short to split."
 SPLIT_ONE_CAMERA = "Only this camera has picture there: a cut would jump the same camera."
@@ -219,6 +225,10 @@ class Ctx:
     span: tuple[float, float] = (0.0, 0.0)
     clip_id: str | None = None
     legacy: str = ""  # `hash` as made before the drop, part and song ids left it (store.is_current)
+    # what the automatic edit may use (setcut.edit.guard): the confirmed recordings (the full set's leave
+    # odd-shaped cameras out), and every recording's bad picture (start-up and stop frames, unusable footage)
+    auto: dict[str, tuple[float, float]] = field(default_factory=dict)
+    bad: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
 
 
 class EditService:
@@ -261,9 +271,11 @@ class EditService:
                                           if rec.proxy_path else None)
         blocked = "no_analysis" if a is None else ("no_synced_camera" if not recs else None)
         bars = list(stored.features) if stored is not None else []
+        allowed = guard.auto_recordings(project, full_set=cl is None)
         c = Ctx(project, pdir, a, blocked, videos, recs, "", store.project_settings(project),
                 bars, project.effect_settings,
-                span=(0.0, a.duration_s) if a is not None else (0.0, 0.0), clip_id=clip)
+                span=(0.0, a.duration_s) if a is not None else (0.0, 0.0), clip_id=clip,
+                auto={r: v for r, v in recs.items() if r in allowed}, bad=guard.bad_spans(project, videos, recs))
         if cl is not None:
             return self._for_clip(c, cl)
         if a is None:
@@ -390,6 +402,18 @@ class EditService:
         return edit.model_copy(update={"shots": shots, "effects_hash": effects_hash(c.a, c.bars, c.fx, shots, cams, **look)})
 
     @staticmethod
+    def _gen_tracks(c: Ctx) -> list[CamTrack]:
+        """The footage tracks of the recordings the automatic edit may use."""
+        assert c.a is not None
+        return footage_tracks(c.project, c.videos, np.array([b.t for b in c.a.grid.beats], float), _people(c),
+                              allowed=set(c.auto))
+
+    @staticmethod
+    def issues(edit: Edit, c: Ctx) -> list[dict]:
+        """What the continuity check finds in the edit (setcut.edit.continuity), as the view sends it."""
+        return [i.json() for i in check_edit(edit, c.project, c.a, videos=c.videos, clip=c.clip_id is not None)]
+
+    @staticmethod
     def _tracks(c: Ctx) -> list[CamTrack]:
         assert c.a is not None
         return footage_tracks(c.project, c.videos, np.array([b.t for b in c.a.grid.beats], float), _people(c))
@@ -463,12 +487,16 @@ class EditService:
         }
         if c.clip_id is not None:
             out["clip"] = clip_ops.clip_json(c.clip_id, c.span)
+        out["issues"] = self.issues(edit, c) if edit is not None and c.a is not None else []
+        out["waiting_sync"] = guard.waiting(c.project)
         return out
 
     @staticmethod
     def _pictured(shots: list[Shot], c: Ctx) -> list[Shot]:
         """`shots` with picture at every moment (setcut.edit.picture)."""
-        return ensure_picture(shots, c.recs, recording_owner(c.project))
+        bt = np.array([b.t for b in c.a.grid.beats], float) if c.a is not None else None
+        return ensure_picture(shots, clip_ops.picture_recs(c, shots), recording_owner(c.project), bad=c.bad, beats=bt,
+                              edges=guard.edges(c.project, c.recs))
 
     @classmethod
     def _picture_stale(cls, edit: Edit, c: Ctx) -> bool:
@@ -591,11 +619,11 @@ class EditService:
             keep = body.keep_seed and prev is not None and window is None
             seed = prev.seed if keep else secrets.randbits(48)
             if body.copy_from_set and window is None:
-                self._save_made(pid, c, clip_ops.copy_or_fresh(c, self._tracks(c), seed), unreadable)
+                self._save_made(pid, c, clip_ops.copy_or_fresh(c, self._tracks(c), seed, self._gen_tracks(c)), unreadable)
             elif window is not None:
                 # the range from a fresh seed, the rest as it is; the edit keeps its own seed and
                 # remembers the range, so making it again (an update) makes the same pick
-                tracks = self._tracks(c)
+                tracks = self._gen_tracks(c)
                 wide = reroll_window(prev, window.start, window.end)
                 # an earlier re-roll inside this one's range is made over by it: forgotten, so an
                 # update doesn't replay cuts that no longer show
@@ -647,15 +675,14 @@ class EditService:
     @staticmethod
     def _generate(c: Ctx, tracks: list[CamTrack], seed: int, fixed: list[Shot]) -> Edit:
         assert c.a is not None
-        return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, fixed,
-                        inputs_hash=c.hash, span=c.span if c.clip_id is not None else None,
-                        owner=recording_owner(c.project), bars=c.bars)
+        return clip_ops.make_cuts(c, tracks, seed, fixed, inputs_hash=c.hash,
+                                  span=c.span if c.clip_id is not None else None)
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False, *, rerolls: Sequence[Reroll] = ()) -> None:
         """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-rolled
         ranges) made again in order over those cuts from its own seed, as when it was re-rolled."""
-        edit, more = self._replay(c, self._tracks(c), seed, fixed, rerolls)
+        edit, more = self._replay(c, self._gen_tracks(c), seed, fixed, rerolls)
         edit = edit.model_copy(update={"seed": seed, "rerolls": list(rerolls)})
         edit.notes.extend([*notes, *more])
         self._save_made(pid, c, edit, unreadable)
@@ -804,7 +831,7 @@ class EditService:
                 raise InvalidOp(i, f"{op.op}: only a clip's edit has this operation")
             try:
                 if isinstance(op, SetSpanOp):
-                    return clip_ops.set_span(op, cur, c, tracks)
+                    return clip_ops.set_span(op, cur, c, tracks, self._gen_tracks(c))
                 return clip_ops.set_framing(op, cur)
             except Refused as exc:
                 raise InvalidOp(i, exc.reason, exc.reason) from None
@@ -1008,9 +1035,9 @@ class _Edges:
         left, right = shots[k], shots[k + 1]
         if self.crosses_song(left.end, e1):
             raise self.refuse(CROSS_SONG)
-        if e1 >= right.end - EPS or self.count(e1, right.end) < 1:
+        if e1 >= right.end - EPS or self.count(e1, right.end) < MIN_HAND:
             raise self.refuse(NEXT_SHORT)
-        if e1 <= left.start + EPS or self.count(left.start, e1) < 1:
+        if e1 <= left.start + EPS or self.count(left.start, e1) < MIN_HAND:
             raise self.refuse(PREV_SHORT)
         if abs(e1 - left.end) <= EPS:
             return self.cur
@@ -1026,6 +1053,8 @@ class _Edges:
             k = rb - 1
             if k == len(self.cur.shots) - 1:
                 raise self.refuse(LAST_CUT)
+            if op.beats < MIN_HAND:
+                raise self.refuse(LENGTH_SHORT)
             s = self.cur.shots[k]
             j = self.first_beat(self.cur.shots[ra].start) + op.beats
             if j >= len(self.bt):
@@ -1048,10 +1077,10 @@ class _Edges:
             ra, rb = _run_of(self.cur.shots, self.at(op.t))
             run = self.cur.shots[ra:rb]
             s0, s1 = run[0].start, run[-1].end
-            if self.count(s0, s1) < 2:
+            if self.count(s0, s1) < 2 * MIN_HAND:
                 raise self.refuse(SPLIT_SHORT)
             b = self.nearest_beat(op.t)
-            if b <= s0 + EPS or b >= s1 - EPS or self.count(s0, b) < 1 or self.count(b, s1) < 1:
+            if b <= s0 + EPS or b >= s1 - EPS or self.count(s0, b) < MIN_HAND or self.count(b, s1) < MIN_HAND:
                 raise self.refuse(NO_BEAT)  # the nearest beat is this shot's own edge
             other = self.other_camera(run[0].camera_id, b, s1)
             if other is None:

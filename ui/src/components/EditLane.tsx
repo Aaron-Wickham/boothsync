@@ -355,15 +355,19 @@ const EditLane = memo(function EditLane(props: Props) {
   const stop = visible.find((v) => v.shot === want)?.shot ?? visible[0]?.shot;
   // the selected cut's edge handles (Cuts): none at the set's start or end, which don't move
   const edgeDrag = props.edgeDrag;
-  const cut = edgeDrag && selection?.kind === "shot" ? [...picked][0] : undefined;
+  // the selected cut is one shot over every file of its camera: its start edge is its first record's, its end its last's
+  const cutPieces = edgeDrag && selection?.kind === "shot" ? shots.filter((s) => picked.has(s)) : [];
+  const cut = cutPieces[0];
+  const cutLast = cutPieces[cutPieces.length - 1];
   const cutIndex = cut ? shots.indexOf(cut) : -1;
+  const lastIndex = cutLast ? shots.indexOf(cutLast) : -1;
   const handles: { edge: "start" | "end"; t: number }[] = [];
   const held = edgeDrag?.held;
   const edgeAt = (edge: "start" | "end", t: number) => (drag?.edge === edge ? drag.to : held?.edge === edge ? held.to : t);
   if (cut && widthPx > 0) {
     // a file change inside a cut (a "continue" piece) is no edge to move
     if (cutIndex > 0 && cut.cut !== "continue") handles.push({ edge: "start", t: edgeAt("start", cut.start) });
-    if (cutIndex < shots.length - 1 && shots[cutIndex + 1].cut !== "continue") handles.push({ edge: "end", t: edgeAt("end", cut.end) });
+    if (lastIndex < shots.length - 1 && shots[lastIndex + 1].cut !== "continue") handles.push({ edge: "end", t: edgeAt("end", cutLast.end) });
   }
   const why = props.why;
   // far zoom (audit U4): hundreds of cuts a few px wide are drawn on a canvas; the tab stop and the selection stay buttons
@@ -423,7 +427,7 @@ const EditLane = memo(function EditLane(props: Props) {
             // pointer clicks are the lane's (select and seek where they land); ↵ selects the shot and goes to its start
             onClick={(e) => {
               if (e.detail !== 0) return;
-              live.current.onSelect(shotSelection(s));
+              live.current.onSelect(shotSelection(s, live.current.shots));
               live.current.onSeek(s.start);
             }}
           >
@@ -474,8 +478,8 @@ const EditLane = memo(function EditLane(props: Props) {
             title={`${edge === "start" ? "Start" : "End"} of cut: drag, or ← → a beat`}
             className={`cut-edge ${edge}${drag?.edge === edge ? " dragging" : ""}`}
             style={{ left: `${x}px` }}
-            onPointerDown={cut ? onEdgeDown(edge, cut) : undefined}
-            onKeyDown={cut ? onEdgeKey(edge, cut) : undefined}
+            onPointerDown={cut ? onEdgeDown(edge, edge === "start" ? cut : cutLast) : undefined}
+            onKeyDown={cut ? onEdgeKey(edge, edge === "start" ? cut : cutLast) : undefined}
           />
         );
       })}

@@ -36,6 +36,13 @@ Cut features, from the edit settings:
   than its rate (and CROWD_MAX beats), and a wide shot again after WIDE_AFTER shots without one.
 - strobe: the last bar before a drop flips between two cameras on every (sure) beat.
 
+Opening (the set's start, in the full set or a clip from 0): the first shot is the steadiest wide camera (a camera with role wide when
+one covers the opening, else the least shaky, then the one with the DJ in frame most) and holds at least
+OPEN_BEATS beats (8 bars) unless a drop cuts it or its picture ends.
+
+Cuts land only on picture a camera has past its start-up and before its stop frames (`cut_recs`,
+setcut.edit.guard.trimmed); with `bad`, `ensure_picture` keeps every shot off bad picture and slivers.
+
 The same camera never jumps: a cut always changes camera. Where only the camera on screen has picture
 the walk doesn't cut at all, so that stretch is one long shot however long it runs (there were
 punch-ins, same-camera cuts to a tighter crop: gone). Whatever else would put one camera on two shots
@@ -97,6 +104,7 @@ CROWD_MAX = 16  # beats: a crowd shot is no longer, nor longer than its rate (ne
 CROWD_LONG = -1e6  # log-odds for the crowd on a shot the rhythm made longer: only when nothing else can
 WIDE_AFTER = 5  # shots without a wide one before a wide camera is all but sure to come back
 WIDE_GAIN = 3.0
+OPEN_BEATS = 32  # the opening shot holds at least 8 bars
 _EPS = 1e-6
 
 NOTE_ONE_CAMERA = "One camera: nothing to cut between. Sync another camera to get cuts."
@@ -461,8 +469,36 @@ class _Gen:
         self.realign: int | None = None  # the song whose two cameras hold once to take turns again
         self.settle: str | None = None  # the camera a song of three or more opens on, one cut late
         self.account_fix: str | None = None  # ... counted for the shot before it
+        self.opener, self.open_end = self._opener()
 
     # ---------------------------------------------------------------- helpers
+
+    def _opener(self) -> tuple[str | None, float]:
+        """The full set's opening camera and the time it holds until (see the module docstring)."""
+        if self.t0 > _EPS or not self.tracks:  # the set's own opening (a clip from 0 opens the same way)
+            return None, self.t0
+        p0 = self.beats.pos(self.t0)
+        bt = self.beats.t
+        target = p0 + OPEN_BEATS
+        if len(bt) > target:
+            t_end = float(np.interp(target, np.arange(len(bt), dtype=float), bt))
+        else:
+            t_end = self.t0 + OPEN_BEATS * self.beats.period
+        t_end = min(t_end, self.t1)
+        part = self.part_at(self.t0)
+        targ = self.targets_at(part.id if part else None, self.t0)
+        able = [tr for tr in self.tracks if covers(tr, self.t0, t_end, self.recs) is not None]
+        able = [tr for tr in able if targ.get(tr.camera_id, 0.0) > 0] or able
+        if not able:
+            return None, self.t0
+
+        def key(tr: CamTrack):
+            shake = self._mean(tr.shake, tr, self.t0, t_end)
+            present = self._mean(tr.present, tr, self.t0, t_end)
+            return (tr.role != "wide", shake if shake is not None else math.inf,
+                    -(present if present is not None else 0.0), role_rank(tr.role))
+
+        return min(able, key=key).camera_id, t_end
 
     def part_at(self, t: float):
         return _containing(self.a.parts, t)
@@ -774,6 +810,11 @@ class _Gen:
                     open_.flags.discard("held_ratio")
                 else:
                     (cam, rid), nf = part_cam, True
+            elif first and kind == "start" and self.opener in cov:
+                cam = self.opener
+            elif (not first and open_ is not None and open_.cam == self.opener and p < self.open_end - _EPS
+                  and cov.get(open_.cam) == open_.rid and not (c is not None and c.forced and c.kind == "drop")):
+                cut = False  # the opening shot holds its 8 bars
             elif first:
                 ch = others or [x for x in pool if x != screen] or pool
                 if kind == "drop":
@@ -1083,15 +1124,21 @@ def generate(
     span: tuple[float, float] | None = None,
     owner: Mapping[str, str] | None = None,
     bars: Sequence = (),
+    bad: Mapping[str, Sequence[tuple[float, float]]] | None = None,
+    cut_recs: Mapping[str, tuple[float, float]] | None = None,
+    edges: Mapping[str, tuple[bool, bool]] | None = None,
 ) -> Edit:
     """A full, contiguous edit over [0, duration], or over `span` (a clip's edit: its first shot
     starts at span[0], its last ends at span[1], shares are of the span). `fixed` (locks, and for a
     range re-roll every shot outside the range) is kept exactly; its edges are forced cuts. With a
     span, fixed shots outside it are ignored (one crossing its edge is refused). `bars`: the
-    analysis' per-bar features, for the pace from energy (none: every bar typical)."""
-    g = _Gen(a, tracks, recs, s, seed, duration, span, bars)
+    analysis' per-bar features, for the pace from energy (none: every bar typical). `cut_recs`: the
+    spans cuts may land on (each recording without its start-up and stop frames; default `recs`), `bad`:
+    the bad picture `ensure_picture` keeps shots off (setcut.edit.guard)."""
+    g = _Gen(a, tracks, dict(cut_recs) if cut_recs is not None else recs, s, seed, duration, span, bars)
     # every moment shows a camera's picture: a cut past its camera's file is handed over (setcut.edit.picture)
-    shots = ensure_picture(g.run(fixed), recs, owner if owner is not None else _owner(tracks))
+    shots = ensure_picture(g.run(fixed), recs, owner if owner is not None else _owner(tracks),
+                           bad=bad, beats=g.beats.t if bad is not None else None, edges=edges)
     return Edit(created_at=datetime.now(UTC), seed=seed, inputs_hash=inputs_hash, settings=s,
                 shots=shots, stats=g.stats(shots), notes=g.notes(shots))
 

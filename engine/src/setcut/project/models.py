@@ -105,6 +105,9 @@ class Camera(BaseModel):
     # how far the camera's mic was from the speakers (m): its sound arrives this much late, so sync
     # puts its picture early by distance / 343 s; the export moves the picture back (0: no change)
     mic_distance_m: float = Field(default=0.0, ge=0.0, le=200.0)
+    # in the full set's automatic edit: None = by its shape (a portrait or odd-shaped camera is left out,
+    # setcut.edit.guard.odd_aspect); True / False = the user's "Use in the full set" switch
+    full_set: bool | None = None
 
     def zoom_level(self) -> CameraZoom:
         return self.zoom if self.zoom is not None else MOUNT_ZOOM.get(self.motion, "full")

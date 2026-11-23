@@ -133,3 +133,20 @@
 .edit-panel .settings-row { flex-wrap: wrap; row-gap: var(--sp-1); }
 .edit-panel .segmented, .export-panel .segmented, .clip-panel .segmented { max-width: 100%; }
 .kind-tile-name .custom-dot { position: static; flex: none; }
+
+/* "N things to look at" (the continuity check): one row per issue, its time then one short line; a row jumps the playhead */
+.issue-list { margin: 0; }
+.issue-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+.issue-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.issue-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; width: 100%;
+  padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text);
+  font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
+}
+.issue-row:hover { background: var(--surface-2); }
+.issue-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.issue-text { overflow-wrap: anywhere; }
+.waiting-sync { font-size: var(--fs-sm); }
+.colour-suggest { align-items: baseline; gap: var(--sp-2); }
+.colour-suggest p { margin: 0; }
+.cam-full-set .hint { margin: 0; }

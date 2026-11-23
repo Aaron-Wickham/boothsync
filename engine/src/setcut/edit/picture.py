@@ -15,12 +15,23 @@ was). Across two files of the camera (a GoPro chapter, a restart back to back) t
 because every clip of the export is cut from one file, but its cut is "continue": not a cut, and it shares
 the earlier one's lock, Motion, direction and framing, so the two play as one shot with one move.
 Held frames (no camera has picture) are not camera cuts and are left as they are.
+
+With `bad` (setcut.edit.guard.bad_spans: start-up and stop frames, and footage the check found unusable),
+`polish` runs too, until nothing changes: a shot running into bad picture ends just before it and the
+stretch goes to a camera with good picture there (at a shot's head the camera before runs on, at its tail
+the next one starts early); where none has good picture the shot keeps its own. Then no shot shorter than
+SLIVER_BEATS beats or SLIVER_S seconds stays (the strobe's one-beat shots, `rate` 1, excepted): it becomes
+part of the shot before it or after it, whichever has good picture over it (a cut on the beat stays on it).
 """
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+import numpy as np
+
 from setcut.edit.models import Shot
+
+EDGE_S = 0.5  # s: start-up and stop frames at each real end of a recording (setcut.edit.guard)
 
 SLIVER = 0.02  # s: coverage gaps shorter than this (rounding between back-to-back files) count as covered
 NEAR_END = 0.3  # s: a stretch this close to the cut's end goes to the next cut's camera (no flash cut)
@@ -31,6 +42,40 @@ def ensure_picture(
     shots: Sequence[Shot],
     recs: Mapping[str, tuple[float, float]],
     owner: Mapping[str, str],
+    *,
+    bad: Mapping[str, Sequence[tuple[float, float]]] | None = None,
+    beats: Sequence[float] | None = None,
+    edges: Mapping[str, tuple[bool, bool]] | None = None,
+) -> list[Shot]:
+    """`_picture` (below), then with `bad` the `polish` until nothing changes (see the module docstring).
+    `edges`: recording id -> whether its start / end is a real start or stop of the camera
+    (setcut.edit.guard.edges); with `bad`, those EDGE_S are no picture at all: where no other camera
+    has picture there, the frame next to them holds."""
+    if bad is None:
+        return _picture(shots, recs, owner)
+    origin = {r: span[0] for r, span in recs.items()}
+    cut = {}
+    for r, (a, b) in recs.items():
+        head, tail = (edges or {}).get(r, (False, False))
+        a1, b1 = a + (EDGE_S if head else 0.0), b - (EDGE_S if tail else 0.0)
+        if b1 > a1:
+            cut[r] = (a1, b1)
+    out = _picture(shots, cut, owner, origin)
+    live = {r: span for r, span in cut.items() if r in owner and span[1] > span[0]}
+    bt = np.asarray(beats if beats is not None else [], float)
+    for _ in range(8):
+        nxt = _picture(polish(out, live, owner, bad, bt), cut, owner, origin)
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
+
+def _picture(
+    shots: Sequence[Shot],
+    recs: Mapping[str, tuple[float, float]],
+    owner: Mapping[str, str],
+    origin: Mapping[str, float] | None = None,
 ) -> list[Shot]:
     """`shots` (contiguous, in order) with every stretch its own recording doesn't cover given a camera
     that has picture there, or a held frame where none has. `recs`: recording id -> (master start, end);
@@ -47,7 +92,7 @@ def ensure_picture(
         if s.recording_id in live and _covers(live[s.recording_id], s.start, s.end):
             out.append(_own(s, s.start, s.end, first=True))
             continue
-        out.extend(_fill(s, nxt, out, live, owner))
+        out.extend(_fill(s, nxt, out, live, owner, origin or {}))
     return one_camera_shots(_join(out))
 
 
@@ -119,7 +164,7 @@ def _own(s: Shot, t0: float, t1: float, *, first: bool) -> Shot:
 
 
 def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[float, float]],
-          owner: Mapping[str, str]) -> list[Shot]:
+          owner: Mapping[str, str], origin: Mapping[str, float]) -> list[Shot]:
     pieces: list[Shot] = []
     x = s.start
     own = s.recording_id if s.recording_id in live else None
@@ -143,7 +188,7 @@ def _fill(s: Shot, nxt: Shot | None, done: list[Shot], live: Mapping[str, tuple[
         else:
             ahead = [a for a, _ in live.values() if a > x + SLIVER]
             end = min([s.end, *ahead])
-            held = _held(x, end, pieces or done, live)
+            held = _held(x, end, pieces or done, live, origin)
             if held is None:  # no recording anywhere: nothing to hold (an edit isn't made without one)
                 pieces.append(s.model_copy(update={"start": x, "end": end, "flags": ["no_footage"], "effects": []}))
             else:
@@ -172,23 +217,26 @@ def _pick(here: list[str], x: float, s: Shot, nxt: Shot | None, before: list[Sho
     return max(here, key=lambda r: live[r][1])
 
 
-def _held(x: float, end: float, before: list[Shot], live: Mapping[str, tuple[float, float]]) -> tuple[str, float] | None:
+def _held(x: float, end: float, before: list[Shot], live: Mapping[str, tuple[float, float]],
+          origin: Mapping[str, float] | None = None) -> tuple[str, float] | None:
     """(recording, seconds into it) of the frame to hold over [x, end): the last frame of the picture just
-    before, else the first frame of the picture just after, else the nearest picture at all."""
+    before, else the first frame of the picture just after, else the nearest picture at all. `origin`:
+    where each recording really starts, when `live` leaves its start-up frames out."""
+    org = origin or {}
     if before and before[-1].hold is not None and before[-1].recording_id in live and abs(before[-1].end - x) <= 1e-6:
         return before[-1].recording_id, before[-1].hold  # the same frame holds on across a cut
     last = next((p for p in reversed(before) if p.recording_id in live and p.hold is None), None)
     if last is not None and abs(live[last.recording_id][1] - x) <= 1.0:
         a, b = live[last.recording_id]
-        return last.recording_id, max(0.0, b - a - HOLD_BACK)
+        return last.recording_id, max(0.0, b - org.get(last.recording_id, a) - HOLD_BACK)
     after = [(a, r) for r, (a, _) in live.items() if a >= end - SLIVER]
     if after:
         a, r = min(after)
-        return r, 0.0
+        return r, a - org.get(r, a)
     if not live:
         return None
     r, (a, b) = max(live.items(), key=lambda kv: kv[1][1])  # the latest picture before the gap
-    return r, max(0.0, b - a - HOLD_BACK)
+    return r, max(0.0, b - org.get(r, a) - HOLD_BACK)
 
 
 def _filler(s: Shot) -> bool:
@@ -227,3 +275,178 @@ def _merge(pieces: list[Shot]) -> list[Shot]:
         else:
             out.append(p)
     return out
+
+
+# ------------------------------------------------------------------ polish
+
+BAD_MIN = 0.05  # s: an overlap with bad picture shorter than this is rounding, not a bad frame
+SLIVER_BEATS = 2.0
+SLIVER_S = 0.5
+_ON_BEAT = ("start", "beat", "kick", "drop", "lock", "hand", "song")
+
+
+def _beats_between(bt: np.ndarray, t0: float, t1: float) -> float:
+    if len(bt) < 2:
+        return (t1 - t0) / 0.5
+    idx = np.arange(len(bt), dtype=float)
+
+    def pos(x: float) -> float:
+        if x <= bt[0]:
+            return (x - bt[0]) / (bt[1] - bt[0])
+        if x >= bt[-1]:
+            return len(bt) - 1 + (x - bt[-1]) / (bt[-1] - bt[-2])
+        return float(np.interp(x, bt, idx))
+
+    return pos(t1) - pos(t0)
+
+
+def is_sliver(bt: np.ndarray, t0: float, t1: float) -> bool:
+    """Shorter than SLIVER_BEATS beats or SLIVER_S seconds."""
+    return t1 - t0 < SLIVER_S - 1e-6 or _beats_between(bt, t0, t1) < SLIVER_BEATS - 1e-3
+
+
+def _bad_in(bad: Mapping[str, Sequence[tuple[float, float]]], rid: str, t0: float, t1: float) -> list[tuple[float, float]]:
+    return [(max(a, t0), min(b, t1)) for a, b in bad.get(rid, ()) if min(b, t1) - max(a, t0) > BAD_MIN]
+
+
+def good(live: Mapping[str, tuple[float, float]], bad: Mapping[str, Sequence[tuple[float, float]]],
+         rid: str | None, t0: float, t1: float) -> bool:
+    """Whether recording `rid` has good picture all through [t0, t1)."""
+    return rid in live and _covers(live[rid], t0, t1) and not _bad_in(bad, rid, t0, t1)
+
+
+def _good_until(live, bad, rid: str, x: float) -> float:
+    """Where `rid`'s good picture from `x` ends (x itself: none at x)."""
+    a, b = live[rid]
+    if not (a <= x + SLIVER and b > x + BAD_MIN):
+        return x
+    end = b
+    for p, q in bad.get(rid, ()):
+        if q <= x + BAD_MIN:
+            continue
+        if p <= x + BAD_MIN:
+            return x
+        end = min(end, p)
+        break
+    return end
+
+
+def _piece(s: Shot, t0: float, t1: float, *, first: bool) -> Shot:
+    return _own(s, t0, t1, first=first)
+
+
+def _other(s: Shot, rid: str, owner: Mapping[str, str], t0: float, t1: float, *, first: bool) -> Shot:
+    return s.model_copy(update={
+        "start": t0, "end": t1, "camera_id": owner[rid], "recording_id": rid, "hold": None,
+        "cut": s.cut if first else "handover", "flags": [], "effects": [], "motion": None, "zoom_dir": None,
+        "framing": None, "alive": 0.0,
+    })
+
+
+def _avoid_bad(shots: list[Shot], live, owner, bad) -> list[Shot]:
+    out: list[Shot] = []
+    for k, s in enumerate(shots):
+        rid = s.recording_id
+        if not _camera_shot(s) or rid not in live or not _bad_in(bad, rid, s.start, s.end):
+            out.append(s)
+            continue
+        before = out[-1].recording_id if out and _camera_shot(out[-1]) else None
+        nxt = shots[k + 1] if k + 1 < len(shots) else None
+        after = nxt.recording_id if nxt is not None and _camera_shot(nxt) else None
+        pieces: list[Shot] = []
+        x = s.start
+        for b0, b1 in _bad_in(bad, rid, s.start, s.end):
+            if b1 <= x + 1e-9:
+                continue
+            if b0 > x + 1e-9:
+                pieces.append(_piece(s, x, b0, first=not pieces))
+                x = b0
+            while x < b1 - 1e-9:
+                alts = [(r, _good_until(live, bad, r, x)) for r in live if r != rid]
+                alts = [(r, e) for r, e in alts if e > x + BAD_MIN]
+                if not alts:
+                    # nobody has good picture here: the shot keeps its own until someone does
+                    starts = [z for r in live if r != rid for z in _good_starts(live, bad, r, x, b1)]
+                    z = min([b1, *starts])
+                    pieces.append(_piece(s, x, z, first=not pieces))
+                    x = z
+                    continue
+                want = [before] if abs(x - s.start) <= 1e-9 else []
+                if b1 >= s.end - 1e-9:
+                    want.append(after)
+                pick = next(((r, e) for r, e in alts if r in want and e >= min(b1, s.end) - 1e-9), None)
+                if pick is None:
+                    pick = max(alts, key=lambda re: (owner.get(re[0]) != s.camera_id, re[1]))
+                z = min(s.end, pick[1])
+                pieces.append(_other(s, pick[0], owner, x, z, first=not pieces))
+                x = z
+            if x >= s.end - 1e-9:
+                break
+        if x < s.end - 1e-9:
+            pieces.append(_piece(s, x, s.end, first=not pieces))
+        out.extend(pieces)
+    return out
+
+
+def _good_starts(live, bad, rid: str, x: float, limit: float) -> list[float]:
+    """Times in (x, limit] where `rid`'s good picture begins."""
+    a, b = live[rid]
+    out = [a] if x < a <= limit else []
+    out += [q for _, q in bad.get(rid, ()) if x < q <= limit and q < b]
+    return out
+
+
+def _runs(shots: Sequence[Shot]) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for i, s in enumerate(shots):
+        if s.cut == "continue" and out:
+            out[-1] = (out[-1][0], i + 1)
+        else:
+            out.append((i, i + 1))
+    return out
+
+
+def _no_slivers(shots: list[Shot], live, bad, bt: np.ndarray) -> list[Shot]:
+    out = list(shots)
+    tried: set[tuple[float, float]] = set()
+    for _ in range(len(out) + 1):
+        runs = _runs(out)
+        hit = None
+        for j, (a, b) in enumerate(runs):
+            t0, t1 = out[a].start, out[b - 1].end
+            if (t0, t1) in tried or not all(_camera_shot(x) for x in out[a:b]) or out[a].rate == 1:
+                continue
+            if is_sliver(bt, t0, t1):
+                hit = j
+                break
+        if hit is None:
+            return out
+        a, b = runs[hit]
+        t0, t1 = out[a].start, out[b - 1].end
+        tried.add((t0, t1))
+        prev = out[a - 1] if a > 0 else None
+        nxt = out[b] if b < len(out) else None
+        can_prev = prev is not None and _camera_shot(prev) and good(live, bad, prev.recording_id, t0, t1)
+        can_next = nxt is not None and _camera_shot(nxt) and good(live, bad, nxt.recording_id, t0, t1)
+        order = ["next", "prev"] if out[a].cut in _ON_BEAT else ["prev", "next"]
+        for way in order:
+            if way == "prev" and can_prev:
+                out[a - 1:b] = [prev.model_copy(update={"end": t1, "effects": []})]
+                break
+            if way == "next" and can_next:
+                cut = out[a].cut if out[a].cut != "continue" else "handover"
+                out[a:b + 1] = [nxt.model_copy(update={"start": t0, "cut": cut, "effects": [],
+                                                       "rate": out[a].rate, "level": out[a].level})]
+                break
+        else:
+            continue
+        out = one_camera_shots(_join(out))
+        tried.clear()
+    return out
+
+
+def polish(shots: Sequence[Shot], live: Mapping[str, tuple[float, float]], owner: Mapping[str, str],
+           bad: Mapping[str, Sequence[tuple[float, float]]], beats: np.ndarray) -> list[Shot]:
+    """One pass of the bad-picture and sliver rules (see the module docstring)."""
+    out = one_camera_shots(_join(_avoid_bad(list(shots), live, owner, bad)))
+    return one_camera_shots(_join(_no_slivers(out, live, bad, beats)))

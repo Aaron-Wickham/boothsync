@@ -44,6 +44,7 @@ class CameraPatch(BaseModel):
     role: Role | None = None
     motion: Motion | None = None
     zoom: CameraZoom | None = None  # the camera's Motion: full, half or off (the mount's default until set)
+    full_set: bool | None = None  # "Use in the full set" (a portrait or odd-shaped camera is left out until set)
 
 
 class ColorBody(BaseModel):

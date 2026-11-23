@@ -3,6 +3,7 @@
  * the camera mix with actual shares and their reasons, Alive, the stale and footage-check notices.
  * Also the part inspector's additions (Cut every, Cameras, Re-roll this part) and the Unlock all dialog.
  */
+import { IssueList } from "./IssueList";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { Icon } from "../ui/Icon";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -284,6 +285,8 @@ export interface EditPanelProps {
   step: PanelStep;
   /** the editing ladder: on Cuts (with an edit) the CutsPanel in place of Re-roll, Energy and the mix; on Motion the MotionPanel */
   ladder?: (blockedId: string | undefined, engineDown: boolean) => ReactNode;
+  /** the playhead to a moment (a row of "things to look at") */
+  onJump?: (t: number) => void;
 }
 
 export type PanelStep = "cuts" | "motion";
@@ -311,7 +314,7 @@ const footageNote = (project: Project, view: EditView): string[] => {
 const CUTS_ACTIONS = new Set(["Re-roll all", "Unlock all cuts…", "Reset camera mix"]);
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
-function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, step, ladder }: EditPanelProps) {
+function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, step, ladder, onJump }: EditPanelProps) {
   const uid = useId();
   const name = PANEL_NAME[step];
   const onCuts = step === "cuts";
@@ -512,6 +515,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
                 <span>{oneNote?.text}</span>
               </p>
             )}
+            <IssueList issues={view.issues} onJump={(t) => onJump?.(t)} />
 
             <div className={stale ? "stale-dim" : undefined}>
             {ladder ? ladder(bid, engineDown) : (

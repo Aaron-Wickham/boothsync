@@ -476,6 +476,18 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
             if label is not None and label not in seen and not Path(m.path).is_file():
                 seen.add(label)
                 out.append(f"{label}'s files are offline: Premiere will ask you to find them.")
+    from setcut.edit.guard import fps_text, rate_mismatch
+    from setcut.sync.service import default_project_fps
+
+    pfps = project.settings.fps or (default_project_fps(project) if project.cameras else None)
+    used = {m.path for seq in seqs for m in seq.media}
+    for cam in project.cameras:
+        for rec in cam.recordings:
+            fps = next((m.fps for m in rec.media if m.fps is not None), None)
+            if any(m.path in used for m in rec.media) and rate_mismatch(fps, pfps):
+                out.append(f"{cam.label} runs at {fps_text(fps)} fps, the set at {fps_text(pfps)}: "
+                           "its motion may stutter.")
+                break
     up: set[str] = set()
     for seq in seqs:
         for m in seq.media:
@@ -537,7 +549,7 @@ def _view(es: EditService, pid: str) -> dict:
     view: dict[str, Any] = {
         "status": "blocked", "blocked_reason": reason, "settings": _settings_json(settings),
         "effective": None, "limits": None, "music": None, "cameras": [], "room_camera_id": None,
-        "chapters": None, "crowd": None, "room_mics": [],
+        "chapters": None, "crowd": None, "room_mics": [], "issues": [],
         "colour": {"on": project.colour_match.on, "reference_id": None, "cameras": []},
         "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
         "done": False,
@@ -552,6 +564,7 @@ def _view(es: EditService, pid: str) -> dict:
     at, drop_name = crowd_moment(c.a)
     view["crowd"] = {"at": at, "drop_name": drop_name}
     view["colour"] = _colour_view(project, edit.shots if reason is None else [], span)
+    view["issues"] = es.issues(edit, c) if reason is None else []
     try:
         lim = limits(project, settings, span)
         view["limits"] = lim.model_dump(mode="json")
@@ -589,10 +602,36 @@ def room_mic_view(project: Project, span: tuple[float, float]) -> list[dict]:
     return sorted(out, key=lambda x: -x["score"])
 
 
+VISIBLE = (15.0, 10.0, 0.33)  # Temperature, Tint, Exposure: a difference anyone sees between two cuts
+
+
+def _measurable(project: Project) -> bool:
+    """Every camera's proxy is there to measure (a real picture file, not a stand-in)."""
+    recs = [r for cam in project.cameras for r in cam.recordings]
+    try:
+        return bool(recs) and all(r.proxy_path and Path(r.proxy_path).stat().st_size > 64 * 1024 for r in recs)
+    except OSError:
+        return False
+
+
+def colour_suggest(project: Project, shots, span: tuple[float, float]) -> bool:
+    """Match colour is off and the cameras clearly differ (the measurements of setcut.colour_match)."""
+    if project.colour_match.on or len(project.cameras) < 2 or not _measurable(project):
+        return False
+    for m in colour_matches(project, colour_reference(project, shots), span):
+        lum = m.lumetri
+        if lum is not None and (abs(lum.temperature) >= VISIBLE[0] or abs(lum.tint) >= VISIBLE[1]
+                                or abs(lum.exposure) >= VISIBLE[2]):
+            return True
+    return False
+
+
 def _colour_view(project: Project, shots, span: tuple[float, float]) -> dict:
-    """The switch, the reference and (only when on: it decodes frames) each camera's line."""
+    """The switch, the reference and (only when on: it decodes frames) each camera's line; `suggest` when
+    it is off and the cameras clearly differ."""
     ref = colour_reference(project, shots)
-    out: dict[str, Any] = {"on": project.colour_match.on, "reference_id": ref, "cameras": []}
+    out: dict[str, Any] = {"on": project.colour_match.on, "reference_id": ref, "cameras": [],
+                           "suggest": colour_suggest(project, shots, span)}
     if project.colour_match.on:
         for m in colour_matches(project, ref, span):
             out["cameras"].append({"camera_id": m.camera_id, "status": m.status, "line": describe(m),
@@ -749,6 +788,9 @@ def write_premiere(project_id: str, request: Request, es: EditService = Depends(
 
     svc.mutate(project_id, store)
     warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
+    found = es.issues(*es.current(project_id))
+    if found:
+        warnings.append(f"{len(found)} thing{'s' if len(found) != 1 else ''} to look at in the edit: see the list.")
     chapters_path: Path | None = None
     try:
         chapters = chapter_list(c.project, c.a, c.project.export_settings)
