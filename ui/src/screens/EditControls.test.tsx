@@ -261,10 +261,7 @@ describe("Edit panel: stale, one camera, footage check", () => {
     const p = within(await panel());
     expect(p.getAllByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toHaveLength(1);
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
-    // punch-ins cut within the one camera: they still apply
-    const punch = p.getByRole("radiogroup", { name: "Punch-ins" });
-    for (const r of p.getAllByRole("radio").filter((x) => !punch.contains(x))) expect(r).toBeDisabled();
-    expect(within(punch).getByRole("radio", { name: "Auto" })).toBeEnabled();
+    for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
     expect(p.getByText(/^1 cut · median 4 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
   });

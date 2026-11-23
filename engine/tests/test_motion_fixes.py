@@ -56,13 +56,12 @@ def test_a_drop_inside_a_long_cut_splits_its_motion_at_the_drop():
     before, after = m[3]
     assert (before.start, before.end) == (pytest.approx(24 * P), pytest.approx(drop))
     assert (after.start, after.end) == (pytest.approx(drop), pytest.approx(64 * P))
-    # before: the build's Medium (0.06 x 0.85) over 32 beats (twice it, the most); from the drop: the drop's
-    # Medium over 8 beats, pulling back
-    assert before.amount == pytest.approx(0.06 * 0.85 * 2) and after.amount == pytest.approx(0.06)
-    assert is_out(after) and after.scale_to == pytest.approx(1.0)
-    # the cut holding the drop is its anchor: the cuts either side line up with it
-    assert is_out(before) and not is_out(m[2][0]) and not is_out(m[4][0])
-    assert m[4][0].scale_from == pytest.approx(after.scale_to)
+    # before: the build's Medium (0.06 x 0.85) over 32 beats (twice it, the most), pushing in; from the drop:
+    # pulling back from where that left off, so the picture never jumps inside the cut
+    assert before.amount == pytest.approx(0.06 * 0.85 * 2) and not is_out(before)
+    assert before.scale_to == pytest.approx(1 + 0.06 * 0.85 * 2)
+    assert is_out(after) and after.scale_from == pytest.approx(before.scale_to) and after.scale_to == pytest.approx(1.0)
+    assert not is_out(m[4][0]) and m[4][0].scale_from == pytest.approx(after.scale_to)
 
 
 def test_a_drop_0_87_s_into_a_cut_is_inside_it_not_snapped():

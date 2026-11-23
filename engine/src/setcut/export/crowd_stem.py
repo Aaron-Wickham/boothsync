@@ -88,10 +88,13 @@ def bed_stretches(project: Project, camera_id: str | None) -> list[Stretch]:
     cam = next((c for c in project.cameras if c.id == camera_id), None)
     if cam is None:
         return []
+    from setcut.edit.guard import confirmed
+
     spans = recording_spans(project)
     out: list[Stretch] = []
     cursor = -math.inf
-    for rec in sorted((r for r in cam.recordings if r.id in spans), key=lambda r: spans[r.id][0]):
+    # only recordings the edit may use on its own: an unconfirmed restart clip is not a burst of crowd in a gap
+    for rec in sorted((r for r in cam.recordings if r.id in spans and confirmed(project, r)), key=lambda r: spans[r.id][0]):
         sync = project.sync[rec.id]
         if rec.media:
             parts: list[list[float]] = []

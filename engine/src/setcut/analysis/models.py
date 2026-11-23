@@ -1,7 +1,9 @@
 """ML model cache and device selection for music analysis.
 
 Weights live under app_dir()/models (never in the repo). Nothing is downloaded at
-import or health-check time; only ensure_* fetch, and they are idempotent.
+import or health-check time; only ensure_* fetch, and they are idempotent. The beat tracker's
+weights ship with the app (SETCUT_BUNDLED_MODELS, MIT); the stem model's do not and are downloaded
+once from their author's page (stem_model).
 """
 from __future__ import annotations
 
@@ -105,17 +107,11 @@ def _download_beat_model() -> None:
     load_checkpoint(BEAT_CHECKPOINT)
 
 
-def _download_demucs_model() -> None:
-    from demucs.pretrained import get_model
-
-    get_model(DEMUCS_MODEL)
-
-
 def _marker_valid(name: str) -> bool:
     root = models_dir()
     if not _marker(name).is_file():
         return False
-    sub = root / ("torch" if name == "beat_this" else "hf")
+    sub = root / "torch"
     return sub.is_dir() and any(p.is_file() for p in sub.rglob("*"))
 
 
@@ -148,8 +144,14 @@ def ensure_beat_model() -> None:
     _ensure("beat_this", _download_beat_model)
 
 
-def ensure_demucs_model() -> None:
-    _ensure("demucs", _download_demucs_model)
+def ensure_demucs_model(on_progress=None) -> None:
+    """The stem model on this Mac, downloaded once from its author's page if it isn't (see
+    stem_model). Raises stem_model.ModelDownloadFailed (a ModelUnavailable) when it can't be."""
+    from setcut.analysis import stem_model
+
+    with _lock:
+        configure_cache()
+    stem_model.ensure(on_progress)
 
 
 def missing_libraries() -> list[str]:
@@ -185,7 +187,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         ensure_beat_model()
-        ensure_demucs_model()
+        last = [-1]
+
+        def show(f: float, msg: str) -> None:
+            if int(f * 100) != last[0]:
+                last[0] = int(f * 100)
+                print(f"\r{msg} {last[0]}%", end="", file=sys.stderr, flush=True)
+
+        ensure_demucs_model(show)
+        print(file=sys.stderr)
     except ModelUnavailable as exc:
         print(f"Model download failed: {exc.detail}", file=sys.stderr)
         return 1

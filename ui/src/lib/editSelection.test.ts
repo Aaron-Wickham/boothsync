@@ -40,3 +40,23 @@ describe("edit selection", () => {
     expect(cutTarget(shots, 0, -1)).toBeNull();
   });
 });
+
+describe("a shot over two files of its camera (a \"continue\" record) is selected whole", () => {
+  const cont = (start: number, end: number): Shot => ({ ...sh(start, end), cut: "continue", recording_id: "r2" });
+  // cut 2 runs 10-30 over two files; cut 3 is 30-40
+  const run = [sh(0, 10), sh(10, 20), cont(20, 30), sh(30, 40)];
+  it("selecting the first piece selects both", () => {
+    const sel = shotSelection(run[1], run);
+    expect(sel).toMatchObject({ kind: "shot", start: 10, end: 30 });
+    expect(selectedShots(run, sel)).toEqual([run[1], run[2]]);
+  });
+  it("clicking the continued piece selects the whole shot", () => {
+    expect(rangeSelection(run, 25, 25)).toMatchObject({ kind: "shot", start: 10, end: 30, anchor: 10 });
+    expect(shotSelection(run[2], run)).toMatchObject({ kind: "shot", start: 10, end: 30 });
+  });
+  it("a range and ⇧, ⇧. move by whole shots", () => {
+    expect(rangeSelection(run, 5, 22)).toMatchObject({ kind: "range", start: 0, end: 30 });
+    expect(extendBy(run, shotSelection(run[1], run), 0, 1)).toMatchObject({ kind: "range", start: 10, end: 40 });
+    expect(extendBy(run, shotSelection(run[3], run), 0, -1)).toMatchObject({ kind: "range", start: 10, end: 40, anchor: 30 });
+  });
+});

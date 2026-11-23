@@ -81,9 +81,8 @@ def real(shots):
 
 def no_repeats(shots):
     # a held frame is a still, not a camera choice: the camera it comes from may play next to it
-    # a punch-in is the same camera at another crop: a cut all the same
     shots = [s for s in shots if s.recording_id is not None and s.hold is None]
-    return all((x.camera_id, x.punch) != (y.camera_id, y.punch) or x.end != y.start for x, y in zip(shots, shots[1:]))
+    return all(x.camera_id != y.camera_id or x.end != y.start for x, y in zip(shots, shots[1:]))
 
 
 def picture_everywhere(e, recs):
@@ -581,9 +580,10 @@ def test_a_lock_past_its_cameras_picture_keeps_its_edges_and_hands_over():
         check_valid(e, d)
         footage_ok(e, tracks, recs)
         picture_everywhere(e, recs)
-        inside = [s for s in e.shots if s.start >= 264 * P - 1e-9 and s.end <= 300 * P + 1e-9]
+        # the shots over the lock (the one before it may carry on into it on the camera handed over to: one shot)
+        inside = [s for s in e.shots if s.end > 264 * P + 1e-9 and s.start < 300 * P - 1e-9]
         assert inside and all(s.locked for s in inside)
-        assert inside[0].start == pytest.approx(264 * P) and inside[-1].end == pytest.approx(300 * P)
+        assert inside[0].start <= 264 * P + 1e-9 and inside[-1].end == pytest.approx(300 * P)
         assert inside[-1].recording_id == "a2" and inside[-1].start == pytest.approx(115.0)
 
 
@@ -670,20 +670,17 @@ def test_no_confident_beats_no_kicks_is_one_long_hold():
 def test_one_usable_camera_long_holds_and_a_note():
     a = long_set(1200)
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", [])])
-    e = gen(a, tracks, recs, EditSettings(punch_ins="off"))
+    e = gen(a, tracks, recs)
     check_valid(e, a.duration_s)
-    assert len(e.shots) == 1 and e.shots[0].camera_id == "a"
-    # with punch-ins (the default for one camera) the one shot becomes wide and tight pieces of it
-    p = gen(a, tracks, recs)
-    check_valid(p, a.duration_s)
-    assert len(p.shots) > 10 and {x.camera_id for x in p.shots} == {"a"} and no_repeats(p.shots)
+    assert len(e.shots) == 1 and e.shots[0].camera_id == "a"  # the same camera never jumps: one long shot
     n = [n for n in e.notes if n.code == "one_camera"]
     assert n and n[0].text == "One camera: nothing to cut between. Sync another camera to get cuts."
     # one camera with locks: still valid, locks untouched
     lock = Shot(start=50.0, end=60.0, camera_id="a", recording_id="a-r", locked=True, cut="lock", alive=0.5)
-    e = gen(a, tracks, recs, EditSettings(punch_ins="off"), fixed=[lock])
+    e = gen(a, tracks, recs, EditSettings(), fixed=[lock])
     check_valid(e, a.duration_s)
-    assert lock in e.shots and len(e.shots) == 3
+    # the lock's camera on both sides: one shot, kept locked (its lock covers the moment it was set on)
+    assert len(e.shots) == 1 and e.shots[0].locked and e.shots[0].camera_id == "a"
 
 
 def test_empty_grid():

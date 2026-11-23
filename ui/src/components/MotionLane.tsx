@@ -69,7 +69,7 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onS
     setTip({ text, left: Math.max(0, r.left), top: r.top });
   };
   const onClick = (s: Shot) => (e: ReactMouseEvent<HTMLButtonElement>) => {
-    onSelect(shotSelection(s));
+    onSelect(shotSelection(s, shots));
     // a pointer seeks where it lands (like a cut on the Cuts row); ↵ goes to the cut's start
     const el = laneRef.current;
     if (e.detail === 0 || !el || widthPx <= 0) return onSeek(s.start);

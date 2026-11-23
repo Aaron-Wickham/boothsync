@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { cam, project, rec } from "../test/fixtures";
-import { CompareCameras } from "./ColourMatch";
+import type { ExportView } from "../api/types";
+import { ColourMatchSection, CompareCameras } from "./ColourMatch";
 
 const p = project({ cameras: [cam("GOPRO 1", [rec("r1")], "c1"), cam("GOPRO 2", [rec("r2")], "c2"), cam("Empty", [], "c3")] });
 
@@ -34,5 +35,24 @@ describe("Compare cameras: the 16 measured moments as a strip", () => {
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Show" })).getByRole("radio", { name: "Before" }));
     expect(screen.getByRole("img", { name: "GOPRO 1, as filmed" })).toHaveAttribute("src", expect.stringContaining("matched=false"));
     expect(within(strip).getAllByRole("radio")[2].querySelector("img")).toHaveAttribute("src", expect.stringContaining("moment=2&matched=false"));
+  });
+});
+
+describe("the colour suggestion", () => {
+  const view = (colour: ExportView["colour"]) => ({ colour }) as ExportView;
+  it("cameras that look clearly different while matching is off: one line and Match colour, which turns it on", () => {
+    const onChange = vi.fn().mockResolvedValue(true);
+    render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [], suggest: true })} onChange={onChange} />);
+    expect(screen.getByText("Cameras look different.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Match colour" }));
+    expect(onChange).toHaveBeenCalledWith({ on: true });
+  });
+  it("nothing when they match, or when matching is on (never turned on by itself)", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ColourMatchSection project={p} view={view({ on: false, reference_id: null, cameras: [] })} onChange={onChange} />);
+    expect(screen.queryByText("Cameras look different.")).toBeNull();
+    rerender(<ColourMatchSection project={p} view={view({ on: true, reference_id: "c1", cameras: [], suggest: true })} onChange={onChange} />);
+    expect(screen.queryByText("Cameras look different.")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

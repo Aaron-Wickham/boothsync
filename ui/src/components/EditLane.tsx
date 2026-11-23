@@ -6,6 +6,7 @@ import type { EditView, Grid, Project, Shot } from "../api/types";
 import { gridBeats } from "../lib/cutsEdit";
 import { plural } from "../lib/editPanel";
 import { shotAt, shotGeometry } from "../lib/edit";
+import { cutCount, cutNumber } from "../lib/ladder";
 import { DenseShots, isDense, type DenseShot } from "./DenseCuts";
 import { effectLabels } from "../lib/effects";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
@@ -35,6 +36,7 @@ const CUT_WORDS: Record<Shot["cut"], string> = {
   song: "start of a song",
   handover: "camera ran out of picture",
   hold: "no camera has picture, a frame holds",
+  continue: "same camera, next file",
 };
 
 type Span = [number, number];
@@ -164,11 +166,12 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
       s.flags.includes("only_footage") && "the only camera with footage here",
       s.locked && "locked",
       s.effects.length > 0 && `effects: ${effectLabels(s).join(", ").toLowerCase()}`,
-      s.punch != null && !s.effects.length && "punch-in",
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
-    const name = `Cut ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
-    const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", s.flags.includes("held_frame") && "held-frame", l.reuse && "reuse", !l.camera && "no-camera"].filter(Boolean).join(" ");
+    // a "continue" piece is no cut: the camera before carrying on into its next file, part of that cut
+    const cont = s.cut === "continue";
+    const name = `Cut ${cutNumber(shots, i)}${cont ? " continued" : ""}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
+    const cls = ["shot", s.locked && "locked", noFootage && "no-footage", s.flags.includes("held_unsure") && "held-unsure", s.flags.includes("held_frame") && "held-frame", l.reuse && "reuse", !l.camera && "no-camera", cont && "continue", shots[i + 1]?.cut === "continue" && "continued"].filter(Boolean).join(" ");
     return { shot: s, index: i, l, gaps, held, name, cls };
   });
 }
@@ -352,14 +355,19 @@ const EditLane = memo(function EditLane(props: Props) {
   const stop = visible.find((v) => v.shot === want)?.shot ?? visible[0]?.shot;
   // the selected cut's edge handles (Cuts): none at the set's start or end, which don't move
   const edgeDrag = props.edgeDrag;
-  const cut = edgeDrag && selection?.kind === "shot" ? [...picked][0] : undefined;
+  // the selected cut is one shot over every file of its camera: its start edge is its first record's, its end its last's
+  const cutPieces = edgeDrag && selection?.kind === "shot" ? shots.filter((s) => picked.has(s)) : [];
+  const cut = cutPieces[0];
+  const cutLast = cutPieces[cutPieces.length - 1];
   const cutIndex = cut ? shots.indexOf(cut) : -1;
+  const lastIndex = cutLast ? shots.indexOf(cutLast) : -1;
   const handles: { edge: "start" | "end"; t: number }[] = [];
   const held = edgeDrag?.held;
   const edgeAt = (edge: "start" | "end", t: number) => (drag?.edge === edge ? drag.to : held?.edge === edge ? held.to : t);
   if (cut && widthPx > 0) {
-    if (cutIndex > 0) handles.push({ edge: "start", t: edgeAt("start", cut.start) });
-    if (cutIndex < shots.length - 1) handles.push({ edge: "end", t: edgeAt("end", cut.end) });
+    // a file change inside a cut (a "continue" piece) is no edge to move
+    if (cutIndex > 0 && cut.cut !== "continue") handles.push({ edge: "start", t: edgeAt("start", cut.start) });
+    if (lastIndex < shots.length - 1 && shots[lastIndex + 1].cut !== "continue") handles.push({ edge: "end", t: edgeAt("end", cutLast.end) });
   }
   const why = props.why;
   // far zoom (audit U4): hundreds of cuts a few px wide are drawn on a canvas; the tab stop and the selection stay buttons
@@ -367,10 +375,10 @@ const EditLane = memo(function EditLane(props: Props) {
   const mounted = dense ? visible.filter((v) => v.shot === stop || picked.has(v.shot)) : visible;
   const drawn = useMemo<DenseShot[] | null>(() => {
     if (!dense) return null;
-    return visible.map(({ shot: s, l }) => {
+    return visible.map(({ shot: s, index, l }) => {
       const g = shotGeometry(s, view, widthPx);
       const left = Math.max(0, g.left);
-      return { left, width: Math.min(widthPx, g.left + g.width) - left, color: l.color, locked: s.locked, punch: s.punch != null };
+      return { left, width: Math.min(widthPx, g.left + g.width) - left, color: l.color, locked: s.locked, joined: shots[index + 1]?.cut === "continue" };
     });
     // `visible` is rebuilt per render from these
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -419,7 +427,7 @@ const EditLane = memo(function EditLane(props: Props) {
             // pointer clicks are the lane's (select and seek where they land); ↵ selects the shot and goes to its start
             onClick={(e) => {
               if (e.detail !== 0) return;
-              live.current.onSelect(shotSelection(s));
+              live.current.onSelect(shotSelection(s, live.current.shots));
               live.current.onSeek(s.start);
             }}
           >
@@ -431,15 +439,14 @@ const EditLane = memo(function EditLane(props: Props) {
             {held.map(([a, b]) => (
               <span key={`h${a}`} className="shot-held" style={px(a, b)} aria-hidden="true" />
             ))}
-            {l.camera && w >= CHIP_MIN_PX && <CamChip n={l.number} color={l.color} reuse={l.reuse} />}
-            {l.camera && w >= LABEL_MIN_PX && (
+            {l.camera && s.cut !== "continue" && w >= CHIP_MIN_PX && <CamChip n={l.number} color={l.color} reuse={l.reuse} />}
+            {l.camera && s.cut !== "continue" && w >= LABEL_MIN_PX && (
               <span className="shot-label">
                 <span className="clamp">{l.label}</span>
                 {w >= SUFFIX_MIN_PX && <RecSuffix suffix={l.suffix} />}
               </span>
             )}
             {s.locked && w >= CHIP_MIN_PX && <PadlockIcon />}
-            {s.punch != null && w >= CHIP_MIN_PX && <span className="punch-mark" data-testid="punch-mark" aria-hidden="true" />}
             {own && <span className="custom-dot" aria-hidden="true" />}
           </button>
         );
@@ -471,8 +478,8 @@ const EditLane = memo(function EditLane(props: Props) {
             title={`${edge === "start" ? "Start" : "End"} of cut: drag, or ← → a beat`}
             className={`cut-edge ${edge}${drag?.edge === edge ? " dragging" : ""}`}
             style={{ left: `${x}px` }}
-            onPointerDown={cut ? onEdgeDown(edge, cut) : undefined}
-            onKeyDown={cut ? onEdgeKey(edge, cut) : undefined}
+            onPointerDown={cut ? onEdgeDown(edge, edge === "start" ? cut : cutLast) : undefined}
+            onKeyDown={cut ? onEdgeKey(edge, edge === "start" ? cut : cutLast) : undefined}
           />
         );
       })}
@@ -534,7 +541,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
   const loadFailed = !!error && (!view || errorKind === "load");
   const failWords = loadFailed ? "Couldn't load the edit. " : genFailed && onRetryGenerate ? "Couldn't generate the edit. " : "Not saved. ";
   const retry = !loadFailed && genFailed && onRetryGenerate ? onRetryGenerate : onRetry;
-  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? plural(edit.shots.length, "cut") : error && !view ? null : "No edit yet.";
+  const second = edit && view?.status === "blocked" && blocked ? blocked : checking ? "Checking footage…" : edit ? plural(cutCount(edit.shots), "cut") : error && !view ? null : "No edit yet.";
   return (
     <div className="tl-head lane-head edit-head" data-testid="edit-head" data-error={error ? "true" : undefined}>
       <div className="lane-head-top">
@@ -544,7 +551,7 @@ export function EditLaneHead({ view, error, errorKind, genFailed, saving, onRetr
         {menu}
       </div>
       {(second || error) && (
-        <div className="lane-head-note clamp" title={edit ? `${plural(edit.shots.length, "cut")} · Liveliness ${Math.round(edit.stats.alive)}` : undefined}>
+        <div className="lane-head-note clamp" title={edit ? `${plural(cutCount(edit.shots), "cut")} · Liveliness ${Math.round(edit.stats.alive)}` : undefined}>
           <span>{second}</span>
           {edit && locked > 0 && ` · ${locked} locked`}
           {(error || saving) && (second ? " · " : "")}

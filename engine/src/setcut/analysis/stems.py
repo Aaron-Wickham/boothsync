@@ -162,13 +162,11 @@ class _Window:
 
 
 def _load_model(dev: str):
-    """The htdemucs model on `dev`. Separate so tests can replace it."""
-    from demucs.pretrained import get_model
+    """The htdemucs model on `dev`, from the files stem_model downloaded or found (never fetched
+    here). Separate so tests can replace it."""
+    from setcut.analysis import stem_model
 
-    model = get_model(models.DEMUCS_MODEL)
-    model.to(dev)
-    model.eval()
-    return model
+    return stem_model.load(dev)
 
 
 def _apply(model, mix: np.ndarray, dev: str) -> np.ndarray:
@@ -257,7 +255,8 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
         return cached
 
     on_progress(0.0, "Loading separation model")
-    models.ensure_demucs_model()  # also configures the cache dirs
+    # the first time only: the weights are downloaded once (a cancel from on_progress stops it)
+    models.ensure_demucs_model(lambda f, msg: on_progress(0.03 * f, f"{msg} {int(f * 100)}%"))
     on_progress(0.03, "Decoding audio")
     stats = _mix_stats(master_path)
     out_dir.mkdir(parents=True, exist_ok=True)

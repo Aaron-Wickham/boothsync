@@ -22,7 +22,7 @@ import { useFadePreview } from "../lib/useFadePreview";
 import { useEngineEvents } from "../lib/engine";
 import { useToast } from "../ui/Toast";
 import { useLadderLevel } from "../lib/useLadderLevel";
-import { customMarks, motionMarks, whyText } from "../lib/ladder";
+import { customMarks, cutCount, motionMarks, whyText } from "../lib/ladder";
 import { useAsk } from "../components/cuts/Ask";
 import { askResetMix } from "../components/cuts/levels";
 
@@ -56,6 +56,7 @@ import { plural } from "../lib/editPanel";
 import { edits, PAUSED, snapDownbeat } from "../lib/songMapEdit";
 import { Button } from "../ui/Button";
 import { NextStepStrip } from "../ui/NextStepStrip";
+import { WaitingSync } from "../components/IssueList";
 import Transport, { type VideoView } from "../components/Transport";
 import { LayoutPicker, SideRail, SideSlot, VideoRail } from "../components/Workspace";
 import { Divider } from "../ui/Divider";
@@ -931,7 +932,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     setEditSel((sel) => {
       if (sel?.kind !== "shot") return sel;
       const at = shotAt(shotsNow.current, by === "end" ? sel.end - 1e-6 : sel.start + 1e-6);
-      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at) : sel;
+      return at && (Math.abs(at.start - sel.start) > 1e-6 || Math.abs(at.end - sel.end) > 1e-6) ? shotSelection(at, shotsNow.current) : sel;
     });
   }, [opTick]);
   // a refused or failed op ticks nothing: the next op follows the cut's start again, and a held edge goes back
@@ -1206,7 +1207,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           const to = cutTarget(k.shots, now, dir);
           return act(() => {
             if (!to) return;
-            k.selectShots(shotSelection(to));
+            k.selectShots(shotSelection(to, k.shots));
             k.seekTo(to.start);
           });
         }
@@ -1441,12 +1442,13 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       menu={editMenu}
       onRetryLoad={retryEdit}
       ladder={ladder}
+      onJump={seekTo}
     />
   ) : null;
   const [shotMenu, setShotMenu] = useState<{ x: number; y: number; shot: Shot } | null>(null);
   const openShotMenu = useCallback(
     (shot: Shot, x: number, y: number) => {
-      selectShots(shotSelection(shot));
+      selectShots(shotSelection(shot, shotsNow.current));
       setShotMenu({ x, y, shot });
     },
     [selectShots],
@@ -1667,7 +1669,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // the panel's own amber: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
   // one count everywhere: the Cuts row and its tour call each block a cut
-  const cutsN = shots.length;
+  const cutsN = cutCount(shots);
   // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the amber
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView
@@ -1678,7 +1680,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
               {`▶ Watch drop ${watchK + 1}`}
             </Button>
           ) : undefined,
-          editView.edit ? continueTo("motion", "Motion") : undefined,
+          <>
+            <WaitingSync projectId={project.id} n={editView.waiting_sync ?? 0} />
+            {editView.edit ? continueTo("motion", "Motion") : null}
+          </>,
         )
       : null;
   const motionStrip =
@@ -1836,7 +1841,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     : undefined;
   const exportPanel = exportOn ? (
-    <ExportPanel project={project} exp={exportHook} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
+    <ExportPanel project={project} exp={exportHook} onJump={seekTo} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =

@@ -10,6 +10,7 @@ import pytest
 
 from setcut.analysis import pipeline
 from setcut.analysis.models import ModelUnavailable
+from setcut.analysis.stem_model import ModelDownloadFailed
 from setcut.analysis.stems import stems_dir
 from setcut.analysis.structure import Drop
 
@@ -234,6 +235,20 @@ def test_model_unavailable_is_reported_and_retryable(client, media, fake):
     (job,) = analyze_jobs(client, pid)
     r = client.post(f"/api/jobs/{job['id']}/retry")
     assert r.status_code == 200 and r.json()["kind"] == "analyze"
+    wait_status(client, pid, "ready")
+
+
+def test_stem_model_download_failure_has_its_own_code_and_try_again(client, media, fake):
+    master, _ = media
+    fake.error = ModelDownloadFailed("Couldn't download the stem model (84 MB) from https://huggingface.co/"
+                                     "adefossez/HTDemucs: huggingface.co couldn't be reached. Try again.")
+    pid = with_master(client, master)
+    a = wait_status(client, pid, "failed")
+    assert a["code"] == "model_download_failed"
+    assert a["detail"].startswith("ModelDownloadFailed: Couldn't download the stem model")
+    fake.error = None
+    (job,) = analyze_jobs(client, pid)
+    assert client.post(f"/api/jobs/{job['id']}/retry").status_code == 200
     wait_status(client, pid, "ready")
 
 

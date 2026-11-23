@@ -1,8 +1,8 @@
 /**
  * Cut features and Motion styles in the panels, Shuffle with choices, and their marks on the rows: the Cuts
- * panel's Style group (Punch-ins Auto / Off / Some / Lots and four switches), the Motion panel's Style group
- * (four switches and Into the drop), Shuffle… (three choices side by side, Use this keeps one through the
- * undo history, Cancel keeps nothing), a punch-in's mark on the Cuts row and a Motion style's on the Motion row.
+ * panel's Style group (four switches, no punch-ins), the Motion panel's Style group (four switches and Into
+ * the drop), Shuffle… (three choices side by side, Use this keeps one through the undo history, Cancel keeps
+ * nothing), a "continue" piece that reads as part of its cut, and a Motion style's mark on the Motion row.
  */
 import { FX } from "../lib/fxFixture";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -54,13 +54,13 @@ const aimed = (start: number, end: number) => ({
   kind: "motion" as const, start, end, amount: 0.06, scale_from: 1, scale_to: 1.06, style: "aim" as const,
   keys: [{ t: start, scale: 1, x: 0.5, y: 0.5 }, { t: end, scale: 1.06, x: 0.45, y: 0.47 }],
 });
-/** px = t / 2: Cut 5 (600–900) is a punch-in, Cut 3 (410–500) is aimed at the DJ */
+/** px = t / 2: Cut 3 (410–500) is aimed at the DJ */
 const SHOTS: Shot[] = [
   shot(10, 300, "c1", { part_id: "p1", cut: "start" }),
   shot(300, 410, "c2", { part_id: "p2" }),
   shot(410, 500, "c1", { part_id: "p3", cut: "drop", effects: [aimed(410, 500)] }),
   shot(500, 600, "c2", { part_id: "p3" }),
-  shot(600, 900, "c1", { part_id: "p4", punch: 1.2 }),
+  shot(600, 900, "c1", { part_id: "p4" }),
   shot(900, 1100, "c2", { part_id: "p5" }),
   shot(1100, 1990, "c1", { part_id: "p6" }),
 ];
@@ -127,18 +127,11 @@ const press = async (x: number) => {
 };
 
 describe("Cuts panel: Style", () => {
-  it("Punch-ins: Auto when unset, a pick is one settings change named for it", async () => {
+  it("has no punch-ins: the same camera never jumps", async () => {
     renderScreen();
     const s = style(await cutsPanel());
-    const group = s.getByRole("radiogroup", { name: "Punch-ins" });
-    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Auto", "Off", "Some", "Lots"]);
-    expect(within(group).getByRole("radio", { name: "Auto" })).toBeChecked();
-    fireEvent.click(within(group).getByRole("radio", { name: "Lots" }));
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { punch_ins: "lots" }));
-    await waitFor(() => expect(live()).toHaveTextContent("Punch-ins: lots."));
-    expect(within(group).getByRole("radio", { name: "Lots" })).toBeChecked();
-    fireEvent.click(within(group).getByRole("radio", { name: "Auto" }));
-    await waitFor(() => expect(a.patchEditSettings).toHaveBeenLastCalledWith("p1", { punch_ins: null }));
+    expect(s.queryByRole("radiogroup")).toBeNull();
+    expect(s.queryByText(/punch/i)).toBeNull();
   });
 
   it.each([
@@ -171,7 +164,6 @@ describe("Cuts panel: Style", () => {
   it("a help line only where the name doesn't say it", async () => {
     renderScreen();
     const s = style(await cutsPanel());
-    expect(s.getByText("Tighter crop, same camera.")).toBeInTheDocument();
     expect(s.getByRole("switch", { name: "Pace follows the music" })).not.toHaveAttribute("aria-describedby");
     expect(s.getByRole("switch", { name: "Hero camera on drops" })).toHaveAccessibleDescription("Each drop opens on the DJ.");
   });
@@ -216,8 +208,8 @@ const CHOICES: ShuffleResult = {
   end: 900,
   choices: [
     { seed: 11, shots: [shot(600, 750, "c2"), shot(750, 900, "c1")] },
-    { seed: 22, shots: [shot(600, 900, "c2", { punch: 1.25 })] },
-    { seed: 33, shots: [shot(600, 700, "c1"), shot(700, 800, "c2"), shot(800, 900, "c1", { punch: 1.15 })] },
+    { seed: 22, shots: [shot(600, 900, "c2")] },
+    { seed: 33, shots: [shot(600, 700, "c1"), shot(700, 800, "c2"), shot(800, 850, "c1"), shot(850, 900, "c1", { cut: "continue" })] },
   ],
 };
 
@@ -244,8 +236,9 @@ describe("Shuffle with choices", () => {
     // frames: each shot's recording at its middle (Cam 2 sits 5 s later on the master)
     const imgs = within(items[0]).getAllByRole("img");
     expect(imgs.map((i) => i.getAttribute("src"))).toEqual(["/api/projects/p1/proxies/r2/still?t=670.000", "/api/projects/p1/proxies/r1/still?t=825.000"]);
-    expect(within(items[1]).getByRole("img", { name: "Cam 2, punch-in" })).toBeInTheDocument();
-    expect(within(items[2]).getByTestId("choice-meta")).toHaveTextContent("3 cuts · 2 cameras · 1 punch-in");
+    expect(within(items[1]).getByRole("img", { name: "Cam 2" })).toBeInTheDocument();
+    // a "continue" piece is part of the cut before it
+    expect(within(items[2]).getByTestId("choice-meta")).toHaveTextContent(/^3 cuts · 2 cameras$/);
     expect(apply).not.toHaveBeenCalled();
     expect(a.generateEdit).not.toHaveBeenCalled();
   });
@@ -303,12 +296,17 @@ describe("Shuffle with choices", () => {
 });
 
 describe("marks on the rows", () => {
-  it("a punch-in cut carries a small mark on the Cuts row and says so in its name", async () => {
+  it("a \"continue\" piece (the same camera's next file) reads as part of the cut before it", async () => {
+    state = { ...state, shots: [...SHOTS.slice(0, 5), shot(900, 1000, "c1", { part_id: "p5", cut: "continue" }), ...SHOTS.slice(5).map((s) => (s.start === 900 ? { ...s, start: 1000 } : s))] };
     renderScreen();
     const lane = within(await editLane());
-    const cut5 = lane.getByRole("button", { name: /^Cut 5, / });
-    expect(within(cut5).getByTestId("punch-mark")).toBeInTheDocument();
-    expect(lane.getAllByTestId("punch-mark")).toHaveLength(1);
+    const piece = lane.getByRole("button", { name: /^Cut 5 continued, / });
+    expect(piece.getAttribute("aria-label")).toContain("same camera, next file");
+    expect(piece).toHaveClass("continue");
+    expect(within(piece).queryByText("Cam 1")).toBeNull();
+    expect(lane.getByRole("button", { name: /^Cut 5, / })).toHaveClass("continued");
+    // the cut after it is still Cut 6
+    expect(lane.getByRole("button", { name: /^Cut 6, .*Cam 2/ })).toBeInTheDocument();
   });
 
   it("a Motion style shows as a glyph on the Motion row, its words in the cut's name", async () => {
@@ -317,5 +315,49 @@ describe("marks on the rows", () => {
     const cut3 = lane.getByRole("button", { name: /^Cut 3/ });
     expect(cut3.getAttribute("aria-label")).toContain("aimed at the DJ");
     expect(within(cut3).getByTestId("style-mark")).toHaveTextContent("◎");
+  });
+});
+
+describe("a cut over two files of its camera", () => {
+  const withPiece = () => [...SHOTS.slice(0, 5), shot(900, 1000, "c2", { part_id: "p5" }), shot(1000, 1100, "c2", { part_id: "p5", cut: "continue" }), SHOTS[6]];
+  it("selecting either piece highlights the whole shot", async () => {
+    state = { ...state, shots: withPiece() };
+    renderScreen();
+    await editLane();
+    await press(525); // t = 1050: the second piece
+    const lane = within(await editLane());
+    await waitFor(() => expect(lane.getByRole("button", { name: /^Cut 6, .*selected\.$/ })).toBeInTheDocument());
+    expect(lane.getByRole("button", { name: /^Cut 6 continued, .*selected\.$/ })).toBeInTheDocument();
+    await press(460); // t = 920: the first piece
+    await waitFor(() => expect(lane.getByRole("button", { name: /^Cut 6 continued, .*selected\.$/ })).toBeInTheDocument());
+    expect(lane.getByRole("button", { name: /^Cut 6, .*selected\.$/ })).toBeInTheDocument();
+  });
+});
+
+describe("Cuts: things to look at and recordings waiting for sync", () => {
+  it("lists what the continuity check found in the panel; a row jumps the playhead there", async () => {
+    a.getEdit.mockImplementation(async () => ({
+      ...viewNow(),
+      issues: [{ kind: "sliver" as const, t: 600, end: 600.3, text: "A cut too short to see.", camera_id: "c1" }],
+    }));
+    renderScreen();
+    const p = await cutsPanel();
+    expect(await p.findByRole("heading", { name: "1 thing to look at" })).toBeInTheDocument();
+    fireEvent.click(p.getByRole("button", { name: "10:00 A cut too short to see." }));
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Playhead" })).toHaveAttribute("aria-valuenow", "600"));
+  });
+
+  it("the strip says how many recordings wait for sync, with a link to Sync", async () => {
+    a.getEdit.mockImplementation(async () => ({ ...viewNow(), waiting_sync: 2 }));
+    renderScreen();
+    const strip = within(await screen.findByRole("region", { name: "Next step" }));
+    expect(await strip.findByText(/2 recordings wait for sync\./)).toBeInTheDocument();
+    expect(strip.getByRole("link", { name: "Sync" })).toHaveAttribute("href", "/p/p1/sync");
+  });
+
+  it("nothing waits: no line", async () => {
+    renderScreen();
+    await cutsPanel();
+    expect(screen.queryByText(/wait for sync/)).toBeNull();
   });
 });

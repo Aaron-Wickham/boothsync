@@ -25,7 +25,7 @@ bundle = [
     "pyinstaller==6.22.3",
     "pyinstaller-hooks-contrib==2026.9",
 ]
-dev = ["pytest", "httpx"]
+dev = ["pytest", "httpx", "pytest-timeout>=2.4.0"]
 
 [build-system]
 requires = ["hatchling"]
@@ -36,6 +36,11 @@ packages = ["src/setcut"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# a test that hangs (an ffmpeg that never ends, a pipe nobody reads) fails within 5 minutes, named, with
+# every thread's stack, instead of running into CI's 30-minute job limit. "thread": it ends the run even
+# when the hang is inside C code a signal can't reach. The slowest test takes well under a minute.
+timeout = 300
+timeout_method = "thread"
 markers = ["slow: real-model tests, run only with SETCUT_SLOW_TESTS=1"]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",

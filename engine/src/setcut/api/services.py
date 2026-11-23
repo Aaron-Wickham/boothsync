@@ -152,6 +152,19 @@ def _unreadable(project_id: str, exc: ValueError) -> ApiError:
                           "detail": f"This project's file can't be read: {exc}"})
 
 
+def rate_lines(p: Project) -> None:
+    """Each recording's frame-rate line (setcut.edit.guard.rate_warning) against the project's rate as it
+    is now: a camera whose rate is neither the set's nor a clean multiple of it says so."""
+    from setcut.edit.guard import RATE_PREFIX, rate_warning
+    from setcut.sync.service import default_project_fps
+
+    pfps = p.settings.fps or default_project_fps(p)
+    for c in p.cameras:
+        for r in c.recordings:
+            line = rate_warning(r, pfps)
+            r.warnings = [w for w in r.warnings if not w.startswith(RATE_PREFIX)] + ([line] if line else [])
+
+
 class Services:
     def __init__(self, store: ProjectStore, jobs: JobQueue):
         self.store = store
@@ -175,6 +188,8 @@ class Services:
         # (project, rec) -> ((people file mtime, proxy path, proxy mtime), current?): status reads parse once
         self._people_cache: dict[tuple[str, str], tuple[tuple, bool]] = {}
         self._home_cache: dict[str, tuple[tuple, dict]] = {}  # project -> (files' mtimes, home overview)
+        # learns from the drop answers again, in the background, when they change (setcut.analysis.learning)
+        self.learner = learning.AutoLearner(store)
 
     def forget_project(self, project_id: str) -> None:
         """Drop everything kept in memory for a project taken off the list (DELETE /api/projects/{id}):
@@ -898,6 +913,7 @@ class Services:
             known = {r.id for c in p.cameras for r in c.recordings}
             new = [r for r in recordings if r.id not in known]
             cam.recordings.extend(new)
+            rate_lines(p)
             return new
 
         progress(0.95, "Saving project")
@@ -1080,7 +1096,9 @@ class Services:
             out.update(progress=job.progress, message=job.message)
         if job.status == "failed":
             out["detail"] = job.error or "analysis failed"
-            if (job.error or "").startswith("ModelUnavailable"):
+            if (job.error or "").startswith("ModelDownloadFailed"):
+                out["code"] = "model_download_failed"
+            elif (job.error or "").startswith("ModelUnavailable"):
                 out["code"] = "model_unavailable"
         return out
 
@@ -1090,7 +1108,8 @@ class Services:
 
         - ready: a current analysis, no job running
         - running: a job is analysing (with the current analysis, if any, while it re-runs)
-        - failed: the newest job failed (code "model_unavailable" when models are missing), or
+        - failed: the newest job failed (code "model_unavailable" when models are missing,
+          "model_download_failed" when the stem model's one-time download failed), or
           analysis.json will not parse (code "unreadable_analysis"; POST re-runs). A read error
           on it raises 503 `analysis_load_failed` instead (retry the GET; nothing is re-run)
         - stale: the stored analysis is not of the current master. Same master path (edited in
@@ -1194,7 +1213,9 @@ class Services:
                 keep_sections(p, before, after_parts)
             return eff
 
-        return self.mutate(project_id, apply)
+        out = self.mutate(project_id, apply)
+        self.learner.schedule()  # an answer may have changed: learn again once things are quiet
+        return out
 
 
 def keep_sections(p: Project, before: list, after: list) -> None:

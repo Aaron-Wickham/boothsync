@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, releasesUrl } = require("../src/rules.js");
+const { sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
 
 const APP = "http://127.0.0.1:8765";
 
@@ -105,4 +105,25 @@ test("the picker has a kind for a DJ history: one file of the formats the import
   assert.equal(PICK.history.title, "Choose your DJ history");
   assert.deepEqual(PICK.history.properties, ["openFile"]);
   assert.deepEqual(PICK.history.filters[0].extensions, ["xml", "txt", "csv", "nml", "cue"]);
+});
+
+test("a menu's dialog goes on the window in front; a screen's action goes to the main window", () => {
+  const main = { name: "main", isDestroyed: () => false };
+  const settings = { name: "settings", isDestroyed: () => false };
+  const gone = { name: "closed", isDestroyed: () => true };
+
+  // What's New, Check for Updates, Open Project's picker: on whichever window it was chosen from
+  assert.equal(menuTarget("dialog", settings, main).target, settings);
+  assert.equal(menuTarget("dialog", main, main).target, main);
+  assert.equal(menuTarget("dialog", null, main).target, main); // nothing in front (another app is): the main window
+  assert.equal(menuTarget("dialog", gone, main).target, main);
+  assert.equal(menuTarget("dialog", null, null).target, null);
+  assert.equal(menuTarget("dialog", settings, main).bringForward, false);
+
+  // Play, Undo, Go › Drops: only the main window has the screens; it comes forward when it wasn't in front
+  assert.deepEqual(menuTarget("page", main, main), { target: main, bringForward: false });
+  assert.deepEqual(menuTarget("page", settings, main), { target: main, bringForward: true });
+  assert.deepEqual(menuTarget("page", null, main), { target: main, bringForward: true });
+  assert.deepEqual(menuTarget("page", settings, null), { target: null, bringForward: false });
+  assert.deepEqual(menuTarget("page", settings, gone), { target: null, bringForward: false });
 });

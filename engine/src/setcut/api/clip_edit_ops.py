@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from setcut.analysis.effective import _containing
 from setcut.api.services import ApiError
 from setcut.clips import CLIP_MAX_S, CLIP_MIN_S
-from setcut.edit import store
+from setcut.edit import guard, store
 from setcut.edit.clip_edit import copy_span, trim_or_extend
 from setcut.edit.footage import CamTrack, covers, most_overlap, recording_owner
 from setcut.edit.generate import alive_over, generate, restat
@@ -131,6 +131,30 @@ def _by_cam(tracks: list[CamTrack]) -> dict[str, CamTrack]:
     return {t.camera_id: t for t in tracks}
 
 
+# ------------------------------------------------------------------ the automatic cuts
+
+def picture_recs(c: Ctx, shots=()) -> dict[str, tuple[float, float]]:
+    """The recordings an edit's picture may come from: the automatic edit's (setcut.edit.guard), plus
+    any a locked cut (a hand pick) is on."""
+    out = dict(c.auto)
+    for s in shots:
+        if s.locked and s.recording_id in c.recs:
+            out[s.recording_id] = c.recs[s.recording_id]
+    return out
+
+
+def beat_times(c: Ctx) -> np.ndarray:
+    return np.array([b.t for b in c.a.grid.beats], float)
+
+
+def make_cuts(c: Ctx, tracks: list[CamTrack], seed: int, fixed=(), *, span=None, inputs_hash: str = "") -> Edit:
+    """The automatic edit (`generate`) from the recordings it may use, off start-up, stop and bad frames."""
+    recs = picture_recs(c, fixed)
+    return generate(c.a, tracks, recs, c.settings, seed, c.a.duration_s, fixed, inputs_hash=inputs_hash,
+                    span=span, owner=recording_owner(c.project), bars=c.bars, bad=c.bad,
+                    cut_recs=guard.trimmed(c.project, recs), edges=guard.edges(c.project, c.recs))
+
+
 # ------------------------------------------------------------------ copy from the set
 
 def current_set_edit(c: Ctx) -> Edit | None:
@@ -148,7 +172,7 @@ def copied(set_edit: Edit, start: float, end: float, c: Ctx, tracks: list[CamTra
     return refit_changed(shots, set_edit.shots, c, _by_cam(tracks)) if shots is not None else None
 
 
-def copy_or_fresh(c: Ctx, tracks: list[CamTrack], seed: int) -> Edit:
+def copy_or_fresh(c: Ctx, tracks: list[CamTrack], seed: int, gen_tracks: list[CamTrack] | None = None) -> Edit:
     """A clip's edit copied from the set's current cuts over its span; fresh cuts (with a note
     saying so) when the set has none there yet. Effects are left to the caller."""
     set_edit = current_set_edit(c)
@@ -156,8 +180,7 @@ def copy_or_fresh(c: Ctx, tracks: list[CamTrack], seed: int) -> Edit:
     if shots is None:
         # the project's own recordings, as the set's edit is made with: a recording too short to be
         # on air at a beat can still take over where the picture ends
-        edit = generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, inputs_hash=c.hash, span=c.span,
-                        owner=recording_owner(c.project), bars=c.bars)
+        edit = make_cuts(c, gen_tracks if gen_tracks is not None else tracks, seed, inputs_hash=c.hash, span=c.span)
         edit.notes.append(FRESH)
         return edit
     stats, notes = restat(c.a, tracks, c.recs, c.settings, c.a.duration_s, shots, span=c.span)
@@ -192,7 +215,7 @@ def span_allowed(new: float, old: float) -> bool:
         old < CLIP_MIN_S and old + EPS < new <= CLIP_MAX_S + EPS)
 
 
-def set_span(op: SetSpanOp, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
+def set_span(op: SetSpanOp, cur: Edit, c: Ctx, tracks: list[CamTrack], gen_tracks: list[CamTrack] | None = None) -> Edit:
     """The clip's edit over a new span (ends on the nearest grid beats): shots outside it dropped,
     those crossing it trimmed (refitted), added time filled with the set's cuts where the set's
     edit is current, else with fresh cuts around the kept ones. A dropped locked cut gets a note."""
@@ -208,7 +231,7 @@ def set_span(op: SetSpanOp, cur: Edit, c: Ctx, tracks: list[CamTrack]) -> Edit:
         return cur
     kept, dropped = trim_or_extend(cur, s, e, a)
     kept = refit_changed(kept, cur.shots, c, _by_cam(tracks))
-    shots, from_set = _fill(kept, s, e, c, tracks, cur.seed)
+    shots, from_set = _fill(kept, s, e, c, tracks, cur.seed, gen_tracks)
     notes = [n for n in cur.notes if not (from_set and n.code == FRESH.code)]  # no longer true
     notes += [cut_dropped(cur.shots.index(d) + 1) for d in dropped if d.locked]
     return cur.model_copy(update={"shots": shots, "notes": notes})
@@ -220,7 +243,7 @@ def cut_dropped(n: int) -> EditNote:
 
 
 def _fill(kept: list[Shot], s: float, e: float, c: Ctx, tracks: list[CamTrack],
-          seed: int) -> tuple[list[Shot], bool]:
+          seed: int, gen_tracks: list[CamTrack] | None = None) -> tuple[list[Shot], bool]:
     """(the shots over [s, e) around `kept`, whether the added time was copied from the set)."""
     set_edit = current_set_edit(c)
     if set_edit is not None:
@@ -229,5 +252,4 @@ def _fill(kept: list[Shot], s: float, e: float, c: Ctx, tracks: list[CamTrack],
         tail = copied(set_edit, kept[-1].end, e, c, tracks) if kept and e > kept[-1].end + EPS else []
         if head is not None and tail is not None:
             return [*head, *kept, *tail], bool(head or tail)
-    return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, kept, span=(s, e),
-                    owner=recording_owner(c.project), bars=c.bars).shots, False
+    return make_cuts(c, gen_tracks if gen_tracks is not None else tracks, seed, kept, span=(s, e)).shots, False

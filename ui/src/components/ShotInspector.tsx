@@ -2,6 +2,7 @@ import { memo, useId, useMemo, type ReactNode } from "react";
 import type { Camera, EditRange, Project, Shot } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
 import { effectLabels } from "../lib/effects";
+import { cutCount } from "../lib/ladder";
 import { clockWords, placedBlocks, plural, whyCut } from "../lib/editPanel";
 import { selectedShots, type EditSelection } from "../lib/editSelection";
 import { recordingLabel } from "../lib/recordingLabel";
@@ -107,7 +108,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
     const shares = rangeShares(picked, project.cameras);
     return (
       <section className="tl-side panel" aria-label="Cut details">
-        {head(plural(picked.length, "cut") + " selected")}
+        {head(plural(cutCount(picked), "cut") + " selected")}
         <div className="panel-body stack">
           <div className="stack-tight">
             <p className="mono">{fmtRange(selection.start, selection.end)}</p>

@@ -100,11 +100,25 @@ function sectionNumber(p: EffectivePart, a: Data, song: EffectiveSong | null): n
 
 const songLabel = (a: Data, s: EffectiveSong) => songName(s, a.songs.indexOf(s));
 
-/** "Cut {n}", n the shot's 1-based place in the edit. */
+/** The 1-based number of the cut shot `i` belongs to: a "continue" piece (the same camera's next file) is part of the cut before it. */
+export function cutNumber(shots: Pick<Shot, "cut">[], i: number): number {
+  let n = 0;
+  for (let k = 0; k <= i && k < shots.length; k++) if (k === 0 || shots[k].cut !== "continue") n++;
+  return n;
+}
+
+/** How many cuts a run of shots in time order holds: a "continue" piece is part of the cut before it. */
+export function cutCount(shots: Pick<Shot, "cut">[]): number {
+  let n = 0;
+  for (let k = 0; k < shots.length; k++) if (k === 0 || shots[k].cut !== "continue") n++;
+  return n;
+}
+
+/** "Cut {n}", n the cut's 1-based place in the edit (a "continue" piece carries the number of its cut). */
 export function cutLabel(shot: Pick<Shot, "start">, edit: Shots): string {
   let i = edit.shots.indexOf(shot as Shot);
   if (i < 0) i = edit.shots.findIndex((s) => Math.abs(s.start - shot.start) <= EPS);
-  return i < 0 ? "Cut" : `Cut ${i + 1}`;
+  return i < 0 ? "Cut" : `Cut ${cutNumber(edit.shots, i)}`;
 }
 
 // ---- lookups ------------------------------------------------------------------------------------------

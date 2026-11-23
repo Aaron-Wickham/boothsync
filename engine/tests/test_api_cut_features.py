@@ -15,7 +15,7 @@ from test_api_edit import gen, rig, shots, url  # noqa: F401
 
 def key(v_or_shots, w0, w1):
     sh = v_or_shots["edit"]["shots"] if isinstance(v_or_shots, dict) else v_or_shots
-    return [(round(s["start"], 6), round(s["end"], 6), s["camera_id"], s.get("punch"))
+    return [(round(s["start"], 6), round(s["end"], 6), s["camera_id"], s["cut"] == "continue")
             for s in sh if s["end"] > w0 + 1e-6 and s["start"] < w1 - 1e-6]
 
 
@@ -70,9 +70,8 @@ def test_the_cut_features_are_edit_and_effect_settings(client, rig):
     pid, _ = rig
     gen(client, pid)
     v = client.patch(url(pid, "/settings"), json={"punch_ins": "lots", "strobe": True, "hero_drops": False}).json()
-    assert v["settings"]["punch_ins"] == "lots" and v["settings"]["strobe"] is True
+    assert "punch_ins" not in v["settings"] and v["settings"]["strobe"] is True  # punch-ins are gone: ignored
     assert v["settings"]["hero_drops"] is False and v["status"] == "ready"
-    assert client.patch(url(pid, "/settings"), json={"punch_ins": "loads"}).status_code == 400
     v = client.patch(url(pid, "/effects"), json={"drop_in": "whip", "beat_pulse": True}).json()
     assert v["effects"]["drop_in"] == "whip" and v["effects"]["beat_pulse"] is True
     assert client.patch(url(pid, "/effects"), json={"drop_in": "spin"}).status_code == 400

@@ -134,3 +134,64 @@ def test_retrain_reads_every_registered_project_and_forgets_a_thin_model(tmp_pat
     good = _project(tmp_path, "good", st, answers(st.drops))
     assert L.retrain(Store({"good": good})) is not None and L.model_path().is_file()
     assert L.retrain(Store({})) is None and not L.model_path().exists()
+
+
+def test_the_answers_are_counted_from_the_files_and_read_again_only_when_they_change(tmp_path, monkeypatch):
+    class Store:
+        def __init__(self, folders):
+            self.folders = folders
+
+        def names(self):
+            return {k: k for k in self.folders}
+
+        def project_dir(self, pid):
+            return self.folders[pid]
+
+    st = make_stored(drops=many_drops())
+    a = _project(tmp_path, "a", st, answers(st.drops))
+    b = _project(tmp_path, "b", st, answers(st.drops[:4]))
+    store = Store({"a": a, "b": b})
+    assert L.summary(store) == {"answers": N_DROPS + 4, "positives": N_DROPS // 2 + 2, "projects": 2}
+    reads = []
+    real = L.project_samples
+    monkeypatch.setattr(L, "project_samples", lambda f: reads.append(f) or real(f))
+    stamp = L.answers_stamp(store)
+    assert L.summary(store)["answers"] == N_DROPS + 4 and reads == []  # nothing changed: nothing read
+    _project_json = b / "project.json"
+    from setcut.project.models import Project
+    p = Project.model_validate_json(_project_json.read_text(encoding="utf-8"))
+    p.analysis_overrides = answers(st.drops[:6])
+    _project_json.write_text(p.model_dump_json(), encoding="utf-8")
+    assert L.summary(store)["answers"] == N_DROPS + 6 and reads == [b]
+    assert L.answers_stamp(store) != stamp
+    # forget: the answers so far stop counting
+    L.forget(store)
+    assert L.summary(store)["answers"] == 0 and L.retrain(store) is None
+
+
+def test_the_auto_learner_learns_once_per_change_and_only_when_switched_on(tmp_path):
+    class Store:
+        def __init__(self, folders):
+            self.folders = folders
+
+        def names(self):
+            return {k: k for k in self.folders}
+
+        def project_dir(self, pid):
+            return self.folders[pid]
+
+    st = make_stored(drops=many_drops())
+    store = Store({"a": _project(tmp_path, "a", st, answers(st.drops))})
+    learner = L.AutoLearner(store, delay=0.0)
+    music_settings.update_settings(learn_from_answers=False)
+    learner.schedule()
+    assert learner.wait(10) and not L.model_path().exists() and learner.stale()
+    music_settings.update_settings(learn_from_answers=True)
+    learner.nudge()
+    assert learner.wait(10) and L.model_path().is_file() and not learner.stale()
+    first = L.model_path().stat().st_mtime_ns
+    learner.schedule()  # nothing changed: not learned again
+    assert learner.wait(10) and L.model_path().stat().st_mtime_ns == first
+    learner.stop()
+    learner.schedule()  # stopped: never again
+    assert not learner.busy()

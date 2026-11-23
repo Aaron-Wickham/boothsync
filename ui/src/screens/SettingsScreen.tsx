@@ -199,6 +199,15 @@ export function MusicCard() {
     music.settings().then(setM, () => setFailed(true));
   }, []);
   useEffect(read, [read]);
+  // learning again in the background (an answer just changed): look again once it has had time
+  const updating = !!m?.learning.updating;
+  useEffect(() => {
+    if (!updating) return;
+    const timer = setTimeout(() => {
+      music.learning().then((learning) => setM((v) => (v ? { ...v, learning } : v)), () => {});
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [updating, m?.learning]);
 
   async function run(work: () => Promise<MusicSettingsView | null>, fallback: string) {
     setBusy(true);
@@ -240,10 +249,6 @@ export function MusicCard() {
     const learning = await music.forget();
     return m ? { ...m, learning } : null;
   }, "Couldn't forget the answers. Try again.");
-  const learnNow = () => run(async () => {
-    const learning = await music.train();
-    return m ? { ...m, learning } : null;
-  }, "Couldn't learn from the answers. Try again.");
 
   if (!m)
     return (
@@ -256,7 +261,8 @@ export function MusicCard() {
     );
 
   const n = m.learning.answers;
-  const answersLine = n ? `Based on ${n} ${n === 1 ? "answer" : "answers"}` : "No answers yet";
+  const status = !m.learn_from_answers ? "" : m.learning.in_use ? " · in use" : n < m.learning.needed ? ` · needs ${m.learning.needed}` : m.learning.updating ? " · learning…" : "";
+  const answersLine = n ? `Based on ${n} ${n === 1 ? "answer" : "answers"}${status}` : "No answers yet";
   const answersTitle = m.learning.in_use
     ? "Your Keep and Not a drop answers tune which possible drops are offered first."
     : `Used once there are ${m.learning.needed} answers. Your Keep and Not a drop answers tune which possible drops are offered first.`;
@@ -304,13 +310,9 @@ export function MusicCard() {
         <span className="muted" title={answersTitle}>
           {answersLine}
         </span>
-        {n > 0 ? (
-          <button type="button" className="btn ghost" disabled={busy} title="Forget what was learned. Each project keeps its answers." onClick={() => void forget()}>
+        {n > 0 && (
+          <button type="button" className="btn ghost" disabled={busy} title="Forget what was learned and the answers so far. Each project keeps its answers." onClick={() => void forget()}>
             Forget
-          </button>
-        ) : (
-          <button type="button" className="btn ghost" disabled={busy || !m.learn_from_answers} title="Learn from the answers in every project" onClick={() => void learnNow()}>
-            Learn now
           </button>
         )}
       </div>

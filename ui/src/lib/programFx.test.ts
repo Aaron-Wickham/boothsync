@@ -35,13 +35,4 @@ describe("ProgramFx with Motion styles", () => {
     fx.setContext({ enabled: false, shot: shot([aim]), cameraId: "c1" });
     expect(box.style.transform).toBe("scale(1)");
   });
-
-  it("a punch-in with no event still shows its crop", () => {
-    const fx = new ProgramFx();
-    const box = document.createElement("div");
-    fx.register("c1", { box });
-    fx.setContext({ enabled: true, shot: shot([], { punch: 1.25 }), cameraId: "c1" });
-    fx.tick(3);
-    expect(box.style.transform).toBe("scale(1.25)");
-  });
 });

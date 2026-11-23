@@ -548,9 +548,7 @@ export const music = {
   settings: () => request<MusicSettingsView>("GET", "/api/music/settings"),
   patchSettings: (patch: MusicSettingsPatch) => request<MusicSettingsView>("PATCH", "/api/music/settings", patch),
   learning: () => request<MusicLearning>("GET", "/api/music/learning"),
-  /** learn again from every project's answers */
-  train: () => request<MusicLearning>("POST", "/api/music/learning/train", undefined, LONG),
-  /** forget what was learned (the analysis' own scores stand) */
+  /** forget what was learned and the answers so far (the analysis' own scores stand; projects keep their answers) */
   forget: () => request<MusicLearning>("DELETE", "/api/music/learning"),
   drops: (id: string) => request<{ drops: MusicDrop[]; crowd_heard: boolean }>("GET", `${base(id)}/music/drops`),
   tracks: (id: string) => request<{ tracks: MusicTrack[]; alignment: HistoryAlignment | null }>("GET", `${base(id)}/music/tracks`),

@@ -3,7 +3,7 @@
  * ./useEdit). Shot geometry reuses the coverage block geometry.
  */
 import type { AnalysisData, Camera, Edit, EditSettings, EditSettingsPatch, EditView, PartKind, Shot, ShotOp } from "../api/types";
-import { kindName, sectionName } from "./ladder";
+import { cutCount, cutNumber, kindName, sectionName } from "./ladder";
 import { songName } from "./songMap";
 import { blockGeometry, type View } from "./timeline";
 
@@ -63,7 +63,7 @@ export function shotGeometry(shot: Pick<Shot, "start" | "end">, view: View, widt
 const EPS = 1e-6;
 const cuts_ = (n: number) => `${n} cut${n === 1 ? "" : "s"}`;
 export const overlapping = (shots: Shot[], start: number, end: number): number =>
-  shots.filter((s) => s.end > start + EPS && s.start < end - EPS).length;
+  cutCount(shots.filter((s) => s.end > start + EPS && s.start < end - EPS));
 
 export const GENERATE_LABEL = "Generate edit";
 export const REROLL_ALL_LABEL = "Re-roll all";
@@ -82,17 +82,17 @@ export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   if (first.op === "set_motion") {
     if (ops.length > 1) return `Change Motion for ${ops.length} cuts`;
     const at = shotAt(shots, first.t);
-    return at ? `Change Motion for Cut ${shots.indexOf(at) + 1}` : "Change a cut's Motion";
+    return at ? `Change Motion for Cut ${cutNumber(shots, shots.indexOf(at))}` : "Change a cut's Motion";
   }
   if (first.op === "move_edge") return "Move a cut";
   if (first.op === "set_span") return SPAN_LABEL;
   if (first.op === "set_framing") {
     const at = shotAt(shots, first.t);
-    return at ? `Change Cut ${shots.indexOf(at) + 1}'s framing` : "Change a cut's framing";
+    return at ? `Change Cut ${cutNumber(shots, shots.indexOf(at))}'s framing` : "Change a cut's framing";
   }
   if (first.op === "set_length" || first.op === "split" || first.op === "merge_next") {
     const at = shotAt(shots, first.t);
-    const cut = at ? `Cut ${shots.indexOf(at) + 1}` : null;
+    const cut = at ? `Cut ${cutNumber(shots, shots.indexOf(at))}` : null;
     if (first.op === "set_length") return cut ? `Change ${cut} length` : "Change a cut's length";
     if (first.op === "split") return cut ? `Split ${cut}` : "Split a cut";
     return cut ? `Merge ${cut} with next` : "Merge a cut with next";

@@ -1040,3 +1040,33 @@ describe("Export panel: Render MP4", () => {
     expect(await within(panel()).findByRole("alert")).toHaveTextContent(/Update it on Cuts|out of date/);
   });
 });
+
+describe("Export panel: things to look at", () => {
+  it("lists what the continuity check found; a row jumps the playhead there", async () => {
+    const onJump = vi.fn();
+    a.getExport.mockImplementation(async () => ({
+      ...viewOf(state),
+      issues: [{ kind: "held_frame" as const, t: 612.4, end: 614, text: "A still frame holds: no camera has picture.", camera_id: null }],
+    }));
+    function Jumping() {
+      const exp = useExport("p1");
+      return <ExportPanel project={PROJECT} exp={exp} player={player} onJump={onJump} />;
+    }
+    state = { ...DEFAULTS };
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <Jumping />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("heading", { name: "1 thing to look at" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "10:12 A still frame holds: no camera has picture." }));
+    expect(onJump).toHaveBeenCalledWith(612.4);
+  });
+
+  it("nothing to look at: no list", async () => {
+    await mount();
+    expect(screen.queryByRole("heading", { name: /things? to look at/ })).toBeNull();
+  });
+});

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from setcut.analysis.effective import EffectiveAnalysis
 from setcut.edit.cadence import confirmed_matters
 from setcut.edit.footage import PLACED
+from setcut.edit.guard import confirmed, in_full_set
 from setcut.edit.models import Edit
 from setcut.edit.video import VideoAnalysis
 from setcut.project.models import EditSettings, KindOverride, PartOverride, Project, SongOverride
@@ -30,8 +31,8 @@ log = logging.getLogger(__name__)
 
 
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]+")
-GENERATOR_VERSION: int | None = 2  # hashed with the settings (`_settings_doc`)
-_FEATURES = ("punch_ins", "hero_drops", "strobe", "pace_from_energy", "role_rules")
+GENERATOR_VERSION: int | None = 3  # hashed with the settings (`_settings_doc`)
+_FEATURES = ("hero_drops", "strobe", "pace_from_energy", "role_rules")
 
 
 def edit_path(project_dir: Path) -> Path:
@@ -154,7 +155,8 @@ def _settings_doc(s: EditSettings) -> dict:
             del doc[key]
     # ... and the generator's own version is: an edit made by an older one is made again (same seed,
     # locks kept). v2: half-rate shots on phrase lines, punch-ins, hero drop openers, strobe, energy
-    # pace, role rules. (None hashes as before versions existed.)
+    # pace, role rules. v3: the same camera never jumps (no two shots in a row on one camera, no punch-ins).
+    # (None hashes as before versions existed.)
     if GENERATOR_VERSION is not None:
         doc["generator"] = GENERATOR_VERSION
     return doc
@@ -204,6 +206,11 @@ def inputs_doc(a: EffectiveAnalysis, project: Project, videos: dict[str, VideoAn
             va = videos.get(rec.id)
             placed.append([cam.id, rec.id, rec.duration_s, sync.offset_s, sync.drift_ppm, sync.nudge_s,
                            va.proxy_mtime_ns if va is not None else None])
+            # left out of the automatic edit (setcut.edit.guard): only then, so other edits keep their hash
+            if not confirmed(project, rec):
+                placed[-1].append("waits")
+            elif not in_full_set(project, cam):
+                placed[-1].append("not_in_full_set")
     song_start = {s.id: s.start for s in a.songs}
     kicks = a.kick_cuts
     if kicks is not None and window is not None:

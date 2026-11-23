@@ -1,5 +1,5 @@
 """Motion styles (setcut.edit.effects) and their Basic Motion keys in the export (setcut.export.common):
-punch-in crops, the aim at the DJ, pans on wides, the snap on a drop, the beat pulse, whip and flash."""
+the aim at the DJ, pans on wides, the snap on a drop, the beat pulse, whip and flash."""
 from __future__ import annotations
 
 import pytest
@@ -20,7 +20,7 @@ def shots():
         Shot(start=32 * P, end=64 * P, camera_id="d", recording_id="d-r", cut="beat"),
         Shot(start=64 * P, end=80 * P, camera_id="w", recording_id="w-r", cut="drop"),
         Shot(start=80 * P, end=96 * P, camera_id="d", recording_id="d-r", cut="beat"),
-        Shot(start=96 * P, end=112 * P, camera_id="d", recording_id="d-r", cut="beat", punch=1.2),
+        Shot(start=96 * P, end=112 * P, camera_id="c", recording_id="c-r", cut="beat"),
         Shot(start=112 * P, end=160 * P, camera_id="w", recording_id="w-r", cut="beat"),
     ]
 
@@ -34,16 +34,13 @@ def inside(k):
     return k.scale >= 1 - 1e-9 and half - 1e-9 <= k.x <= 1 - half + 1e-9 and half - 1e-9 <= k.y <= 1 - half + 1e-9
 
 
-def test_a_punch_in_holds_its_crop_under_its_motion_and_with_motion_off():
-    out = place_effects(shots(), A, [], EffectSettings())
-    ev = motion(out[4])
-    assert ev and all(min(e.scale_from, e.scale_to) >= 1.2 - 1e-9 for e in ev)
-    off = place_effects(shots(), A, [], EffectSettings(motion=EffectSetting(on=False)))
-    flat = motion(off[4])
-    assert len(flat) == 1 and flat[0].scale_from == flat[0].scale_to == pytest.approx(1.2) and flat[0].style == "punch"
-    assert not motion(off[3])  # a cut without a punch has no Motion with Motion off
-    m = motion_of(off[4], 0, 100, lambda t: int(t * 25))
-    assert m is not None and zoom_at(m, 50) == pytest.approx(1.2)  # the export keeps the crop
+def test_an_old_punch_style_reads_as_a_plain_zoom_and_no_event_is_punch():
+    old = Shot.model_validate({"start": 0.0, "end": 1.0, "camera_id": "d", "recording_id": "d-r", "cut": "beat",
+                               "punch": 1.2, "effects": [{"kind": "motion", "start": 0.0, "end": 1.0, "amount": 0.2,
+                                                          "scale_from": 1.2, "scale_to": 1.2, "style": "punch"}]})
+    assert old.effects[0].style is None and not hasattr(old, "punch")
+    out = place_effects(shots(), A, [], EffectSettings(motion=EffectSetting(on=False)))
+    assert not [e for x in out for e in x.effects]  # Motion off: nothing holds a crop any more
 
 
 def test_the_zoom_aims_at_where_the_dj_stands_and_the_window_stays_in_the_picture():
@@ -114,12 +111,12 @@ def test_whip_and_flash_into_the_drop():
     assert not [e for x in place_effects(shots(), A, [], EffectSettings()) for e in x.effects if e.style in ("whip", "flash")]
 
 
-def test_the_effects_hash_moves_with_the_dj_spot_roles_and_punch():
+def test_the_effects_hash_moves_with_the_dj_spot_roles_and_a_continue():
     base = effects_hash(A, [], EffectSettings(), shots())
     assert effects_hash(A, [], EffectSettings(), shots(), dj={"d-r": (0.6, 0.4)}) != base
     assert effects_hash(A, [], EffectSettings(), shots(), roles={"w": "wide"}) != base
     sh = shots()
-    sh[4] = sh[4].model_copy(update={"punch": 1.25})
+    sh[4] = sh[4].model_copy(update={"cut": "continue"})
     assert effects_hash(A, [], EffectSettings(), sh) != base
 
 

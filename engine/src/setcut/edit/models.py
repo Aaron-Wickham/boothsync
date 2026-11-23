@@ -9,13 +9,15 @@ from pydantic import BaseModel, Field, field_validator
 from setcut.project.models import EFFECT_KINDS, EditSettings, EffectKind, EffectSetting, Framing
 
 # hand: an edge the user placed; song: a song's start; handover: the camera on screen ran out of picture
-# (between beats too: a cut off the beat beats a black screen); hold: no camera has picture, a frame holds
-CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand", "song", "handover", "hold"]
+# (between beats too: a cut off the beat beats a black screen); hold: no camera has picture, a frame holds;
+# continue: not a cut. The camera before carries on into its next file (a GoPro chapter): one shot to the
+# viewer, kept as its own record only because every clip of the export is cut from one file
+CutKind = Literal["start", "beat", "kick", "drop", "lock", "hand", "song", "handover", "hold", "continue"]
 RateLevel = Literal["section", "kind", "song", "set"]  # the settings level a cut's rate came from
 ShotFlag = Literal["no_footage", "only_footage", "held_ratio", "held_unsure", "held_frame"]
 
 
-MotionStyle = Literal["punch", "aim", "pan", "snap", "pulse", "whip", "flash"]
+MotionStyle = Literal["aim", "pan", "snap", "pulse", "whip", "flash"]
 
 
 class MotionKey(BaseModel):
@@ -35,8 +37,7 @@ class ShotEffect(BaseModel):
     amount: float  # motion: z, the zoom amount (the scale difference)
     scale_from: float | None = None  # scale at the shot's start (1.0 or 1 + amount)
     scale_to: float | None = None  # scale at the shot's end
-    # what shapes the event beyond a straight zoom about the middle (None = that plain zoom): "punch" (a
-    # punch-in's crop held), "aim" (zoom toward the DJ), "pan" (a wide drifting sideways), "snap" (a quick
+    # what shapes the event beyond a straight zoom about the middle (None = that plain zoom): "aim" (zoom toward the DJ), "pan" (a wide drifting sideways), "snap" (a quick
     # zoom on a drop's hit), "pulse" (a push on every beat), "whip" (a fast move into or out of a drop),
     # "flash" (a white flash into a drop: no Motion, scale_from / scale_to None, `amount` its peak 0-1)
     style: MotionStyle | None = None
@@ -71,16 +72,15 @@ class Shot(BaseModel):
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
     # in holds still for the whole shot; None for every shot with picture
     hold: float | None = None
-    # a punch-in: a cut on the same camera to a tighter crop, this scale (1.15-1.3) held for the shot
-    # (its Motion runs on top of it, never under it); None = the camera's full picture
-    punch: float | None = None
 
     @field_validator("effects", mode="before")
     @classmethod
     def _drop_removed_kinds(cls, v):
-        """An edit saved by 2c may carry flash, punch_in / pulse / stutter / push_in events: dropped (re-placed on view)."""
+        """An edit saved by 2c may carry flash, punch_in / pulse / stutter / push_in events: dropped (re-placed on view).
+        An event saved with the punch-ins' "punch" style reads as a plain zoom."""
         if isinstance(v, list):
-            return [e for e in v if not isinstance(e, dict) or e.get("kind") in EFFECT_KINDS]
+            v = [e for e in v if not isinstance(e, dict) or e.get("kind") in EFFECT_KINDS]
+            return [{**e, "style": None} if isinstance(e, dict) and e.get("style") == "punch" else e for e in v]
         return v
 
 

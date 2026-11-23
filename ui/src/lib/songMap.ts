@@ -534,6 +534,7 @@ export const COPY = {
   offline: "Connect the master's drive to analyse the music.",
   noBeats: "No steady beat found in this master.",
   modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
+  modelDownload: "Couldn't download the stem model (84 MB, needed once). Connect to the internet, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "Master changed: this is the old map, read-only. Your edits come back after the new analysis.",
   staleUpgrade: "MultiCut got better at finding drops: re-analysing. Showing the previous map until then.",
@@ -653,6 +654,8 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
     const failure =
       v.code === "model_unavailable"
         ? { text: COPY.modelUnavailable, detail: v.detail ?? "", action: "retry" as const }
+        : v.code === "model_download_failed"
+          ? { text: COPY.modelDownload, detail: v.detail ?? "", action: "retry" as const }
         : v.code === "unreadable_analysis"
           ? { text: COPY.unreadable, detail: v.detail ?? "", action: "rerun" as const }
           : { text: COPY.failed, detail: v.detail ?? "", action: "retry" as const };

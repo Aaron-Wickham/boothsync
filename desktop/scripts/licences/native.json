@@ -97,14 +97,14 @@
     {
       "name": "beat_this, checkpoint final0",
       "licence": "MIT",
-      "note": "The beat tracker's weights. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences.",
+      "note": "The beat tracker's weights, included in MultiCut. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences.",
       "source": "https://github.com/CPJKU/beat_this"
     },
     {
       "name": "Demucs, model htdemucs",
-      "licence": "Not stated for the weights",
-      "note": "The stem separation weights, from Meta's Demucs project. The project's code is under the MIT licence; no separate licence is stated for the weights, which were trained on MUSDB18-HQ and other music. Check before redistributing them.",
-      "source": "https://github.com/adefossez/demucs"
+      "licence": "Not stated by their author",
+      "note": "The stem separation weights are not part of MultiCut: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a licence for them: \"The license of the weights is not clear\" (Demucs README). The Demucs code MultiCut runs them with is under the MIT licence (listed with the Python libraries).",
+      "source": "https://huggingface.co/adefossez/HTDemucs"
     }
   ],
   "pythonIntro": "The engine's libraries, from its lock file (engine/uv.lock), with the copyright holders their licences name.",

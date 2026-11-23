@@ -258,6 +258,8 @@ export interface CameraPatch {
   role?: Role;
   motion?: Motion;
   zoom?: CameraZoom;
+  /** "Use in the full set" for a portrait or odd-shaped camera */
+  full_set?: boolean;
 }
 
 /** Events pushed over /ws. */
@@ -458,7 +460,7 @@ export interface AnalysisJobState {
   message?: string;
   /** the job error, or "no_master" / "master_offline" on a status-only pending */
   detail?: string;
-  code?: "model_unavailable" | "unreadable_analysis";
+  code?: "model_unavailable" | "model_download_failed" | "unreadable_analysis";
 }
 
 /**
@@ -476,8 +478,11 @@ export type AnalysisView = AnalysisJobState & {
 // ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
 // the view of engine/src/setcut/api/edit_service.py) ----
 
-/** hand: an edge the user placed (set length, move edge, split); song: a song's start */
-export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song" | "handover" | "hold";
+/**
+ * hand: an edge the user placed (set length, move edge, split); song: a song's start; continue: not a cut,
+ * the camera before carrying on into its next file (one shot record per file; same camera as the shot before)
+ */
+export type CutKind = "start" | "beat" | "kick" | "drop" | "lock" | "hand" | "song" | "handover" | "hold" | "continue";
 /** the settings level a cut's rate came from, most specific first */
 export type RateLevel = "section" | "kind" | "song" | "set";
 export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsure" | "held_frame";
@@ -996,7 +1001,7 @@ export interface RemovedTracklist {
 // (appended: these merge into the interfaces above, so the blocks above stay as they were)
 
 /** How a Motion event moves beyond a straight zoom about the middle (engine MotionStyle). */
-export type MotionStyle = "punch" | "aim" | "pan" | "snap" | "pulse" | "whip" | "flash";
+export type MotionStyle = "aim" | "pan" | "snap" | "pulse" | "whip" | "flash";
 
 /** One key of a Motion event's path: straight lines through these. x, y: the window's centre as a fraction of the picture (0.5 = the middle). */
 export interface MotionKey {
@@ -1014,17 +1019,7 @@ export interface ShotEffect {
   keys?: MotionKey[] | null;
 }
 
-export interface Shot {
-  /** a punch-in: the same camera cut to a tighter crop, held at this scale (1.15–1.3); null = the full picture */
-  punch?: number | null;
-}
-
-/** Punch-ins: null = automatic ("some" with at most two cameras, else "off"). */
-export type PunchIns = "off" | "some" | "lots";
-
 export interface EditSettings {
-  /** absent on older engines: read as null (automatic) */
-  punch_ins?: PunchIns | null;
   /** a drop opens on the DJ for a bar or two (default on) */
   hero_drops?: boolean;
   /** the last bar before a drop flips between two cameras on every beat (default off) */
@@ -1247,16 +1242,21 @@ export interface Tracklist {
   alignment?: HistoryAlignment | null;
 }
 
-/** GET /api/music/learning */
+/** GET /api/music/learning: the answers counted now, and the model learned from them (it keeps itself up to date) */
 export interface MusicLearning {
   enabled: boolean;
+  /** drop answers across every project (not forgotten) */
   answers: number;
   positives: number;
   projects: number;
   trained_at: string | null;
+  /** answers the kept model was learned from */
+  trained_on: number;
   /** answers needed before it is used */
   needed: number;
   in_use: boolean;
+  /** learning again in the background */
+  updating: boolean;
   share: number;
 }
 
@@ -1318,4 +1318,48 @@ export interface MusicTrack {
   heard_spans: [number, number][];
   file: string | null;
   file_hint: string | null;
+}
+
+/** One thing the continuity check (engine edit/continuity.py) found in the final cut: show `text` as sent. */
+export type IssueKind =
+  | "same_camera"
+  | "jump"
+  | "sliver"
+  | "edge_frames"
+  | "bad_frames"
+  | "held_frame"
+  | "unsynced"
+  | "soft_zoom"
+  | "odd_aspect"
+  | "frame_rate";
+
+export interface Issue {
+  kind: IssueKind;
+  /** master seconds: where the playhead jumps */
+  t: number;
+  end: number;
+  /** one short line */
+  text: string;
+  camera_id: string | null;
+}
+
+export interface EditView {
+  /** what the continuity check found in this edit (none: nothing to look at) */
+  issues?: Issue[];
+  /** recordings left out of the automatic edit until they are synced or confirmed */
+  waiting_sync?: number;
+}
+
+export interface ExportView {
+  issues?: Issue[];
+}
+
+export interface ColourView {
+  /** the cameras look clearly different while Match colour is off */
+  suggest?: boolean;
+}
+
+export interface Camera {
+  /** in the full set's automatic edit: null/absent = by its shape (portrait or odd-shaped left out) */
+  full_set?: boolean | null;
 }

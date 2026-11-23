@@ -61,7 +61,7 @@ def test_view_before_generating_is_none_with_footage_status(client, rig):
     pid, cams = rig
     v = client.get(url(pid)).json()
     assert v["status"] == "none" and v["edit"] is None and v["blocked_reason"] is None and v["warning"] is None
-    assert v["settings"] == {"energy": 1, "plan": "club", "ratios": {}, "part_overrides": [], "kind_overrides": {}, "song_overrides": [], "punch_ins": None, "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
+    assert v["settings"] == {"energy": 1, "plan": "club", "ratios": {}, "part_overrides": [], "kind_overrides": {}, "song_overrides": [], "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
     assert v["footage"] == {f"{c}-r": "no_proxy" for c in cams}
 
 
@@ -137,7 +137,7 @@ def test_settings_round_trip_and_partial_patch(client, rig):
     client.patch(url(pid, "/settings"), json={"energy": 0.5})
     s = client.get(url(pid)).json()["settings"]
     assert s == {"energy": 0.5, "plan": "club", "ratios": {cams[0]: 70, cams[1]: 30}, "part_overrides": [],
-                 "kind_overrides": {}, "song_overrides": [], "punch_ins": None, "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
+                 "kind_overrides": {}, "song_overrides": [], "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
     assert client.get(f"/api/projects/{pid}").json()["edit_settings"]["energy"] == 0.5
     client.patch(url(pid, "/settings"), json={"part_overrides": [{"t": 70.0, "rate": 4, "ratios": {cams[0]: 100}}]})
     assert client.get(url(pid)).json()["settings"]["part_overrides"] == [
@@ -321,15 +321,17 @@ def test_a_lock_whose_recording_no_longer_covers_it_keeps_its_span_and_hands_ove
 
     def shorten(p):
         rec = next(c for c in p.cameras if c.id == cams[0]).recordings[0]
-        rec.duration_s = target["start"] + 1.0 + 1.0  # offset -1: ends 1 s into the locked cut
+        # offset -1: ends 3 s into the locked cut (its last half second is stop frames, never on screen)
+        rec.duration_s = target["start"] + 1.0 + 3.0
 
     client.app.state.services.mutate(pid, shorten)
 
     def check(v):
         _no_black(v)
         locked = [s for s in shots(v) if s["locked"]]
-        assert (locked[0]["start"], locked[-1]["end"]) == (target["start"], target["end"])
-        assert locked[0]["camera_id"] == cams[0] and locked[0]["end"] == pytest.approx(target["start"] + 1.0)
+        # the camera handed over to may carry on past the lock's end (only it has picture there): one shot, locked
+        assert locked[0]["start"] == target["start"] and locked[-1]["end"] >= target["end"]
+        assert locked[0]["camera_id"] == cams[0] and locked[0]["end"] == pytest.approx(target["start"] + 2.5)
         assert all(s["camera_id"] != cams[0] and s["cut"] == "handover" for s in locked[1:]) and len(locked) > 1
 
     v = gen(client, pid, keep_seed=True)
@@ -383,10 +385,12 @@ def test_set_camera_locks_and_assigns_the_covering_recording(client, rig):
     s = sh[3]
     other = next(c for c in cams if c != s["camera_id"])
     v = ops(client, pid, {"op": "set_camera", "t": (s["start"] + s["end"]) / 2, "camera_id": other}).json()
-    n = shots(v)[3]
+    # with two cameras both neighbours are on the other camera: the three are one shot now
+    assert sh[2]["camera_id"] == sh[4]["camera_id"] == other
+    n = shots(v)[2]
     assert (n["camera_id"], n["recording_id"], n["locked"]) == (other, f"{other}-r", True)
     assert "no_footage" not in n["flags"] and n["alive"] > 0
-    assert (n["start"], n["end"]) == (s["start"], s["end"]) and len(shots(v)) == len(sh)
+    assert (n["start"], n["end"]) == (sh[2]["start"], sh[4]["end"]) and len(shots(v)) == len(sh) - 2
     shares = {c["camera_id"]: c["actual"] for c in v["edit"]["stats"]["shares"]}
     assert sum(shares.values()) == pytest.approx(1.0, abs=0.02)
 
@@ -400,15 +404,17 @@ def test_set_camera_where_it_has_only_some_picture_hands_the_rest_over(client, r
     add_recording(client, pid, short, "short-r", offset=mid, duration=1000.0)  # starts mid-shot
     v = ops(client, pid, {"op": "set_camera", "t": s["start"] + 0.01, "camera_id": short}).json()
     _no_black(v)
-    inside = [x for x in shots(v) if x["start"] >= s["start"] and x["end"] <= s["end"]]
-    assert all(x["locked"] for x in inside) and inside[0]["start"] == s["start"] and inside[-1]["end"] == s["end"]
+    inside = [x for x in shots(v) if x["end"] > s["start"] and x["start"] < s["end"]]
+    # the stretch before the phone starts goes to a camera with picture, part of the cut before when it is on it
+    assert all(x["locked"] for x in inside) and inside[0]["start"] <= s["start"] and inside[-1]["end"] >= s["end"]
     assert inside[0]["camera_id"] != short  # no picture from the phone yet: another camera, not black
     assert inside[-1]["camera_id"] == short and inside[-1]["recording_id"] == "short-r"
-    assert inside[-1]["start"] == pytest.approx(mid) and inside[-1]["cut"] == "handover"
+    # from the phone's first good frame (its first half second is start-up frames)
+    assert inside[-1]["start"] == pytest.approx(mid + 0.5) and inside[-1]["cut"] == "handover"
     first = sh[1]  # ends well before the phone starts
     v = ops(client, pid, {"op": "set_camera", "t": first["start"] + 0.01, "camera_id": short}).json()
     _no_black(v)
-    m = next(x for x in shots(v) if x["start"] == first["start"])
+    m = next(x for x in shots(v) if x["start"] <= first["start"] < x["end"])
     assert m["camera_id"] != short and m["recording_id"] is not None and m["locked"]
 
 
@@ -566,7 +572,7 @@ def test_a_shot_op_never_rewrites_settings_saved_while_blocked(client, rig):
     assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).status_code == 200
     saved = client.get(f"/api/projects/{pid}").json()["edit_settings"]
     assert saved == {"energy": 2, "plan": "club", "ratios": {cams[0]: 60, "ghost": 40}, "part_overrides": [],
-                     "kind_overrides": {}, "song_overrides": [], "punch_ins": None, "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
+                     "kind_overrides": {}, "song_overrides": [], "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
 
 
 def test_empty_ops_is_invalid_and_writes_nothing(client, rig):
@@ -619,8 +625,7 @@ def test_renaming_a_part_or_song_does_not_make_the_edit_stale(client, rig):
 # ---------------------------------------------------------------- effects (Phase 2c)
 
 def fx_events(v, kind=None):
-    # a punch-in's crop is a cut, not Motion: it holds with Motion off
-    return [e for s in shots(v) for e in s["effects"] if (kind is None or e["kind"] == kind) and e.get("style") != "punch"]
+    return [e for s in shots(v) for e in s["effects"] if kind is None or e["kind"] == kind]
 
 
 def cut_of(v):
@@ -731,11 +736,13 @@ def test_locks_and_set_camera_keep_their_effects(client, rig):
     base = client.get(url(pid)).json()
     v = ops(client, pid, {"op": "lock", "start": 0, "end": 5}).json()
     assert fx_events(v) == fx_events(base) and fx_events(v)
-    t = base["edit"]["shots"][3]["start"] + 0.01
+    # a cut set to the camera it is already on (another camera would join it to its neighbours: one shot)
+    k = next(k for k, s in enumerate(base["edit"]["shots"]) if k >= 3 and s["camera_id"] == cams[0])
+    t = base["edit"]["shots"][k]["start"] + 0.01
     v2 = ops(client, pid, {"op": "set_camera", "t": t, "camera_id": cams[0]}).json()
     assert fx_events(v2) == fx_events(base)
     # the hash moves with the lock only: a locked cut keeps the direction it was placed with
-    s3 = v2["edit"]["shots"][3]
+    s3 = v2["edit"]["shots"][k]
     assert s3["locked"] and s3["zoom_dir"] in ("in", "out")
     assert all(s["zoom_dir"] is None for s in v2["edit"]["shots"] if not s["locked"] and s["motion"] is None)
 
@@ -905,9 +912,11 @@ def test_set_length_moves_the_end_edge_to_a_beat_and_locks_both_neighbours(clien
     assert a["locked"] and b["locked"] and a["cut"] == s["cut"] and (a["rate"], a["level"]) == (s["rate"], s["level"])
     assert (b["cut"], b["rate"], b["level"]) == ("hand", None, None)
     assert b["camera_id"] == nxt["camera_id"] and len(new) == len(sh)
-    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1}).json()
-    assert nbeats(shots(v)[i]) == 1 and shots(v)[i + 1]["end"] == nxt["end"]
+    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 2}).json()
+    assert nbeats(shots(v)[i]) == 2 and shots(v)[i + 1]["end"] == nxt["end"]
     contiguous(shots(v))
+    # never a sliver by hand: a cut is at least 2 beats
+    refused(ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1}), 0, "A cut is at least 2 beats.")
 
 
 def _edge_at_song2(client, pid):
@@ -933,7 +942,7 @@ def test_set_length_refusals_say_why_and_change_nothing(client, rig):
     j = pick(sh)
     a, b = sh[j], sh[j + 1]
     refused(ops(client, pid, {"op": "set_length", "t": a["start"] + 0.01, "beats": nbeats(a) + nbeats(b)}),
-            0, "The next cut would be shorter than a beat.")
+            0, "The next cut would be shorter than 2 beats.")
     r = ops(client, pid, {"op": "set_length", "t": a["start"] + 0.01, "beats": 0})
     assert r.status_code == 400 and r.json()["error"] == "invalid_op"
     assert client.get(url(pid)).json()["edit"] == before
@@ -944,9 +953,9 @@ def test_shortening_onto_a_song_start_is_fine(client, rig):
     gen(client, pid)
     i = _edge_at_song2(client, pid)
     sh = shots(client.get(url(pid)).json())
-    s = sh[i + 1]  # the second song's first shot (already 1 beat: a no-op, same answer)
-    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1})
-    assert v.status_code == 200 and shots(v.json())[i + 1]["end"] == pytest.approx(SONG2 + BP, abs=1e-3)
+    s = sh[i + 1]  # the second song's first shot
+    v = ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 2})
+    assert v.status_code == 200 and shots(v.json())[i + 1]["end"] == pytest.approx(SONG2 + 2 * BP, abs=1e-3)
 
 
 def test_move_edge_snaps_to_the_nearest_beat_and_keeps_both_neighbours(client, rig):
@@ -975,9 +984,9 @@ def test_move_edge_refusals(client, rig):
     j = pick(sh)
     a, b = sh[j], sh[j + 1]
     refused(ops(client, pid, {"op": "move_edge", "t": b["start"], "to": b["end"]}),
-            0, "The next cut would be shorter than a beat.")
+            0, "The next cut would be shorter than 2 beats.")
     refused(ops(client, pid, {"op": "move_edge", "t": b["start"], "to": a["start"]}),
-            0, "The cut before would be shorter than a beat.")
+            0, "The cut before would be shorter than 2 beats.")
     refused(ops(client, pid, {"op": "move_edge", "t": 0, "to": 3 * BP}), 0, "There's no cut there.")
     refused(ops(client, pid, {"op": "move_edge", "t": DUR, "to": DUR - 3 * BP}), 0, "There's no cut there.")
     mid = (a["start"] + a["end"]) / 2  # pick: a has at least 4 beats, so no edge within half a beat
@@ -1000,11 +1009,13 @@ def test_split_makes_two_locked_halves_on_a_beat(client, rig):
     new = shots(v)
     contiguous(new)
     a, b = new[i], new[i + 1]
-    assert len(new) == len(sh) + 1 and a["start"] == s["start"] and b["end"] == s["end"]
-    assert on_beat(b["start"]) and nbeats(a) == n // 2 and nbeats(b) == n - n // 2
+    # the part after the split goes to the other camera (the same camera never jumps), and with two cameras
+    # that is the next cut's: it runs on into it, one shot
+    assert len(new) == len(sh) and a["start"] == s["start"] and b["end"] == sh[i + 1]["end"]
+    assert on_beat(b["start"]) and nbeats(a) == n // 2 and b["start"] == pytest.approx(s["start"] + (n // 2) * BP, abs=1e-3)
     assert a["locked"] and b["locked"] and a["cut"] == s["cut"]
     assert (b["cut"], b["rate"], b["level"]) == ("hand", None, None)
-    assert a["camera_id"] == b["camera_id"] == s["camera_id"]
+    assert a["camera_id"] == s["camera_id"] != b["camera_id"]
     for x in new:  # effects were placed again for the new shots
         assert all(x["start"] - 1e-6 <= e["start"] and e["end"] <= x["end"] + 1e-6 for e in x["effects"])
 
@@ -1014,9 +1025,9 @@ def test_split_refusals(client, rig):
     sh = shots(gen(client, pid))
     i = pick(sh)
     s = sh[i]
-    ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 1})
+    ops(client, pid, {"op": "set_length", "t": s["start"] + 0.01, "beats": 3})
     before = client.get(url(pid)).json()["edit"]
-    refused(ops(client, pid, {"op": "split", "t": s["start"] + 0.1}), 0, "Too short to split.")
+    refused(ops(client, pid, {"op": "split", "t": s["start"] + 0.1}), 0, "Too short to split.")  # two halves of 2 beats
     nxt = before["shots"][i + 1]
     assert nbeats(nxt) >= 2
     refused(ops(client, pid, {"op": "split", "t": nxt["start"] + 0.05}), 0, "There's no beat there.")  # its own start
@@ -1031,10 +1042,12 @@ def test_merge_next_absorbs_the_next_shot_and_keeps_its_camera(client, rig):
     a, b = sh[i], sh[i + 1]
     new = shots(ops(client, pid, {"op": "merge_next", "t": a["start"] + 0.01}).json())
     contiguous(new)
-    assert len(new) == len(sh) - 1
+    # with two cameras the cut after the next is on the merged cut's camera: it joins too (the same camera never jumps)
+    assert len(new) == len(sh) - 2
     m = new[i]
-    assert (m["start"], m["end"], m["camera_id"], m["cut"]) == (a["start"], b["end"], a["camera_id"], a["cut"])
-    assert m["locked"] and new[i + 1] == {**sh[i + 2], "effects": new[i + 1]["effects"]}
+    assert (m["start"], m["end"], m["camera_id"], m["cut"]) == (a["start"], sh[i + 2]["end"], a["camera_id"], a["cut"])
+    assert sh[i + 2]["camera_id"] == a["camera_id"]
+    assert m["locked"] and new[i + 1] == {**sh[i + 3], "effects": new[i + 1]["effects"]}
     before = client.get(url(pid)).json()["edit"]
     refused(ops(client, pid, {"op": "merge_next", "t": DUR - 0.01}), 0, "That's the last cut.")
     assert client.get(url(pid)).json()["edit"] == before
@@ -1150,7 +1163,8 @@ def test_the_left_neighbour_of_an_edge_op_gets_its_footage_refitted(client, rig)
     sh = shots(gen(client, pid))
     i = pick(sh)
     a = sh[i]
-    phone = _phone_over(client, pid, a["start"] - 1.0, a["end"] + 0.01)
+    # its last half second is stop frames: good picture to a's end + 0.01
+    phone = _phone_over(client, pid, a["start"] - 1.0, a["end"] + 0.51)
     v = ops(client, pid, {"op": "set_camera", "t": a["start"] + 0.01, "camera_id": phone}).json()
     assert "no_footage" not in shots(v)[i]["flags"] and shots(v)[i]["recording_id"] == "phone-r"
     snap = client.get(url(pid)).json()["edit"]
@@ -1164,7 +1178,8 @@ def test_the_left_neighbour_of_an_edge_op_gets_its_footage_refitted(client, rig)
     _no_black(v)
     moved, after = shots(v)[i], shots(v)[i + 1]
     assert moved["camera_id"] == phone and moved["locked"] and moved["end"] == pytest.approx(a["end"] + 0.01)
-    assert after["locked"] and after["cut"] == "handover" and after["end"] == pytest.approx(a["end"] + 2 * BP)
+    # the camera handed over to runs on into the next cut when that is on it too: one shot
+    assert after["locked"] and after["cut"] == "handover" and after["end"] >= a["end"] + 2 * BP - 1e-3
     back = shots(ops(client, pid, {"op": "restore", "edit": snap}).json())[i]
     assert (back["end"], back["recording_id"]) == (a["end"], "phone-r")
 

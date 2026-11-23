@@ -52,22 +52,67 @@ def test_settings_default_and_patch_never_hand_back_the_key(client, tmp_path):
     assert client.patch("/api/music/settings", json={"bogus": 1}).status_code == 422
 
 
-def test_learning_trains_from_the_projects_answers(client, media, fake):
+def test_learning_counts_the_answers_and_learns_from_them_on_its_own(client, media, fake):
+    """GET /api/music/learning counts every project's answers before any learning; a drop answer starts
+    learning in the background (a few seconds later), and the analysis' scores follow the new model."""
     from test_analysis_learning import many_drops
 
     from test_analysis_effective import make_stored
 
+    learner = client.app.state.services.learner
+    learner.wait(30)
+    learner.delay = 60.0  # not yet: the count stands on its own
     fake.make = lambda: make_stored(drops=many_drops())
     pid = ready(client, media, fake)
     a = client.get(f"/api/projects/{pid}/analysis").json()
     ops = [{"op": "promote_drop" if d["kind"] == "full" else "dismiss_possible", "t": d["t"]} for d in a["drops"]]
     r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": ops})
     assert r.status_code == 200, r.text
-    v = client.post("/api/music/learning/train").json()
-    assert v["answers"] == len(ops) and v["in_use"] and 0 < v["share"] < learning.MAX_SHARE
+    v = client.get("/api/music/learning").json()
+    assert v["answers"] == len(ops) >= learning.MIN_DECISIONS and v["projects"] == 1 and 0 < v["positives"] < len(ops)
+    assert v["in_use"] is False and v["trained_on"] == 0 and v["updating"] is True
+    assert client.get("/api/music/settings").json()["learning"]["answers"] == len(ops)
+
+    learner.delay = 0.0
+    learner.schedule()  # as the quiet time running out
+    assert learner.wait(30)
+    v = client.get("/api/music/learning").json()
+    assert v["answers"] == v["trained_on"] == len(ops) and v["in_use"] and 0 < v["share"] < learning.MAX_SHARE
+    assert v["updating"] is False  # nothing changed since: a read starts nothing
     after = client.get(f"/api/projects/{pid}/analysis").json()
     assert any(d.get("learned") is not None for d in after["drops"])
-    assert client.delete("/api/music/learning").json()["answers"] == 0
+
+    # Forget: the model and the answers so far go (the project keeps them); a new answer counts again
+    v = client.delete("/api/music/learning").json()
+    assert v["answers"] == 0 and v["in_use"] is False and not learning.model_path().exists()
+    assert len(client.get(f"/api/projects/{pid}").json()["analysis_overrides"]["drops_dismissed"]) > 0
+    assert learner.wait(30) and not learning.model_path().exists()
+    kept = next(d for d in after["drops"] if d["kind"] == "full")
+    assert client.patch(f"/api/projects/{pid}/analysis/overrides",
+                        json={"ops": [{"op": "remove_drop", "t": kept["t"]}]}).status_code == 200
+    assert client.get("/api/music/learning").json()["answers"] == 1
+
+
+def test_learning_never_learns_while_switched_off(client, media, fake):
+    from test_analysis_learning import many_drops
+
+    from test_analysis_effective import make_stored
+
+    learner = client.app.state.services.learner
+    learner.delay = 0.0
+    assert client.patch("/api/music/settings", json={"learn_from_answers": False}).status_code == 200
+    fake.make = lambda: make_stored(drops=many_drops())
+    pid = ready(client, media, fake)
+    a = client.get(f"/api/projects/{pid}/analysis").json()
+    ops = [{"op": "promote_drop" if d["kind"] == "full" else "dismiss_possible", "t": d["t"]} for d in a["drops"]]
+    assert client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": ops}).status_code == 200
+    assert learner.wait(30)
+    v = client.get("/api/music/learning").json()
+    assert v["answers"] == len(ops) and not v["in_use"] and not learning.model_path().exists()
+    s = client.patch("/api/music/settings", json={"learn_from_answers": True})  # switched on: it catches up
+    assert s.status_code == 200
+    assert learner.wait(30)
+    assert client.get("/api/music/learning").json()["in_use"] is True
 
 
 def test_drop_scores_follow_the_learned_model_without_anyone_clearing_a_cache(client, media, fake):
@@ -78,6 +123,7 @@ def test_drop_scores_follow_the_learned_model_without_anyone_clearing_a_cache(cl
     from test_analysis_effective import make_stored
     from setcut import music_settings
 
+    client.app.state.services.learner.stop()  # only the model files decide here
     fake.make = lambda: make_stored(drops=many_drops())
     pid = ready(client, media, fake)
 

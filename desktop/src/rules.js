@@ -114,6 +114,24 @@ function windowBounds(saved, displays, usual) {
   return reachable ? { x, y, width, height } : fallback;
 }
 
+/**
+ * Which window a menu choice goes to. A dialog (What's New, Check for Updates, Open Project's folder
+ * picker) sits on the window in front, whichever it is (Settings, About, the main one); with none in
+ * front, on the main window. The screens' own actions (Play, Undo, Go › Drops …) only the main window
+ * has: they go there, and it comes forward when another window was in front.
+ * @param {"dialog"|"page"} kind
+ * @param {object|null} focused  BrowserWindow.getFocusedWindow()
+ * @param {object|null} main     the main window
+ * @returns {{target: object|null, bringForward: boolean}}
+ */
+function menuTarget(kind, focused, main) {
+  const live = (w) => (w && !(typeof w.isDestroyed === "function" && w.isDestroyed()) ? w : null);
+  const f = live(focused);
+  const m = live(main);
+  if (kind === "dialog") return { target: f || m, bringForward: false };
+  return { target: m, bringForward: !!m && f !== m };
+}
+
 const RELEASES_HOST = "github.com";
 const RELEASES_PATH = "/Aaron-Wickham/multicut-releases/";
 
@@ -142,4 +160,4 @@ const PICK = {
   },
 };
 
-module.exports = { PICK, originOf, sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, releasesUrl };
+module.exports = { PICK, originOf, sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };

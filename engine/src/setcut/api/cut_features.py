@@ -3,12 +3,12 @@
 POST .../edit/shuffle {start, end} makes up to CHOICES different cuts of the range (the shots it
 touches, widened to whole shots; locks and everything outside kept) without saving anything, each
 from its own seed, none the same as the cut there now or as another choice. Each carries the seed and
-its shots over the range (camera, recording, edges, punch-in crop, Motion), so the app can show a
+its shots over the range (camera, recording, edges, Motion), so the app can show a
 frame of every shot. POST .../edit/shuffle/apply {start, end, seed} keeps one: made exactly as a
 range re-roll from that seed (remembered with the edit, so an update makes the same cut again).
 The same two routes sit under a clip's edit (.../clips/{clip_id}/edit/shuffle).
 
-The cut features themselves (punch-ins, hero drops, strobe, pace, role rules and the Motion styles)
+The cut features themselves (hero drops, strobe, pace, role rules and the Motion styles)
 are fields of the edit and effect settings, set through the existing PATCH .../edit/settings and
 PATCH .../edit/effects routes.
 """
@@ -55,7 +55,7 @@ def _parse(model: type[BaseModel], body: Any) -> Any:
 
 
 def _key(shots, w0: float, w1: float) -> tuple:
-    return tuple((round(s.start, 6), round(s.end, 6), s.camera_id, s.punch) for s in shots
+    return tuple((round(s.start, 6), round(s.end, 6), s.camera_id, s.cut == "continue") for s in shots
                  if s.end > w0 + EPS and s.start < w1 - EPS)
 
 

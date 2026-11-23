@@ -18,7 +18,7 @@ from setcut.api.edit import get_edit_service
 from setcut.api.edit_service import EditService
 from setcut.api.export import clip_fingerprints
 from setcut.api.services import ApiError, Services, get_services
-from setcut.clips import InvalidOp, OpsBody, apply_ops, clip_views, needs_analysis
+from setcut.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis
 from setcut.clips_thumb import first_cut, render_thumb, thumb_keys, thumb_source
 from setcut.api.clip_edit_ops import find_clip
 from setcut.edit import store as edit_store
@@ -150,6 +150,11 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
         except InvalidOp as exc:
             raise ApiError(400, {"error": "invalid_op", "index": exc.index, "detail": exc.detail}) from None
         before = {c.id for c in p.clips}
+        if a is not None and set(c.id for c in clips) - before:
+            set_edit, _ = edit_store.read_edit(svc.store.project_dir(project_id))
+            if set_edit is not None:  # a new clip's edges go to clean cuts of the full set (setcut.clips.clean_edges)
+                clips = [c.model_copy(update=dict(zip(("start", "end"), clean_edges(a, c.start, c.end, set_edit.shots))))
+                         if c.id not in before else c for c in clips]
         p.clips = clips
         return {"added": added, "existing": existing, "before": before, "after": {c.id for c in clips}}
 

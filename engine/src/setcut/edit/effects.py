@@ -8,8 +8,10 @@ follow the song map at once. The engine stores events, the UI evaluates their sh
 
 - motion: every shot with a camera gets one event spanning the shot: in = 1 -> 1 + z, out = 1 + z -> 1
   (the scale is never under 1). A drop that lands inside a cut splits that cut's Motion at the drop: the
-  part before keeps the cut's own direction and strength, the part from the drop pulls back with the
-  drop's strength; the cut counts as the drop's anchor.
+  part before pushes in (the cut's own strength), the part from the drop pulls back from where that left
+  off; the cut counts as the drop's anchor. Inside a shot the picture never jumps: every part starts at
+  the scale and window the part before ended on (a part after one that ended at 1 pushes in instead), and
+  a camera carrying on into its next file ("continue" records, edit/picture.py) moves as one shot.
 - how far (z): the zoom's *speed* is what a preset sets, not its total, so a 2-beat shot in a build no
   longer pumps and a 32-beat shot still moves. The preset's amount, zp = intensity / 100 * MOTION_MAX *
   the factor of the part holding the event (its midpoint; from a drop, a moment past the drop) * the
@@ -30,12 +32,12 @@ follow the song map at once. The engine stores events, the UI evaluates their sh
   re-roll of the cuts around it never flips it.
 
 Motion styles (the effect settings), each an event with `style` and, when it is more than one straight zoom
-about the middle, `keys` (time, scale, window centre x / y): a punch-in's crop (`Shot.punch`) is the floor of
-every scale of its cut and holds even with Motion off; `aim_at_dj` zooms toward where the DJ stands in that
+about the middle, `keys` (time, scale, window centre x / y): `aim_at_dj` zooms toward where the DJ stands in that
 recording (`anchors_of`, from the people check: that spot stays put on screen); `pan_wides` turns a wide's
-zoom into a slow sideways drift (PAN_SPEED) at a little zoom, away from the drops; `snap_on_drop` starts the
+zoom into a slow sideways drift (PAN_SPEED) at a little zoom, away from the drops (and never on a cut with a
+drop inside it); `snap_on_drop` starts the
 drop's cut SNAP_ZOOM tighter and eases back over half a beat; `beat_pulse` pushes in PULSE on every beat of a
-drop, back by half a beat; `drop_in` "whip" swings the cut before a drop out to one side and the drop's cut in
+drop, back by half a beat (never at a drop inside a cut: no jump there); `drop_in` "whip" swings the cut before a drop out to one side and the drop's cut in
 from the other in WHIP_S, "flash" puts a white flash (FLASH_S, a `flash` event, no scale) on the drop's cut.
 The window always stays inside the picture and the scale never goes under 1.
 
@@ -332,26 +334,37 @@ class _Placer:
                 shot.zoom_dir = None
             if shot.camera_id is None or shot.hold is not None or "held_frame" in shot.flags:
                 continue
-            base = max(shot.punch or 1.0, 1.0)  # a punch-in's crop: every scale of the cut is at least it
             cam = self.cams.get(shot.camera_id, 1.0)
             segs: list[tuple[float, float, float, float, EffectSetting, float]] = []  # t0, t1, from, to, setting, z
             if self.moves[i] and cam > 0:
-                edges = [shot.start, *sorted(self.inner.get(i, [])), shot.end]
+                inner = sorted(self.inner.get(i, []))
+                edges = [shot.start, *inner, shot.end]
+                if inner and not _pinned(shot):
+                    computed = "in"  # the drop inside pulls back from where the part before it pushed in to
+                    shot.zoom_dir = None
+                cur = 1.0  # the scale the part before ended on: the next one starts there (no jump inside a shot)
                 for j, (t0, t1) in enumerate(zip(edges, edges[1:])):
                     # the cut's own stretch: its midpoint (all of it when no drop is inside); from a drop: just past the drop
                     at = (t0 + t1) / 2 if j == 0 else t0 + min(1.0, (t1 - t0) / 2)
                     ms, f, _ = motion_at(shot, self.fx, self.a, at=None if len(edges) == 2 else at)
-                    if not _active(ms):
+                    z = 0.0
+                    if _active(ms):
+                        beats = (t1 - t0) / self.period((t0 + t1) / 2)
+                        z = (ms.intensity / 100 * MOTION_MAX * f * cam * min(beats / REF_BEATS, LONG_MAX)
+                             * self.energy_factor(t0, t1, (t0 + t1) / 2 if len(edges) == 2 else at))
+                    if j == 0:
+                        if z <= 0:
+                            continue
+                        zoom_in = (shot.zoom_dir or computed) == "in"
+                        a0, a1 = (1.0, 1 + z) if zoom_in else (1 + z, 1.0)
+                    elif cur > 1.0 + _EPS:
+                        a0, a1, z = cur, 1.0, max(z, cur - 1.0)  # from the drop: pull back from where it was
+                    elif z > 0:
+                        a0, a1 = 1.0, 1 + z  # the part before ended at 1 (or had no Motion): push in from there
+                    else:
                         continue
-                    beats = (t1 - t0) / self.period((t0 + t1) / 2)
-                    z = (ms.intensity / 100 * MOTION_MAX * f * cam * min(beats / REF_BEATS, LONG_MAX)
-                         * self.energy_factor(t0, t1, (t0 + t1) / 2 if len(edges) == 2 else at))
-                    if z <= 0:
-                        continue
-                    zoom_in = j == 0 and (shot.zoom_dir or computed) == "in"
-                    segs.append((t0, t1, base * (1.0 if zoom_in else 1 + z), base * (1 + z if zoom_in else 1.0), ms, z))
-            if not segs and base > 1.0:  # a punch-in holds its crop even where Motion is off
-                segs.append((shot.start, shot.end, base, base, self.fx.motion, 0.0))
+                    segs.append((t0, t1, a0, a1, ms, z))
+                    cur = a1
             style = self.style_of(i, shot, snapped)
             for t0, t1, a0, a1, ms, z in segs:
                 self.shape(i, shot, t0, t1, a0, a1, ms, z, style, snapped)
@@ -371,7 +384,7 @@ class _Placer:
         """How the cut's window moves: "pan" (a wide drifting sideways), "aim" (toward the DJ), or None (the middle)."""
         near_drop = i in snapped or (i + 1) in snapped
         if (self.fx.pan_wides and self.roles.get(shot.camera_id or "") == "wide" and not near_drop
-                and shot.punch is None):
+                and i not in self.inner):  # a pan's zoom is one level: a drop inside would make it jump
             return "pan"
         if self.fx.aim_at_dj and shot.recording_id in self.dj:
             return "aim"
@@ -393,7 +406,9 @@ class _Placer:
         if self.fx.beat_pulse and drop_part is not None and drop_part.kind == "drop":
             for b in self.beats[bisect_left(self.beats, t0 - _EPS):bisect_left(self.beats, t1 - _EPS)]:
                 times |= {b, min(b + per / 2, t1)}
-            env.append(("pulse", per))
+            # no pulse on the edge of a part inside a shot (a drop inside it): the part next to it starts or ends there
+            inner = [x for x in (t0, t1) if shot.start + _EPS < x < shot.end - _EPS]
+            env.append(("pulse", per, inner))
         whip_out = self.fx.drop_in == "whip" and (i + 1) in snapped and abs(t1 - shot.end) < _EPS and self.motion_wanted(i + 1)
         whip_in = self.fx.drop_in == "whip" and drop_hit and self.motion_wanted(i)
         if whip_out:
@@ -405,8 +420,7 @@ class _Placer:
             times.add(t0 + d)
             env.append(("whip", t0 + d, t0, -1))
         if style is None and not env:
-            self.add(i, "motion", t0, t1, ms, amount=z, scale_from=a0, scale_to=a1,
-                     style="punch" if shot.punch is not None else None)
+            self.add(i, "motion", t0, t1, ms, amount=z, scale_from=a0, scale_to=a1)
             return
         anchor = self.dj.get(shot.recording_id) if style == "aim" else None
         if style == "aim" and a0 == a1 and not env:
@@ -430,7 +444,7 @@ class _Placer:
             for e in env:
                 if e[0] == "snap" and t <= e[1] + e[2] + _EPS:
                     sc *= 1 + SNAP_ZOOM * (1 - (t - e[1]) / e[2])
-                elif e[0] == "pulse":
+                elif e[0] == "pulse" and not any(abs(t - x) <= _EPS for x in e[2]):
                     k = bisect_right(self.beats, t + _EPS) - 1
                     if k >= 0 and t - self.beats[k] < e[1] / 2 - _EPS:
                         sc *= 1 + PULSE * (1 - (t - self.beats[k]) / (e[1] / 2))
@@ -449,8 +463,6 @@ class _Placer:
                                   y=float(min(max(y, half), 1 - half))))
         tag = style if style is not None else next(
             (k for k in ("whip", "snap", "pulse") if any(e[0] == k for e in env)), None)
-        if shot.punch is not None and tag is None:
-            tag = "punch"
         self.add(i, "motion", t0, t1, ms, amount=max(z, max(k.scale for k in keys) - 1.0),
                  scale_from=keys[0].scale, scale_to=keys[-1].scale, style=tag, keys=keys)
 
@@ -474,30 +486,110 @@ def anchors_of(people: Mapping[str, object]) -> dict[str, tuple[float, float]]:
 
 def place_effects(shots: list[Shot], a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings,
                   cams: Mapping[str, float] | None = None, *, dj: Mapping[str, tuple[float, float]] | None = None,
-                  roles: Mapping[str, str] | None = None) -> list[Shot]:
+                  roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None) -> list[Shot]:
     """`cams`: each camera's zoom multiplier (project.models.camera_zoom); a camera not in it takes 1.
-    `dj`: recording id -> where the DJ stands (`anchors_of`), for the aim; `roles`: camera id -> role, for the pans."""
-    p = _Placer(shots, a, fx, cams or {}, bars, dj or {}, roles or {})
+    `dj`: recording id -> where the DJ stands (`anchors_of`), for the aim; `roles`: camera id -> role, for the pans.
+    `caps`: each camera's largest scale (setcut.edit.guard.zoom_caps: never past its own pixels); every
+    Motion event of its cuts is held under it (the window kept inside the picture), and one left with no
+    zoom at all is dropped. A camera not in it has no cap."""
+    runs = _runs(shots)
+    whole = [shots[k].model_copy(update={"end": shots[k + n - 1].end}) for k, n in runs]
+    p = _Placer(whole, a, fx, cams or {}, bars, dj or {}, roles or {})
     if p.out:
         p.motion()
         for s in p.out:
             s.effects.sort(key=lambda e: (e.start, e.kind))
-    return p.out
+            cap = (caps or {}).get(s.camera_id) if s.camera_id is not None else None
+            if cap is not None:
+                s.effects = [x for e in s.effects if (x := capped(e, cap)) is not None]
+    out: list[Shot] = []
+    for (k, n), w in zip(runs, p.out):
+        if n == 1:
+            out.append(w.model_copy(update={"end": shots[k].end}))
+            continue
+        for piece in shots[k:k + n]:  # a camera's next file: the one shot's events, cut at the file change
+            out.append(piece.model_copy(update={
+                "effects": [x for e in w.effects if (x := _clip(e, piece.start, piece.end)) is not None],
+                "zoom_dir": w.zoom_dir}, deep=True))
+    return out
+
+
+def capped(e: ShotEffect, cap: float) -> ShotEffect | None:
+    """`e` with its scale held at or under `cap` (and the window inside the picture); None when that leaves
+    a Motion event with no zoom left."""
+    if e.kind != "motion" or e.scale_from is None or e.scale_to is None:
+        return e
+    if max([e.scale_from, e.scale_to, *(k.scale for k in e.keys or [])]) <= cap + 1e-9:
+        return e
+    if cap <= 1.0 + 1e-9:
+        return None
+    if e.keys:
+        keys = []
+        for k in e.keys:
+            sc = min(k.scale, cap)
+            half = 0.5 / sc
+            keys.append(k.model_copy(update={"scale": sc, "x": min(max(k.x, half), 1 - half),
+                                             "y": min(max(k.y, half), 1 - half)}))
+        return e.model_copy(update={"keys": keys, "scale_from": keys[0].scale, "scale_to": keys[-1].scale,
+                                    "amount": min(e.amount, max(k.scale for k in keys) - 1.0)})
+    a0, a1 = min(e.scale_from, cap), min(e.scale_to, cap)
+    return e.model_copy(update={"scale_from": a0, "scale_to": a1, "amount": min(e.amount, max(a0, a1) - 1.0)})
+
+
+def _runs(shots: list[Shot]) -> list[tuple[int, int]]:
+    """(first index, count) of each shot as the viewer sees it: a record and the "continue" records after it."""
+    out: list[tuple[int, int]] = []
+    for i, s in enumerate(shots):
+        if s.cut == "continue" and out:
+            out[-1] = (out[-1][0], out[-1][1] + 1)
+        else:
+            out.append((i, 1))
+    return out
+
+
+def _clip(e: ShotEffect, t0: float, t1: float) -> ShotEffect | None:
+    """`e` over [t0, t1) only, its scale and window where it is at the new ends (straight lines between keys)."""
+    a, b = max(e.start, t0), min(e.end, t1)
+    if b - a <= _EPS:
+        return None
+    if (a, b) == (e.start, e.end):
+        return e.model_copy(deep=True)
+    if e.keys:
+        def at(t: float) -> MotionKey:
+            ks = e.keys
+            if t <= ks[0].t:
+                return ks[0].model_copy(update={"t": t})
+            for k0, k1 in zip(ks, ks[1:]):
+                if t <= k1.t:
+                    u = (t - k0.t) / (k1.t - k0.t) if k1.t > k0.t else 0.0
+                    return MotionKey(t=t, scale=k0.scale + (k1.scale - k0.scale) * u,
+                                     x=k0.x + (k1.x - k0.x) * u, y=k0.y + (k1.y - k0.y) * u)
+            return ks[-1].model_copy(update={"t": t})
+        keys = [at(a), *(k for k in e.keys if a + _EPS < k.t < b - _EPS), at(b)]
+        return e.model_copy(update={"start": a, "end": b, "keys": keys, "scale_from": keys[0].scale,
+                                    "scale_to": keys[-1].scale})
+    if e.scale_from is None or e.scale_to is None:
+        return e.model_copy(update={"start": a, "end": b})
+    d = e.end - e.start
+
+    def sc(t: float) -> float:
+        return e.scale_from + (e.scale_to - e.scale_from) * ((t - e.start) / d if d > 0 else 0.0)
+    return e.model_copy(update={"start": a, "end": b, "scale_from": sc(a), "scale_to": sc(b)})
 
 
 def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettings, shots: list[Shot],
                  cams: Mapping[str, float] | None = None, *, dj: Mapping[str, tuple[float, float]] | None = None,
-                 roles: Mapping[str, str] | None = None) -> str:
-    """sha256 over everything placement reads: drops, parts, song bounds and grid, each bar's kick and loudness,
+                 roles: Mapping[str, str] | None = None, caps: Mapping[str, float] | None = None) -> str:
+    """sha256 over everything placement reads (each camera's zoom cap too): drops, parts, song bounds and grid, each bar's kick and loudness,
     settings, each camera's zoom and role, where the DJ stands per recording and, per shot, its edges, camera
     and recording, its own Motion (none, or on and strength), its lock and kept direction, whether it is a held
-    frame, whether it is a later piece of a split cut and its punch-in crop. Taken over the shots as placed (the
+    frame, whether it is a later piece of a split cut and whether it carries on the shot before ("continue"). Taken over the shots as placed (the
     kept direction is set by placement)."""
     h = hashlib.sha256()
-    # v8: punch-ins, the aim at the DJ, pans on wides, snap, beat pulse, whip and flash into drops
+    # v9: no punch-ins, no jump inside a shot (a drop inside a cut, a camera's next file); v8: punch-ins, the aim at the DJ, pans on wides, snap, beat pulse, whip and flash into drops
     # (v7: a preset sets the zoom's speed, bar energy, builds push in, no Motion on slivers and held frames;
     # v6: linear Motion, presets scaled at every level, camera zoom, drops inside cuts, kept directions; v5: Flash removed; v4: drop-anchored direction; v3: Motion replaces four effects), so edits placed before it re-place on next view
-    h.update(b"effects-v8|")
+    h.update(b"effects-v9|")
 
     def feed(x) -> None:
         h.update(np.ascontiguousarray(x, dtype=np.float64).tobytes())
@@ -516,9 +608,11 @@ def effects_hash(a: EffectiveAnalysis, bars: list[BarFeatures], fx: EffectSettin
                                      -1 if s.motion is None else s.motion.on, -1 if s.motion is None else s.motion.intensity,
                                      s.locked, {"in": 1, "out": 2}.get(s.zoom_dir or "", 0),
                                      s.hold is not None or "held_frame" in s.flags, s.cut in _SPLIT,
-                                     s.punch or 0.0)])
+                                     s.cut == "continue")])
     h.update(b"".join(f"{s.camera_id}:{s.recording_id};".encode() for s in shots))
     h.update(b"".join(f"{k}:{v!r};".encode() for k, v in sorted((cams or {}).items())))
     h.update(b"".join(f"{k}:{v};".encode() for k, v in sorted((roles or {}).items())))
     h.update(b"".join(f"{k}:{v[0]!r},{v[1]!r};".encode() for k, v in sorted((dj or {}).items())))
+    if caps:
+        h.update(b"caps|" + b"".join(f"{k}:{v!r};".encode() for k, v in sorted(caps.items())))
     return h.hexdigest()

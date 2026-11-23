@@ -8,7 +8,7 @@ import { useId, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, Edit, EditRange, EditView, EffectSetting, EffectSettings, PartKind, Project, Shot } from "../../api/types";
 import { plural } from "../../lib/editPanel";
-import { cutLabel, effectiveMotion, kindName, kindPlural, motionBeneath, rangeTargets, sectionName, type CamZoom, type Level, type MotionResult } from "../../lib/ladder";
+import { cutCount, cutLabel, effectiveMotion, kindName, kindPlural, motionBeneath, rangeTargets, sectionName, type CamZoom, type Level, type MotionResult } from "../../lib/ladder";
 import { presetName } from "../../lib/motionPresets";
 import { motionQuestion } from "../../lib/motionEdit";
 import { fmtRange, kindWord, partSong, songName } from "../../lib/songMap";
@@ -153,7 +153,7 @@ export function KindLevel({ c, kind }: { c: MotionCtx; kind: PartKind }) {
     <div className="stack cuts-level motion-level">
       <div className="stack-tight">
         <h3 className="cuts-title">{kindName(kind)}</h3>
-        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(inKind.length, "cut")}`}</p>
+        <p className="muted" title={`Changes here apply to every ${one}.`}>{`${parts.length === 1 ? `1 ${one}` : `${parts.length} ${kindPlural(kind)}`} · ${plural(cutCount(inKind), "cut")}`}</p>
       </div>
       <AskedControl
         c={c}
@@ -178,7 +178,7 @@ export function SongLevel({ c, songId }: { c: MotionCtx; songId: string }) {
   const inSong = shotsIn(c.shots, span(song));
   return (
     <div className="stack cuts-level motion-level">
-      <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(inSong.length, "cut")}`}</h3>
+      <h3 className="cuts-title">{`${songName(song, i)} · ${plural(parts.length, "section")} · ${plural(cutCount(inSong), "cut")}`}</h3>
       <AskedControl
         c={c}
         r={r}
@@ -236,7 +236,7 @@ export function RangeLevel({ c, range }: { c: MotionCtx; range: EditRange }) {
     const shownAt = (s: Shot) => resultAt(c, { kind: "cut", t: s.start }).setting;
     return (
       <div className="stack cuts-level motion-level">
-        <h3 className="cuts-title">{`Applies to ${plural(inRange.length, "cut")}`}</h3>
+        <h3 className="cuts-title">{`Applies to ${plural(cutCount(inRange), "cut")}`}</h3>
         <LevelControl
           c={c}
           r={r}

@@ -63,6 +63,14 @@ export function ColourMatchSection({ project: full, view, onChange }: Props) {
       <p className={project.cameras.length < 2 ? "muted disabled-reason" : "sr-only"} id={`${id}-h`}>
         {project.cameras.length < 2 ? "Needs two cameras or more." : HELP}
       </p>
+      {!c.on && !busy && c.suggest && project.cameras.length >= 2 && (
+        <div className="row colour-suggest">
+          <p className="muted grow">Cameras look different.</p>
+          <Button size="sm" onClick={() => void change({ on: true })}>
+            Match colour
+          </Button>
+        </div>
+      )}
       {(c.on || busy) && (
         <>
           {busy && c.cameras.length === 0 ? (

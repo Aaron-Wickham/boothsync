@@ -15,8 +15,9 @@
  * - At t0 the window starts on the DJ; with no such box at t0 it starts at the slider (`startX`) and takes
  *   the DJ as soon as they are seen.
  * - Each step the tracked person is the box nearest the last one (|dx| + |dw|) within MATCH. With none
- *   within MATCH the window keeps heading for where they were last seen for up to LOST_S; after that it
- *   holds, and takes the DJ again (the box nearest their spot, as above) as soon as they are seen.
+ *   within MATCH the window follows them for up to LOST_S; after that it starts no new move, finishes the
+ *   one under way at where they were last seen and holds there, and takes the DJ again (the box nearest
+ *   their spot, as above) as soon as they are seen.
  * - The window follows the person's head: their face (or body pose's head) where the people check found it
  *   (`fx`), else their box's centre.
  * - The window starts moving only when the person's head leaves the middle DEAD_ZONE of the window (in the
@@ -190,17 +191,19 @@ export function simulate(
     }
     if (hit === null && (tracked === null || t - seenAt > LOST_S + EPS)) {
       hit = dj(boxes, spot); // (re)acquire: the DJ, the box nearest their spot (not whoever is nearest the window)
-      if (tracked !== null) moving = false; // lost for too long: hold until someone is found
+      if (tracked !== null && hit !== null) moving = false; // found again after a long loss: a new move starts from rest
     }
     if (hit !== null) {
       tracked = [hit.x, hit.w, headX(hit)];
       seenAt = t;
     }
     const zoom = zooms(t);
-    if (tracked !== null && (hit !== null || t - seenAt <= LOST_S + EPS)) {
+    const following = tracked !== null && (hit !== null || t - seenAt <= LOST_S + EPS);
+    // lost: the move under way ends where they were last seen
+    if (tracked !== null && (following || moving)) {
       const target = clampX(tracked[2], srcW, srcH, zoom);
       const window = 2 * halfWindow(srcW, srcH, zoom);
-      if (Math.abs(tracked[2] - x) / window > DEAD_ZONE / 2) moving = true;
+      if (following && Math.abs(tracked[2] - x) / window > DEAD_ZONE / 2) moving = true;
       if (moving) {
         const d = target - x;
         const dir = d < 0 || Object.is(d, -0) ? -1 : 1; // Python's math.copysign(1.0, d)

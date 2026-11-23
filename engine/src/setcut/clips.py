@@ -13,6 +13,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Union
 
+import numpy as np
 from pydantic import BaseModel, Field
 
 from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
@@ -160,6 +161,42 @@ def snap_span(a: EffectiveAnalysis, start: float, end: float) -> tuple[float, fl
     s, e = _snap_end(a, start), _snap_end(a, end)
     if e <= s or (e - s) < MIN_BEATS * _period(a) - 1e-6:
         raise TooShort("Pick a longer range: a clip is at least one bar.")
+    return s, e
+
+
+EDGE_REACH_BEATS = 4  # a clip's edge moves at most this far to a clean cut of the full set
+
+
+def clean_edges(a: EffectiveAnalysis, start: float, end: float, shots) -> tuple[float, float]:
+    """`start` and `end` moved to the nearest cut of the full set's edit (`shots`) within EDGE_REACH_BEATS
+    beats where the shot inside the clip is clean: a camera's moving picture (no held frame, no stretch
+    without picture) and no sliver. An edge with no such cut near stays; the clip stays 15 to 60 s."""
+    from setcut.edit.picture import is_sliver, whole_shots
+
+    if not shots:
+        return start, end
+    bt = np.array([b.t for b in a.grid.beats], float)
+    reach = EDGE_REACH_BEATS * _period(a) + 1e-6
+    runs = whole_shots(shots)
+    heads = {round(s.start, 6): s for s in shots if s.cut != "continue"}
+
+    def clean(t0: float, t1: float) -> bool:
+        s = heads.get(round(t0, 6))
+        return (s is not None and s.camera_id is not None and s.recording_id is not None and s.hold is None
+                and "no_footage" not in s.flags and not is_sliver(bt, t0, t1))
+
+    starts = [r0 for r0, r1 in runs if clean(r0, r1)]
+    ends = [r1 for r0, r1 in runs if clean(r0, r1)]
+
+    def near(t: float, opts: list[float], ok) -> float:
+        best = [x for x in opts if abs(x - t) <= reach and ok(x)]
+        return min(best, key=lambda x: abs(x - t)) if best else t
+
+    def fits(s0: float, e0: float) -> bool:
+        return CLIP_MIN_S - 1e-6 <= e0 - s0 <= CLIP_MAX_S + 1e-6 or abs((e0 - s0) - (end - start)) < 1e-6
+
+    s = near(start, starts, lambda x: fits(x, end))
+    e = near(end, ends, lambda x: x > s and fits(s, x))
     return s, e
 
 

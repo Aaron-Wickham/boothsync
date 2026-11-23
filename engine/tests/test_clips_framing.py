@@ -96,15 +96,14 @@ def test_follow_holds_when_lost():
     assert {x for _, x in path} == {0.3}
 
 
-def test_follow_lost_while_moving_holds_after_a_second():
-    # walks 0.3 -> 0.7 from 1 s, last seen at 1.75 s, then nobody for 10 s
+def test_follow_lost_while_moving_ends_where_the_dj_was_last_seen():
+    # walks 0.3 -> 0.7 from 1 s, last seen at 1.75 s, then nobody for 10 s: the window finishes its move at
+    # the last-seen spot and holds there (never part way)
     samples = [one(0.3)] * 4 + [one(x) for x in (0.4, 0.5, 0.6, 0.7)] + [[]] * 40
     path = follow_path(samples, RATE, 0.0, 11.0, 0.3, W, H, zoom1)
-    moved_at = [t for (t, x), (_, px) in zip(path[1:], path) if x != px]
-    assert max(moved_at) == pytest.approx(2.75)  # kept going for 1 s after the last sighting, then held
-    # eased: from rest it gains ACCEL x a step each step (0.075 / s, then MAX_SPEED), 8 steps of 0.25 s
-    assert path[-1][1] == pytest.approx(0.3 + 0.25 * (0.3 * 0.25 + 7 * 0.15))
-    assert path[-1][1] < 0.7
+    assert path[-1][1] == pytest.approx(0.7)
+    end = next(i for i, (_, x) in enumerate(path) if x == pytest.approx(0.7))
+    assert all(x == pytest.approx(0.7) for _, x in path[end:])
 
 
 def test_follow_takes_the_dj_again_after_a_long_loss():

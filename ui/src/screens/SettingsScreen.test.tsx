@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), train: vi.fn() } };
+  return { ...actual, api: { getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
 });
 
 import { api, music } from "../api/client";
@@ -12,7 +12,7 @@ import SettingsScreen, { motionChoice, shortPath } from "./SettingsScreen";
 
 const a = vi.mocked(api);
 const m = vi.mocked(music);
-const LEARNING = { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, needed: 20, in_use: false, share: 0 };
+const LEARNING = { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, trained_on: 0, needed: 20, in_use: false, updating: false, share: 0 };
 const MUSIC: MusicSettingsView = {
   learn_from_answers: true, library_folder: null, acoustid_key_set: false, learning: LEARNING,
   library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: "Enter your AcoustID key in Settings to look songs up online." },
@@ -109,12 +109,34 @@ describe("Settings › Music", () => {
     render(<SettingsScreen />);
     const sw = await screen.findByRole("switch", { name: "Learn from my answers" });
     expect(sw).toHaveAttribute("aria-checked", "true");
-    expect(music_().getByText("Based on 34 answers")).toBeInTheDocument();
+    expect(music_().getByText("Based on 34 answers · in use")).toBeInTheDocument();
+    expect(music_().queryByRole("button", { name: "Learn now" })).toBeNull();
     fireEvent.click(sw);
     await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ learn_from_answers: false }));
     fireEvent.click(music_().getByRole("button", { name: "Forget" }));
     await waitFor(() => expect(music_().getByText("No answers yet")).toBeInTheDocument());
     expect(m.forget).toHaveBeenCalled();
+  });
+
+  it("learning: counts the answers before it is in use, and looks again while it learns in the background", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      m.settings.mockResolvedValue({ ...MUSIC, learning: { ...LEARNING, answers: 26, updating: true } });
+      m.learning.mockResolvedValue({ ...LEARNING, answers: 26, trained_on: 26, in_use: true });
+      render(<SettingsScreen />);
+      expect(await music_().findByText("Based on 26 answers · learning…")).toBeInTheDocument();
+      expect(music_().getByRole("button", { name: "Forget" })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await music_().findByText("Based on 26 answers · in use")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("learning: fewer answers than it needs says how many", async () => {
+    m.settings.mockResolvedValue({ ...MUSIC, learning: { ...LEARNING, answers: 7 } });
+    render(<SettingsScreen />);
+    expect(await music_().findByText("Based on 7 answers · needs 20")).toBeInTheDocument();
   });
 
   it("online lookup is off until a key is entered; one line says what is sent; a missing fingerprint tool is said", async () => {

@@ -14,9 +14,9 @@ Follow the DJ (`follow_path`), in steps of one sample (1 / rate s) from t0 to t1
 - At t0 the window starts on the DJ; with no such box at t0 it starts at the slider (`start_x`)
   and takes the DJ as soon as they are seen.
 - Each step the tracked person is the box nearest the last one (|dx| + |dw|) within MATCH.
-  With none within MATCH the window keeps heading for where they were last seen for up to
-  LOST_S; after that it holds, and takes the DJ again (the box nearest their spot, as above) as
-  soon as they are seen.
+  With none within MATCH the window follows them for up to LOST_S; after that it starts no new
+  move, finishes the one under way at where they were last seen and holds there, and takes the DJ
+  again (the box nearest their spot, as above) as soon as they are seen.
 - The window follows the person's head: their face (or, without one, the head point of their
   body pose) where the people check found it, else their box's centre.
 - The window starts moving only when the person's head leaves the middle DEAD_ZONE of the
@@ -143,15 +143,16 @@ def _simulate(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1: 
                 hit = b
         if hit is None and (tracked is None or t - seen_at > LOST_S + _EPS):
             hit = _dj(boxes, spot)  # (re)acquire: the DJ, the box nearest their spot (not whoever is nearest the window)
-            if tracked is not None:
-                moving = False  # lost for too long: hold until someone is found
+            if tracked is not None and hit is not None:
+                moving = False  # found again after a long loss: a new move starts from rest
         if hit is not None:
             tracked, seen_at = (hit.x, hit.w, head_x(hit)), t
         zoom = zooms(t)
-        if tracked is not None and (hit is not None or t - seen_at <= LOST_S + _EPS):
+        following = tracked is not None and (hit is not None or t - seen_at <= LOST_S + _EPS)
+        if tracked is not None and (following or moving):  # lost: the move under way ends where they were last seen
             target = clamp_x(tracked[2], src_w, src_h, zoom)
             window = 2 * _half_window(src_w, src_h, zoom)
-            if abs(tracked[2] - x) / window > DEAD_ZONE / 2:
+            if following and abs(tracked[2] - x) / window > DEAD_ZONE / 2:
                 moving = True
             if moving:
                 d = target - x

@@ -105,6 +105,9 @@ class Camera(BaseModel):
     # how far the camera's mic was from the speakers (m): its sound arrives this much late, so sync
     # puts its picture early by distance / 343 s; the export moves the picture back (0: no change)
     mic_distance_m: float = Field(default=0.0, ge=0.0, le=200.0)
+    # in the full set's automatic edit: None = by its shape (a portrait or odd-shaped camera is left out,
+    # setcut.edit.guard.odd_aspect); True / False = the user's "Use in the full set" switch
+    full_set: bool | None = None
 
     def zoom_level(self) -> CameraZoom:
         return self.zoom if self.zoom is not None else MOUNT_ZOOM.get(self.motion, "full")
@@ -358,9 +361,8 @@ class EditSettings(BaseModel):
     part_overrides: list[PartOverride] = Field(default_factory=list)
     kind_overrides: Annotated[dict[PartKind, KindOverride], BeforeValidator(legacy_kind_keys)] = Field(default_factory=dict)
     song_overrides: list[SongOverride] = Field(default_factory=list)
-    # cut features (setcut.edit.generate). punch_ins: same-camera cuts to a tighter crop; None = automatic
-    # ("some" when the set has at most two cameras with picture, else "off")
-    punch_ins: Literal["off", "some", "lots"] | None = None
+    # cut features (setcut.edit.generate). A saved punch_ins (same-camera cuts to a tighter crop, gone: the
+    # same camera never jumps) is an unknown key now, ignored on load
     hero_drops: bool = True  # a drop opens on the DJ for one or two bars, never the same camera twice running
     strobe: bool = False  # the last bar before a drop flips between two cameras on every beat
     pace_from_energy: bool = True  # busier bars of a section get shorter shots, calmer ones longer
