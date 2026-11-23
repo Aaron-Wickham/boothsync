@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { clock, formatSize, metaLine, noteItems, setCaption, setStrip, usable } = require("../../site/site.js");
+const { checksumOf, clock, formatSize, metaLine, noteItems, setCaption, setStrip, usable } = require("../../site/site.js");
 
 test("the .dmg's size reads as the Finder says it", () => {
   assert.equal(formatSize(556_123_456), "556 MB");
@@ -43,4 +43,18 @@ test("the set strip: songs and drops as fractions of the set, a mark every ten m
 test("the strip's caption comes from the set's own numbers, or stays as written", () => {
   assert.equal(setCaption({ analysis_s: 231, cuts: 356 }), "Every song and drop above came from the audio alone, in under 4 minutes on an Apple silicon Mac. Then 356 cuts, each on a beat, in under a second.");
   assert.equal(setCaption({ analysis_s: 231 }), "");
+});
+
+test("the .dmg's SHA-256 under the button: only a real one, in lower case", () => {
+  const sha = "AB".repeat(32);
+  assert.equal(checksumOf({ sha256: ` ${sha} ` }), "ab".repeat(32));
+  assert.equal(checksumOf({ sha256: "abc" }), "");
+  assert.equal(checksumOf({ sha256: "z".repeat(64) }), "");
+  assert.equal(checksumOf({}), "");
+  assert.equal(checksumOf(null), "");
+});
+
+test("the page has a place for the checksum: hidden until the feed gives one, monospace, with Copy", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "site", "index.html"), "utf8");
+  assert.match(html, /<p class="checksum" id="checksum" hidden>.*<code id="checksum-value"[^>]*><\/code>.*<button type="button" class="checksum-copy" id="checksum-copy">Copy<\/button><\/p>/);
 });

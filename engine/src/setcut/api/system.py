@@ -1,4 +1,5 @@
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,12 +11,33 @@ from pydantic import BaseModel
 
 from setcut import paths
 from setcut.analysis.models import analysis_status
+from setcut.local_guard import has_token
 
 router = APIRouter(prefix="/api")
 
 
+_versions: dict[tuple[str, str], str] = {}  # (tool, where it is) -> its version line
+
+
 def _tool_version(tool: str) -> str:
-    """First line of `<tool> -version`, or a short error marker if unavailable."""
+    """First line of `<tool> -version`, or a short error marker if unavailable. Asked once per
+    tool and place (health is polled; the answer doesn't change): a tool that is missing or fails
+    is asked again next time, so installing it needs no restart."""
+    where = shutil.which(tool)
+    if where is None:
+        return f"{tool} not found"
+    hit = _versions.get((tool, where))
+    if hit is not None:
+        return hit
+    line = _read_tool_version(tool)
+    if not line.endswith(" not found"):
+        if len(_versions) >= 8:  # two tools; a PATH that keeps changing must not grow it
+            _versions.clear()
+        _versions[(tool, where)] = line
+    return line
+
+
+def _read_tool_version(tool: str) -> str:
     try:
         out = subprocess.run(
             [tool, "-version"], capture_output=True, text=True, timeout=10, check=True
@@ -28,18 +50,26 @@ def _tool_version(tool: str) -> str:
 
 @router.get("/health")
 def health(request: Request) -> dict:
-    return {
+    """Open without the app's key (the app asks before its window has it), so it says nothing
+    about this Mac's folders then: `default_project_dir` (and where the models are) is there only when no key is set (the
+    browser version) or the caller carries it (the app's windows and its own process)."""
+    out = {
         "ok": True,
         "ffmpeg": _tool_version("ffmpeg"),
         "ffprobe": _tool_version("ffprobe"),
         "gplog_lut": paths.gplog_lut_path().is_file(),
-        "default_project_dir": str(request.app.state.store.root),
         "analysis": analysis_status(),
     }
+    token = getattr(request.app.state, "token", None)
+    if token is None or has_token(request.scope["headers"], token):
+        out["default_project_dir"] = str(request.app.state.store.root)
+    elif out["analysis"].get("ready"):
+        out["analysis"] = {**out["analysis"], "detail": ""}  # "models in <the home folder>…"
+    return out
 
 
 class PickBody(BaseModel):
-    kind: Literal["files", "folder", "audio", "tracks"]
+    kind: Literal["files", "folder", "audio", "tracks", "history"]
 
 
 _PICK_TIMEOUT_S = 600
@@ -66,6 +96,7 @@ _SCRIPTS = {
         "set AppleScript's text item delimiters to linefeed\n"
         "return out as text"
     ),
+    "history": 'return POSIX path of (choose file with prompt "Choose your DJ history" of type {"xml", "txt", "csv", "nml", "cue"})',
 }
 
 

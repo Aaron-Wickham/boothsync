@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 
 
 _CLIP_ID = re.compile(r"[A-Za-z0-9_-]+")
+GENERATOR_VERSION: int | None = 2  # hashed with the settings (`_settings_doc`)
+_FEATURES = ("punch_ins", "hero_drops", "strobe", "pace_from_energy", "role_rules")
 
 
 def edit_path(project_dir: Path) -> Path:
@@ -128,11 +130,12 @@ def clean_settings(s: EditSettings, camera_ids) -> EditSettings:
 
     kinds = {k: KindOverride(rate=o.rate, ramp=o.ramp if k == "build" else None, ratios=keep(o.ratios))
              for k, o in s.kind_overrides.items()}
-    return EditSettings(
-        energy=s.energy, plan=s.plan, ratios={k: v for k, v in s.ratios.items() if k in ids},
+    # every other field (the cut features) as it is
+    return s.model_copy(update=dict(
+        ratios={k: v for k, v in s.ratios.items() if k in ids},
         part_overrides=[PartOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.part_overrides],
         kind_overrides={k: o for k, o in kinds.items() if (o.rate, o.ramp, o.ratios) != (None, None, None)},
-        song_overrides=[SongOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.song_overrides])
+        song_overrides=[SongOverride(t=o.t, rate=o.rate, ratios=keep(o.ratios)) for o in s.song_overrides]))
 
 
 def _settings_doc(s: EditSettings) -> dict:
@@ -144,6 +147,16 @@ def _settings_doc(s: EditSettings) -> dict:
             del doc[key]
     if doc.get("plan") == "even":  # no plan, as before plans existed
         del doc["plan"]
+    # the cut features at their defaults are hashed as not there, as before they existed ...
+    defaults = EditSettings().model_dump(mode="json")
+    for key in _FEATURES:
+        if doc.get(key) == defaults[key]:
+            del doc[key]
+    # ... and the generator's own version is: an edit made by an older one is made again (same seed,
+    # locks kept). v2: half-rate shots on phrase lines, punch-ins, hero drop openers, strobe, energy
+    # pace, role rules. (None hashes as before versions existed.)
+    if GENERATOR_VERSION is not None:
+        doc["generator"] = GENERATOR_VERSION
     return doc
 
 

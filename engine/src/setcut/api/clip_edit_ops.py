@@ -18,7 +18,7 @@ from setcut.api.services import ApiError
 from setcut.clips import CLIP_MAX_S, CLIP_MIN_S
 from setcut.edit import store
 from setcut.edit.clip_edit import copy_span, trim_or_extend
-from setcut.edit.footage import CamTrack, covers, most_overlap
+from setcut.edit.footage import CamTrack, covers, most_overlap, recording_owner
 from setcut.edit.generate import alive_over, generate, restat
 from setcut.edit.models import Edit, EditNote, Shot
 from setcut.project.models import Clip, Framing, Project
@@ -154,7 +154,10 @@ def copy_or_fresh(c: Ctx, tracks: list[CamTrack], seed: int) -> Edit:
     set_edit = current_set_edit(c)
     shots = copied(set_edit, *c.span, c, tracks) if set_edit is not None else None
     if shots is None:
-        edit = generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, inputs_hash=c.hash, span=c.span)
+        # the project's own recordings, as the set's edit is made with: a recording too short to be
+        # on air at a beat can still take over where the picture ends
+        edit = generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, inputs_hash=c.hash, span=c.span,
+                        owner=recording_owner(c.project), bars=c.bars)
         edit.notes.append(FRESH)
         return edit
     stats, notes = restat(c.a, tracks, c.recs, c.settings, c.a.duration_s, shots, span=c.span)
@@ -226,4 +229,5 @@ def _fill(kept: list[Shot], s: float, e: float, c: Ctx, tracks: list[CamTrack],
         tail = copied(set_edit, kept[-1].end, e, c, tracks) if kept and e > kept[-1].end + EPS else []
         if head is not None and tail is not None:
             return [*head, *kept, *tail], bool(head or tail)
-    return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, kept, span=(s, e)).shots, False
+    return generate(c.a, tracks, c.recs, c.settings, seed, c.a.duration_s, kept, span=(s, e),
+                    owner=recording_owner(c.project), bars=c.bars).shots, False

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import uuid
@@ -9,8 +10,10 @@ from pathlib import Path
 from setcut.jobs.queue import ProgressFn
 from setcut.media.color import lut_for
 from setcut.media.concat import CHAPTER_TIMELINE_AF, write_concat_list as _write_list
-from setcut.media.ffmpeg import run_ffmpeg
+from setcut.media.ffmpeg import FFmpegError, run_ffmpeg
 from setcut.project.models import Recording
+
+log = logging.getLogger(__name__)
 
 PROXY_WIDTH = 960
 _KEY_INTERVAL_S = 0.5
@@ -26,18 +29,31 @@ def _key_interval_frames(rec: Recording) -> int:
     return max(1, round(fps * _KEY_INTERVAL_S))
 
 
+_HW_CODECS = ("hevc", "h264")  # what VideoToolbox decodes on every Apple-silicon Mac
+
+
+def hw_decodable(rec: Recording) -> bool:
+    """Whether every chapter's picture is a codec VideoToolbox decodes."""
+    return bool(rec.media) and all(m.video_codec in _HW_CODECS for m in rec.media)
+
+
 def build_proxy_command(
-    rec: Recording, out: Path, lut: Path | None, concat_list: Path
+    rec: Recording, out: Path, lut: Path | None, concat_list: Path, hw_decode: bool = False
 ) -> list[str]:
-    vf = []
+    # Scale first: the LUT then works on 960 px frames, not the camera's 4K / 5.3K ones (measured
+    # on 5.3K HEVC: 29 s -> 12 s for 30 s of footage; with hardware decode, 5 s).
+    vf = [f"scale={PROXY_WIDTH}:-2"]
     if lut is not None:
         # lut3d's filename option is parsed by the filtergraph: escape specials.
         esc = str(lut).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
         vf.append(f"lut3d=file='{esc}'")
-    vf += [f"scale={PROXY_WIDTH}:-2", "format=yuv420p"]
-    has_audio = any(m.has_audio for m in rec.media)
+    vf.append("format=yuv420p")
+    # The concat demuxer takes its streams from the first chapter: audio only when it has some
+    # (a first chapter without audio still builds, as a silent proxy).
+    has_audio = bool(rec.media) and rec.media[0].has_audio
     # -copyts + CHAPTER_TIMELINE_AF: audio follows the chapters' video timeline (see concat.py).
-    cmd = [
+    cmd = ["-hwaccel", "videotoolbox"] if hw_decode else []  # frames come back as software frames
+    cmd += [
         "-copyts", "-f", "concat", "-safe", "0", "-i", str(concat_list),
         "-map", "0:v:0",
         "-vf", ",".join(vf),
@@ -48,11 +64,15 @@ def build_proxy_command(
         cmd += ["-map", "0:a:0", "-af", CHAPTER_TIMELINE_AF, "-c:a", "aac", "-ar", "48000", "-ac", "2"]
     else:
         cmd += ["-an"]
-    cmd += ["-movflags", "+faststart", "-f", "mp4", str(out)]
+    # No +faststart: it rewrites the whole file (GBs on a long set) to move the index to the front,
+    # and the proxy is only read from this disk, where the index at the end costs one seek.
+    cmd += ["-f", "mp4", str(out)]
     return cmd
 
 
-PARAMS_VERSION = 2  # 2: chapter audio kept on the video timeline
+# 2: chapter audio kept on the video timeline. Scaling before the LUT and dropping faststart did
+# not raise it: the picture is the same to the eye, and raising it would re-encode every proxy.
+PARAMS_VERSION = 2
 _commit_locks: dict[str, threading.Lock] = {}
 _commit_guard = threading.Lock()
 
@@ -118,9 +138,29 @@ def _write_sidecar(final: Path, sig: dict) -> None:
         raise
 
 
+_live_parts: set[str] = set()  # part files of encodes running in this process
+_live_guard = threading.Lock()
+
+
+def sweep_parts(proxies: Path) -> int:
+    """Delete `*.mp4.part` files no encode of this process is writing: what a crash or a kill left
+    behind (GBs each on a long set). Returns how many went."""
+    n = 0
+    with _live_guard:
+        for part in Path(proxies).glob("*.mp4.part"):
+            if str(part) not in _live_parts:
+                try:
+                    part.unlink()
+                    n += 1
+                except OSError:
+                    pass
+    return n
+
+
 def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Path:
     proxies = Path(project_dir) / "proxies"
     proxies.mkdir(parents=True, exist_ok=True)
+    sweep_parts(proxies)
     final = proxies / f"{rec.id}.mp4"
     if rec.color_override is not None:
         profile = rec.color_override
@@ -132,10 +172,24 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
         return final
     # Unique part name per call: concurrent encodes of one recording never share a file.
     part = proxies / f"{rec.id}.{uuid.uuid4().hex[:8]}.mp4.part"
+    with _live_guard:
+        _live_parts.add(str(part))
     concat_list = write_concat_list(rec, proxies / f"{rec.id}.concat.txt")
-    cmd = build_proxy_command(rec, part, lut, concat_list)
-    try:
+
+    def encode(hw_decode: bool) -> None:
+        cmd = build_proxy_command(rec, part, lut, concat_list, hw_decode)
         run_ffmpeg(cmd, rec.duration_s, lambda f: on_progress(f, "Encoding proxy"))
+
+    try:
+        if hw_decodable(rec):
+            try:
+                encode(True)
+            except FFmpegError as exc:  # the hardware decoder would not start (or gave up): software
+                log.warning("proxy %s: hardware decode failed, encoding in software: %s",
+                            rec.id, exc.stderr_tail[-300:])
+                encode(False)
+        else:
+            encode(False)
         # Rename + sidecar are one unit, so the sidecar always describes the file beside it;
         # a crash in between leaves no sidecar, which reads as stale.
         with _commit_lock(final):
@@ -145,4 +199,7 @@ def make_proxy(rec: Recording, project_dir: Path, on_progress: ProgressFn) -> Pa
     except BaseException:
         part.unlink(missing_ok=True)
         raise
+    finally:
+        with _live_guard:
+            _live_parts.discard(str(part))
     return final

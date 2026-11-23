@@ -536,9 +536,12 @@ export const COPY = {
   modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "Master changed: this is the old map, read-only. Your edits come back after the new analysis.",
-  staleUpgrade: "MultiCut's analysis got better: re-analysing to find songs and sections. Showing the previous one until then.",
-  staleUpgradeIdle: "MultiCut's analysis got better.",
-  staleUpgradeNotice: "Re-analysing to find songs and sections. Your drops and edits stay.",
+  staleUpgrade: "MultiCut got better at finding drops: re-analysing. Showing the previous map until then.",
+  staleUpgradeIdle: "MultiCut got better at finding drops.",
+  staleUpgradeNotice: "MultiCut got better at finding drops. Your drops and edits stay.",
+  /** the progress line under the stale notice, per reason */
+  staleProgress: "Analysing the new master…",
+  staleUpgradeProgress: "Re-analysing…",
   rerunOffline: "Connect the drive to re-run.",
   cancelled: "Music analysis was cancelled.",
   engineLost: "Can't reach the engine. Start it with MultiCut.command, then try again.",
@@ -587,6 +590,8 @@ export interface MapState {
   /** what the to-check count is made of, in words ("1 drop off the beat and 6 stretches where the bar start is unsure") */
   /** the stale notice: the master changed, or MultiCut's analysis improved */
   staleNotice?: string;
+  /** the progress line while the stale map's re-run runs ("Re-analysing…" or "Analysing the new master…") */
+  staleProgress?: string;
   toCheckWhat: string;
   noBeats: boolean;
   failure?: { text: string; detail: string; action: "retry" | "rerun" };
@@ -667,6 +672,7 @@ function mapView(v: AnalysisView, ctx: MapContext, base: MapState): MapState {
           ? live ? { text: COPY.staleUpgrade } : { text: COPY.staleUpgradeIdle, action: "rerun" }
           : live ? { text: COPY.stale } : { text: COPY.staleIdle, action: "rerun" },
         staleNotice: v.stale_reason === "version" ? COPY.staleUpgradeNotice : COPY.staleNotice,
+        staleProgress: v.stale_reason === "version" ? COPY.staleUpgradeProgress : COPY.staleProgress,
       };
     // another master path: the engine queues the new analysis
     if (ctx.masterOffline && !live) return { ...s, phase: "offline", head: "Master offline", note: { text: COPY.offline } };

@@ -1,40 +1,98 @@
 // node scripts/release-notes.js <git folder> <from sha or ""> <to sha> <version> <out.json>
 // One release's notes, the same everywhere they show: the releases repo, the main repo's release and the
-// app's What's New (src/whatsnew.json). One item per pull request merged into main between the last
-// release (`from`) and this one (`to`): the PR's "Release note:" lines when its description has any
-// (written for the people using MultiCut), else its title. A PR whose release note is "none" (a docs or
-// tooling change nobody using the app would notice) adds nothing. With nothing left, one line says so.
+// app's What's New (src/whatsnew.json). One item per change that reached main between the last release
+// (`from`) and this one (`to`), however it got there:
+//   - a merged pull request ("Merge pull request #12 …") or a squashed one ("Title (#12)"): the
+//     "Release note:" lines of its description (written for the people using MultiCut), else its title;
+//   - a commit pushed straight to main: the "Release note:" lines of its message, else its first line.
+// "Release note: none" (a docs or tooling change nobody using the app would notice) adds nothing.
+// `**Release note:** …`, `- Release note: …` and `Release notes: …` read the same as the plain form.
+// When GitHub can't be asked for a pull request's description (offline, gh signed out), its title is NOT
+// used: it may be a "none" change. Its commit message's own "Release note:" lines still count.
+// With nothing left, one line says so.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
 const MAX_ITEMS = 12;
+const NOTE = /^[ \t]*(?:[-*+>][ \t]+)?[*_]{0,2}release notes?[*_]{0,2}[ \t]*:[*_]{0,2}[ \t]*(.+?)[ \t]*$/gim;
 
-/** The PR's "Release note:" lines; [] when it has none; null when it says "none". */
+/** The "Release note:" lines of a description or commit message; [] when it has none; null when it says "none". */
 function releaseNotesIn(body) {
-  const lines = [...String(body || "").matchAll(/^\s*release note:\s*(.+?)\s*$/gim)].map((m) => m[1]);
+  const lines = [...String(body || "").matchAll(NOTE)]
+    .map((m) => m[1].replace(/[*_]{2}$/, "").trim())
+    .filter(Boolean);
   if (lines.some((l) => /^none\.?$/i.test(l))) return null;
   return lines;
 }
 
-/** Each merge's items: its PR's release notes, else its title (the first line of the merge's body). */
-function itemsFrom(merges, prBody) {
-  const out = [];
-  for (const { subject, body } of merges) {
-    const title = body.split("\n").map((l) => l.trim()).find(Boolean);
-    const pr = /^Merge pull request #(\d+)/.exec(subject);
-    const notes = pr ? releaseNotesIn(prBody(Number(pr[1]))) : [];
-    if (notes === null) continue;
-    if (notes.length) out.push(...notes);
-    else if (title) out.push(title);
-  }
-  return out;
+/** What a commit on main is: { pr, title } (pr: its pull request's number, or null). */
+function describe({ subject = "", body = "" }) {
+  const merge = /^Merge pull request #(\d+)/.exec(subject);
+  // GitHub's merge commit: the pull request's title is the first line of the body
+  if (merge) return { pr: Number(merge[1]), title: body.split("\n").map((l) => l.trim()).find(Boolean) || "" };
+  const squash = /^(.*\S)\s*\(#(\d+)\)$/.exec(subject.trim());
+  if (squash) return { pr: Number(squash[2]), title: squash[1] };
+  // another merge (a branch merged by hand): its subject isn't written for anyone using the app
+  if (/^Merge (branch|remote-tracking branch|tag|commit) /.test(subject)) return { pr: null, title: "" };
+  return { pr: null, title: subject.trim() };
 }
 
-/** Back-compat for tests: the titles alone. */
-function titlesFrom(bodies) {
-  return itemsFrom(bodies.map((body) => ({ subject: "", body })), () => "");
+/**
+ * Each commit's items. `prBody(n)`: the pull request's description; "" when it has none or `n` isn't a
+ * pull request; null when it couldn't be read (then the title is never used: see the top of this file).
+ * Returns { items, unknown }: `unknown` lists the pull requests left out because they couldn't be read.
+ */
+function notesFrom(commits, prBody) {
+  const items = [];
+  const unknown = [];
+  const add = (lines) => {
+    for (const l of lines) if (l && !items.includes(l)) items.push(l);
+  };
+  for (const commit of commits) {
+    const { pr, title } = describe(commit);
+    const own = releaseNotesIn(`${commit.subject || ""}\n${commit.body || ""}`);
+    if (own === null) continue; // the commit itself says "none"
+    if (pr === null) {
+      add(own.length ? own : [title]);
+      continue;
+    }
+    const described = prBody(pr);
+    if (described === null || described === undefined) {
+      if (own.length) add(own);
+      else unknown.push(pr);
+      continue;
+    }
+    const notes = releaseNotesIn(described);
+    if (notes === null) continue;
+    add(notes.length ? notes : own.length ? own : [title]);
+  }
+  return { items, unknown };
+}
+
+/** The items alone (see notesFrom). */
+function itemsFrom(commits, prBody) {
+  return notesFrom(commits, prBody).items;
+}
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Ask gh for a pull request's description: a string, "" when gh says there is no such pull request, null
+ * when it couldn't be asked (tried `waits.length + 1` times, a pause between).
+ */
+function readPrBody(n, run, waits = [2000, 6000]) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return String(run(n));
+    } catch (e) {
+      const said = String((e && e.stderr) || "");
+      if (/could not resolve to a pullrequest|no pull requests? found|not found/i.test(said)) return "";
+      if (attempt >= waits.length) return null;
+      sleep(waits[attempt]);
+    }
+  }
 }
 
 function main() {
@@ -47,23 +105,23 @@ function main() {
       git("cat-file", "-e", from);
       range = `${from}..${to}`;
     } catch {
-      // the last release isn't in this clone's history: this release's own merge
+      // the last release isn't in this clone's history: this release's own commit
     }
   }
-  const raw = git("log", "--merges", "--first-parent", "--format=%s%x1f%b%x00", range);
-  const merges = raw.split("\0").filter((x) => x.trim()).map((x) => {
+  const raw = git("log", "--first-parent", "--format=%s%x1f%b%x00", range);
+  const commits = raw.split("\0").filter((x) => x.trim()).map((x) => {
     const [subject, body = ""] = x.replace(/^\n+/, "").split("\x1f");
     return { subject, body };
   });
+  const gh = (n) => execFileSync("gh", ["pr", "view", String(n), "--json", "body", "-q", ".body"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const seen = new Map();
   const prBody = (n) => {
-    try {
-      return execFileSync("gh", ["pr", "view", String(n), "--json", "body", "-q", ".body"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    } catch {
-      return ""; // offline or no gh: the title stands in
-    }
+    if (!seen.has(n)) seen.set(n, readPrBody(n, gh));
+    return seen.get(n);
   };
-  let items = itemsFrom(merges, prBody);
-  if (!items.length) items = ["Small fixes and improvements behind the scenes."];
+  const { items: found, unknown } = notesFrom(commits, prBody);
+  if (unknown.length) console.error(`release notes: couldn't read pull request(s) ${unknown.map((n) => "#" + n).join(", ")}; left out (their titles may not be for users)`);
+  const items = found.length ? found : ["Small fixes and improvements behind the scenes."];
   const notes = { version, date: new Date().toISOString().slice(0, 10), items: items.slice(0, MAX_ITEMS) };
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(notes, null, 2) + "\n");
@@ -71,4 +129,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { titlesFrom, itemsFrom, releaseNotesIn };
+module.exports = { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn };

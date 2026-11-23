@@ -207,15 +207,16 @@ describe("the Clips list", () => {
     expect(await p.findByRole("button", { name: "Export all 0" })).toBeDisabled();
   });
 
-  it("Add a clip for every drop (in the panel's ⋯ once there are clips) sends one op and says what it added", async () => {
+  it("Add a clip for every drop (a plain button in the head once there are clips) sends one op and says what it added", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
     a.patchClips.mockResolvedValue(result([clip("c", 600), clip("n1", 394), clip("n2", 1000)], ["n1", "n2"]));
     renderAt("/p/p1/clips");
     const p = await panel();
     expect(p.getByText("1")).toBeInTheDocument(); // the head counts the clips
-    expect(p.queryByRole("button", { name: "Add a clip for every drop" })).toBeNull();
-    fireEvent.click(await p.findByRole("button", { name: "Clips actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add a clip for every drop" }));
+    // one rare action: a plain quiet button in the head, not a ⋯ menu of one (and not the amber one)
+    expect(p.queryByRole("button", { name: "Clips actions" })).toBeNull();
+    expect(await p.findByRole("button", { name: "Add a clip for every drop" })).not.toHaveClass("primary");
+    fireEvent.click(await p.findByRole("button", { name: "Add a clip for every drop" }));
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]));
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Added 2 clips."));
     expect(await p.findByText("Clip n2")).toBeInTheDocument();

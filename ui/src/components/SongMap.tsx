@@ -1,3 +1,4 @@
+import { songKey, songKeyTitle } from "../lib/musicWords";
 import { useEdgeDrag } from "../lib/edgeDrag";
 import { Icon } from "../ui/Icon";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -284,8 +285,12 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
         if (!inView(s.start, s.end, view)) return boundary;
         const g = span(s.start, s.end, view, widthPx);
         const name = songName(s, i);
-        const bpm = songBpmText(data.grid, s);
-        const shown = fitLabel(g.width, [bpm ? `${name} · ${bpm}` : name, name]);
+        const tempo = songBpmText(data.grid, s);
+        // the key rides with the tempo ("128.0 BPM · 8A"): a DJ reads them together
+        const key = songKey(s);
+        const bpm = [tempo, key].filter(Boolean).join(" · ");
+        const keyTitle = songKeyTitle(s);
+        const shown = fitLabel(g.width, [bpm ? `${name} · ${bpm}` : name, tempo ? `${name} · ${tempo}` : name, name]);
         const current = selection?.kind === "song" && selection.song === s;
         const own = hasMark(marks, "song", s.start);
         return [
@@ -295,14 +300,14 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
             type="button"
             className={`song${g.clipL ? " clip-l" : ""}${g.clipR ? " clip-r" : ""}${current ? " selected" : ""}`}
             style={{ left: `${g.left}px`, width: `${g.width}px` }}
-            title={`${name}${bpm ? ` · ${bpm}` : ""}`}
-            aria-label={ownSuffix(`${name}${bpm ? `, ${bpm}` : ""}, ${fmtTime(s.start)} to ${fmtTime(s.end)}.`, own)}
+            title={[name, tempo, keyTitle].filter(Boolean).join(" · ")}
+            aria-label={ownSuffix(`${name}${tempo ? `, ${tempo}` : ""}${key ? `, key ${keyTitle}` : ""}, ${fmtTime(s.start)} to ${fmtTime(s.end)}.`, own)}
             aria-current={current || undefined}
             onClick={(e) => e.detail === 0 && onSelect({ kind: "song", t: s.start }, s.start)}
             onDoubleClick={() => edit.editor?.onRename({ kind: "song", t: s.start })}
           >
             {shown && <span className="song-name">{name}</span>}
-            {shown && shown !== name && <span className="mono muted song-bpm">{` · ${bpm}`}</span>}
+            {shown && shown !== name && <span className="mono muted song-bpm">{` · ${shown === `${name} · ${bpm}` ? bpm : tempo}`}</span>}
             {own && <span className="custom-dot" aria-hidden="true" />}
           </button>,
         ];

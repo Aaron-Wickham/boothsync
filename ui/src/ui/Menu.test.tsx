@@ -150,3 +150,36 @@ describe("placeMenu", () => {
     expect(placeMenu(rect(700, 820), menu, view, "end").top).toBe(820 - 4 - 160);
   });
 });
+
+describe("MenuButton with one item", () => {
+  it("is a plain button that runs it: never a menu of one", async () => {
+    const run = vi.fn();
+    render(<MenuButton label="Clips actions" trigger="⋯" items={[{ label: "Add a clip for every drop", onSelect: run }]} />);
+    expect(screen.queryByRole("button", { name: "Clips actions" })).toBeNull();
+    const only = screen.getByRole("button", { name: "Add a clip for every drop" });
+    expect(only).not.toHaveAttribute("aria-haspopup");
+    fireEvent.click(only);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("off: the reason is shown beside it and describes it", () => {
+    render(<MenuButton label="Sync actions" trigger="⋯" items={[{ label: "Sync all again…", disabled: true, hint: "A sync is running." }]} />);
+    const only = screen.getByRole("button", { name: "Sync all again…" });
+    expect(only).toBeDisabled();
+    expect(screen.getByText("A sync is running.")).toBeVisible();
+    expect(only).toHaveAccessibleDescription("A sync is running.");
+  });
+
+  it("in a tight row it can be an icon button with its own name", () => {
+    render(<MenuButton label="Actions for GX010044" trigger="⋯" items={[{ label: "Remove recording…", danger: true, onSelect: () => {} }]} singleIcon="delete" singleLabel="Remove GX010044…" />);
+    const only = screen.getByRole("button", { name: "Remove GX010044…" });
+    expect(only).toHaveClass("icon-btn");
+    expect(only).toHaveAttribute("title", "Remove recording…");
+  });
+
+  it("two items: a menu as before", () => {
+    render(<MenuButton label="More" items={[{ label: "One", onSelect: () => {} }, { label: "Two", onSelect: () => {} }]} />);
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-haspopup", "menu");
+  });
+});

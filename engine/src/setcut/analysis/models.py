@@ -79,6 +79,26 @@ def device() -> str:
         return "cpu"
 
 
+_MODEL_LIBS = ("torch", "torchaudio", "demucs", "beat_this", "einops", "julius", "rotary_embedding_torch")
+
+
+def gpu_error(exc: BaseException) -> bool:
+    """Whether `exc` is the Apple GPU failing at the model's work -- an operation MPS doesn't have,
+    the GPU out of memory, a failed MPS call -- so the same work is worth doing on the CPU. A full
+    disk, an unreadable file, a missing model or a cancel is not: that is the cause to report, and
+    a CPU run would only hide it for some minutes. Told by where it was raised (inside torch or a
+    model library) or by torch naming MPS in it."""
+    if isinstance(exc, (OSError, MemoryError, ModelUnavailable)) or not isinstance(exc, (RuntimeError, NotImplementedError)):
+        return False
+    if "mps" in str(exc).lower():
+        return True
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    module = tb.tb_frame.f_globals.get("__name__", "") if tb is not None else ""
+    return module.split(".")[0] in _MODEL_LIBS
+
+
 def _download_beat_model() -> None:
     from beat_this.inference import load_checkpoint
 

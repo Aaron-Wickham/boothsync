@@ -1,6 +1,8 @@
 """Routes for crowd sound under the music and matched camera colour."""
 from __future__ import annotations
 
+import pytest
+
 from setcut.api import export as export_api
 from setcut.colour_match import CameraMatch
 from setcut.export.timeline import Lumetri
@@ -23,14 +25,14 @@ def test_crowd_level_is_a_setting_off_by_default(client, rig):
 def test_crowd_changes_the_xml_and_says_where_to_hear_it(client, rig, monkeypatch):
     pid, *_ = rig
     gen(client, pid)
-    monkeypatch.setattr(export_api, "_matched_gain", lambda *a, **k: 0.0)
-    off = export_api._sequence(client.app.state.edit, pid)[1]
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
+    off = export_api._sequence(client.app.state.edit, pid).xml
     v = client.get(url(pid)).json()
     assert v["crowd"] is not None and "at" in v["crowd"]
     client.patch(url(pid, "/settings"), json={"crowd_level": "high"})
     r = client.get(url(pid, "/preview"), params={"which": "crowd"})
     assert r.status_code == 200 and _wav(r)[2] == 12 * 48000
-    on = export_api._sequence(client.app.state.edit, pid)[1]
+    on = export_api._sequence(client.app.state.edit, pid).xml
     assert on != off and on.count("<clipitem") < off.count("<clipitem")  # one room item through the set
 
 
@@ -65,8 +67,9 @@ def test_colour_frame_without_a_proxy_is_no_picture(client, rig):
 def test_clip_crowd_setting(client, rig):
     pid, loud, quiet = rig
     base = f"/api/projects/{pid}/clips"
-    assert client.get(base).json()["crowd"] == {"camera_id": None, "level": "off", "custom_db": -15}
-    assert client.patch(f"{base}/crowd", json={"level": "low", "camera_id": loud}).json() == {"camera_id": loud, "level": "low", "custom_db": -15}
+    later = {"remove_pa": True, "ride": True, "loudness": "off", "loudness_custom_lufs": -14.0}
+    assert client.get(base).json()["crowd"] == {"camera_id": None, "level": "off", "custom_db": -15} | later
+    assert client.patch(f"{base}/crowd", json={"level": "low", "camera_id": loud}).json() == {"camera_id": loud, "level": "low", "custom_db": -15} | later
     assert client.patch(f"{base}/crowd", json={"level": "custom", "custom_db": -22}).json()["custom_db"] == -22
     assert client.patch(f"{base}/crowd", json={"custom_db": -31}).status_code == 400
     assert client.get(base).json()["crowd"]["level"] == "custom"
@@ -77,7 +80,7 @@ def test_clip_crowd_setting(client, rig):
 def test_custom_crowd_uses_the_sliders_db(client, rig, monkeypatch):
     pid, *_ = rig
     gen(client, pid)
-    monkeypatch.setattr(export_api, "_matched_gain", lambda *a, **k: 3.0)
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 3.0)
     v = client.patch(url(pid, "/settings"), json={"crowd_level": "custom", "crowd_custom_db": -21}).json()
     assert v["settings"]["crowd_custom_db"] == -21
     project = client.app.state.services.load(pid)
@@ -85,3 +88,18 @@ def test_custom_crowd_uses_the_sliders_db(client, rig, monkeypatch):
     assert export_api.crowd_db(project, None, "c", "medium", (0.0, 240.0), custom_db=-21) == -9.0
     assert export_api.crowd_db(project, None, "c", "off", (0.0, 240.0), custom_db=-21) is None
     assert client.patch(url(pid, "/settings"), json={"crowd_custom_db": 1}).status_code == 400
+
+
+def test_crowd_level_ignores_stretches_that_cant_be_measured(monkeypatch):
+    """The crowd's gain was the median of three stretches with 0 dB standing in wherever the room
+    camera wasn't recording: a camera that died early read (-8, 0, 0) and came out 8 dB too loud."""
+    from setcut.project.models import Project
+    from datetime import datetime, timezone
+
+    seen = iter([-8.0, -8.5, -7.5, None, None, None, None, None, None])
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: next(seen))
+    project = Project(id="p", name="p", created_at=datetime.now(timezone.utc))
+    from pathlib import Path as _Path
+
+    got = export_api.crowd_db(project, _Path("master.wav"), "cam", "medium", (0.0, 600.0))
+    assert got == pytest.approx(-8.0 + export_api.crowd_offset("medium", -15))

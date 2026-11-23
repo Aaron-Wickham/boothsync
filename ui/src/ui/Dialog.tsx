@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useDialogFocus } from "../lib/dialog";
 import { useLayer } from "./layers";
 
@@ -15,7 +16,9 @@ export interface DialogProps {
   initialFocus?: RefObject<HTMLElement | null> | string;
 }
 
-/** Modal dialog on the layer stack: focus trapped, Esc and a scrim mousedown close it when dismissible. */
+/** Modal dialog on the layer stack: focus trapped, Esc and a scrim mousedown close it when dismissible. Drawn on
+ * <body> (a portal), so no panel's own stacking (a z-index, opacity, a transform) can put the layout's drag grips
+ * or anything else over its scrim. */
 export function Dialog({ title, onClose, children, actions, describedBy, dismissible = true, initialFocus }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -35,13 +38,14 @@ export function Dialog({ title, onClose, children, actions, describedBy, dismiss
   // a non-dismissible dialog still takes the Esc (it is modal), but stays open
   useLayer(true, () => can.current && close.current());
 
-  return (
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
       <div ref={ref} className="panel dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
         <h2 id={titleId}>{title}</h2>
         <div className="dialog-body">{children}</div>
         {actions && <div className="row dialog-actions">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

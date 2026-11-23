@@ -1,0 +1,141 @@
+{
+  "lede": "MultiCut is built with these. Thank you to their authors.",
+  "parts": [
+    {
+      "name": "FFmpeg {ffmpeg}",
+      "licence": "LGPL-2.1-or-later",
+      "note": "ffmpeg and ffprobe, built by MultiCut from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its licence ships beside them in the app: MultiCut.app/Contents/Resources/bin/FFMPEG-LICENSE.txt.",
+      "flags": "ffmpeg",
+      "source": "https://ffmpeg.org/releases/ffmpeg-{ffmpeg}.tar.xz"
+    },
+    {
+      "name": "libsndfile",
+      "licence": "LGPL-2.1-or-later",
+      "note": "Reads and writes audio files. A library of its own inside the soundfile {pkg.soundfile} package, unchanged.",
+      "source": "https://github.com/libsndfile/libsndfile"
+    },
+    {
+      "name": "LAME",
+      "licence": "LGPL-2.0-or-later",
+      "note": "MP3 encoding, built into libsndfile. Used under version 2.1 of the licence, as it allows.",
+      "source": "https://lame.sourceforge.io"
+    },
+    {
+      "name": "mpg123",
+      "licence": "LGPL-2.1-only",
+      "note": "MP3 decoding, built into libsndfile.",
+      "source": "https://www.mpg123.de"
+    },
+    {
+      "name": "FLAC, Ogg, Vorbis, Opus",
+      "licence": "BSD-3-Clause",
+      "note": "Xiph.Org Foundation and contributors. Audio formats, built into libsndfile.",
+      "source": "https://xiph.org"
+    },
+    {
+      "name": "libsoxr",
+      "licence": "LGPL-2.1-or-later",
+      "note": "Resampling, built into the soxr {pkg.soxr} package together with PFFFT (FFTPACK licence, BSD-style).",
+      "source": "https://github.com/dofuuz/python-soxr"
+    },
+    {
+      "name": "Python {python}",
+      "licence": "PSF-2.0",
+      "note": "Python Software Foundation. The engine's runtime.",
+      "source": "https://www.python.org/downloads/source/"
+    },
+    {
+      "name": "OpenSSL 3",
+      "licence": "Apache-2.0",
+      "note": "The OpenSSL Project Authors. Inside the Python runtime.",
+      "source": "https://www.openssl.org/source/"
+    },
+    {
+      "name": "SQLite, XZ Utils, mpdecimal, libffi, zlib, bzip2",
+      "licence": "Public domain, 0BSD, BSD-2-Clause, MIT, Zlib, bzip2",
+      "note": "Inside the Python runtime, each under its own licence, in that order."
+    },
+    {
+      "name": "LLVM",
+      "licence": "Apache-2.0 WITH LLVM-exception",
+      "note": "LLVM contributors. Inside llvmlite {pkg.llvmlite} (the compiler numba uses) and, as the OpenMP runtime, inside PyTorch.",
+      "source": "https://github.com/llvm/llvm-project"
+    },
+    {
+      "name": "Electron {electron}",
+      "licence": "MIT",
+      "note": "Electron contributors, GitHub Inc. The app's windows.",
+      "source": "https://github.com/electron/electron"
+    },
+    {
+      "name": "Chromium",
+      "licence": "BSD-3-Clause",
+      "note": "The Chromium Authors. Inside Electron, with the open-source parts Chromium is itself built from; their notices are Electron's LICENSES.chromium.html.",
+      "source": "https://source.chromium.org/chromium"
+    },
+    {
+      "name": "Node.js",
+      "licence": "MIT",
+      "note": "Node.js contributors. Inside Electron.",
+      "source": "https://github.com/nodejs/node"
+    },
+    {
+      "name": "Inter",
+      "licence": "OFL-1.1",
+      "note": "The Inter Project Authors. The typeface of the app and the website.",
+      "source": "https://github.com/rsms/inter"
+    }
+  ],
+  "offer": {
+    "title": "LGPL parts: your rights and their source",
+    "text": [
+      "FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). MultiCut uses them unchanged. You may study them, change them and use your own versions in your copy of MultiCut: ffmpeg and ffprobe are separate programs in MultiCut.app/Contents/Resources/bin, and libsndfile is a separate library in the engine's folder.",
+      "Their complete source code is at the addresses listed with each. If you would rather get it from us, ask at {issues} within three years of downloading MultiCut: we will send the source code of the exact versions in your copy, for no more than the cost of sending it."
+    ]
+  },
+  "models": [
+    {
+      "name": "beat_this, checkpoint final0",
+      "licence": "MIT",
+      "note": "The beat tracker's weights. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences.",
+      "source": "https://github.com/CPJKU/beat_this"
+    },
+    {
+      "name": "Demucs, model htdemucs",
+      "licence": "Not stated for the weights",
+      "note": "The stem separation weights, from Meta's Demucs project. The project's code is under the MIT licence; no separate licence is stated for the weights, which were trained on MUSDB18-HQ and other music. Check before redistributing them.",
+      "source": "https://github.com/adefossez/demucs"
+    }
+  ],
+  "pythonIntro": "The engine's libraries, from its lock file (engine/uv.lock), with the copyright holders their licences name.",
+  "npmIntro": "Built into the app's screens, from their lock file (ui/package-lock.json).",
+  "leftOutIntro": "Installed with the libraries above but left out of the app, because MultiCut never runs them:",
+  "leftOut": [
+    {
+      "name": "sphn",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "lameenc",
+      "licence": "LGPL-3.0-or-later"
+    }
+  ],
+  "textsIntro": "The text of each licence named above. Where one says \"the copyright holders\", they are the ones listed with each part.",
+  "textTitles": {
+    "0BSD": "BSD Zero Clause License (0BSD)",
+    "Apache-2.0": "Apache License 2.0",
+    "BSD-2-Clause": "BSD 2-Clause License",
+    "BSD-3-Clause": "BSD 3-Clause License",
+    "BSL-1.0": "Boost Software License 1.0",
+    "ISC": "ISC License",
+    "LGPL-2.1": "GNU Lesser General Public License 2.1",
+    "LLVM-exception": "LLVM Exception (to the Apache License 2.0)",
+    "MIT": "MIT License",
+    "MIT-0": "MIT No Attribution (MIT-0)",
+    "MPL-2.0": "Mozilla Public License 2.0",
+    "OFL-1.1": "SIL Open Font License 1.1",
+    "PSF-2.0": "Python Software Foundation License 2",
+    "Zlib": "zlib License",
+    "CC0-1.0": "Creative Commons Zero 1.0 (CC0)"
+  }
+}

@@ -81,3 +81,55 @@ describe("effect names", () => {
     expect(motionDirection(shot([]))).toBeNull();
   });
 });
+
+// ---- Motion styles: keys, a punch-in's crop, the flash ----
+import { flashAt, keyAt, motionEvents, motionStyles } from "./effects";
+
+describe("effectFrame: Motion styles", () => {
+  const keyed = (start: number, end: number, keys: { t: number; scale: number; x: number; y: number }[], style: ShotEffect["style"] = "aim"): ShotEffect =>
+    ev("motion", start, end, { scale_from: keys[0].scale, scale_to: keys[keys.length - 1].scale, style, keys });
+
+  it("keys: scale and the window's centre run in straight lines between them", () => {
+    const s = shot([keyed(0, 10, [{ t: 0, scale: 1.1, x: 0.5, y: 0.5 }, { t: 4, scale: 1.2, x: 0.4, y: 0.45 }, { t: 10, scale: 1.2, x: 0.55, y: 0.45 }])], 0, 10);
+    expect(effectFrame(s, 2).scale).toBeCloseTo(1.15, 9);
+    expect(effectFrame(s, 2).x).toBeCloseTo(0.45, 9);
+    expect(effectFrame(s, 2).y).toBeCloseTo(0.475, 9);
+    expect(effectFrame(s, 7).x).toBeCloseTo(0.475, 9);
+    expect(effectFrame(s, 12).x).toBeCloseTo(0.55, 9); // past the last key: held
+    expect(keyAt([{ t: 1, scale: 1, x: 0.5, y: 0.5 }], 0).scale).toBe(1);
+  });
+
+  it("the window is kept inside the picture at its scale", () => {
+    const s = shot([keyed(0, 10, [{ t: 0, scale: 1.25, x: 0.1, y: 0.95 }, { t: 10, scale: 1.25, x: 0.1, y: 0.95 }])], 0, 10);
+    expect(effectFrame(s, 5).x).toBeCloseTo(0.4, 9);
+    expect(effectFrame(s, 5).y).toBeCloseTo(0.6, 9);
+  });
+
+  it("a whip may go past the plain zoom's cap (the engine keeps its window inside)", () => {
+    const s = shot([keyed(0, 1, [{ t: 0, scale: 1, x: 0.5, y: 0.5 }, { t: 1, scale: 1.5, x: 0.66, y: 0.5 }], "whip")], 0, 1);
+    expect(effectFrame(s, 1).scale).toBeCloseTo(1.5, 9);
+  });
+
+  it("a punch-in holds its crop where there is no event", () => {
+    expect(effectFrame({ ...shot([]), punch: 1.2 }, 5)).toEqual({ scale: 1.2 });
+  });
+
+  it("a flash is a white fade from its peak at the drop to nothing, never a zoom", () => {
+    const flash = ev("motion", 10, 10.25, { amount: 1, style: "flash" });
+    const s = shot([motion(10, 20, "in"), flash], 10, 20);
+    expect(motionEvents(s)).toHaveLength(1);
+    expect(flashAt(s, 10)).toBeCloseTo(1, 9);
+    expect(flashAt(s, 10.125)).toBeCloseTo(0.5, 9);
+    expect(flashAt(s, 10.25)).toBe(0);
+    expect(effectFrame(s, 10.125).flash).toBeCloseTo(0.5, 9);
+    expect(effectFrame(s, 10.125).scale).toBeGreaterThan(1); // the zoom carries on under it
+    expect(effectFrame(s, 15).flash).toBeUndefined();
+  });
+
+  it("names each style once: punch-in first, the drop-in last; a held crop zooms neither way", () => {
+    const s = { ...shot([keyed(0, 5, [{ t: 0, scale: 1.2, x: 0.5, y: 0.5 }, { t: 5, scale: 1.2, x: 0.4, y: 0.5 }], "aim"), ev("motion", 0, 0.2, { style: "flash", amount: 1 })]), punch: 1.2 };
+    expect(motionStyles(s)).toEqual(["punch", "aim", "flash"]);
+    expect(effectLabels(s)).toEqual(["Motion (punch-in, aimed at the DJ, flash)"]);
+    expect(effectLabels(shot([motion(0, 9, "in")]))).toEqual(["Motion (zoom in)"]);
+  });
+});

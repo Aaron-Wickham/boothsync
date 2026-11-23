@@ -127,12 +127,14 @@ describe("Cuts panel: whole set", () => {
     expect(p.queryByText(/How often it cuts/)).toBeNull(); // no help line under Energy
     expect(p.getByRole("slider", { name: "Cam 1 Wide target" })).toBeInTheDocument();
     // the section types are tiles: a short name and value, the full line as each one's name
-    const tiles = within(p.getByRole("list", { name: "Cut every (beats)" })).getAllByRole("button");
+    const tiles = within(p.getByRole("list", { name: "Cut about every (beats)" })).getAllByRole("button");
     expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
     // on Auto a row says so; a row with its own setting gets the amber dot and a reset beside it
     expect(tiles.map((b) => b.textContent)).toEqual(["Intro16 · Auto", "Groove8 · Auto", "Build16→2 · Auto", "Drop8 · Auto", "Mix16 · Auto"]);
-    // one quiet footer: cuts, median length and liveliness on one line
-    expect(p.getByText(/^\d+ cuts? · median \d+ beats · liveliness \d+$/)).toBeInTheDocument();
+    // one quiet footer: cuts and median length; the liveliness score is its tooltip and for screen readers, never a bare number on screen
+    const foot = p.getByText(/^\d+ cuts? · median \d+ beats/);
+    expect(foot).toHaveAttribute("title", expect.stringMatching(/^Liveliness \d+ of 100: how much moves on screen\.$/));
+    expect(within(foot).getByText(/liveliness \d+ of 100/)).toHaveClass("sr-only");
     expect(p.queryByText(/How much moves on screen/)).toBeNull();
     expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
     // the panel has no amber of its own while an edit is ready: the strip's ▶ Watch Drop is it
@@ -295,7 +297,7 @@ describe("Cuts panel: a kind", () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, kind_overrides: { drop: { rate: 4 } } }));
     renderScreen();
     const p = await panel();
-    const list = within(p.getByRole("list", { name: "Cut every (beats)" }));
+    const list = within(p.getByRole("list", { name: "Cut about every (beats)" }));
     expect(list.getByRole("button", { name: "All drops · every 4 beats · custom" })).toHaveTextContent("Drop4");
     expect(list.getAllByRole("button", { name: /^Reset .* to Auto$/ })).toHaveLength(1);
     fireEvent.click(list.getByRole("button", { name: "Reset Drop to Auto" }));

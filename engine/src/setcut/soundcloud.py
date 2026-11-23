@@ -27,6 +27,7 @@ from setcut.paths import app_dir
 TOKEN_URL = "https://secure.soundcloud.com/oauth/token"
 API = "https://api.soundcloud.com"
 KEY_HELP = "https://developers.soundcloud.com/docs/api/register-app"
+HOSTS = frozenset({"api.soundcloud.com", "soundcloud.com"})  # the only places the key's token is sent
 PAGE = 200
 MAX_PAGES = 10
 
@@ -129,7 +130,14 @@ def _token(timeout: float) -> str:
 
 def get(url: str, timeout: float = 15.0):
     """GET an API URL (absolute, or a path under API) with the key's token."""
-    full = url if url.startswith("http") else f"{API}{url}"
+    full = f"{API}{url}" if url.startswith("/") else url
+    try:
+        to = urllib.parse.urlsplit(full)
+        ok = to.scheme == "https" and to.hostname in HOSTS and to.username is None and to.port in (None, 443)
+    except ValueError:
+        ok = False
+    if not ok:  # a page's next_href names where to go next: never anywhere but SoundCloud
+        raise SoundCloudError("SoundCloud sent a link MultiCut won't follow. Try again.")
     req = urllib.request.Request(full, headers={"Authorization": f"OAuth {_token(timeout)}", "Accept": "application/json"})
     return _request(req, timeout)
 

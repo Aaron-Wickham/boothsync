@@ -18,6 +18,19 @@ describe("Dialog", () => {
     expect(screen.getByRole("button", { name: "OK" })).toHaveFocus();
   });
 
+  it("is drawn on <body>, out of any panel's stacking, so the layout's drag grips can't sit over its scrim", () => {
+    const { container } = render(
+      <div className="tl-side" style={{ position: "relative", zIndex: 1, opacity: 0.9 }}>
+        <Dialog title="Shuffle" onClose={() => {}}>
+          <p>Choices</p>
+        </Dialog>
+      </div>,
+    );
+    const overlay = screen.getByRole("dialog", { name: "Shuffle" }).closest(".overlay")!;
+    expect(overlay.parentElement).toBe(document.body);
+    expect(container.contains(overlay)).toBe(false);
+  });
+
   it("a dialog taller than the viewport scrolls its body and keeps its actions visible", () => {
     render(
       <Dialog title="Long" onClose={() => {}} actions={<button type="button">Done</button>}>

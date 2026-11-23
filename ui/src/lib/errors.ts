@@ -1,6 +1,9 @@
 import { ApiError } from "../api/client";
 
 export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with MultiCut.command, then try again.";
+/** A change that ran out of time: it wasn't confirmed, so the screen shows what was there before it. */
+export const CHANGE_TIMEOUT_COPY = "That took too long, so the change wasn't saved. Try again.";
+export const READ_TIMEOUT_COPY = "That took too long to load. Try again.";
 
 const KNOWN: Record<string, string> = {
   folder_exists: "That folder already has a MultiCut project. Choose another.",
@@ -9,6 +12,12 @@ const KNOWN: Record<string, string> = {
   not_retryable: "That job can't be retried.",
 };
 
+/** The words for a request that ran out of time, or null when `e` is something else. */
+export function timeoutText(e: unknown): string | null {
+  if (!(e instanceof ApiError) || e.code !== "timeout") return null;
+  return e.detail === "read" ? READ_TIMEOUT_COPY : CHANGE_TIMEOUT_COPY;
+}
+
 /**
  * Plain-language message for an error: never a raw code. `fallback` names the failed action.
  * An unknown code shows the engine's detail, unless `plainOnly` (the screen has no Details
@@ -16,6 +25,9 @@ const KNOWN: Record<string, string> = {
  */
 export function describeError(e: unknown, fallback: string, opts: { plainOnly?: boolean } = {}): string {
   if (!(e instanceof ApiError)) return fallback;
+  if (e.code === "aborted") return fallback;
+  const slow = timeoutText(e);
+  if (slow) return slow;
   if (e.status === 0) return ENGINE_LOST_COPY;
   if (KNOWN[e.code]) return KNOWN[e.code];
   return (!opts.plainOnly && e.detail) || fallback;

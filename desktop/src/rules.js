@@ -1,0 +1,145 @@
+// The shell's decisions, with no Electron in them (test/rules.test.js): which engine to use, which
+// pages a window may show, what a page may ask the Mac for, whether quitting needs asking, and where
+// the window goes back to.
+"use strict";
+
+/** The origin of a URL ("http://127.0.0.1:8765"), or null when it isn't one. */
+function originOf(url) {
+  try {
+    const o = new URL(String(url)).origin;
+    return o === "null" ? null : o;
+  } catch {
+    return null;
+  }
+}
+
+/** Is `url` one of the app's own pages? The whole origin, not its start ("…:8765.evil.com" isn't). */
+function sameOrigin(url, origin) {
+  const o = originOf(url);
+  return o !== null && o === originOf(origin);
+}
+
+/**
+ * What to do about the usual port.
+ * @param {object} o
+ * @param {boolean} o.healthy     an engine answers /api/health there
+ * @param {number|null} o.probe   that engine's answer to a request carrying this launch's key (HTTP status; null: none)
+ * @param {boolean} o.free        nothing is listening there
+ * @returns {"adopt"|"usual"|"other"} use that engine; start ours there; start ours on another port
+ */
+function enginePlan({ healthy, probe, free }) {
+  // an engine that takes our key has no key of its own (MultiCut.command): share it, never a second
+  // one on the same projects. One that refuses (403: another launch's leftover, or someone else's)
+  // can't be used by this launch's windows at all.
+  if (healthy) return probe !== null && probe >= 200 && probe < 300 ? "adopt" : "other";
+  return free ? "usual" : "other";
+}
+
+const ACTIVE = new Set(["queued", "running"]);
+// in the screens' words (ui/src/lib/jobs.ts), as something still going on
+const KIND_DOING = {
+  import: "Importing footage",
+  proxy: "Making proxies",
+  sync: "Syncing cameras",
+  probe: "Reading footage",
+  place: "Checking camera clocks",
+  analyze: "Music analysis",
+  video: "Checking footage",
+  people: "Finding people",
+  tracks: "Finding tracks",
+};
+
+/**
+ * What is still running, from the engine's GET /api/jobs (every project's queued and running jobs, and
+ * exports being written): [] when nothing is.
+ * @param {{kind: string, status: string, project_id?: string, project_name?: string, title?: string}[]} jobs
+ * @returns {string[]} one line per project: "Friday set: Music analysis, Making proxies"
+ */
+function runningWork(jobs) {
+  const byProject = new Map(); // project id -> {name, kinds}, in the order the engine listed them
+  for (const j of Array.isArray(jobs) ? jobs : []) {
+    if (!j || !ACTIVE.has(j.status)) continue;
+    const key = j.project_id || j.project_name || "";
+    if (!byProject.has(key)) byProject.set(key, { name: j.project_name, kinds: [] });
+    const p = byProject.get(key);
+    // the kind's general words ("Making proxies", not one line per camera); an export by its own title
+    const doing = KIND_DOING[j.kind] || (typeof j.title === "string" && j.title.trim()) || "Working";
+    if (!p.kinds.includes(doing)) p.kinds.push(doing);
+  }
+  return [...byProject.values()].map((p) => `${p.name || "A project"}: ${p.kinds.join(", ")}`);
+}
+
+/** The question to ask before quitting (from GET /api/jobs), or null: nothing is running, just quit. */
+function quitQuestion(jobs) {
+  const lines = runningWork(jobs);
+  if (!lines.length) return null;
+  return {
+    type: "warning",
+    message: "MultiCut is still working",
+    detail: `${lines.map((l) => `• ${l}`).join("\n")}\n\nQuitting now stops this work.`,
+    buttons: ["Keep working", "Quit anyway"],
+    defaultId: 0,
+    cancelId: 0,
+  };
+}
+
+// all the screens need from the Mac: Copy (chapters, a project's folder) and a full-screen preview
+const PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
+
+/** May the page at `requester` have `permission`? Only the app's own pages, and only those two. */
+function allowPermission(permission, requester, origin) {
+  return PERMISSIONS.has(permission) && sameOrigin(requester, origin);
+}
+
+/**
+ * Where the window opens: where it was left, when that is still on a screen; else the usual size, centred
+ * (no x / y).
+ * @param {{x: number, y: number, width: number, height: number}|null} saved
+ * @param {{x: number, y: number, width: number, height: number}[]} displays  each screen's usable area
+ * @param {{width: number, height: number, minWidth: number, minHeight: number}} usual
+ */
+function windowBounds(saved, displays, usual) {
+  const fallback = { width: usual.width, height: usual.height };
+  if (!saved || ![saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) return fallback;
+  const width = Math.max(usual.minWidth, Math.round(saved.width));
+  const height = Math.max(usual.minHeight, Math.round(saved.height));
+  const x = Math.round(saved.x);
+  const y = Math.round(saved.y);
+  // enough of the title bar on some screen to grab it (a display that was unplugged leaves none)
+  const reachable = (displays || []).some((d) => {
+    const w = Math.min(x + width, d.x + d.width) - Math.max(x, d.x);
+    const h = Math.min(y + 40, d.y + d.height) - Math.max(y, d.y);
+    return w >= 120 && h >= 30;
+  });
+  return reachable ? { x, y, width, height } : fallback;
+}
+
+const RELEASES_HOST = "github.com";
+const RELEASES_PATH = "/Aaron-Wickham/multicut-releases/";
+
+/** Is `url` an https address inside MultiCut's releases on GitHub? The feed and its download must both be. */
+function releasesUrl(url) {
+  let u;
+  try {
+    u = new URL(String(url));
+  } catch {
+    return false;
+  }
+  return u.protocol === "https:" && u.hostname === RELEASES_HOST && u.port === "" && !u.username && !u.password
+    && u.pathname.toLowerCase().startsWith(RELEASES_PATH.toLowerCase());
+}
+
+/** Finder's picker for each kind a page may ask for (app:pick): what it shows and what it lets you choose. */
+const PICK = {
+  files: { properties: ["openFile", "multiSelections"], title: "Add camera footage" },
+  folder: { properties: ["openDirectory"], title: "Add camera folder" },
+  audio: { properties: ["openFile"], title: "Choose master audio", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
+  tracks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the tracks you played (or their folder)" },
+  history: {
+    properties: ["openFile"],
+    title: "Choose your DJ history",
+    filters: [{ name: "DJ history (rekordbox, Serato, Traktor, CUE)", extensions: ["xml", "txt", "csv", "nml", "cue"] }],
+  },
+};
+
+module.exports = { PICK, originOf, sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, releasesUrl };

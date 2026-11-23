@@ -1,9 +1,14 @@
 import { useEffect, useId, useState } from "react";
-import { api } from "../api/client";
+import { api, removeTracklist, restoreTracklist } from "../api/client";
 import type { Job, Project, SoundCloudStatus, Tracklist } from "../api/types";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
+import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { MenuButton, type MenuItem } from "../ui/Menu";
+import { useToast } from "../ui/Toast";
+import ConfirmDialog from "./ConfirmDialog";
+import { heardOf, MusicSources, SureMark, useMusicSettings, useTrackMatches } from "./TracklistPanelMusic";
+import { alignmentDetail, alignmentLine } from "../lib/musicWords";
 
 /** The tracks shown before "+{n} more". */
 const SHOWN = 12;
@@ -45,6 +50,9 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
   const [more, setMore] = useState(false);
   // a short playlist's Connect SoundCloud… opens the key form under the list
   const [scOpen, setScOpen] = useState(false);
+  // Remove tracklist asks first: the list, its found places and the song names from it go
+  const [removing, setRemoving] = useState(false);
+  const toast = useToast();
   const open = !tl || editing;
   const [sc, setSc] = useState<SoundCloudStatus | null>(null);
   useEffect(() => {
@@ -117,8 +125,24 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
     setBusy(true);
     setError(null);
     try {
-      await api.clearTracklist(project.id);
+      // the engine hands the list back as it was: the toast's Undo puts exactly that back
+      const { removed } = await removeTracklist(project.id);
       await onChanged();
+      setRemoving(false);
+      toast(
+        "Tracklist removed",
+        removed
+          ? {
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  void restoreTracklist(project.id, removed)
+                    .then(() => onChanged())
+                    .catch((e) => setError(describeError(e, "Couldn't put the tracklist back. Try again."))),
+              },
+            }
+          : undefined,
+      );
     } catch (e) {
       setError(describeError(e, "Couldn't remove the tracklist. Try again."));
     } finally {
@@ -202,9 +226,16 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
         { label: "Edit…", disabled: locked, onSelect: () => { setText(asText(tl)); setEditing(true); } },
         ...(project.master_audio ? [{ label: byFile ? "Add more track files…" : "Add the track files…", disabled: !!finding || !!copying, onSelect: () => void addFiles() }] : []),
         ...(!tl.complete && sc?.connected && scLink ? [{ label: "Read the playlist again", disabled: busy, onSelect: () => void reread() }] : []),
-        { label: "Remove tracklist", danger: true, divider: true, disabled: locked, onSelect: () => void remove() },
+        { label: "Remove tracklist…", danger: true, divider: true, disabled: locked, onSelect: () => { setError(null); setRemoving(true); } },
       ]
     : [];
+  // the app menu's Edit Tracklist: the list opens as text (an empty card already is the text box)
+  // how sure each track's place is and where it is heard (the engine's music/tracks), read again as places change
+  const musicSettings = useMusicSettings();
+  const placesKey = tl ? tl.tracks.map((t) => `${t.found_t ?? ""}:${t.found_by ?? ""}`).join(",") : "";
+  const matches = useTrackMatches(project.id, listened ? `${placesKey}#${jobs.filter((j) => j.status === "done").length}` : "");
+  const rowId = useId();
+  useMenuHandler(SCREEN_ACTIONS.editTracklist, tl && !editing && !locked && !readOnly ? () => { setText(asText(tl)); setEditing(true); } : null);
   const count = tl ? (listened ? `${foundN}/${tl.tracks.length}` : String(tl.tracks.length)) : null;
 
   return (
@@ -217,6 +248,12 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
       </div>
       {tl && !editing ? (
         <>
+          {tl.alignment && (
+            <p className="muted tracklist-align" title={alignmentDetail(tl.alignment)}>
+              {alignmentLine(tl.alignment)}
+              <span className="sr-only">. {alignmentDetail(tl.alignment)}</span>
+            </p>
+          )}
           {!tl.complete && (
             <p className="drops-chip row tracklist-short" title="SoundCloud shares only the first few tracks without your own key.">
               <span className="grow">{`Only the first ${tl.tracks.length} came`}</span>
@@ -240,14 +277,26 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
               const mapped = t.found_t == null && t.t == null ? songStarts.get(trackName(t)) : undefined;
               const at = t.found_t ?? t.t ?? mapped;
               const missing = listened && t.found_t == null;
+              const match = matches.get(tl.tracks.indexOf(t));
+              // where it is heard: shown on hover and focus (one line a row), read as the row's description
+              const heard = !missing ? heardOf(match) : null;
+              const heardId = `${rowId}-${i}`;
               return (
                 <li
                   key={i}
                   className={missing ? "missing" : undefined}
-                  title={missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}
+                  tabIndex={heard ? 0 : undefined}
+                  aria-describedby={heard ? heardId : undefined}
+                  title={heard ? undefined : missing ? "Not found in the set" : t.found_by === "file" ? "Placed by its file" : mapped != null ? "Where the song map starts this song" : undefined}
                 >
                   <span className="mono muted tl-time">{at != null ? fmt(at) : "–"}</span>
-                  <span className="tl-name" title={trackName(t)}>{trackName(t)}</span>
+                  <span className="tl-name" title={heard ? undefined : trackName(t)}>{trackName(t)}</span>
+                  {!missing && <SureMark match={match} />}
+                  {heard && (
+                    <span id={heardId} className="tl-heard mono">
+                      {heard}
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -278,7 +327,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
             disabled={readOnly || busy}
             onChange={(e) => setText(e.target.value)}
           />
-          <div className="row">
+          <div className="row wrap">
             <button type="button" className="btn" disabled={readOnly || busy || !text.trim()} onClick={() => void save()}>
               {busy ? "Reading…" : "Use this tracklist"}
             </button>
@@ -295,10 +344,23 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           </div>
         </div>
       )}
-      {error && (
+      {error && !removing && (
         <p className="field-error" role="alert">
           {error}
         </p>
+      )}
+      {removing && tl && (
+        <ConfirmDialog
+          title="Remove the tracklist?"
+          confirmLabel="Remove tracklist"
+          busyLabel="Removing…"
+          busy={busy}
+          error={error}
+          onConfirm={() => void remove()}
+          onCancel={() => { setRemoving(false); setError(null); }}
+        >
+          {`The ${tl.tracks.length === 1 ? "track" : `${tl.tracks.length} tracks`} and where they play go. Songs go back to how they sound.`}
+        </ConfirmDialog>
       )}
       {over && <p className="muted help">Drop the track files to place them in the set.</p>}
       {copying && (
@@ -316,8 +378,9 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
           {`Couldn't find the tracks: ${failed.error ?? "something went wrong"}. Try again.`}
         </p>
       )}
+      {!editing && <MusicSources project={project} readOnly={readOnly} jobs={jobs} settings={musicSettings} onChanged={onChanged} />}
       {sc && (!tl || (!tl.complete && !sc.connected && scOpen)) && (
-        <div className="row tracklist-sc">
+        <div className="row wrap tracklist-sc">
           <span className="muted term">SoundCloud</span>
           <div className="grow">
             <SoundCloudKey status={sc} readOnly={readOnly} onStatus={setSc} compact startOpen={!!tl} />
@@ -364,7 +427,7 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
   }
   if (status.connected)
     return (
-      <div className="row soundcloud-key">
+      <div className="row wrap soundcloud-key">
         {compact ? (
           <span className="grow settings-state tone-ok">
             <span className="dot" aria-hidden="true" />
@@ -385,7 +448,7 @@ export function SoundCloudKey({ status, readOnly, onStatus, compact = false, sta
   return (
     <div className="stack-tight soundcloud-key">
       {!open ? (
-        <div className="row">
+        <div className="row wrap">
           {compact ? (
             <span className="grow settings-state" title="Your own API key reads whole playlists, Go+ tracks too.">
               <span className="dot" aria-hidden="true" />

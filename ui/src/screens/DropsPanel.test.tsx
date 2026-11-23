@@ -124,7 +124,9 @@ describe("Drops panel: is it a drop?", () => {
     expect(cards()[0]).toHaveAttribute("aria-current", "true");
     expect(openAt()).toBe("Is the drop at 0:06:50 a drop?");
     expect(answers()).toHaveTextContent("Is this a drop?");
-    for (const n of ["1 bar earlier", "1 bar later"]) expect(within(answers()).getByRole("button", { name: n })).toBeInTheDocument();
+    // two plain words, not a ◀ bar ▶ stepper
+    for (const n of ["Earlier bar", "Later bar"]) expect(within(answers()).getByRole("button", { name: n })).toHaveTextContent(n);
+    expect(within(answers()).queryByText("◀")).toBeNull();
     expect(noBtn()).toBeInTheDocument();
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(yesBtn());
@@ -185,6 +187,23 @@ describe("Drops panel: is it a drop?", () => {
     await waitFor(() => expect(card("0:06:50")).toBeInTheDocument());
   });
 
+  it("the removal's toast goes as soon as another change is made, so its Undo never takes back something else", async () => {
+    const removed = answer((d) => {
+      d.drops = d.drops.filter((x) => x.t !== 410);
+      d.overrides.drops_removed = [{ t: 410, orphaned: false }];
+    });
+    a.patchOverrides.mockResolvedValueOnce(removed).mockResolvedValue(removed);
+    renderScreen();
+    await loaded();
+    fireEvent.click(noBtn());
+    await waitFor(() => expect(within(list()).queryByRole("button", { name: /^Drop at 0:06:50/ })).toBeNull());
+    expect(within(toastRegion()).getByText("Drop at 0:06:50 removed")).toBeInTheDocument();
+    // another change from the panel (a bar move on the next drop): the toast is for the removal only
+    fireEvent.click(within(answers()).getByRole("button", { name: "Later bar" }));
+    expect(within(toastRegion()).queryByText("Drop at 0:06:50 removed")).toBeNull();
+    expect(within(toastRegion()).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
   it("No, then ⌘Z: the drop is back", async () => {
     const removed = answer((d) => {
       d.drops = d.drops.filter((x) => x.t !== 810);
@@ -205,10 +224,10 @@ describe("Drops panel: is it a drop?", () => {
   it("the bar buttons move the drop and say nothing", async () => {
     renderScreen();
     await loaded();
-    fireEvent.click(within(answers()).getByRole("button", { name: "1 bar later" }));
+    fireEvent.click(within(answers()).getByRole("button", { name: "Later bar" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "move_drop", t: 410, to: 412 }]));
     await waitFor(() => expect(screen.getByTestId("song-map-head")).toHaveTextContent("Saved")); // the engine's answer: back at 410
-    fireEvent.click(within(answers()).getByRole("button", { name: "1 bar earlier" }));
+    fireEvent.click(within(answers()).getByRole("button", { name: "Earlier bar" }));
     await waitFor(() => expect(a.patchOverrides).toHaveBeenLastCalledWith("p1", [{ op: "move_drop", t: 410, to: 408 }]));
     expect(toastRegion()).toBeEmptyDOMElement();
   });
@@ -328,6 +347,36 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     ]);
   });
 
+  it("the unlikely ones wait behind Show N unlikely: Y / N walk the rest, and the choice is kept for the project", async () => {
+    const view = {
+      ...checked((d) => {
+        setDrop(d, 600, { score: 0.4 });
+        d.drops.push(drop(1200, { visible: false, score: 0.1 }), drop(1300, { visible: false, score: 0.2 }));
+      }),
+      missed: [{ t: 722, bar: 357, song_id: "s1" }],
+    };
+    a.getAnalysis.mockResolvedValue(view);
+    a.patchOverrides.mockResolvedValue(view); // not under test: the list stays
+    const r = renderScreen();
+    await loaded();
+    const at = () => sugCards().map((c) => c.getAttribute("aria-label")?.split(",")[0]);
+    expect(at()).toEqual(["Suggestion at 0:10:00", "Suggestion at 0:12:02"]);
+    expect(panel().querySelector(".drops-suggest-head")).toHaveTextContent("1 of 2");
+    const more = btn("Show 2 unlikely");
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    // N answers the open one and moves on within the likely ones only
+    key("n", { code: "KeyN" });
+    await waitFor(() => expect(sugAnswers()).toHaveAccessibleName("Is 0:12:02 a drop?"));
+    fireEvent.click(more);
+    expect(at()).toEqual(["Suggestion at 0:10:00", "Suggestion at 0:12:02", "Suggestion at 0:21:40", "Suggestion at 0:20:00"]);
+    expect(btn("Hide the unlikely")).toHaveAttribute("aria-expanded", "true");
+    // kept with the walk: back on the step, the unlikely ones are still shown
+    r.unmount();
+    renderScreen();
+    await loaded();
+    expect(sugCards()).toHaveLength(4);
+  });
+
   it("Skip the rest folds them to one line; Show brings them back", async () => {
     a.getAnalysis.mockResolvedValue(checked());
     renderScreen();
@@ -437,10 +486,12 @@ describe("Drops panel: keys and states", () => {
     expect(await screen.findByRole("region", { name: "Drops" })).toBeInTheDocument();
   });
 
-  it("Song map summary (⋯) shows today's summary in the panel's place, with Back to drops", async () => {
+  it("Song map summary (a plain button) shows today's summary in the panel's place, with Back to drops", async () => {
     renderScreen();
     await loaded();
-    await userEvent.click(within(await actions()).getByRole("menuitem", { name: "Song map summary" }));
+    // the panel's one rare action is a plain button, not a ⋯ menu of one
+    expect(within(panel()).queryByRole("button", { name: "Drops actions" })).toBeNull();
+    await userEvent.click(within(panel()).getByRole("button", { name: "Song map summary" }));
     const side = await screen.findByRole("region", { name: "Song map details" });
     expect(within(side).getByRole("heading", { level: 2 })).toHaveTextContent("Song map");
     fireEvent.click(within(side).getByRole("button", { name: "Back to Drops" }));
@@ -499,7 +550,7 @@ describe("Drops panel: keys and states", () => {
     });
     vi.useRealTimers();
     await waitFor(() => expect(yesBtn()).toBeDisabled());
-    for (const b of [noBtn(), within(answers()).getByRole("button", { name: "1 bar earlier" }), within(answers()).getByRole("button", { name: "1 bar later" })]) expect(b).toBeDisabled();
+    for (const b of [noBtn(), within(answers()).getByRole("button", { name: "Earlier bar" }), within(answers()).getByRole("button", { name: "Later bar" })]) expect(b).toBeDisabled();
     expect(btn(/^＋ Mark drop/)).toBeDisabled();
     expect(panel()).toHaveTextContent("Reconnecting to the engine…");
     expect(card("0:13:30")).toBeEnabled(); // hearing still works
@@ -563,5 +614,41 @@ describe("Drops strip and tour", () => {
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Show the Drops tour" }));
     expect(await screen.findByRole("dialog", { name: "Is it a drop?" })).toBeInTheDocument();
+  });
+});
+
+describe("Drops panel: how big, how it was found, and the place kept", () => {
+  it("each card shows how big the drop lands as a small bar and its shape in words, never a number", async () => {
+    a.getAnalysis.mockResolvedValue(
+      answer((d) => {
+        setDrop(d, 410, { shape: "roll", intensity: 0.8 });
+        setDrop(d, 810, { shape: "break", intensity: 0.2 });
+      }),
+    );
+    renderScreen();
+    await loaded();
+    expect(card("0:06:50")).toHaveTextContent("Kick roll");
+    expect(card("0:06:50").getAttribute("aria-label")).toBe("Drop at 0:06:50, Song 1, Kick roll, lands huge, not checked yet");
+    expect(card("0:06:50").querySelector(".drop-intensity > span")).toHaveStyle({ width: "80%" });
+    expect(card("0:13:30")).toHaveTextContent("Break");
+    expect(card("0:13:30").textContent).not.toMatch(/0\.2|20%/);
+    // no shape and no intensity (an older analysis): no third line
+    expect(card("0:28:30").querySelector(".drop-card-meta")).toBeNull();
+  });
+
+  it("keeps the open card across a step change and a reload; removing the project forgets it", async () => {
+    const v = renderScreen();
+    await loaded();
+    fireEvent.click(card("0:13:30"));
+    await waitFor(() => expect(openAt()).toBe("Is the drop at 0:13:30 a drop?"));
+    expect(JSON.parse(localStorage.getItem("setcut:drops-walk:p1")!)).toMatchObject({ at: 810 });
+    v.unmount();
+    // a reload (or coming back from Cuts): the panel opens where it was, not on the first unchecked drop
+    renderScreen();
+    await loaded();
+    await waitFor(() => expect(openAt()).toBe("Is the drop at 0:13:30 a drop?"));
+    const { forgetProject } = await import("../lib/storage");
+    forgetProject("p1");
+    expect(localStorage.getItem("setcut:drops-walk:p1")).toBeNull();
   });
 });

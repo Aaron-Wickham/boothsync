@@ -5,6 +5,7 @@
  * clip) at Whole clip or a section, the cut's own (`set_framing`, which locks it) at a cut.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePlayheadSelect, type PlayheadStore } from "./playhead";
 import { api, ApiError } from "../api/client";
 import type { Framing, PeopleBox, PeopleSamples, PeopleState, Project, Shot, ShotOp } from "../api/types";
 import { shotAt } from "./edit";
@@ -97,7 +98,13 @@ export interface VerticalMonitor {
   frame: FrameFn | null;
   /** the last framing request failed (cleared by the next success) */
   problem: FramingProblem | null;
-  monitor: MonitorView | null;
+  /**
+   * The monitor at a playhead time and the on-air shot's zoom as drawn then (audit U1: the per-frame part, read
+   * by the overlay that draws it, never by the screen). null when nothing is on air there.
+   */
+  monitorAt: (t: number, zoom: number) => MonitorView | null;
+  /** what a drag on the picture changes (null while nothing with a picture is on air) */
+  dragNote: string | null;
   target: FramingTarget | null;
   /** a drag in progress (drawn at once, sent on release), or null to drop it */
   preview: (x: number | null) => void;
@@ -119,9 +126,8 @@ interface Args {
   fps: number;
   /** the shot on air at the playhead (null over a slate) */
   shot: Shot | null;
-  t: number;
-  /** the on-air shot's Motion zoom as drawn now (1 with Effects in preview off) */
-  zoom: number;
+  /** the playhead: read through selectors, so a frame of playback never renders the screen */
+  playhead: PlayheadStore;
   clipShots: Shot[];
   level: Level;
   framing: FramingHook;
@@ -129,10 +135,21 @@ interface Args {
 }
 
 const EPS = 1e-6;
+/** a shot's effects as a key, made once per effects list (it was a JSON.stringify per frame) */
+const effectKeys = new WeakMap<object, string>();
+function effectsKey(s: Shot): string {
+  const fx = s.effects as unknown as object;
+  let k = effectKeys.get(fx);
+  if (k === undefined) {
+    k = JSON.stringify(s.effects);
+    effectKeys.set(fx, k);
+  }
+  return k;
+}
 type Samples = Record<string, PeopleSamples | "missing">;
 
 export function useVerticalMonitor(a: Args): VerticalMonitor {
-  const { projectId, on, project, clip, fps, shot, t, zoom, clipShots, level, framing } = a;
+  const { projectId, on, project, clip, fps, shot, playhead, clipShots, level, framing } = a;
   const cams = framing.framing;
 
   // ---- people samples, per recording, read when a Follow shot needs them (as the export: each recording that
@@ -146,11 +163,12 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   const atCut = on && level.kind === "cut" ? shotAt(clipShots, level.t + EPS) : null;
   // the target of the Framing section and of a drag: the cut picked, else the one on air, else the one at
   // the playhead, else (the playhead outside the clip) its first
-  const targetShot = atCut ?? shot ?? (on ? (shotAt(clipShots, t + EPS) ?? clipShots[0] ?? null) : null);
+  const atPlayhead = usePlayheadSelect(playhead, (t) => (on && !atCut && !shot ? (shotAt(clipShots, t + EPS) ?? clipShots[0] ?? null) : null));
+  const targetShot = atCut ?? shot ?? atPlayhead;
   const needs = [shot, targetShot].filter((s): s is Shot => !!s && framingOf(s, cams).mode === "follow");
   const needKey = needs.map((s) => s.recording_id).filter(Boolean).join("|");
   // every move of the people state asks again, even back to a state seen before (none -> running -> done)
-  const peopleKey = JSON.stringify(framing.people);
+  const peopleKey = useMemo(() => JSON.stringify(framing.people), [framing.people]);
   const gen = useRef({ key: peopleKey, n: 0 });
   if (gen.current.key !== peopleKey) gen.current = { key: peopleKey, n: gen.current.n + 1 };
   const peopleGen = gen.current.n;
@@ -191,7 +209,7 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
       // while dragging, the window sits at the dragged x (no path per pointer move); the path follows on release
       const p = f.mode === "follow" && own === null ? peopleFor(s) : null;
       if (!p || !sync || !clip) return { x, follow: null, recT: 0 };
-      const key = [s.start, s.end, src.recId, src.srcW, src.srcH, sync.offset_s, sync.nudge_s, sync.drift_ppm, x, JSON.stringify(s.effects), clip.start, clip.end, fps].join("|");
+      const key = [s.start, s.end, src.recId, src.srcW, src.srcH, sync.offset_s, sync.nudge_s, sync.drift_ppm, x, effectsKey(s), clip.start, clip.end, fps].join("|");
       let path = paths.current.map.get(key);
       if (!path) {
         path = cutFollowPath({ shot: s, clip, fps, sync, people: p, startX: x, srcW: src.srcW, srcH: src.srcH });
@@ -225,8 +243,17 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
   // ---- the target of the Framing section and of a drag ----
   const camId = targetShot?.camera_id ?? null;
   const cam = camId ? project.cameras.find((c) => c.id === camId) : null;
-  // the target's picture: its file at the playhead, held inside the cut
-  const targetSrc = sourceOf(project, targetShot, targetShot ? Math.min(Math.max(t, targetShot.start), targetShot.end - EPS) : t);
+  // the target's picture: its file at the playhead, held inside the cut (re-read only when the file changes)
+  const srcKey = usePlayheadSelect(playhead, (t) => {
+    if (!on) return "";
+    const s = sourceOf(project, targetShot, targetShot ? Math.min(Math.max(t, targetShot.start), targetShot.end - EPS) : t);
+    return s ? `${s.srcW}|${s.srcH}|${s.recId}` : "";
+  });
+  const targetSrc = useMemo<Source | null>(() => {
+    if (!srcKey) return null;
+    const [w, h, ...rec] = srcKey.split("|");
+    return { recId: rec.join("|"), srcW: Number(w), srcH: Number(h) };
+  }, [srcKey]);
 
   let target: FramingTarget | null = null;
   if (on && targetShot && cam) {
@@ -258,36 +285,42 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     };
   }
 
-  // ---- the monitor at the playhead ----
-  let monitor: MonitorView | null = null;
-  const src = on ? sourceOf(project, shot, t) : null;
-  if (on && shot && src) {
-    const own = dragsOnAir ? dragging : null;
-    const r = xAt(shot, t, src, own);
-    const g = windowAt(r.x, zoom, src.srcW, src.srcH);
-    const pic = pictureSpan(src.srcW, src.srcH);
-    let followed: MonitorView["followed"] = null;
-    let holding = false;
-    if (r.follow) {
-      holding = holdingStill(r.follow, r.recT);
-      const b: PeopleBox | null = holding ? null : followedBox(r.follow, r.recT, g.x);
-      if (b) {
-        const l = pictureToTile(b.x - b.w / 2, g, zoom, pic);
-        const rgt = pictureToTile(b.x + b.w / 2, g, zoom, pic);
-        followed = { left: l, width: rgt - l, height: Math.min(1, b.h * zoom) };
-      }
-    }
-    const name = cam?.label ?? "this camera";
-    const cutName = target?.cut?.name ?? "this cut";
-    const follow = (target?.framing.mode ?? framingOf(shot, cams).mode) === "follow";
-    const dragNote = atCut
+  // ---- the monitor at a playhead time (drawn by the overlay, per frame) ----
+  const name = cam?.label ?? "this camera";
+  const cutName = target?.cut?.name ?? "this cut";
+  const follow = !!shot && (target?.framing.mode ?? framingOf(shot, cams).mode) === "follow";
+  const hasPicture = on && !!shot && !!sourceOf(project, shot, shot.start);
+  const dragNote = !hasPicture
+    ? null
+    : atCut
       ? `Dragging the picture frames ${cutName} only.`
       : follow
         ? "The window follows the person nearest the slider, and only moves when they near its edge. Drag to pick someone else."
         : `Dragging the picture frames ${name} in every clip. Pick a cut first to nudge only that cut.`;
-    const dragTip = atCut ? `frames ${cutName} only` : follow ? "picks who to follow" : `frames ${name} in every clip`;
-    monitor = { window: g, pic, zoom, followed, holding, dragNote, dragTip };
-  }
+  const dragTip = atCut ? `frames ${cutName} only` : follow ? "picks who to follow" : `frames ${name} in every clip`;
+  const monitorAt = useCallback(
+    (t: number, zoom: number): MonitorView | null => {
+      const src = on && shot ? sourceOf(project, shot, t) : null;
+      if (!on || !shot || !src) return null;
+      const own = dragsOnAir ? dragging : null;
+      const r = xAt(shot, t, src, own);
+      const g = windowAt(r.x, zoom, src.srcW, src.srcH);
+      const pic = pictureSpan(src.srcW, src.srcH);
+      let followed: MonitorView["followed"] = null;
+      let holding = false;
+      if (r.follow) {
+        holding = holdingStill(r.follow, r.recT);
+        const b: PeopleBox | null = holding ? null : followedBox(r.follow, r.recT, g.x);
+        if (b) {
+          const l = pictureToTile(b.x - b.w / 2, g, zoom, pic);
+          const rgt = pictureToTile(b.x + b.w / 2, g, zoom, pic);
+          followed = { left: l, width: rgt - l, height: Math.min(1, b.h * zoom) };
+        }
+      }
+      return { window: g, pic, zoom, followed, holding, dragNote: dragNote ?? "", dragTip };
+    },
+    [on, shot, project, dragsOnAir, dragging, xAt, dragNote, dragTip],
+  );
 
   // ---- changes ----
   const live2 = useRef({ atCut, camId, target, targetSrc, applyOps: a.applyOps, framing });
@@ -353,5 +386,5 @@ export function useVerticalMonitor(a: Args): VerticalMonitor {
     return dragX(fromX + dx / pic.width, s.srcW, s.srcH);
   }, []);
 
-  return { frame, problem, monitor, target, preview, setX, setMode, step, back, findPeople, xAfterDrag };
+  return { frame, problem, monitorAt, dragNote, target, preview, setX, setMode, step, back, findPeople, xAfterDrag };
 }

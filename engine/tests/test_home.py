@@ -69,10 +69,10 @@ def test_new_project_asks_for_footage(client):
 def test_stage_goes_in_step_order(client, live):
     pid, _, _ = live
     p = project_with(client, pid)
-    a = NS(drops=[drop(10), drop(20, confirmed=True), drop(30, visible=False)])
-    assert home.stage(p, a, None, None)["label"] == "2 drops to check"
+    a = NS(drops=[drop(10), drop(15), drop(20, confirmed=True), drop(30, visible=False)])
+    assert home.stage(p, a, None, None)["label"] == "2 drops to check"  # as the Drops screen: shown, unconfirmed
 
-    a.drops = [drop(10, confirmed=True), drop(30, visible=False, dismissed=True)]
+    a.drops = [drop(10, confirmed=True), drop(30, visible=False)]  # an open suggestion is optional
     assert home.stage(p, a, None, None)["key"] == "cut"
     assert home.stage(p, a, 100.0, None) == {"key": "export", "label": "Ready to export", "tone": "ok", "step": "export"}
     assert home.stage(p, a, 100.0, 50.0)["key"] == "export"  # exported before the last change

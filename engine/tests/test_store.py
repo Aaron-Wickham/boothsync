@@ -203,3 +203,34 @@ def test_list_counts_only_cameras_with_footage(store):
     store.save(p)
     (s,) = store.list()
     assert s.camera_count == 1
+
+
+def test_concurrent_creates_all_reach_the_registry(store):
+    """create reads the registry, adds a project and writes it back: without a lock two at once
+    each wrote back without the other's project, and it was lost from the list."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        made = list(pool.map(lambda i: store.create(f"Set {i}").id, range(16)))
+    assert {s.id for s in store.list()} == set(made)
+
+
+def test_a_damaged_registry_falls_back_to_its_backup(store):
+    from setcut.project import store as store_mod
+
+    p = store.create("Set")
+    store_mod._registry_path().write_text("", encoding="utf-8")  # a crash mid-write, or a hand edit
+    assert [s.id for s in store.list()] == [p.id]
+    assert store.load(p.id).name == "Set"
+
+
+def test_a_damaged_registry_with_no_backup_says_so(store):
+    import pytest as _pytest
+
+    from setcut.project import store as store_mod
+
+    store.create("Set")
+    store_mod._registry_path().write_text("{bad", encoding="utf-8")
+    store_mod._registry_backup_path().unlink()
+    with _pytest.raises(store_mod.RegistryUnreadableError):
+        store.list()

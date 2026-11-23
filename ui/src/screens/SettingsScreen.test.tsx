@@ -3,13 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() } };
+  return { ...actual, api: { getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), train: vi.fn() } };
 });
 
-import { api } from "../api/client";
+import { api, music } from "../api/client";
+import type { MusicSettingsView } from "../api/types";
 import SettingsScreen, { motionChoice, shortPath } from "./SettingsScreen";
 
 const a = vi.mocked(api);
+const m = vi.mocked(music);
+const LEARNING = { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, needed: 20, in_use: false, share: 0 };
+const MUSIC: MusicSettingsView = {
+  learn_from_answers: true, library_folder: null, acoustid_key_set: false, learning: LEARNING,
+  library: { folder: null, indexed: 0, failed: 0 }, lookup: { ready: false, key_set: false, fpcalc: true, detail: "Enter your AcoustID key in Settings to look songs up online." },
+};
 const D = { energy: 1 as const, plan: "club" as const, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] } };
 
 beforeEach(() => {
@@ -17,6 +24,7 @@ beforeEach(() => {
   a.getDefaults.mockResolvedValue(D);
   a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.setcut/projects", analysis: { ready: true, device: "mps", detail: "" } });
   a.soundcloudStatus.mockResolvedValue({ connected: false, key_help: "https://developers.soundcloud.com/docs/api/register-app" });
+  m.settings.mockResolvedValue(MUSIC);
 });
 
 describe("Settings", () => {
@@ -36,6 +44,23 @@ describe("Settings", () => {
     expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
     expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
     expect(document.title).toBe("Settings · MultiCut");
+  });
+
+  it("a check that fails says so on its row, with Try again (never a blank row)", async () => {
+    a.health.mockRejectedValueOnce(new Error("down"));
+    a.soundcloudStatus.mockRejectedValueOnce(new Error("down"));
+    render(<SettingsScreen />);
+    const engine = within(await screen.findByRole("region", { name: "Engine" }));
+    expect(await engine.findByText("Couldn't reach the engine")).toBeInTheDocument();
+    const sc = within(screen.getByRole("region", { name: "SoundCloud" }));
+    expect(sc.getByText("Couldn't reach SoundCloud")).toBeInTheDocument();
+    fireEvent.click(engine.getByRole("button", { name: "Try again" }));
+    expect(await engine.findByText("Ready · Apple GPU")).toBeInTheDocument();
+    expect(engine.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(sc.getByRole("button", { name: "Try again" }));
+    expect(await sc.findByText("Not connected")).toBeInTheDocument();
+    expect(a.health).toHaveBeenCalledTimes(2);
+    expect(a.soundcloudStatus).toHaveBeenCalledTimes(2);
   });
 
   it("saves a change at once and says so", async () => {
@@ -60,5 +85,50 @@ describe("Settings", () => {
   it("shortens the home folder", () => {
     expect(shortPath("/Users/me/.setcut/projects")).toBe("~/.setcut/projects");
     expect(shortPath("/Volumes/T7/projects")).toBe("/Volumes/T7/projects");
+  });
+});
+
+describe("Settings › Music", () => {
+  const music_ = () => within(screen.getByRole("region", { name: "Music" }));
+
+  it("sets the music folder from a typed path (no app picker in a browser)", async () => {
+    m.patchSettings.mockResolvedValue({ ...MUSIC, library_folder: "/Users/me/Music", library: { folder: "/Users/me/Music", indexed: 120, failed: 0 } });
+    render(<SettingsScreen />);
+    // none yet: the field is there at once
+    fireEvent.change(await screen.findByLabelText("Music folder"), { target: { value: "'/Users/me/Music'" } });
+    fireEvent.click(music_().getByRole("button", { name: "Use" }));
+    await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ library_folder: "/Users/me/Music" }));
+    expect(await music_().findByText("~/Music")).toBeInTheDocument();
+    expect(music_().getByRole("button", { name: "Change…" })).toBeInTheDocument();
+  });
+
+  it("learning: a switch, how many answers it is based on, and Forget", async () => {
+    m.settings.mockResolvedValue({ ...MUSIC, learning: { ...LEARNING, answers: 34, in_use: true } });
+    m.patchSettings.mockResolvedValue({ ...MUSIC, learn_from_answers: false, learning: { ...LEARNING, answers: 34, enabled: false } });
+    m.forget.mockResolvedValue({ ...LEARNING });
+    render(<SettingsScreen />);
+    const sw = await screen.findByRole("switch", { name: "Learn from my answers" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    expect(music_().getByText("Based on 34 answers")).toBeInTheDocument();
+    fireEvent.click(sw);
+    await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ learn_from_answers: false }));
+    fireEvent.click(music_().getByRole("button", { name: "Forget" }));
+    await waitFor(() => expect(music_().getByText("No answers yet")).toBeInTheDocument());
+    expect(m.forget).toHaveBeenCalled();
+  });
+
+  it("online lookup is off until a key is entered; one line says what is sent; a missing fingerprint tool is said", async () => {
+    m.settings.mockResolvedValue({ ...MUSIC, lookup: { ...MUSIC.lookup, fpcalc: false } });
+    m.patchSettings.mockResolvedValue({ ...MUSIC, acoustid_key_set: true, lookup: { ready: false, key_set: true, fpcalc: false, detail: "Looking songs up needs Chromaprint's fpcalc." } });
+    render(<SettingsScreen />);
+    const field = await music_().findByLabelText("AcoustID key");
+    expect(music_().getByText("Only fingerprints are sent, never audio.")).toBeInTheDocument();
+    expect(music_().getByText(/fingerprint tool isn't installed/)).toBeInTheDocument();
+    expect(music_().getByRole("button", { name: "Turn on" })).toBeDisabled();
+    fireEvent.change(field, { target: { value: " abc123 " } });
+    fireEvent.click(music_().getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(m.patchSettings).toHaveBeenCalledWith({ acoustid_key: "abc123" }));
+    expect(await music_().findByText("Needs the fingerprint tool")).toBeInTheDocument();
+    expect(music_().getByRole("button", { name: "Remove key" })).toBeInTheDocument();
   });
 });

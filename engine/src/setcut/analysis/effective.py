@@ -52,6 +52,7 @@ from typing import Annotated, Literal, Union
 import numpy as np
 from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
+from setcut.analysis.builds import BuildInfo, SetLevels, bar_index, build_at, intensity_at
 from setcut.analysis.grid import BEATS_PER_BAR, CONF_THRESHOLD, Grid, GridBeat
 from setcut.analysis.store import AnalysisStamp, GridStats, StoredAnalysis
 from setcut.analysis.structure import (
@@ -97,7 +98,16 @@ class EffectiveDrop(BaseModel):
     off_downbeat: bool = False
     confirmed: bool = False  # the user confirmed its time (drops_confirmed)
     dismissed: bool = False  # a possible drop the user said is "not a drop" (drops_dismissed)
-    score: float = 0.0  # how likely a possible drop is real, 0-1 (structure.SCORE); a user drop is 1
+    # how likely a possible drop is real, 0-1 (structure.SCORE, nudged by its build and blended with what the
+    # user's answers taught: setcut.analysis.learning); a user drop is 1
+    score: float = 0.0
+    shape: Literal["return", "roll", "break"] = "return"  # how it was found (structure.Drop.shape)
+    # how big it lands, 0-1 (setcut.analysis.builds.intensity_at: loudness, low end back, its build); for
+    # ordering drops (zoom, best clips). None without stored features
+    intensity: float | None = None
+    build: BuildInfo | None = None  # what leads into it: roll, sweep, riser, gap (setcut.analysis.builds)
+    build_bars: int | None = None  # the build part's length when one was heard (else the absence rule)
+    learned: float | None = None  # what the user's answers say (0-1), when that is in use
 
 
 class EffectiveSong(BaseModel):
@@ -106,6 +116,10 @@ class EffectiveSong(BaseModel):
     end: float
     bpm: float
     name: str | None = None
+    # its key, read from the stored chroma (setcut.analysis.key): Camelot ("8A"), name ("A minor"), 0-1 how clear
+    key: str | None = None
+    key_name: str | None = None
+    key_confidence: float | None = None
 
 
 class EffectivePart(BaseModel):
@@ -428,6 +442,7 @@ def _file_sung(songs: list[EffectiveSong], tl: Tracklist | None) -> tuple[list, 
 
 
 FILE_SHOWN_BONUS = 4  # bars: a drop already shown is preferred to a possible one this much further
+FILE_SAME_BARS = 1  # a file drop this close to any drop already there (the user's own too) is that drop
 FILE_DROP_BARS = 8  # a drop found in a track's file stands for the set's own drop this close to it (drops of one track are 16+ bars apart)
 
 
@@ -445,7 +460,15 @@ def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl:
     if not windows:
         return drops
     covered = [(lo, hi) for _, lo, hi in windows]
-    file_ts = [(x, lo, hi) for i, lo, hi in windows for x in tl.tracks[i].drops if lo - _EPS <= x < hi - _EPS]
+    # once the next track is found playing, the DJ has handed over: the one before's later drops aren't heard as its drops
+    starts = sorted(t.found_t for t in tl.tracks if t.found_t is not None)
+
+    def handed_over(i: int) -> float:
+        own = tl.tracks[i].found_t
+        return next((x for x in starts if own is not None and x > own + _EPS), math.inf)
+
+    file_ts = [(x, lo, hi) for i, lo, hi in windows for x in tl.tracks[i].drops
+               if lo - _EPS <= x < hi - _EPS and x < handed_over(i) - _EPS]
 
     def theirs(t: float, lo: float, hi: float) -> bool:
         """`t` can be this track's: inside its window, or in no other file track's window (a drop in the
@@ -454,6 +477,7 @@ def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl:
 
     out = [d.model_copy() for d in drops]
     near = FILE_DROP_BARS * BEATS_PER_BAR * _period(g)
+    dedupe = (FILE_SAME_BARS * BEATS_PER_BAR + 0.5) * _period(g)
     for x, lo, hi in file_ts:
         db = snap_downbeat(g, x)
         if db is None:
@@ -479,9 +503,17 @@ def _with_file_drops(drops: list[EffectiveDrop], songs: list[EffectiveSong], tl:
                 and abs(at(d) - db.t) <= near + (bonus if found_shown(d) else 0.0)]
         m = min(pool, key=lambda d: abs(at(d) - db.t) - (bonus if found_shown(d) else 0.0), default=None)
         if m is not None:
-            if m.dismissed:  # the user said it isn't one
-                continue
             m.visible, m.from_file = True, True
+            continue
+        # any drop already there, within about a bar (one the user made or moved, a possible drop they
+        # answered, another file's), or a drop the analysis found that the user promoted as far off as an
+        # auto drop may be: it is this one, and keeps the user's answers on it
+        same = min((d for d in out if theirs(d.t, lo, hi) and (abs(d.t - db.t) <= dedupe or (
+                    d.promoted and d.source == "auto" and abs(at(d) - db.t) <= near))),
+                   key=lambda d: abs(d.t - db.t), default=None)
+        if same is not None:
+            if not same.dismissed:  # a possible drop the user said isn't one stays so
+                same.visible, same.from_file = True, True
             continue
         d = EffectiveDrop(id="", t=db.t, bar=db.bar, confidence="high", kind="full", visible=True, source="file",
                           score=1.0, from_file=True)
@@ -648,6 +680,8 @@ def song_tracks(songs: list, tl: Tracklist) -> list[int | None]:
         elif t.t is not None:  # the list's own time: from there to the next track's
             lo = float(t.t)
             hi = next((x for x in times if x > lo + 1e-6), songs[-1].end)
+            if not tl.timed:  # untimed tracks may follow it: it plays to the end of the song it starts
+                hi = min(hi, next((s.end for s in songs if s.start - 1.0 <= lo < s.end - 1.0), hi))
         else:
             continue
         for j, s in enumerate(songs):
@@ -683,12 +717,54 @@ def song_tracks(songs: list, tl: Tracklist) -> list[int | None]:
 _K_CACHE: dict[tuple, list[int] | None] = {}
 
 
-def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> tuple[list[float], bool] | None:
+def _anchored_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist) -> tuple[list[float], list[bool]] | None:
+    """Song starts from a list where only some tracks say when they start: (times, which are the
+    list's own). Each timed track starts at its time (snapped to a downbeat); the stretch between
+    two of them -- or from the music's start to the first, or from the last to the end -- holds
+    the untimed tracks listed between them, and is cut into that many songs by its tone
+    (song_bounds_k on those bars; evenly when it is too short to tell by sound). None when the
+    times don't rise down the list or leave an untimed track no bars: they can't be trusted as
+    anchors, and the set is cut by sound alone."""
+    feats = stored.features
+    starts = np.array([f.start for f in feats])
+    times = [None if t.t is None else float(t.t) for t in tl.tracks]
+    known = [(i, x) for i, x in enumerate(times) if x is not None]
+    if any(b[1] <= a[1] for a, b in zip(known, known[1:])):
+        return None
+    # (track index, bar index) of each anchor, the set's two ends included
+    marks = [(0, 0)] if known[0][0] != 0 else []
+    for i, x in known:
+        db = snap_downbeat(g, x)
+        marks.append((i, int(np.argmin(np.abs(starts - (db.t if db is not None else x))))))
+    marks.append((len(times), len(feats)))
+    out: list[float] = []
+    own: list[bool] = []
+    for (i, a), (j, z) in zip(marks, marks[1:]):
+        k = j - i  # songs in bars [a, z)
+        if z - a < k:
+            return None
+        if i > 0:
+            out.append(float(starts[a]))
+            own.append(times[i] is not None)
+        if k > 1:
+            cuts = song_bounds_k(feats[a:z], k) or [round(m * (z - a) / k) for m in range(1, k)]
+            out += [float(starts[a + c]) for c in cuts]
+            own += [False] * len(cuts)
+    return out, own
+
+
+def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> tuple[list[float], bool | list[bool]] | None:
     """Song starts from a tracklist: (times, timed). Timed: each track's own time, snapped to a
-    downbeat. Else the set cut into exactly as many songs as tracks by their tone (structure
-    song_bounds_k, cached per analysis). None: no tracklist, one track, or no tone to cut by."""
+    downbeat (with times on only some tracks: `_anchored_bounds`, timed per song start). Else the
+    set cut into exactly as many songs as tracks by their tone (structure song_bounds_k, cached
+    per analysis; with every track placed, `_handovers` then picks one per change of track). None: no
+    tracklist, one track, or no tone to cut by."""
     if tl is None or len(tl.tracks) < 2 or not stored.features:
         return None
+    if tl.some_timed:
+        anchored = _anchored_bounds(stored, g, tl)
+        if anchored is not None:
+            return anchored
     if tl.timed:
         out = []
         # by time, not list order: the earliest starts the set, every later one starts a song
@@ -703,23 +779,63 @@ def _tracklist_bounds(stored: StoredAnalysis, g: Grid, tl: Tracklist | None) -> 
         _K_CACHE[key] = song_bounds_k(stored.features, len(tl.tracks))
     idx = _K_CACHE[key]
     tone = [stored.features[i].start for i in idx] if idx else []
-    played = sorted((t for t in tl.tracks if t.found_t is not None and t.found_end is not None), key=lambda t: t.found_t)
-    if len(played) == len(tl.tracks):  # every track placed: a song from each, ending where the next takes over
-        out = []
-        for a_, b_ in zip(played, played[1:]):
-            lo, hi = a_.found_end, b_.found_t
-            if hi <= lo:  # they overlap: the next one has taken over by where it was found
-                out.append(hi)
-                continue
-            # between the two: where the sound changes (song_bounds_k), the one nearest the middle; else the next's start
-            inside = [x for x in tone if lo <= x <= hi]
-            out.append(min(inside, key=lambda x: abs(x - (lo + hi) / 2)) if inside else hi)
-        snapped = []
-        for x in out:
-            db = snap_downbeat(g, x)
-            snapped.append(db.t if db is not None else x)
-        return snapped, True
     return (tone, False) if tone else None
+
+
+def _handovers(tl: Tracklist | None) -> list[tuple[float, float]] | None:
+    """With every track placed in the set (by its file or its waveform): (lo, hi) for each change of
+    track, in play order -- the stretch from where the next track is first heard to where the one
+    before is last heard (their blend; a gap when they don't overlap). None: not every track is placed."""
+    if tl is None or len(tl.tracks) < 2:
+        return None
+    played = sorted((t for t in tl.tracks if t.found_t is not None and t.found_end is not None), key=lambda t: t.found_t)
+    if len(played) != len(tl.tracks):
+        return None
+    out = []
+    for a, b in zip(played, played[1:]):
+        a_end = max(a.found_end, a.heard[1]) if a.heard else a.found_end
+        b_start = min(b.found_t, b.heard[0]) if b.heard else b.found_t
+        out.append((min(a_end, b_start), max(a_end, b_start)))
+    return out
+
+
+def _fit_handovers(pairs: list[tuple[float, float]], windows: list[tuple[float, float]], g: Grid,
+                   drops: list[EffectiveDrop]) -> list[tuple[float, float]]:
+    """One song start per change of track (`_handovers`). Where a song start heard in the sound (the
+    tone cut, already moved to a drop's build) lies within SONG_SNAP_BARS of the blend, it is that
+    change: the nearest, each used once and in play order. A change with none near starts where the
+    track before is last heard (moved to the build of a drop there, as a heard boundary is). What the
+    files say where the tracks change hands; the sound says where in that stretch the song turns over."""
+    bar_s = BEATS_PER_BAR * _period(g)
+    reach = SONG_SNAP_BARS * bar_s + _EPS
+    far = lambda x, w: max(0.0, w[0] - x, x - w[1])  # noqa: E731
+    cand = sorted(pairs, key=lambda p: p[1])
+    near = sorted(((far(p[1], w), abs(p[1] - (w[0] + w[1]) / 2), j, k) for j, w in enumerate(windows)
+                   for k, p in enumerate(cand) if far(p[1], w) <= reach))
+    chosen: dict[int, tuple[float, float]] = {}
+    used: set[int] = set()
+    for _, _, j, k in near:
+        if j in chosen or k in used:
+            continue
+        # in play order: no change before an earlier one's start nor after a later one's
+        if any((jj < j and q[1] >= cand[k][1]) or (jj > j and q[1] <= cand[k][1]) for jj, q in chosen.items()):
+            continue
+        chosen[j] = cand[k]
+        used.add(k)
+    out: list[tuple[float, float]] = []
+    for j, (lo, hi) in enumerate(windows):
+        if j in chosen:
+            out.append(chosen[j])
+            continue
+        db = snap_downbeat(g, hi)
+        at = db.t if db is not None else hi
+        to = _snap_to_builds([at], g, drops)[0][1]
+        to = to if to >= lo - _EPS else at
+        prev = out[-1][1] if out else -math.inf
+        nxt = min((chosen[jj][1] for jj in chosen if jj > j), default=math.inf)
+        if prev < to < nxt:
+            out.append((at, to))
+    return out
 
 
 def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, flags: dict,
@@ -731,16 +847,23 @@ def _effective_songs(stored: StoredAnalysis, ov: AnalysisOverrides, g: Grid, fla
     start, end = stored.songs[0].start, stored.songs[-1].end
     bounds = [s.start for s in stored.songs[1:]]
     from_list = _tracklist_bounds(stored, g, tl)
-    timed = False
+    timed: bool | list[bool] = False
     if from_list is not None:  # the tracklist says how many songs (and maybe where)
         bounds, timed = from_list
+    own = dict(zip(bounds, timed if isinstance(timed, list) else [timed] * len(bounds)))  # the list's own times
     shifted = _applied(ov, flags)
     downs = np.array([b.t for b in _downbeats(g)])
     if shifted and len(downs):  # like _snap_parts: analysed bounds sat on the analysed bar lines
-        snapped = [float(downs[int(np.argmin(np.abs(downs - b)))]) if _inside(b, shifted) else b for b in bounds]
-        bounds = sorted({b for b in snapped if start + _EPS < b < end - _EPS})
-    snapped_pairs = [(b, b) for b in bounds] if timed else _snap_to_builds(bounds, g, drops or [])
+        snapped = {(float(downs[int(np.argmin(np.abs(downs - b)))]) if _inside(b, shifted) else b): own[b] for b in bounds}
+        own = {b: snapped[b] for b in sorted(snapped) if start + _EPS < b < end - _EPS}
+        bounds = list(own)
+    # a time the list gives stays; a boundary heard in the sound moves to a nearby drop's build
+    snapped_pairs = sorted([(b, b) for b in bounds if own[b]]
+                           + _snap_to_builds([b for b in bounds if not own[b]], g, drops or []), key=lambda p: p[1])
     pairs = [(a0, b) for a0, b in snapped_pairs if start + _EPS < b < end - _EPS]
+    windows = _handovers(tl)
+    if windows is not None:  # every track placed: one song start per change of track
+        pairs = [(a0, b) for a0, b in _fit_handovers(pairs, windows, g, drops or []) if start + _EPS < b < end - _EPS]
     bar_s = BEATS_PER_BAR * _period(g)
     for i, e in enumerate(ov.song_merges):
         # a merge names the boundary where it was when merged: as analysed, or where a drop moved it
@@ -828,7 +951,59 @@ def music_span_of(stored: StoredAnalysis, ov: AnalysisOverrides) -> tuple[float,
     return (m0, m1)
 
 
-def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist: Tracklist | None = None) -> EffectiveAnalysis:
+BUILD_SCORE = 0.05  # a possible drop's score moves this much per unit of build strength above BUILD_SURE
+BUILD_SURE = 0.4  # a build this strong (setcut.analysis.builds) sets the build part's length
+
+
+def _phrase(bars: int) -> int:
+    """A heard build's length on the phrase: the nearest multiple of 4 bars (at least 4)."""
+    return max(4, int(round(bars / 4.0)) * 4)
+
+
+def _annotate_drops(stored: StoredAnalysis, drops: list[EffectiveDrop], learned) -> None:
+    """Each drop's build, intensity and shape-aware score (setcut.analysis.builds), and the learned blend
+    of its score (setcut.analysis.learning) when a model is in use. In place."""
+    feats = stored.features
+    if not feats:
+        return
+    levels = SetLevels(feats)
+    for d in drops:
+        i = bar_index(feats, d.t)
+        b = build_at(feats, i, levels)
+        d.build = b
+        # the build part runs from where the build is heard, on the phrase, BUILD_MIN..BUILD_MAX bars (a long
+        # breakdown before an 8-bar roll is not the build; a 4-bar roll still gets the usual 8)
+        if b.bars is not None and b.strength >= BUILD_SURE:
+            d.build_bars = int(np.clip(_phrase(b.bars), BUILD_MIN, BUILD_MAX))
+        d.intensity = intensity_at(feats, i, b, d.absence_bars, levels).value
+        if d.source != "auto":
+            continue
+        score = float(np.clip(d.score + BUILD_SCORE * (b.strength - BUILD_SURE), 0.0, 1.0))
+        if learned is not None:
+            from setcut.analysis.learning import blend, candidate_features
+
+            d.learned = round(float(learned.predict(candidate_features(stored, d, levels))[0]), 3)
+            score = blend(score, d.learned, learned.n)
+        d.score = round(score, 3)
+
+
+def _keys(stored: StoredAnalysis, songs: list[EffectiveSong]) -> None:
+    from setcut.analysis.key import song_key
+
+    for s in songs:
+        k = song_key(stored.features, s.start, s.end) if stored.features else None
+        if k is not None:
+            s.key, s.key_name, s.key_confidence = k.camelot, k.name, k.confidence
+
+
+def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist: Tracklist | None = None,
+                       learned="auto") -> EffectiveAnalysis:
+    """`learned`: the drop model blended into the scores (setcut.analysis.learning) -- "auto": the kept one
+    when learning is on and has enough answers; None: the analysis' own scores."""
+    if learned == "auto":
+        from setcut.analysis.learning import active_model
+
+        learned = active_model()
     flags = {k: [False] * len(getattr(ov, k)) for k in AnalysisOverrides.model_fields}
     # confirms first, on the analysed contested stretches: a later bar shift over a confirmed range
     # (which also clears contested there) must not make the confirm look orphaned
@@ -846,6 +1021,8 @@ def effective_analysis(stored: StoredAnalysis, ov: AnalysisOverrides, tracklist:
                             drops, tracklist)
            if ov.song_splits or ov.song_merges else songs)
     drops = _with_file_drops(drops, own, tracklist, ov, g, flags)
+    _annotate_drops(stored, drops, learned)
+    _keys(stored, songs)
     span = music_span_of(stored, ov)
     # the songs stay the analysis' own: the export stretches the first and last cuts to its start and end, and
     # leaving the songs alone keeps every cut current (the edit's inputs don't include the music span)

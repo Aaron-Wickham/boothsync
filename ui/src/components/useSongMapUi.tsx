@@ -65,7 +65,12 @@ export function useSongMapUi(map: SongMapEditing, screen: Screen): SongMapUi {
     [ms.readOnly, openReset],
   );
   const headerMenu = useMemo(
-    () => (ctx && map.resolved ? <PanelMenu items={itemMenu(map.resolved, ctx)} readOnly={ctx.readOnly} reason={ctx.blockedText} /> : null),
+    () => {
+      if (!ctx || !map.resolved) return null;
+      // a lone verb is already a button in the panel (Make it a drop, Merge songs): no menu of one beside it
+      const items = itemMenu(map.resolved, ctx);
+      return items.length > 1 ? <PanelMenu items={items} readOnly={ctx.readOnly} reason={ctx.blockedText} /> : null;
+    },
     [ctx, map.resolved],
   );
   const q = map.edits;

@@ -3,7 +3,8 @@
 # nobody edits them), ~/.multicut/build for the shared installer and ~/.multicut/app for this Mac's
 # MultiCut. Clones, not worktrees: macOS keeps background jobs out of ~/Documents, where a worktree's git
 # data would live. Seeded with the slow build parts this checkout already has (ffmpeg, the models); then a
-# launchd agent that runs the auto-release every 15 minutes and at login. Safe to run again.
+# launchd agent that runs the auto-release every 15 minutes and at login (it releases at most once a day:
+# see auto-release.sh). Safe to run again.
 #   --demo "<project name>": also copy that project to ~/.multicut/demo, the set the website's product
 #   images are taken from on each release (its proxies are linked, read-only; ~/.setcut is never touched).
 #   Run it again to refresh the copy from the project as it is now.
@@ -52,6 +53,19 @@ if [[ -n "$DEMO" ]]; then
 fi
 
 cp "$HERE/scripts/auto-release.sh" "$ROOT/auto-release.sh" && chmod +x "$ROOT/auto-release.sh"
+# the auto-release's settings, when they are set as this runs, go into the agent's environment:
+#   MULTICUT_RELEASE_EVERY_HOURS=12 MULTICUT_CAPTURE_PORT=8811 npm run setup-auto-release
+SETTINGS=""
+for name in MULTICUT_RELEASE_EVERY_HOURS MULTICUT_CAPTURE_PORT; do
+  value="${!name:-}"
+  if [[ "$value" =~ ^[0-9]+$ ]]; then
+    SETTINGS="$SETTINGS<key>$name</key><string>$value</string>"
+  elif [[ -n "$value" ]]; then
+    echo "$name must be a whole number (got: $value)" >&2
+    exit 1
+  fi
+done
+if [[ -n "$SETTINGS" ]]; then SETTINGS="<key>EnvironmentVariables</key><dict>$SETTINGS</dict>"; fi
 mkdir -p "$(dirname "$PLIST")"
 cat >"$PLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
@@ -66,9 +80,10 @@ cat >"$PLIST" <<PL
   <key>Nice</key><integer>10</integer>
   <key>StandardOutPath</key><string>$ROOT/launchd.log</string>
   <key>StandardErrorPath</key><string>$ROOT/launchd.log</string>
+  $SETTINGS
 </dict>
 </plist>
 PL
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "auto-release on: every 15 minutes. Log: $ROOT/auto-release.log"
+echo "auto-release on: main is checked every 15 minutes and released at most once a day. Log: $ROOT/auto-release.log"

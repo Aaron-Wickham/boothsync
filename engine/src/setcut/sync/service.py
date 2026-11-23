@@ -14,11 +14,11 @@ from pathlib import Path
 
 import numpy as np
 
-from setcut.jobs.queue import ProgressFn
-from setcut.project.models import Fps, Project, Recording, SyncReason, SyncResult, SyncWindow
+from setcut.jobs.queue import ProgressFn, cancel_check
+from setcut.project.models import Fps, Project, Recording, SyncReason, SyncResult, SyncWindow, standard_fps
 from setcut.sync.review import fmt_mss
-from setcut.sync.audio import load_audio
-from setcut.sync.correlate import coarse_offset, fine_offset
+from setcut.sync.audio import cancel_with, load_audio
+from setcut.sync.correlate import PEAK_EXCLUDE_S, coarse_offset, fine_offset
 from setcut.sync.drift import fit_drift
 
 SYNC_SR = 16000
@@ -32,6 +32,7 @@ REFIT_EVERY = 5
 PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
+SMEAR_MIN_AGREE = 0.8  # this share of check points agreeing: a smeared whole-recording match is no warning
 MIN_INLIER_WINDOWS = 5
 SILENT_DBFS = -60.0  # loudest second below this: a muted or dead mic, nothing to match
 
@@ -65,17 +66,19 @@ def set_manual_offset(offset_s: float, prev_rev: int = 0) -> SyncResult:
 
 
 def default_project_fps(project: Project) -> Fps:
-    """Most common frame rate across all recordings, weighted by duration; ties go higher."""
+    """Most common frame rate across all recordings, weighted by duration; ties go higher.
+    Always a standard rate (models.standard_fps): footage at any other rate has no say."""
     weight: dict[Fraction, float] = defaultdict(float)
     fps_of: dict[Fraction, Fps] = {}
     for cam in project.cameras:
         for rec in cam.recordings:
             for m in rec.media:
-                if m.fps is None or m.fps.den == 0:
+                fps = standard_fps(m.fps) if m.fps is not None else None
+                if fps is None:  # no rate, or none an edit can be built at (variable rate, a tick rate)
                     continue
-                key = Fraction(m.fps.num, m.fps.den)
+                key = Fraction(fps.num, fps.den)
                 weight[key] += m.duration_s
-                fps_of.setdefault(key, m.fps)
+                fps_of.setdefault(key, fps)
     if not weight:
         return Fps(num=30, den=1)
     best = max(weight, key=lambda k: (round(weight[k], 6), k))
@@ -95,14 +98,16 @@ def clear_master_cache() -> None:
 
 
 def _load_master(path: Path, sr: int) -> np.ndarray:
-    """Master audio, cached in-process by (path, mtime, sr); at most one master is held."""
+    """Master audio, cached in-process by (path, mtime, sr); at most one master is held.
+    Decoded as the file is (no timeline handling: sample 0 is the master's start, as the music
+    analysis reads it). Released by `clear_master_cache` once no sync or place job is left."""
     global _cache
     key = (str(Path(path).resolve()), Path(path).stat().st_mtime_ns, sr)
     with _cache_lock:
         if _cache is not None and _cache[0] == key:
             return _cache[1]
         _cache = None  # drop the old master before decoding the new one
-        audio = load_audio([Path(path)], sr)
+        audio = load_audio([Path(path)], sr, timeline=False)
         _cache = (key, audio)
         return audio
 
@@ -179,6 +184,7 @@ def sync_arrays(
     # confident windows agree, so ppm-level drift never leaves the search range.
     windows: list[tuple[float, float, float]] = []
     fit: tuple[float, float] | None = None  # (offset_at_0, drift as a ratio)
+    seeded = 0  # windows measured around the coarse offset, before the fit locked
     for i, rec_t in enumerate(schedule):
         if fit is None:
             pred, search = coarse, SEED_SEARCH_S
@@ -186,6 +192,8 @@ def sync_arrays(
             pred, search = fit[0] + rec_t * fit[1], LOCKED_SEARCH_S
         off, score = fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, search)
         windows.append((rec_t, off, score))
+        if fit is None:
+            seeded = i + 1
         if (fit is None or (i + 1) % REFIT_EVERY == 0) and i + 1 >= LOCK_MIN_WINDOWS:
             good = [w for w in windows if w[2] >= LOCK_MIN_SCORE]
             if len(good) >= LOCK_MIN_WINDOWS:
@@ -193,6 +201,21 @@ def sync_arrays(
                 if sum(inl) >= LOCK_MIN_WINDOWS:
                     fit = (a, d_ppm * 1e-6)
         on_progress(0.05 + 0.95 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
+
+    if fit is not None and seeded:
+        # The coarse offset is the recording's average: on a long recording with drift its start
+        # (and end) sit further from it than the seed search reaches, so the windows measured
+        # before the fit locked can all have missed. Measure those again from the fitted line.
+        good = [w for w in windows if w[2] >= LOCK_MIN_SCORE]
+        if len(good) >= LOCK_MIN_WINDOWS:
+            a, d_ppm, _, inl = fit_drift(good, fps)
+            if sum(inl) >= LOCK_MIN_WINDOWS:
+                fit = (a, d_ppm * 1e-6)
+        for i in range(seeded):
+            rec_t, off, _score = windows[i]
+            pred = fit[0] + rec_t * fit[1]
+            if abs(off - pred) > LOCKED_SEARCH_S / 2:
+                windows[i] = (rec_t, *fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, LOCKED_SEARCH_S))
 
     if windows:
         offset, drift_ppm, confidence, inliers = fit_drift(windows, fps)
@@ -218,7 +241,12 @@ def sync_arrays(
                 level="warn",
             )
         )
-    if peak_ratio < MIN_PEAK_RATIO:
+    # Drift smears the whole-recording match over |drift| x length: once that is wider than the
+    # stretch left out around the best match, the "next best" is the same match, not a repeat of
+    # the music. The check points then decide (they follow the drift), so no warning from this.
+    smeared = (abs(drift_ppm) * 1e-6 * rec_len > PEAK_EXCLUDE_S and confidence >= MIN_CONFIDENCE
+               and n_inliers >= SMEAR_MIN_AGREE * n)
+    if peak_ratio < MIN_PEAK_RATIO and not smeared:
         reasons.append(
             SyncReason(
                 code="ambiguous_match",
@@ -264,9 +292,10 @@ def sync_recording(
                 "Set its offset by hand."
             ), level="warn")],
         )
-    on_progress(0.0, "loading master audio")
-    master = _load_master(master_path, SYNC_SR)
-    on_progress(0.0, "loading recording audio")
-    rec_audio = load_audio([Path(f) for f in rec.files], SYNC_SR)
+    with cancel_with(cancel_check(on_progress)):  # a cancel ends the decode, not just the matching after it
+        on_progress(0.0, "loading master audio")
+        master = _load_master(master_path, SYNC_SR)
+        on_progress(0.0, "loading recording audio")
+        rec_audio = load_audio([Path(f) for f in rec.files], SYNC_SR)
     fps = project.settings.fps or default_project_fps(project)
     return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress)

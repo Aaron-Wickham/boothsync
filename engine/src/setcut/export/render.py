@@ -1,0 +1,454 @@
+"""A sequence rendered straight to an MP4 with ffmpeg, from the original files: no Premiere needed.
+
+What the XML tells Premiere is what is drawn here, item by item from the same `ExportSequence`:
+- each picture item from its file at its in-point (held frames from their still), at the sequence's rate;
+- its Scale (% of the source's own pixels) and Position (offset of its centre, in sequence px), keyed
+  per frame the way Premiere draws them (straight between keys): `scale` with per-frame sizes, then a
+  `crop` of the frame size whose corner follows the position (clips_framing's window);
+- the camera's colour: its log / HDR LUT (media/color.lut_for, as the proxies have it), then its colour
+  match (the Lumetri as a 1D LUT made with colour_match.apply, the same sum the Compare view draws);
+- picture fades (Opacity keys) as fades from black;
+- the sound: the sequence's own mix (export/mixdown.py), with the loudness trim when one is set.
+
+The picture is made in chunks of a few items (one ffmpeg each: a two-hour set never opens hundreds of
+4K decoders at once), joined without re-encoding, then muxed with the sound. VideoToolbox encodes
+(H.264 or HEVC); when it can't, the same chunk is made again in software (libx264 / libx265). The
+render can be stopped between and inside chunks; nothing half-made is left behind.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+
+from setcut.export.mixdown import seq_fps, write_mix
+from setcut.export.timeline import ClipItem, ExportSequence, Lumetri, Media, Param
+
+log = logging.getLogger(__name__)
+
+CHUNK_ITEMS = 6
+LUT_SIZE = 1024
+
+
+class RenderCancelled(Exception):
+    """The render was asked to stop; nothing is left behind."""
+
+
+class RenderFailed(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Look:
+    """How an item's picture is coloured: the camera's log / HDR LUT (3D) and its colour match."""
+
+    lut: Path | None = None
+    lumetri: Lumetri | None = None
+
+
+@dataclass
+class RenderResult:
+    path: Path
+    encoder: str
+    seconds: float
+    frames: int
+    notes: list[str] = field(default_factory=list)
+
+
+def rate_str(seq: ExportSequence) -> str:
+    return f"{seq.rate.timebase * 1000}/1001" if seq.rate.ntsc else str(seq.rate.timebase)
+
+
+# -- per-item geometry ----------------------------------------------------------
+
+
+def _param(item: ClipItem, name: str) -> Param | None:
+    return next((p for p in item.params if p.name == name), None)
+
+
+def _points(item: ClipItem, p: Param | None, default, point: bool = False) -> list[tuple[int, object]]:
+    """(item-local frame, value) of a parameter: its keys, else its one value."""
+    if p is None:
+        return [(0, default)]
+    if not p.keys:
+        return [(0, p.point if point else p.value)]
+    return [(k.frame - item.start, k.point if point else k.value) for k in p.keys]
+
+
+def _num(v: float) -> str:
+    return f"{v:.6f}".rstrip("0").rstrip(".") if "." in f"{v:.6f}" else f"{v}"
+
+
+def piecewise(points: list[tuple[int, float]], off: int = 0) -> str:
+    """An ffmpeg expression of the frame number `n` (plus `off`): straight between the points, held
+    before the first and after the last."""
+    var = f"(n+{off})" if off else "n"
+    if len(points) == 1:
+        return _num(points[0][1])
+    expr = _num(points[-1][1])
+    for (f0, v0), (f1, v1) in reversed(list(zip(points, points[1:]))):
+        if f1 <= f0:
+            continue
+        expr = f"if(lt({var},{f1}),{_num(v0)}+({_num(v1 - v0)})*({var}-{f0})/{f1 - f0},{expr})"
+    return f"if(lt({var},{points[0][0]}),{_num(points[0][1])},{expr})"
+
+
+def value_at(points: list[tuple[int, float]], n: float) -> float:
+    """The same straight-line reading in Python (tests, posters)."""
+    fs = [f for f, _ in points]
+    return float(np.interp(n, fs, [v for _, v in points]))
+
+
+def geometry(item: ClipItem, media: Media, w: int, h: int, off: int = 0, k: float = 1.0) -> tuple[str, str]:
+    """(scale, overlay): the item's picture sized by its Scale per frame (`scale` with per-frame sizes),
+    then laid on a w x h black frame with its centre at the frame's centre plus its Position (`overlay`,
+    which takes a picture of any size, frame by frame). The scaled size is worked out the same way in
+    both, from the file's own size. `k`: the whole picture drawn k times its size (w x h is then the
+    sequence's frame times k: a small poster or a frame to score)."""
+    scale = _points(item, _param(item, "scale"), 100.0)
+    pos = _points(item, _param(item, "position"), (0.0, 0.0), point=True)
+    dx = piecewise([(f, (v or (0.0, 0.0))[0]) for f, v in pos], off)
+    dy = piecewise([(f, (v or (0.0, 0.0))[1]) for f, v in pos], off)
+    sw, sh = media.width or w, media.height or h
+    if k != 1.0:
+        sw, sh = _num((media.width or w / k) * k), _num((media.height or h / k) * k)
+        dx, dy = f"{_num(k)}*({dx})", f"{_num(k)}*({dy})"
+    s = piecewise(scale, off)
+    width = f"2*trunc({sw}*({s})/200+0.5)"
+    height = f"2*trunc({sh}*({s})/200+0.5)"
+    keyed = len(scale) > 1
+    sc = f"scale=w='{width}':h='{height}'" + (":eval=frame" if keyed else "") + ":flags=bicubic"
+    ov = f"overlay=x='{w / 2}+({dx})-({width})/2':y='{h / 2}+({dy})-({height})/2':eval=frame:shortest=1"
+    return sc, ov
+
+
+def fades(item: ClipItem, fps: float) -> list[str]:
+    """The item's Opacity ramps as fades from and to black."""
+    p = _param(item, "opacity")
+    if p is None or not p.keys:
+        return []
+    pts = _points(item, p, 100.0)
+    out = []
+    if pts[0][1] < 99.99:
+        top = next((f for f, v in pts if v >= 99.99), pts[-1][0])
+        out.append(f"fade=t=in:st={pts[0][0] / fps:.6f}:d={max(1, top - pts[0][0]) / fps:.6f}")
+    if pts[-1][1] < 99.99:
+        top = next((f for f, v in reversed(pts) if v >= 99.99), pts[0][0])
+        out.append(f"fade=t=out:st={top / fps:.6f}:d={max(1, pts[-1][0] - top) / fps:.6f}")
+    return out
+
+
+def lumetri_cube(lum: Lumetri, folder: Path) -> Path:
+    """The colour match as a 1D .cube (each channel on its own: the Lumetri model is a gain per channel
+    in linear light), written once per look."""
+    from setcut.colour_match import apply
+
+    name = hashlib.sha256(repr((lum.temperature, lum.tint, lum.exposure, LUT_SIZE)).encode()).hexdigest()[:12]
+    path = folder / f"match-{name}.cube"
+    if not path.is_file():
+        x = np.linspace(0.0, 1.0, LUT_SIZE)
+        rgb = apply(np.stack([x, x, x], axis=1)[None], lum)[0]
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")  # posters run in threads
+        tmp.write_text(f"LUT_1D_SIZE {LUT_SIZE}\n" + "\n".join(f"{r:.6f} {g:.6f} {b:.6f}" for r, g, b in rgb) + "\n")
+        os.replace(tmp, path)
+    return path
+
+
+def _esc(path: Path) -> str:
+    return str(path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+
+
+def colour(look: Look | None, folder: Path) -> list[str]:
+    out = []
+    if look is not None and look.lut is not None:
+        out.append(f"lut3d=file='{_esc(look.lut)}'")
+    if look is not None and look.lumetri is not None:
+        out.append(f"lut1d=file='{_esc(lumetri_cube(look.lumetri, folder))}'")
+    return out
+
+
+def is_still(media: Media) -> bool:
+    return media.path.lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff"))
+
+
+def scaled_size(seq: ExportSequence, k: float = 1.0) -> tuple[int, int]:
+    """The sequence's frame size times `k`, in even pixels."""
+    if k == 1.0:
+        return seq.width, seq.height
+    return max(2, 2 * round(seq.width * k / 2)), max(2, 2 * round(seq.height * k / 2))
+
+
+def item_input(item: ClipItem, media: Media, seq: ExportSequence, frames: int, off: int = 0) -> list[str]:
+    """The ffmpeg input arguments for `frames` of the item from its frame `off`."""
+    fps = seq_fps(seq.rate)
+    if is_still(media):
+        return ["-loop", "1", "-framerate", rate_str(seq), "-t", f"{frames / fps + 0.5:.6f}", "-i", media.path]
+    start = (item.src_in + off) / fps
+    return ["-hwaccel", "videotoolbox", "-ss", f"{start:.6f}", "-t", f"{frames / fps + 1.0:.6f}", "-i", media.path]
+
+
+def item_graph(item: ClipItem, media: Media, seq: ExportSequence, look: Look | None, frames: int, folder: Path,
+               src: str, out: str, off: int = 0, k: float = 1.0) -> str:
+    """Filtergraph lines from the item's decoded input `[src]` to `[out]`: `frames` frames of finished
+    picture (from the item's frame `off` on), `k` times the sequence's frame size (geometry)."""
+    fps = seq_fps(seq.rate)
+    tag = out.strip("[]")
+    pre = ["setpts=PTS-STARTPTS", f"fps={rate_str(seq)}", f"tpad=stop_mode=clone:stop={frames}",
+           f"trim=end_frame={frames}", "setpts=PTS-STARTPTS"]
+    w, h = scaled_size(seq, k)
+    sc, ov = geometry(item, media, w, h, off, k)
+    post = colour(look, folder)
+    if off == 0:
+        post += fades(item, fps)
+    post += ["format=yuv420p", "setsar=1"]
+    return (f"{src}{','.join(pre)},{sc}[{tag}s];"
+            f"color=c=black:s={w}x{h}:r={rate_str(seq)},trim=end_frame={frames}[{tag}b];"
+            f"[{tag}b][{tag}s]{ov},{','.join(post)}{out}")
+
+
+# -- the timeline as pieces -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Piece:
+    start: int
+    end: int
+    item: ClipItem | None  # None: black
+
+
+def pieces(seq: ExportSequence) -> list[_Piece]:
+    """V1 from frame 0 to the end: its items, and black wherever it is empty."""
+    items = sorted(seq.video[0] if seq.video else [], key=lambda i: i.start)
+    out: list[_Piece] = []
+    at = 0
+    for it in items:
+        a, b = max(it.start, at), min(it.end, seq.duration)
+        if a > at:
+            out.append(_Piece(at, a, None))
+        if b > a:
+            # an item cut short at its head (overlap) starts later in its file
+            shifted = it if a == it.start else it.model_copy(update={"start": a, "src_in": it.src_in + (a - it.start)})
+            out.append(_Piece(a, b, shifted))
+            at = b
+    if at < seq.duration:
+        out.append(_Piece(at, seq.duration, None))
+    return out
+
+
+# -- encoders and running ffmpeg ------------------------------------------------
+
+
+def encoder_args(codec: str, software: bool, seq: ExportSequence) -> tuple[str, list[str]]:
+    fps = seq_fps(seq.rate)
+    bits = seq.width * seq.height * fps * (0.25 if codec == "h264" else 0.15)
+    rate = f"{max(4, round(bits / 1e6))}M"
+    if codec == "hevc":
+        if software:
+            return "libx265", ["-c:v", "libx265", "-preset", "medium", "-crf", "20", "-tag:v", "hvc1"]
+        return "hevc_videotoolbox", ["-c:v", "hevc_videotoolbox", "-b:v", rate, "-tag:v", "hvc1"]
+    if software:
+        return "libx264", ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high"]
+    return "h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", rate, "-profile:v", "high"]
+
+
+def run(cmd: list[str], cancel: Callable[[], bool] | None = None, on_frame: Callable[[int], None] | None = None,
+        cwd: Path | None = None) -> None:
+    """ffmpeg with `-progress`: `on_frame(frames done)`; killed (RenderCancelled) when `cancel()` says so."""
+    full = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *cmd]
+    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd)
+    tail: deque[str] = deque(maxlen=30)
+
+    def drain() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            tail.append(line.rstrip())
+
+    t = threading.Thread(target=drain, daemon=True)
+    t.start()
+    stop = threading.Event()
+
+    def watch() -> None:
+        while not stop.wait(0.2):
+            if cancel is not None and cancel():
+                proc.kill()
+                return
+
+    w = threading.Thread(target=watch, daemon=True)
+    w.start()
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            key, _, val = line.strip().partition("=")
+            if key == "frame" and on_frame is not None:
+                try:
+                    on_frame(int(val))
+                except ValueError:
+                    pass
+        rc = proc.wait()
+    finally:
+        stop.set()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        t.join(timeout=2)
+    if cancel is not None and cancel():
+        raise RenderCancelled()
+    if rc != 0:
+        raise RenderFailed("\n".join(tail))
+
+
+# -- the render -------------------------------------------------------------------
+
+
+Looks = Callable[[ClipItem], Look | None]
+
+
+def _chunk_cmd(seq: ExportSequence, chunk: list[_Piece], looks: Looks, media: dict[str, Media], folder: Path,
+               out: Path, enc: list[str]) -> list[str]:
+    inputs: list[str] = []
+    graph: list[str] = []
+    labels: list[str] = []
+    k = 0
+    for j, p in enumerate(chunk):
+        n = p.end - p.start
+        if p.item is None or p.item.media_id not in media:
+            graph.append(f"color=c=black:s={seq.width}x{seq.height}:r={rate_str(seq)},trim=end_frame={n},"
+                         f"setpts=PTS-STARTPTS,format=yuv420p,setsar=1[p{j}]")
+        else:
+            m = media[p.item.media_id]
+            inputs += item_input(p.item, m, seq, n)
+            graph.append(item_graph(p.item, m, seq, looks(p.item), n, folder, f"[{k}:v]", f"[p{j}]"))
+            k += 1
+        labels.append(f"[p{j}]")
+    graph.append(f"{''.join(labels)}concat=n={len(chunk)}:v=1:a=0[out]")
+    script = out.with_suffix(".filter")
+    script.write_text(";\n".join(graph))
+    total = sum(p.end - p.start for p in chunk)
+    num = seq.rate.timebase * 1000 if seq.rate.ntsc else seq.rate.timebase
+    return [*inputs, "-/filter_complex", str(script), "-map", "[out]", "-frames:v", str(total), "-an",
+            "-r", rate_str(seq), "-video_track_timescale", str(num), *enc, "-pix_fmt", "yuv420p", str(out)]
+
+
+def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h264", trim_db: float = 0.0,
+               cancel: Callable[[], bool] | None = None, progress: Callable[[float, str], None] | None = None,
+               lut_folder: Path | None = None, software: bool = False) -> RenderResult:
+    """Render `seq` to `dest` (.mp4). `looks(item)`: the item's colour. Writes `dest` only when whole."""
+    began = time.monotonic()
+    media = {m.id: m for m in seq.media}
+    parts = pieces(seq)
+    chunks = [parts[i: i + CHUNK_ITEMS] for i in range(0, len(parts), CHUNK_ITEMS)]
+    total = max(1, seq.duration)
+    work = Path(tempfile.mkdtemp(prefix="multicut-render-", dir=str(dest.parent)))
+    folder = lut_folder or work
+    notes: list[str] = []
+    done = 0
+    say = progress or (lambda f, m: None)
+    name, enc = encoder_args(codec, software, seq)
+    try:
+        files: list[Path] = []
+        for i, chunk in enumerate(chunks):
+            out = work / f"part-{i:04d}.mp4"
+            frames = sum(p.end - p.start for p in chunk)
+
+            def tick(n: int, base=done) -> None:
+                say(0.85 * min(1.0, (base + n) / total), "Rendering the picture")
+
+            try:
+                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc), cancel, tick)
+            except RenderFailed as exc:
+                if software:
+                    raise
+                log.warning("hardware encode failed, using software: %s", exc)
+                notes.append("This Mac's video encoder couldn't make it, so it was made in software (slower).")
+                software = True
+                name, enc = encoder_args(codec, True, seq)
+                run(_chunk_cmd(seq, chunk, looks, media, folder, out, enc), cancel, tick)
+            files.append(out)
+            done += frames
+        say(0.86, "Mixing the sound")
+        wav = write_mix(seq, work / "mix.wav", trim_db, cancel=cancel,
+                        progress=lambda f: say(0.86 + 0.1 * f, "Mixing the sound"))
+        listing = work / "parts.txt"
+        listing.write_text("".join(f"file '{f.name}'\n" for f in files))
+        part = dest.with_name(dest.name + ".part.mp4")
+        say(0.96, "Saving the file")
+        # run inside the work folder and name the list relatively: the concat demuxer reads its entries as
+        # URLs, so a "#" in the project's folder name would cut the path short
+        run(["-f", "concat", "-safe", "0", "-i", listing.name, "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", str(part)],
+            cancel, cwd=work)
+        os.replace(part, dest)
+    except BaseException:
+        for p in (dest.with_name(dest.name + ".part.mp4"),):
+            p.unlink(missing_ok=True)
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    say(1.0, "Done")
+    return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
+
+
+# -- one frame (posters) ----------------------------------------------------------
+
+
+def item_at(seq: ExportSequence, frame: int) -> ClipItem | None:
+    return next((i for i in (seq.video[0] if seq.video else []) if i.start <= frame < i.end), None)
+
+
+def frame_command(seq: ExportSequence, frame: int, looks: Looks, folder: Path, out: Path,
+                  width: int | None = None) -> list[str] | None:
+    """ffmpeg arguments writing sequence frame `frame` as an image to `out` (drawn `width` px wide:
+    composed at that size, not drawn full size and shrunk); None where V1 is empty."""
+    item = item_at(seq, frame)
+    media = {m.id: m for m in seq.media}
+    if item is None or item.media_id not in media:
+        return None
+    m = media[item.media_id]
+    off = frame - item.start
+    k = width / seq.width if width and width < seq.width else 1.0
+    graph = item_graph(item, m, seq, looks(item), 1, folder, "[0:v]", "[out]", off, k)
+    args = item_input(item, m, seq, 1, 0 if is_still(m) else off)
+    return [*args, "-filter_complex", graph, "-map", "[out]", "-frames:v", "1", "-q:v", "2", str(out)]
+
+
+def fraction(rate: str) -> Fraction:
+    return Fraction(rate)
+
+
+def project_looks(project) -> Looks:
+    """Each item's look in a project: its recording's log / HDR LUT (as its proxy has it) and the item's
+    own colour match."""
+    from setcut.media.color import lut_for
+
+    recs = {r.id: r for c in project.cameras for r in c.recordings}
+    cache: dict[str, Path | None] = {}
+
+    def look(item: ClipItem) -> Look | None:
+        rec = recs.get(item.rec_id or "")
+        lut = None
+        if rec is not None and rec.media:
+            profile = rec.color_override or rec.media[0].color_profile
+            if profile not in cache:
+                try:
+                    cache[profile] = lut_for(profile)
+                except Exception:  # noqa: BLE001 - no LUT: the picture as filmed
+                    cache[profile] = None
+            lut = cache[profile]
+        if lut is None and item.lumetri is None:
+            return None
+        return Look(lut=lut, lumetri=item.lumetri)
+
+    return look

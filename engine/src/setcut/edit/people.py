@@ -4,8 +4,11 @@ On demand only (a camera framed "Follow the DJ"). One ffmpeg pipe decodes the pr
 640 px wide (the proxy's own aspect), RGBA; Apple Vision's human-rectangles request (upper
 body only) finds the people in each frame. Sample i is recording time i / RATE (proxy time =
 recording time). Boxes are fractions of the picture: `x` is the box centre across (0 = left
-edge), `w` / `h` its width and height. Vision is imported lazily, inside `detect`, so the module
-imports anywhere and tests replace `detect` without it.
+edge), `y` down (0 = top), `w` / `h` its width and height. In the same pass Vision's face-rectangles
+and body-pose requests find heads: each box takes the centre of the face inside it (`fx`, `fy`),
+else of its body pose's head points (nose, eyes, ears; the neck at worst), so the vertical window
+can follow the face rather than the torso. Boxes saved before carry None for those. Vision is
+imported lazily, inside `detect`, so the module imports anywhere and tests replace `detect` without it.
 """
 from __future__ import annotations
 
@@ -20,13 +23,14 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, model_serializer
 
 from setcut.media.ffmpeg import FFmpegError, run_ffprobe
 
 log = logging.getLogger(__name__)
 
 RATE = 4.0  # frames (= samples) per second of recording time
+POSE_CONF = 0.3  # a body-pose head point at least this sure counts
 W = 640  # decode width in px; the height keeps the proxy's aspect
 
 ProgressFn = Callable[[float, str], None]
@@ -37,6 +41,33 @@ class Box(BaseModel):
     w: float  # width, fraction of the picture width
     h: float  # height, fraction of the picture height
     conf: float
+    y: float | None = None  # centre down the picture, 0 = top (None: found before it was kept)
+    fx: float | None = None  # the head's centre across (face, else body pose), None = not found
+    fy: float | None = None  # ... and down
+
+    @model_serializer(mode="wrap")
+    def _no_unfound(self, handler):
+        """y / fx / fy left out when not found: the boxes read as they did before they existed."""
+        return {k: v for k, v in handler(self).items() if not (k in ("y", "fx", "fy") and v is None)}
+
+
+def attach_heads(boxes: list[Box], heads: list[tuple[float, float]]) -> list[Box]:
+    """Each box with the centre (x, y top-down) of the first head inside it, nearest its top-middle
+    first; a head is given to one box only. Pure: `detect` feeds it Vision's faces, then body poses."""
+    left = list(heads)
+    out = list(boxes)
+    for i in sorted(range(len(boxes)), key=lambda i: -boxes[i].w * boxes[i].h):  # the largest (the DJ) chooses first
+        b = boxes[i]
+        if b.fx is not None:
+            continue
+        top = (b.y if b.y is not None else 0.5) - b.h / 2
+        inside = [hd for hd in left if abs(hd[0] - b.x) <= b.w / 2 + 1e-9
+                  and (b.y is None or top - 0.05 <= hd[1] <= b.y + b.h / 2)]
+        if inside:
+            hd = min(inside, key=lambda hd: abs(hd[0] - b.x) + abs(hd[1] - top))
+            left.remove(hd)
+            out[i] = b.model_copy(update={"fx": round(hd[0], 4), "fy": round(hd[1], 4)})
+    return out
 
 
 class PeopleAnalysis(BaseModel):
@@ -103,16 +134,43 @@ def detect(frame_rgba: np.ndarray) -> list[Box]:
                                    provider, None, False, Quartz.kCGRenderingIntentDefault)
         req = Vision.VNDetectHumanRectanglesRequest.alloc().init()
         req.setUpperBodyOnly_(True)
+        faces = Vision.VNDetectFaceRectanglesRequest.alloc().init()
+        pose = Vision.VNDetectHumanBodyPoseRequest.alloc().init()
         handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(img, None)
-        ok, err = handler.performRequests_error_([req], None)
+        ok, err = handler.performRequests_error_([req, faces, pose], None)
         if not ok:
             raise RuntimeError(f"Vision failed: {err}")
         out = []
         for r in req.results() or []:
             bb = r.boundingBox()  # normalised, origin bottom-left
             out.append(Box(x=round(bb.origin.x + bb.size.width / 2, 4), w=round(bb.size.width, 4),
-                           h=round(bb.size.height, 4), conf=round(float(r.confidence()), 3)))
-        return out
+                           h=round(bb.size.height, 4), conf=round(float(r.confidence()), 3),
+                           y=round(1.0 - (bb.origin.y + bb.size.height / 2), 4)))
+        heads = []
+        for f in faces.results() or []:
+            bb = f.boundingBox()
+            heads.append((bb.origin.x + bb.size.width / 2, 1.0 - (bb.origin.y + bb.size.height / 2)))
+        names = [getattr(Vision, n, None) for n in (
+            "VNHumanBodyPoseObservationJointNameNose", "VNHumanBodyPoseObservationJointNameLeftEye",
+            "VNHumanBodyPoseObservationJointNameRightEye", "VNHumanBodyPoseObservationJointNameLeftEar",
+            "VNHumanBodyPoseObservationJointNameRightEar", "VNHumanBodyPoseObservationJointNameNeck")]
+        poses = []
+        for p in pose.results() or []:
+            pts = []
+            for n in (n for n in names if n is not None):
+                try:
+                    got = p.recognizedPointForJointName_error_(n, None)
+                except Exception:  # noqa: BLE001 - a pose point Vision cannot give is a head not found, never a failed job
+                    continue
+                pt = got[0] if isinstance(got, tuple) else got
+                if pt is not None and float(pt.confidence()) >= POSE_CONF:
+                    loc = pt.location()
+                    pts.append((float(loc.x), 1.0 - float(loc.y)))
+                    if len(pts) >= 3:
+                        break
+            if pts:
+                poses.append((sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)))
+        return attach_heads(attach_heads(out, heads), poses)
 
 
 # -- decode -----------------------------------------------------------------------------------

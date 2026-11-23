@@ -122,7 +122,7 @@ def test_video_if_needed_requeues_when_proxy_replaced(client, tmp_path):
     svc = client.app.state.services
     pdir = client.app.state.store.project_dir(pid)
     wait_for(lambda: load_video(pdir, rec["id"], rec["proxy_path"]), "first analysis")
-    wait_for(lambda: all(j["status"] == "done" for j in _video_jobs(client, pid)), "idle")
+    wait_for(lambda: client.app.state.jobs.settled(pid, ("video",)), "idle")
     assert svc.video_if_needed(pid) == []  # current: nothing to do
     future = os.stat(rec["proxy_path"]).st_mtime + 10
     os.utime(rec["proxy_path"], (future, future))

@@ -1,0 +1,200 @@
+// node --test test/  (npm test): the runtime pack, both sides. The app's (src/runtime.js): the manifest is
+// checked, the download is streamed and hashed (a fake fetch, no network), a damaged one is refused, it is
+// unpacked into runtime/<key>/ (real tar, temp folders), reused, and older packs removed. The build's
+// (scripts/runtime-pack.js): the key, the archive and engine.json, and a published manifest reused as is.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const rt = require("../src/runtime.js");
+const packer = require("../scripts/runtime-pack.js");
+
+const KEY = "0123456789abcdef";
+const URL_OF = (key) => `https://github.com/Aaron-Wickham/multicut-releases/releases/download/runtime-${key}/multicut-runtime-${key}.tar.gz`;
+const tmp = (t, name) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), `multicut-${name}-`));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+};
+const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+
+/** A .tar.gz laid out like a pack (engine/multicut-engine, models/, bin/), made with the Mac's tar. */
+function makePack(t, { withEngine = true } = {}) {
+  const src = tmp(t, "packsrc");
+  fs.mkdirSync(path.join(src, "engine"));
+  fs.mkdirSync(path.join(src, "models"));
+  fs.mkdirSync(path.join(src, "bin"));
+  if (withEngine) fs.writeFileSync(path.join(src, "engine", "multicut-engine"), "#!/bin/sh\necho engine\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(src, "models", ".complete"), "");
+  fs.writeFileSync(path.join(src, "models", "weights.bin"), crypto.randomBytes(8000)); // several chunks of download
+  fs.writeFileSync(path.join(src, "bin", "ffmpeg"), "ff");
+  const out = path.join(tmp(t, "packout"), "pack.tar.gz");
+  const r = spawnSync("/usr/bin/tar", ["-czf", out, "-C", src, "engine", "models", "bin"]);
+  assert.equal(r.status, 0, String(r.stderr));
+  return fs.readFileSync(out);
+}
+
+/** A fetch that answers `body` in small chunks (or `status`, or throws), and counts its calls. */
+function fakeFetch(body, { status = 200, fail = null, length = true } = {}) {
+  const f = async (url) => {
+    f.calls.push(url);
+    if (fail) throw fail;
+    const chunks = [];
+    for (let i = 0; i < body.length; i += 1000) chunks.push(body.subarray(i, i + 1000));
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (h) => (h === "content-length" && length ? String(body.length) : null) },
+      body: (async function* () {
+        for (const c of chunks) yield new Uint8Array(c);
+      })(),
+    };
+  };
+  f.calls = [];
+  return f;
+}
+
+const manifest = (buf, key = KEY) => ({ key, url: URL_OF(key), sha256: sha(buf), size: buf.length });
+
+test("only a pack in MultiCut's releases, with a key and a SHA-256, is accepted", () => {
+  const good = { key: KEY, url: URL_OF(KEY), sha256: "a".repeat(64), size: 10 };
+  assert.deepEqual(rt.checkManifest(good), good);
+  for (const bad of [null, { ...good, key: "../x" }, { ...good, sha256: "abc" }, { ...good, url: "https://example.com/x.tar.gz" }, { ...good, url: URL_OF(KEY).replace("https", "http") }]) {
+    assert.throws(() => rt.checkManifest(bad), (e) => e.code === "manifest");
+  }
+});
+
+test("first launch: downloaded with progress, checked, unpacked into runtime/<key>/; then reused", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  const fetchImpl = fakeFetch(buf);
+  const seen = [];
+  const dir = await rt.ensureRuntime(manifest(buf), { root, fetchImpl, onProgress: (p) => seen.push(p) });
+  assert.equal(dir, path.join(root, KEY));
+  assert.ok(fs.statSync(path.join(dir, "engine", "multicut-engine")).isFile());
+  assert.equal(fs.readFileSync(path.join(dir, ".complete"), "utf8").trim(), sha(buf));
+  assert.ok(rt.installed(root, KEY, sha(buf)));
+  const downloads = seen.filter((p) => p.phase === "download");
+  assert.ok(downloads.length >= 2);
+  assert.deepEqual(downloads.at(-1), { phase: "download", received: buf.length, total: buf.length });
+  assert.ok(seen.some((p) => p.phase === "unpack"));
+  assert.deepEqual(fs.readdirSync(root), [KEY], "no archive or half-made folder left behind");
+  // the next launch: nothing fetched
+  await rt.ensureRuntime(manifest(buf), { root, fetchImpl });
+  assert.equal(fetchImpl.calls.length, 1);
+});
+
+test("a damaged download is refused, nothing is kept, and a try again works", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  const damaged = Buffer.from(buf);
+  damaged[damaged.length - 5] ^= 0xff;
+  await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl: fakeFetch(damaged) }), (e) => e.code === "damaged");
+  assert.deepEqual(fs.readdirSync(root), []);
+  assert.equal(rt.installed(root, KEY, sha(buf)), false);
+  await rt.ensureRuntime(manifest(buf), { root, fetchImpl: fakeFetch(buf) });
+  assert.ok(rt.installed(root, KEY, sha(buf)));
+});
+
+test("no network, a missing release, a pack without an engine: each fails plainly, with nothing half-made", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  const offline = rt.ensureRuntime(manifest(buf), { root, fetchImpl: fakeFetch(buf, { fail: new TypeError("fetch failed") }) });
+  await assert.rejects(offline, (e) => e.code === "network");
+  await assert.rejects(rt.ensureRuntime(manifest(buf), { root, fetchImpl: fakeFetch(buf, { status: 404 }) }), (e) => e.code === "http" && e.status === 404);
+  const empty = makePack(t, { withEngine: false });
+  await assert.rejects(rt.ensureRuntime(manifest(empty), { root, fetchImpl: fakeFetch(empty) }), (e) => e.code === "unpack");
+  const failing = rt.ensureRuntime(manifest(buf), { root, fetchImpl: fakeFetch(buf), extract: async () => { throw new Error("tar: Error opening archive"); } });
+  await assert.rejects(failing, (e) => e.code === "unpack");
+  assert.deepEqual(fs.readdirSync(root), []);
+  assert.match(rt.describeFailure({ code: "network" }, { size: 640e6 }), /640 MB.*internet connection, then try again/);
+  assert.match(rt.describeFailure({ code: "http", status: 404 }, {}), /answered 404/);
+  assert.match(rt.describeFailure({ code: "damaged" }, {}), /damaged/);
+  assert.match(rt.describeFailure({ code: "space" }, { size: 640e6 }), /about 1600 MB/);
+});
+
+test("a pack that wasn't finished (no .complete, another archive's SHA-256) is made again", async (t) => {
+  const buf = makePack(t);
+  const root = path.join(tmp(t, "root"), "runtime");
+  fs.mkdirSync(path.join(root, KEY, "engine"), { recursive: true });
+  fs.writeFileSync(path.join(root, KEY, "engine", "multicut-engine"), "old");
+  fs.writeFileSync(path.join(root, KEY, ".complete"), "b".repeat(64));
+  const fetchImpl = fakeFetch(buf);
+  await rt.ensureRuntime(manifest(buf), { root, fetchImpl });
+  assert.equal(fetchImpl.calls.length, 1);
+  assert.match(fs.readFileSync(path.join(root, KEY, "engine", "multicut-engine"), "utf8"), /echo engine/);
+});
+
+test("a new key downloads its own pack; older packs and leftovers are removed, nothing else", async (t) => {
+  const root = tmp(t, "root");
+  for (const name of ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", ".bbbbbbbbbbbbbbbb.unpack-x1", "cccccccccccccccc.tar.gz.part", "notes.txt"]) {
+    fs.mkdirSync(path.join(root, name));
+  }
+  assert.deepEqual(rt.pruneOld(root, "bbbbbbbbbbbbbbbb").sort(), [".bbbbbbbbbbbbbbbb.unpack-x1", "aaaaaaaaaaaaaaaa", "cccccccccccccccc.tar.gz.part"]);
+  assert.deepEqual(fs.readdirSync(root).sort(), ["bbbbbbbbbbbbbbbb", "notes.txt"]);
+  assert.deepEqual(rt.pruneOld(path.join(root, "none"), "x"), []);
+});
+
+test("the starting window's words", () => {
+  assert.deepEqual(rt.progressText({ phase: "download", received: 120e6, total: 640e6 }), { text: "Downloading MultiCut's engine: 120 of 640 MB", fraction: 0.1875 });
+  assert.deepEqual(rt.progressText({ phase: "download", received: 5e6, total: null }), { text: "Downloading MultiCut's engine: 5 MB", fraction: null });
+  assert.equal(rt.progressText({ phase: "unpack" }).fraction, null);
+});
+
+// ---- the build side --------------------------------------------------------------------------------------
+
+test("the key: build-engine.sh's engine key plus the models and ffmpeg scripts, 16 hex characters", () => {
+  const revs = "1111\n2222\n3333\n4444\n";
+  // the same as `git rev-parse … | shasum` in build-engine.sh
+  assert.equal(packer.engineKey(revs), crypto.createHash("sha1").update(revs).digest("hex"));
+  const k = packer.packKey(revs, "5555\n6666\n");
+  assert.match(k, /^[0-9a-f]{16}$/);
+  assert.equal(packer.packKey(revs, "5555\n6666\n"), k, "the same inputs, the same key");
+  assert.notEqual(packer.packKey("1111\n2222\n3333\n9999\n", "5555\n6666\n"), k, "an engine change is a new key");
+  assert.notEqual(packer.packKey(revs, "5555\n7777\n"), k, "new weights or ffmpeg too");
+  assert.equal(packer.assetUrl(k), URL_OF(k));
+  assert.doesNotThrow(() => rt.checkManifest(packer.manifestFor({ key: k, sha256: "c".repeat(64), size: 1 })));
+});
+
+function fakeBuild(t) {
+  const build = tmp(t, "build");
+  for (const [f, body] of [["engine/multicut-engine", "#!/bin/sh\n"], ["models/.complete", ""], ["bin/ffmpeg", "ff"]]) {
+    fs.mkdirSync(path.dirname(path.join(build, f)), { recursive: true });
+    fs.writeFileSync(path.join(build, f), body);
+  }
+  return build;
+}
+
+test("pack: one archive of engine, models and bin, its manifest, and engine.json for the small installer", async (t) => {
+  const build = fakeBuild(t);
+  const { manifest: m, archive, reused } = packer.pack({ build, key: KEY });
+  assert.equal(reused, false);
+  assert.equal(m.sha256, sha(fs.readFileSync(archive)));
+  assert.equal(m.size, fs.statSync(archive).size);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(build, "engine.json"), "utf8")), { mode: "runtime", runtime: m });
+  // what the app unpacks is what was packed
+  const root = tmp(t, "root");
+  const buf = fs.readFileSync(archive);
+  const dir = await rt.ensureRuntime(m, { root, fetchImpl: fakeFetch(buf) });
+  assert.ok(fs.existsSync(path.join(dir, "bin", "ffmpeg")));
+  // built again with the same key: the same archive, not a new one with another hash
+  const again = packer.pack({ build, key: KEY });
+  assert.equal(again.reused, true);
+  assert.equal(again.manifest.sha256, m.sha256);
+});
+
+test("pack: a published manifest is used as it is, with no archive made; missing parts stop the build", (t) => {
+  const build = tmp(t, "build");
+  const published = packer.manifestFor({ key: KEY, sha256: "d".repeat(64), size: 640e6 });
+  fs.mkdirSync(path.join(build, "runtime", KEY), { recursive: true });
+  fs.writeFileSync(path.join(build, "runtime", KEY, "runtime.json"), JSON.stringify(published));
+  const r = packer.pack({ build, key: KEY });
+  assert.deepEqual(r, { manifest: published, archive: null, reused: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(build, "engine.json"), "utf8")).runtime, published);
+  assert.throws(() => packer.pack({ build: tmp(t, "empty"), key: KEY }), /build\/engine\/multicut-engine is missing/);
+  assert.throws(() => packer.pack({ build, key: "nope" }), /not a runtime key/);
+});

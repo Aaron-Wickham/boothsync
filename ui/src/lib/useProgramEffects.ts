@@ -42,6 +42,23 @@ interface TileState {
   scale: number;
   offset: number;
   centre: number | null;
+  x: number;
+  y: number;
+  flash: number;
+}
+
+/** A white fade over the picture without another element: grey it out (contrast) and lift it to white (brightness). */
+export const flashFilter = (f: number): string => (f > 0 ? `contrast(${(1 - f).toFixed(3)}) brightness(${(1 + f).toFixed(3)})` : "");
+
+/**
+ * The picture's transform for a zoom `s` with the window's centre at (x, y) (fractions of the picture) and
+ * the box's transform-origin in the middle: a point p lands at 0.5 + s (p − c), so the box moves by s (0.5 − c).
+ */
+export function windowTransform(s: number, x = 0.5, y = 0.5): string {
+  if (Math.abs(x - 0.5) < 1e-9 && Math.abs(y - 0.5) < 1e-9) return `scale(${s})`;
+  const tx = +(s * (0.5 - x) * 100).toFixed(4);
+  const ty = +(s * (0.5 - y) * 100).toFixed(4);
+  return `translate(${tx}%, ${ty}%) scale(${s})`;
 }
 
 export class ProgramFx {
@@ -96,10 +113,15 @@ export class ProgramFx {
     const was = this.written.get(id);
     const offset = fr?.offset ?? 0;
     const centre = fr?.centre ?? null;
-    if (was && was.scale === f.scale && was.offset === offset && was.centre === centre) return;
-    parts.box.style.transform = fr ? `translateX(${offset * 100}%) scale(${f.scale})` : `scale(${f.scale})`;
+    // a clip's 9:16 window places itself (fr); the set's picture follows the event's window (aim, pan, whip)
+    const x = fr ? 0.5 : (f.x ?? 0.5);
+    const y = fr ? 0.5 : (f.y ?? 0.5);
+    const flash = f.flash ?? 0;
+    if (was && was.scale === f.scale && was.offset === offset && was.centre === centre && was.x === x && was.y === y && was.flash === flash) return;
+    parts.box.style.transform = fr ? `translateX(${offset * 100}%) scale(${f.scale})` : windowTransform(f.scale, x, y);
     parts.box.style.transformOrigin = centre === null ? "" : `${centre * 100}% 50%`;
-    this.written.set(id, { scale: f.scale, offset, centre });
+    if (flash !== (was?.flash ?? 0)) parts.box.style.filter = flashFilter(flash);
+    this.written.set(id, { scale: f.scale, offset, centre, x, y, flash });
   }
 }
 

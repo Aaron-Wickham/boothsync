@@ -113,11 +113,12 @@ def test_place_never_clobbers_a_decision_made_while_it_ran(tmp_path, monkeypatch
         jobs.shutdown()
 
 
-def test_cancelling_a_queued_proxy_whose_chain_submits_place_does_not_deadlock(tmp_path, monkeypatch):
-    # submit_proxy cancels the queued proxy under its submit lock; JobQueue.cancel runs the
-    # proxy's done-callbacks inline: proxy_finished -> _after_proxies -> sync_recordings ->
-    # _place_after. When the batch's sync jobs are already terminal (a camera with no audio
-    # returns at once), on_done fires inline too and submit_place must not need that lock.
+def test_sync_and_place_do_not_wait_for_a_queued_proxy_and_cancelling_it_does_not_deadlock(tmp_path, monkeypatch):
+    # Sync no longer hangs off the proxies (it reads the originals' audio): with the proxy still
+    # queued behind other work, the recording's sync batch runs and its place job is there. When
+    # the batch's sync jobs are already terminal (a camera with no audio returns at once), on_done
+    # fires inline and submit_place must not need the proxy submit lock; submit_proxy cancelling
+    # the queued proxy (its done-callbacks run inline) must not deadlock either.
     import threading
 
     import numpy as np
@@ -150,14 +151,17 @@ def test_cancelling_a_queued_proxy_whose_chain_submits_place_does_not_deadlock(t
         assert jobs.wait(finished.id, 10)
         monkeypatch.setattr(svc, "submit_sync", lambda pid, rid: finished)  # already terminal
 
-        blocker = jobs.submit("import", p.id, None, lambda progress: release.wait(10))
-        svc._queue_proxies(p.id, [p.cameras[0].recordings[0]])  # queued behind the blocker
+        blocker = jobs.submit("proxy", p.id, None, lambda progress: release.wait(10))
+        first = svc.submit_proxy(p.id, "r1")  # queued behind the blocker
+        assert svc._sync_missing(p.id, ["r1"]) == [finished]
+        assert any(j.kind == "place" and j.target == "c" for j in jobs.list(p.id))  # no proxy needed
+        assert jobs.get(first.id).status == "queued"
 
         t = threading.Thread(target=svc.submit_proxy, args=(p.id, "r1"), daemon=True)
         t.start()
         t.join(5)
         assert not t.is_alive(), "submit_proxy deadlocked on its own submit lock"
-        assert any(j.kind == "place" and j.target == "c" for j in jobs.list(p.id))
+        assert jobs.get(first.id).status == "cancelled"
         release.set()
         assert jobs.wait(blocker.id, 10)
     finally:

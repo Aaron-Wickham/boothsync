@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export type ToastOptions = { action?: { label: string; onClick: () => void }; ms?: number };
-type ToastFn = (msg: string, opts?: ToastOptions) => void;
+/** Shows a toast; the function it returns takes that toast away early (its Undo no longer fits what just happened). */
+type ToastFn = (msg: string, opts?: ToastOptions) => () => void;
 interface ToastItem extends ToastOptions {
   id: number;
   msg: string;
 }
 
-const ToastContext = createContext<ToastFn>(() => {});
+const ToastContext = createContext<ToastFn>(() => () => {});
 
 /** Shows a short message in the bottom right corner; outside a ToastProvider it does nothing. */
 export function useToast(): ToastFn {
@@ -25,16 +26,32 @@ function ToastView({ t, onDone }: { t: ToastItem; onDone: () => void }) {
     started.current = Date.now();
     timer.current = setTimeout(() => done.current(), left.current);
   }, []);
-  const pause = () => {
-    clearTimeout(timer.current);
-    left.current -= Date.now() - started.current;
+  // held while the pointer is over it or the keyboard is inside it (its Undo): either one keeps it up
+  const held = useRef({ hover: false, focus: false });
+  const hold = (why: "hover" | "focus", on: boolean) => {
+    const was = held.current.hover || held.current.focus;
+    held.current[why] = on;
+    const now = held.current.hover || held.current.focus;
+    if (now && !was) {
+      clearTimeout(timer.current);
+      left.current -= Date.now() - started.current;
+    } else if (!now && was) start();
   };
   useEffect(() => {
     start();
     return () => clearTimeout(timer.current);
   }, [start]);
   return (
-    <div className="toast" aria-atomic="true" onMouseEnter={pause} onMouseLeave={start}>
+    <div
+      className="toast"
+      aria-atomic="true"
+      onMouseEnter={() => hold("hover", true)}
+      onMouseLeave={() => hold("hover", false)}
+      onFocus={() => hold("focus", true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false);
+      }}
+    >
       <span className="toast-msg">{t.msg}</span>
       {t.action && (
         <button
@@ -83,6 +100,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const toast = useCallback<ToastFn>((msg, opts) => {
     const id = ++next.current;
     setToasts((ts) => [...ts, { id, msg, ...opts }].slice(-MAX_TOASTS));
+    return () => setToasts((ts) => (ts.some((t) => t.id === id) ? ts.filter((t) => t.id !== id) : ts));
   }, []);
   const remove = (id: number) => setToasts((ts) => ts.filter((t) => t.id !== id));
   // above whatever button row is in the corner now (measured as a toast shows, and as the window resizes)

@@ -288,6 +288,17 @@ describe("mapState", () => {
     const idle = st({ ...ready(), status: "stale" });
     expect(idle).toMatchObject({ head: "", note: { text: "Master changed.", action: "rerun" } });
   });
+  it("stale after an app update (same master): says MultiCut got better, never 'the new master'", () => {
+    const up = st({ ...ready(), status: "stale", stale_reason: "version", job_id: "a2", progress: 0.3 });
+    expect(up).toMatchObject({
+      phase: "stale",
+      staleNotice: "MultiCut got better at finding drops. Your drops and edits stay.",
+      staleProgress: "Re-analysing…",
+    });
+    expect(up.note?.text).not.toMatch(/master/);
+    const moved = st({ ...ready(), status: "stale", stale_reason: "master", job_id: "a2", progress: 0.3 });
+    expect(moved).toMatchObject({ staleProgress: "Analysing the new master…" });
+  });
   it("stale for another master path is analysing the new master", () => {
     expect(st({ status: "stale", job_id: "a2", progress: 0.2, message: "" })).toMatchObject({
       phase: "running", head: "Analysing… 20%", note: { text: "Analysing the new master." }, data: null,

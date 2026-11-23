@@ -70,6 +70,15 @@ def import_and_wait_proxies(client, pid, cam, paths):
     assert r.status_code == 200, r.text
     assert r.json()["kind"] == "import"
     wait_for(lambda: (recs := all_recs(project(client, pid))) and all(x["proxy_path"] for x in recs), "proxies")
+    # and the footage check each finished proxy queues: a proxy job reads done a moment before its done
+    # callback queues that check, and the check, once it lands, changes what an edit is made from
+    wait_for(lambda: client.app.state.jobs.settled(pid, ("import", "proxy", "video")), "footage checks")
+
+
+def wait_idle(client, pid, what="jobs"):
+    """Every job of the project terminal and their done callbacks run (whatever they queue is queued
+    and finished too): "every job reads done" alone can be seen just before a follow-up is queued."""
+    wait_for(lambda: client.app.state.jobs.settled(pid), what)
 
 
 def test_create_and_list_project(client, tmp_path):
@@ -191,6 +200,71 @@ def test_import_then_sync_runs_when_master_set(client, media):
     assert kinds() == {"import", "proxy", "sync", "place", "analyze", "video"}
 
 
+def test_sync_and_a_second_import_do_not_wait_for_proxies(client, media, tmp_path, monkeypatch):
+    # Sync reads only the originals' audio: its result is there while the recording's proxy is
+    # still encoding, and a second camera's import (and its sync) is not held up by the first
+    # camera's proxy jobs filling the default lane (audit S1: 16 of 18 minutes without a result).
+    from setcut.api import services as services_mod
+    from setcut.sync import service as sync_service
+
+    master, clip = media
+    audio = noise_bursts(12, 48000, seed=3)
+    clips = [clip] + [make_video(tmp_path, f"more{i}.mp4", seconds=3.0, audio=audio[(3 + i) * 48000 : (6 + i) * 48000])
+                      for i in range(3)]
+    release = threading.Event()
+    real = services_mod.make_proxy
+
+    def slow_proxy(rec, project_dir, progress):
+        while not release.wait(0.05):
+            progress(0.0, "Encoding proxy")  # still cancellable
+        return real(rec, project_dir, progress)
+
+    monkeypatch.setattr(services_mod, "make_proxy", slow_proxy)
+    pid = new_project(client)
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    jobs = lambda: client.get(f"/api/projects/{pid}/jobs").json()  # noqa: E731
+    try:
+        cam1 = new_camera(client, pid)
+        r = client.post(f"/api/projects/{pid}/cameras/{cam1}/files", json={"paths": [str(c) for c in clips[:3]]})
+        assert r.status_code == 200
+        wait_for(lambda: len(project(client, pid)["sync"]) == 3, "sync results while proxies encode")
+        wait_for(lambda: any(j["kind"] == "place" and j["status"] == "done" for j in jobs()), "place")
+        assert all(x["proxy_path"] is None for x in all_recs(project(client, pid)))
+        proxies = [j for j in jobs() if j["kind"] == "proxy"]
+        assert len(proxies) == 3 and all(j["status"] in ("queued", "running") for j in proxies)
+
+        # both default workers are busy with proxies: a second camera is still read and synced
+        cam2 = new_camera(client, pid)
+        r = client.post(f"/api/projects/{pid}/cameras/{cam2}/files", json={"paths": [str(clips[3])]})
+        imp = r.json()["id"]
+        wait_for(lambda: any(j["id"] == imp and j["status"] == "done" for j in jobs()), "second import")
+        wait_for(lambda: len(project(client, pid)["sync"]) == 4, "second camera's sync")
+        assert all(x["proxy_path"] is None for x in all_recs(project(client, pid)))
+        offsets = sorted(round(v["offset_s"]) for v in project(client, pid)["sync"].values())
+        assert offsets == [2, 3, 4, 5]
+        # nothing left to sync or place: the decoded master is let go (audit S4)
+        wait_for(lambda: not any(j["kind"] in ("sync", "place") and j["status"] in ("queued", "running")
+                                 for j in jobs()), "sync idle")
+        wait_for(lambda: sync_service._cache is None, "master cache released")
+    finally:
+        release.set()
+    wait_for(lambda: all(x["proxy_path"] for x in all_recs(project(client, pid))), "proxies")
+
+
+def test_process_recording_queues_proxy_and_sync_together(client, media, monkeypatch):
+    master, clip = media
+    pid = new_project(client)
+    cam = new_camera(client, pid)
+    import_and_wait_proxies(client, pid, cam, [clip])
+    (rec,) = all_recs(project(client, pid))
+    svc = client.app.state.services
+    svc.mutate(pid, lambda p: setattr(p.cameras[0].recordings[0], "proxy_path", None))
+    svc.mutate(pid, lambda p: setattr(p, "master_audio", __import__("setcut.media.probe", fromlist=["x"]).probe_file(master)))
+    out = client.post(f"/api/projects/{pid}/recordings/{rec['id']}/process").json()
+    assert sorted(j["kind"] for j in out) == ["proxy", "sync"]  # neither waits for the other
+    wait_for(lambda: project(client, pid)["sync"].get(rec["id"]), "sync result")
+
+
 def test_setting_master_after_import_triggers_sync(client, media):
     master, clip = media
     pid = new_project(client)
@@ -300,6 +374,31 @@ def test_waveform_points(client, media):
     r = client.get(f"/api/projects/{pid}/waveform", params={"source": rec["id"], "start": 0, "end": 3, "points": 20})
     assert r.status_code == 200 and len(r.json()["peaks"]) == 40
     assert client.get(f"/api/projects/{pid}/waveform", params={"source": "master", "start": 3, "end": 1}).status_code == 400
+
+
+def test_waveform_decode_never_pipes_stderr(tmp_path, monkeypatch):
+    # stdout is drained while nothing reads stderr: a pipe there fills (64 KB of warnings from a
+    # damaged file) and ffmpeg and the reader wait on each other for ever (audit S4)
+    import subprocess
+
+    from setcut.media import waveform
+
+    seen = {}
+    real = subprocess.Popen
+
+    def popen(cmd, **kw):
+        seen.update(kw)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(waveform.subprocess, "Popen", popen)
+    wav = make_wav(tmp_path, "w.wav", noise_bursts(2, 48000, seed=1))
+    assert len(peaks(wav, 0.0, 2.0, 10)) == 20
+    assert seen["stderr"] is not subprocess.PIPE and hasattr(seen["stderr"], "fileno")
+    from setcut.media.ffmpeg import FFmpegError
+
+    with pytest.raises(FFmpegError) as exc:
+        peaks(tmp_path / "missing.wav", 0.0, 1.0, 10)
+    assert "missing.wav" in str(exc.value)  # the error text still comes back
 
 
 def test_peaks_function_decodes_only_requested_range(tmp_path):
@@ -429,6 +528,7 @@ def _fake_run(returncode=0, stdout="", stderr="", raises=None, calls=None):
     ("files", 'choose file with prompt "Add camera footage" with multiple selections allowed'),
     ("folder", 'choose folder with prompt "Add camera folder"'),
     ("audio", 'choose file with prompt "Choose master audio" of type {"public.audio"}'),
+    ("history", 'choose file with prompt "Choose your DJ history" of type {"xml", "txt", "csv", "nml", "cue"}'),
 ])
 def test_pick_runs_osascript_and_returns_paths(client, monkeypatch, kind, needle):
     calls = []
@@ -613,3 +713,37 @@ def test_custom_role_rules(client):
     assert role("   ").status_code == 422
     assert client.patch(url, json={"motion": "gimbal"}).json()["motion"] == "gimbal"
     assert client.patch(url, json={"motion": "wobbly"}).status_code == 422
+
+
+@pytest.mark.parametrize("body", [
+    {"fps": {"num": 0, "den": 0}},
+    {"fps": {"num": 30, "den": 0}},
+    {"fps": {"num": 90000, "den": 1}},
+    {"fps": {"num": 287, "den": 10}},
+    {"width": -5},
+    {"height": 0},
+    {"width": 1921},
+])
+def test_settings_refuse_a_format_no_edit_can_be_built_at(client, body):
+    """A zero rate or size was saved as given, and every later edit and export call then failed."""
+    pid = client.post("/api/projects", json={"name": "Set"}).json()["id"]
+    before = client.get(f"/api/projects/{pid}").json()["settings"]
+    assert client.patch(f"/api/projects/{pid}/settings", json=body).status_code == 422
+    assert client.get(f"/api/projects/{pid}").json()["settings"] == before
+
+
+def test_settings_save_a_rate_as_its_standard_spelling(client):
+    pid = client.post("/api/projects", json={"name": "Set"}).json()["id"]
+    r = client.patch(f"/api/projects/{pid}/settings", json={"fps": {"num": 2997, "den": 100}})
+    assert r.status_code == 200
+    assert r.json()["settings"]["fps"] == {"num": 30000, "den": 1001}
+
+
+def test_a_damaged_project_file_is_a_readable_409_not_a_500(client):
+    pid = client.post("/api/projects", json={"name": "Set"}).json()["id"]
+    folder = next(p["folder"] for p in client.get("/api/projects").json() if p["id"] == pid)
+    (Path(folder) / "project.json").write_text("{bad", encoding="utf-8")
+    r = client.get(f"/api/projects/{pid}")
+    assert r.status_code == 409
+    assert r.json()["error"] == "project_unreadable"
+    assert client.patch(f"/api/projects/{pid}/settings", json={"width": 1920}).status_code == 409

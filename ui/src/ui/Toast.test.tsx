@@ -124,3 +124,67 @@ describe("Toast", () => {
     foot.remove();
   });
 });
+
+describe("Toast, keyboard and early dismissal", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("keyboard focus inside it pauses it, as hovering does; it goes on when focus leaves", () => {
+    render(
+      <ToastProvider>
+        <Demo ms={2000} onUndo={() => {}} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Fire" }));
+    act(() => vi.advanceTimersByTime(1500));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    act(() => undo.focus());
+    act(() => vi.advanceTimersByTime(10000));
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
+    // moving between its own buttons keeps it held
+    act(() => screen.getByRole("button", { name: "Dismiss" }).focus());
+    act(() => vi.advanceTimersByTime(10000));
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
+    act(() => screen.getByRole("button", { name: "Fire" }).focus());
+    act(() => vi.advanceTimersByTime(499));
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByText("Cut locked.")).toBeNull();
+  });
+
+  it("hover and focus together: it waits until both are gone", () => {
+    render(
+      <ToastProvider>
+        <Demo ms={1000} onUndo={() => {}} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Fire" }));
+    const toast = screen.getByText("Cut locked.").closest(".toast")!;
+    fireEvent.mouseEnter(toast);
+    act(() => screen.getByRole("button", { name: "Undo" }).focus());
+    fireEvent.mouseLeave(toast);
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.getByText("Cut locked.")).toBeInTheDocument();
+  });
+
+  it("the caller can take its toast away early", () => {
+    let dismiss = () => {};
+    function Caller() {
+      const toast = useToast();
+      return (
+        <button type="button" onClick={() => (dismiss = toast("Drop removed", { action: { label: "Undo", onClick: () => {} } }))}>
+          Remove
+        </button>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Caller />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByText("Drop removed")).toBeInTheDocument();
+    act(() => dismiss());
+    expect(screen.queryByText("Drop removed")).toBeNull();
+  });
+});

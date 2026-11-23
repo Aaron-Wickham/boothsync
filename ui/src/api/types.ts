@@ -200,7 +200,7 @@ export interface Tracklist {
   complete: boolean;
 }
 
-export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "tracks";
+export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "tracks" | "render" | "history" | "library" | "lookup";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {
@@ -214,7 +214,7 @@ export interface Job {
   error: string | null;
 }
 
-export type PickKind = "files" | "folder" | "audio" | "tracks";
+export type PickKind = "files" | "folder" | "audio" | "tracks" | "history";
 
 export interface PickResult {
   /** Empty when the user cancelled the picker. */
@@ -978,4 +978,344 @@ export interface FolderPlan {
   left_out: { long_audio: number; unreadable: number; over_limit: number };
   /** subfolders with nothing to import, and why in a few words ("empty") */
   skipped?: { folder: string; reason: string }[];
+}
+
+/** DELETE /api/projects/{id}: the project is off the list; `folder` is where it still is. */
+export interface RemovedProject {
+  ok: true;
+  folder: string;
+}
+
+/** DELETE …/tracklist: the list as it was (null when there was none), for PUT …/tracklist/restore. */
+export interface RemovedTracklist {
+  ok: true;
+  removed: Tracklist | null;
+}
+
+// ---- Cut features and Motion styles (engine EditSettings / EffectSettings, edit/models.py Shot, ShotEffect) ----
+// (appended: these merge into the interfaces above, so the blocks above stay as they were)
+
+/** How a Motion event moves beyond a straight zoom about the middle (engine MotionStyle). */
+export type MotionStyle = "punch" | "aim" | "pan" | "snap" | "pulse" | "whip" | "flash";
+
+/** One key of a Motion event's path: straight lines through these. x, y: the window's centre as a fraction of the picture (0.5 = the middle). */
+export interface MotionKey {
+  /** master seconds */
+  t: number;
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export interface ShotEffect {
+  /** null: a plain zoom about the middle. "flash": a white flash into a drop (no scale; `amount` is its peak, 0..1) */
+  style?: MotionStyle | null;
+  /** the event's path when it is more than one straight zoom about the middle; absent on older edits */
+  keys?: MotionKey[] | null;
+}
+
+export interface Shot {
+  /** a punch-in: the same camera cut to a tighter crop, held at this scale (1.15–1.3); null = the full picture */
+  punch?: number | null;
+}
+
+/** Punch-ins: null = automatic ("some" with at most two cameras, else "off"). */
+export type PunchIns = "off" | "some" | "lots";
+
+export interface EditSettings {
+  /** absent on older engines: read as null (automatic) */
+  punch_ins?: PunchIns | null;
+  /** a drop opens on the DJ for a bar or two (default on) */
+  hero_drops?: boolean;
+  /** the last bar before a drop flips between two cameras on every beat (default off) */
+  strobe?: boolean;
+  /** busier bars get shorter shots, calmer ones longer (default on) */
+  pace_from_energy?: boolean;
+  /** crowd only while it moves, crowd shots short, a wide shot every few close ones (default on) */
+  role_rules?: boolean;
+}
+
+/** Into each drop: nothing, a white flash, or a fast whip move. */
+export type DropIn = "off" | "flash" | "whip";
+
+export interface EffectSettings {
+  /** zooms close in on where the DJ stands (default on) */
+  aim_at_dj?: boolean;
+  /** wide shots drift slowly sideways (default on) */
+  pan_wides?: boolean;
+  /** a quick zoom on the hit of each drop (default off) */
+  snap_on_drop?: boolean;
+  /** a small push on every beat of a drop (default off) */
+  beat_pulse?: boolean;
+  drop_in?: DropIn;
+}
+
+/** POST …/edit/shuffle: up to three different cuts of the range (widened to whole shots), nothing saved. */
+export interface ShuffleChoice {
+  seed: number;
+  /** the choice's shots over the range */
+  shots: Shot[];
+}
+
+export interface ShuffleResult {
+  start: number;
+  end: number;
+  choices: ShuffleChoice[];
+}
+
+// ---- Export sound and other outputs (engine api/export_features.py; appended: these merge into the interfaces above) ----
+
+/** How the crowd bed loses the PA: the master subtracted, or a high-pass filter. */
+export type PaMethod = "subtract" | "high_pass";
+/** A loudness target: none, YouTube's −14 LUFS, or the custom value. */
+export type LoudnessMode = "off" | "youtube" | "custom";
+/** The direct MP4 render's picture codec. */
+export type RenderCodec = "h264" | "hevc";
+
+export interface ExportSettings {
+  crowd_remove_pa?: boolean;
+  crowd_pa_method?: PaMethod;
+  crowd_ride?: boolean;
+  loudness?: LoudnessMode;
+  /** LUFS, −30 to −6, used when loudness is "custom" */
+  loudness_custom_lufs?: number;
+  song_sequences?: boolean;
+  multicam_sequence?: boolean;
+  posters?: boolean;
+  render_codec?: RenderCodec;
+}
+
+/** One camera scored as the room mic (export/room_mic.py), best first; `auto` is the one Auto picks. */
+export interface RoomMic {
+  camera_id: string;
+  label: string;
+  measured: boolean;
+  /** 0–1, higher is better */
+  score: number;
+  coverage: number;
+  clipped: number;
+  rumble: number;
+  level_swing_db: number;
+  parts: Record<string, number>;
+  /** the measures that cost it, in words ("Sound for 80% of the music") */
+  why: string[];
+  auto: boolean;
+}
+
+export interface ExportView {
+  /** every camera with sound scored as the room mic; empty with fewer than two such cameras */
+  room_mics?: RoomMic[];
+}
+
+export interface Camera {
+  /** metres from the speakers (0–200): the export moves its picture back by distance / 343 s */
+  mic_distance_m?: number;
+}
+
+/** GET …/export/cameras/{cam}/mic-delay: measured from lights following the music; null with a reason when it can't be told. */
+export interface MicDelay {
+  camera_id: string;
+  delay_ms: number | null;
+  distance_m: number | null;
+  windows: { at: number; lag_ms: number; corr: number; prominence: number }[];
+  reason: string | null;
+}
+
+/** The mix's loudness: measured before the trim, and where the trim lands it. */
+/** GET /export/progress: what a full-set export under way is doing ("Crowd sound", "Loudness", "Writing files", "Posters"). */
+export interface ExportProgress {
+  running: boolean;
+  step: string;
+  /** 0..1 over the whole export */
+  progress: number;
+}
+
+export interface LoudnessInfo {
+  target: number;
+  measured_lufs: number | null;
+  measured_true_peak_db: number | null;
+  trim_db: number;
+  lufs: number | null;
+  true_peak_db: number | null;
+  peak_limited: boolean;
+}
+
+/** The text files written beside a full-set export, and its posters. */
+export interface ExportFiles {
+  tracklist?: string;
+  srt?: string;
+  vtt?: string;
+  markers?: string;
+  posters?: string[];
+}
+
+export interface ExportResult {
+  /** every sequence in the file: the full set, then one per song, then "all cameras" */
+  sequences?: string[];
+  files?: ExportFiles;
+  loudness?: LoudnessInfo | null;
+}
+
+export interface ClipCrowd {
+  remove_pa?: boolean;
+  ride?: boolean;
+  loudness?: LoudnessMode;
+  loudness_custom_lufs?: number;
+}
+
+export interface ClipsExportResult {
+  posters?: string[];
+  loudness?: (LoudnessInfo & { id: string })[];
+}
+
+/** POST …/export/fcpxml: a Resolve / Final Cut file beside the XMLs. */
+export interface FcpxmlResult {
+  path: string;
+  sequences: string[];
+  warnings: string[];
+}
+
+/** GET …/export/render/{job}: the finished MP4. */
+export interface RenderResult {
+  path: string;
+  seconds: number;
+  encoder: string;
+  frames: number;
+  notes: string[];
+}
+
+// ---- Music features (engine setcut/api/music_features.py) ----
+// The analysis view's drops, songs and the tracklist carry more since the music features: merged into the
+// interfaces above so their own blocks stay as they were.
+
+/** How a drop was found (engine structure.Drop.shape): the low end returns, after a kick roll, or after a break. */
+export type DropShape = "return" | "roll" | "break";
+
+/** What leads into a drop (engine analysis/builds.BuildInfo). */
+export interface DropBuild {
+  start: number | null;
+  bars: number | null;
+  roll: number;
+  sweep: number;
+  riser: number;
+  gap: number;
+  strength: number;
+}
+
+export interface EffectiveDrop {
+  shape?: DropShape;
+  /** how big it lands, 0–1 (the music only); null without stored features */
+  intensity?: number | null;
+  build?: DropBuild | null;
+  build_bars?: number | null;
+  /** what the user's answers say (0–1), when learning is in use */
+  learned?: number | null;
+}
+
+export interface EffectiveSong {
+  /** Camelot ("8A") */
+  key?: string | null;
+  /** "A minor" */
+  key_name?: string | null;
+  /** 0–1, how clear */
+  key_confidence?: number | null;
+}
+
+export interface Track {
+  /** its score less its best fit elsewhere (0–1) */
+  found_margin?: number | null;
+  /** every stretch it is heard in the set (master s) */
+  heard_spans?: [number, number][];
+  /** a file a DJ history named for it, not yet found in the set */
+  file_hint?: string | null;
+}
+
+/** How a DJ history's times were put on the set's clock. */
+export interface HistoryAlignment {
+  /** rekordbox_xml, rekordbox_txt, serato_csv, traktor_nml, cue */
+  format: string;
+  offset_s: number;
+  confidence: "high" | "medium" | "low";
+  anchors: number;
+  spread_s: number | null;
+  /** false: the history had no times (an order only) */
+  timed: boolean;
+}
+
+export interface Tracklist {
+  /** from a DJ history: how its times were put on the set's */
+  alignment?: HistoryAlignment | null;
+}
+
+/** GET /api/music/learning */
+export interface MusicLearning {
+  enabled: boolean;
+  answers: number;
+  positives: number;
+  projects: number;
+  trained_at: string | null;
+  /** answers needed before it is used */
+  needed: number;
+  in_use: boolean;
+  share: number;
+}
+
+/** Whether an online lookup would run (engine acoustid.available). */
+export interface LookupAvailability {
+  ready: boolean;
+  key_set: boolean;
+  /** Chromaprint's fpcalc is installed */
+  fpcalc: boolean;
+  detail: string | null;
+}
+
+/** GET /api/music/settings (the AcoustID key only as `acoustid_key_set`). */
+export interface MusicSettingsView {
+  learn_from_answers: boolean;
+  library_folder: string | null;
+  acoustid_key_set: boolean;
+  learning: MusicLearning;
+  library: { folder: string | null; indexed: number; failed: number };
+  lookup: LookupAvailability;
+}
+
+export interface MusicSettingsPatch {
+  learn_from_answers?: boolean;
+  library_folder?: string | null;
+  /** "" clears it */
+  acoustid_key?: string;
+}
+
+/** GET …/music/drops: one drop, its intensity with the crowd blended in when a room camera heard it. */
+export interface MusicDrop {
+  id: string;
+  t: number;
+  visible: boolean;
+  kind: DropKind;
+  shape: DropShape;
+  confidence: DropConfidence;
+  score: number;
+  intensity: number | null;
+  crowd: number | null;
+  build: DropBuild | null;
+  build_bars: number | null;
+  /** 1 = the most intense of the shown drops */
+  rank?: number;
+}
+
+/** GET …/music/tracks: one tracklist entry's match. */
+export interface MusicTrack {
+  index: number;
+  name: string;
+  t: number | null;
+  found_t: number | null;
+  found_end: number | null;
+  found_by: "waveform" | "file" | null;
+  score: number | null;
+  margin: number | null;
+  /** how sure its place is; null: not found, or found before margins were kept */
+  sure: "high" | "medium" | "low" | null;
+  heard_spans: [number, number][];
+  file: string | null;
+  file_hint: string | null;
 }

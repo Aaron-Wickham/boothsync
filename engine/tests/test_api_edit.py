@@ -61,7 +61,7 @@ def test_view_before_generating_is_none_with_footage_status(client, rig):
     pid, cams = rig
     v = client.get(url(pid)).json()
     assert v["status"] == "none" and v["edit"] is None and v["blocked_reason"] is None and v["warning"] is None
-    assert v["settings"] == {"energy": 1, "plan": "club", "ratios": {}, "part_overrides": [], "kind_overrides": {}, "song_overrides": []}
+    assert v["settings"] == {"energy": 1, "plan": "club", "ratios": {}, "part_overrides": [], "kind_overrides": {}, "song_overrides": [], "punch_ins": None, "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
     assert v["footage"] == {f"{c}-r": "no_proxy" for c in cams}
 
 
@@ -137,7 +137,7 @@ def test_settings_round_trip_and_partial_patch(client, rig):
     client.patch(url(pid, "/settings"), json={"energy": 0.5})
     s = client.get(url(pid)).json()["settings"]
     assert s == {"energy": 0.5, "plan": "club", "ratios": {cams[0]: 70, cams[1]: 30}, "part_overrides": [],
-                 "kind_overrides": {}, "song_overrides": []}
+                 "kind_overrides": {}, "song_overrides": [], "punch_ins": None, "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
     assert client.get(f"/api/projects/{pid}").json()["edit_settings"]["energy"] == 0.5
     client.patch(url(pid, "/settings"), json={"part_overrides": [{"t": 70.0, "rate": 4, "ratios": {cams[0]: 100}}]})
     assert client.get(url(pid)).json()["settings"]["part_overrides"] == [
@@ -566,7 +566,7 @@ def test_a_shot_op_never_rewrites_settings_saved_while_blocked(client, rig):
     assert ops(client, pid, {"op": "lock", "start": 0, "end": 5}).status_code == 200
     saved = client.get(f"/api/projects/{pid}").json()["edit_settings"]
     assert saved == {"energy": 2, "plan": "club", "ratios": {cams[0]: 60, "ghost": 40}, "part_overrides": [],
-                     "kind_overrides": {}, "song_overrides": []}
+                     "kind_overrides": {}, "song_overrides": [], "punch_ins": None, "hero_drops": True, "strobe": False, "pace_from_energy": True, "role_rules": True}
 
 
 def test_empty_ops_is_invalid_and_writes_nothing(client, rig):
@@ -619,7 +619,8 @@ def test_renaming_a_part_or_song_does_not_make_the_edit_stale(client, rig):
 # ---------------------------------------------------------------- effects (Phase 2c)
 
 def fx_events(v, kind=None):
-    return [e for s in shots(v) for e in s["effects"] if kind is None or e["kind"] == kind]
+    # a punch-in's crop is a cut, not Motion: it holds with Motion off
+    return [e for s in shots(v) for e in s["effects"] if (kind is None or e["kind"] == kind) and e.get("style") != "punch"]
 
 
 def cut_of(v):
@@ -776,7 +777,7 @@ def test_restore_keeps_effects_whose_hash_matches(client, rig):
     gen(client, pid)
     cur = Edit.model_validate(client.get(url(pid)).json()["edit"])
     v = ops(client, pid, {"op": "restore", "edit": cur.model_dump(mode="json")}).json()
-    assert fx_events(v) == [e.model_dump(mode="json") for s in cur.shots for e in s.effects]
+    assert [e for s in shots(v) for e in s["effects"]] == [e.model_dump(mode="json") for s in cur.shots for e in s.effects]
 
 
 def test_update_edit_and_settings_change_keep_effects_placed(client, rig):
@@ -850,7 +851,9 @@ def test_an_untouched_2c_project_gets_the_new_defaults(client, rig):
     raw["effect_settings"] = {"punch_in": on, "push_in": on, "pulse": off, "flash": off, "stutter": off, "parts": []}
     path.write_text(json.dumps(raw))
     fx = client.app.state.store.load(pid).effect_settings
-    assert fx.model_dump() == {"motion": {"on": True, "intensity": 50}, "parts": [], "kinds": {}, "songs": []}
+    assert fx.model_dump() == {"motion": {"on": True, "intensity": 50}, "parts": [], "kinds": {}, "songs": [],
+                               "aim_at_dj": True, "pan_wides": True, "snap_on_drop": False, "beat_pulse": False,
+                               "drop_in": "off"}
 
 
 # ------------------------------------------------------------------ shot ops and cut reasons (Phase 4b)
@@ -1125,8 +1128,11 @@ def test_a_moved_start_takes_the_part_it_now_starts_in(client, rig):
     pid, _ = rig
     sh = shots(gen(client, pid))
     parts = client.get(f"/api/projects/{pid}/analysis").json()["parts"]
-    p = next(p for p in parts[1:] if any(abs(x["start"] - p["start"]) > 1e-6 and x["start"] < p["start"] < x["end"]
-                                         for x in sh) and p["start"] < SONG2 - 10)
+    # a build never holds a shot over its start, so one is made to: the cut before it takes the next one in
+    p = next(p for p in parts[1:] if p["start"] < SONG2 - 10 and not any(d["t"] == p["start"] for d in
+             client.get(f"/api/projects/{pid}/analysis").json()["drops"]))
+    left = next(x for x in sh if abs(x["end"] - p["start"]) < 1e-6)
+    assert ops(client, pid, {"op": "merge_next", "t": left["start"]}).status_code == 200
     new = shots(ops(client, pid, {"op": "split", "t": p["start"]}).json())
     right = next(x for x in new if abs(x["start"] - p["start"]) < 1e-3)
     assert right["part_id"] == p["id"] and right["cut"] == "hand"

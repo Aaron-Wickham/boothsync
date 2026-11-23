@@ -243,3 +243,80 @@ def test_control_characters_in_names_are_dropped_so_the_file_parses():
     root = ET.fromstring(write_xmeml([seq]))
     assert root.find("sequence/name").text == "Drop one"
     assert root.find("sequence/marker/name").text == "BadName"
+
+
+def test_rate_of_reads_another_spelling_of_a_standard_rate():
+    """A file's rate written as 2997/100 was taken for 30 fps non-NTSC: Premiere then played the
+    edit at a rate the frames weren't counted at, and every camera drifted against the master."""
+    assert rate_of(Fps(num=2997, den=100)) == Rate(timebase=30, ntsc=True)
+    assert rate_of(Fps(num=5994, den=100)) == Rate(timebase=60, ntsc=True)
+    assert rate_of(Fps(num=23976, den=1000)) == Rate(timebase=24, ntsc=True)
+    assert rate_of(Fps(num=60, den=2)) == Rate(timebase=30, ntsc=False)
+
+
+def test_drop_frame_timecode_for_2997_and_5994_only():
+    # 29.97 and 59.94 count in drop-frame, so a marker's timecode reads as the clock time the
+    # YouTube chapters use (non-drop runs 3.6 s an hour behind: audit E5); every other rate is NDF
+    def tc(timebase: int, ntsc: bool) -> tuple[str, str, str, str]:
+        seq = _sequence().model_copy(update={"rate": Rate(timebase=timebase, ntsc=ntsc)})
+        el = ET.fromstring(write_xmeml([seq]).split("<!DOCTYPE xmeml>")[1]).find("sequence/timecode")
+        return (el.findtext("displayformat"), el.findtext("string"), el.findtext("frame"),
+                f"{el.findtext('rate/timebase')}/{el.findtext('rate/ntsc')}")
+
+    assert tc(30, True) == ("DF", "00:00:00;00", "0", "30/TRUE")
+    assert tc(60, True) == ("DF", "00:00:00;00", "0", "60/TRUE")
+    assert tc(24, True) == ("NDF", "00:00:00:00", "0", "24/TRUE")  # 23.976 has no drop-frame
+    assert tc(25, False) == ("NDF", "00:00:00:00", "0", "25/FALSE")
+    assert tc(30, False) == ("NDF", "00:00:00:00", "0", "30/FALSE")
+    assert tc(60, False) == ("NDF", "00:00:00:00", "0", "60/FALSE")
+
+
+def test_timecode_sits_between_media_and_markers():
+    root = ET.fromstring(write_xmeml([_sequence()]).split("<!DOCTYPE xmeml>")[1])
+    tags = [c.tag for c in root.find("sequence")]
+    assert tags == ["name", "duration", "rate", "media", "timecode", "marker"]
+
+
+def _flash(seq: ExportSequence, frames: int) -> ET.Element:
+    from setcut.export.timeline import Transition
+
+    seq.transitions = [Transition(frame=60, frames=frames)]
+    return ET.fromstring(write_xmeml([seq]))
+
+
+def test_a_flash_is_a_dip_to_white_centred_on_the_cut():
+    seq = _sequence()
+    seq.video[0][1].src_in, seq.video[0][1].src_out = 20, 80  # handles before the drop's cut
+    root = _flash(seq, 7)
+    track = root.find("sequence/media/video/track")
+    assert [c.tag for c in track] == ["clipitem", "transitionitem", "clipitem"]
+    a, tr, b = list(track)
+    assert (tr.findtext("start"), tr.findtext("end"), tr.findtext("alignment")) == ("53", "67", "center")
+    fx = tr.find("effect")
+    assert (fx.findtext("name"), fx.findtext("effecttype"), fx.findtext("mediatype")) == ("Dip to White", "transition", "video")
+    assert [fx.findtext(f"parameter/value/{c}") for c in ("red", "green", "blue")] == ["255"] * 3
+    # FCP7: the edges under the transition are -1, the in / out points run on into the handles
+    assert (a.findtext("start"), a.findtext("end"), a.findtext("in"), a.findtext("out")) == ("0", "-1", "100", "167")
+    assert (b.findtext("start"), b.findtext("end"), b.findtext("in"), b.findtext("out")) == ("-1", "120", "13", "80")
+    # keyframes stay where they were in the source
+    assert [k.findtext("when") for k in b.iter("keyframe")] == ["20", "79"]
+
+
+def test_a_flash_shortens_to_the_handles_there_are_and_is_left_out_without_any():
+    seq = _sequence()
+    seq.video[0][1].src_in, seq.video[0][1].src_out = 3, 63
+    tr = _flash(seq, 7).find("sequence/media/video/track/transitionitem")
+    assert (tr.findtext("start"), tr.findtext("end")) == ("57", "63")
+    root = _flash(_sequence(), 7)  # the second file starts at its frame 0: nothing before the cut
+    assert root.find(".//transitionitem") is None
+    assert root.find("sequence/media/video/track/clipitem/end").text == "60"
+
+
+def test_song_slices_keep_their_flashes_and_the_all_cameras_sequence_has_none():
+    from setcut.export.extras import slice_sequence
+    from setcut.export.timeline import Transition
+
+    seq = _sequence()
+    seq.transitions = [Transition(frame=60, frames=5)]
+    assert [t.frame for t in slice_sequence(seq, 30, 120, "s").transitions] == [30]
+    assert slice_sequence(seq, 61, 120, "s").transitions == []

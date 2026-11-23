@@ -59,16 +59,83 @@ def test_proxy_8x7_keeps_aspect(tmp_path):
     assert (v["width"], v["height"]) == (960, 840)
 
 
-def test_proxy_command_includes_lut_when_given(tmp_path):
+def test_proxy_command_scales_before_the_lut(tmp_path):
+    # the LUT works on 960 px frames, not the camera's 4K ones (audit S2): scale, then LUT
     a = make_video(tmp_path, "a.mp4", seconds=1.0)
     rec = _rec("r", [a])
     lut = tmp_path / "x.cube"
     cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", lut, tmp_path / "l.txt")
     vf = cmd[cmd.index("-vf") + 1]
-    assert vf.startswith("lut3d=") and "scale=960:-2" in vf and vf.endswith("format=yuv420p")
+    assert vf.startswith("scale=960:-2,lut3d=") and vf.endswith("format=yuv420p")
     assert "h264_videotoolbox" in cmd
     no = build_proxy_command(rec, tmp_path / "o.mp4.part", None, tmp_path / "l.txt")
     assert "lut3d" not in no[no.index("-vf") + 1]
+
+
+def test_proxy_command_no_faststart_and_hardware_decode_on_request(tmp_path):
+    a = make_video(tmp_path, "a.mp4", seconds=1.0)
+    rec = _rec("r", [a])
+    cmd = build_proxy_command(rec, tmp_path / "o.mp4.part", None, tmp_path / "l.txt")
+    assert "+faststart" not in cmd and "-movflags" not in cmd  # no second pass over a multi-GB file
+    assert "-hwaccel" not in cmd
+    hw = build_proxy_command(rec, tmp_path / "o.mp4.part", None, tmp_path / "l.txt", hw_decode=True)
+    assert hw[:2] == ["-hwaccel", "videotoolbox"] and hw[2:] == cmd  # before the input, nothing else changes
+
+
+def test_proxy_falls_back_to_software_when_hardware_decode_fails(tmp_path, monkeypatch):
+    from setcut.media import proxy as proxy_mod
+    from setcut.media.ffmpeg import FFmpegError
+
+    a = make_video(tmp_path, "a.mp4", seconds=1.0)
+    rec = _rec("rh", [a])
+    assert proxy_mod.hw_decodable(rec)  # h264
+    real = proxy_mod.run_ffmpeg
+    tried: list[bool] = []
+
+    def flaky(cmd, duration, on_progress):
+        tried.append("-hwaccel" in cmd)
+        if "-hwaccel" in cmd:
+            raise FFmpegError("hwaccel initialisation returned error")
+        real(cmd, duration, on_progress)
+
+    monkeypatch.setattr(proxy_mod, "run_ffmpeg", flaky)
+    out = make_proxy(rec, tmp_path / "proj", _noop)
+    assert tried == [True, False] and out.is_file()
+    assert not list((tmp_path / "proj" / "proxies").glob("*.part"))
+
+
+def test_proxy_of_hevc_10bit_decodes_in_hardware_and_matches_size(tmp_path):
+    a = make_video(tmp_path, "h.mp4", seconds=1.0, pix_fmt="yuv420p10le")
+    rec = _rec("r10", [a])
+    out = make_proxy(rec, tmp_path / "proj", _noop)
+    v = next(s for s in _probe(out)["streams"] if s["codec_type"] == "video")
+    assert (v["width"], v["height"], v["pix_fmt"]) == (960, 540, "yuv420p")
+    assert int(v["nb_frames"]) == pytest.approx(30, abs=1)
+
+
+def test_proxy_builds_when_the_first_chapter_has_no_audio(tmp_path):
+    # the concat demuxer takes its streams from the first chapter: asking for audio there failed the
+    # whole proxy (audit S4). It builds, silent.
+    a = make_video(tmp_path, "GX010007.MP4", seconds=1.0, no_audio=True)
+    b = make_video(tmp_path, "GX020007.MP4", seconds=1.0)
+    out = make_proxy(_rec("rs", [a, b]), tmp_path / "proj", _noop)
+    info = _probe(out)
+    assert abs(float(info["format"]["duration"]) - 2.0) < 0.15
+    assert not any(s["codec_type"] == "audio" for s in info["streams"])
+
+
+def test_leftover_part_files_are_swept_before_a_new_proxy(tmp_path):
+    from setcut.media.proxy import sweep_parts
+
+    proxies = tmp_path / "proj" / "proxies"
+    proxies.mkdir(parents=True)
+    stale = proxies / "gone.1234abcd.mp4.part"  # what a crash mid-encode leaves (GBs on a real set)
+    stale.write_bytes(b"x" * 10)
+    a = make_video(tmp_path, "a.mp4", seconds=1.0)
+    out = make_proxy(_rec("rw", [a]), tmp_path / "proj", _noop)
+    assert out.is_file() and not stale.exists()
+    stale.write_bytes(b"x")
+    assert sweep_parts(proxies) == 1 and out.is_file()
 
 
 def test_proxy_keyframe_interval(tmp_path):

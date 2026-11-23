@@ -93,8 +93,6 @@ class BufferAudition implements AuditionPlayer {
     await ctx.resume();
     if (mine !== this.gen) return;
 
-    const merger = ctx.createChannelMerger(2);
-    merger.connect(ctx.destination);
     const make = (buf: AudioBuffer) => {
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -104,14 +102,20 @@ class BufferAudition implements AuditionPlayer {
       return src;
     };
     const m = make(master);
-    m.connect(merger, 0, 0);
     const srcs = [m];
+    let merger: ChannelMergerNode | null = null;
     if (camera) {
+      // master left, camera right: each folded to one channel by the merger's mono inputs
+      merger = ctx.createChannelMerger(2);
+      merger.connect(ctx.destination);
+      m.connect(merger, 0, 0);
       const c = make(camera);
       c.connect(merger, 0, 1);
       srcs.push(c);
     } else {
-      m.connect(merger, 0, 1); // master only: both ears
+      // one clip (the master, or a stereo preview such as Hear it): straight out, so a stereo WAV stays stereo
+      // and a mono one plays in both ears
+      m.connect(ctx.destination);
     }
     const when = ctx.currentTime + LEAD_S;
     for (const s of srcs) s.start(when);

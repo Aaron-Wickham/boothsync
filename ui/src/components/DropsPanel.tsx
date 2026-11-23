@@ -1,7 +1,10 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
+import { music } from "../api/client";
 import type { AnalysisData, EffectiveDrop } from "../api/types";
-import { dropsProgress, foundList, likelihood, likelihoodWhy, LIKELY, nextIndex, suggestionList, UNLIKELY, type DropsProgress } from "../lib/dropsWalk";
+import { dropsProgress, foundList, isUnlikely, likelihood, likelihoodWhy, LIKELY, nextIndex, openSuggestions, readWalk, saveWalk, UNLIKELY, type DropsProgress } from "../lib/dropsWalk";
+import { intensityWord, shapeWhy, shapeWord } from "../lib/musicWords";
+import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { useHelpTour } from "../lib/help";
 import { beatPeriod, COPY, fmtShort, songAt, songName, type MapState, type Resolved, type SelectFn } from "../lib/songMap";
 import { edits, stepDownbeat, type Edit } from "../lib/songMapEdit";
@@ -84,6 +87,13 @@ interface Props {
   announce: (text: string) => void;
   /** the screen's undo (⌘Z): offered in the toast after a drop is removed */
   onUndo?: () => void;
+  /**
+   * The song map's own undo and the stamp of its next undo step (`map.edits.undo`, `map.edits.undoAt`). With
+   * both, the toast's Undo takes back that removal itself, whatever was changed elsewhere since; without them
+   * the toast goes as soon as the song map changes again, so its Undo never takes back something else.
+   */
+  onUndoMap?: () => void;
+  undoStamp?: number | null;
 }
 
 /** Analysis states, in place of the list. */
@@ -120,7 +130,7 @@ function StateView({ state, onRerun, onReload, rerunBlocked }: Pick<Props, "stat
       return (
         <>
           <p>{state.staleNotice ?? COPY.staleNotice}</p>
-          {state.live ? <p className="muted">{`Analysing the new master… ${state.pct ?? 0}%`}</p> : retry(onRerun, rerunBlocked)}
+          {state.live ? <p className="muted">{`${state.staleProgress ?? COPY.staleProgress} ${state.pct ?? 0}%`}</p> : retry(onRerun, rerunBlocked)}
         </>
       );
     case "failed":
@@ -158,23 +168,71 @@ const whyOf = (sg: Suggestion) => (sg.drop ? `${likelihood(sg.drop) ?? "Maybe a 
  * then, with all of them checked, the suggestions to add any it missed, and Mark drop (D).
  */
 function DropsPanel(props: Props) {
-  const { projectId, state, resolved, select, edit, playFrom, now, hereT, playing, onToggle, clearSelection, keyRef } = props;
+  const { projectId, state, resolved, select, playFrom, now, hereT, playing, onToggle, clearSelection, keyRef } = props;
   const toast = useToast();
+  // ---- "Drop removed · Undo": the toast belongs to that one removal ----
+  // It is taken away the moment anything else changes the song map (or the removal is undone another way), so its
+  // Undo can never take back a different change.
+  const removal = useRef<{ dismiss: () => void; before: string; after: string | null; stamp: number | null | undefined; undo: boolean } | null>(null);
+  const mapKey = JSON.stringify(state.data?.overrides ?? null);
+  const live = useRef({ mapKey, stamp: props.undoStamp, onUndo: props.onUndo, onUndoMap: props.onUndoMap });
+  live.current = { mapKey, stamp: props.undoStamp, onUndo: props.onUndo, onUndoMap: props.onUndoMap };
+  const endRemoval = () => {
+    removal.current?.dismiss?.();
+    removal.current = null;
+  };
+  const undoRemoval = () => {
+    const r = removal.current;
+    if (!r) return;
+    // not saved yet: undo it as soon as it is (an Undo now would take back the change before it)
+    if (r.after === null) return void (r.undo = true);
+    const l = live.current;
+    removal.current = null;
+    if (l.mapKey !== r.after) return; // the map has moved on: nothing here to take back
+    if (l.onUndoMap && l.stamp !== undefined) l.onUndoMap();
+    else l.onUndo?.();
+  };
+  useEffect(() => {
+    const r = removal.current;
+    if (!r) return;
+    if (r.after === null) {
+      if (mapKey === r.before) return; // the removal has not landed yet
+      r.after = mapKey;
+      r.stamp = live.current.stamp;
+      if (r.undo) {
+        r.dismiss?.();
+        undoRemoval();
+      }
+    } else if (mapKey !== r.after || (r.stamp !== undefined && props.undoStamp !== r.stamp)) endRemoval();
+    // undoRemoval and endRemoval read refs only
+  }, [mapKey, props.undoStamp]);
+  useEffect(() => endRemoval, []);
+  // every other change made from this panel ends the toast first
+  const edit = (e: Edit) => {
+    endRemoval();
+    props.edit(e);
+  };
   const usable = dropsUsable(state);
   // engine lost: the map can't be changed; hearing and moving the playhead still work
   const locked = state.readOnly;
   const a = usable ? state.data : null;
   const items = useMemo(() => (a ? foundList(a) : []), [a]);
   const progress = useMemo(() => (a ? dropsProgress(a) : null), [a]);
-  const suggestions = useMemo<Suggestion[]>(() => {
+  const strength = useDropStrength(projectId, a);
+  const allSuggestions = useMemo<Suggestion[]>(() => {
     if (!a) return [];
-    const possible = suggestionList(a).map((d) => ({ t: d.t, what: likelihood(d) ?? "Maybe a drop", drop: d }));
-    const jumps = (a.missed ?? []).filter((m) => !possible.some((p) => Math.abs(p.t - m.t) < 1)).map((m) => ({ t: m.t, what: "Bass jumps", drop: null }));
-    return [...possible, ...jumps];
+    // one list for the panel and the transport's Suggestions chip (lib/dropsWalk openSuggestions)
+    return openSuggestions(a).map((x) => ({ ...x, what: x.drop ? (likelihood(x.drop) ?? "Maybe a drop") : "Bass jumps" }));
   }, [a]);
 
+  // where this review was (feature 34): kept per project across step changes and reloads (lib/dropsWalk readWalk)
+  const [place] = useState(() => readWalk(projectId));
+  // the unlikely suggestions wait behind "Show N unlikely" (last in the list): the walk and Y / N skip them until shown
+  const [showUnlikely, setShowUnlikely] = useState(place?.unlikely ?? false);
+  const unlikelyCount = allSuggestions.filter(isUnlikely).length;
+  const suggestions = useMemo(() => (showUnlikely ? allSuggestions : allSuggestions.filter((sg) => !isUnlikely(sg))), [allSuggestions, showUnlikely]);
   // the card shown open: the drop selected on the timeline, else the last one picked, else the first still to answer
-  const [pickedT, setPickedT] = useState<number | null>(null);
+  const [pickedT, setPickedT] = useState<number | null>(place?.at ?? null);
   const selT = resolved && resolved.kind === "drop" ? resolved.drop.t : null;
   let ci = indexAt(items, selT);
   if (ci < 0) ci = indexAt(items, pickedT);
@@ -215,6 +273,8 @@ function DropsPanel(props: Props) {
     playFrom(first.t);
     setWatching(true);
   };
+  // the app menu's Watch Every Drop
+  useMenuHandler(SCREEN_ACTIONS.watchAll, usable && items.length > 0 ? () => !watching && startWatch() : null);
   const stopWatch = () => {
     setWatching(false);
     if (playing) onToggle();
@@ -252,7 +312,8 @@ function DropsPanel(props: Props) {
     if (!a || !cur || locked) return;
     const at = cur.t;
     edit({ ...edits.removeDrop(a, cur), select: undefined });
-    toast(`Drop at ${fmtShort(at)} removed`, props.onUndo ? { action: { label: "Undo", onClick: props.onUndo } } : undefined);
+    const dismiss = toast(`Drop at ${fmtShort(at)} removed`, props.onUndo || props.onUndoMap ? { action: { label: "Undo", onClick: undoRemoval } } : undefined);
+    removal.current = { dismiss, before: mapKey, after: null, stamp: undefined, undo: false };
     if (!watching) advance(ci);
   };
   const move = (dir: 1 | -1) => {
@@ -270,9 +331,9 @@ function DropsPanel(props: Props) {
     if (e) edit(e);
   };
   // ---- suggestions, once every drop is checked: one open at a time, answered Add (Y) or No (N) ----
-  const [sugT, setSugT] = useState<number | null>(null);
-  const [answered, setAnswered] = useState<Answered[]>([]);
-  const [skipped, setSkipped] = useState(false);
+  const [sugT, setSugT] = useState<number | null>(place?.sug ?? null);
+  const [answered, setAnswered] = useState<Answered[]>(place?.answered ?? []);
+  const [skipped, setSkipped] = useState(place?.skipped ?? false);
   const openSug = suggestions.find((sg) => sugT !== null && Math.abs(sg.t - sugT) < EPS) ?? suggestions[0];
   const sugIndex = openSug ? suggestions.indexOf(openSug) : -1;
   const answer = (sg: Suggestion, label: Answered["label"]) => {
@@ -303,7 +364,14 @@ function DropsPanel(props: Props) {
     document.querySelector(".drops-suggest .drop-card.on")?.scrollIntoView?.({ block: "nearest" });
   }, [openSugT]);
   // the drop list folds once every drop is checked, so the suggestions have the panel
-  const [dropsOpen, setDropsOpen] = useState(false);
+  const [dropsOpen, setDropsOpen] = useState(place?.dropsOpen ?? false);
+  // keep the place once the analysis is here (before it, nothing is open: the kept place would be lost)
+  const curT = cur?.t ?? null;
+  const openSugKeep = openSug?.t ?? null;
+  useEffect(() => {
+    if (!a) return;
+    saveWalk(projectId, { at: curT, sug: openSugKeep, answered, skipped, dropsOpen, unlikely: showUnlikely });
+  }, [a, projectId, curT, openSugKeep, answered, skipped, dropsOpen, showUnlikely]);
   const walking = !!progress?.done && !skipped && !!openSug && !dropsOpen;
   const step = (dir: 1 | -1) => {
     if (items.length) pick(items[ci < 0 ? 0 : nextIndex(items, ci, dir)]);
@@ -369,8 +437,9 @@ function DropsPanel(props: Props) {
     const s = songAt(a, t);
     return s ? songName(s.song, s.index) : "";
   };
-  const answeredRows = answered.filter((x) => !suggestions.some((sg) => Math.abs(sg.t - x.t) < EPS));
+  const answeredRows = answered.filter((x) => !allSuggestions.some((sg) => Math.abs(sg.t - x.t) < EPS));
   const total = answeredRows.length + suggestions.length;
+  const hiddenUnlikely = showUnlikely ? 0 : unlikelyCount;
   const showDrops = !progress.done || dropsOpen || suggestions.length + answeredRows.length === 0;
   const pct = progress.found ? Math.round((progress.confirmed / progress.found) * 100) : 100;
 
@@ -389,7 +458,14 @@ function DropsPanel(props: Props) {
               ▶ Play through
             </Button>
           ))}
-        <MenuButton label="Drops actions" trigger="⋯" triggerClass="btn ghost" items={menu} />
+        {/* one rare action is a plain button; the menu comes back only when there is more than one */}
+        {menu.length === 1 ? (
+          <Button size="sm" variant="ghost" title="Song map summary: what is left to check, and your edits" aria-label="Song map summary" onClick={props.onSummary}>
+            Summary
+          </Button>
+        ) : (
+          <MenuButton label="Drops actions" trigger="⋯" triggerClass="btn ghost" items={menu} />
+        )}
       </div>
       {progress.found > 0 && (
         <div className="drops-status">
@@ -434,7 +510,7 @@ function DropsPanel(props: Props) {
                   type="button"
                   className="drop-card-main"
                   aria-current={on ? "true" : undefined}
-                  aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}, ${d.confirmed ? "checked" : "not checked yet"}`}
+                  aria-label={`Drop at ${fmtShort(d.t)}${song ? `, ${song}` : ""}${feelText(d, strength.get(d.t))}, ${d.confirmed ? "checked" : "not checked yet"}`}
                   onClick={() => {
                     pick(d);
                     playFrom(d.t);
@@ -444,6 +520,7 @@ function DropsPanel(props: Props) {
                   <span className="drop-card-text">
                     <span className="mono muted">{fmtShort(d.t)}</span>
                     <span className="drop-card-song" title={song || undefined}>{song || "Drop"}</span>
+                    <DropFeel d={d} strength={strength.get(d.t)} found={items.length} />
                   </span>
                   <span className={`drop-card-mark ${d.confirmed ? "ok" : "check"}`} title={d.confirmed ? "Checked" : "Not checked yet"}>
                     {d.confirmed ? "✓" : "•"}
@@ -464,14 +541,14 @@ function DropsPanel(props: Props) {
                         No <KeyHint keys="N" />
                       </Button>
                       <span className="grow" />
+                      {/* two plain words, not a ◀ bar ▶ stepper; the drop's flag on the timeline drags too */}
                       <span className="drop-move" role="group" aria-label="Move a bar">
-                        <IconButton label="1 bar earlier" disabled={locked} onClick={() => move(-1)}>
-                          ◀
-                        </IconButton>
-                        <span className="muted">bar</span>
-                        <IconButton label="1 bar later" disabled={locked} onClick={() => move(1)}>
-                          ▶
-                        </IconButton>
+                        <Button size="sm" variant="ghost" title="Move this drop one bar earlier (⌥←), or drag its flag on the timeline" disabled={locked} onClick={() => move(-1)}>
+                          Earlier bar
+                        </Button>
+                        <Button size="sm" variant="ghost" title="Move this drop one bar later (⌥→), or drag its flag on the timeline" disabled={locked} onClick={() => move(1)}>
+                          Later bar
+                        </Button>
                       </span>
                     </span>
                   </div>
@@ -490,13 +567,13 @@ function DropsPanel(props: Props) {
             )}
           </div>
         )}
-        {progress.done && total > 0 && !skipped && (
+        {progress.done && total + hiddenUnlikely > 0 && !skipped && (
           <div className="stack-tight drops-suggest">
             <div className="row drops-suggest-head">
               <h3 id={suggestHeadId} className="side-sub">
                 Anything missed?
               </h3>
-              <span className="muted">{suggestions.length ? `${answeredRows.length + 1} of ${total}` : `${total} of ${total}`}</span>
+              {total > 0 && <span className="muted">{suggestions.length ? `${answeredRows.length + 1} of ${total}` : `${total} of ${total}`}</span>}
               <span className="grow" />
               {suggestions.length > 0 && (
                 <button type="button" className="btn ghost sm" onClick={() => setSkipped(true)}>
@@ -561,7 +638,12 @@ function DropsPanel(props: Props) {
                 );
               })}
             </ul>
-            {suggestions.length === 0 && <p className="muted">No more suggestions.</p>}
+            {suggestions.length === 0 && !hiddenUnlikely && <p className="muted">No more suggestions.</p>}
+            {unlikelyCount > 0 && (
+              <button type="button" className="btn ghost sm drops-fold drops-unlikely" aria-expanded={showUnlikely} onClick={() => setShowUnlikely((v) => !v)}>
+                {showUnlikely ? "Hide the unlikely" : `Show ${unlikelyCount} unlikely`}
+              </button>
+            )}
           </div>
         )}
         {locked && <p className="muted disabled-reason">{DROPS_ENGINE_WAIT}</p>}
@@ -575,20 +657,104 @@ function DropsPanel(props: Props) {
   );
 }
 
-/** A small frame of the set at the drop (a beat in: the room moving), from the camera the edit shows there. */
-function DropFrame({ projectId, t }: { projectId: string; t: number }) {
-  const [broken, setBroken] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+/** A drop's strength as the engine's music/drops tells it: the intensity with the crowd blended in, and its rank. */
+export type DropStrength = { intensity: number | null; rank: number | null };
+
+/**
+ * Each shown drop's intensity with the crowd (GET …/music/drops), by time. Asked again when the drops change;
+ * until it answers (or when it can't) the analysis' own intensity (the music only) stands.
+ */
+function useDropStrength(projectId: string, a: AnalysisData | null): Map<number, DropStrength> {
+  const [byT, setByT] = useState<Map<number, DropStrength>>(new Map());
+  const key = a ? a.drops.filter((d) => d.visible).map((d) => d.t.toFixed(3)).join(",") : "";
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await music.drops(projectId);
+        if (!live) return;
+        setByT(new Map(r.drops.filter((d) => d.visible).map((d) => [d.t, { intensity: d.intensity, rank: d.rank ?? null }])));
+      } catch {
+        /* the engine away or no analysis: the music's own intensity stands */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [projectId, key]);
+  return byT;
+}
+
+const strengthOf = (d: EffectiveDrop, s: DropStrength | undefined) => (s && s.intensity != null ? s.intensity : (d.intensity ?? null));
+
+/** ", Kick roll, lands big": for the card's accessible name. */
+const feelText = (d: EffectiveDrop, s: DropStrength | undefined) => {
+  const shape = shapeWord(d.shape);
+  const word = intensityWord(strengthOf(d, s));
+  return `${shape ? `, ${shape}` : ""}${word ? `, lands ${word}` : ""}`;
+};
+
+/** How big a drop lands, 0–1, as a small quiet bar (never a number on screen). */
+export function IntensityBar({ value, title }: { value: number; title?: string }) {
+  const word = intensityWord(value);
   return (
-    <span className={`drop-frame${!broken && !loaded ? " pic-loading" : ""}`} aria-hidden="true">
-      {!broken && (
+    <span className="drop-intensity" role="img" aria-label={`Lands ${word}`} title={title ?? `Lands ${word}`}>
+      <span style={{ width: `${Math.round(Math.max(0.06, Math.min(1, value)) * 100)}%` }} />
+    </span>
+  );
+}
+
+/** A card's third line: how big it lands (a bar) and how it was found ("Kick roll"). */
+export function DropFeel({ d, strength, found }: { d: EffectiveDrop; strength?: DropStrength; found?: number }) {
+  const v = strengthOf(d, strength);
+  const shape = shapeWord(d.shape);
+  if (v == null && !shape) return null;
+  const rank = strength?.rank && found && found > 1 ? ` · ${strength.rank === 1 ? "the biggest" : `#${strength.rank} of ${found}`}` : "";
+  return (
+    <span className="drop-card-meta" aria-hidden="true">
+      {v != null && <IntensityBar value={v} title={`Lands ${intensityWord(v)}${rank}`} />}
+      {shape && <span title={shapeWhy(d.shape) ?? undefined}>{shape}</span>}
+    </span>
+  );
+}
+
+/** ms before each new try of a drop's frame that failed to load */
+export const FRAME_RETRY_MS = [1500, 4000, 10000];
+
+/** A small frame of the set at the drop (a beat in: the room moving), from the camera the edit shows there. */
+export function DropFrame({ projectId, t }: { projectId: string; t: number }) {
+  // a frame that fails once (the engine busy, a proxy not ready) is asked for again, a few times, further apart
+  const [tries, setTries] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    setTries(0);
+    setLoaded(false);
+    setWaiting(false);
+    return () => window.clearTimeout(timer.current);
+  }, [projectId, t]);
+  const failed = () => {
+    if (tries >= FRAME_RETRY_MS.length) return setWaiting(true); // out of tries: the plain slate
+    setWaiting(true);
+    timer.current = window.setTimeout(() => {
+      setWaiting(false);
+      setTries((n) => n + 1);
+    }, FRAME_RETRY_MS[tries]);
+  };
+  const givenUp = waiting && tries >= FRAME_RETRY_MS.length;
+  return (
+    <span className={`drop-frame${!givenUp && !loaded ? " pic-loading" : ""}`} aria-hidden="true">
+      {!waiting && (
         <img
-          src={`/api/projects/${projectId}/frame?t=${(t + 0.5).toFixed(2)}`}
+          key={tries}
+          src={`/api/projects/${projectId}/frame?t=${(t + 0.5).toFixed(2)}${tries ? `&try=${tries}` : ""}`}
           alt=""
           loading="lazy"
           decoding="async"
           onLoad={() => setLoaded(true)}
-          onError={() => setBroken(true)}
+          onError={failed}
         />
       )}
     </span>

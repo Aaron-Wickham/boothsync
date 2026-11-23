@@ -1,6 +1,6 @@
 /** One cut (spec §5.2): length, camera, split, merge, lock, re-roll. Every hand change locks the cut. */
 import { useId, type ReactNode } from "react";
-import type { Grid, Shot } from "../../api/types";
+import type { Grid, Project, Shot } from "../../api/types";
 import { gridBeats } from "../../lib/cutsEdit";
 import { cameraColor, cameraReuses } from "../../lib/edit";
 import { effectLabels } from "../../lib/effects";
@@ -16,6 +16,7 @@ import { uncovered } from "../EditLane";
 import { roleLabel } from "../Lane";
 import { Segmented } from "../../ui/Segmented";
 import { ReasonButton, Refused } from "./controls";
+import { ShuffleButton } from "./Shuffle";
 import type { LevelCtx } from "./levels";
 
 /** The cut length presets (beats); a length in use that isn't one shows as a choice of its own. */
@@ -141,34 +142,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
         <span className="muted term" id={`${uid}-cam`}>
           Camera
         </span>
-        <div className="cam-tiles cut-cams" role="group" aria-labelledby={`${uid}-cam`} title="Choosing a camera locks the cut.">
-          {project.cameras.map((cam, n) => {
-            const has = footageIn(blocks[cam.id], s);
-            const partial = has === "part";
-            const on = cam.id === s.camera_id;
-            const none = has === "none" && !on; // the engine would show another camera throughout
-            return (
-              <button
-                key={cam.id}
-                type="button"
-                className="cam-tile"
-                aria-pressed={on}
-                aria-label={`${cam.label} ${roleLabel(cam.role)}${none ? " · no footage in this cut" : partial ? " · no footage for part of it" : ""}`}
-                title={on && recLine ? recLine : none ? "No footage in this cut" : partial ? "No footage for part of it" : undefined}
-                disabled={!!blockedId || none}
-                aria-describedby={blockedId}
-                onClick={() => !on && a.setCamera(s, cam.id)}
-              >
-                <CamPicture project={project} camera={cam} />
-                <span className="row cam-tile-head">
-                  <CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
-                  <span className="clamp">{cam.label}</span>
-                </span>
-                <span className="muted cam-tile-role">{none ? "No footage in this cut" : partial ? `${roleLabel(cam.role)} · no footage for part of it` : roleLabel(cam.role)}</span>
-              </button>
-            );
-          })}
-        </div>
+        <CutCameraTiles project={project} shot={s} blocks={blocks} labelledBy={`${uid}-cam`} disabled={!!blockedId} describedBy={blockedId} recLine={recLine} onPick={(id) => a.setCamera(s, id)} />
         <span className="sr-only">Choosing a camera locks the cut.</span>
         {recLine && <span className="sr-only">{recLine}</span>}
       </div>
@@ -178,6 +152,7 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
           <ReasonButton quiet label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
           <ReasonButton quiet label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
           <ReasonButton quiet label="Re-roll" reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+          <ShuffleButton project={project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} />
         </div>
         <Refused reason={fail && (fail.op === "split" || fail.op === "merge_next") ? fail.reason : null} />
       </div>
@@ -189,6 +164,66 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
           {fx.length > 0 && fxOff && <span className="muted">{" · off in preview"}</span>}
         </span>
       </p>
+    </div>
+  );
+}
+
+/**
+ * A cut's camera as picture tiles, two across: each camera's frame, its chip and name, and whether it has footage
+ * in this cut. One with footage for part of the cut can be chosen (another fills the rest); one with none can't.
+ * Shared by the Cuts panel's cut level and the cut inspector, so a camera is never picked from a pill row.
+ */
+export function CutCameraTiles({
+  project,
+  shot: s,
+  blocks,
+  labelledBy,
+  label,
+  disabled,
+  describedBy,
+  recLine,
+  onPick,
+}: {
+  project: Project;
+  shot: Shot;
+  blocks: Record<string, CoverageBlock[]>;
+  /** the id of the visible "Camera" label, or `label` when there is none */
+  labelledBy?: string;
+  label?: string;
+  disabled?: boolean;
+  describedBy?: string;
+  /** the recording on screen, as the chosen tile's tooltip */
+  recLine?: string | null;
+  onPick: (cameraId: string) => void;
+}) {
+  return (
+    <div className="cam-tiles cut-cams" role="group" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label} title="Choosing a camera locks the cut.">
+      {project.cameras.map((cam, n) => {
+        const has = footageIn(blocks[cam.id], s);
+        const partial = has === "part";
+        const on = cam.id === s.camera_id;
+        const none = has === "none" && !on; // the engine would show another camera throughout
+        return (
+          <button
+            key={cam.id}
+            type="button"
+            className="cam-tile"
+            aria-pressed={on}
+            aria-label={`${cam.label} ${roleLabel(cam.role)}${none ? " · no footage in this cut" : partial ? " · no footage for part of it" : ""}`}
+            title={on && recLine ? recLine : none ? "No footage in this cut" : partial ? "No footage for part of it" : undefined}
+            disabled={disabled || none}
+            aria-describedby={describedBy}
+            onClick={() => !on && onPick(cam.id)}
+          >
+            <CamPicture project={project} camera={cam} />
+            <span className="row cam-tile-head">
+              <CamChip n={n + 1} color={cameraColor(project.cameras, cam.id)} reuse={cameraReuses(project.cameras, cam.id)} />
+              <span className="clamp">{cam.label}</span>
+            </span>
+            <span className="muted cam-tile-role">{none ? "No footage in this cut" : partial ? `${roleLabel(cam.role)} · no footage for part of it` : roleLabel(cam.role)}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

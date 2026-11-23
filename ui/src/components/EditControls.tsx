@@ -3,6 +3,7 @@
  * the camera mix with actual shares and their reasons, Alive, the stale and footage-check notices.
  * Also the part inspector's additions (Cut every, Cameras, Re-roll this part) and the Unlock all dialog.
  */
+import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
 import { Icon } from "../ui/Icon";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -28,8 +29,10 @@ import { Segmented, type RadioOption } from "../ui/Segmented";
 import ConfirmDialog from "./ConfirmDialog";
 import { ProgressBar } from "./JobProgress";
 import { roleLabel } from "./Lane";
+import { useWindowDrag } from "./useWindowDrag";
 import { PanelMenu, type MenuItem } from "./SongMapActions";
 import { PreviewSwitch } from "./motion/controls";
+import { RateTitle } from "./cuts/controls";
 
 /** A camera in the mix. */
 export interface MixCam {
@@ -108,6 +111,7 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
   const draftRef = useRef<Record<string, number> | null>(null);
   const timer = useRef(0);
   const down = useRef(false);
+  const startDrag = useWindowDrag();
   const live = useRef({ values, onCommit, getScope });
   live.current = { values, onCommit, getScope };
   const cur = draft ?? normalizeMix(cams, values);
@@ -149,14 +153,17 @@ export function MixEditor({ cams, values, equal, shares, notes = [], coverage = 
   const press = () => {
     down.current = true;
     window.clearTimeout(timer.current);
-    const up = () => {
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      down.current = false;
-      commit(draftRef.current);
-    };
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    startDrag({
+      up: () => commit(draftRef.current),
+      // taken away mid-drag: the mix goes back to what is saved
+      cancel: () => {
+        draftRef.current = null;
+        setDraft(null);
+      },
+      end: () => {
+        down.current = false;
+      },
+    });
   };
 
   const info = cams.map((c) => {
@@ -300,11 +307,16 @@ const footageNote = (project: Project, view: EditView): string[] => {
   return out;
 };
 
+/** The whole-cut actions of the panel's ⋯ menu: shown on Cuts, never in the Motion panel. */
+const CUTS_ACTIONS = new Set(["Re-roll all", "Unlock all cuts…", "Reset camera mix"]);
+
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
 function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, step, ladder }: EditPanelProps) {
   const uid = useId();
   const name = PANEL_NAME[step];
   const onCuts = step === "cuts";
+  // the app menu's Re-roll All Cuts
+  useMenuHandler(SCREEN_ACTIONS.rerollAll, onCuts && view?.edit && !a.blocked ? a.rerollAll : null);
   if (!view)
     return (
       <section className={`panel edit-panel ${step}-panel`} aria-label={name.label}>
@@ -353,6 +365,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const bid = blocked ? reasonIds.blocked : undefined;
   const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)];
 
+  // the Motion step's panel holds Motion's actions only: re-rolling, unlocking and the camera mix belong to Cuts
+  const motionMenu = menu.filter((m) => !CUTS_ACTIONS.has(m.label));
+
   const energy = (
     <div className="stack-tight">
       <div className="row" title={oneCamera || blocked ? undefined : energyHelp(settings.energy)}>
@@ -390,7 +405,8 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
         </h2>
         {stale && <span className="badge review">Out of date</span>}
         {!onCuts && <PreviewSwitch actions={a} />}
-        {edit && <PanelMenu items={menu} readOnly={!!blocked} reason={blocked ?? ""} label="Panel actions" />}
+        {/* on Motion the ⋯ holds Motion's actions only (a lone one becomes a plain button) */}
+        {edit && <PanelMenu items={onCuts ? menu : motionMenu} readOnly={!!blocked} reason={blocked ?? ""} label="Panel actions" />}
       </div>
       <div className="panel-body stack">
         {blocked && (edit || engineDown) && (
@@ -522,8 +538,9 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             )}
             </div>
 
-            <p className="muted stats panel-foot" title={`Liveliness ${Math.round(edit.stats.alive)}: how much moves on screen, 0–100.`}>
-              {`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats · liveliness ${Math.round(edit.stats.alive)}`}
+            <p className="muted stats panel-foot" title={`Liveliness ${Math.round(edit.stats.alive)} of 100: how much moves on screen.`}>
+              {`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats`}
+              <span className="sr-only">{` · liveliness ${Math.round(edit.stats.alive)} of 100`}</span>
             </p>
           </>
         )}
@@ -613,7 +630,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
       {blocked && <Why id={`${uid}-blocked`}>{blocked}</Why>}
       <div className="stack-tight">
         <div className="row">
-          <h3 className="side-sub">Cut every</h3>
+          <RateTitle />
         </div>
         <div className="row">
           <Segmented<RateValue>

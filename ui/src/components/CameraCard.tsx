@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Camera, CameraPatch, Job, Motion, PickKind, Project, Role } from "../api/types";
 import { describeError, plainImportError } from "../lib/errors";
@@ -6,9 +6,11 @@ import { MOTIONS, roleOptions } from "../lib/cameraOptions";
 import { latestJob } from "../lib/jobs";
 import type { WarningEnv } from "../lib/mediaWarnings";
 import { formatDuration } from "../lib/timecode";
+import { cameraNameFromPaths, isDefaultCameraName } from "./cameraName";
 import ConfirmDialog from "./ConfirmDialog";
 import { MenuButton, type MenuItem } from "../ui/Menu";
-import { Popover } from "../ui/Popover";
+import { ChoiceTiles } from "../ui/ChoiceTiles";
+import { Icon, type IconName } from "../ui/Icon";
 import { Segmented } from "../ui/Segmented";
 import { isFailedRecording } from "../lib/readiness";
 import JobProgress from "./JobProgress";
@@ -53,44 +55,64 @@ function cameraStatus(project: Project, camera: Camera, jobs: Job[], importing: 
   return { label: "Synced", tone: "ok" };
 }
 
-/** The role tag on the camera's picture: a palette of roles, not a list. */
-function RolePicker({ value, roles, disabled, onPick, onNew, tagRef: ref }: { value: string; roles: [string, string][]; disabled: boolean; onPick: (v: string) => void; onNew: () => void; tagRef: RefObject<HTMLButtonElement | null> }) {
-  const [show, setShow] = useState(false);
-  const label = roles.find(([v]) => v === value)?.[1] ?? value;
+const ROLE_ICONS: Record<string, IconName> = {
+  wide: "roleWide",
+  decks: "roleDecks",
+  dj_face: "roleFace",
+  crowd: "roleCrowd",
+  booth: "roleBooth",
+  behind_dj: "roleBehind",
+  other: "roleOther",
+};
+
+/** Cameras whose role was picked by hand, per project, kept on this Mac: "Other" is only a role once chosen. */
+const roleKey = (projectId: string) => `setcut:roles-chosen:${projectId}`;
+function chosenRoles(projectId: string): string[] {
+  try {
+    const v: unknown = JSON.parse(window.localStorage.getItem(roleKey(projectId)) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return []; // storage blocked or unreadable: an "Other" camera just asks again
+  }
+}
+function markRoleChosen(projectId: string, cameraId: string) {
+  try {
+    window.localStorage.setItem(roleKey(projectId), JSON.stringify([...new Set([...chosenRoles(projectId), cameraId])]));
+  } catch {
+    /* storage blocked */
+  }
+}
+/** A camera still on the engine's default "Other" that nobody picked a role for: its role is not set yet. */
+export const roleUnset = (projectId: string, camera: Pick<Camera, "id" | "role">): boolean => camera.role === "other" && !chosenRoles(projectId).includes(camera.id);
+
+export const ROLE_PROMPT = "Choose what this camera shows";
+
+/**
+ * What the camera shows, as icon tiles on its card, always in view (the shot plans weight cameras by it).
+ * Nothing is lit until a role is picked: the default "Other" is not a choice.
+ */
+function RoleTiles({ value, unset, roles, disabled, onPick, onNew }: { value: string; unset: boolean; roles: [string, string][]; disabled: boolean; onPick: (v: string) => void; onNew: () => void }) {
+  const promptId = useId();
   return (
-    <>
-      <button ref={ref} type="button" className="cam-role-tag" aria-label={`Role: ${label}`} aria-expanded={show} disabled={disabled} onClick={() => setShow((o) => !o)}>
-        {label}
+    <div className="cam-role stack-tight">
+      {unset && (
+        <p id={promptId} className="muted cam-role-prompt">
+          {ROLE_PROMPT}
+        </p>
+      )}
+      <ChoiceTiles
+        label="Camera role"
+        columns={4}
+        value={unset ? null : value}
+        onChange={onPick}
+        disabled={disabled}
+        describedBy={unset ? promptId : undefined}
+        options={roles.map(([v, l]) => ({ value: v, label: l, icon: <Icon name={ROLE_ICONS[v] ?? "roleCustom"} size={20} /> }))}
+      />
+      <button type="button" className="btn ghost sm cam-role-add" disabled={disabled} onClick={onNew}>
+        + New role
       </button>
-      <Popover anchorRef={ref} open={show} onClose={() => setShow(false)} label="Camera role">
-        <div className="role-palette">
-          {roles.map(([v, l]) => (
-            <button
-              key={v}
-              type="button"
-              className="btn role-tile"
-              aria-pressed={v === value}
-              onClick={() => {
-                setShow(false);
-                if (v !== value) onPick(v);
-              }}
-            >
-              {l}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="btn ghost role-tile"
-            onClick={() => {
-              setShow(false);
-              onNew();
-            }}
-          >
-            + New role
-          </button>
-        </div>
-      </Popover>
-    </>
+    </div>
   );
 }
 
@@ -129,9 +151,16 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   /** recordings, mount and file details: folded away until asked for (or a recording needs attention) */
   const [open, setOpen] = useState(false);
   const roleDone = useRef(false);
-  /** the role tag: focus comes back to it when the New role input closes */
-  const roleSelectRef = useRef<HTMLButtonElement>(null);
+  /** focus comes back to the role tiles when the New role input closes */
   const refocusRole = useRef(false);
+  // "Other" counts as a role only once it was picked here (the engine starts every camera on it)
+  const [roleChosen, setRoleChosen] = useState(() => !roleUnset(project.id, camera));
+  const unsetRole = view.role === "other" && !roleChosen;
+  const chooseRole = (v: string) => {
+    markRoleChosen(project.id, camera.id);
+    setRoleChosen(true);
+    if (v !== view.role) void save({ role: v as Role }, "role");
+  };
   const cardRef = useRef<HTMLElement>(null);
   /** After a recording is removed its row is gone: focus this camera's ⋯ button. */
   const focusActions = () => {
@@ -198,7 +227,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
   useEffect(() => {
     if (newRole === null && refocusRole.current) {
       refocusRole.current = false;
-      roleSelectRef.current?.focus();
+      (cardRef.current?.querySelector<HTMLElement>('.cam-role [role="radio"][tabindex="0"]') ?? cardRef.current?.querySelector<HTMLElement>(".cam-role-add"))?.focus();
     }
   }, [newRole]);
 
@@ -207,6 +236,8 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
       refocusPaste.current = false;
       focusActions(); // the field came from the ⋯ menu: focus goes back to it
     }
+    // focusActions reads the card's ref and its name at that moment
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathOpen]);
 
   function commitRole(keep: boolean, refocus = true) {
@@ -214,12 +245,15 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     refocusRole.current = refocus;
     const v = (newRole ?? "").trim();
     setNewRole(null);
-    if (keep && v && v !== view.role) void save({ role: v }, "role");
+    if (keep && v) chooseRole(v);
   }
 
   async function startImport(paths: string[]) {
     lastPaths.current = paths;
     upsertJob(await api.importFiles(project.id, camera.id, paths));
+    // a camera nobody named yet takes its footage's folder name ("GOPRO 2"), not "Cam 1"
+    const name = isDefaultCameraName(view.label) && camera.recordings.length === 0 && !editing ? cameraNameFromPaths(paths) : null;
+    if (name && name !== view.label) void save({ label: name }, "name");
   }
 
   async function pickAndImport(kind: PickKind) {
@@ -292,38 +326,6 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
     <section ref={cardRef} className="panel cam-card" aria-labelledby={labelId}>
       <div className="cam-pic-wrap">
         <CamPicture project={project} camera={camera} />
-        {newRole === null ? (
-          <RolePicker
-            value={view.role}
-            roles={roles}
-            disabled={readOnly}
-            tagRef={roleSelectRef}
-            onPick={(v) => void save({ role: v as Role }, "role")}
-            onNew={() => {
-              roleDone.current = false;
-              setNewRole("");
-            }}
-          />
-        ) : (
-          <input
-            className="input cam-role-input cam-role-new"
-            aria-label="Role name"
-            maxLength={40}
-            autoFocus
-            value={newRole}
-            onChange={(e) => setNewRole(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitRole(true);
-              } else if (e.key === "Escape") {
-                e.stopPropagation();
-                commitRole(false);
-              }
-            }}
-            onBlur={() => !roleDone.current && commitRole(true, false)}
-          />
-        )}
       </div>
       <div className="cam-foot">
         {editing ? (
@@ -369,6 +371,41 @@ export default function CameraCard({ project, camera, jobs, jobEta, env, readOnl
           {recStatus.label}
         </span>
         <MenuButton label={`Actions for ${view.label}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={menuItems} />
+      </div>
+      <div className="cam-body cam-role-body">
+        {newRole === null ? (
+          <RoleTiles
+            value={view.role}
+            unset={unsetRole}
+            roles={roles}
+            disabled={readOnly}
+            onPick={chooseRole}
+            onNew={() => {
+              roleDone.current = false;
+              setNewRole("");
+            }}
+          />
+        ) : (
+          <input
+            className="input cam-role-input"
+            aria-label="Role name"
+            placeholder="Balcony, Stage left…"
+            maxLength={40}
+            autoFocus
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitRole(true);
+              } else if (e.key === "Escape") {
+                e.stopPropagation();
+                commitRole(false);
+              }
+            }}
+            onBlur={() => !roleDone.current && commitRole(true, false)}
+          />
+        )}
       </div>
       {saveError && (
         <p className="field-error cam-body" role="alert">

@@ -428,3 +428,22 @@ def test_clip_list_states_ready_stale_and_unreadable(client, clip):
     listed = {c["id"]: c for c in client.get(f"/api/projects/{pid}/clips").json()["clips"]}
     assert (listed[cid]["has_edit"], listed[cid]["stale"]) == (True, True)
     assert (listed[other]["has_edit"], listed[other]["stale"]) == (True, False)
+
+
+def test_fresh_clip_cuts_and_lengthened_clips_use_the_bar_energy(client, clip, monkeypatch):
+    """Both of a clip's own generate calls (fresh cuts, and the time a set_span adds without a set
+    edit) are handed the analysis' bars, as the set's are, so the pace follows the energy."""
+    from setcut.api import clip_edit_ops
+
+    seen: list[int] = []
+    real = clip_edit_ops.generate
+
+    def spy(*args, **kw):
+        seen.append(len(kw.get("bars") or ()))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(clip_edit_ops, "generate", spy)
+    pid, _, cid = clip
+    gen(client, pid, cid, copy=True)
+    ok(ops(client, pid, cid, {"op": "set_span", "start": bar_t(29), "end": bar_t(51)}))
+    assert len(seen) == 2 and all(n > 0 for n in seen), seen

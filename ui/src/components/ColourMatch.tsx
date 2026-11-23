@@ -4,7 +4,7 @@
  * as filmed or matched). The engine measures when the switch is on; the export then carries a Lumetri
  * Color per camera that Premiere imports.
  */
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { COLOUR_MOMENTS, colourFrameUrl } from "../api/client";
 import type { ExportView, Project } from "../api/types";
 import { cameraColor, cameraNumber, cameraReuses } from "../lib/edit";
@@ -109,31 +109,32 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
   const [moment, setMoment] = useState(Math.floor(COLOUR_MOMENTS / 2));
   const [matched, setMatched] = useState(true);
   const [missing, setMissing] = useState<Record<string, boolean>>({});
+  // a moment whose strip picture would not load shows its number instead
+  // (per view: a matched picture that failed says nothing about the one as filmed)
+  const [noThumb, setNoThumb] = useState<Record<string, boolean>>({});
   const at = (m: number) => {
     setMissing({});
     setMoment(m);
   };
+  const strip = useRef<HTMLDivElement>(null);
+  const first = shown[0];
+  const onStripKey = (e: React.KeyboardEvent) => {
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const n = e.key === "Home" ? 0 : e.key === "End" ? COLOUR_MOMENTS - 1 : moment + d;
+    if ((!d && e.key !== "Home" && e.key !== "End") || n < 0 || n >= COLOUR_MOMENTS || n === moment) return;
+    e.preventDefault();
+    e.stopPropagation();
+    at(n);
+    window.requestAnimationFrame(() => strip.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[n]?.focus());
+  };
   return (
-    <Dialog
-      title="Compare cameras"
-      onClose={onClose}
-      actions={
-        <>
-          <Button onClick={() => at(moment - 1)} disabled={moment === 0}>
-            ‹ Earlier moment
-          </Button>
-          <Button onClick={() => at(moment + 1)} disabled={moment === COLOUR_MOMENTS - 1}>
-            Later moment ›
-          </Button>
-          <span className="grow" />
-          <Button onClick={onClose}>Close</Button>
-        </>
-      }
-    >
+    <Dialog title="Compare cameras" onClose={onClose} actions={<Button onClick={onClose}>Close</Button>}>
       <div className="stack-tight colour-compare">
         <div className="row">
-          <p className="muted grow">
-            The same moment on every camera ({moment + 1} of {COLOUR_MOMENTS}). What Premiere shows before your own grade.
+          <p className="muted grow" title="The same moment on every camera: what Premiere shows before your own grade.">
+            {`Moment ${moment + 1} of ${COLOUR_MOMENTS}`}
+            <span className="sr-only">. The same moment on every camera: what Premiere shows before your own grade.</span>
           </p>
           <Segmented<boolean>
             label="Show"
@@ -145,6 +146,30 @@ export function CompareCameras({ project, onClose }: { project: Project; onClose
             value={matched}
             onChange={setMatched}
           />
+        </div>
+        {/* the measured moments as pictures to click (the first camera's frame of each), not an Earlier / Later stepper */}
+        <div ref={strip} className="colour-moments" role="radiogroup" aria-label="Moment" onKeyDown={onStripKey}>
+          {Array.from({ length: COLOUR_MOMENTS }, (_, m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={m === moment}
+              aria-label={`Moment ${m + 1} of ${COLOUR_MOMENTS}`}
+              title={`Moment ${m + 1}`}
+              className="colour-moment"
+              tabIndex={m === moment ? 0 : -1}
+              onClick={() => m !== moment && at(m)}
+            >
+              {first && !noThumb[`${m}:${matched}`] ? (
+                <img src={colourFrameUrl(project.id, first.id, m, matched)} alt="" loading="lazy" decoding="async" onError={() => setNoThumb((t) => ({ ...t, [`${m}:${matched}`]: true }))} />
+              ) : (
+                <span className="mono" aria-hidden="true">
+                  {m + 1}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
         <div className="colour-grid">
           {shown.map((cam) => (

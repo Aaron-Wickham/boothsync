@@ -16,7 +16,7 @@ export interface CameraTileOption {
 }
 
 /** One frame of the camera's footage, once a recording has a proxy (Import's camera picture). */
-function TilePicture({ projectId, camera }: { projectId: string; camera: Camera }) {
+export function TilePicture({ projectId, camera }: { projectId: string; camera: Camera }) {
   const ready = camera.recordings.filter((r) => r.proxy_path);
   const v = ready.map((r) => r.id).join(".");
   const [broken, setBroken] = useState<string | null>(null);

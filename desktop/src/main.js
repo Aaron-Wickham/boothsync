@@ -1,7 +1,7 @@
 // MultiCut's desktop app: starts the engine, opens the window on it, and gives the screens a few
 // native features (preload.js). The screens are the same ones the browser shows (ui/dist).
 "use strict";
-const { app, BrowserWindow, dialog, ipcMain, Notification, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, session, shell } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -10,51 +10,58 @@ const { setupAbout, openAbout, engineLine, homeShort } = require("./about");
 const { engineConfig } = require("./config");
 const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
+const { openProject } = require("./openproject");
+const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
+const { PICK, allowPermission, quitQuestion, sameOrigin, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const path = require("node:path");
 
 const DEV = !app.isPackaged;
 let win = null;
 let settingsWin = null;
+let splash = null; // "Starting MultiCut…", until the main window has something to show
 let engine = null;
-let quitting = false;
+let appOrigin = null; // the engine's pages, this launch: the only ones a window shows or the handlers answer
+let quitting = false; // the app is on its way out: the engine stopping is expected
+let allowQuit = false; // nothing is running, or the user said to quit anyway
+let asking = false;
+let stopped = false; // the engine is down (or was never ours): the app may go
 let menuState = {};
 let recent = [];
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // one MultiCut at a time: the second launch brings the first to the front
 } else {
-  app.on("second-instance", () => {
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    }
-  });
+  app.on("second-instance", front);
+  app.on("activate", front); // a click on the Dock icon
   app.whenReady().then(start);
 }
 
-const PICK = {
-  files: { properties: ["openFile", "multiSelections"], title: "Add camera footage" },
-  folder: { properties: ["openDirectory"], title: "Add camera folder" },
-  audio: { properties: ["openFile"], title: "Choose master audio", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
-  tracks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the tracks you played (or their folder)" },
-};
+/** Only MultiCut's own windows, showing the engine's pages, are answered. */
+function trusted(e) {
+  const from = BrowserWindow.fromWebContents(e.sender);
+  if (!from || (from !== win && from !== settingsWin)) return false;
+  return sameOrigin(e.senderFrame?.url ?? "", appOrigin);
+}
 
-ipcMain.handle("app:version", () => app.getVersion());
+ipcMain.handle("app:version", (e) => (trusted(e) ? app.getVersion() : null));
 ipcMain.handle("app:pick", async (e, kind) => {
   const opts = PICK[kind];
-  if (!opts) return { paths: [] };
+  if (!opts || !trusted(e)) return { paths: [] };
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), opts);
   return { paths: r.canceled ? [] : r.filePaths };
 });
-ipcMain.handle("app:notify", (_e, title, body) => {
-  if (win && !win.isFocused() && Notification.isSupported()) new Notification({ title: String(title), body: String(body) }).show();
+ipcMain.handle("app:notify", (e, title, body) => {
+  if (!trusted(e)) return;
+  if (win && !win.isFocused() && Notification.isSupported()) new Notification({ title: String(title).slice(0, 200), body: String(body).slice(0, 500) }).show();
 });
-ipcMain.handle("app:reveal", (_e, p) => {
-  if (typeof p === "string" && fs.existsSync(p)) shell.showItemInFolder(p);
+ipcMain.handle("app:reveal", (e, p) => {
+  if (trusted(e) && typeof p === "string" && fs.existsSync(p)) shell.showItemInFolder(p);
 });
-ipcMain.handle("app:logs", () => shell.openPath(app.getPath("logs")));
-ipcMain.handle("app:settings", () => openSettings());
+ipcMain.handle("app:logs", (e) => (trusted(e) ? shell.openPath(app.getPath("logs")) : null));
+ipcMain.handle("app:settings", (e) => {
+  if (trusted(e)) openSettings();
+});
 setupAbout({
   info: async () => {
     const health = await api("/api/health");
@@ -65,7 +72,7 @@ setupAbout({
   showLogs: () => shell.openPath(app.getPath("logs")),
 });
 ipcMain.on("menu:state", (e, state) => {
-  if (!win || e.sender !== win.webContents || typeof state !== "object" || !state) return;
+  if (!win || e.sender !== win.webContents || !trusted(e) || typeof state !== "object" || !state) return;
   const projectChanged = state.projectId !== menuState.projectId;
   menuState = state;
   if (projectChanged) refreshRecent();
@@ -79,14 +86,23 @@ function rebuildMenu() {
   if (menuTimer) return;
   menuTimer = setTimeout(() => {
     menuTimer = null;
+    const focused = BrowserWindow.getFocusedWindow();
     buildMenu({
-      send: (id, arg) => win?.webContents.send("menu:action", id, arg),
+      // the screens' actions are the main window's: chosen from Settings or About, it comes forward to do them
+      send: (id, arg) => {
+        if (!win) return;
+        if (BrowserWindow.getFocusedWindow() !== win) front();
+        win.webContents.send("menu:action", id, arg);
+      },
+      // Settings or About in front: Undo and Redo are the text field's own, not the edit's
+      nativeEdit: !!focused && focused !== win,
       state: menuState,
       recent,
       openSettings,
       openAbout,
       showLogs: () => shell.openPath(app.getPath("logs")),
       reveal,
+      openProject: openProjectFolder,
       whatsNew,
       checkUpdates: () => void checkForUpdates(win, { quiet: false }),
       dev: DEV,
@@ -107,21 +123,88 @@ function keyFor(origin) {
     .catch(() => {});
 }
 
-function api(pathname) {
+/** The engine's JSON answer to a GET, or null: no engine, an error, not JSON, or nothing within `timeoutMs`. */
+function api(pathname, timeoutMs = 3000) {
   return new Promise((resolve) => {
     if (!engine?.port) return resolve(null);
-    http.get({ host: "127.0.0.1", port: engine.port, path: pathname, timeout: 3000, headers: { "x-multicut-token": TOKEN } }, (res) => {
+    const req = http.get({ host: "127.0.0.1", port: engine.port, path: pathname, timeout: timeoutMs, headers: { "x-multicut-token": TOKEN } }, (res) => {
       let body = "";
+      res.setEncoding("utf8");
       res.on("data", (c) => (body += c));
+      res.on("error", () => resolve(null));
       res.on("end", () => {
+        if (res.statusCode !== 200) return resolve(null);
         try {
           resolve(JSON.parse(body));
         } catch {
           resolve(null);
         }
       });
-    }).on("error", () => resolve(null));
+    });
+    req.on("error", () => resolve(null));
+    req.on("timeout", () => {
+      req.destroy(); // "timeout" only says it went quiet: end it, or the answer never comes
+      resolve(null);
+    });
   });
+}
+
+/** The engine's answer to a POST with a JSON body: {status, body} (body null when it isn't JSON), or null when it doesn't answer. */
+function apiPost(pathname, payload, timeoutMs = 10000) {
+  return new Promise((resolve) => {
+    if (!engine?.port) return resolve(null);
+    const data = JSON.stringify(payload);
+    const req = http.request({
+      host: "127.0.0.1", port: engine.port, path: pathname, method: "POST", timeout: timeoutMs,
+      headers: { "x-multicut-token": TOKEN, "content-type": "application/json", "content-length": Buffer.byteLength(data) },
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => (body += c));
+      res.on("error", () => resolve(null));
+      res.on("end", () => {
+        let json = null;
+        try {
+          json = JSON.parse(body);
+        } catch {
+          /* not JSON */
+        }
+        resolve({ status: res.statusCode, body: json });
+      });
+    });
+    req.on("error", () => resolve(null));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.end(data);
+  });
+}
+
+/** Work under way in every project (GET /api/jobs: jobs and exports), for the question before quitting ([] when the engine doesn't answer). */
+async function activeJobs() {
+  const jobs = await api("/api/jobs", 5000);
+  return Array.isArray(jobs) ? jobs : [];
+}
+
+/** File › Open Project…: Finder's folder picker, the engine opens it, the window goes to it (src/openproject.js). */
+async function openProjectFolder() {
+  if (!win || !engine?.ready) return;
+  const id = await openProject({
+    pickFolder: async () => {
+      const r = await dialog.showOpenDialog(win, { ...PICK.folder, title: "Open a project folder", buttonLabel: "Open" });
+      return r.canceled ? null : r.filePaths[0] || null;
+    },
+    post: apiPost,
+    get: (p) => api(p),
+    send: (id, arg) => {
+      if (!win) return;
+      front();
+      win.webContents.send("menu:action", id, arg);
+    },
+    showError: (message, detail) => void dialog.showMessageBox(win, { type: "warning", message, detail, buttons: ["OK"] }),
+  });
+  if (id) refreshRecent();
 }
 
 /** Open Recent: the projects, newest first (the engine's list). */
@@ -163,7 +246,7 @@ async function whatsNew(parent = win) {
 
 function openSettings() {
   if (settingsWin) return settingsWin.focus();
-  if (!engine?.port) return;
+  if (!engine?.ready || !appOrigin) return;
   settingsWin = new BrowserWindow({
     width: 680,
     height: 760,
@@ -174,9 +257,9 @@ function openSettings() {
     show: false,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
-  guard(settingsWin, `http://127.0.0.1:${engine.port}`);
-  settingsWin.once("ready-to-show", () => settingsWin.show());
-  const settingsOrigin = `http://127.0.0.1:${engine.port}`;
+  guard(settingsWin);
+  settingsWin.once("ready-to-show", () => settingsWin?.show());
+  const settingsOrigin = appOrigin;
   keyFor(settingsOrigin).then(() => settingsWin?.loadURL(`${settingsOrigin}/settings`));
   settingsWin.on("closed", () => {
     settingsWin = null;
@@ -184,41 +267,189 @@ function openSettings() {
 }
 
 /** Only MultiCut's own pages in a window; any other link opens in the user's browser. */
-function guard(w, origin) {
+function guard(w) {
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   w.webContents.on("will-navigate", (e, url) => {
-    if (!url.startsWith(origin)) {
-      e.preventDefault();
-      if (/^https?:/.test(url)) shell.openExternal(url);
-    }
+    if (sameOrigin(url, appOrigin)) return;
+    e.preventDefault();
+    if (/^https?:/.test(url)) shell.openExternal(url);
   });
 }
 
+/** Pages get nothing from the Mac they don't need: no camera, microphone, location, notifications of their own. */
+function lockDownSession() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((wc, permission, done, details) => done(allowPermission(permission, details?.requestingUrl || wc?.getURL() || "", appOrigin)));
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowPermission(permission, requestingOrigin, appOrigin));
+}
+
+// ---- the window: where it was left ---------------------------------------------------------
+
+const USUAL = { width: 1440, height: 900, minWidth: 1100, minHeight: 700 };
+const boundsFile = () => path.join(app.getPath("userData"), "window.json");
+
+function savedBounds() {
+  try {
+    return JSON.parse(fs.readFileSync(boundsFile(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+let boundsTimer = null;
+function saveBounds() {
+  clearTimeout(boundsTimer);
+  boundsTimer = null;
+  if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+  fs.writeFile(boundsFile(), JSON.stringify(win.getNormalBounds()), () => {}); // a convenience: a failed save is the usual size next time
+}
+function saveBoundsSoon() {
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(saveBounds, 500);
+}
+
+/** Bring MultiCut's window forward (a second launch, the Dock icon), opening it again if it is gone. */
+function front() {
+  if (quitting) return;
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  } else if (splash) {
+    splash.focus();
+  } else if (engine?.ready && engine.port) {
+    createWindow(engine.port);
+  }
+}
+
+// ---- starting ------------------------------------------------------------------------------
+
+/** Something on screen at once: the engine takes a few seconds, the first time a minute or more. */
+function showSplash() {
+  splash = new BrowserWindow({
+    width: 360,
+    height: 300,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    frame: false,
+    title: "MultiCut",
+    backgroundColor: "#111113",
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "about", "starting-preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  const w = splash;
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  w.webContents.on("will-navigate", (e) => e.preventDefault());
+  w.once("ready-to-show", () => w.isDestroyed() || w.show());
+  w.on("closed", () => {
+    if (splash === w) splash = null;
+  });
+  w.loadFile(path.join(__dirname, "about", "starting.html"));
+}
+
+/** What the starting window says (and its bar: a fraction, or null for the moving one). */
+function splashStatus(text, fraction = null) {
+  if (splash && !splash.isDestroyed()) splash.webContents.send("starting:status", { text, fraction });
+}
+
+/**
+ * The small installer's engine (engine.json mode "runtime"): the runtime pack in
+ * ~/Library/Application Support/MultiCut/runtime/<key>/, downloaded first when it isn't there (once, and
+ * again only when an update changed the engine). A failure says why, plainly, with Try Again. Returns the
+ * pack's folder, or null when the user chose Quit.
+ */
+async function runtimeReady(manifest) {
+  const root = path.join(app.getPath("userData"), "runtime");
+  let last = 0;
+  for (;;) {
+    try {
+      const dir = await ensureRuntime(manifest, {
+        root,
+        fetchImpl: (url, opts) => net.fetch(url, opts),
+        onProgress: (p) => {
+          const now = Date.now();
+          if (p.phase === "download" && now - last < 200) return; // the window needs ~5 updates a second, not one per chunk
+          last = now;
+          const { text, fraction } = progressText(p);
+          splashStatus(text, fraction);
+        },
+      });
+      pruneOld(root, manifest.key); // the engine an older version ran on
+      splashStatus("Starting MultiCut…");
+      return dir;
+    } catch (err) {
+      if (quitting) return null;
+      splashStatus("MultiCut couldn't get its engine.");
+      const { response } = await dialog.showMessageBox(splash && !splash.isDestroyed() ? splash : undefined, {
+        type: "warning",
+        message: "MultiCut couldn't download its engine",
+        detail: describeFailure(err, manifest),
+        buttons: ["Try Again", "Quit"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response !== 0) return null;
+      splashStatus("Starting MultiCut…");
+    }
+  }
+}
+
+function closeSplash() {
+  const w = splash;
+  splash = null;
+  if (w && !w.isDestroyed()) w.destroy();
+}
+
 async function start() {
-  engine = new Engine({ ...engineConfig(), token: TOKEN }, onEngineExit);
+  lockDownSession();
+  rebuildMenu();
+  showSplash();
+  const cfg = { ...engineConfig(), token: TOKEN };
+  if (cfg.mode === "runtime") {
+    cfg.runtimeDir = await runtimeReady(cfg.runtime);
+    if (!cfg.runtimeDir) {
+      quitting = true;
+      allowQuit = true;
+      stopped = true; // no engine was started
+      closeSplash();
+      app.quit();
+      return;
+    }
+    if (quitting) return;
+  }
+  engine = new Engine(cfg, onEngineExit);
   let port;
   try {
     port = await engine.start();
   } catch (err) {
+    if (quitting || err.stopped) return; // quit while it was starting: nothing to report
+    quitting = true;
+    allowQuit = true;
+    stopped = true; // start() stopped what it had started
     dialog.showErrorBox("MultiCut couldn't start", String(err.message || err));
+    closeSplash();
     app.quit();
     return;
   }
+  if (quitting) return;
+  if (engine.shared) stopped = true; // MultiCut.command's engine: not ours to stop, and its work goes on
   createWindow(port);
   // a newer MultiCut? asked once the window is up, quietly (nothing is said when there isn't one)
-  setTimeout(() => void checkForUpdates(win, { quiet: true }), 5000);
+  setTimeout(() => !quitting && void checkForUpdates(win, { quiet: true }), 5000);
 }
 
 function createWindow(port) {
   const origin = `http://127.0.0.1:${port}`;
+  appOrigin = origin;
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1100,
-    minHeight: 700,
+    ...windowBounds(savedBounds(), screen.getAllDisplays().map((d) => d.workArea), USUAL),
+    minWidth: USUAL.minWidth,
+    minHeight: USUAL.minHeight,
     backgroundColor: "#000000",
     title: "MultiCut",
     show: false,
@@ -233,19 +464,33 @@ function createWindow(port) {
       spellcheck: false,
     },
   });
-  guard(win, origin);
-  win.once("ready-to-show", () => win.show());
+  const w = win;
+  guard(w);
+  w.once("ready-to-show", () => {
+    if (w.isDestroyed()) return;
+    w.show();
+    closeSplash();
+  });
   // full screen hides the window buttons: the top bar takes its room back
   const full = (on) => win?.webContents.executeJavaScript(`document.documentElement.classList.toggle("is-fullscreen", ${on})`).catch(() => {});
-  win.on("enter-full-screen", () => full(true));
-  win.on("leave-full-screen", () => full(false));
+  w.on("enter-full-screen", () => full(true));
+  w.on("leave-full-screen", () => full(false));
+  w.on("resize", saveBoundsSoon);
+  w.on("move", saveBoundsSoon);
   rebuildMenu();
   keyFor(origin).then(() => {
     refreshRecent();
-    win?.loadURL(origin + "/");
+    if (!w.isDestroyed()) w.loadURL(origin + "/");
   });
-  win.on("closed", () => {
-    win = null;
+  // the one window: closing it quits, so it asks the same question first
+  w.on("close", (e) => {
+    saveBounds();
+    if (stopped || allowQuit) return;
+    e.preventDefault();
+    void requestQuit();
+  });
+  w.on("closed", () => {
+    if (win === w) win = null;
   });
 }
 
@@ -258,20 +503,69 @@ function onEngineExit(code, signal) {
     buttons: ["Restart", "Quit"],
     defaultId: 0,
   });
-  if (choice === 1) return app.quit();
+  if (choice === 1) {
+    allowQuit = true; // nothing is running any more
+    stopped = true;
+    return app.quit();
+  }
   engine.start().then((port) => {
-    if (win) keyFor(`http://127.0.0.1:${port}`).then(() => win?.loadURL(`http://127.0.0.1:${port}/`));
-    else createWindow(port);
+    if (quitting) return;
+    const origin = `http://127.0.0.1:${port}`;
+    if (origin !== appOrigin) settingsWin?.close(); // its pages were the old engine's
+    stopped = engine.shared;
+    if (win) {
+      appOrigin = origin;
+      keyFor(origin).then(() => win?.loadURL(`${origin}/`));
+    } else createWindow(port);
   }, (err) => {
+    if (quitting || err.stopped) return;
+    quitting = true;
+    allowQuit = true;
+    stopped = true;
     dialog.showErrorBox("MultiCut couldn't restart", String(err.message || err));
     app.quit();
   });
 }
 
+// ---- quitting ------------------------------------------------------------------------------
+
+/**
+ * Quit, asking first when work is running (import, proxies, sync, analysis…): quitting stops the engine
+ * and its ffmpeg with it. Closing the main window comes here too.
+ */
+async function requestQuit() {
+  if (asking) return;
+  asking = true;
+  try {
+    if (!allowQuit) {
+      const question = engine?.ready && !engine.shared ? quitQuestion(await activeJobs()) : null;
+      if (question) {
+        if (win && !win.isDestroyed()) {
+          if (win.isMinimized()) win.restore();
+          win.show();
+        }
+        const { response } = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, question);
+        if (response !== 1) return; // Keep working
+      }
+      allowQuit = true;
+    }
+    quitting = true;
+    if (engine && !engine.shared) await engine.stop();
+    stopped = true;
+    app.quit();
+  } finally {
+    asking = false;
+  }
+}
+
+app.on("browser-window-focus", () => rebuildMenu()); // Undo and Redo follow the window in front
 app.on("window-all-closed", () => app.quit()); // one window: closing it quits, the engine with it
 app.on("before-quit", (e) => {
-  if (quitting || !engine || engine.shared) return;
-  quitting = true;
+  if (stopped) {
+    quitting = true;
+    return;
+  }
   e.preventDefault();
-  engine.stop().finally(() => app.quit());
+  void requestQuit();
 });
+process.on("exit", () => engine?.killNow()); // going down some other way: never leave the engine or its ffmpeg behind

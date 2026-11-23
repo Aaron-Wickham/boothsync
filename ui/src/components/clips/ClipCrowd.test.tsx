@@ -55,3 +55,33 @@ describe("Clip panel: crowd sound", () => {
     expect(player.stop).toHaveBeenCalled();
   });
 });
+
+describe("Clip panel: the clips' sound", () => {
+  it("Remove the PA and Ride the music show while the crowd is on, and go to the clips hook", () => {
+    crowd = { camera_id: "c1", level: "low", custom_db: -15, remove_pa: true, ride: true };
+    mount();
+    // the clips follow the full set's way of removing the PA: no method choice here
+    expect(screen.queryByRole("radiogroup", { name: "How to remove the PA" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Remove the PA" }));
+    expect(setCrowd).toHaveBeenCalledWith({ remove_pa: false });
+    fireEvent.click(screen.getByRole("switch", { name: "Ride the music" }));
+    expect(setCrowd).toHaveBeenCalledWith({ ride: false });
+  });
+
+  it("with the crowd off there is nothing to shape", () => {
+    mount();
+    expect(screen.queryByRole("switch", { name: "Remove the PA" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Ride the music" })).toBeNull();
+  });
+
+  it("Loudness: Off / YouTube −14 / Custom, the custom value as presets", () => {
+    crowd = { camera_id: null, level: "off", custom_db: -15, loudness: "custom", loudness_custom_lufs: -14 };
+    mount();
+    const loud = screen.getByRole("radiogroup", { name: "Loudness" });
+    expect(within(loud).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(loud).getByRole("radio", { name: "YouTube −14" }));
+    expect(setCrowd).toHaveBeenCalledWith({ loudness: "youtube" });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Loudness, LUFS" })).getByRole("radio", { name: "−12" }));
+    expect(setCrowd).toHaveBeenCalledWith({ loudness_custom_lufs: -12 });
+  });
+});

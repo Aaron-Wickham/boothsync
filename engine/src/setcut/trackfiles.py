@@ -15,13 +15,18 @@ Everything runs on this Mac; a file is only read.
 """
 from __future__ import annotations
 
-import os
+import hashlib
+import logging
 import re
+import shutil
 import subprocess
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 SR = 11025
 HOP = 512
@@ -40,6 +45,7 @@ class Profile:
     feats: np.ndarray  # beats x (CHROMA + MFCC - 1), normalised (see module docstring)
     bpm: float
     audio: np.ndarray | None = None  # the decoded file (a track's), for its drops
+    span: tuple[float, float] | None = None  # a set's slowest and fastest tempo (BPM)
 
 
 def audio_files(paths: list[str]) -> list[Path]:
@@ -93,11 +99,31 @@ def _own_artist(artist: str | None, title: str) -> tuple[str | None, str]:
     return artist, title
 
 
-def _features(y: np.ndarray, beats: np.ndarray) -> np.ndarray:
-    import librosa
+BLOCK_S = 120.0  # audio described at a time: memory is a block's, however long the set is
+PAD_S = 2.0  # extra audio either side of a block, so its frames see whole windows
 
-    chroma = librosa.feature.chroma_stft(y=y, sr=SR, hop_length=HOP, n_fft=4096, n_chroma=CHROMA)
-    mfcc = librosa.feature.mfcc(y=y, sr=SR, hop_length=HOP, n_mfcc=MFCC)[1:]
+
+def _frames(y: np.ndarray) -> np.ndarray:
+    """Chroma (CHROMA rows) then MFCCs 1..MFCC-1 per HOP frame, measured block by block: the same
+    frames as the whole signal at once (blocks start on a frame; setcut.analysis.features scales
+    nothing to the block), without its gigabytes of spectrogram for a whole set."""
+    from setcut.analysis.features import _tone_frames
+
+    block, pad = int(BLOCK_S * SR) // HOP * HOP, int(PAD_S * SR) // HOP * HOP
+    out = []
+    for a in range(0, max(len(y), 1), block):
+        lo, hi = max(0, a - pad), min(len(y), a + block + pad)
+        fr = _tone_frames(y[lo:hi], y[lo:hi])
+        f0 = (a - lo) // HOP
+        last = a + block >= len(y)
+        out.append(fr[:, f0:] if last else fr[:, f0 : f0 + block // HOP])
+    x = np.hstack(out).astype(np.float32)
+    return np.vstack([x[:CHROMA], x[CHROMA + 1 :]])
+
+
+def _features(y: np.ndarray, beats: np.ndarray) -> np.ndarray:
+    x = _frames(np.asarray(y, dtype=np.float32))
+    chroma, mfcc = x[:CHROMA], x[CHROMA:]
     m = min(chroma.shape[1], mfcc.shape[1])
     frames = np.clip((beats * SR / HOP).astype(int), 0, m)
     edges = np.append(frames, m)
@@ -127,24 +153,65 @@ def decode(path: Path) -> np.ndarray:
     return np.frombuffer(raw, dtype="<f4").copy()
 
 
+SPAN_BEATS = 32  # the set's tempo is read over stretches this long for its slowest and fastest
+
+
 def set_profile(y: np.ndarray, beat_times: np.ndarray) -> Profile:
     beats = np.asarray(beat_times, float)
     bpm = 60.0 / float(np.median(np.diff(beats))) if len(beats) > 1 else 120.0
-    return Profile(beats, _features(y, beats), bpm)
+    span = (bpm, bpm)
+    if len(beats) > 2 * SPAN_BEATS:  # a set that changes pace: a track is looked for near any tempo it holds
+        d = np.diff(beats)
+        local = 60.0 / np.array([np.median(d[i : i + SPAN_BEATS]) for i in range(0, len(d) - SPAN_BEATS + 1, SPAN_BEATS)])
+        span = (float(np.percentile(local, 2)), float(np.percentile(local, 98)))
+    return Profile(beats, _features(y, beats), bpm, span=span)
 
 
-TEMPO_RANGE = (0.9, 1.1)  # a track is looked for within this much of the set's tempo
+_SET_CACHE: dict[tuple, Profile] = {}
 
 
-def steady_beats(y: np.ndarray, set_bpm: float) -> tuple[np.ndarray, float]:
-    """Evenly spaced beats for a track with a steady tempo (dance music): the period is the
+def master_profile(master: Path, beat_times: np.ndarray) -> Profile:
+    """The set's profile, kept for this master and these beats: finding more files, or the same ones
+    again, doesn't decode and describe the whole set each time."""
+    master = Path(master).resolve()
+    beats = np.asarray(beat_times, float)
+    st = master.stat()
+    key = (str(master), st.st_mtime_ns, st.st_size, hashlib.blake2b(beats.tobytes(), digest_size=16).digest())
+    if key not in _SET_CACHE:
+        _SET_CACHE.clear()  # one set at a time: a profile is tens of megabytes
+        _SET_CACHE[key] = set_profile(decode(master), beats)
+    return _SET_CACHE[key]
+
+
+TEMPO_RANGE = (0.9, 1.1)  # a track is looked for within this much of the set's tempo(s)
+REFINE = 0.015  # the autocorrelation's period is within this share of the track's own ...
+REFINE_DRIFT = 0.25  # ... which is then searched to this many onset frames of drift over the whole track
+PHASES = 32
+
+
+def _fold(oenv: np.ndarray, fps: float, period: float) -> np.ndarray:
+    """The onset strength summed on a beat every `period` seconds through the whole track, for each
+    of PHASES phases: high at one phase when the track's beats really are that far apart."""
+    frames = np.arange(len(oenv), dtype=float)
+    steps = np.arange(0, max(0.0, (len(oenv) - 1) / fps - period), period)
+    at = (steps[None, :] + np.linspace(0, period, PHASES, endpoint=False)[:, None]) * fps
+    return np.interp(at, frames, oenv).sum(axis=1)
+
+
+def steady_beats(y: np.ndarray, set_bpm: float, span: tuple[float, float] | None = None) -> tuple[np.ndarray, float]:
+    """Evenly spaced beats for a track with a steady tempo (dance music). The period is first the
     onset-strength autocorrelation peak within TEMPO_RANGE of the set's tempo (a DJ plays a track
-    near it), refined to a fraction of a frame; the phase is where the onsets fold strongest."""
+    near it; `span`: the set's slowest and fastest tempo, for a set that changes pace). One beat's
+    lag is only read to about 1 %, which is beats of drift over a whole track, so it is then
+    searched around that peak for the period at which the onsets of the whole track fold on top of
+    one another: a period off by a quarter frame over the track already folds worse. The phase is
+    where they fold strongest."""
     import librosa
 
     oenv = librosa.onset.onset_strength(y=y, sr=SR, hop_length=HOP)
     fps = SR / HOP
-    lo, hi = int(fps * 60 / (set_bpm * TEMPO_RANGE[1])), int(np.ceil(fps * 60 / (set_bpm * TEMPO_RANGE[0])))
+    slow, fast = span or (set_bpm, set_bpm)
+    lo, hi = int(fps * 60 / (fast * TEMPO_RANGE[1])), int(np.ceil(fps * 60 / (slow * TEMPO_RANGE[0])))
     ac = librosa.autocorrelate(oenv - oenv.mean(), max_size=hi + 2)
     k = lo + int(np.argmax(ac[lo:hi + 1]))
     if 0 < k < len(ac) - 1:  # parabolic peak
@@ -153,18 +220,20 @@ def steady_beats(y: np.ndarray, set_bpm: float) -> tuple[np.ndarray, float]:
         period = (k + float(np.clip(d, -0.5, 0.5))) / fps
     else:
         period = k / fps
-    steps = np.arange(0, len(oenv) / fps, period)
-    phases = np.linspace(0, period, 32, endpoint=False)
-    fold = [oenv[np.clip(((steps + ph) * fps).astype(int), 0, len(oenv) - 1)].sum() for ph in phases]
-    beats = steps + phases[int(np.argmax(fold))]
+    n_beats = max(1.0, len(oenv) / fps / period)
+    step = REFINE_DRIFT / fps / n_beats
+    cands = period + np.arange(-REFINE * period, REFINE * period + step, step)
+    period = float(cands[int(np.argmax([_fold(oenv, fps, c).max() for c in cands]))])
+    phase = np.linspace(0, period, PHASES, endpoint=False)[int(np.argmax(_fold(oenv, fps, period)))]
+    beats = np.arange(0, len(oenv) / fps, period) + phase
     return beats[beats < len(y) / SR], 60.0 / period
 
 
-def track_profile(path: Path, set_bpm: float) -> Profile:
+def track_profile(path: Path, set_bpm: float, span: tuple[float, float] | None = None) -> Profile:
     y = decode(path)
     if len(y) < SR * 20:
         raise ValueError(f"{path.name} is too short to find.")
-    beats, bpm = steady_beats(y, set_bpm)
+    beats, bpm = steady_beats(y, set_bpm, span)
     return Profile(beats, _features(y, beats), bpm, y)
 
 
@@ -239,8 +308,37 @@ def match_detail(s: Profile, t: Profile) -> dict | None:
         hhi += 1
     heard_first = j0 + hlo + off
     heard_last = min(n - 1, j0 + hhi + min(HOLD, len(j)) - 1 + off)
+    # every stretch of that diagonal it is heard in (a track dropped back in after another, a long blend)
+    w_h = min(HOLD, len(j))
+    spans = []
+    for a_, z_ in _runs(h >= HEARD_SCORE):
+        if z_ - a_ + w_h - 1 < HOLD:
+            continue
+        x0, x1 = j0 + a_ + off, min(n - 1, j0 + z_ - 1 + w_h - 1 + off)
+        if spans and x0 - spans[-1][1] <= SPAN_JOIN:
+            spans[-1][1] = x1
+        else:
+            spans.append([max(0, x0), x1])
     return {"start": float(s.beats[max(0, first)]), "end": float(s.beats[last]), "score": score, "other": other,
-            "offset": off, "heard": (float(s.beats[max(0, heard_first)]), float(s.beats[heard_last]))}
+            "offset": off, "heard": (float(s.beats[max(0, heard_first)]), float(s.beats[heard_last])),
+            "spans": [(float(s.beats[x0]), float(s.beats[x1])) for x0, x1 in spans]}
+
+
+SPAN_JOIN = 16  # beats: two stretches it is heard in this close are one
+
+
+def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    out, i, n = [], 0, len(mask)
+    while i < n:
+        if mask[i]:
+            k = i
+            while k < n and mask[k]:
+                k += 1
+            out.append((i, k))
+            i = k
+        else:
+            i += 1
+    return out
 
 
 # ------------------------------------------------------------------ a track's drops, from its own file
@@ -296,8 +394,10 @@ _DROP_WORDS = {"original", "mix", "extended", "radio", "edit", "feat", "ft", "fe
 
 
 def _tokens(*parts: str | None) -> set[str]:
-    text = " ".join(p for p in parts if p).lower().replace("&", " ")
-    return {w for w in re.findall(r"[a-z0-9]+", text) if w not in _DROP_WORDS}
+    """The words of a name, in any script (Cyrillic, Japanese, accented Latin: letters and digits of
+    every alphabet, compatibility forms folded), less the ones every title carries."""
+    text = unicodedata.normalize("NFKC", " ".join(p for p in parts if p)).casefold().replace("&", " ")
+    return {w for w in re.findall(r"[^\W_]+", text) if w not in _DROP_WORDS}
 
 
 def pair_files(tracks: list, files: list[tuple[str | None, str, str]]) -> dict[int, int]:
@@ -342,7 +442,7 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
         raise ValueError("No audio files there. Pick the tracks you played (MP3, WAV, AIFF, FLAC or M4A).")
     say = progress or (lambda f, msg: None)
     say(0.02, "Reading the set")
-    sp = set_profile(decode(master), beat_times)
+    sp = master_profile(master, beat_times)
     meta, kept, seen = [], [], set()
     for f in files:  # one file per track: its first, by name
         m = (*read_tags(f), f.stem)
@@ -376,18 +476,21 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
         t = tracks[ti]
         t.file = str(f)
         try:
-            tp = track_profile(f, sp.bpm)
+            tp = track_profile(f, sp.bpm, sp.span)
             d = match_detail(sp, tp)
         except ValueError:
             tp, d = None, None
         if d is not None and d["score"] >= MIN_SCORE and d["score"] - d["other"] >= MIN_MARGIN:
             t.found_t, t.found_end, t.found_score, t.found_by = round(d["start"], 2), round(d["end"], 2), round(d["score"], 3), "file"
             t.heard = (round(d["heard"][0], 2), round(d["heard"][1], 2))
+            t.found_margin = round(d["score"] - d["other"], 3)
+            t.heard_spans = [(round(x, 2), round(y, 2)) for x, y in d["spans"]] or [t.heard]
             t.drops = drops_in_set(sp, tp, d)
             found.append((t, f, tp, d, sp))
         elif t.found_by == "file":
             t.found_t = t.found_end = t.found_score = t.found_by = None
             t.heard, t.drops, t.sung, t.vocals_checked = None, [], [], False
+            t.found_margin, t.heard_spans = None, []
     for i, placeholder in filled.items():
         if tracks[i].found_by != "file":
             tracks[i] = placeholder
@@ -411,7 +514,8 @@ def match_files(tl, paths: list[str], master: Path, beat_times: np.ndarray, prog
     source = tl.source if tl is not None else "files"
     # complete once no "Track n" is left
     left = tl is not None and any(t.artist is None and t.title == f"Track {i + 1}" for i, t in enumerate(tracks))
-    return Tracklist(tracks=tracks, source=source, complete=not left)
+    # how a DJ history's times were put on the set stays with the list (its tracks are the same ones)
+    return Tracklist(tracks=tracks, source=source, complete=not left, alignment=tl.alignment if tl is not None else None)
 
 
 # ------------------------------------------------------------------ where a track is sung, from its own file
@@ -421,12 +525,14 @@ SUNG_DB = -12.0  # the vocals stem this close to the whole track (dB, over a bar
 SUNG_MIN_BEATS = 8
 
 
-def sung_in_set(s: Profile, t: Profile, detail: dict, vocals: np.ndarray, total: np.ndarray) -> list[tuple[float, float]]:
+def sung_in_set(s: Profile, t: Profile, detail: dict, vocals: np.ndarray, total: np.ndarray,
+                rate: float = SR) -> list[tuple[float, float]]:
     """The track's sung stretches at their set times (within DROP_REACH_S of where it is heard),
     from its own vocals stem: bars where the vocals are at least SUNG_DB of the whole, runs of at
-    least SUNG_MIN_BEATS beats."""
+    least SUNG_MIN_BEATS beats. `vocals` and `total` are the signals at SR, or their levels (RMS)
+    at `rate` values a second (`_vocal_levels`)."""
     n = min(len(vocals), len(total))
-    edges = np.append((t.beats * SR).astype(int), n)
+    edges = np.append((t.beats * rate).astype(int), n)
     sung = np.zeros(len(t.beats), bool)
     for i in range(len(t.beats)):  # a bar from each beat: the 4 beats from it
         a, b = edges[i], edges[min(i + 4, len(t.beats))]
@@ -454,24 +560,68 @@ def sung_in_set(s: Profile, t: Profile, detail: dict, vocals: np.ndarray, total:
     return out
 
 
+LEVEL_RATE = SR / HOP  # the kept vocal levels: one RMS value per HOP samples
+
+
+def _rms(y: np.ndarray) -> np.ndarray:
+    n = len(y) // HOP
+    return np.sqrt(np.mean(np.square(y[: n * HOP].astype(np.float64)).reshape(n, HOP), axis=1)).astype(np.float32)
+
+
+def _vocal_levels(f: Path, cache_dir: Path, separate) -> tuple[np.ndarray, np.ndarray]:
+    """(vocals, whole track) levels of a track file at LEVEL_RATE, from its stems. Only these are
+    kept (a few kilobytes, by the file's path, size and date): the stems themselves -- tens of
+    megabytes a track -- are deleted as soon as they are read."""
+    f = Path(f).resolve()
+    st = f.stat()
+    key = hashlib.sha1(f"{f}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:16]
+    kept = cache_dir / f"{key}.npz"
+    try:
+        with np.load(kept) as z:
+            return z["vocals"], z["total"]
+    except (OSError, ValueError, KeyError):
+        pass
+    out = cache_dir / key
+    try:
+        stems = separate(f, out, lambda p, m: None)
+        vocals = decode(Path(stems.paths["vocals"]))
+        total = vocals.copy()
+        for x in ("drums", "bass", "other"):
+            y = decode(Path(stems.paths[x]))
+            m = min(len(total), len(y))
+            total = total[:m] + y[:m]
+        v, w = _rms(vocals[: len(total)]), _rms(total)
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp = cache_dir / f".{key}.tmp.npz"
+    np.savez(tmp, vocals=v, total=w)
+    tmp.replace(kept)
+    return v, w
+
+
 def sing_pass(found: list, cache_dir: Path, separate, progress=None) -> None:
     """Fill each found track's `sung` from its own vocals stem (`separate(path, out_dir, progress)`,
-    setcut.analysis.stems.separate, cached per file in `cache_dir`). `found`: (track, file, track
-    profile, match detail, set profile) from match_files."""
-    import hashlib
+    setcut.analysis.stems.separate; the levels read from it are kept per file in `cache_dir`, the
+    stems are not). `found`: (track, file, track profile, match detail, set profile) from
+    match_files. A track whose vocals can't be had keeps the set's own guess, and why is logged."""
+    from setcut.analysis.models import ModelUnavailable
 
     say = progress or (lambda f, msg: None)
+    cache_dir = Path(cache_dir)
+    if cache_dir.is_dir():  # stems left by an earlier version or a run that died
+        for d in cache_dir.iterdir():
+            if d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
     for k, (tr, f, tp, d, sp) in enumerate(found):
         say(k / max(1, len(found)), f"Finding the vocals in {tr.title}")
-        key = hashlib.sha1(f"{Path(f).resolve()}".encode()).hexdigest()[:16]
         try:
-            st = separate(Path(f), cache_dir / key, lambda p, m: None)
-            vocals = decode(Path(st.paths["vocals"]))
-            total = sum(decode(Path(st.paths[x])) for x in ("drums", "bass", "other")) 
-            m = min(len(vocals), len(total))
-            total = total[:m] + vocals[:m]
-            tr.sung = sung_in_set(sp, tp, d, vocals[:m], total)
+            vocals, total = _vocal_levels(Path(f), cache_dir, separate)
+            tr.sung = sung_in_set(sp, tp, d, vocals, total, rate=LEVEL_RATE)
             tr.vocals_checked = True
-        except Exception:  # noqa: BLE001 - a track whose vocals can't be had: the set's own guess stands there
+        except ModelUnavailable:  # no separation model: none of the tracks can be read, and the user is told why
+            raise
+        except Exception as exc:  # noqa: BLE001 - a track whose vocals can't be had: the set's own guess stands there
+            log.warning("vocals of %s not read: %s: %s", Path(f).name, type(exc).__name__, exc)
             tr.sung, tr.vocals_checked = [], False
     say(1.0, "Vocals found")

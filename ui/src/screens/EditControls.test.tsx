@@ -261,9 +261,12 @@ describe("Edit panel: stale, one camera, footage check", () => {
     const p = within(await panel());
     expect(p.getAllByText("One camera: nothing to cut between. Sync another camera to get cuts.")).toHaveLength(1);
     expect(p.getByText("Needs two cameras with footage.")).toBeInTheDocument();
-    for (const r of p.getAllByRole("radio")) expect(r).toBeDisabled();
+    // punch-ins cut within the one camera: they still apply
+    const punch = p.getByRole("radiogroup", { name: "Punch-ins" });
+    for (const r of p.getAllByRole("radio").filter((x) => !punch.contains(x))) expect(r).toBeDisabled();
+    expect(within(punch).getByRole("radio", { name: "Auto" })).toBeEnabled();
     expect(p.queryAllByRole("slider")).toHaveLength(0);
-    expect(p.getByText("1 cut · median 4 beats · liveliness 58")).toBeInTheDocument();
+    expect(p.getByText(/^1 cut · median 4 beats/)).toHaveAttribute("title", "Liveliness 58 of 100: how much moves on screen.");
   });
 
   it("while the footage check runs: progress and the note, and Generate is still allowed", async () => {
@@ -547,11 +550,11 @@ describe("Context menu, ⋯ menu, Unlock all", () => {
     const shots = await shotButtons();
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
     const menu = screen.getByRole("menu", { name: "Cut actions" });
-    for (const n of ["Lock cut", "Re-roll cut", "Camera ▸", "Play from 2 bars before"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
+    for (const n of ["Lock cut", "Re-roll cut", "Camera…", "Play from 2 bars before"]) expect(within(menu).getByRole("menuitem", { name: n })).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Lock cut" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "lock", start: 100, end: 400 }]));
     fireEvent.contextMenu(shots[2], { clientX: 300, clientY: 40 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Camera…" }));
     const tiles = await screen.findByRole("group", { name: "Camera for this shot" });
     expect(within(tiles).getByRole("button", { name: /^Cam 1/ })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(tiles).getByRole("button", { name: /^Cam 2/ }));
@@ -600,7 +603,6 @@ describe("Undo", () => {
     key("Backspace", { key: "Backspace" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId("song-map-live")).toHaveTextContent(/./));
-    await new Promise((r) => setTimeout(r, 5));
     // 2. then an edit change
     await press(75);
     lockKey();
@@ -830,7 +832,7 @@ describe("Keys and pending changes", () => {
     renderScreen();
     const shots = await shotButtons();
     fireEvent.contextMenu(shots[0], { clientX: 80, clientY: 40 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Camera ▸" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Camera…" }));
     const items = within(await screen.findByRole("group", { name: "Camera for this shot" })).getAllByRole("button");
     expect(items).toHaveLength(3);
     for (const it of items) expect(it.querySelector(".cam-chip")).not.toBeNull();
@@ -843,17 +845,13 @@ describe("Keys and pending changes", () => {
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
     key("Backspace", { key: "Backspace" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 5));
     undoKey(); // undo M1
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(2));
-    await new Promise((r) => setTimeout(r, 5));
     await press(75);
     lockKey(); // E1
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 5));
     undoKey(); // undo E1
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
-    await new Promise((r) => setTimeout(r, 5));
     undoKey(true); // redo: E1, never M1
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(3));
     undoKey(true);

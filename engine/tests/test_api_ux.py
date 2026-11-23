@@ -13,7 +13,7 @@ from setcut.media.color import write_cube
 from setcut.project.models import Project, SyncResult
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
-    all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project, wait_for,
+    all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project, wait_for, wait_idle,
 )
 
 
@@ -121,7 +121,7 @@ def test_color_override_syncs_only_if_it_had_none(client, media):
     n_sync = lambda: len([j for j in client.get(f"/api/projects/{pid}/jobs").json() if j["kind"] == "sync"])  # noqa: E731
     before = n_sync()
     client.put(f"/api/projects/{pid}/recordings/{rec_id}/color", json={"profile": "hdr_hlg"})
-    wait_for(lambda: all(j["status"] == "done" for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs")
+    wait_idle(client, pid)
     assert n_sync() == before  # had a result: no new sync
 
 
@@ -189,8 +189,7 @@ def test_double_click_color_change_leaves_valid_proxy(client, media, tmp_path):
     url = f"/api/projects/{pid}/recordings/{rec_id}/color"
     assert client.put(url, json={"profile": "gp_log"}).status_code == 200
     assert client.put(url, json={"profile": "standard"}).status_code == 200
-    wait_for(lambda: all(j["status"] in ("done", "cancelled", "failed")
-                         for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs settle")
+    wait_idle(client, pid, "jobs settle")
     jobs = client.get(f"/api/projects/{pid}/jobs").json()
     assert not [j for j in jobs if j["status"] == "failed"]
     rec = project(client, pid)["cameras"][0]["recordings"][0]
@@ -392,7 +391,7 @@ def _synced_idle(client, media):
     client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
     wait_for(lambda: project(client, pid)["sync"].get(rec_id), "sync")
     jobs = lambda: client.get(f"/api/projects/{pid}/jobs").json()  # noqa: E731
-    wait_for(lambda: all(j["status"] in ("done", "failed") for j in jobs()), "jobs")
+    wait_idle(client, pid)
     return pid, rec_id, jobs
 
 
@@ -435,7 +434,7 @@ def test_resync_all_skips_manual(client, media):
     client.put(f"/api/projects/{pid}/master", json={"path": str(master)})
     wait_for(lambda: project(client, pid)["sync"].get(rec_id), "sync")
     assert [j["target"] for j in client.post(f"/api/projects/{pid}/sync").json()] == [rec_id]
-    wait_for(lambda: all(j["status"] == "done" for j in client.get(f"/api/projects/{pid}/jobs").json()), "jobs")
+    wait_idle(client, pid)
     client.put(f"/api/projects/{pid}/sync/{rec_id}", json={"offset_s": 4.0})
     assert client.post(f"/api/projects/{pid}/sync").json() == []
 

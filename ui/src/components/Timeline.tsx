@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { usePlayhead, type PlayheadStore } from "../lib/playhead";
 import type { Fps, Grid } from "../api/types";
 import { peakScale, prepare, token } from "../lib/canvas";
 import { beatLines } from "../lib/songMap";
@@ -21,6 +22,7 @@ import { MotionLaneHead } from "./MotionLane";
 import { useCanvasSize } from "./CheckPointStrip";
 import Lane, { LaneHead, type CamChipInfo } from "./Lane";
 import { LaneGrip } from "./LaneGrip";
+import { useWindowDrag } from "./useWindowDrag";
 import { Divider } from "../ui/Divider";
 import { HEAD_W, laneVars, type LaneSizesApi } from "../lib/laneSizes";
 import { Icon } from "../ui/Icon";
@@ -53,7 +55,8 @@ interface Props {
   extent: View;
   widthPx: number;
   onWidth: (px: number) => void;
-  t: number;
+  /** the playhead's time (audit U1): only the playhead line and the ruler's value read it, so a frame of playback never renders the rows */
+  playhead: PlayheadStore;
   /** While playing, the slider reports whole seconds so screen readers don't chatter every frame. */
   playing: boolean;
   fps: Fps;
@@ -156,6 +159,8 @@ function MasterWave({ span, view, widthPx, dim, grid, gridDim }: WaveProps) {
       const bot = mid - (span.peaks[2 * i] / k) * (mid - 2);
       ctx.fillRect(x, top, Math.max(1, bw), Math.max(1, bot - top));
     }
+    // the view's two ends are the dependencies (the object is new on every pan)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [span, view.start, view.end, widthPx, size, grid, gridDim]);
   return (
     <div ref={box} className={`tl-wave${dim ? " dim" : ""}`} data-bands={usableBands(span) ? "true" : "false"}>
@@ -177,9 +182,34 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
   );
 }
 
+/** The 1px playhead line: the one part of the timeline that renders per frame of playback. */
+function PlayheadLine({ playhead, view, widthPx }: { playhead: PlayheadStore; view: View; widthPx: number }) {
+  const t = usePlayhead(playhead);
+  const x = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
+  return x >= 0 && x <= widthPx ? <div className="tl-playhead" data-testid="playhead" style={{ left: `${x}px` }} aria-hidden="true" /> : null;
+}
+
+/** The ruler's slider value follows the playhead without rendering the ruler: written straight to its attributes. */
+function usePlayheadAria(ref: RefObject<HTMLElement | null>, playhead: PlayheadStore, playing: boolean, fps: Fps) {
+  useLayoutEffect(() => {
+    const write = () => {
+      const el = ref.current;
+      if (!el) return;
+      const t = playhead.get();
+      const ariaT = playing ? Math.floor(t) : t;
+      const now = String(Math.round(ariaT * 1000) / 1000);
+      if (el.getAttribute("aria-valuenow") === now) return;
+      el.setAttribute("aria-valuenow", now);
+      el.setAttribute("aria-valuetext", signedTimecode(ariaT, fps));
+    };
+    write();
+    return playhead.subscribe(write);
+  }, [ref, playhead, playing, fps]);
+}
+
 /** Ruler, master lane and one lane per camera under a shared playhead. Click or drag anywhere on the tracks seeks. */
-export default function Timeline(props: Props) {
-  const { projectId, lanes, view, extent, widthPx, onWidth, t, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay, dragGuide, sizing } = props;
+function Timeline(props: Props) {
+  const { projectId, lanes, view, extent, widthPx, onWidth, playhead, playing, fps, masterDuration, master, peaks, selectedCam, onSeek, songMap, edit, clipMarks, rows, overlay, dragGuide, sizing } = props;
   const tracks = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   // The folded camera line may wrap in the head column; the tracks column follows its height so the
@@ -198,6 +228,8 @@ export default function Timeline(props: Props) {
     return () => ro.disconnect();
   }, [hasLanes]);
   const size = useCanvasSize(tracks);
+  const ruler = useRef<HTMLDivElement>(null);
+  usePlayheadAria(ruler, playhead, playing, fps);
   const live = useRef(props);
   live.current = props;
 
@@ -242,6 +274,7 @@ export default function Timeline(props: Props) {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  const startDrag = useWindowDrag();
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as Element).closest("a, .lane-note")) return;
     e.preventDefault(); // no text selection or focus jump while scrubbing
@@ -256,29 +289,30 @@ export default function Timeline(props: Props) {
     const x0 = e.clientX;
     const empty = !(e.target as Element).closest("button, a, [role='button'], .edit-lane");
     let dragged = false;
-    const move = (ev: PointerEvent) => {
-      if (Math.abs(ev.clientX - x0) > CLICK_SLOP_PX) dragged = true;
-      live.current.onScrub(at(ev.clientX), "move");
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      if (el.hasPointerCapture?.(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
-      live.current.onScrub(at(ev.clientX), "end");
-      if (empty && !dragged && ev.type === "pointerup" && Math.abs(ev.clientX - x0) <= CLICK_SLOP_PX) live.current.onBackground?.();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    const pid = e.pointerId;
+    let lastX = x0;
+    startDrag({
+      move: (ev) => {
+        lastX = ev.clientX;
+        if (Math.abs(ev.clientX - x0) > CLICK_SLOP_PX) dragged = true;
+        live.current.onScrub(at(ev.clientX), "move");
+      },
+      up: (ev) => {
+        lastX = ev.clientX;
+        if (empty && !dragged && Math.abs(ev.clientX - x0) <= CLICK_SLOP_PX) live.current.onBackground?.();
+      },
+      // a cancelled scrub (pointercancel, the window lost focus, the timeline went away) still ends: the clock is let go
+      end: () => {
+        if (el.hasPointerCapture?.(pid)) el.releasePointerCapture(pid);
+        live.current.onScrub(at(lastX), "end");
+      },
+    });
   };
 
   const frames = frameTicks(view, widthPx, fps);
   const step = widthPx > 0 && !frames ? tickStep(view.end - view.start, widthPx) : 0;
   const ticks = step ? tickTimes(view, step) : [];
-  const phX = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
   const guideX = widthPx > 0 && dragGuide != null ? timeToX(dragGuide, view, widthPx) : -1;
-  const ariaT = playing ? Math.floor(t) : t;
 
   const grip = (row: TimelineRow, name: string) =>
     sizing ? <LaneGrip name={name} factor={sizing.sizes.rows[row] ?? 1} onChange={(f) => sizing.setRow(row, f)} /> : null;
@@ -341,6 +375,7 @@ export default function Timeline(props: Props) {
       </div>
       <div ref={tracks} className="tl-tracks" data-testid="tracks" onPointerDown={onPointerDown}>
         <div
+          ref={ruler}
           className="tl-ruler"
           data-testid="ruler"
           role="slider"
@@ -348,8 +383,6 @@ export default function Timeline(props: Props) {
           aria-label="Playhead"
           aria-valuemin={Math.round(extent.start * 1000) / 1000}
           aria-valuemax={Math.round(extent.end * 1000) / 1000}
-          aria-valuenow={Math.round(ariaT * 1000) / 1000}
-          aria-valuetext={signedTimecode(ariaT, fps)}
         >
           {clipMarks?.map((c) => {
             const x0 = Math.max(0, timeToX(c.start, view, widthPx));
@@ -417,8 +450,10 @@ export default function Timeline(props: Props) {
             <span className="tl-drag-guide-time mono">{signedTimecode(dragGuide ?? 0, fps)}</span>
           </div>
         )}
-        {phX >= 0 && phX <= widthPx && <div className="tl-playhead" style={{ left: `${phX}px` }} aria-hidden="true" />}
+        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} />
       </div>
     </section>
   );
 }
+
+export default memo(Timeline);

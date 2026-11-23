@@ -6,6 +6,7 @@ import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
 import { latestJob } from "../lib/jobs";
 import { baseName, recordingWarnings, specLine, specShort, type WarningEnv } from "../lib/mediaWarnings";
+import { audioWarningLine } from "../lib/exportExtras";
 import { importStatusLabel, statusClass } from "../lib/status";
 import RecSuffix from "./RecSuffix";
 import JobProgress from "./JobProgress";
@@ -202,7 +203,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
         </div>
         <div className="rec-cell proxy">{proxy}</div>
         <div className="rec-cell syncc">{syncCell}</div>
-        <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} />
+        <MenuButton label={`Actions for ${shortName}`} trigger="⋯" triggerClass="btn ghost" disabled={readOnly} items={rowItems} singleIcon="delete" singleLabel={`Remove ${shortName}…`} />
       </div>
       <div className="mono rec-spec" title={specLine(rec)}>
         {specShort(rec)}
@@ -230,7 +231,15 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
                 {GLYPH[w.level]}
               </span>
               <span className="sr-only">{PREFIX[w.level]}</span>
-              <span>{w.text}</span>
+              {audioWarningLine(w.text) === w.text ? (
+                <span>{w.text}</span>
+              ) : (
+                // a camera sound warning (clipped, silent) in one short line; the engine's words in its title and for screen readers
+                <span title={w.text}>
+                  <span aria-hidden="true">{audioWarningLine(w.text)}</span>
+                  <span className="sr-only">{w.text}</span>
+                </span>
+              )}
               {w.action === "check-lut" && (
                 <button type="button" className="btn ghost" disabled={checkingLut} onClick={onCheckLut}>
                   {checkingLut ? "Checking…" : "Check again"}

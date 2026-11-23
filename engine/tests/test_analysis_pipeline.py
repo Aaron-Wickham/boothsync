@@ -269,3 +269,30 @@ def test_stamp_names_master_path_mtime_and_version(tmp_path):
     assert not is_current(old, master)  # older pipeline
     m.unlink()  # master offline: its path decides
     assert is_current(StoredAnalysis.model_construct(stamp=stamp.model_copy(update={"master_mtime_ns": 5})), master)
+
+
+def test_the_master_and_the_drums_stem_are_each_decoded_once(synth_set, monkeypatch):
+    # audit N9: the low envelope, the band envelopes and the two kick envelopes each decoded their file again
+    from setcut.analysis import beats as B
+
+    d, raw, _ = synth_set
+    decoded = []
+    real = B._decode
+    monkeypatch.setattr(B, "_decode", lambda path, sr: decoded.append((Path(path).name, sr)) or real(path, sr))
+    a = run(d, raw)
+    assert sorted(decoded) == [("drums.wav", G.ENV_SR), ("master.wav", G.ALIGN_SR)]
+    assert [x.bar for x in a.drops if x.visible] == [33]
+    # nothing is kept once the run is over
+    assert B.decode_mono(d / "master.wav", G.ALIGN_SR) is not B.decode_mono(d / "master.wav", G.ALIGN_SR)
+
+
+def test_a_long_master_is_let_go_before_the_stems(synth_set, monkeypatch):
+    from setcut.analysis import beats as B
+
+    d, raw, _ = synth_set
+    monkeypatch.setattr(P, "HOLD_MASTER_S", 1.0)
+    decoded = []
+    real = B._decode
+    monkeypatch.setattr(B, "_decode", lambda path, sr: decoded.append(Path(path).name) or real(path, sr))
+    run(d, raw)
+    assert decoded.count("master.wav") == 2 and decoded.count("drums.wav") == 1

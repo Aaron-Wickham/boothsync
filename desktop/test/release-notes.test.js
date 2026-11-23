@@ -2,18 +2,13 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { itemsFrom, releaseNotesIn, titlesFrom } = require("../scripts/release-notes.js");
-
-test("each merge's first non-empty body line is its pull request's title", () => {
-  const merges = ["Never black: hand over\n\nlonger text", "\n  Faster releases  \nmore", ""];
-  assert.deepEqual(titlesFrom(merges), ["Never black: hand over", "Faster releases"]);
-});
+const { describe, itemsFrom, notesFrom, readPrBody, releaseNotesIn } = require("../scripts/release-notes.js");
 
 test("a PR's Release note: lines win over its title; \"none\" leaves it out", () => {
   const merges = [
     { subject: "Merge pull request #57 from a/b", body: "Release sync: tech title" },
     { subject: "Merge pull request #56 from a/c", body: "Docs: README" },
-    { subject: "Merge pull request #52 from a/d", body: "Never black: hand over" },
+    { subject: "Merge pull request #52 from a/d", body: "\n  Never black: hand over  \n\nlonger text" },
   ];
   const bodies = {
     57: "## What\nRelease note: What's New shows what changed in each version.\nrelease note:   Faster updates. ",
@@ -27,4 +22,72 @@ test("a PR's Release note: lines win over its title; \"none\" leaves it out", ()
   ]);
   assert.equal(releaseNotesIn("Release note: None."), null);
   assert.deepEqual(releaseNotesIn(""), []);
+});
+
+test("bold, bulleted and plural forms read the same as the plain one", () => {
+  assert.deepEqual(releaseNotesIn("**Release note:** Clips export faster."), ["Clips export faster."]);
+  assert.deepEqual(releaseNotesIn("**Release note**: Clips export faster."), ["Clips export faster."]);
+  assert.deepEqual(releaseNotesIn("- Release note: One.\n* **Release note:** Two.\n  + release notes: Three."), ["One.", "Two.", "Three."]);
+  assert.deepEqual(releaseNotesIn("__Release note:__ Four.\n**Release note: Five.**"), ["Four.", "Five."]);
+  assert.equal(releaseNotesIn("- **Release note:** none"), null);
+  assert.equal(releaseNotesIn("**Release note:** None."), null);
+  // prose that mentions the words, a comment in a template and an empty line add nothing
+  assert.deepEqual(releaseNotesIn("See the release note: it is long.\n<!-- Release note: what changed -->\nRelease note:"), []);
+});
+
+test("squash merges: the number at the end of the subject is the pull request", () => {
+  assert.deepEqual(describe({ subject: "Timeline: new handles (#63)", body: "* wip\n* more" }), { pr: 63, title: "Timeline: new handles" });
+  assert.deepEqual(describe({ subject: "Merge pull request #61 from a/b", body: "\nSite video\n" }), { pr: 61, title: "Site video" });
+  const commits = [
+    { subject: "Timeline: new handles (#63)", body: "" },
+    { subject: "Tooling (#64)", body: "" },
+    { subject: "Faster sync (#65)", body: "Release note: Sync is twice as fast." },
+  ];
+  const bodies = { 63: "Release note: Handles are easier to grab.", 64: "**Release note:** none", 65: "" };
+  assert.deepEqual(itemsFrom(commits, (n) => bodies[n]), ["Handles are easier to grab.", "Sync is twice as fast."]);
+});
+
+test("commits pushed straight to main: their own Release note lines, else their first line", () => {
+  const commits = [
+    { subject: "Fix the export crash on long sets", body: "" },
+    { subject: "bump deps", body: "Release note: none" },
+    { subject: "Rework cache", body: "Details.\n\n- Release note: Projects open faster." },
+    { subject: "Merge branch 'main' of github.com:a/b", body: "" },
+    { subject: "Fix the export crash on long sets", body: "" },
+  ];
+  assert.deepEqual(itemsFrom(commits, () => assert.fail("no pull request to ask about")), [
+    "Fix the export crash on long sets",
+    "Projects open faster.",
+  ]);
+});
+
+test("when GitHub can't be asked, a pull request's title is never published", () => {
+  const commits = [
+    { subject: "Merge pull request #70 from a/b", body: "Internal: rename the build folder" },
+    { subject: "CI tweaks (#71)", body: "" },
+    { subject: "Louder crowd (#72)", body: "**Release note:** The crowd mix can go louder." },
+    { subject: "Quiet (#73)", body: "Release note: none" },
+  ];
+  assert.deepEqual(notesFrom(commits, () => null), { items: ["The crowd mix can go louder."], unknown: [70, 71] });
+});
+
+test("asking gh: tried again after a failure, \"no such pull request\" is not a failure", () => {
+  let calls = 0;
+  const flaky = () => {
+    if (++calls < 3) throw Object.assign(new Error("x"), { stderr: "error connecting to api.github.com" });
+    return "Release note: Yes.\n";
+  };
+  assert.equal(readPrBody(1, flaky, [0, 0]), "Release note: Yes.\n");
+  assert.equal(calls, 3);
+  calls = 0;
+  const down = () => {
+    calls++;
+    throw Object.assign(new Error("x"), { stderr: "error connecting to api.github.com" });
+  };
+  assert.equal(readPrBody(1, down, [0, 0]), null);
+  assert.equal(calls, 3);
+  const issue = () => {
+    throw Object.assign(new Error("x"), { stderr: "GraphQL: Could not resolve to a PullRequest with the number of 12." });
+  };
+  assert.equal(readPrBody(12, issue, [0, 0]), "");
 });

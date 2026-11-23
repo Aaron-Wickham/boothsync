@@ -605,3 +605,57 @@ def test_a_held_frame_writes_its_still_once(tmp_path, monkeypatch):
         full_set_sequence(p, [_shot(100.0, 300.0), held], _analysis(), ExportSettings(), (0.0, 0.0), stills=tmp_path)
     assert len(calls) == 1 and (tmp_path / "r1-299950.png").exists()
     assert calls[0][calls[0].index("-ss") + 1] == "299.950"
+
+
+def test_a_held_frame_that_cannot_be_saved_is_not_referenced_and_is_reported(tmp_path, monkeypatch):
+    """ffmpeg fails on the still: the XML must not point at a PNG that isn't there, and the export says so."""
+    import subprocess
+
+    import setcut.export.common as common
+
+    def fail(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(common.subprocess, "run", fail)
+    p = _basic(dur=300.0)
+    held = Shot(start=300.0, end=400.0, camera_id="c1", recording_id="r1", cut="hold", hold=299.95, flags=["held_frame"])
+    problems: list[str] = []
+    seq = full_set_sequence(p, [_shot(100.0, 300.0), held], _analysis(), ExportSettings(), (0.0, 0.0),
+                            stills=tmp_path, problems=problems)
+    assert not [m for m in seq.media if m.path.endswith(".png")]
+    assert len(problems) == 1 and "held frame" in problems[0].lower() and "couldn't be saved" in problems[0]
+    assert [m.frame for m in seq.markers if m.name == "No footage here"] == [f(300.0)]
+    assert not [m for m in seq.markers if m.name.startswith("Held frame")]
+
+
+def test_the_sequence_starts_on_a_master_frame_so_the_master_audio_is_not_half_a_frame_off():
+    """S = M0 - lead is rarely on a frame of the master. The master's in-point can only be a whole frame, so
+    the sequence starts on one: frame 0 is exactly the master's in-point, and the picture follows that."""
+    span = (100.013, 400.0)  # S = 85.013 s: frame 2125.325 of the master
+    p = _basic()
+    seq = full_set_sequence(p, [_shot(100.013, 250.0), _shot(250.0, 400.0)], _analysis(span=span), ExportSettings(), (0.0, 0.0))
+    master = seq.audio[0][0]
+    assert (master.start, master.src_in) == (0, 2125)
+    start = master.src_in / FPS  # the master moment at sequence frame 0
+    first, second = seq.video[0]
+    assert first.start == 0 and first.src_in == round(start * FPS)  # the camera (offset 0) at that same moment
+    assert second.start == round((250.0 - start) * FPS) and second.src_in == round((start + second.start / FPS) * FPS)
+    assert seq.duration == round((415.0 - start) * FPS)
+    from setcut.export.full_set import sequence_window
+    assert sequence_window(p, ExportSettings(), span) == (start, seq.duration / FPS)
+
+
+def test_a_flash_into_a_drop_is_a_dip_to_white_on_its_cut_in_the_xml():
+    import xml.etree.ElementTree as ET
+
+    from setcut.export.xmeml import write_xmeml
+
+    cam = Camera(id="c1", label="c", recordings=[_rec("r1", [("a.mp4", 2000.0)])])
+    p = _project([cam], {"r1": _sync(0.0)})
+    flash = ShotEffect(kind="motion", start=150.0, end=150.25, amount=1.0, style="flash")
+    seq = _seq(p, [_shot(100.0, 150.0), _shot(150.0, 200.0, effects=[flash]), _shot(200.0, 400.0)])
+    (tr,) = seq.transitions
+    assert (tr.frame, tr.frames) == (f(150.0), f(150.25) - f(150.0))
+    assert not any(x.name == "scale" and x.keys for x in seq.video[0][1].params)  # no Motion for a flash
+    item = ET.fromstring(write_xmeml([seq])).find(".//transitionitem")
+    assert (int(item.findtext("start")), int(item.findtext("end"))) == (tr.frame - tr.frames, tr.frame + tr.frames)

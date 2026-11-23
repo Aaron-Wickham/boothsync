@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, subscribe } from "../api/client";
 import type { EngineEvent } from "../api/types";
+import "./storage"; // registers the clean-up of a removed project's stored keys, on every screen
 
 type Listener = (e: EngineEvent) => void;
 interface EngineCtx {

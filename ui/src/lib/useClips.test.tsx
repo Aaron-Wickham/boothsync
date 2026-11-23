@@ -6,10 +6,11 @@ const h = vi.hoisted(() => ({ handler: null as null | ((e: unknown) => void) }))
 vi.mock("./engine", () => ({ useEngineEvents: (fn: (e: unknown) => void) => void (h.handler = fn) }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, api: { getClips: vi.fn(), patchClips: vi.fn(), patchClipCrowd: vi.fn() } };
+  return { ...real, patchClipAudio: vi.fn(), api: { getClips: vi.fn(), patchClips: vi.fn(), patchClipCrowd: vi.fn() } };
 });
-import { api, ApiError } from "../api/client";
+import { api, ApiError, patchClipAudio } from "../api/client";
 import { undoSide } from "./history";
+import { nextStamp } from "./stamp";
 import { useClips } from "./useClips";
 import { FX } from "./fxFixture";
 
@@ -138,20 +139,18 @@ describe("useClips", () => {
   it("its steps interleave with the edit's in time order (one history)", async () => {
     const a = clip("a");
     const { result } = await mount([a]);
-    const now = vi.spyOn(Date, "now");
-    now.mockReturnValue(1000);
     mocked.patchClips.mockResolvedValueOnce(result_([a], "a"));
     await act(async () => void (await result.current.add({ op: "add_span", start: 1, end: 9 })));
     const clipsAt = result.current.undoAt!;
     const tops = (editUndo: number | null) => ({ mapUndo: null, mapRedo: null, editUndo, editRedo: null, clipsUndo: result.current.undoAt, clipsRedo: result.current.redoAt });
-    expect(clipsAt).toBe(1000);
-    expect(undoSide(tops(2000))).toBe("edit"); // an edit change after the clip: undo the edit first
-    expect(undoSide(tops(500))).toBe("clips");
+    // a counter, not the clock (U9): a step made after it is stamped greater, one made before it smaller
+    expect(undoSide(tops(nextStamp()))).toBe("edit"); // an edit change after the clip: undo the edit first
+    expect(undoSide(tops(clipsAt - 1))).toBe("clips");
     mocked.patchClips.mockResolvedValueOnce(result_([]));
     await act(async () => void (await result.current.undo()));
     expect(result.current.undoAt).toBeNull();
-    expect(result.current.redoAt).toBe(1000);
-    expect(undoSide(tops(2000))).toBe("edit");
+    expect(result.current.redoAt).toBe(clipsAt);
+    expect(undoSide(tops(nextStamp()))).toBe("edit");
     expect(undoSide(tops(null))).toBeNull();
   });
 });
@@ -293,6 +292,27 @@ function result_(clips: Clip[], added: ClipsResult["added"] = null, existing: st
 }
 
 describe("useClips: the clips' crowd sound", () => {
+  it("sends the sound (PA, ride, loudness) to the clip-audio route and the camera and level to the crowd route", async () => {
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "low", custom_db: -15 } });
+    const hook = renderHook(() => useClips("p1"));
+    await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+    vi.mocked(patchClipAudio).mockResolvedValue({ camera_id: null, level: "low", custom_db: -15, ride: false, loudness: "youtube" });
+    await act(async () => {
+      expect(await hook.result.current.setCrowd({ ride: false, loudness: "youtube" })).toBe(true);
+    });
+    expect(patchClipAudio).toHaveBeenCalledWith("p1", { ride: false, loudness: "youtube" });
+    expect(mocked.patchClipCrowd).not.toHaveBeenCalled();
+    expect(hook.result.current.crowd.ride).toBe(false);
+    mocked.patchClipCrowd.mockResolvedValue({ camera_id: "c1", level: "low", custom_db: -15 });
+    vi.mocked(patchClipAudio).mockResolvedValue({ camera_id: "c1", level: "low", custom_db: -15, remove_pa: false });
+    await act(async () => {
+      await hook.result.current.setCrowd({ camera_id: "c1", remove_pa: false });
+    });
+    expect(mocked.patchClipCrowd).toHaveBeenLastCalledWith("p1", { camera_id: "c1" });
+    expect(patchClipAudio).toHaveBeenLastCalledWith("p1", { remove_pa: false });
+    expect(hook.result.current.crowd).toMatchObject({ camera_id: "c1", remove_pa: false });
+  });
+
   it("reads it with the clips, draws a change at once and keeps the engine's answer", async () => {
     mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "low", custom_db: -15 } });
     const hook = renderHook(() => useClips("p1"));
@@ -315,5 +335,66 @@ describe("useClips: the clips' crowd sound", () => {
     });
     expect(hook.result.current.crowd).toEqual({ camera_id: null, level: "off", custom_db: -15 });
     expect(hook.result.current.error?.code).toBe("invalid_body");
+  });
+});
+
+describe("useClips crowd sound order (U13)", () => {
+  it("sends crowd changes one at a time, in order, and an older answer never replaces a newer setting", async () => {
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "off", custom_db: -15 } });
+    const hook = renderHook(() => useClips("p1"));
+    await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+    const release: Array<(v: unknown) => void> = [];
+    mocked.patchClipCrowd.mockImplementation(() => new Promise((r) => release.push(r)));
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    act(() => {
+      a = hook.result.current.setCrowd({ level: "low" });
+      b = hook.result.current.setCrowd({ level: "high" });
+    });
+    expect(hook.result.current.crowd.level).toBe("high");
+    // one at a time: the second waits for the first
+    await waitFor(() => expect(mocked.patchClipCrowd).toHaveBeenCalledTimes(1));
+    expect(mocked.patchClipCrowd.mock.calls[0][1]).toEqual({ level: "low" });
+    await act(async () => {
+      release[0]({ camera_id: null, level: "low", custom_db: -15 });
+      await a;
+    });
+    // the first answer is older than what is drawn: it doesn't show
+    expect(hook.result.current.crowd.level).toBe("high");
+    await waitFor(() => expect(mocked.patchClipCrowd).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      release[1]({ camera_id: null, level: "high", custom_db: -15 });
+      expect(await b).toBe(true);
+    });
+    expect(hook.result.current.crowd.level).toBe("high");
+  });
+
+  it("when the newest crowd change fails, the last setting the engine confirmed is shown", async () => {
+    mocked.getClips.mockResolvedValue({ clips: [], crowd: { camera_id: null, level: "off", custom_db: -15 } });
+    const hook = renderHook(() => useClips("p1"));
+    await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+    mocked.patchClipCrowd.mockResolvedValueOnce({ camera_id: null, level: "low", custom_db: -15 });
+    mocked.patchClipCrowd.mockRejectedValueOnce(new ApiError(0, "timeout", "change"));
+    await act(async () => {
+      const a = hook.result.current.setCrowd({ level: "low" });
+      const b = hook.result.current.setCrowd({ level: "high" });
+      expect(await a).toBe(true);
+      expect(await b).toBe(false);
+    });
+    expect(hook.result.current.crowd.level).toBe("low");
+    expect(hook.result.current.error?.code).toBe("timeout");
+  });
+});
+
+describe("useClips and its own echo (U3)", () => {
+  it("doesn't fetch the bank again for the project_changed its own change caused", async () => {
+    const a = clip("a");
+    const hook = await mount([a]);
+    mocked.patchClips.mockResolvedValueOnce({ clips: [{ ...a, name: "New" }], added: null, existing: null });
+    await act(async () => void (await hook.result.current.rename("a", "New")));
+    await act(async () => void h.handler!({ type: "project_changed", project_id: "p1" }));
+    expect(mocked.getClips).toHaveBeenCalledTimes(1);
+    await act(async () => void h.handler!({ type: "project_changed", project_id: "p1" }));
+    expect(mocked.getClips).toHaveBeenCalledTimes(2);
   });
 });

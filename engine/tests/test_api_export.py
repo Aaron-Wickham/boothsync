@@ -70,7 +70,10 @@ def test_view_without_an_edit_is_blocked(client, rig):
     assert v["music"] == [0.0, 240.0]
     assert v["room_camera_id"] == loud
     assert v["settings"] == {"lead_s": 15, "tail_s": 15, "room_camera_id": None, "crowd_level": "off", "crowd_custom_db": -15, "picture_fade_s": 1.0,
-                             "room_fade_s": 1.0, "crossfade_s": 2.0}
+                             "room_fade_s": 1.0, "crossfade_s": 2.0,
+                             "crowd_remove_pa": True, "crowd_pa_method": "subtract", "crowd_ride": True,
+                             "loudness": "off", "loudness_custom_lufs": -14.0, "song_sequences": False,
+                             "multicam_sequence": False, "posters": True, "render_codec": "h264"}
     assert v["last_export"] is None
     assert {c["camera_id"]: c["has_sound"] for c in v["cameras"]} == {loud: True, rig[2]: False}
 
@@ -138,7 +141,9 @@ def test_premiere_writes_a_parseable_file_and_done_tracks_the_settings(client, r
     v = client.get(url(pid)).json()
     assert v["done"] is True
     assert v["last_export"]["path"] == str(path)
-    assert v["last_export"]["fingerprint"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    # a hash of what the export is made from (not of the file: the view must not build one to compare)
+    assert re.fullmatch(r"[0-9a-f]{64}", v["last_export"]["fingerprint"])
+    assert v["last_export"]["fingerprint"] != hashlib.sha256(path.read_bytes()).hexdigest()
     assert client.patch(url(pid, "/settings"), json={"picture_fade_s": 2.0}).json()["done"] is False
     assert client.patch(url(pid, "/settings"), json={"picture_fade_s": 1.0}).json()["done"] is True
 
@@ -199,15 +204,15 @@ def _wav(r):
         return w.getnchannels(), w.getframerate(), w.getnframes()
 
 
-def test_preview_is_a_48k_mono_wav_with_its_window_start(client, rig):
+def test_preview_is_a_48k_stereo_wav_with_its_window_start(client, rig):
     pid, *_ = rig
     gen(client, pid)
     r = client.get(url(pid, "/preview"), params={"which": "intro"})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
     # lead 15 s: window [-15, 0 + 2 + 2] = 19 s
-    assert _wav(r) == (1, 48000, 19 * 48000) and float(r.headers["x-window-start"]) == -15.0
+    assert _wav(r) == (2, 48000, 19 * 48000) and float(r.headers["x-window-start"]) == -15.0
     r = client.get(url(pid, "/preview"), params={"which": "outro"})
-    assert _wav(r) == (1, 48000, 19 * 48000) and float(r.headers["x-window-start"]) == 240.0 - 4
+    assert _wav(r) == (2, 48000, 19 * 48000) and float(r.headers["x-window-start"]) == 240.0 - 4
     assert client.get(url(pid, "/preview"), params={"which": "middle"}).status_code in (400, 422)
 
 
@@ -335,7 +340,7 @@ def test_unreadable_room_sound_warns_and_is_not_cached(client, rig, clock, monke
     def boom(*a, **k):
         raise FFmpegError("cannot decode")
 
-    monkeypatch.setattr(export_api, "room_gain_db", boom)
+    monkeypatch.setattr(export_api, "measured_room_gain_db", boom)
     warnings = client.post(url(pid, "/premiere")).json()["warnings"]
     assert warnings.count("GOPRO 1's sound could not be read, so its level was not matched.") == 1
     assert export_api._GAINS == {}
@@ -365,12 +370,12 @@ def test_a_room_gain_at_premieres_cap_warns(client, rig, clock, monkeypatch):
     pid, *_ = rig
     gen(client, pid)
     export_api._GAINS.clear()
-    monkeypatch.setattr(export_api, "room_gain_db", lambda *a, **k: MAX_DB)
+    monkeypatch.setattr(export_api, "measured_room_gain_db", lambda *a, **k: MAX_DB)
     warnings = client.post(url(pid, "/premiere")).json()["warnings"]
     assert warnings.count(
         "GOPRO 1's sound is much quieter than the master, so it stays a little quieter in Premiere.") == 1
     export_api._GAINS.clear()
-    monkeypatch.setattr(export_api, "room_gain_db", lambda *a, **k: 6.0)
+    monkeypatch.setattr(export_api, "measured_room_gain_db", lambda *a, **k: 6.0)
     warnings = client.post(url(pid, "/premiere")).json()["warnings"]
     assert not [w for w in warnings if "much quieter" in w]
     export_api._GAINS.clear()
@@ -400,15 +405,17 @@ def test_preview_room_sound_rises_from_where_it_starts(client, media, fake, monk
     assert client.get(url(pid)).json()["effective"]["lead_s"] == 1
     import numpy as np
 
-    monkeypatch.setattr(export_api, "recording_window",
-                        lambda rec, r0, seconds, sr=48000: np.ones(int(round(seconds * sr)), dtype=np.float32))
+    # the room sound is read through the bed (as the exported stem is): a steady 1.0 wherever it has sound
+    monkeypatch.setattr(export_api.Bed, "read", lambda self, t0, n: np.array(
+        [[1.0 if any(s.a <= t0 + i / 48000 <= s.b for s in self.stretches) else 0.0] for i in range(0, n, 480)],
+        dtype=np.float32).repeat(480, axis=0)[:n])
     monkeypatch.setattr(export_api, "clip_samples",
-                        lambda path, a, b, sr=48000: np.zeros(int(round((b - a) * sr)), dtype=np.float32))
-    monkeypatch.setattr(export_api, "_matched_gain", lambda *a, **k: 0.0)
+                        lambda path, a, b, sr=48000, channels=1: np.zeros((int(round((b - a) * sr)), channels), dtype=np.float32))
+    monkeypatch.setattr(export_api, "_measured_gain", lambda *a, **k: 0.0)
     r = client.get(url(pid, "/preview"), params={"which": "intro"})
     assert float(r.headers["x-window-start"]) == -1.0
     with wave.open(io.BytesIO(r.content)) as w:
-        raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64) / 32767
+        raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64)[::2] / 32767
     at = lambda t: raw[int(round((t + 1.0) * 48000))]  # noqa: E731
     assert at(-0.5) == pytest.approx(0.0, abs=1e-3)  # its first moment: silent, not full level
     assert at(0.0) == pytest.approx(0.7071, abs=2e-3)  # half way up its own 1 s ramp

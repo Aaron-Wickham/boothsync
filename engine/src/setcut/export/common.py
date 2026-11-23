@@ -3,7 +3,8 @@
 
 Sequence time 0 is master time `start`; a master time t is frame round((t - start) * fps), and every cut
 edge is rounded once and shared by both neighbours. Source in-points come from the sync model (offset +
-nudge + drift), so drift only builds up inside one cut.
+nudge + drift), so drift only builds up inside one cut. `start` itself sits on the master's frame grid
+(`snap`), so the master audio's in-point is that very moment, not up to half a frame beside it.
 """
 from __future__ import annotations
 
@@ -16,7 +17,8 @@ from pathlib import Path, PurePath
 from setcut.analysis.effective import EffectiveAnalysis
 from setcut.edit.footage import recording_spans
 from setcut.edit.models import Shot
-from setcut.export.timeline import ClipItem, Keyframe, Lumetri, Marker, Media, Param
+from setcut.export.crowd_stem import Stem
+from setcut.export.timeline import ClipItem, Keyframe, Lumetri, Marker, Media, Param, Transition
 from setcut.project.models import Fps, MediaInfo, Project, Recording
 from setcut.sync.service import to_master, to_recording
 
@@ -35,8 +37,19 @@ _COLOUR = {
 }
 
 
+SPEED_OF_SOUND = 343.0  # m/s, in a warm room
+
+# the bed's name when it is only named, not rendered (fingerprints, tests): like a held frame's still
+CROWD_STEM = Stem(path="crowd/crowd.wav")
+
+
 def has_sound(rec: Recording) -> bool:
     return any(m.has_audio for m in rec.media)
+
+
+def snap(t: float, fps: Fps) -> float:
+    """`t` moved to the nearest frame of the master (frames counted from master time 0)."""
+    return round(t * fps.value) / fps.value
 
 
 # -- placing a camera on the timeline -----------------------------------------
@@ -63,10 +76,16 @@ class Builder:
         self.syncs = project.sync
         # where a held frame's still image is written (the project's exports/stills); None: named, not written
         self.stills = stills
+        # (recording id, its time) of each held frame whose still could not be written
+        self.failed_stills: list[tuple[str, float]] = []
+        # per recording: how late its camera's sound is against its picture (Camera.mic_distance_m)
+        self.delay = {r.id: c.mic_distance_m / SPEED_OF_SOUND for c in project.cameras for r in c.recordings
+                      if c.mic_distance_m > 0}
 
     def still(self, rec: Recording, t: float) -> tuple[str, MediaInfo] | None:
         """The still image of recording time `t` (a held frame): its path, and the file it comes from (for its
-        size). Written once, beside the exports; None when the recording has no file."""
+        size). Written once, beside the exports; None when the recording has no file, or the still
+        could not be written (noted in `failed_stills`: the XML must not name a file that isn't there)."""
         if not rec.media:
             return None
         cum, i = 0.0, 0
@@ -75,8 +94,9 @@ class Builder:
                 break
             cum += m.duration_s
         m = rec.media[i]
-        local = max(0.0, min(t - cum, m.duration_s - 0.05))
-        name = f"{rec.id}-{int(round(t * 1000))}.png"
+        local = max(0.0, min(t - cum - self.delay.get(rec.id, 0.0), m.duration_s - 0.05))
+        late = self.delay.get(rec.id, 0.0)
+        name = f"{rec.id}-{int(round(t * 1000))}" + (f"-{int(round(late * 1000))}" if late else "") + ".png"
         path = (self.stills / name) if self.stills is not None else Path("stills") / name
         if self.stills is not None and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,6 +106,10 @@ class Builder:
                                 "-i", src, "-frames:v", "1", str(path)], check=True, capture_output=True, timeout=60)
             except (OSError, subprocess.SubprocessError) as exc:
                 log.warning("couldn't write the held frame %s: %s", path, exc)
+            if not path.exists():
+                if (rec.id, t) not in self.failed_stills:
+                    self.failed_stills.append((rec.id, t))
+                return None
         return str(path), m
 
     def frame(self, t: float) -> int:
@@ -94,9 +118,10 @@ class Builder:
     def time(self, frame: int) -> float:
         return self.s + frame / self.fps
 
-    def pieces(self, rec: Recording, ta: float, tb: float, fa: int, fb: int) -> list[Piece]:
+    def pieces(self, rec: Recording, ta: float, tb: float, fa: int, fb: int, picture: bool = True) -> list[Piece]:
         """The pieces covering master [ta, tb] (frames [fa, fb]) from `rec`, clipped to where it has
-        footage and split at chapter (file) boundaries. A boundary is rounded once, shared by both."""
+        footage and split at chapter (file) boundaries. A boundary is rounded once, shared by both.
+        `picture`: the in-points are the picture's, `delay` s before the sound's (the mic's distance)."""
         if rec.id not in self.spans or not rec.media:
             return []
         lo, hi = self.spans[rec.id]
@@ -107,6 +132,7 @@ class Builder:
         if fb <= fa or tb <= ta:
             return []
         sync = self.syncs[rec.id]
+        d = self.delay.get(rec.id, 0.0) if picture else 0.0
         cum = [0.0]
         for m in rec.media:
             cum.append(cum[-1] + m.duration_s)
@@ -114,14 +140,14 @@ class Builder:
         out: list[Piece] = []
         for i in range(n):
             # file i holds recording time [cum[i], cum[i+1]]; the ends of the recording are not boundaries
-            bm0 = to_master(sync, cum[i]) if i > 0 else None
-            bm1 = to_master(sync, cum[i + 1]) if i < n - 1 else None
+            bm0 = to_master(sync, cum[i] + d) if i > 0 else None
+            bm1 = to_master(sync, cum[i + 1] + d) if i < n - 1 else None
             t0, f0 = (ta, fa) if bm0 is None or bm0 <= ta else (bm0, max(fa, self.frame(bm0)))
             t1, f1 = (tb, fb) if bm1 is None or bm1 >= tb else (bm1, min(fb, self.frame(bm1)))
             if t1 <= t0 or f1 <= f0:
                 continue
             # the in-point comes from the rounded start frame, so picture and master share one frame grid
-            src_in = max(0, round((to_recording(sync, self.time(f0)) - cum[i]) * self.fps))
+            src_in = max(0, round((to_recording(sync, self.time(f0)) - d - cum[i]) * self.fps))
             file_frames = round(rec.media[i].duration_s * self.fps)
             if src_in + (f1 - f0) > file_frames:
                 # keep the length (speed stays 100%): start earlier in the file; only a file shorter
@@ -147,7 +173,7 @@ class Builder:
             a, b = max(ta, lo), min(tb, hi)
             if b <= a:
                 continue
-            for p in self.pieces(rec, a, b, self.frame(a), self.frame(b)):
+            for p in self.pieces(rec, a, b, self.frame(a), self.frame(b), picture=not need_sound):
                 if need_sound and not rec.media[p.file].has_audio:
                     continue
                 out.append(p)
@@ -185,6 +211,13 @@ class MediaTable:
                                        width=width, height=height, audio_channels=0)
         return self.by_path[path].id
 
+    def stem(self, stem: Stem, frames: int) -> str:
+        """The id of a rendered crowd bed, `frames` long: sound only."""
+        if stem.path not in self.by_path:
+            self.by_path[stem.path] = Media(id=f"file-{len(self.by_path) + 1}", path=stem.path, duration=frames,
+                                            audio_channels=stem.channels)
+        return self.by_path[stem.path].id
+
     def all(self) -> list[Media]:
         return list(self.by_path.values())
 
@@ -214,20 +247,41 @@ def merge_keys(keys: list[Keyframe]) -> list[Keyframe]:
     return out
 
 
-MotionSeg = tuple[int, int, float, float]  # sequence frames [fa, fb), scale at fa, scale at fb - 1
+# sequence frames [fa, fb), scale at fa, scale at fb - 1 and, from a Motion event that moves the window
+# (ShotEffect.keys), the window's centre (x, y as fractions of the picture) at fa and at fb - 1
+MotionSeg = tuple[int, int, float, float] | tuple[int, int, float, float, float, float, float, float]
 Motion = tuple[MotionSeg, ...]
+_MIDDLE = (0.5, 0.5)
 
 
 def motion_of(shot: Shot, fa: int, fb: int, frame: Callable[[float], int]) -> Motion | None:
     """The cut's Motion over its sequence frames [fa, fb), as straight-line segments (one per Motion event:
-    two when a drop falls inside the cut, split at the drop's frame); None when the cut holds still."""
-    ev = sorted((e for e in shot.effects if e.kind == "motion"), key=lambda e: e.start)
-    if not ev or all(abs((e.scale_from or 1.0) - (e.scale_to or 1.0)) <= 1e-9 for e in ev):
+    two when a drop falls inside the cut, split at the drop's frame; a keyed event, one per pair of its keys);
+    None when the cut holds still at full picture. A flash is no Motion (not here)."""
+    ev = sorted((e for e in shot.effects if e.kind == "motion" and e.style != "flash"), key=lambda e: e.start)
+    if not ev or all(abs((e.scale_from or 1.0) - 1.0) <= 1e-9 and abs((e.scale_to or 1.0) - 1.0) <= 1e-9
+                     and not e.keys for e in ev):
         return None
     edges = [fa, *(min(max(frame(e.start), fa), fb) for e in ev[1:]), fb]
-    segs = tuple((edges[j], edges[j + 1], e.scale_from or 1.0, e.scale_to or 1.0)
-                 for j, e in enumerate(ev) if edges[j + 1] > edges[j])
-    return segs or None
+    segs: list[MotionSeg] = []
+    for j, e in enumerate(ev):
+        ea, eb = edges[j], edges[j + 1]
+        if eb <= ea:
+            continue
+        if not e.keys or len(e.keys) < 2:
+            segs.append((ea, eb, e.scale_from or 1.0, e.scale_to or 1.0))
+            continue
+        ks = e.keys
+        frames = [ea, *(min(max(frame(k.t), ea), eb) for k in ks[1:-1]), eb]
+        for k0, k1, f0, f1 in zip(ks, ks[1:], frames, frames[1:]):
+            if f1 > f0:
+                segs.append((f0, f1, k0.scale, k1.scale, k0.x, k0.y, k1.x, k1.y))
+    return tuple(segs) or None
+
+
+def _seg_at(motion: Motion, frame: float) -> tuple[MotionSeg, float]:
+    seg = next((s for s in motion if frame < s[1]), motion[-1])
+    return seg, (frame - seg[0]) / max(1, seg[1] - 1 - seg[0])
 
 
 def zoom_at(motion: Motion | None, frame: float) -> float:
@@ -235,37 +289,80 @@ def zoom_at(motion: Motion | None, frame: float) -> float:
     the first segment or past the last follows that segment's line."""
     if motion is None:
         return 1.0
-    seg = next((s for s in motion if frame < s[1]), motion[-1])
-    fa, fb, a, z = seg
-    return a + (z - a) * (frame - fa) / max(1, fb - 1 - fa)
+    seg, u = _seg_at(motion, frame)
+    a, z = seg[2], seg[3]
+    return a + (z - a) * u
+
+
+def centre_at(motion: Motion | None, frame: float) -> tuple[float, float]:
+    """The window's centre at `frame` (fractions of the picture; the middle for a plain zoom), on the same lines as `zoom_at`."""
+    if motion is None:
+        return _MIDDLE
+    seg, u = _seg_at(motion, frame)
+    if len(seg) < 8:
+        return _MIDDLE
+    return seg[4] + (seg[6] - seg[4]) * u, seg[5] + (seg[7] - seg[5]) * u
 
 
 def motion_frames(motion: Motion | None, f0: int, f1: int) -> list[int]:
     """The frames in [f0, f1] the Scale is keyed on: f0, f1 and, where a segment starts inside, its frame and the one before."""
     out = {f0, f1}
-    for fa, _fb, _a, _z in (motion or ())[1:]:
+    for seg in (motion or ())[1:]:
+        fa = seg[0]
         if f0 < fa <= f1:
             out |= {fa - 1, fa}
     return sorted(out)
 
 
+def _moves_window(motion: Motion | None) -> bool:
+    return any(len(s) == 8 and any(abs(v - 0.5) > 1e-9 for v in s[4:]) for s in (motion or ()))
+
+
 def video_item(p: Piece, mid: str, fit: float, motion: Motion | None) -> ClipItem:
     """The piece as a clip item scaled by `fit` (%), with Scale keys on its first and last frame (and either
-    side of a split at a drop) when the cut's Motion zooms."""
+    side of a split at a drop, and on every key of a keyed event) when the cut's Motion zooms. When the Motion
+    moves the window off the middle (aim at the DJ, a pan, a whip), a Basic Motion Position keyed on the same
+    frames: the picture's offset from the frame's centre in sequence px, (0.5 - x) x the scaled picture's width
+    across and (0.5 - y) x its height down, so the window's centre (x, y) sits in the middle of the frame."""
     m = p.rec.media[p.file]
     last = p.end - 1
     if motion is None or last <= p.start:
         params = [Param(name="scale", value=fit * zoom_at(motion, p.start))]
+        frames = [p.start]
     else:
         def at(frame: int) -> float:
             return fit * zoom_at(motion, frame)
 
-        params = [Param(name="scale", value=at(p.start),
-                        keys=[Keyframe(frame=f, value=at(f)) for f in motion_frames(motion, p.start, last)])]
+        frames = motion_frames(motion, p.start, last)
+        params = [Param(name="scale", value=at(p.start), keys=[Keyframe(frame=f, value=at(f)) for f in frames])]
+    if _moves_window(motion) and m.width and m.height:
+        def point(frame: int) -> tuple[float, float]:
+            x, y = centre_at(motion, frame)
+            z = fit / 100 * zoom_at(motion, frame)
+            return round((0.5 - x) * m.width * z, 3), round((0.5 - y) * m.height * z, 3)
+
+        if len(frames) > 1:
+            keys = [Keyframe(frame=f, point=point(f)) for f in frames]
+            params.append(Param(name="position", point=keys[0].point, keys=keys))
+        else:
+            params.append(Param(name="position", point=point(frames[0])))
     return ClipItem(
         name=item_name(m.path), media_id=mid, start=p.start, end=p.end, src_in=p.src_in,
         src_out=p.src_out, params=params, rec_id=p.rec.id,
     )
+
+
+def flash_transitions(shots: list[Shot], frame: Callable[[float], int], duration: int) -> list[Transition]:
+    """A dip to white for each flash into a drop (a "flash" Motion event: white at the cut, gone by its
+    end): centred on the cut, as long each side as the flash lasts after it."""
+    out = []
+    for shot in shots:
+        for e in shot.effects:
+            if e.kind == "motion" and e.style == "flash":
+                f = frame(e.start)
+                if 0 < f < duration:
+                    out.append(Transition(frame=f, frames=max(1, frame(e.end) - f)))
+    return out
 
 
 def apply_colour(project: Project, video: list[ClipItem], colour: dict[str, Lumetri]) -> None:
@@ -370,12 +467,24 @@ def still_item(b: Builder, media: "MediaTable", shot: Shot, fa: int, fb: int, sc
 
 
 def held_markers(b: Builder, shots: list[Shot], duration: int) -> list[Marker]:
-    """A marker where each held frame starts: the picture is a still there (no camera has footage)."""
+    """A marker where each held frame starts: the picture is a still there (no camera has footage).
+    None for a still that could not be written: that stretch is empty and marked "No footage here"."""
     out = []
     for x in shots:
+        if x.hold is not None and (x.recording_id, x.hold) in b.failed_stills:
+            continue
         if x.hold is not None and 0 <= b.frame(x.start) < duration:
             out.append(Marker(frame=b.frame(x.start), name=HELD_FRAME, kind="gap"))
     return out
+
+
+def still_problems(b: Builder) -> list[str]:
+    """What to tell the user about held frames whose still could not be written."""
+    n = len(b.failed_stills)
+    if n == 0:
+        return []
+    what = "A held frame's picture" if n == 1 else f"{n} held frames' pictures"
+    return [f"{what} couldn't be saved, so the picture is empty there. Look for \"{NO_FOOTAGE}\" markers in Premiere."]
 
 
 def gap_markers(video: list[ClipItem], duration: int) -> list[Marker]:

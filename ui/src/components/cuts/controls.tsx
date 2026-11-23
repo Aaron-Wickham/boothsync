@@ -51,6 +51,16 @@ export function Source({ text: raw, note, onReset, disabled, describedBy, quiet 
   );
 }
 
+/** What the rate means since the pace varies: shots run half to twice it, about it on average. */
+export const RATE_HELP = "Shots run ½× to 2× this, about this on average.";
+
+/** The heading over a rate row: "Cut about every" (the setting's name stays "Cut every" for screen readers). */
+export const RateTitle = () => (
+  <h3 className="side-sub" title={RATE_HELP}>
+    Cut about every
+  </h3>
+);
+
 /**
  * "Cut every" 2 / 4 / 8 / 16 / 32, with Auto first where a level can follow the one above. `energy`:
  * a kind's or a song's rate, scaled by Energy: the values it can't reach are off, and the reason shows.

@@ -10,7 +10,9 @@ import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
 import { MenuButton } from "../../ui/Menu";
 import { Why } from "../EditControls";
-import { ClipsExportOutcome, useClipsExport } from "./ClipsExport";
+import { ClipsExportOutcome, RenderAllStatus, useClipsExport } from "./ClipsExport";
+import { useRenders } from "../../lib/useRenders";
+import { useRevealExport } from "../ExportPanel";
 
 interface Props {
   projectId: string;
@@ -27,6 +29,10 @@ interface Props {
 export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, children }: Props) {
   const uid = useId();
   const exp = useClipsExport(projectId, hook);
+  const renders = useRenders(projectId);
+  const reveal = useRevealExport(projectId);
+  /** the clips the last Render all started */
+  const [rendering, setRendering] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   /** the last "Add a clip for every drop" when it needs more than a spoken line: refused, or the set has no drops */
   const [addNote, setAddNote] = useState<{ text: string; failed: boolean } | null>(null);
@@ -107,7 +113,8 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
                 ))}
               </ul>
             )}
-            <ClipsExportOutcome projectId={projectId} exp={exp} named={leftOut.map((l) => l.id)} />
+            <ClipsExportOutcome projectId={projectId} exp={exp} named={leftOut.map((l) => l.id)} crowdOn={hook.crowd.level !== "off"} />
+            <RenderAllStatus keys={rendering} renders={renders} onReveal={reveal} />
             {noneId && <Why id={noneId}>{NOTHING_TO_EXPORT}</Why>}
             <Button
               variant={quiet ? "secondary" : "primary"}
@@ -122,6 +129,22 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
             >
               {`Export all ${goes.length}`}
             </Button>
+            <div className="row export-others">
+              <Button
+                busy={rendering.some((k) => renders.active(k) || renders.state(k).starting)}
+                busyLabel="Rendering…"
+                disabled={!goes.length || !!blocked}
+                aria-describedby={[blockedId, noneId].filter(Boolean).join(" ") || undefined}
+                title="One 1080×1920 MP4 per clip, from your original files"
+                onClick={() => {
+                  const ids = goes.map((c) => c.id);
+                  setRendering(ids);
+                  ids.forEach((k) => void renders.start(k));
+                }}
+              >
+                {`Render all ${goes.length}`}
+              </Button>
+            </div>
           </div>
         )}
       </div>

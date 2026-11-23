@@ -21,6 +21,11 @@ interface Options {
   now?: () => number;
   /** One frame, s: a hand-over this close to where the audio is parked plays without seeking. */
   frameS?: number;
+  /**
+   * Seconds the audio's time runs ahead of what is heard (see lib/outputLatency.ts), asked for on every
+   * frame while the audio is the clock. Leave it out for a plain <audio> element.
+   */
+  latency?: () => number;
 }
 
 const DEFAULT_FRAME_S = 1 / 30;
@@ -50,6 +55,7 @@ export class MasterClock implements Clock {
   private since = 0;
   /** Called when the audio refuses to play: the clock has stopped; say why. */
   onPlayError: (() => void) | null = null;
+  private latency: (() => number) | null;
 
   constructor(audio: AudioLike | null, opts: Options) {
     this.audio = audio;
@@ -57,6 +63,7 @@ export class MasterClock implements Clock {
     this.extent = opts.extent;
     this.now = opts.now ?? (() => performance.now());
     this.frameS = opts.frameS ?? DEFAULT_FRAME_S;
+    this.latency = opts.latency ?? null;
     this.mode = audio && this.inMaster(0) ? "audio" : "virtual";
   }
 
@@ -86,6 +93,21 @@ export class MasterClock implements Clock {
 
   get running(): boolean {
     return this.isRunning;
+  }
+
+  /** Where the output latency is read from (null: none). */
+  setLatencySource(latency: (() => number) | null): void {
+    this.latency = latency;
+  }
+
+  /**
+   * Seconds the clock's time runs ahead of what is heard: the source's reading while the audio is the
+   * clock, 0 on the silent virtual clock (nothing is heard there) and when no source is set.
+   */
+  get outputLatency(): number {
+    if (this.mode !== "audio" || !this.latency) return 0;
+    const s = this.latency();
+    return Number.isFinite(s) && s > 0 ? s : 0;
   }
 
   /** True when stopped, and while the audio is still starting (followers hold). */

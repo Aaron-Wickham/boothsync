@@ -53,7 +53,7 @@ def test_generate_span_contiguous():
     assert shots[0].cut == "start"
     for x, y in zip(shots, shots[1:]):
         assert x.end == y.start
-    cand = {c.t for c in candidates(a, s)}
+    cand = {c.t for c in candidates(a, s, halves=True)}  # the generator's: half-rate beats too
     assert len(shots) > 2
     assert all(sh.start in cand for sh in shots[1:])
     assert sum(c.actual for c in e.stats.shares) == pytest.approx(1.0)  # shares of the span, not the set

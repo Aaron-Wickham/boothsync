@@ -429,6 +429,37 @@ describe("Clips step", () => {
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Delete clip."));
   });
 
+  it("a deleted clip shows a toast whose Undo brings that clip back", async () => {
+    const c1 = clip("c1");
+    const c2 = clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null });
+    a.getClips.mockResolvedValue({ clips: [c1, c2] });
+    a.patchClips.mockResolvedValueOnce(result([c2])).mockResolvedValueOnce(result([c1, c2]));
+    renderScreen();
+    const tab = await openClips();
+    const row = await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
+    row.focus();
+    fireEvent.keyDown(row, { key: "Delete", code: "Delete" });
+    const region = document.querySelector(".toast-region") as HTMLElement;
+    expect(await within(region).findByText("Clip “Song 1 · Drop 1” deleted")).toBeInTheDocument();
+    fireEvent.click(within(region).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(2));
+    expect((a.patchClips.mock.calls[1][1][0] as { op: string }).op).toBe("restore");
+    expect(await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / })).toBeInTheDocument();
+    expect(within(region).queryByText(/deleted/)).toBeNull();
+  });
+
+  it("a clip is renamed from its tile's pencil, without opening it; the name field wraps", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("c1")] });
+    renderScreen();
+    const tab = await openClips();
+    await tab.findByRole("button", { name: /^Open Song 1 · Drop 1, / });
+    fireEvent.click(tab.getByRole("button", { name: "Rename Song 1 · Drop 1" }));
+    const field = tab.getByRole("textbox", { name: "Clip name" });
+    expect(field).toHaveFocus();
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field).toHaveClass("name-input");
+  });
+
   it("← → move through the tiles without moving the playhead (↑ ↓ go a row of two)", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c1"), clip("c2", { start: 1100, end: 1148, name: "Late", auto_name: false, source: "span", drop_t: null, drop_n: null })] });
     renderScreen();
@@ -489,13 +520,11 @@ describe("one history", () => {
     fireEvent.click(within(screen.getByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));
     key("Backspace", { key: "Backspace" });
     await waitFor(() => expect(a.patchOverrides).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 5));
     // 2. a clip: select Drop 2's part... a range of shots, then Add as clip is the clip op; use C on a shot range
     await press(75);
     await press(250, { shift: true });
     key("KeyC");
     await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 5));
     // 3. an edit change: lock the shot range
     key("KeyL", { key: "L", shiftKey: true });
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(1));

@@ -32,13 +32,37 @@ folder's `engine/.venv` (scripts/setup.sh) and picks up engine changes on its ne
 `MultiCut.command`, the app uses that engine instead of starting a second one on the same projects.
 Logs: Help › Show MultiCut's logs (`~/Library/Logs/MultiCut/engine.log`).
 
+## Starting and quitting
+
+- **The starting window** (`src/about/starting.html`, `showSplash` in `src/main.js`): a small frameless
+  window with the icon and "Starting MultiCut…", on screen at once, because the engine takes a few seconds
+  (a minute or more the first time). It closes when the main window has something to show. With the small
+  installer it also shows the engine's first download, with a bar ("Downloading MultiCut's engine: 120 of
+  640 MB"; `about/starting-preload.js` is its only way in, one message from main).
+- **The question before quitting**: quitting stops the engine and the ffmpeg it started, so ⌘Q, closing
+  the window and the Dock's Quit first ask the engine `GET /api/jobs` (every project's queued and running
+  jobs, and exports being written, each with its project's name and a title). When something is under way
+  it asks "MultiCut is still working", one line per project ("Friday set: Music analysis, Making
+  proxies"), **Keep working** (Return and Esc) or **Quit anyway** (`quitQuestion` in `src/rules.js`).
+  Nothing running, no engine answering, or an engine that isn't the app's (MultiCut.command's): it just
+  quits.
+- **Repo mode's entry point** (`engine.json` mode `repo`, this Mac's copy): the engine runs from this
+  folder's `engine/.venv` Python as `engine/packaging/multicut_engine.py --source` with `engine/src` on
+  `PYTHONPATH` (`engineCommand` in `src/config.js`): the same entry point the frozen engine is built from, so
+  it leaves with the app when the app is force-quit or crashes instead of keeping the port. `--source` keeps
+  Python's own certificates (the frozen engine uses the Mac's keychain). Without that file (an older
+  checkout) it falls back to `python -m uvicorn setcut.app:create_app --factory`.
+
 ## The menu bar
 
 MultiCut · File · Edit · View · Go · Playback · Timeline · Window · Help (`src/menu.js`). Every item is an
 action the screens already have: the menu sends its id to the page (`ui/src/lib/appMenu.ts`,
 `useAppMenu.ts`), which presses the same key the screens answer, or calls the screen's own handler (Undo
 and Redo, Show Suggested Drops, Show Beat Warnings) or does it in place (open a project, a step, add track
-files, copy the YouTube chapters, a step's tour). Keys the page answers (Space, Y, D, ⌥1 …) are shown in
+files, copy the YouTube chapters, a step's tour). **File › Open Project… (⌘O)** is the app's own
+(`src/openproject.js`): Finder's folder picker, then the engine's `POST /api/projects/open`, then the
+window goes to that project (a project already in MultiCut is simply opened; a folder that isn't one says
+why); **All Projects** goes back to the projects home. Keys the page answers (Space, Y, D, ⌥1 …) are shown in
 the menus but not taken from the page, so typing in a field still types; ⌘ shortcuts the page doesn't use
 (⌘N, ⌘O, ⌘E, ⌘,, ⇧⌘C, ⇧⌘W) and ⌘Z / ⇧⌘Z are the menu's. The page reports what is open and selected, so
 items grey out when they don't apply and Undo reads "Undo Move Drop 2". **Settings… (⌘,)** opens
@@ -60,23 +84,65 @@ The .dmg's MultiCut.app needs nothing installed on the Mac (no Homebrew, Python 
 
 - **Engine**: frozen with its Python and libraries by PyInstaller (`engine/packaging/`,
   `scripts/build-engine.sh`) into `resources/engine/multicut-engine`, run in `engine.json` mode `bundled`.
+  The spec leaves out parts nothing runs (PyTorch's compiler, test helpers and most of its distributed
+  code, two copies of protobuf's compiler, Demucs's own audio reader and MP3 writer): the list, and what
+  must stay, is in `multicut-engine.spec`. Right after the freeze `scripts/smoke-engine.sh`
+  (`npm run smoke`) starts the frozen engine on a spare port with a scratch data folder, asks
+  `/api/health` and stops it: an engine that doesn't start, can't find ffmpeg or can't import PyTorch
+  stops the build. Before that it runs `multicut-engine --self-test` (`engine/packaging/multicut_engine.py`):
+  PyTorch, Demucs, beat_this, librosa and NumPy import, and each weight file in `build/models` has a
+  readable header (safetensors' JSON header, the checkpoint's zip index); it prints OK or the first failure.
+  The models are fetched before the smoke test for that.
 - **ffmpeg / ffprobe**: built from FFmpeg's signed release by `scripts/build-ffmpeg.sh` into
   `resources/bin`, first on the engine's PATH. LGPL only (FFmpeg's own codecs, VideoToolbox, lut3d), linked
   to macOS system libraries only, so it's free to share (`FFMPEG-LICENSE.txt` ships beside it).
 - **UI**: `ui/dist` as `resources/ui`.
 - **Models** (beat tracker, Demucs, ~160 MB): fetched by `scripts/build-models.sh` into `resources/models`;
   the first analysis copies them into `~/.setcut/models`, so it needs no internet (the beat tracker's own
-  server is slow: ~15 min).
+  server is slow: ~15 min). Each weight file must match the SHA-256 written in the script, wherever it
+  came from, on every build: new weights mean updating the checksum there on purpose.
+- **Licences**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
+  About › Licences page and the website's from the lock files; see [Licences](#licences).
 
 Apple silicon, macOS 13 or later. About 800 MB installed, mostly PyTorch.
+
+### The small installer: the runtime pack (not yet the default)
+
+`npm run dist:runtime` builds an installer of the app and its screens only. The frozen engine, ffmpeg and
+the models (what makes the full one ~520 MB) are the **runtime pack**: one `.tar.gz` published once per
+engine version, downloaded by the app on first launch and kept, so most updates are a few MB.
+
+- **The key**: `scripts/build-engine.sh`'s engine key (the engine's committed code, packaging,
+  pyproject and lock file) plus `build-models.sh` and `build-ffmpeg.sh` as committed, 16 hex characters
+  (`node scripts/runtime-pack.js key`; it refuses uncommitted inputs).
+- **The build** (`scripts/runtime-pack.js pack`): `build/{engine,models,bin}` into
+  `build/runtime/<key>/multicut-runtime-<key>.tar.gz` with `runtime.json` (key, url, SHA-256, size), and
+  `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows exactly which pack it runs
+  on and its checksum. The same key on the same Mac reuses the archive (same bytes, same hash).
+- **Publishing** (`MULTICUT_RUNTIME_PACK=1` for the auto-release): the pack is its own release of the
+  releases repo, tag `runtime-<key>`, never marked latest, uploaded before the installer that needs it. A
+  release whose key is already published downloads that release's `runtime.json` first, so it neither
+  packs nor uploads the pack again.
+- **The app** (`src/runtime.js`, `runtimeReady` in `src/main.js`): when
+  `~/Library/Application Support/MultiCut/runtime/<key>/` isn't there and complete, it downloads the pack
+  (only from MultiCut's releases on GitHub) with progress in the starting window, checks its SHA-256
+  against the one the build wrote, unpacks it into a folder of its own, renames it into place, marks it
+  complete, removes older packs, and runs the engine from there (the screens stay in the app). A
+  download that fails says why in plain words (no connection, not found, damaged, no space) with **Try
+  Again** or Quit; nothing half-made is ever run.
+- **The full installer stays**: `npm run dist` still bundles everything and is what the auto-release
+  ships unless `MULTICUT_RUNTIME_PACK=1` is set. The small one is unit-tested (key, hash, download, unpack,
+  reuse, pruning, the build's archive and manifest) but **not yet tried end to end** (a real build, the
+  upload and a first launch on a clean Mac): until it has been, keep the full one.
 
 **Art.** The app icon (`build/icon.icns`, from `docs/brand/app-icon.svg` and `app-icon-small.svg`) and the
 installer window's background (`build/background.tiff`, from `build/dmg-background.html`) are drawn by
 `npm run art` (Electron renders them at every size, sharp at 2x); run it after changing either source.
 
 **Signing.** Until there is an Apple Developer ID the app is signed ad hoc, so a downloaded copy opens
-with "Apple could not verify MultiCut": the first time, System Settings › Privacy & Security › Open
-Anyway. With a Developer ID ($99/yr): set `mac.identity` in `electron-builder.bundled.js`,
+with "Apple could not verify MultiCut": System Settings › Privacy & Security › Open Anyway, once for
+every version installed (each update is a new, unsigned copy to macOS). That is why releases go out at
+most once a day (below), and what the website's FAQ says. With a Developer ID ($99/yr): set `mac.identity` in `electron-builder.bundled.js`,
 `hardenedRuntime: true` with entitlements for the frozen Python (allow-jit,
 allow-unsigned-executable-memory, disable-library-validation), and notarize (`mac.notarize` with an
 App Store Connect API key). Then it opens like any other app.
@@ -88,34 +154,64 @@ windows as a cookie (`src/main.js`, `engine/src/setcut/local_guard.py`). The eng
 it but `/api/health`, so no other program or website on the Mac can drive or read it. The browser version
 (`MultiCut.command`) runs without a key, as before.
 
-## Every merge to main: the auto-release
+## Main, released once a day: the auto-release
 
 `npm run setup-auto-release`, once per Mac, sets up `scripts/auto-release.sh` as a launchd agent
 (`app.multicut.auto-release`) that runs every 15 minutes and at login. When main has moved:
 
-1. **The installer**: a clean copy of main (`~/.multicut/build`) builds the `.dmg`, numbered
-   `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the public repo
-   [Aaron-Wickham/multicut-releases](https://github.com/Aaron-Wickham/multicut-releases) (installers
-   only; the source stays private). Every shared copy's update check reads
+1. **The installer**, at most once a day: a clean copy of main (`~/.multicut/build`) is tested, builds
+   the `.dmg`, numbered `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the
+   public repo [Aaron-Wickham/multicut-releases](https://github.com/Aaron-Wickham/multicut-releases)
+   (installers only; the source stays private). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
-2. **This Mac's MultiCut**: `~/Applications/MultiCut.app` runs from `~/.multicut/app`, which moves to the
-   new main and is rebuilt only while MultiCut is closed (within 15 minutes of quitting it). It never
-   runs from the folder code is written in, so it never runs unmerged work, and it doesn't show the
-   download prompt (it updates itself).
+2. **This Mac's MultiCut**, on every merge: `~/Applications/MultiCut.app` runs from `~/.multicut/app`,
+   which moves to the new main and is rebuilt only while MultiCut is closed (within 15 minutes of
+   quitting it). It never runs from the folder code is written in, so it never runs unmerged work, and it
+   doesn't show the download prompt (it updates itself).
 
-**One set of notes, everywhere**: one item per pull request merged since the last release
-(`scripts/release-notes.js`): its description's `Release note:` lines, written for the people using MultiCut,
-else its title. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling). The same notes go on the release in multicut-releases, in
-`latest.json` (the update prompt), on a matching release in this repo (same version, tagged on the commit
-it was built from, linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's
-New. The committed `whatsnew.json` is only what a copy run from source shows.
+**One release a day.** The rule: a release is built when main has moved since the last one *and* the
+last one went out at least 24 hours ago. Merges in between wait and go out together, with all their
+notes. The reason is the unsigned app: everyone who updates has to press Open Anyway once per version,
+so a release per merge would ask that several times a day. A quiet day's first merge still goes out
+within 15 minutes. `npm run auto-release -- --force` releases now; `MULTICUT_RELEASE_EVERY_HOURS`
+(set it when running `npm run setup-auto-release`, which writes it into the agent) changes the interval. With a Developer ID the rule can go.
 
-A release takes about 2 minutes when the engine hasn't changed (the frozen engine and the models are
-reused, keyed by the engine's committed code and lock file), about 3 when it has, plus the ~520 MB upload.
-A notification says when a version is out or a build failed; details in `~/.multicut/auto-release.log`.
-A failed build isn't retried until main moves again; `npm run auto-release -- --force` builds now. The
-Mac has to be on (asleep is fine: it catches up when it wakes). Turn it off with
+**What has to pass first.** On the clean copy, before anything is built: the engine tests
+(`uv run pytest -q`, about 3½ minutes), the UI checks (`npx tsc --noEmit && npx vitest run`) and the
+desktop tests (`npm test`). Then the build, which includes the frozen engine's smoke test (above). A
+failure at any step stops the release before anything is published; the notification and the log name
+the step. That commit isn't tried again until main moves (or `--force`).
+
+**Blips are tried again.** Fetching, `uv sync`, `npm ci`, the upload and the website's push are each
+tried three times, with a pause that doubles. If fetching main or the upload still fails, nothing is
+marked failed: the release starts again on the next run, up to four runs. The main repo's
+release and the website have their own state (`~/.multicut/state/source-released`, `site-published`):
+if one doesn't go through, the installer is still out, and that one step is tried again on every run
+until it has, from the files kept at release time (`state/site`), without building anything again.
+
+**One set of notes, everywhere**: one item per change that reached main since the last release
+(`scripts/release-notes.js`). For a pull request, merged or squashed: its description's `Release note:`
+lines, written for the people using MultiCut, else its title. For a commit pushed straight to main: its
+message's `Release note:` lines, else its first line. `**Release note:** …` and `- Release note: …` read
+the same. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling).
+When GitHub can't be asked for a pull request's description, its title is not used (it could be a
+"none" change). The same notes go on the release in multicut-releases, in `latest.json` (the update
+prompt), on a matching release in this repo (same version, tagged on the commit it was built from,
+linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's New. The
+committed `whatsnew.json` is only what a copy run from source shows.
+
+A release takes about 4 minutes of tests, then about 2 minutes when the engine hasn't changed (the
+frozen engine and the models are reused, keyed by the engine's committed code and lock file), about 3
+when it has, plus the ~520 MB upload. A notification says when a version is out or which step stopped
+it; details in `~/.multicut/auto-release.log` (set aside as `auto-release.log.1` once it passes 5 MB).
+The Mac has to be on (asleep is fine: it catches up when it wakes). Turn it off with
 `launchctl bootout gui/$(id -u)/app.multicut.auto-release`.
+
+**What the build Mac trusts.** It builds and publishes whatever is on main, with the `gh` account it is
+signed in to. Node modules are installed with `npm ci --ignore-scripts` (no package's install script
+runs; Electron's own download is the one exception, run by name). Still to do by hand: sign `gh` in on
+that Mac with a fine-grained token that can only write releases and contents on the two repos, instead
+of a full account token.
 
 ## Updates
 
@@ -140,16 +236,25 @@ does for multicam DJ sets, how, the seven steps, and the download. `index.html`,
 `licences.html`, the icon and Inter's files; nothing loads from anywhere else (no fonts, scripts or
 trackers from other sites, and a strict content security policy).
 
-- **Download, version, notes**: from `latest.json` beside the page, the same file the app's update check
-  reads (the link, the version, the size and the notes as a list, `items`).
+- **Download, version, notes, checksum**: from `latest.json` beside the page, the same file the app's
+  update check reads (the link, the version, the size, the notes as a list, `items`, and the .dmg's
+  SHA-256, `sha256`, shown small under the button, selected whole on a click, with Copy). The same
+  checksum ends the release's notes on GitHub, in both repos. The app itself never downloads the .dmg, so
+  it never checks it: it only opens the download page.
 - **Product images** (`shots/*.jpg`), **the drop video** (`shots/drop.mp4`, 12 s of the app playing
   through a drop in Program view, with that stretch of the mixer recording as its sound) and **the set
   strip** (`shots/set.json`, one real set's songs, drops, cuts and analysis time): taken from the real app
   by `scripts/capture-site.js`, which opens each step on a project and saves 2× images, then records the
-  video by piping painted frames to ffmpeg. The copies in `site/shots` are the last ones committed; the live site gets fresh ones every
-  release.
+  video by piping painted frames to ffmpeg. Each image also gets a half-size copy and WebP copies
+  (`scripts/site-variants.js`, encoded by Chromium itself, no image tool needed), which the page offers
+  through `srcset`. The copies in `site/shots` are the last ones committed; the live site keeps its own,
+  retaken when the screens changed (below).
 - **Publishing**: each auto-release copies main's `site/` and its `latest.json` into the releases repo's
-  `docs/` (GitHub Pages), then retakes the images there from that release's app on the demo copy:
+  `docs/` (GitHub Pages). The images there stay as they are unless `ui/` or the capture scripts changed
+  since they were last taken (so a release that only touched the engine adds nothing to that repo); then
+  they are retaken from that release's app on the demo copy, into a folder of their own first, and
+  replace the old ones only when all of them were taken. The demo engine runs on port 8798
+  (`MULTICUT_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
   `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.multicut/demo`
   (its proxies linked, read-only; `~/.setcut` is never touched) and run it again to refresh the copy.
   On the copy only, drops still to check are confirmed and a stale edit is made again before the shots.
@@ -158,21 +263,49 @@ By hand, against any engine serving a copy of a project:
 
 ```bash
 npx electron scripts/capture-site.js http://127.0.0.1:8799 <project id> ../site/shots
+npx electron scripts/site-variants.js ../site/shots    # only the smaller and WebP copies, from the images on disk
 ```
 
 ## About MultiCut
 
 MultiCut › About MultiCut opens a small window of the app's own (`src/about.js`, the page in
 `src/about/`): the version, Check for Updates…, whether the engine is running (Apple GPU or CPU, from
-`/api/health`), the projects folder, What's New, Licences (`src/about/licences.html`) and Show Logs. A
+`/api/health`), the projects folder, What's New, Licences (`src/about/licences.html`, written by
+`npm run licences`) and Show Logs. A
 local page with no Node in it; its preload reaches only those. Esc closes it.
+
+## Licences
+
+`npm run licences` (`scripts/write-licences.js`) writes both licence pages, the app's
+(`src/about/licences.html`) and the website's (`site/licences.html`), from what ships:
+
+- every Python library the engine runs on, from `engine/uv.lock` (not the test or build tools);
+- every library built into the screens, from `ui/package-lock.json`; Electron, from
+  `desktop/package-lock.json`;
+- `scripts/licences/native.json`, kept by hand, for what no lock file names: FFmpeg (its version and
+  configure flags are read from `scripts/build-ffmpeg.sh`), the LGPL libraries inside the audio packages
+  (libsndfile, LAME, mpg123, libsoxr) with the offer to send their source, Python, OpenSSL, Chromium,
+  Node.js, LLVM, Inter, the model weights and what their authors say about them, and the libraries the
+  frozen engine leaves out.
+
+Each library's licence and copyright holders are in `scripts/licences/python.json` and `npm.json`;
+the licence texts in `scripts/licences/texts/`. After adding or updating a dependency:
+
+```bash
+npm run licences -- --refresh    # reads the new library's licence from engine/.venv or ui/node_modules; check the entry
+npm run licences                 # after a version bump alone
+```
+
+`npm test` fails when a shipped library, Electron or FFmpeg is missing from a page at its current
+version, or a page isn't what the generator writes; `npm run dist` writes them again before building.
 
 ## Later: selling
 
 1. **Signed updates**: with a Developer ID, electron-updater (a `zip` target and the same feed host) can
    replace the app in place instead of opening the download page.
-2. **Licensing**: Demucs (MIT), PyTorch (BSD), librosa (ISC), beat tracker weights (check before
-   selling); Apple Vision is the OS's.
+2. **Licensing**: the licence pages list everything shipped (above). Still to confirm before selling:
+   the Demucs weights (no licence stated for the weights themselves) and the training-data note on the
+   beat tracker's weights; Apple Vision is the OS's.
 3. **Mac only for now**: the DJ-in-frame check uses Apple Vision and separation is tuned for Apple
    Silicon; Windows would need replacements for both.
 4. **Selling**: a licence check (e.g. a signed key verified offline, or a store like Paddle/Lemon Squeezy)

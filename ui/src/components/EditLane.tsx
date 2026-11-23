@@ -1,11 +1,12 @@
 import { useEdgeDrag } from "../lib/edgeDrag";
 import { Icon } from "../ui/Icon";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ApiError } from "../api/client";
 import type { EditView, Grid, Project, Shot } from "../api/types";
 import { gridBeats } from "../lib/cutsEdit";
 import { plural } from "../lib/editPanel";
-import { shotGeometry } from "../lib/edit";
+import { shotAt, shotGeometry } from "../lib/edit";
+import { DenseShots, isDense, type DenseShot } from "./DenseCuts";
 import { effectLabels } from "../lib/effects";
 import { extendTo, rangeSelection, selectedShots, shotSelection, type EditSelection } from "../lib/editSelection";
 import { shotLabel, type ShotLabel } from "../lib/shotLabel";
@@ -14,6 +15,7 @@ import { timeToX, xToTime, type CoverageBlock, type View } from "../lib/timeline
 import CamChip from "./CamChip";
 import { roleLabel, spanTime } from "./Lane";
 import RecSuffix from "./RecSuffix";
+import { useWindowDrag } from "./useWindowDrag";
 import { OutsideMaster } from "./Timeline";
 
 /** Shot label widths (UX spec, "Width rules"). */
@@ -115,6 +117,17 @@ export function snapEdge(grid: Pick<Grid, "beats">, t: number, lo: number, hi: n
   return best;
 }
 
+/** The next grid beat from `t` in `dir`, strictly inside (lo, hi); null when the edge can go no further that way. */
+export function stepEdge(grid: Pick<Grid, "beats">, t: number, dir: 1 | -1, lo: number, hi: number): number | null {
+  let best: number | null = null;
+  for (const b of grid.beats) {
+    if (b.t <= lo + EDGE_EPS || b.t >= hi - EDGE_EPS) continue;
+    if (dir > 0 ? b.t <= t + EDGE_EPS : b.t >= t - EDGE_EPS) continue;
+    if (best === null || Math.abs(b.t - t) < Math.abs(best - t)) best = b.t;
+  }
+  return best;
+}
+
 interface EdgeDragState {
   edge: "start" | "end";
   from: number;
@@ -151,6 +164,7 @@ function prepare(shots: Shot[], project: Props["project"], blocks: Props["blocks
       s.flags.includes("only_footage") && "the only camera with footage here",
       s.locked && "locked",
       s.effects.length > 0 && `effects: ${effectLabels(s).join(", ").toLowerCase()}`,
+      s.punch != null && !s.effects.length && "punch-in",
     ].filter(Boolean);
     const who = l.camera ? `${l.label} ${roleLabel(l.camera.role)}${l.suffix ? ` from ${l.suffix}` : ""}` : "no camera";
     const name = `Cut ${i + 1}, ${who}, ${spanTime(s.start)} to ${spanTime(s.end)}${beats !== null ? `, ${beats} beats` : ""}, ${words.join(", ")}.`;
@@ -192,9 +206,8 @@ const EditLane = memo(function EditLane(props: Props) {
   const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
   // the tip is placed once, on focus: a pan, zoom or new edit moves the block from under it
   useEffect(() => setTip(null), [view.start, view.end, widthPx, shots]);
-  /** ends a drag in progress (its window listeners): also when the lane goes away mid-drag */
-  const endDrag = useRef<(() => void) | null>(null);
-  useEffect(() => () => endDrag.current?.(), []);
+  /** a drag in progress (its window listeners) always ends: on cancel, and when the lane goes away mid-drag */
+  const startDrag = useWindowDrag();
   // one tab stop (roving tabindex): ← → are the playhead's frame keys, so , . move between shots; while a
   // shot has focus, focus follows the selection they make
   useEffect(() => {
@@ -233,14 +246,8 @@ const EditLane = memo(function EditLane(props: Props) {
       else if (x > p.widthPx - EDGE_PAN_PX) p.onPan(secPerPx * (x - (p.widthPx - EDGE_PAN_PX)));
     };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+      if (dragging) return;
       const p = live.current;
-      if (dragging) {
-        p.onDragActive(false);
-        return;
-      }
       const t = at(ev.clientX);
       if (shift) p.onSelect(extendTo(p.shots, p.selection, t));
       else {
@@ -248,9 +255,8 @@ const EditLane = memo(function EditLane(props: Props) {
         p.onSeek(t);
       }
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    // a cancelled press selects nothing; either way a drag in progress is switched off
+    startDrag({ move, up, end: () => dragging && live.current.onDragActive(false) });
   };
 
   /** Drag one edge of the selected cut: snapped to beats, never across a neighbour's edge; Esc cancels. */
@@ -284,41 +290,50 @@ const EditLane = memo(function EditLane(props: Props) {
     report.current(from);
     const pid = e.pointerId;
     const move = (ev: PointerEvent) => {
-      if (ev.pointerId !== pid) return;
       to = snapEdge(g.grid, at(ev.clientX), lo, hi) ?? from;
       setDrag({ edge, from, to, beats: beatsTo(to) });
       report.current(to);
-    };
-    const end = () => {
-      endDrag.current = null;
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("keydown", onKey, true);
-      setDrag(null);
-      live.current.onDragActive(false);
-      report.current(null);
-    };
-    const up = (ev: PointerEvent) => {
-      if (ev.pointerId !== pid) return;
-      end();
-      if (Math.abs(to - from) > EDGE_EPS) g.onMove(edge, from, to);
-    };
-    const cancel = (ev: PointerEvent) => {
-      if (ev.pointerId === pid) end();
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
       // the drag takes this Esc: the selection stays
       ev.preventDefault();
       ev.stopImmediatePropagation();
-      end();
+      cancel();
     };
-    endDrag.current = end;
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", cancel);
+    const cancel = startDrag({
+      pointerId: pid,
+      move,
+      up: () => {
+        if (Math.abs(to - from) > EDGE_EPS) g.onMove(edge, from, to);
+      },
+      // release, Esc, pointercancel, a lost window or the lane going away mid-drag: all end here
+      end: () => {
+        window.removeEventListener("keydown", onKey, true);
+        setDrag(null);
+        live.current.onDragActive(false);
+        report.current(null);
+      },
+    });
     window.addEventListener("keydown", onKey, true);
+  };
+
+  /** A focused edge moves a beat with ← →: the start edge as well as the end, within the same limits as a drag. */
+  const onEdgeKey = (edge: "start" | "end", s: Shot) => (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return; // ⌥← ⌥→ stay the screen's (the end edge, by key)
+    // the edge takes the arrow: the playhead does not step a frame behind it
+    e.preventDefault();
+    e.stopPropagation();
+    const g = live.current.edgeDrag;
+    if (!g || g.busy || e.repeat) return;
+    const all = live.current.shots;
+    const i = all.indexOf(s);
+    const from = edge === "start" ? s.start : s.end;
+    const lo = edge === "start" ? (all[i - 1]?.start ?? s.start) : s.start;
+    const hi = edge === "start" ? s.end : (all[i + 1]?.end ?? s.end);
+    const to = stepEdge(g.grid, from, e.key === "ArrowRight" ? 1 : -1, lo, hi);
+    if (to !== null) g.onMove(edge, from, to);
   };
 
   const onShotFocus = (s: Shot) => (e: ReactFocusEvent<HTMLButtonElement>) => {
@@ -347,10 +362,35 @@ const EditLane = memo(function EditLane(props: Props) {
     if (cutIndex < shots.length - 1) handles.push({ edge: "end", t: edgeAt("end", cut.end) });
   }
   const why = props.why;
+  // far zoom (audit U4): hundreds of cuts a few px wide are drawn on a canvas; the tab stop and the selection stay buttons
+  const dense = isDense(visible.length, widthPx);
+  const mounted = dense ? visible.filter((v) => v.shot === stop || picked.has(v.shot)) : visible;
+  const drawn = useMemo<DenseShot[] | null>(() => {
+    if (!dense) return null;
+    return visible.map(({ shot: s, l }) => {
+      const g = shotGeometry(s, view, widthPx);
+      const left = Math.max(0, g.left);
+      return { left, width: Math.min(widthPx, g.left + g.width) - left, color: l.color, locked: s.locked, punch: s.punch != null };
+    });
+    // `visible` is rebuilt per render from these
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dense, prepared, view.start, view.end, widthPx]);
+  // drawn cuts have no button of their own: a right-click finds the cut under the pointer
+  const onLaneMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!dense || (e.target as Element).closest("button.shot")) return;
+    const el = laneRef.current;
+    const p = live.current;
+    if (!el || p.widthPx <= 0) return;
+    const s = shotAt(p.shots, xToTime(e.clientX - el.getBoundingClientRect().left, p.view, p.widthPx));
+    if (!s) return;
+    e.preventDefault();
+    p.onShotMenu?.(s, e.clientX, e.clientY);
+  };
 
   return (
-    <div ref={laneRef} className="edit-lane" role="group" aria-label="Cuts" data-testid="edit-lane" onPointerDown={onPointerDown}>
-      {visible.map(({ shot: s, l, gaps, held, name, cls }) => {
+    <div ref={laneRef} className="edit-lane" role="group" aria-label="Cuts" data-testid="edit-lane" data-dense={dense ? "true" : undefined} onPointerDown={onPointerDown} onContextMenu={onLaneMenu}>
+      {drawn && <DenseShots shots={drawn} widthPx={widthPx} />}
+      {mounted.map(({ shot: s, l, gaps, held, name, cls }) => {
         const g = shotGeometry(s, view, widthPx);
         const left = Math.max(0, g.left);
         const right = Math.min(widthPx, g.left + g.width);
@@ -399,6 +439,7 @@ const EditLane = memo(function EditLane(props: Props) {
               </span>
             )}
             {s.locked && w >= CHIP_MIN_PX && <PadlockIcon />}
+            {s.punch != null && w >= CHIP_MIN_PX && <span className="punch-mark" data-testid="punch-mark" aria-hidden="true" />}
             {own && <span className="custom-dot" aria-hidden="true" />}
           </button>
         );
@@ -424,10 +465,14 @@ const EditLane = memo(function EditLane(props: Props) {
             key={edge}
             role="separator"
             aria-orientation="vertical"
+            tabIndex={0}
             aria-label={edge === "start" ? "Start of cut" : "End of cut"}
+            aria-description="Drag, or use the left and right arrow keys to move it a beat."
+            title={`${edge === "start" ? "Start" : "End"} of cut: drag, or ← → a beat`}
             className={`cut-edge ${edge}${drag?.edge === edge ? " dragging" : ""}`}
             style={{ left: `${x}px` }}
             onPointerDown={cut ? onEdgeDown(edge, cut) : undefined}
+            onKeyDown={cut ? onEdgeKey(edge, cut) : undefined}
           />
         );
       })}

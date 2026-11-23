@@ -1,0 +1,36 @@
+/* ---- Export sound and other outputs (components/ExportPanelSound.tsx, ExportPanelOut.tsx; the clip panel's sound) ---- */
+
+/* Room mic tiles: the Auto tile's picture slot carries the word; each tile ends with one short reason line */
+.cam-tile-pic.room-mic-auto { display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.room-mic-line { display: block; padding: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-xs); line-height: 1.3; overflow-wrap: anywhere; }
+.cam-choice-tile.on .room-mic-line { color: var(--text); }
+
+/* mic distance, loudness, crowd shaping: a short term then its presets, wrapping under it when narrow */
+.mic-distance-row, .loudness-row, .crowd-pa-row { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
+.mic-distance-row .term, .loudness-row .term { min-width: 56px; }
+.mic-estimate { align-self: flex-start; }
+.loudness-measured { margin: 0; font-size: var(--fs-xs); }
+.loudness-fail { font-size: var(--fs-sm); }
+
+/* Extras: one switch per line */
+.export-extras { gap: var(--sp-2); }
+.export-extras .row { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
+
+/* the other ways out: two plain buttons side by side, wrapping when narrow */
+.export-others { flex-wrap: wrap; gap: var(--sp-2); }
+
+/* written files: a name, then Show in Finder, one per line */
+.saved-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.saved-files li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.saved-files .saved-files-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.crowd-keep { margin: 0; font-size: var(--fs-sm); }
+
+/* a render: the bar, its line with Cancel, then the file and its buttons */
+.render-status .row { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
+.render-status .progress { flex: 1; min-width: 120px; }
+.render-file { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* Play: the render itself, under its buttons (a 9:16 clip stays short) */
+.render-player { display: block; width: 100%; max-height: 360px; background: #000; border-radius: var(--r-sm); }
+
+/* the panels scroll: their sr-only lines (absolute) stay inside them instead of stretching the page */
+.export-panel, .clips-panel { position: relative; }

@@ -41,6 +41,9 @@ class Candidate:
     part_id: str | None
     stretch: int  # drop-to-drop stretch: how many visible drops are at or before this cut
     level: str = "set"  # where `rate` came from: "section" | "kind" | "song" | "set"
+    phrase: bool = True  # on a two-shot phrase line (every 2 x rate from the anchor): a longer shot ends here
+    step: int = 0  # beats from its anchor (the drop, else the song's first downbeat): where it sits in the phrase
+    half: bool = False  # a half-rate beat (`candidates(halves=True)`): a cut here makes a half-length shot
 
 
 def _spans(t: np.ndarray, spans) -> np.ndarray:
@@ -170,7 +173,10 @@ def _anchors(a: EffectiveAnalysis, t, conf, bib, bar, drop_beats: np.ndarray) ->
     return anchor
 
 
-def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
+def candidates(a: EffectiveAnalysis, s: EditSettings, halves: bool = False) -> list[Candidate]:
+    """Every place a cut may land. `halves` adds the beats half-way between two rate beats (where
+    half the rate is at least MIN_BEATS), flagged `half`: the generator cuts there only for a
+    half-length shot."""
     beats = a.grid.beats
     if not beats:
         return []
@@ -225,10 +231,23 @@ def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
         if not any(abs(song.start - x) < MIN_BEATS * per[k] - _EPS for x in drop_ts):
             forced.append((song.start, k, "song", song.start))
 
+    # two forced cuts under MIN_BEATS apart would leave a sliver of a shot: the earlier one stands
+    # (a drop before a song start, which is only ever added clear of the drops)
+    kept: list[tuple] = []
+    for f in sorted(forced, key=lambda f: (f[2] == "song", f[0])):
+        if not any(abs(f[0] - g[0]) < MIN_BEATS * per[f[1]] - _EPS for g in kept):
+            kept.append(f)
+    forced = kept
+
     rate, level = rate_levels(a, s)
     ks = np.flatnonzero(anchor >= 0)
-    ks = ks[(ks - anchor[ks]) % rate[ks] == 0]
+    full = (ks - anchor[ks]) % rate[ks] == 0
+    if halves:
+        hr = rate[ks] // 2
+        full |= (rate[ks] % 2 == 0) & (hr >= MIN_BEATS) & ((ks - anchor[ks]) % np.maximum(hr, 1) == 0)
+    ks = ks[full]
     out_t, out_k, out_kind = t[ks], ks, np.full(len(ks), "beat", object)
+    on_phrase = (np.arange(n) - anchor) % (2 * rate) == 0
     bad = (conf[ks] < CONF_THRESHOLD) | unsure[ks]
     if bad.any():  # no trustworthy beat here: cut on a kick or hold
         kt = near_kick(t[ks[bad]], KICK_TOL * per[ks[bad]])
@@ -262,9 +281,11 @@ def candidates(a: EffectiveAnalysis, s: EditSettings) -> list[Candidate]:
     def stretch(x: float) -> int:
         return int(np.searchsorted(vis_t, x + _EPS, "right"))
 
-    cands = [Candidate(float(x), int(k), kind, False, int(rate[k]), part_id(k), stretch(float(x)), str(level[k]))
+    cands = [Candidate(float(x), int(k), kind, False, int(rate[k]), part_id(k), stretch(float(x)), str(level[k]),
+                       bool(on_phrase[k]), int(k - anchor[k]), bool((k - anchor[k]) % rate[k] != 0))
              for x, k, kind in zip(out_t, out_k, out_kind)]
-    cands += [Candidate(x, k, kind, True, int(rate[k]), part_id(k), stretch(dt), str(level[k]))
+    cands += [Candidate(x, k, kind, True, int(rate[k]), part_id(k), stretch(dt), str(level[k]),
+                        step=int(k - anchor[k]) if anchor[k] >= 0 else 0)
               for x, k, kind, dt in forced]
     cands.sort(key=lambda c: (c.t, not c.forced))
     return cands

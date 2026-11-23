@@ -3,18 +3,27 @@ outro sound, the vertical clips export, revealing the written file and opening i
 
 Mutating routes (POST / PATCH) pass the app's Host and Origin guards (setcut.local_guard).
 `GET ""` answers `{status: ready|blocked, blocked_reason, settings, effective, limits, music,
-cameras, room_camera_id, last_export, done}`; PATCH /settings answers the same view.
+cameras, room_camera_id, last_export, done}`; PATCH /settings answers the same view. `done` compares
+a fingerprint of what the export is made from (`export_fingerprint`): the view builds no sequence.
+
+With the crowd on, the export also writes the room camera's sound on the master's clock to
+`exports/crowd/` (export/crowd_stem.py) and the XML plays that one file; "Hear it" reads the same bed.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+import itertools
+import json
 import logging
+import math
 import re
 import subprocess
+import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -29,24 +38,35 @@ from setcut.edit.people import PeopleAnalysis, load_people
 from setcut.edit.store import read_edit
 from setcut.export.chapters import FEW_NOTE, chapter_list
 from setcut.colour_match import CameraMatch, apply as apply_lumetri, decode_frame, default_reference, describe, match_cameras, moments
-from setcut.export.clip import ClipExtras, clip_fingerprint, clip_sequence, sequence_fingerprint, unfollowed_cameras
-from setcut.export.fades import edge_ramp, fade_plan, master_gain, room_level
-from setcut.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras
-from setcut.export.loudness import MAX_DB, recording_window, room_gain_db
+from setcut.export.clip import ClipExtras, clip_fingerprint, clip_sequence, clip_window, sequence_fingerprint, unfollowed_cameras
+from setcut.export.common import drop_names
+from setcut.export.crowd_ride import Ride, crowd_ride
+from setcut.export.crowd_stem import Bed, Stem, Stretch, bed_stretches, edge_gain, ensure_stem
+from setcut.export.lufs import Loudness, plan_trim, target_lufs
+from setcut.export.mixdown import apply_trim, measure_sequence
+from setcut.export.timeline import LEVEL_MAX
+from setcut.export.fades import fade_plan, master_gain, room_level
+from setcut.export.full_set import effective, full_set_sequence, limits, room_camera_for, room_cameras, sequence_window
+from setcut.export.loudness import MAX_DB, master_peak_db, measured_room_gain_db
 from setcut.export.xmeml import write_xmeml
-from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, to_wav
+from setcut.export.extras import song_sequences, stacked_sequence
+from setcut.export.render import project_looks
+from setcut.export.text_outputs import text_outputs
+from setcut.sync.service import default_project_fps
+from setcut.media.audio_clip import CLIP_SR, MAX_CLIP_S, clip_samples, soft_limit, to_wav
 from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import audio_channels
 from setcut.edit.footage import recording_spans
 from setcut.export.timeline import ExportSequence, Lumetri
 from setcut.project.models import crowd_offset, ClipCrowd, ColourMatch, ExportSettings, LastExport, Project, Recording
-from setcut.sync.service import to_recording
+from setcut.sync.service import to_master, to_recording
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/projects/{project_id}/export")
 
 WINDOW_S = 5.0  # the stretch of intro / outro the room sound is matched over
+CEILING_DB = -1.0  # master plus crowd should peak no higher (true peak): room for the encode after Premiere
 SETTINGS_KEYS = [k for k in ExportSettings.model_fields if k != "last_export"]
 
 
@@ -97,16 +117,24 @@ def _room_recording(project: Project, cam_id: str | None, t0: float, t1: float) 
     return best
 
 
-_GAINS: dict[str, float] = {}
+_GAINS: dict[str, float | None] = {}
 
 
 def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float, t1: float,
                   unread: list[str] | None = None) -> float:
-    """The room sound's matched gain (dB). A decode failure is not cached: 0 dB, and the camera's
-    label is added to `unread` so the caller can say so."""
+    """The room sound's matched gain (dB); 0 dB where there is nothing to measure. A decode failure
+    is not cached: 0 dB, and the camera's label is added to `unread` so the caller can say so."""
+    gain = _measured_gain(project, master, cam_id, t0, t1, unread)
+    return 0.0 if gain is None else gain
+
+
+def _measured_gain(project: Project, master: Path, cam_id: str | None, t0: float, t1: float,
+                   unread: list[str] | None = None) -> float | None:
+    """The room sound's matched gain (dB) over master [t0, t1]; None when it can't be measured
+    there: the camera has no recording, either side is near silent, or the decode failed."""
     rec = _room_recording(project, cam_id, t0, t1)
     if rec is None:
-        return 0.0
+        return None
     paths = [str(master), rec.proxy_path or "", *rec.files]
     stamps = []
     for p in paths:
@@ -117,12 +145,12 @@ def _matched_gain(project: Project, master: Path, cam_id: str | None, t0: float,
     key = repr((paths, stamps, project.sync[rec.id].model_dump(mode="json"), t0, t1))
     if key not in _GAINS:
         try:
-            _GAINS[key] = room_gain_db(master, rec, project.sync[rec.id], t0, t1)
+            _GAINS[key] = measured_room_gain_db(master, rec, project.sync[rec.id], t0, t1)
         except (FFmpegError, ValueError):
             cam = next((c for c in project.cameras if c.id == cam_id), None)
             if unread is not None and cam is not None and cam.label not in unread:
                 unread.append(cam.label)
-            return 0.0
+            return None
     return _GAINS[key]
 
 
@@ -141,21 +169,26 @@ def _gains(project: Project, settings: ExportSettings, master: Path, span: tuple
     return gains
 
 
-CROWD_AT = (0.25, 0.5, 0.75)  # where in the music the crowd's gain is measured
+# Where in the music the crowd's gain is measured. Nine stretches, so one in a breakdown, or a
+# few where the camera wasn't recording, don't decide the level.
+CROWD_AT = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 
 
 def crowd_db(project: Project, master: Path, cam: str | None, level: str, span: tuple[float, float],
              unread: list[str] | None = None, custom_db: int = -15) -> float | None:
-    """The crowd's gain (dB) under the music: the camera matched to the master's loudness over three
-    stretches of the music (the median), plus the level's offset, capped at Premiere's ceiling. None
-    when the level is off or there is no camera."""
+    """The crowd's gain (dB) under the music: the camera matched to the master's loudness over
+    stretches of the music (the median of those that could be measured: a stretch the camera didn't
+    record, or where either side is silent, has no say), plus the level's offset, capped at
+    Premiere's ceiling. None when the level is off or there is no camera."""
     offset = crowd_offset(level, custom_db)
     if offset is None or cam is None:
         return None
     m0, m1 = span
-    gains = [_matched_gain(project, master, cam, m0 + (m1 - m0) * f - WINDOW_S / 2, m0 + (m1 - m0) * f + WINDOW_S / 2,
-                           unread) for f in CROWD_AT]
-    return min(MAX_DB, float(np.median(gains)) + offset)
+    measured = [_measured_gain(project, master, cam, m0 + (m1 - m0) * f - WINDOW_S / 2,
+                               m0 + (m1 - m0) * f + WINDOW_S / 2, unread) for f in CROWD_AT]
+    gains = [g for g in measured if g is not None]
+    matched = float(np.median(gains)) if gains else 0.0
+    return min(MAX_DB, matched + offset)
 
 
 _COLOUR: dict[str, list[CameraMatch]] = {}
@@ -195,12 +228,14 @@ def colour_lumetri(project: Project, shots, span: tuple[float, float]) -> dict[s
             if m.lumetri is not None}
 
 
-def clip_extras(project: Project, shots, span: tuple[float, float], master: Path | None) -> ClipExtras:
-    """The crowd and colour every clip gets (the full set's shots pick the default colour reference)."""
+def clip_extras(project: Project, shots, span: tuple[float, float], master: Path | None, a=None) -> ClipExtras:
+    """The crowd and colour every clip gets (the full set's shots pick the default colour reference); with
+    the analysis `a`, the crowd's ride too (when on)."""
     cc = project.clip_crowd
     cam = cc.camera_id or room_camera_for(project, project.export_settings, span)
     db = crowd_db(project, master, cam, cc.level, span, custom_db=cc.custom_db) if master is not None else None
-    return ClipExtras(crowd_camera_id=cam, crowd_db=db, colour=colour_lumetri(project, shots, span))
+    ride = ride_for(a, cc.ride) if db is not None else None
+    return ClipExtras(crowd_camera_id=cam, crowd_db=db, colour=colour_lumetri(project, shots, span), ride=ride)
 
 
 def settings_fingerprint(project: Project, set_shots) -> str:
@@ -219,9 +254,144 @@ def _too_short(exc: ValueError) -> ApiError:
     return ApiError(409, {"error": "music_too_short", "detail": str(exc)})
 
 
-def _sequence(es: EditService, pid: str):
-    """(sequence, XML, context, effective, labels of cameras whose sound could not be read, labels of
-    cameras whose sound sits at Premiere's Level ceiling)."""
+def _label(project: Project, cam_id: str | None) -> str:
+    return next((c.label for c in project.cameras if c.id == cam_id), "The room camera")
+
+
+def _crowd_folder(project_dir: Path) -> Path:
+    return project_dir / "exports" / "crowd"
+
+
+def pa_clean(on: bool, method: str) -> str | None:
+    """How the bed has the PA taken out (export/crowd_clean.py): "subtract", "high_pass", or None (off)."""
+    return method if on else None
+
+
+def ride_for(a, on: bool) -> Ride | None:
+    """The crowd's ride over the music (export/crowd_ride.py), None when off."""
+    return crowd_ride(a) if on and a is not None else None
+
+
+_LOUD: dict[str, Loudness] = {}
+
+
+def _audio_key(seq: ExportSequence) -> str:
+    """What a sequence's mix depends on: its sound items and their files (path, size, time written)."""
+    media = {m.id: m for m in seq.media}
+    files = []
+    for m in seq.media:
+        try:
+            st = Path(m.path).stat()
+            files.append((m.path, st.st_size, st.st_mtime_ns))
+        except OSError:
+            files.append((m.path, -1, -1))
+    what = [seq.rate.model_dump(), seq.duration, [[i.model_dump(mode="json") for i in t] for t in seq.audio],
+            sorted(files), sorted((k, v.audio_channels) for k, v in media.items())]
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def loudness_of(seq: ExportSequence) -> Loudness:
+    """The sequence's mix measured (integrated LUFS, true peak), kept per mix."""
+    key = _audio_key(seq)
+    if key not in _LOUD:
+        _LOUD[key] = measure_sequence(seq)
+    return _LOUD[key]
+
+
+def land_loudness(seq: ExportSequence, mode: str, custom: float) -> tuple[dict | None, list[str]]:
+    """With a loudness target, every sound item gets the master trim that lands the mix on it (never over
+    -1 dBTP). Answers ({target, measured_lufs, measured_true_peak_db, trim_db, lufs, true_peak_db,
+    peak_limited}, warnings); (None, []) when the target is off."""
+    target = target_lufs(mode, custom)
+    if target is None:
+        return None, []
+    measured = loudness_of(seq)
+    trim = plan_trim(measured, target)
+    notes: list[str] = []
+    capped = apply_trim(seq, trim.db, LEVEL_MAX)
+    if measured.lufs is None:
+        notes.append("The mix is silent, so its loudness was left as it is.")
+    elif trim.peak_limited:
+        notes.append(f"The mix lands at {trim.lufs:.1f} LUFS, not {target:.0f}: louder would peak over -1 dB. "
+                     "A limiter in Premiere can take it the rest of the way.")
+    if capped:
+        notes.append("Some sound was already as loud as Premiere's Level goes, so it is a little under the target.")
+    info = {"target": target, "measured_lufs": measured.lufs, "measured_true_peak_db": measured.true_peak_db,
+            "trim_db": trim.db, "lufs": trim.lufs, "true_peak_db": trim.true_peak_db,
+            "peak_limited": trim.peak_limited}
+    return info, notes
+
+
+def _headroom(master: Path, crowd_db_: float, stem: Stem) -> list[str]:
+    """What to say when the master and the crowd can peak over CEILING_DB together: the master's true
+    peak plus the stem's own peak at the crowd's gain (the bed is the same music a little late, so the
+    two do add up)."""
+    peak = master_peak_db(master)
+    if peak is None:
+        return []
+    total = 10 ** (peak / 20) + 10 ** (crowd_db_ / 20) * stem.peak
+    db = 20 * math.log10(total)
+    if db <= CEILING_DB + 0.05:
+        return []
+    return [f"The master and the crowd together can peak at about {db:+.1f} dB. Lower the mix by "
+            f"{db - CEILING_DB:.1f} dB in Premiere (or pick a lower crowd level) so it doesn't clip."]
+
+
+class Built(NamedTuple):
+    """What `_sequence` builds. Read it by name: the fields have grown over time, and a caller unpacking
+    it by position broke (500 "too many values to unpack") the moment one was added."""
+    seq: ExportSequence
+    xml: str
+    ctx: Any
+    eff: Any
+    unread: list[str]  # labels of cameras whose sound could not be read
+    capped: list[str]  # labels of cameras whose sound sits at Premiere's Level ceiling
+    notes: list[str]  # further warnings
+    fingerprint: str  # the export's fingerprint (last_export.fingerprint)
+    loud: dict | None  # the loudness landing (land_loudness; None when off or not rendering)
+
+
+class Steps:
+    """A full-set export's progress, step by step ("Crowd sound", "Loudness", "Writing files", "Posters"),
+    for GET .../export/progress: each step present gets a share of the bar by how long it usually takes
+    (the crowd sound most of it). Calling it with a step it doesn't have does nothing."""
+
+    WEIGHTS = {"Crowd sound": 8.0, "Loudness": 1.5, "Writing files": 0.5, "Posters": 1.5}
+
+    def __init__(self, project_id: str, steps: list[str], registry=None):
+        from setcut.api.export_watch import ACTIVE
+
+        self.project_id, self.registry = project_id, registry if registry is not None else ACTIVE
+        total = sum(self.WEIGHTS[s] for s in steps) or 1.0
+        self.at: dict[str, tuple[float, float]] = {}
+        acc = 0.0
+        for st in steps:
+            self.at[st] = (acc / total, self.WEIGHTS[st] / total)
+            acc += self.WEIGHTS[st]
+
+    def __call__(self, step: str, frac: float = 0.0) -> None:
+        if step in self.at:
+            a, w = self.at[step]
+            self.registry.report(self.project_id, "premiere", step, a + w * frac)
+
+
+def export_steps(settings: ExportSettings) -> list[str]:
+    """The steps a full-set export with these settings goes through, in order."""
+    out = ["Crowd sound"] if settings.crowd_level != "off" else []
+    if settings.loudness != "off":
+        out.append("Loudness")
+    out.append("Writing files")
+    if settings.posters:
+        out.append("Posters")
+    return out
+
+
+def _sequence(es: EditService, pid: str, render: bool = False,
+              steps: Callable[[str, float], None] | None = None) -> Built:
+    """The full set's sequence, its XML and what goes with them (Built).
+    `render`: also write what the XML points at (held frames' stills, the crowd stem); without it they
+    are only named. `steps`: told the step and its fraction done as the crowd sound renders (Steps)."""
+    step = steps or (lambda _s, _f=0.0: None)
     edit, c = es.current(pid)
     master = _master_path(c.project)
     settings = c.project.export_settings
@@ -232,15 +402,63 @@ def _sequence(es: EditService, pid: str):
         raise _too_short(exc) from None
     unread: list[str] = []
     capped: list[str] = []
+    notes: list[str] = []
     span = c.a.music_span
+    cam = room_camera_for(c.project, settings, span)
+    cdb = crowd_db(c.project, master, cam, settings.crowd_level, span, unread, settings.crowd_custom_db)
+    stem: Stem | None = None
+    clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method)
+    if render and cdb is not None:
+        start, seconds = sequence_window(c.project, settings, span)
+        if any(st.b > start and st.a < start + seconds for st in bed_stretches(c.project, cam)):
+            step("Crowd sound", 0.0)
+            stem = ensure_stem(c.project, cam, start, seconds, _crowd_folder(c.project_dir),
+                               f"{_fit(_safe_name(c.project.name))} full set", clean=clean, master=master,
+                               progress=lambda f: step("Crowd sound", f))
+            if stem is None:  # nothing to point the XML at: the room sound as without the crowd
+                cdb = None
+                notes.append(f"{_label(c.project, cam)}'s sound could not be read, so the crowd was left out.")
+            elif settings.loudness == "off":  # with a target, the trim keeps it under the ceiling instead
+                notes += _headroom(master, cdb, stem)
     seq = full_set_sequence(c.project, edit.shots, c.a, settings,
                             _gains(c.project, settings, master, span, unread, capped),
-                            channels=audio_channels,
-                            crowd_db=crowd_db(c.project, master, room_camera_for(c.project, settings, span),
-                                              settings.crowd_level, span, unread, settings.crowd_custom_db),
+                            channels=audio_channels, crowd_db=cdb,
                             colour=colour_lumetri(c.project, edit.shots, span),
-                            stills=c.project_dir / "exports" / "stills")
-    return seq, write_xmeml([seq]), c, eff, unread, capped
+                            stills=c.project_dir / "exports" / "stills" if render else None,
+                            crowd_stem=stem, problems=notes,
+                            ride=ride_for(c.a, settings.crowd_ride) if cdb is not None else None)
+    loud = None
+    if render:
+        step("Loudness", 0.0)
+        loud, said = land_loudness(seq, settings.loudness, settings.loudness_custom_lufs)
+        notes += said
+    return Built(seq, write_xmeml([seq]), c, eff, unread, capped, notes, export_fingerprint(c.project, edit.shots, c.a), loud)
+
+
+def export_fingerprint(project: Project, shots, a) -> str:
+    """What `last_export.fingerprint` holds for the full set: a hash of everything the export is made
+    from (the cuts, the music's map, the cameras and where they sit on the master, the settings), so
+    "changed since export" is answered without building the sequence. Files are named, not read: a
+    drive that is away does not make an export read as changed."""
+    cams = []
+    for cam in project.cameras:
+        recs = []
+        for r in cam.recordings:
+            sync = project.sync.get(r.id)
+            place = [sync.status, repr(to_master(sync, 0.0)), repr(to_master(sync, 1.0))] if sync else None
+            recs.append([r.id, r.files, r.color_override, place,
+                         [[m.path, m.duration_s, m.width, m.height, m.has_audio, m.color_profile] for m in r.media]])
+        cams.append([cam.id, cam.label, recs] + ([cam.mic_distance_m] if cam.mic_distance_m else []))
+    master = project.master_audio
+    what = {
+        "v": 2, "name": project.name, "format": project.settings.model_dump(mode="json"),
+        "master": [master.path, master.duration_s] if master else None,
+        "settings": _fingerprint_settings(project.export_settings), "colour": project.colour_match.model_dump(mode="json"),
+        "cameras": cams, "shots": [x.model_dump(mode="json") for x in shots],
+        "music": [list(a.music_span), [[d.t, d.visible] for d in a.drops],
+                  [[x.start, x.end, x.name] for x in a.songs], [[x.start, x.kind, x.name] for x in a.parts]],
+    }
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
@@ -269,8 +487,10 @@ def _media_warnings(project: Project, seqs: list[ExportSequence]) -> list[str]:
     return out
 
 
-def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str]) -> list[str]:
+def _warnings(c: Ctx, seq, eff, settings: ExportSettings, unread: list[str], capped: list[str],
+              notes: list[str] = ()) -> list[str]:
     out = _media_warnings(c.project, [seq])
+    out += list(notes)
     out += [f"{label}'s sound could not be read, so its level was not matched." for label in unread]
     out += [f"{label}'s sound is much quieter than the master, so it stays a little quieter in Premiere."
             for label in capped]
@@ -295,6 +515,18 @@ def _settings_json(s: ExportSettings) -> dict:
     return s.model_dump(mode="json", exclude={"last_export"})
 
 
+# settings added after exports were first fingerprinted: in the fingerprint only when not at their default,
+# so an export made before they existed still reads as done
+_LATER = {k: f.default for k, f in ExportSettings.model_fields.items()
+          if k in ("crowd_remove_pa", "crowd_pa_method", "crowd_ride", "loudness", "loudness_custom_lufs",
+                   "song_sequences", "multicam_sequence", "posters", "render_codec")}
+
+
+def _fingerprint_settings(s: ExportSettings) -> dict:
+    out = _settings_json(s)
+    return {k: v for k, v in out.items() if k not in _LATER or v != _LATER[k]}
+
+
 def _view(es: EditService, pid: str) -> dict:
     reason: str | None = None
     try:
@@ -305,7 +537,7 @@ def _view(es: EditService, pid: str) -> dict:
     view: dict[str, Any] = {
         "status": "blocked", "blocked_reason": reason, "settings": _settings_json(settings),
         "effective": None, "limits": None, "music": None, "cameras": [], "room_camera_id": None,
-        "chapters": None, "crowd": None,
+        "chapters": None, "crowd": None, "room_mics": [],
         "colour": {"on": project.colour_match.on, "reference_id": None, "cameras": []},
         "last_export": settings.last_export.model_dump(mode="json") if settings.last_export else None,
         "done": False,
@@ -316,6 +548,7 @@ def _view(es: EditService, pid: str) -> dict:
     view["music"] = list(span)
     view["cameras"] = [rc.model_dump(mode="json") for rc in room_cameras(project, span)]
     view["room_camera_id"] = room_camera_for(project, settings, span)
+    view["room_mics"] = room_mic_view(project, span)
     at, drop_name = crowd_moment(c.a)
     view["crowd"] = {"at": at, "drop_name": drop_name}
     view["colour"] = _colour_view(project, edit.shots if reason is None else [], span)
@@ -338,9 +571,22 @@ def _view(es: EditService, pid: str) -> dict:
         except ValueError:
             pass
         if settings.last_export is not None:
-            _, xml, *_ = _sequence(es, pid)
-            view["done"] = settings.last_export.fingerprint == hashlib.sha256(xml.encode()).hexdigest()
+            view["done"] = settings.last_export.fingerprint == export_fingerprint(project, edit.shots, c.a)
     return view
+
+
+def room_mic_view(project: Project, span: tuple[float, float]) -> list[dict]:
+    """Each camera with sound scored as the room mic (export/room_mic.py), best first, with `auto` on the
+    one "Auto" picks. Only measured when two or more cameras have sound (one has no choice to explain)."""
+    from setcut.export.room_mic import best_mic, mic_scores
+
+    cams = [c.camera_id for c in room_cameras(project, span) if c.has_sound]
+    if len(cams) < 2:
+        return []
+    scores = mic_scores(project, span, cams)
+    best = best_mic(scores)
+    out = [s.model_dump(mode="json") | {"auto": s.camera_id == best} for s in scores]
+    return sorted(out, key=lambda x: -x["score"])
 
 
 def _colour_view(project: Project, shots, span: tuple[float, float]) -> dict:
@@ -352,6 +598,19 @@ def _colour_view(project: Project, shots, span: tuple[float, float]) -> dict:
             out["cameras"].append({"camera_id": m.camera_id, "status": m.status, "line": describe(m),
                                    "lumetri": m.lumetri.model_dump(mode="json") if m.lumetri else None})
     return out
+
+
+@router.get("/progress")
+def get_progress(project_id: str, request: Request) -> dict:
+    """What a full-set export of the project under way is doing: {running, step, progress (0..1)};
+    `running` false (step "", progress 0) when none is. The panel asks while its Export waits."""
+    from setcut.api.export_watch import ACTIVE
+
+    live = getattr(request.app.state, "exports", ACTIVE).active(project_id)
+    e = next((x for x in live if x.what == "premiere"), None)
+    if e is None:
+        return {"running": False, "step": "", "progress": 0.0}
+    return {"running": True, "step": e.step, "progress": round(e.progress, 3)}
 
 
 @router.get("")
@@ -448,25 +707,48 @@ def write_chapters(path: Path, text: str) -> None:
 
 
 @router.post("/premiere")
-def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
+def write_premiere(project_id: str, request: Request, es: EditService = Depends(get_edit_service),
                    svc: Services = Depends(get_services)) -> dict:
     """Write the full-set XML to `<project folder>/exports/`; 409 no_edit / edit_stale / no_analysis /
     no_synced_camera / master_offline / music_too_short / cannot_write. Answers `{path, warnings, chapters_path}`;
     the YouTube chapters are written beside the XML as a .txt (`chapters_path` is null if that failed).
+    With the crowd on, the room camera's sound is rendered to `exports/crowd/` first (about 15 s for a
+    34 min set; a stem already there for the same cameras and handles is used as it is).
     Also `sequence` {width, height, fps, duration_s} and `markers` {songs, drops}: what the file holds,
-    for the panel's facts."""
+    for the panel's facts; `sequences`: the names of every sequence in the file (the full set first, then
+    one per song with `song_sequences`, then "all cameras" with `multicam_sequence`); `files`: the text
+    files beside it {tracklist, srt, vtt, markers} and `posters` (a JPEG per chapter, with `posters`);
+    `loudness`: the loudness landing (land_loudness) or null."""
     svc.store.project_dir(project_id)
-    seq, xml, c, eff, unread, capped = _sequence(es, project_id)
+    plan = export_steps(svc.store.load(project_id).export_settings)
+    steps = Steps(project_id, plan, getattr(request.app.state, "exports", None))
+    steps(plan[0], 0.0)
+    built = _sequence(es, project_id, render=True, steps=steps)
+    steps("Writing files", 0.0)
+    seq, xml, c, eff, loud = built.seq, built.xml, built.ctx, built.eff, built.loud
+    unread, capped, notes, fingerprint = built.unread, built.capped, built.notes, built.fingerprint
+    settings = c.project.export_settings
+    start, _ = sequence_window(c.project, settings, c.a.music_span)
+    fps = c.project.settings.fps or default_project_fps(c.project)
+    seqs = [seq]
+    if settings.song_sequences:
+        seqs += song_sequences(seq, c.a, start, fps)
+    if settings.multicam_sequence:
+        edit, _ = es.current(project_id)
+        seqs.append(stacked_sequence(c.project, seq, c.a, start, fps,
+                                     colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
+    if len(seqs) > 1:
+        xml = write_xmeml(seqs)
     exports = c.project_dir / "exports"
     stamp = now()
     path = _create(exports, c.project.name, stamp, xml)
-    last = LastExport(path=str(path), at=stamp, fingerprint=hashlib.sha256(xml.encode()).hexdigest())
+    last = LastExport(path=str(path), at=stamp, fingerprint=fingerprint)
 
     def store(p: Project) -> None:
         p.export_settings = p.export_settings.model_copy(update={"last_export": last})
 
     svc.mutate(project_id, store)
-    warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped)
+    warnings = _warnings(c, seq, eff, c.project.export_settings, unread, capped, notes)
     chapters_path: Path | None = None
     try:
         chapters = chapter_list(c.project, c.a, c.project.export_settings)
@@ -477,8 +759,67 @@ def write_premiere(project_id: str, es: EditService = Depends(get_edit_service),
         chapters_path = target
     except (OSError, ValueError):
         warnings.append("Couldn't save the YouTube chapters file. Copy them from the panel.")
+    files: dict[str, Any] = {}
+    try:
+        for suffix, text in text_outputs(seq, c.a, start).items():
+            target = path.with_name(f"{path.stem}{suffix}")
+            write_chapters(target, text)
+            files[_FILE_KEYS[suffix]] = str(target)
+    except OSError:
+        warnings.append("Couldn't save the tracklist, captions and marker files.")
+    files["posters"] = []
+    if settings.posters:
+        steps("Posters", 0.0)
+        made = chapter_posters(c.project, seq, c.a, start, path.with_name(f"{path.stem} posters"),
+                               c.project_dir / "exports" / "looks", lambda f: steps("Posters", f))
+        files["posters"] = [str(p) for p in made]
     return {"path": str(path), "warnings": warnings, "chapters_path": str(chapters_path) if chapters_path else None,
-            "sequence": sequence_facts(seq), "markers": marker_counts(seq)}
+            "sequence": sequence_facts(seq), "markers": marker_counts(seq), "sequences": [s.name for s in seqs],
+            "files": files, "loudness": loud}
+
+
+_FILE_KEYS = {" tracklist.txt": "tracklist", " songs.srt": "srt", " songs.vtt": "vtt", " markers.csv": "markers"}
+
+
+def chapter_posters(project: Project, seq: ExportSequence, a, start: float, folder: Path, looks_dir: Path,
+                    progress: Callable[[float], None] | None = None) -> list[Path]:
+    """A JPEG per chapter (song) in `folder`: the best frame just after its drop (export/posters.py).
+    `progress`: told the fraction written as each one is."""
+    from setcut.export.posters import chapter_moments, write_posters
+
+    fps = sequence_facts(seq)["fps"]
+    looks_dir.mkdir(parents=True, exist_ok=True)
+    jobs = [(seq, frame, folder / f"{n:02d} {_fit(_safe_name(title), 80)}.jpg")
+            for n, (frame, title) in enumerate(chapter_moments(a, start, fps, seq.duration), start=1)]
+    done = itertools.count(1)
+    lock = threading.Lock()
+
+    def one() -> None:
+        if progress is not None:
+            with lock:
+                progress(next(done) / max(1, len(jobs)))
+
+    made = write_posters(jobs, project_looks(project), looks_dir, project_proxies(project), one)
+    return [p for p in made if p is not None]
+
+
+def project_proxies(project: Project):
+    """posters.Proxies for a project: an item's file -> (its recording's proxy, where the file starts in
+    it), for recordings whose proxy is on disk (a proxy is the recording's files end to end)."""
+    where: dict[str, tuple[str, float]] = {}
+    for cam in project.cameras:
+        for rec in cam.recordings:
+            if not rec.proxy_path or not Path(rec.proxy_path).is_file():
+                continue
+            at = 0.0
+            for m in rec.media:
+                where[m.path] = (rec.proxy_path, at)
+                at += m.duration_s or 0.0
+
+    def find(_item, media) -> tuple[str, float] | None:
+        return where.get(media.path)
+
+    return find
 
 
 def sequence_facts(seq: ExportSequence) -> dict:
@@ -582,8 +923,12 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
         set_shots = es.current(project_id)[0].shots
     except ApiError:
         set_shots = []
-    extras = clip_extras(project, set_shots, c.a.music_span, _master_path(project))
+    extras = clip_extras(project, set_shots, c.a.music_span, _master_path(project), c.a)
+    clean = pa_clean(project.clip_crowd.remove_pa, project.export_settings.crowd_pa_method)
+    louds: list[dict] = []
     fingerprints: dict[str, str] = {}
+    notes: list[str] = []
+    crowd_unread = False
     for cid in order:
         cl = next(x for x in project.clips if x.id == cid)
         reason = _length_reason(cl.end - cl.start)
@@ -605,8 +950,23 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
             continue
         project = cc.project
         clip = next(x for x in project.clips if x.id == cid)
-        seqs.append(clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=extras,
-                                  stills=c.project_dir / "exports" / "stills"))
+        mine = extras
+        if extras.crowd_db is not None and extras.crowd_camera_id:
+            # the clip's own bed, on the master's clock from the clip's first frame
+            start, seconds = clip_window(project, clip)
+            if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, extras.crowd_camera_id)):
+                stem = ensure_stem(project, extras.crowd_camera_id, start, seconds, _crowd_folder(c.project_dir),
+                                   f"{_fit(_safe_name(project.name), 60)} {_fit(_safe_name(names[cid]), 60)}",
+                                   clean=clean, master=_master_path(project))
+                crowd_unread = crowd_unread or stem is None
+                mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
+        cseq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
+                             stills=c.project_dir / "exports" / "stills", problems=notes)
+        loud, said = land_loudness(cseq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
+        if loud is not None:
+            louds.append({"id": cid, **loud})
+        notes += said
+        seqs.append(cseq)
         fingerprints[cid] = clip_fingerprint(project, clip, edit, cc.a, people) + settings_fingerprint(project, set_shots)
         exported.append(cid)
         unframed += [label for label in unfollowed_cameras(project, edit, clip, people) if label not in unframed]
@@ -624,9 +984,37 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
 
     svc.mutate(project_id, store)
     warnings = _media_warnings(project, seqs)
+    if crowd_unread:
+        warnings.append(f"{_label(project, extras.crowd_camera_id)}'s sound could not be read, so the crowd was left out.")
+    warnings += list(dict.fromkeys(notes))
     warnings += [f"No people found for {label} yet: framed fixed." for label in unframed]
     warnings += [f"{name}'s saved cuts couldn't be read, so they were made again." for name in remade]
-    return {"path": str(path), "exported": exported, "skipped": skipped, "warnings": warnings}
+    posters: list[str] = []
+    if project.export_settings.posters:
+        posters = clip_posters(project, seqs, [next(x for x in project.clips if x.id == i) for i in exported],
+                               fps_of(project), path.with_name(f"{path.stem} posters"),
+                               c.project_dir / "exports" / "looks")
+    return {"path": str(path), "exported": exported, "skipped": skipped, "warnings": warnings,
+            "posters": posters, "loudness": louds}
+
+
+def fps_of(project: Project) -> float:
+    return (project.settings.fps or default_project_fps(project)).value
+
+
+def clip_posters(project: Project, seqs: list[ExportSequence], clips, fps: float, folder: Path,
+                 looks_dir: Path) -> list[str]:
+    """A JPEG per clip: the best frame just after its drop (its middle when it has none)."""
+    from setcut.export.posters import write_posters
+
+    looks_dir.mkdir(parents=True, exist_ok=True)
+    jobs = []
+    for seq, clip in zip(seqs, clips):
+        start, _ = clip_window(project, clip)
+        t = clip.drop_t if clip.drop_t is not None and clip.start <= clip.drop_t < clip.end else (clip.start + clip.end) / 2
+        jobs.append((seq, round((t - start) * fps), folder / f"{_fit(_safe_name(seq.name), 120)}.jpg"))
+    made = write_posters(jobs, project_looks(project), looks_dir, project_proxies(project))
+    return [str(p) for p in made if p is not None]
 
 
 # ------------------------------------------------------------------ preview
@@ -635,35 +1023,34 @@ def write_clips(project_id: str, body: Any = Body(None), es: EditService = Depen
 CROWD_PREVIEW_S = 12.0
 
 
-def _room_samples(project: Project, cam: str | None, w0: float, w1: float) -> tuple[np.ndarray, list[tuple[float, float]]]:
-    """The camera's sound over master [w0, w1] at CLIP_SR (silence where it has none), and the master
-    spans of its recordings with sound."""
+def _room_samples(project: Project, cam: str | None, w0: float, w1: float, clean: str | None = None,
+                  master: Path | None = None) -> tuple[np.ndarray, list[Stretch]]:
+    """The camera's sound over master [w0, w1] at CLIP_SR, stereo (n, 2), read as the exported stem is (on
+    the master's clock, faded at its own edges, the PA taken out as the stem has it, silence where it
+    has none), and where the camera has sound."""
     n = int(round((w1 - w0) * CLIP_SR))
-    room = np.zeros(n, dtype=np.float32)
-    cam_obj = next((cm for cm in project.cameras if cm.id == cam), None)
-    spans = recording_spans(project)
-    heard: list[tuple[float, float]] = []
-    for rec in (cam_obj.recordings if cam_obj else []):
-        if rec.id not in spans or not any(m.has_audio for m in rec.media):
-            continue
-        heard.append(spans[rec.id])
-        a, b = max(w0, spans[rec.id][0]), min(w1, spans[rec.id][1])
-        if b <= a:
-            continue
-        i0, i1 = int(round((a - w0) * CLIP_SR)), int(round((b - w0) * CLIP_SR))
-        part = recording_window(rec, to_recording(project.sync[rec.id], a), (i1 - i0) / CLIP_SR)
-        room[i0:i1] += part[: i1 - i0]
-    return room, heard
+    with Bed(project, cam, CLIP_SR, clean=clean, master=master) as bed:
+        return bed.stereo(w0, n), bed.stretches
+
+
+def _master_samples(master: Path, w0: float, w1: float) -> np.ndarray:
+    """The master over [w0, w1] as (n, 2)."""
+    x = clip_samples(master, w0, w1, CLIP_SR, channels=2)
+    return x if x.ndim == 2 else np.repeat(x[:, None], 2, axis=1)
 
 
 def _wav(mix: np.ndarray, w0: float) -> Response:
-    return Response(to_wav(mix, CLIP_SR), media_type="audio/wav", headers={"X-Window-Start": f"{w0:.6f}"})
+    # louder than full scale (the master with a hot crowd on top) is bent under it, never flattened
+    return Response(to_wav(soft_limit(mix), CLIP_SR), media_type="audio/wav", headers={"X-Window-Start": f"{w0:.6f}"})
 
 
 def crowd_moment(a) -> tuple[float, str | None]:
-    """Where "Hear it" plays the crowd: the first drop (and its name), else the middle of the music."""
-    if a.drops:
-        return a.drops[0].t, "Drop 1"
+    """Where "Hear it" plays the crowd: the first drop the app shows (and the number it shows for it),
+    else the middle of the music."""
+    named = drop_names(sorted(a.songs, key=lambda x: x.start), a.drops)
+    if named:
+        drop, name = named[0]
+        return drop.t, f"Drop {name.rsplit('Drop ', 1)[-1]}"
     m0, m1 = a.music_span
     return (m0 + m1) / 2, None
 
@@ -671,10 +1058,12 @@ def crowd_moment(a) -> tuple[float, str | None]:
 @router.get("/preview")
 def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|clip)$"),
             clip_id: str | None = Query(None), es: EditService = Depends(get_edit_service)) -> Response:
-    """The sound as it will play, 48 kHz mono WAV of at most 30 s; `X-Window-Start` is its first sample
+    """The sound as it will play, 48 kHz stereo WAV of at most 30 s; `X-Window-Start` is its first sample
     in master seconds. intro / outro: the room sound (faded, level matched, the crowd under the music
-    when on) plus the master (crossfaded). crowd: 12 s at the first drop, master plus the crowd at the
-    chosen level. clip (with `clip_id`): the clip's first 30 s, master plus the clips' crowd."""
+    when on) plus the master (crossfaded). crowd: 12 s at the first drop shown, master plus the crowd
+    at the chosen level. clip (with `clip_id`): the clip's first 30 s, master plus the clips' crowd.
+    The room sound is read as the exported crowd stem is (the PA taken out when that is on), the crowd
+    rides the music as its Level keys do; a mix over full scale is soft-limited."""
     c = es.context(project_id)
     if c.a is None:
         raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
@@ -691,9 +1080,15 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
             cam = cc.camera_id or room_camera_for(project, settings, span)
             db = crowd_db(project, master, cam, cc.level, span, custom_db=cc.custom_db)
             w0, w1 = clip.start, min(clip.end, clip.start + MAX_CLIP_S)
-            mix = clip_samples(master, w0, w1, CLIP_SR)
+            mix = _master_samples(master, w0, w1)
             if db is not None:
-                mix = mix + _room_samples(project, cam, w0, w1)[0] * np.float32(10 ** (db / 20))
+                room, heard = _room_samples(project, cam, w0, w1, pa_clean(cc.remove_pa, settings.crowd_pa_method), master)
+                t = w0 + np.arange(len(mix)) / CLIP_SR
+                c0, c1 = clip_window(project, clip)
+                own = edge_gain(heard, t, settings.room_fade_s, c0, c0 + c1)  # as the clip's crowd item is keyed
+                ride = ride_for(c.a, cc.ride)
+                g = own * 10 ** (db / 20) * (ride.gain(t) if ride is not None else 1.0)
+                mix = mix + room * np.minimum(g, LEVEL_MAX).astype(np.float32)[:, None]
             return _wav(mix, w0)
         try:
             eff = effective(settings, limits(project, settings, span), span)
@@ -703,14 +1098,20 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
         cam = room_camera_for(project, settings, span)
         cdb = crowd_db(project, master, cam, settings.crowd_level, span, custom_db=settings.crowd_custom_db)
         crowd = 10 ** (cdb / 20) if cdb is not None else 0.0
+        clean = pa_clean(settings.crowd_remove_pa, settings.crowd_pa_method) if crowd > 0 else None
+        ride = ride_for(c.a, settings.crowd_ride) if crowd > 0 else None
         x = settings.crossfade_s
         if which == "crowd":
             at, _ = crowd_moment(c.a)
             w0 = max(m0, at - CROWD_PREVIEW_S / 2)
             w1 = min(m1, w0 + CROWD_PREVIEW_S)
-            mix = clip_samples(master, w0, w1, CLIP_SR)
+            mix = _master_samples(master, w0, w1)
             if crowd > 0:
-                mix = mix + _room_samples(project, cam, w0, w1)[0] * np.float32(crowd)
+                room, heard = _room_samples(project, cam, w0, w1, clean, master)
+                t = w0 + np.arange(len(mix)) / CLIP_SR
+                own = edge_gain(heard, t, plan.room, plan.start, plan.end)  # as the stem's item is keyed
+                g = own * crowd * (ride.gain(t) if ride is not None else 1.0)
+                mix = mix + room * np.minimum(g, LEVEL_MAX).astype(np.float32)[:, None]
             return _wav(mix, w0)
         if which == "intro":
             w0, w1 = plan.start, m0 + x + 2
@@ -722,14 +1123,14 @@ def preview(project_id: str, which: str = Query(pattern="^(intro|outro|crowd|cli
             db = _matched_gain(project, master, cam, m1 - WINDOW_S, m1)
         n = int(round((w1 - w0) * CLIP_SR))
         t = w0 + np.arange(n) / CLIP_SR
-        mix = clip_samples(master, w0, w1, CLIP_SR) * master_gain(t, plan).astype(np.float32)
-        room, heard = _room_samples(project, cam, w0, w1)
+        mix = _master_samples(master, w0, w1) * master_gain(t, plan).astype(np.float32)[:, None]
+        room, heard = _room_samples(project, cam, w0, w1, clean, master)
         # sound that starts after S or ends before E rises from (sinks to) its own edge, as on A3/A4
-        lo = min((a for a, _ in heard), default=plan.start)
-        hi = max((b for _, b in heard), default=plan.end)
-        edges = edge_ramp(t, lo if lo > plan.start else None, hi if hi < plan.end else None, plan)
+        edges = edge_gain(heard, t, plan.room, plan.start, plan.end)
         g = 10 ** (db / 20)
-        mix = mix + room * (room_level(t, plan, g, g, crowd) * edges).astype(np.float32)
+        under = crowd * (ride.gain(t) if ride is not None else 1.0)
+        level = np.minimum(room_level(t, plan, g, g, under) * edges, LEVEL_MAX)
+        mix = mix + room * level.astype(np.float32)[:, None]
     except FFmpegError as exc:
         raise ApiError(422, {"error": "audio_failed", "detail": exc.stderr_tail}) from None
     return _wav(mix, w0)

@@ -3,7 +3,7 @@
  * step); a double-click puts that one size back. `sign` says which way the size grows: a side panel on the right
  * gets wider as its divider moves left (sign −1).
  */
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export const DIVIDER_STEP = 16;
 
@@ -28,6 +28,10 @@ export function Divider({ orientation, label, value, min, max, sign = 1, onChang
   const drag = useRef<{ start: number; from: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const vertical = orientation === "vertical";
+  // unmounted mid-drag (a step change, a folded panel): the page's resize cursor goes with it
+  useEffect(() => () => {
+    if (drag.current) document.body.classList.remove("ws-dragging-x", "ws-dragging-y");
+  }, []);
   const set = (v: number) => onChange(Math.round(clamp(v, min, max)));
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

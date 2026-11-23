@@ -10,7 +10,7 @@ from setcut import trackfiles as T
 from setcut.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
                                        song_names)
 from setcut.project.models import AnalysisOverrides, Track, Tracklist
-from test_analysis_effective import BAR, bar_t, make_stored
+from test_analysis_effective import BAR, P, bar_t, make_stored
 
 SR = T.SR
 BPM = 128.0
@@ -90,6 +90,18 @@ def test_match_files_places_the_file_on_its_list_track_and_adds_unknown_files(ma
         T.match_files(tl, [str(d / "nothing.txt")], set_file, beats)
     with pytest.raises(ValueError, match="No audio files"):  # the master alone: not a track
         T.match_files(tl, [str(set_file)], set_file, beats)
+
+
+def test_a_dj_historys_alignment_stays_when_the_files_are_found_and_merged(made):
+    from setcut.project.models import HistoryAlignment
+    from setcut.tracklist import keep_waveforms, merge_found
+
+    d, the_set, beats, b_file, set_file = made
+    al = HistoryAlignment(format="cue", offset_s=12.0, confidence="medium", anchors=1, timed=True)
+    tl = Tracklist(tracks=[Track(artist="Artist B", title="Middle Song", t=150.0)], source="cue", alignment=al)
+    out = T.match_files(tl, [str(b_file)], set_file, beats)
+    assert out.tracks[0].found_by == "file" and out.alignment == al
+    assert merge_found(tl, out).alignment == al and keep_waveforms(tl, out).alignment == al
 
 
 def test_an_unplayed_file_adds_no_track_and_another_copy_of_a_track_is_found_once(made, tmp_path):
@@ -305,6 +317,34 @@ def test_adding_a_drop_near_a_file_drop_keeps_both():
     assert after == [round(bar_t(33), 3), round(bar_t(100), 3), round(bar_t(110), 3)]
 
 
+def test_a_file_drop_on_a_drop_already_there_is_that_drop_and_keeps_its_answers():
+    """Files placed after the drops were answered: a file drop within a bar of a drop the user made,
+    confirmed is that drop (no second one beside it), as is one a few bars from a drop the user promoted
+    (as far as a found drop may be), and one on a possible drop the user
+    said no to adds nothing."""
+    from setcut.analysis.effective import ConfirmDrop, DismissPossible, PromoteDrop
+    from setcut.analysis.structure import Drop
+    st = make_stored(song_bounds=(), drops=[
+        Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full", absence_bars=8),
+        Drop(id="d2", t=bar_t(65), bar=65, confidence="medium", kind="full"),
+        Drop(id="d3", t=bar_t(97), bar=97, confidence="medium", kind="full"),
+    ])
+    ov = apply_ops(st, AnalysisOverrides(), [
+        AddDrop(op="add_drop", t=bar_t(49)), PromoteDrop(op="promote_drop", t=bar_t(65)),
+        DismissPossible(op="dismiss_possible", t=bar_t(97)),
+        ConfirmDrop(op="confirm_drop", t=bar_t(33)), ConfirmDrop(op="confirm_drop", t=bar_t(49)),
+        ConfirmDrop(op="confirm_drop", t=bar_t(65))])
+    before = [(round(d.t, 3), d.confirmed) for d in effective_analysis(st, ov).drops if d.visible]
+    assert len(before) == 3 and all(c for _, c in before)
+    tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file",
+                                 drops=[bar_t(33), bar_t(50), bar_t(67) + P, bar_t(97)])])  # 2 bars past the promoted one
+    eff = effective_analysis(st, ov, tl)
+    shown = [(round(d.t, 3), d.confirmed) for d in eff.drops if d.visible]
+    assert shown == before
+    assert not any(d.source == "file" for d in eff.drops)
+    assert next(d for d in eff.drops if abs(d.t - bar_t(97)) < 0.01).dismissed
+
+
 def _two_tracks():
     """Two tracks placed by their files: A over bars 1-60 (drops at bars 34 and 63), B over bars 66-128
     (drops at bars 68 and 100). The analysis has a shown drop at bar 33 and a possible one at bar 81."""
@@ -360,3 +400,117 @@ def test_a_song_split_one_bar_in_keeps_its_name_on_the_rest_of_the_song():
     ov = apply_ops(st, AnalysisOverrides(), [SplitSong(op="split_song", t=s2.start + BAR)], tl)
     names = [(round(s.start, 2), s.name) for s in effective_analysis(st, ov, tl).songs]
     assert names[1][1] is None and names[2][1] == "B"
+
+
+# ------------------------------------------------------------------ long tracks (audit N1)
+
+@pytest.mark.parametrize("ratio", [1.03, 1.0, 0.985])
+def test_a_six_minute_track_is_found_over_its_whole_span(ratio):
+    # a tempo read 0.3-1 % off drifts 2-8 beats over a 6-minute track, and the span found was cut short
+    a, b, c = piece(11, 256), piece(12, 768), piece(13, 256)
+    the_set = np.concatenate([a, b, c])
+    beats = np.arange(0, len(the_set) / SR, 60 / BPM)
+    sp = T.set_profile(the_set, beats)
+    y = piece(12, 768, BPM / ratio)
+    tb, bpm = T.steady_beats(y, sp.bpm)
+    true_bpm = 60.0 / (int(60.0 / (BPM / ratio) * SR) / SR)  # `piece` rounds a beat to whole samples
+    assert abs(bpm - true_bpm) < 0.02  # under a quarter beat of drift over the whole track
+    start, end, score, other = T.match(sp, T.Profile(tb, T._features(y, tb), bpm, y))
+    b_start, b_end = 256 * 60 / BPM, (256 + 768) * 60 / BPM
+    assert abs(start - b_start) < 8 and abs(end - b_end) < 8
+    assert score >= T.MIN_SCORE and score - other >= T.MIN_MARGIN
+
+
+# ------------------------------------------------------------------ audit N2, N10, N11
+
+def test_titles_in_other_scripts_pair_with_the_list():
+    tracks = [Track(artist="Кино", title="Группа крови"), Track(artist="坂本龍一", title="千のナイフ"),
+              Track(artist="Röyksopp", title="Épilogue")]
+    files = [(None, "坂本龍一 - 千のナイフ", "02 坂本龍一 - 千のナイフ"), ("Кино", "Группа Крови (Remix)", "kino"),
+             ("ROYKSOPP", "Épilogue", "royksopp_epilogue")]
+    assert T.pair_files(tracks, files) == {0: 1, 1: 0, 2: 2}
+
+
+def test_the_sets_profile_is_described_once_for_the_same_master_and_beats(made, monkeypatch):
+    _, the_set, beats, _, set_file = made
+    calls = []
+    real = T.decode
+    monkeypatch.setattr(T, "decode", lambda p: calls.append(p) or real(p))
+    T._SET_CACHE.clear()
+    a = T.master_profile(set_file, beats)
+    b = T.master_profile(set_file, beats)
+    assert a is b and len(calls) == 1
+    T.master_profile(set_file, beats[:-4])  # other beats (a re-analysis): described again
+    assert len(calls) == 2
+
+
+def test_a_long_signal_is_described_in_blocks_with_the_same_numbers(monkeypatch):
+    y = piece(5, 96)
+    whole = T._frames(y)
+    monkeypatch.setattr(T, "BLOCK_S", 7.0)  # several blocks
+    blocks = T._frames(y)
+    assert blocks.shape == whole.shape
+    assert np.allclose(blocks, whole, atol=1e-3)
+
+
+def test_a_set_that_changes_pace_looks_for_a_track_near_any_tempo_it_holds():
+    # the set plays 120 BPM, then 150: its median is one of them, and a track at the other tempo
+    # was looked for (and tracked) within 10 % of the median only
+    beats = np.concatenate([np.arange(0, 200, 0.5), 200 + np.arange(0, 100, 0.4)])
+    sp = T.set_profile(np.zeros(int(300 * SR), dtype=np.float32), beats)
+    assert sp.span[0] == pytest.approx(120, abs=1) and sp.span[1] == pytest.approx(150, abs=1)
+    for bpm in (120.0, 150.0):
+        tb, got = T.steady_beats(piece(7, 128, bpm), sp.bpm, sp.span)
+        assert abs(got - 60.0 / (int(60.0 / bpm * SR) / SR)) < 0.05
+
+
+def test_a_tracks_stems_are_deleted_once_its_vocals_are_read_and_not_separated_twice(made, tmp_path):
+    _, the_set, beats, b_file, _ = made
+    sp = T.set_profile(the_set, beats)
+    tp = T.track_profile(b_file, sp.bpm)
+    d = T.match_detail(sp, tp)
+    cache = tmp_path / "trackstems"
+    (cache / "0123456789abcdef").mkdir(parents=True)  # stems an earlier version left behind
+    (cache / "0123456789abcdef" / "vocals.wav").write_bytes(b"x" * 1000)
+    calls = []
+
+    def separate(path, out, progress):
+        calls.append(path)
+        out.mkdir(parents=True, exist_ok=True)
+        y = T.decode(path)
+        paths = {}
+        for name, gain in (("vocals", 1.0), ("drums", 0.1), ("bass", 0.1), ("other", 0.1)):
+            paths[name] = write(out / f"{name}.wav", (gain * y).astype(np.float32))
+        return type("Stems", (), {"paths": paths})()
+
+    tr = Track(title="Middle Song")
+    T.sing_pass([(tr, b_file, tp, d, sp)], cache, separate)
+    assert tr.vocals_checked and tr.sung  # the "vocals" are the whole track here: sung throughout
+    assert [p for p in cache.iterdir() if p.is_dir()] == []  # no stems kept, old ones swept
+    assert len(list(cache.glob("*.npz"))) == 1
+    again = Track(title="Middle Song")
+    T.sing_pass([(again, b_file, tp, d, sp)], cache, separate)
+    assert again.sung == tr.sung and len(calls) == 1  # read from the kept levels
+
+
+def test_a_missing_separation_model_is_raised_and_another_failure_is_logged(made, tmp_path, caplog):
+    from setcut.analysis.models import ModelUnavailable
+
+    _, the_set, beats, b_file, _ = made
+    sp = T.set_profile(the_set, beats)
+    tp = T.track_profile(b_file, sp.bpm)
+    d = T.match_detail(sp, tp)
+
+    def no_model(path, out, progress):
+        raise ModelUnavailable("Could not load the demucs model: offline")
+
+    with pytest.raises(ModelUnavailable):
+        T.sing_pass([(Track(title="x"), b_file, tp, d, sp)], tmp_path / "a", no_model)
+
+    def broken(path, out, progress):
+        raise ValueError("stem file unreadable")
+
+    tr = Track(title="x", vocals_checked=True)
+    with caplog.at_level("WARNING"):
+        T.sing_pass([(tr, b_file, tp, d, sp)], tmp_path / "b", broken)
+    assert not tr.vocals_checked and "stem file unreadable" in caplog.text

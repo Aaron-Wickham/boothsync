@@ -5,6 +5,13 @@ effective beat grid. A recording is placed when its sync status is ok, manual or
 its master span is `to_master(sync, 0 .. duration)`. Each beat owns the interval up to the next
 beat; per-beat usable fraction and alive score are averaged over the video samples that interval
 covers, via prefix sums, so `covers` (called per candidate interval by the generator) is O(log n).
+
+Content: alive is how much the picture moves (and how steady the camera is), scaled by its quality
+where the footage check measured it (`sharp` against the camera's own footage, and `exposure`): a soft
+or badly exposed stretch is that much less alive (down to QUALITY_FLOOR). Each beat also keeps the
+picture's `movement` alone (0-1 against the camera's own footage; NaN unmeasured), which the role
+rules read for a crowd camera, and `present`, the share of the beat with the DJ in frame (NaN where
+nobody was looked for), which the drop opener reads.
 """
 from __future__ import annotations
 
@@ -28,6 +35,7 @@ MOBILE_SHAKE_W, GIMBAL_SHAKE_W, FIXED_SHAKE_W = 0.4, 0.7, 1.0
 SHAKE_WEIGHT = {"fixed": FIXED_SHAKE_W, "gimbal": GIMBAL_SHAKE_W, "mobile": MOBILE_SHAKE_W}
 COVER_MIN_USABLE = 0.9
 BEAT_USABLE_MIN = 0.5
+QUALITY_FLOOR = 0.6  # alive x this for the softest, worst exposed picture of a camera
 
 
 @dataclass(eq=False)
@@ -44,6 +52,8 @@ class CamTrack:
     usable_frac: np.ndarray = field(default_factory=lambda: np.zeros(0))
     _cum_usable: np.ndarray = field(default_factory=lambda: np.zeros(1))
     _cum_breaks: np.ndarray = field(default_factory=lambda: np.zeros(1, dtype=np.int64))
+    movement: np.ndarray | None = None  # float 0-1 per beat, NaN unmeasured (None: nothing measured)
+    present: np.ndarray | None = None  # DJ in frame 0-1 per beat, NaN not looked for (None: never)
 
 
 def recording_spans(project: Project) -> dict[str, tuple[float, float]]:
@@ -114,6 +124,17 @@ def _presence(pa, r0: np.ndarray, r1: np.ndarray, role: str = "dj_face") -> np.n
     return np.where(cnt > 0, (cs[s1] - cs[s0]) / np.maximum(cnt, 1), 1.0)
 
 
+def _quality(v: VideoAnalysis, sharp_pool: np.ndarray) -> np.ndarray:
+    """Per sample, QUALITY_FLOOR-1: focus against the camera's own footage, and exposure. 1 where not measured."""
+    n = len(v.usable)
+    q = np.ones(n)
+    if v.sharp is not None and len(v.sharp) == n:
+        q *= 0.5 + 0.5 * _percentile_norm(np.asarray(v.sharp, float), sharp_pool, flat=1.0)
+    if v.exposure is not None and len(v.exposure) == n:
+        q *= np.clip(np.asarray(v.exposure, float), 0.0, 1.0)
+    return QUALITY_FLOOR + (1.0 - QUALITY_FLOOR) * q
+
+
 def footage_tracks(
     project: Project, videos: dict[str, VideoAnalysis | None], beat_times: np.ndarray,
     people: dict | None = None,
@@ -142,8 +163,13 @@ def footage_tracks(
         vids = {p[2].id: videos.get(p[2].id) for p in placed}
         pool_m = [np.asarray(v.motion)[np.asarray(v.usable, dtype=bool)] for v in vids.values() if v]
         pool_s = [np.asarray(v.shake)[np.asarray(v.usable, dtype=bool)] for v in vids.values() if v]
+        pool_q = [np.asarray(v.sharp)[np.asarray(v.usable, dtype=bool)] for v in vids.values()
+                  if v and v.sharp is not None and len(v.sharp) == len(v.usable)]
         pm = np.concatenate(pool_m) if pool_m else np.zeros(0)
         ps = np.concatenate(pool_s) if pool_s else np.zeros(0)
+        pq = np.concatenate(pool_q) if pool_q else np.zeros(0)
+        movement = np.full(n, np.nan)
+        present = np.full(n, np.nan)
 
         rec_at: list[str | None] = [None] * n
         covered = np.zeros(n, dtype=bool)
@@ -165,9 +191,12 @@ def footage_tracks(
             us = np.asarray(v.usable, dtype=bool)
             mo = np.asarray(v.motion, dtype=float)
             sh = np.asarray(v.shake, dtype=float)
-            sa = MOTION_WEIGHT * _percentile_norm(mo, pm) + STEADY_WEIGHT * (1.0 - w * _percentile_norm(sh, ps, flat=0.0))
+            mn = _percentile_norm(mo, pm)
+            sa = MOTION_WEIGHT * mn + STEADY_WEIGHT * (1.0 - w * _percentile_norm(sh, ps, flat=0.0))
+            sa = sa * _quality(v, pq)
             sa = np.where(us, sa, 0.0)
             cu, ca = _prefix(us.astype(float)), _prefix(sa)
+            cm = _prefix(np.where(us, mn, 0.0))
             m = len(us)
             k = 1.0 + sync.drift_ppm * 1e-6
             off = sync.offset_s + sync.nudge_s
@@ -181,9 +210,13 @@ def footage_tracks(
             uc = cu[np.minimum(s1, m)] - cu[np.minimum(s0, m)]
             ufrac[idx] = uc / cnt
             alive[idx] = np.where(uc > 0, (ca[np.minimum(s1, m)] - ca[np.minimum(s0, m)]) / np.maximum(uc, 1.0), 0.0)
-            pa = (people or {}).get(rec.id) if cam.role in PERSON_ROLES else None
+            movement[idx] = np.where(uc > 0, (cm[np.minimum(s1, m)] - cm[np.minimum(s0, m)]) / np.maximum(uc, 1.0), np.nan)
+            pa = (people or {}).get(rec.id)
             if pa is not None and pa.samples:
-                alive[idx] *= PRESENT_FLOOR + (1.0 - PRESENT_FLOOR) * _presence(pa, r0, r1, cam.role)
+                pr = _presence(pa, r0, r1, cam.role if cam.role in PERSON_ROLES else "booth")
+                present[idx] = pr
+                if cam.role in PERSON_ROLES:
+                    alive[idx] *= PRESENT_FLOOR + (1.0 - PRESENT_FLOOR) * pr
         usable = covered & (ufrac >= BEAT_USABLE_MIN)
         alive = np.where(usable, alive, 0.0)
         codes = {rid: j for j, rid in enumerate(sorted({r for r in rec_at if r}))}
@@ -194,6 +227,8 @@ def footage_tracks(
             alive=np.clip(alive, 0.0, 1.0), measured=any(v is not None for v in vids.values()),
             beat_times=beats, usable_frac=np.where(covered, ufrac, 0.0),
             _cum_usable=_prefix(np.where(covered, ufrac, 0.0)), _cum_breaks=_prefix(breaks.astype(float)),
+            movement=movement if not np.isnan(movement).all() else None,
+            present=present if not np.isnan(present).all() else None,
         ))
     return tracks
 

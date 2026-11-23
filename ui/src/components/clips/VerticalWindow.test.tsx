@@ -1,10 +1,12 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Framing, PeopleSamples, Project, Shot } from "../../api/types";
 import { clampX, fit } from "../../lib/framing";
 import { ProgramFx } from "../../lib/useProgramEffects";
 import type { FramingHook } from "../../lib/useFraming";
-import { CHANGE_FAILED, CUT_FRAMING_LABEL, FIND_FAILED, NOBODY_TEXT, useVerticalMonitor, type MonitorView } from "../../lib/useVerticalMonitor";
+import { CHANGE_FAILED, CUT_FRAMING_LABEL, FIND_FAILED, NOBODY_TEXT, useVerticalMonitor as useMonitorHook, type MonitorView } from "../../lib/useVerticalMonitor";
+import { PlayheadStore } from "../../lib/playhead";
 import { cutFollowPath, pathX, pictureSpan, pictureToTile, stepX, windowAt } from "../../lib/verticalWindow";
 import { PREMIERE_CHIP, VerticalWindow } from "./VerticalWindow";
 
@@ -157,6 +159,15 @@ const SHOTS = [shot(100, 110), shot(110, 120)];
 
 function fakeFraming(framing: Record<string, Framing> = { c1: { mode: "fixed", x: 0.5 } }, people: FramingHook["people"] = { c1: "none" }): FramingHook {
   return { framing, people, noProxy: {}, set: vi.fn().mockResolvedValue(true), findPeople: vi.fn().mockResolvedValue(true) } as unknown as FramingHook;
+}
+
+/** the hook as the tests call it: at playhead time `t`, with the monitor drawn there at zoom `zoom` */
+function useVerticalMonitor(a: Omit<Parameters<typeof useMonitorHook>[0], "playhead"> & { t: number; zoom: number }) {
+  const { t, zoom, ...rest } = a;
+  const [playhead] = useState(() => new PlayheadStore(t));
+  playhead.set(t);
+  const v = useMonitorHook({ ...rest, playhead });
+  return { ...v, monitor: v.monitorAt(t, zoom) };
 }
 
 function mount(level: Parameters<typeof useVerticalMonitor>[0]["level"], framing = fakeFraming(), t = 105) {

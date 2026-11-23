@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from setcut.project.models import Fps
+from setcut.project.models import Fps, standard_fps
 
 
 class Rate(BaseModel):
@@ -16,7 +16,10 @@ class Rate(BaseModel):
 
 
 def rate_of(fps: Fps) -> Rate:
-    """30000/1001 -> 30 NTSC; 25/1 -> 25 straight."""
+    """30000/1001 -> 30 NTSC; 25/1 -> 25 straight. Another spelling of a standard rate
+    (2997/100, 5994/100) reads as that rate, so the timebase Premiere plays at is the one the
+    frames were counted at."""
+    fps = standard_fps(fps) or fps
     ntsc = fps.den == 1001
     return Rate(timebase=round(fps.value * (1.001 if ntsc else 1)), ntsc=ntsc)
 
@@ -88,6 +91,16 @@ class Marker(BaseModel):
     kind: Literal["colour", "song", "drop", "section", "gap", ""] = ""
 
 
+class Transition(BaseModel):
+    """A dip to white centred on the V1 cut at `frame`, up to `frames` each side (a flash into a drop).
+    Written where V1 has a cut there and both files have the frames beyond it (shortened to what they
+    have; left out without any)."""
+
+    frame: int
+    frames: int
+    kind: Literal["dip_white"] = "dip_white"
+
+
 class ExportSequence(BaseModel):
     name: str
     width: int
@@ -98,3 +111,4 @@ class ExportSequence(BaseModel):
     audio: list[list[ClipItem]] = []
     media: list[Media] = []
     markers: list[Marker] = []
+    transitions: list[Transition] = []  # on V1

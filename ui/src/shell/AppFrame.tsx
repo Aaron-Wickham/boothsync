@@ -5,6 +5,7 @@ import { useEngineCheck, useEngineLost } from "../lib/engine";
 import { attentionCount } from "../lib/attention";
 import { useAnnouncements } from "../lib/announce";
 import { useJobStats } from "../lib/jobs";
+import { useSteadyStats } from "../components/useSteadyStats";
 import { isTyping } from "../lib/shortcuts";
 import { HelpContext, type HelpContextValue, type HelpTour } from "../lib/help";
 import { STEP_PATHS } from "../lib/steps";
@@ -39,7 +40,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
   const check = useEngineCheck();
   const project = state?.project ?? null;
   const jobs = state?.jobs ?? NO_JOBS;
-  const stats = useJobStats(jobs, project);
+  // the bar and the tab title: a percent that never runs backwards, an ETA only once it can be trusted
+  const stats = useSteadyStats(useJobStats(jobs, project));
   const announcement = useAnnouncements(jobs, project);
   useDocumentTitle(pathname, project, jobs, stats, project ? attentionCount(project, jobs) : 0);
 
@@ -81,7 +83,8 @@ export default function AppFrame({ projectId, state, children }: Props) {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "J" && projectId) setJobsOpen((o) => !o);
+      // ⇧J by the held Shift and the physical key: Caps Lock alone never fires it
+      if (e.shiftKey && e.code === "KeyJ" && projectId) setJobsOpen((o) => !o);
       else if (e.key === "?") openHelp();
     };
     window.addEventListener("keydown", onKey);

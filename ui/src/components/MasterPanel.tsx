@@ -203,7 +203,7 @@ export default function MasterPanel({ project, readOnly, onChanged, handle, prim
   );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "M" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || topLayerOpen() || !idleRef.current) return;
+      if (!e.shiftKey || e.code !== "KeyM" || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || topLayerOpen() || !idleRef.current) return;
       e.preventDefault();
       void chooseRef.current();
     };

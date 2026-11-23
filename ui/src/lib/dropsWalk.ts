@@ -72,6 +72,22 @@ export const suggestionList = (a: Drops): EffectiveDrop[] =>
     .filter((d) => !d.visible && (!d.dismissed || d.from_file))
     .sort((x, y) => (y.score ?? 0) - (x.score ?? 0) || CONFIDENCE[x.confidence] - CONFIDENCE[y.confidence] || x.t - y.t);
 
+/**
+ * Everything the Drops panel's "Anything missed?" walk still offers, in its order: the suggestions above,
+ * then the bass jumps no suggestion sits on. One source (audit U12): the panel's "Suggestions · {n} left"
+ * and the transport's "Suggestions {n}" chip both count this list.
+ */
+export function openSuggestions(a: Drops): { t: number; drop: EffectiveDrop | null }[] {
+  const possible = suggestionList(a).map((d) => ({ t: d.t, drop: d as EffectiveDrop | null }));
+  const jumps = (a.missed ?? []).filter((m) => !possible.some((p) => Math.abs(p.t - m.t) < 1)).map((m) => ({ t: m.t, drop: null }));
+  // the unlikely ones last, after the bass jumps: the panel keeps them behind "Show N unlikely"
+  const low = possible.filter(isUnlikely);
+  return [...possible.filter((p) => !isUnlikely(p)), ...jumps, ...low];
+}
+
+/** A suggestion MultiCut thinks unlikely (a possible drop scored under UNLIKELY; never a bass jump). */
+export const isUnlikely = (sg: { drop: EffectiveDrop | null }) => !!sg.drop && likelihood(sg.drop) === "Unlikely";
+
 /** The next index from `i` in `dir`, wrapping; -1 on an empty list. */
 export function nextIndex<T>(list: readonly T[], i: number, dir: 1 | -1): number {
   const n = list.length;
@@ -109,3 +125,48 @@ export function unsureChip(d: EffectiveDrop): string | null {
 
 /** Found while anything is unconfirmed, else Maybe while any is left, else Missed one?. */
 export const defaultTab = (p: DropsProgress): DropsTab => (p.confirmed < p.found ? "found" : p.maybeLeft > 0 ? "maybe" : "missed");
+
+// ---- Where the Drops review was (feature 34): kept per project across step changes and reloads ----
+
+import { readStored, writeNow } from "./storage";
+
+/** `setcut:drops-walk:{projectId}`; removing the project removes it (storage.ts PROJECT_KEYS). */
+export const WALK_KEY = "setcut:drops-walk:";
+
+/** The Drops panel's place: the open card, the open suggestion, what was answered there, and the folds. */
+export interface WalkPlace {
+  /** the drop card open (its time) */
+  at: number | null;
+  /** the suggestion open in "Anything missed?" */
+  sug: number | null;
+  /** the suggestions answered (they stay in the list, faded) */
+  answered: { t: number; label: "Added" | "Not a drop" }[];
+  /** "Skip the rest" */
+  skipped: boolean;
+  /** the drop list shown again after every drop was checked */
+  dropsOpen: boolean;
+  /** "Show N unlikely": the unlikely suggestions shown in the walk too */
+  unlikely: boolean;
+}
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** The place kept for this project; null when none (or unreadable). */
+export function readWalk(projectId: string): WalkPlace | null {
+  const v = readStored(WALK_KEY + projectId);
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const answered = Array.isArray(o.answered)
+    ? o.answered.flatMap((x) => {
+        const r = x as Record<string, unknown> | null;
+        const t = num(r?.t);
+        return t !== null && (r?.label === "Added" || r?.label === "Not a drop") ? [{ t, label: r.label as "Added" | "Not a drop" }] : [];
+      })
+    : [];
+  return { at: num(o.at), sug: num(o.sug), answered, skipped: o.skipped === true, dropsOpen: o.dropsOpen === true, unlikely: o.unlikely === true };
+}
+
+/** Keep the place (a click's change: written at once). */
+export function saveWalk(projectId: string, place: WalkPlace): void {
+  writeNow(WALK_KEY + projectId, place);
+}

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { listOrder } from "../components/syncOrder";
+import { useSteadyStats } from "../components/useSteadyStats";
+import { useWindowDrag } from "../components/useWindowDrag";
 import SyncInspector from "../components/SyncInspector";
 import SyncTable, { type SyncRow } from "../components/SyncTable";
 import { failedSyncTargets } from "../lib/attention";
@@ -16,7 +19,6 @@ import { continueGateLines, continueGateTitle, type GateNeed, nextToReview, reru
 import { useNudgeQueues } from "../lib/useNudgeQueue";
 import { useProjectContext } from "../lib/useProject";
 import { EmptyState } from "../ui/EmptyState";
-import { MenuButton } from "../ui/Menu";
 import { NextStepStrip } from "../ui/NextStepStrip";
 import { Tour, useTour } from "../ui/Tour";
 import { SYNC_TOUR } from "./syncTour";
@@ -49,29 +51,26 @@ export default function SyncReview() {
   const { project, jobs, refetch, upsertJob, readOnly } = useProjectContext();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const stats = useJobStats(jobs, project);
+  const stats = useSteadyStats(useJobStats(jobs, project));
   const queues = useNudgeQueues(project, refetch);
   const failed = useMemo(() => failedSyncTargets(jobs), [jobs]);
   const syncActive = jobs.some((j) => j.kind === "sync" && (j.status === "queued" || j.status === "running"));
   const reasonId = useId();
 
   // ---- frozen order: set on load and when a re-run finishes, never while he works ----
-  const [order, setOrder] = useState<string[]>(() => reviewOrder(project, failed));
+  const [order, setOrder] = useState<string[]>(() => listOrder(project));
   const [resortPending, setResortPending] = useState(false);
   useEffect(() => {
-    // New recordings join at the end; removed ones drop out. Nothing already listed moves.
+    // Camera order, then time. While you work nothing already listed moves: new recordings slot in when the set of
+    // recordings changes, and a sync that re-places them re-sorts once it has finished (below).
     const ids = new Set(project.cameras.flatMap((c) => c.recordings.map((r) => r.id)));
-    setOrder((cur) => {
-      const kept = cur.filter((id) => ids.has(id));
-      const added = reviewOrder(project, failed).filter((id) => !kept.includes(id));
-      return added.length || kept.length !== cur.length ? [...kept, ...added] : cur;
-    });
-  }, [project, failed]);
+    setOrder((cur) => (cur.length === ids.size && cur.every((id) => ids.has(id)) ? cur : listOrder(project)));
+  }, [project]);
   useEffect(() => {
     if (!resortPending || syncActive) return;
     setResortPending(false);
-    void refetch().then((p) => p && setOrder(reviewOrder(p, failedSyncTargets(jobs))));
-  }, [resortPending, syncActive, refetch, jobs]);
+    void refetch().then((p) => p && setOrder(listOrder(p)));
+  }, [resortPending, syncActive, refetch]);
 
   const rows: SyncRow[] = useMemo(() => {
     const byId = new Map(project.cameras.flatMap((c) => c.recordings.map((r) => [r.id, { camera: c, recording: r }] as const)));
@@ -83,7 +82,12 @@ export default function SyncReview() {
 
   // ---- selection (?rec= preselects; the first, most urgent row otherwise) ----
   const requested = params.get("rec");
-  const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : (order[0] ?? null)));
+  // the list is in the set's own order, so the row opened first is the one that needs you most (else the first)
+  const firstToOpen = () => {
+    const urgent = reviewOrder(project, failed)[0];
+    return urgent && order.includes(urgent) && needsAttention(project.sync[urgent], failed.has(urgent)) ? urgent : (order[0] ?? null);
+  };
+  const [selected, setSelected] = useState<string | null>(() => (requested && order.includes(requested) ? requested : firstToOpen()));
   const selectedNeedsListen = !!selected && rowStatus(project.sync[selected], latestJob(jobs, "sync", selected)) === "needs_review";
   // the first-run tour points at Listen, Nudge and Accept: open it on its own only once a row that needs a listen is selected
   const tour = useTour("sync", selectedNeedsListen);
@@ -91,10 +95,13 @@ export default function SyncReview() {
   useEffect(() => {
     if (requested && requested !== selected && order.includes(requested)) setSelected(requested);
     // follow the URL only when it changes (a Timeline link), not on every selection
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requested]);
   useEffect(() => {
-    if (selected && !order.includes(selected)) setSelected(order[0] ?? null);
-    else if (!selected && order.length) setSelected(order[0]);
+    if (selected && !order.includes(selected)) setSelected(firstToOpen());
+    else if (!selected && order.length) setSelected(firstToOpen());
+    // firstToOpen reads the project as it is when the list or the selection changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order, selected]);
   const select = useCallback(
     (id: string) => {
@@ -215,16 +222,18 @@ export default function SyncReview() {
   };
   const splitRef = useRef<HTMLDivElement>(null);
   // the recordings list sticks under the sticky strip, whose height follows its words: measure it
-  const stripRef = useRef<HTMLDivElement>(null);
+  const startDrag = useWindowDrag();
+  const rerunWhyId = useId();
+  // one observer while the strip is on screen (a callback ref), not a new one after every render
+  const [stripEl, setStripEl] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    const strip = stripRef.current;
-    if (!strip || typeof ResizeObserver === "undefined") return;
-    const set = () => splitRef.current?.style.setProperty("--sync-strip-h", `${strip.getBoundingClientRect().height}px`);
+    if (!stripEl || typeof ResizeObserver === "undefined") return;
+    const set = () => splitRef.current?.style.setProperty("--sync-strip-h", `${stripEl.getBoundingClientRect().height}px`);
     set();
     const ro = new ResizeObserver(set);
-    ro.observe(strip);
+    ro.observe(stripEl);
     return () => ro.disconnect();
-  });
+  }, [stripEl]);
   const paneLimits = () => {
     const min = pxToken("--sync-pane-min");
     const total = splitRef.current?.clientWidth ?? 0;
@@ -244,13 +253,7 @@ export default function SyncReview() {
   const onDividerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const left = splitRef.current?.getBoundingClientRect().left ?? 0;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => setPaneW(clampPane(ev.clientX - left));
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    startDrag({ move: (ev) => setPaneW(clampPane(ev.clientX - left)) });
   };
 
   // ---- screen keys: ↑ ↓ ⇧N ⌘↵ (inspector keys live in the inspector) ----
@@ -344,24 +347,21 @@ export default function SyncReview() {
               {rerunBusy ? "Starting…" : syncActive ? "Syncing…" : "Sync all"}
             </button>
           )}
+          {/* one rare action: a plain quiet button, not a menu of one */}
+          {anyResult && (rerunReason ?? (syncActive && !rerunBusy ? "A sync is running." : null)) && (
+            <span id={rerunWhyId} className="reason muted">
+              {rerunReason ?? "A sync is running."}
+            </span>
+          )}
           {anyResult && (
-            <MenuButton
-              label="Sync actions"
-              trigger={<span aria-hidden="true">⋯</span>}
-              items={[
-                {
-                  label: "Sync all again…",
-                  disabled: syncAllDisabled,
-                  hint: rerunReason ?? (rerunBusy ? "Starting…" : syncActive ? "A sync is running." : undefined),
-                  onSelect: askRerun,
-                },
-              ]}
-            />
+            <button type="button" className="btn ghost" disabled={syncAllDisabled} aria-describedby={syncAllDisabled ? rerunWhyId : undefined} onClick={askRerun}>
+              {rerunBusy ? "Starting…" : "Sync all again…"}
+            </button>
           )}
         </div>
       </div>
       {!noRecordings && (
-        <div ref={stripRef} className="sync-strip">
+        <div ref={setStripEl} className="sync-strip">
           <NextStepStrip title={step.title} secondary={stripAction ? continueButton : undefined} action={stripAction ?? continueButton}>
             {step.body}
           </NextStepStrip>

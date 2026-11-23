@@ -119,7 +119,8 @@ def _old_analysis():
     return a.model_copy(update={"stamp": a.stamp.model_copy(update={"analysis_version": "2b.1"})})
 
 
-def test_old_settings_load_and_keep_their_inputs_hash():
+def test_old_settings_load_and_keep_their_inputs_hash(monkeypatch):
+    monkeypatch.setattr(store, "GENERATOR_VERSION", None)  # as hashed before the generator had versions
     a = _old_analysis()
     assert store.inputs_hash(a, project(), {}, legacy=True) == OLD_HASH_DEFAULT
     p = project()
@@ -137,7 +138,8 @@ def test_old_settings_load_and_keep_their_inputs_hash():
     assert store.inputs_hash(a, p, {}, legacy=True) != OLD_HASH_SAVED
 
 
-def test_settings_without_a_plan_read_even_and_keep_their_hash_a_plan_moves_it():
+def test_settings_without_a_plan_read_even_and_keep_their_hash_a_plan_moves_it(monkeypatch):
+    monkeypatch.setattr(store, "GENERATOR_VERSION", None)  # as hashed before the generator had versions
     a = _old_analysis()
     p = project()
     p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
@@ -174,3 +176,19 @@ def test_kind_and_song_ratios_of_unknown_cameras_are_dropped_at_read_time():
     assert s.kind_overrides == {"build": KindOverride(rate=4, ramp=(8, 2), ratios={"c1": 20})}
     assert s.song_overrides == [SongOverride(t=3.0, rate=8, ratios={"c2": 10}), SongOverride(t=9.0, rate=2)]
     assert p.edit_settings.kind_overrides["build"].ratios == {"gone": 100, "c1": 20}  # not on disk
+
+
+def test_the_generator_version_moves_the_hash_and_the_cut_features_at_their_defaults_do_not():
+    """Saved edits are made again once by a new generator; a cut feature moves the hash only when set off its default."""
+    a = _old_analysis()
+    p = project()
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS)
+    now = store.inputs_hash(a, p, {}, legacy=True)
+    assert now != OLD_HASH_SAVED  # the generator's version is hashed: the edit is made again
+    p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | {"hero_drops": True, "strobe": False, "punch_ins": None})
+    assert store.inputs_hash(a, p, {}, legacy=True) == now  # the defaults, written out, hash as not there
+    for change in ({"strobe": True}, {"punch_ins": "lots"}, {"hero_drops": False}, {"pace_from_energy": False},
+                   {"role_rules": False}):
+        p.edit_settings = EditSettings.model_validate(OLD_SETTINGS | change)
+        assert store.inputs_hash(a, p, {}, legacy=True) != now, change
+        assert store.project_settings(p).model_dump(include=set(change)) == change  # clean_settings keeps them

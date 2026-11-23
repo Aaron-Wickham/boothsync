@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from setcut.clips_framing import clamp_x, fit, follow_path, offset_px
+from setcut.clips_framing import ACCEL, MAX_SPEED, clamp_x, fit, follow_path, head_x, offset_px
 from setcut.edit.people import Box
 
 W, H = 5312, 2988  # GoPro 5.3K 16:9
@@ -48,11 +48,6 @@ def test_follow_holds_inside_dead_zone():
     assert len(path) == 2
     (ta, xa), (tb, xb) = path
     assert (ta, tb) == (1.0, 9.0) and xa == xb
-
-
-def test_follow_starts_on_the_person_nearest_the_slider():
-    samples = [[Box(x=0.3, w=0.1, h=0.3, conf=0.9), Box(x=0.62, w=0.1, h=0.3, conf=0.9)]] * 8
-    assert follow_path(samples, RATE, 0.0, 2.0, 0.7, W, H, zoom1) == [(0.0, 0.62), (2.0, 0.62)]
 
 
 def test_follow_max_speed():
@@ -107,18 +102,19 @@ def test_follow_lost_while_moving_holds_after_a_second():
     path = follow_path(samples, RATE, 0.0, 11.0, 0.3, W, H, zoom1)
     moved_at = [t for (t, x), (_, px) in zip(path[1:], path) if x != px]
     assert max(moved_at) == pytest.approx(2.75)  # kept going for 1 s after the last sighting, then held
-    assert path[-1][1] == pytest.approx(0.3 + 0.15 * 0.25 * 8)
+    # eased: from rest it gains ACCEL x a step each step (0.075 / s, then MAX_SPEED), 8 steps of 0.25 s
+    assert path[-1][1] == pytest.approx(0.3 + 0.25 * (0.3 * 0.25 + 7 * 0.15))
     assert path[-1][1] < 0.7
 
 
-def test_follow_takes_whoever_is_nearest_after_a_long_loss():
-    # nobody within 0.15 of the person for over 1 s: the window takes the one nearest itself
+def test_follow_takes_the_dj_again_after_a_long_loss():
+    # nobody within 0.15 of the person for over 1 s: the window takes the DJ again (the box nearest their spot)
     samples = [one(0.3)] * 8 + [one(0.7)] * 60
     path = follow_path(samples, RATE, 0.0, 16.0, 0.3, W, H, zoom1)
     i = next(i for i in range(1, len(path)) if path[i][1] != path[i - 1][1])
     # last seen at 1.75 s; lost for more than 1 s at 3.0 s, so the move starts after 2.75 s
     assert path[i - 1] == (2.75, 0.3)
-    assert path[i][1] == pytest.approx(0.3 + 0.15 * 0.5)
+    assert path[i][1] == pytest.approx(0.3 + (0.3 * 0.25) * 0.25)  # eased: one step from rest
     assert path[-1][1] == pytest.approx(0.7)
 
 
@@ -176,3 +172,102 @@ def test_follow_points_reproduce_the_simulated_path():
     assert len(path) < len(times)  # still a compression
     for t, x in zip(times, xs):
         assert abs(_interp(path, t) - x) * W <= 1.0, t  # within 1 source px everywhere
+
+
+# ---- M3: Follow the DJ follows the DJ (their spot and size, sure boxes only) ----
+
+def dj(x: float = 0.5) -> Box:
+    return Box(x=x, w=0.2, h=0.6, conf=0.9)
+
+
+def friend(x: float, conf: float = 0.9) -> Box:
+    return Box(x=x, w=0.08, h=0.25, conf=conf)  # further back: under 0.6 of the DJ's height
+
+
+def test_follow_starts_on_the_dj_not_the_person_nearest_the_slider():
+    samples = [[friend(0.72), dj(0.5)]] * 40
+    assert follow_path(samples, RATE, 0.0, 5.0, 0.7, W, H, zoom1) == [(0.0, 0.5), (5.0, 0.5)]
+
+
+def test_follow_ignores_unsure_boxes():
+    # a 0.3-sure ghost right on the slider at the start, and next to the DJ when the DJ's box drops out
+    ghost = Box(x=0.7, w=0.2, h=0.6, conf=0.3)
+    samples = [[ghost, dj(0.5)]] * 8 + [[ghost]] * 12 + [[ghost, dj(0.5)]] * 20
+    assert {x for _, x in follow_path(samples, RATE, 0.0, 9.0, 0.7, W, H, zoom1)} == {0.5}
+
+
+def test_a_friend_leaning_in_does_not_steal_the_window_when_the_dj_is_lost():
+    # the DJ's box is gone for 4 s while a friend stands close by: the window holds, then the DJ is back
+    samples = [[dj(0.5)]] * 8 + [[friend(0.62)]] * 16 + [[friend(0.62), dj(0.5)]] * 16
+    assert {x for _, x in follow_path(samples, RATE, 0.0, 9.0, 0.5, W, H, zoom1)} == {0.5}
+
+
+def test_of_two_people_the_dj_s_size_the_one_at_the_dj_s_spot_is_taken_not_the_one_nearest_the_window():
+    other = Box(x=0.72, w=0.2, h=0.6, conf=0.9)
+    # the DJ (spot 0.3) walks to 0.45 and their box drops out for 4 s; when both show, the DJ is taken
+    samples = [[dj(0.3)]] * 100 + [[dj(0.45)]] * 20 + [[]] * 16 + [[dj(0.3), other]] * 40
+    path = follow_path(samples, RATE, 25.0, 40.0, 0.5, W, H, zoom1)
+    assert path[0] == (25.0, 0.45) and path[-1][1] == pytest.approx(0.3)  # 0.72 is as near the window as 0.3 is far
+
+
+def test_with_no_dj_at_the_start_the_window_waits_at_the_slider_and_takes_the_dj_when_seen():
+    samples = [[friend(0.3)]] * 8 + [[friend(0.3), dj(0.6)]] * 60
+    path = follow_path(samples, RATE, 0.0, 10.0, 0.4, W, H, zoom1)
+    assert path[0] == (0.0, 0.4) and path[1] == (1.75, 0.4)  # held at the slider until the DJ shows at 2 s
+    assert path[-1][1] == pytest.approx(0.6)
+
+
+def test_the_dj_is_still_followed_when_they_walk_away_from_their_spot():
+    walk = [[dj(min(0.9, 0.5 + 0.02 * i))] for i in range(40)]  # 0.5 -> 0.9: far from their spot
+    samples = [[dj(0.5)]] * 200 + walk
+    path = follow_path(samples, RATE, 50.0, 59.75, 0.5, W, H, zoom1)
+    assert path[-1][1] == pytest.approx(clamp_x(0.9, W, H, 1.0))
+
+
+def test_a_friend_right_beside_the_dj_is_not_tracked_in_their_place():
+    # the DJ's box drops out while a friend's is within MATCH of it: the friend is not the tracked person,
+    # so when the DJ shows again further over, the window goes to the DJ
+    samples = [[dj(0.6)]] * 20 + [[friend(0.62)]] * 20 + [[dj(0.72), friend(0.62)]] * 40
+    path = follow_path(samples, RATE, 0.0, 19.0, 0.4, W, H, zoom1)
+    assert all(x == 0.6 for t, x in path if t < 10) and path[-1][1] == pytest.approx(0.72)
+
+
+# ---- eased follow and head tracking ----
+
+def test_the_follow_path_eases_in_and_out_with_no_jump_in_speed():
+    samples = [one(0.3)] * 8 + [one(0.75)] * 72  # a jump of 0.45 at 2 s
+    times, xs = _sim(samples, 0.0, 20.0, 0.3)
+    v = [(xb - xa) / (tb - ta) for ta, tb, xa, xb in zip(times, times[1:], xs, xs[1:])]
+    moving = [k for k, x in enumerate(v) if x != 0]
+    assert moving and v[moving[0]] <= ACCEL * 0.25 + 1e-9  # starts slowly ...
+    assert max(v) <= MAX_SPEED + 1e-9 and max(v) == pytest.approx(MAX_SPEED)  # ... reaches full speed ...
+    for a, b in zip(v[moving[0]:moving[-1]], v[moving[0] + 1:moving[-1] + 1]):
+        assert b - a <= ACCEL * 0.25 + 1e-9  # ... never speeds up faster than ACCEL
+    tail = v[moving[-1] - 3:moving[-1] + 1]
+    assert all(b <= a + 1e-12 for a, b in zip(tail, tail[1:]))  # and slows down into the stop
+    assert xs[-1] == pytest.approx(0.75)
+
+
+def test_the_window_follows_the_face_when_the_people_check_found_one():
+    # the upper body's box is centred at 0.5, the face sits at 0.62 (leaning over the decks)
+    b = Box(x=0.5, w=0.2, h=0.6, conf=0.9, fx=0.62, fy=0.3)
+    path = follow_path([[b]] * 40, RATE, 0.0, 9.0, 0.5, W, H, zoom1)
+    assert path[0][1] == pytest.approx(0.62) and path[-1][1] == pytest.approx(0.62)
+    assert head_x(Box(x=0.4, w=0.2, h=0.6, conf=0.9)) == 0.4  # no face: the box's centre
+
+
+def _sim(samples, t0, t1, start):
+    from setcut.clips_framing import _simulate
+    return _simulate(samples, RATE, t0, t1, start, W, H, zoom1)
+
+
+def test_faces_and_pose_heads_go_to_the_box_they_sit_in():
+    from setcut.edit.people import attach_heads
+
+    dj_box = Box(x=0.5, w=0.3, h=0.6, conf=0.9, y=0.5)  # top at 0.2
+    side = Box(x=0.85, w=0.1, h=0.3, conf=0.9, y=0.6)
+    heads = [(0.9, 0.5), (0.55, 0.25), (0.45, 0.6)]  # the side person's, the DJ's face, a hand on the decks
+    out = attach_heads([side, dj_box], heads)
+    assert [(b.fx, b.fy) for b in out] == [(0.9, 0.5), (0.55, 0.25)]  # each box its own, the DJ's nearest the top
+    assert attach_heads(out, [(0.5, 0.3)]) == out  # a box keeps the face it has (body pose only fills in)
+    assert attach_heads([Box(x=0.2, w=0.1, h=0.3, conf=0.9)], [(0.6, 0.3)])[0].fx is None  # not inside: none

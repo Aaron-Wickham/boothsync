@@ -29,7 +29,7 @@ General video editors treat a DJ set like any long recording. MultiCut is built 
 
 ## Download
 
-**[Download the latest MultiCut](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag MultiCut to Applications and open it. The first time, if macOS says it can't check the app: System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out.
+**[Download the latest MultiCut](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag MultiCut to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
 
@@ -106,7 +106,7 @@ MultiCut was called SetCut. Inside, it keeps that name so existing projects and 
 
 ## Releases
 
-Every merge to `main` is released on its own: a Mac set up with `npm run setup-auto-release` builds the installer within 15 minutes, numbered `0.1.<commits on main>`, and publishes it to [multicut-releases](https://github.com/Aaron-Wickham/multicut-releases/releases), where the app's update check looks. That Mac's own MultiCut runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#every-merge-to-main-the-auto-release).
+`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [multicut-releases](https://github.com/Aaron-Wickham/multicut-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own MultiCut runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
 
 ## Project layout
 

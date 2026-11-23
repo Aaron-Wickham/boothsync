@@ -10,6 +10,8 @@ import type { ClipsHook } from "../../lib/useClips";
 import { CameraTiles, type CameraTileOption } from "../CameraTiles";
 import { camerasWithFootage } from "../../lib/timeline";
 import { CrowdLevelControl, crowdNote } from "../CrowdLevel";
+import { CrowdShaping, LoudnessControl } from "../ExportPanelSound";
+import { YOUTUBE_LUFS } from "../../lib/exportExtras";
 
 const hasSound = (c: Camera) => c.recordings.some((r) => r.media.some((m) => m.has_audio));
 
@@ -111,11 +113,27 @@ export function ClipCrowdSection({ projectId, clip, cameras: allCameras, hook, r
           {crowdNote("off", crowd.custom_db)}
         </span>
       )}
+      {crowd.level !== "off" && !noSound && (
+        <CrowdShaping
+          removePa={crowd.remove_pa ?? true}
+          method="subtract"
+          ride={crowd.ride ?? true}
+          showMethod={false}
+          disabled={off}
+          onChange={(p) => void hook.setCrowd({ ...(p.removePa !== undefined && { remove_pa: p.removePa }), ...(p.ride !== undefined && { ride: p.ride }) })}
+        />
+      )}
       {hearError && (
         <p className="reason refused" role="alert">
           {hearError}
         </p>
       )}
+      <LoudnessControl
+        mode={crowd.loudness ?? "off"}
+        custom={crowd.loudness_custom_lufs ?? YOUTUBE_LUFS}
+        disabled={off}
+        onChange={(p) => void hook.setCrowd({ ...(p.mode && { loudness: p.mode }), ...(p.custom !== undefined && { loudness_custom_lufs: p.custom }) })}
+      />
     </div>
   );
 }

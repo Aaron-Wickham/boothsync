@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react";
 import { peakScale, prepare, token } from "../lib/canvas";
 import { traceX } from "../lib/trace";
 import type { WaveMode } from "../lib/waveMode";
 import type { TimeWindow } from "../lib/syncReview";
 import { useCanvasSize } from "./CheckPointStrip";
+import { useWindowDrag } from "./useWindowDrag";
 
 export interface PeakSpan {
   /** min/max pairs */
@@ -26,6 +27,11 @@ interface Props {
   label: string;
   /** 0..1 across the window while auditioning, else null. */
   playhead: number | null;
+  /**
+   * The playhead's own element, for a caller that moves it every frame: it writes `style.left` and `hidden`
+   * straight to it (no render per frame). When given, `playhead` is not used.
+   */
+  playheadRef?: Ref<HTMLSpanElement>;
   onWidth?: (px: number) => void;
   /** Drag the camera's line sideways to move it (seconds, later = positive), sent once on release. */
   onDrag?: (deltaS: number) => void;
@@ -34,13 +40,14 @@ interface Props {
 }
 
 /** Master filled in --wave-master, camera as a 1.5px envelope in --wave-cam, centre hairline, optional frame ticks. */
-export default function Waveform({ window: win, master, camera: camIn, ticks, loading, label, playhead, onWidth, onDrag, title }: Props) {
+export default function Waveform({ window: win, master, camera: camIn, ticks, loading, label, playhead, playheadRef, onWidth, onDrag, title }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useCanvasSize(box);
   // while dragging: how far the camera's line has moved (seconds); it is drawn there and sent on release
   const [dragS, setDragS] = useState<number | null>(null);
-  const camera = camIn && dragS ? { ...camIn, masterStart: camIn.masterStart + dragS, masterEnd: camIn.masterEnd + dragS } : camIn;
+  const camera = useMemo(() => (camIn && dragS ? { ...camIn, masterStart: camIn.masterStart + dragS, masterEnd: camIn.masterEnd + dragS } : camIn), [camIn, dragS]);
+  const drag = useWindowDrag();
   const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!onDrag || e.button !== 0 || !box.current) return;
     const el = box.current;
@@ -48,20 +55,17 @@ export default function Waveform({ window: win, master, camera: camIn, ticks, lo
     const perPx = (win.end - win.start) / Math.max(1, el.clientWidth);
     el.setPointerCapture?.(e.pointerId);
     let d = 0;
-    const move = (ev: PointerEvent) => {
-      d = Math.round((ev.clientX - x0) * perPx * 1000) / 1000;
-      setDragS(d);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      setDragS(null);
-      if (Math.abs(d) >= 0.001) onDrag(d);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    drag({
+      move: (ev) => {
+        d = Math.round((ev.clientX - x0) * perPx * 1000) / 1000;
+        setDragS(d);
+      },
+      // only a release moves the camera: a cancelled drag (or the inspector going away) puts the line back
+      up: () => {
+        if (Math.abs(d) >= 0.001) onDrag(d);
+      },
+      end: () => setDragS(null),
+    });
   };
 
   useEffect(() => {
@@ -158,7 +162,7 @@ export default function Waveform({ window: win, master, camera: camIn, ticks, lo
           {`${dragS >= 0 ? "+" : "−"}${Math.round(Math.abs(dragS) * 1000)} ms ${dragS >= 0 ? "later" : "earlier"}`}
         </span>
       )}
-      {playhead !== null && <span className="playhead" style={{ left: `${Math.min(1, Math.max(0, playhead)) * 100}%` }} aria-hidden="true" />}
+      {playheadRef ? <span ref={playheadRef} className="playhead" hidden aria-hidden="true" /> : playhead !== null && <span className="playhead" style={{ left: `${Math.min(1, Math.max(0, playhead)) * 100}%` }} aria-hidden="true" />}
     </div>
   );
 }

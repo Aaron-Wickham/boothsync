@@ -37,7 +37,7 @@ def test_a_drop_within_a_frame_of_a_cut_start_anchors_that_cut(off):
     i = 10  # the cut starting at beat 40
     m = mshots(out)
     assert len(m[i]) == 1 and is_out(m[i][0]) and not is_out(m[i - 1][0])
-    assert m[i][0].amount == pytest.approx(0.06)  # the drop part's full Medium
+    assert m[i][0].amount == pytest.approx(0.03)  # the drop part's full Medium, at a 4-beat shot's share of it
 
 
 def test_snap_is_about_a_frame():
@@ -56,8 +56,9 @@ def test_a_drop_inside_a_long_cut_splits_its_motion_at_the_drop():
     before, after = m[3]
     assert (before.start, before.end) == (pytest.approx(24 * P), pytest.approx(drop))
     assert (after.start, after.end) == (pytest.approx(drop), pytest.approx(64 * P))
-    # before: the build's Medium (0.06 x 0.85); from the drop: the drop's Medium, pulling back
-    assert before.amount == pytest.approx(0.06 * 0.85) and after.amount == pytest.approx(0.06)
+    # before: the build's Medium (0.06 x 0.85) over 32 beats (twice it, the most); from the drop: the drop's
+    # Medium over 8 beats, pulling back
+    assert before.amount == pytest.approx(0.06 * 0.85 * 2) and after.amount == pytest.approx(0.06)
     assert is_out(after) and after.scale_to == pytest.approx(1.0)
     # the cut holding the drop is its anchor: the cuts either side line up with it
     assert is_out(before) and not is_out(m[2][0]) and not is_out(m[4][0])

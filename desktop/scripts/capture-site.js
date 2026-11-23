@@ -2,8 +2,9 @@
 // now. Run against an engine serving a copy of a project (never the real ~/.setcut):
 //   SETCUT_HOME=<a copy> SETCUT_PORT=8799 … uvicorn …            (see scripts/auto-release.sh, demo_engine)
 //   npx electron scripts/capture-site.js http://127.0.0.1:8799 <project id> <out folder>
-// Writes <out>/<name>.jpg at 2× (sharp on a Retina screen), <out>/shots.json (each image's size and alt
-// text) and <out>/set.json (the set strip: its songs and drops). The step tours are marked as seen first,
+// Writes <out>/<name>.jpg at 2× (sharp on a Retina screen) with the smaller and WebP copies the page's
+// srcset asks for (scripts/site-variants.js), <out>/shots.json (each image's size, files and alt text)
+// and <out>/set.json (the set strip: its songs and drops). The step tours are marked as seen first,
 // so none covers the screen. On that copy (only), drops still to check are confirmed and the edit is made
 // again if that left it out of date, and a copy with no clips gets one around every drop: the images show
 // a finished project, not a to-do banner.
@@ -12,6 +13,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { app, BrowserWindow } = require("electron");
+const { variantWindow, variantsOf } = require("./site-variants.js");
 
 const [base, pid, out] = process.argv.slice(-3);
 const W = 1440;
@@ -168,6 +170,7 @@ app.whenReady().then(async () => {
   win0 = win;
   const meta = [];
   try {
+    const encoder = await variantWindow(BrowserWindow);
     await win.loadURL(base + "/");
     await win.webContents.executeJavaScript(`(${JSON.stringify(TOURS)}).forEach((t) => localStorage.setItem("setcut:tour:" + t, "1")); true`);
     console.log("prepared:", JSON.stringify(await win.webContents.executeJavaScript(PREPARE(pid))));
@@ -197,9 +200,14 @@ app.whenReady().then(async () => {
       const img = await win.webContents.capturePage();
       fs.writeFileSync(path.join(out, `${shot.name}.jpg`), img.toJPEG(84));
       const size = img.getSize();
-      meta.push({ name: shot.name, file: `${shot.name}.jpg`, width: size.width, height: size.height, alt: shot.alt });
-      console.log(`${shot.name}.jpg ${size.width}×${size.height}`);
+      // the smaller and WebP copies, from the capture itself (not from its JPEG); one that can't be made
+      // stops the capture, so the page never gets a set of images that is half new
+      const variants = await variantsOf(encoder, shot.name, img.toPNG(), "image/png", size.width, out);
+      meta.push({ name: shot.name, file: `${shot.name}.jpg`, width: size.width, height: size.height, alt: shot.alt,
+        variants: variants.map(({ file, width, type }) => ({ file, width, type })) });
+      console.log(`${shot.name}.jpg ${size.width}×${size.height} (+ ${variants.map((v) => v.file).join(", ")})`);
     }
+    encoder.destroy();
     fs.writeFileSync(path.join(out, "shots.json"), JSON.stringify({ taken: new Date().toISOString().slice(0, 10), shots: meta }, null, 2) + "\n");
   } catch (e) {
     console.error(e);

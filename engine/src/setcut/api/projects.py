@@ -2,7 +2,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from setcut.api.services import (
     ApiError, Services, find_camera, get_services, project_view, require_path,
@@ -12,11 +12,12 @@ from setcut.media.ffmpeg import FFmpegError
 from setcut.media.probe import probe_file
 from setcut.project.models import (
     AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+    standard_fps,
 )
-from setcut.project.store import ProjectExistsError
+from setcut.project.store import ProjectExistsError, ProjectOpenError
 from setcut.project.sync_state import is_stale, pending_result
 from setcut.analysis.beats import decode_mono
-from setcut.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope
+from setcut.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope, merge_found
 
 router = APIRouter(prefix="/api/projects")
 
@@ -54,9 +55,29 @@ class FilesBody(BaseModel):
 
 
 class SettingsPatch(BaseModel):
-    width: int | None = None
-    height: int | None = None
+    """The project format. Only a size and rate an edit can be built at is taken (422 otherwise):
+    a zero rate or size once saved made every later edit and export call fail."""
+
+    width: int | None = Field(default=None, ge=16, le=16384)
+    height: int | None = Field(default=None, ge=16, le=16384)
     fps: Fps | None = None
+
+    @field_validator("width", "height")
+    @classmethod
+    def _even(cls, v: int | None) -> int | None:
+        if v is not None and v % 2:
+            raise ValueError("must be an even number of pixels")
+        return v
+
+    @field_validator("fps")
+    @classmethod
+    def _standard(cls, v: Fps | None) -> Fps | None:
+        if v is None:
+            return None
+        fps = standard_fps(v)
+        if fps is None:
+            raise ValueError("not a frame rate an edit can be built at")
+        return fps
 
 
 @router.get("")
@@ -102,6 +123,43 @@ def create_project(body: NewProject, svc: Services = Depends(get_services)) -> P
         return project_view(svc.store.create(body.name, folder))
     except ProjectExistsError as exc:
         raise ApiError(409, {"error": "project_exists", "folder": str(exc.folder)}) from None
+
+
+class OpenBody(BaseModel):
+    folder: str
+
+
+# a folder that isn't a project is the caller's to fix (400); one MultiCut has, or can't read, is a clash (409)
+_OPEN_STATUS = {"folder_not_found": 400, "not_a_project": 400}
+
+
+@router.post("/open")
+def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Project:
+    """Put an existing project folder (one with a project.json) on the list: a project that was
+    removed, or whose folder moved (the same project then points at the new place). Refusals say
+    why in `detail`: folder_not_found / not_a_project (400), already_open / project_copy /
+    project_unreadable (409)."""
+    if not body.folder.strip():
+        raise ApiError(400, {"error": "folder_not_found", "detail": "Choose the project's folder."})
+    try:
+        project, _moved = svc.store.open(Path(body.folder.strip()).expanduser())
+    except ProjectOpenError as exc:
+        raise ApiError(_OPEN_STATUS.get(exc.code, 409), {"error": exc.code, "detail": exc.detail}) from None
+    svc.jobs.publish_project_changed(project.id)
+    return project_view(project)
+
+
+@router.delete("/{project_id}")
+def remove_project(project_id: str, svc: Services = Depends(get_services)) -> dict:
+    """Remove the project from MultiCut's list, and nothing else: its folder, footage and exports
+    are not touched (POST /open with `folder` brings it back). Its running jobs stop."""
+    svc.store.project_dir(project_id)  # 404 for an unknown project
+    for job in svc.jobs.list(project_id):
+        if job.status in ("queued", "running"):
+            svc.jobs.cancel(job.id)
+    folder = svc.store.forget(project_id)
+    svc.forget_project(project_id)  # what was kept in memory for it (caches, its lock)
+    return {"ok": True, "folder": str(folder)}
 
 
 @router.get("/{project_id}")
@@ -175,8 +233,8 @@ def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_se
 
 
 # a track's place in the set, cleared when the set (the master) is another one
-_UNPLACED = {"found_t": None, "found_end": None, "found_score": None, "found_by": None, "heard": None,
-             "drops": [], "sung": [], "vocals_checked": False}
+_UNPLACED = {"found_t": None, "found_end": None, "found_score": None, "found_by": None, "found_margin": None,
+             "heard": None, "heard_spans": [], "drops": [], "sung": [], "vocals_checked": False}
 
 
 def _located(tl: Tracklist, project: Project) -> Tracklist:
@@ -355,9 +413,14 @@ def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(
         raise ApiError(400, {"error": "invalid_tracklist", "detail": str(exc)}) from None
     tl = _located(keep_waveforms(tl, project.tracklist), project)  # each track found by its waveform
 
+    seen = project.tracklist
+
     def put(p: Project) -> Tracklist:
-        p.tracklist = tl
-        return tl.model_copy(deep=True)
+        # A find-tracks job may have saved where the files play while this list was being read
+        # (the fetch and the waveform search run outside the lock): its finding goes onto the new
+        # list rather than being written over.
+        p.tracklist = tl if p.tracklist is None or p.tracklist == seen else merge_found(tl, p.tracklist)
+        return p.tracklist.model_copy(deep=True)
 
     return svc.mutate(project_id, put)
 
@@ -408,8 +471,21 @@ async def upload_track_file(project_id: str, name: str, request: Request, svc: S
 
 @router.delete("/{project_id}/tracklist")
 def clear_tracklist(project_id: str, svc: Services = Depends(get_services)) -> dict:
-    def clear(p: Project) -> None:
-        p.tracklist = None
+    """Remove the tracklist. `removed` is the list as it was (None when there was none): what
+    PUT tracklist/restore takes to undo it."""
+    def clear(p: Project) -> Tracklist | None:
+        removed, p.tracklist = p.tracklist, None
+        return removed
 
-    svc.mutate(project_id, clear)
-    return {"ok": True}
+    return {"ok": True, "removed": svc.mutate(project_id, clear)}
+
+
+@router.put("/{project_id}/tracklist/restore")
+def restore_tracklist(project_id: str, body: Tracklist, svc: Services = Depends(get_services)) -> Tracklist:
+    """Put back a tracklist exactly as DELETE handed it over (the undo of Remove tracklist): its
+    files and where each track plays come back too, with nothing fetched or searched again."""
+    def put(p: Project) -> Tracklist:
+        p.tracklist = body
+        return body.model_copy(deep=True)
+
+    return svc.mutate(project_id, put)

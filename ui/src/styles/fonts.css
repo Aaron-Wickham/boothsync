@@ -19,10 +19,5 @@
   font-display: swap;
   src: url("../assets/fonts/Inter-SemiBold.woff2") format("woff2");
 }
-@font-face {
-  font-family: "Inter";
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  src: url("../assets/fonts/Inter-Bold.woff2") format("woff2");
-}
+/* 700 is not bundled: UI text stops at 600 (DESIGN.md §4), and a 106 kB face nothing asks for was
+   being shipped. Anything that asks for bold (an h3, a th) is drawn with the 600 face. */

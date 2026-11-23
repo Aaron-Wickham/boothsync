@@ -1,4 +1,5 @@
-"""Source separation with Demucs (htdemucs; MPS, CPU fallback) into a deletable stem cache.
+"""Source separation with Demucs (htdemucs; MPS, and the CPU when the GPU itself fails -- logged --
+never for any other error) into a deletable stem cache.
 
 Stems are written to <project>/analysis/stems/ (`stems_dir`) as mono 16-bit WAV at STEM_SR, one per
 source, plus `stems.json` naming the master stamp (resolved path + mtime_ns + model + storage
@@ -14,6 +15,7 @@ raised from `on_progress` is honoured -- between pieces.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -30,6 +32,7 @@ from setcut.analysis import models
 from setcut.media.ffmpeg import FFmpegError
 
 ProgressFn = Callable[[float, str], None]
+log = logging.getLogger(__name__)
 
 STEM_NAMES = ("drums", "bass", "other", "vocals")
 MODEL_SR = 44100  # htdemucs works at 44.1 kHz stereo
@@ -39,6 +42,11 @@ STORAGE_VERSION = "stems:mono-pcm16-22050:1"  # bump when the stored stem format
 CACHE_NAME = "stems.json"
 CHUNK_S = 60.0  # separated per piece (progress / cancel granularity)
 PAD_S = 5.0  # context either side of a piece (> half an htdemucs segment)
+# how much Demucs' own 7.8 s windows overlap inside a piece (its default). Less is faster, but not
+# free: 0.1 with 120 s pieces was measured on a 34-minute set at 134 s against 155 s, and it moved
+# the per-bar levels twice as far as one run differs from the next on the GPU and cost a shown drop
+# its timing. Kept at the default until that is shown harmless on more sets.
+OVERLAP = 0.25
 XF_S = 1.0  # crossfade between consecutive pieces
 READ_S = 5.0  # seconds read from ffmpeg at a time
 
@@ -169,7 +177,7 @@ def _apply(model, mix: np.ndarray, dev: str) -> np.ndarray:
     from demucs.apply import apply_model
 
     with torch.no_grad():
-        out = apply_model(model, torch.from_numpy(mix)[None], device=dev, split=True, overlap=0.25,
+        out = apply_model(model, torch.from_numpy(mix)[None], device=dev, split=True, overlap=OVERLAP,
                           progress=False)[0]
     order = [list(model.sources).index(n) for n in STEM_NAMES]
     return out[order].float().cpu().numpy()
@@ -273,9 +281,11 @@ def separate(master_path: Path, out_dir: Path, on_progress: ProgressFn) -> Stems
                 _separate_into(master_path, stats, _load_model(dev), dev, writers, progress)
                 break
             except Exception as exc:
-                if dev == "cpu" or any(exc is r for r in raised):
+                if dev == "cpu" or any(exc is r for r in raised) or not models.gpu_error(exc):
                     raise
-                dev = "cpu"  # MPS op unsupported / out of memory: start again on the CPU
+                # MPS op unsupported / out of memory: start again on the CPU, and say why
+                log.warning("stems on %s failed (%s: %s); separating on the CPU", dev, type(exc).__name__, exc)
+                dev = "cpu"
             finally:
                 for w in writers.values():
                     w.close()

@@ -35,7 +35,7 @@ Status = Literal["reference", "matched", "unchanged", "log", "too_little"]
 class Sample:
     t: float  # master time
     chroma: np.ndarray  # log2 linear mean RGB of the neutral pixels
-    luma: float  # log2 median linear luma
+    luma: float  # log2 median linear luma of the same pixels
 
 
 @dataclass(frozen=True)
@@ -74,17 +74,22 @@ def decode_frame(path: Path, t: float, width: int = FRAME_W) -> np.ndarray | Non
 
 
 def frame_stats(frame: np.ndarray) -> tuple[np.ndarray, float] | None:
-    """(log2 mean linear RGB of the near-neutral mid-tone pixels, log2 median linear luma), or None
-    when too few pixels are neutral."""
+    """(log2 mean linear RGB, log2 median linear luma), both of the near-neutral mid-tone pixels, or
+    None when too few pixels are neutral.
+
+    The luma is the mid-tones' too, never the whole frame's: in a dark room a wide shot is mostly
+    black and a close-up mostly lit skin, so their whole-frame medians sit stops apart at the same
+    exposure, and the "match" pushed one of them the full 1.5 stops. What is lit reads the same in
+    both; the black around it has no say."""
     px = frame.reshape(-1, 3)
     mx, mn = px.max(axis=1), px.min(axis=1)
     sat = (mx - mn) / np.maximum(mx, 1e-6)
     keep = (px.mean(axis=1) > 0.08) & (mx < 0.95) & (sat < 0.35)
     if keep.sum() < max(200, px.shape[0] // 100):
         return None
-    lin = to_linear(px)
+    lin = to_linear(px[keep])
     luma = float(np.median(lin @ _LUMA))
-    return np.log2(lin[keep].mean(axis=0) + 1e-6), float(np.log2(luma + 1e-6))
+    return np.log2(lin.mean(axis=0) + 1e-6), float(np.log2(luma + 1e-6))
 
 
 def _recording_at(project: Project, cam: Camera, t: float, spans: dict[str, tuple[float, float]]) -> Recording | None:

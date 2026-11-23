@@ -115,7 +115,8 @@ def test_a_new_master_clears_where_the_tracks_were_found_and_finds_their_files_a
 
     def put(p):
         p.tracklist = Tracklist(tracks=[Track(artist="A", title="X", found_t=5, found_end=20, found_score=0.9, found_by="file",
-                                              file="/x.mp3", heard=(4, 21), drops=[10.0], sung=[(6.0, 9.0)], vocals_checked=True)],
+                                              file="/x.mp3", heard=(4, 21), drops=[10.0], sung=[(6.0, 9.0)], vocals_checked=True,
+                                              found_margin=0.4, heard_spans=[(4.0, 21.0), (30.0, 34.0)])],
                                 source="files")
 
     svc.mutate(pid, put)
@@ -124,6 +125,7 @@ def test_a_new_master_clears_where_the_tracks_were_found_and_finds_their_files_a
     assert client.put(f"/api/projects/{pid}/master", json={"path": str(other)}).status_code == 200
     t = project(client, pid)["tracklist"]["tracks"][0]
     assert (t["found_t"], t["found_by"], t["drops"], t["sung"], t["vocals_checked"], t["file"]) == (None, None, [], [], False, "/x.mp3")
+    assert (t["found_margin"], t["heard_spans"]) == (None, [])
     fake.gate.set()
     assert finished(client, pid)["status"] == "done" and finder.calls == [["/x.mp3"]]
     assert project(client, pid)["tracklist"]["tracks"][0]["found_by"] == "file"
@@ -144,3 +146,32 @@ def test_files_added_while_others_are_found_join_them(client, media, fake, finde
     assert finished(client, pid)["status"] == "done"
     assert finder.calls[-1] == [first, second]
     assert sorted(t["file"] for t in project(client, pid)["tracklist"]["tracks"]) == [first, second]
+
+
+def test_finding_track_files_reads_the_beats_without_rebuilding_the_song_map(client, media, fake, finder, tmp_path, monkeypatch):
+    # the beat times are the stored grid's (bar edits renumber, never move a beat): the sections
+    # were rebuilt twice per submit just to read them (audit N7)
+    from setcut.api import services as services_mod
+
+    master, _ = media
+    pid = client.post("/api/projects", json={"name": "Gig"}).json()["id"]
+    assert client.put(f"/api/projects/{pid}/master", json={"path": str(master)}).status_code == 200
+    wait_for(lambda: client.get(f"/api/projects/{pid}/analysis").json()["status"] == "ready", "analysis")
+    stored = client.app.state.services.stored_analysis(pid)
+
+    def never(*a, **k):
+        raise AssertionError("the song map was rebuilt to read beat times")
+
+    monkeypatch.setattr(services_mod, "effective_analysis", never)
+    seen = {}
+    real = finder.__call__
+
+    def spy(tl, paths, master_path, beats, progress=None, found=None):
+        seen["beats"] = list(beats)
+        return real(tl, paths, master_path, beats, progress, found)
+
+    monkeypatch.setattr(trackfiles, "match_files", spy)
+    r = client.post(f"/api/projects/{pid}/tracklist/files", json={"paths": [track(tmp_path, "a.mp3")]})
+    assert r.status_code == 200, r.text
+    assert finished(client, pid)["status"] == "done"
+    assert seen["beats"] == [b.t for b in stored.grid.beats] and seen["beats"]

@@ -6,19 +6,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Chapters, ChapterLine, ColourView, ExportSettings, ExportView, RoomCamera } from "../api/types";
+import type { Chapters, ChapterLine, ColourView, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
 
 vi.mock("../lib/engine", () => ({ useEngineEvents: () => {} }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, api: { ...real.api, getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn() } };
+  return { ...real, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn() } };
 });
 
-import { api, ApiError } from "../api/client";
+import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, startRender } from "../api/client";
 import { ExportPanel } from "../components/ExportPanel";
 import type { AuditionPlayer } from "../lib/audition";
 import { useExport } from "../lib/useExport";
+import { JobsContext } from "../lib/useProject";
 import { ToastProvider } from "../ui/Toast";
 
 const a = vi.mocked(api);
@@ -119,6 +120,7 @@ beforeEach(() => {
   a.revealExport.mockResolvedValue(undefined);
   a.getPremiere.mockResolvedValue({ installed: true, name: "Adobe Premiere Pro 2026" });
   a.openInPremiere.mockResolvedValue(undefined);
+  vi.mocked(getMicDelay).mockImplementation(async (_p, cam) => ({ camera_id: cam, delay_ms: null, distance_m: null, windows: [], reason: "The lights don't follow the music clearly enough to measure." }));
   player = fakePlayer();
   previewing = null;
 });
@@ -172,9 +174,11 @@ describe("Export panel: start and end", () => {
 describe("Export panel: room sound", () => {
   it("each camera is a choice that says how far its sound reaches; a camera with no sound is disabled with the reason", async () => {
     await mount();
-    const room = within(panel()).getByRole("radiogroup", { name: "Room camera" });
+    const room = within(panel()).getByRole("radiogroup", { name: "Room mic" });
     expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAttribute("title", "sound from 20 s before to 12 s after the music");
-    expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAttribute("aria-checked", "true");
+    // nothing chosen: Auto, which says the camera it picks
+    expect(within(room).getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+    expect(within(room).getByRole("radio", { name: "Auto" })).toHaveAccessibleDescription("Picks GOPRO 1");
     const phone = within(room).getByRole("radio", { name: "Phone" });
     expect(phone).toBeDisabled();
     expect(phone).toHaveAttribute("title", "No sound");
@@ -213,7 +217,7 @@ describe("Export panel: room sound", () => {
     const hear = within(panel()).getByRole("button", { name: "Hear it" });
     expect(hear).toBeDisabled();
     expect(hear).toHaveAccessibleDescription("No camera has sound.");
-    const room = within(panel()).getByRole("radiogroup", { name: "Room camera" });
+    const room = within(panel()).getByRole("radiogroup", { name: "Room mic" });
     expect(room).toHaveAccessibleDescription("No camera has sound.");
     for (const r of within(room).getAllByRole("radio")) expect(r).toBeDisabled();
   });
@@ -258,7 +262,8 @@ describe("Export panel: check the fades", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "↺ Defaults" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 }));
     await waitFor(() => expect(within(panel()).queryByRole("button", { name: "↺ Defaults" })).toBeNull());
-    expect(panel().textContent).not.toMatch(/[−+]/);
+    // no − / + steppers (a "YouTube −14" label is a name, not a stepper)
+    expect(within(panel()).queryAllByRole("button", { name: /^[−+]$/ })).toHaveLength(0);
   });
 });
 
@@ -686,8 +691,20 @@ describe("Export panel: matched camera colour", () => {
     expect(img.getAttribute("src")).toBe("/api/projects/p1/export/colour/frame?camera_id=c1&moment=8&matched=true");
     fireEvent.click(within(dlg).getByRole("radio", { name: "Before" }));
     expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=8&matched=false");
-    fireEvent.click(within(dlg).getByRole("button", { name: "Later moment ›" }));
+    // the 16 measured moments are a strip of pictures to click, not an Earlier / Later stepper
+    expect(within(dlg).queryByRole("button", { name: /moment/i })).toBeNull();
+    const moments = within(within(dlg).getByRole("radiogroup", { name: "Moment" })).getAllByRole("radio");
+    expect(moments).toHaveLength(16);
+    expect(moments[8]).toBeChecked();
+    expect(moments[8].querySelector("img")?.getAttribute("src")).toContain("moment=8");
+    fireEvent.click(moments[9]);
     expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=9");
+    expect(moments[9]).toBeChecked();
+    expect(dlg).toHaveTextContent("Moment 10 of 16");
+    // ← → move along the strip
+    fireEvent.keyDown(moments[9], { key: "ArrowLeft" });
+    expect(within(dlg).getByRole("img", { name: "GOPRO 1, as filmed" }).getAttribute("src")).toContain("moment=8");
+    fireEvent.click(moments[9]);
     fireEvent.error(within(dlg).getByRole("img", { name: "Phone, as filmed" }));
     expect(within(dlg).getByText("No picture from this camera here.")).toBeInTheDocument();
     fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
@@ -756,5 +773,270 @@ describe("Export panel: where the music starts and ends", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Back to what MultiCut found/ }));
     expect(set).toHaveBeenLastCalledWith("start", null);
+  });
+});
+
+// ---- the newer sound controls and outputs (engine api/export_features.py) ----
+
+const mic = (camera_id: string, label: string, score: number, why: string[], auto = false): RoomMic => ({
+  camera_id, label, measured: true, score, coverage: 1, clipped: 0, rumble: 0, level_swing_db: 0, parts: {}, why, auto,
+});
+
+describe("Export panel: room mic", () => {
+  it("an Auto tile and each camera's tile carry one short reason line; Auto sends null", async () => {
+    a.getExport.mockImplementation(async () => ({ ...viewOf(state), room_mics: [mic("c2", "GOPRO 2", 0.9, [], true), mic("c1", "GOPRO 1", 0.6, ["Wind or handling rumble"])] }));
+    a.patchExport.mockImplementation(async (_id, body) => {
+      state = { ...state, ...body };
+      return { ...viewOf(state), room_mics: [mic("c2", "GOPRO 2", 0.9, [], true), mic("c1", "GOPRO 1", 0.6, ["Wind or handling rumble"])] };
+    });
+    await mount({ room_camera_id: "c1" });
+    const room = within(panel()).getByRole("radiogroup", { name: "Room mic" });
+    expect(within(room).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Auto", "GOPRO 1", "GOPRO 2", "Phone"]);
+    expect(within(room).getByRole("radio", { name: "Auto" })).toHaveAccessibleDescription("Picks GOPRO 2");
+    expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAccessibleDescription("Wind or handling rumble");
+    expect(within(room).getByRole("radio", { name: "GOPRO 2" })).toHaveAccessibleDescription("Clean, steady sound");
+    expect(within(room).getByRole("radio", { name: "Phone" })).toHaveAccessibleDescription("No sound");
+    expect(within(room).getByRole("radio", { name: "GOPRO 1" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(room).getByRole("radio", { name: "Auto" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { room_camera_id: null }));
+  });
+
+  it("the room camera's mic distance is presets; the engine's estimate is one more button", async () => {
+    vi.mocked(getMicDelay).mockResolvedValue({ camera_id: "c1", delay_ms: 41, distance_m: 14.2, windows: [], reason: null });
+    vi.mocked(patchCameraMic).mockResolvedValue(PROJECT.cameras[0]);
+    await mount();
+    const dist = within(panel()).getByRole("radiogroup", { name: "GOPRO 1's mic distance" });
+    expect(within(dist).getAllByRole("radio").map((r) => r.textContent)).toEqual(["0 m", "5 m", "10 m", "20 m"]);
+    expect(within(dist).getByRole("radio", { name: "0 m" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(dist).getByRole("radio", { name: "10 m" }));
+    expect(patchCameraMic).toHaveBeenLastCalledWith("p1", "c1", 10);
+    fireEvent.click(await within(panel()).findByRole("button", { name: "Estimate · 14 m" }));
+    expect(patchCameraMic).toHaveBeenLastCalledWith("p1", "c1", 14);
+    // the saved value that isn't a preset shows as its own option
+    await waitFor(() => expect(within(dist).getByRole("radio", { name: "14 m" })).toHaveAttribute("aria-checked", "true"));
+    expect(within(panel()).queryByRole("button", { name: /^Estimate/ })).toBeNull();
+  });
+
+  it("a mic distance that didn't save goes back and says so", async () => {
+    vi.mocked(patchCameraMic).mockRejectedValue(new ApiError(400, "invalid_body", "bad"));
+    await mount();
+    const dist = within(panel()).getByRole("radiogroup", { name: "GOPRO 1's mic distance" });
+    fireEvent.click(within(dist).getByRole("radio", { name: "5 m" }));
+    expect(await within(panel()).findByText("Couldn't save the mic distance. Try again.")).toBeInTheDocument();
+    expect(within(dist).getByRole("radio", { name: "0 m" })).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("Export panel: crowd shaping and loudness", () => {
+  it("Remove the PA and Ride the music show only while the crowd is on; Subtract / Filter only while removing", async () => {
+    await mount();
+    expect(within(panel()).queryByRole("switch", { name: "Remove the PA" })).toBeNull();
+    expect(within(panel()).queryByRole("switch", { name: "Ride the music" })).toBeNull();
+    fireEvent.click(within(panel()).getByRole("radio", { name: "Low" }));
+    const pa = await within(panel()).findByRole("switch", { name: "Remove the PA" });
+    expect(pa).toHaveAttribute("aria-checked", "true");
+    const how = within(panel()).getByRole("radiogroup", { name: "How to remove the PA" });
+    expect(within(how).getByRole("radio", { name: "Subtract" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(how).getByRole("radio", { name: "Filter" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_pa_method: "high_pass" }));
+    fireEvent.click(within(panel()).getByRole("switch", { name: "Ride the music" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_ride: false }));
+    fireEvent.click(pa);
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { crowd_remove_pa: false }));
+    await waitFor(() => expect(within(panel()).queryByRole("radiogroup", { name: "How to remove the PA" })).toBeNull());
+  });
+
+  it("Loudness is Off / YouTube −14 / Custom; Custom's value is presets, never a stepper", async () => {
+    await mount();
+    const loud = within(panel()).getByRole("radiogroup", { name: "Loudness" });
+    expect(within(loud).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Off", "YouTube −14", "Custom"]);
+    fireEvent.click(within(loud).getByRole("radio", { name: "Custom" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness: "custom" }));
+    const lufs = await within(panel()).findByRole("radiogroup", { name: "Loudness, LUFS" });
+    expect(within(lufs).getAllByRole("radio").map((r) => r.textContent)).toEqual(["−16", "−14", "−12", "−9"]);
+    fireEvent.click(within(lufs).getByRole("radio", { name: "−9" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness_custom_lufs: -9 }));
+    expect(within(panel()).queryByRole("spinbutton")).toBeNull();
+  });
+
+  it("Measure the mix shows the measured loudness and peak in one line", async () => {
+    vi.mocked(getLoudness).mockResolvedValue({ target: -14, measured_lufs: -18.24, measured_true_peak_db: -0.8, trim_db: 4.2, lufs: -14, true_peak_db: -1, peak_limited: false });
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Measure the mix" }));
+    const line = await within(panel()).findByText("Now −18.2 LUFS · peak −0.8 dB");
+    expect(line.closest("p")).toHaveAttribute("title", "Measured −18.2 LUFS · peak −0.8 dB.");
+  });
+});
+
+describe("Export panel: progress and the clipping fix", () => {
+  const PEAK_WARN = "The master and the crowd together can peak at about +2.0 dB. Lower the mix by 3.0 dB in Premiere (or pick a lower crowd level) so it doesn't clip.";
+
+  it("while an export runs, the button says the step and a bar shows how far it is", async () => {
+    let finish: (r: ExportResult) => void = () => {};
+    a.exportPremiere.mockImplementation(() => new Promise((res) => (finish = res)));
+    vi.mocked(getExportProgress).mockResolvedValue({ running: true, step: "Crowd sound", progress: 0.42 });
+    await mount({ crowd_level: "medium" });
+    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
+    fireEvent.click(go);
+    const bar = await within(panel()).findByRole("progressbar", { name: "Export" });
+    expect(bar).toHaveAttribute("aria-valuenow", "42");
+    expect(go).toHaveTextContent("Crowd sound…");
+    exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
+    finish({ path: FILE, warnings: [] } as unknown as ExportResult);
+    await waitFor(() => expect(within(panel()).queryByRole("progressbar", { name: "Export" })).toBeNull());
+  });
+
+  it("a clipping warning has one button, Lower 3 dB: it sets Loudness to a target 3 dB under the mix and measures again", async () => {
+    a.exportPremiere.mockImplementation(async () => {
+      exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
+      return { path: FILE, warnings: [PEAK_WARN] } as unknown as ExportResult;
+    });
+    vi.mocked(getLoudness).mockResolvedValue({ target: -14, measured_lufs: -10.4, measured_true_peak_db: 1.8, trim_db: -3.6, lufs: -14, true_peak_db: -1.8, peak_limited: false });
+    await mount({ crowd_level: "high" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    const warns = await within(panel()).findByRole("list", { name: "Warnings" });
+    expect(within(warns).getByText("Peaks at +2 dB: lower the mix 3 dB")).toBeInTheDocument();
+    fireEvent.click(within(warns).getByRole("button", { name: "Lower 3 dB" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { loudness: "custom", loudness_custom_lufs: -14 }));
+    // measured again with the new trim, and the warning says what is left to do
+    await waitFor(() => expect(getLoudness).toHaveBeenCalledTimes(2));
+    expect(await within(panel()).findByText("Mix lowered. Export again.")).toBeInTheDocument();
+    expect(within(panel()).queryByRole("button", { name: "Lower 3 dB" })).toBeNull();
+  });
+});
+
+describe("Export panel: extras and other outputs", () => {
+  it("Sequence per song, Multicam sequence and Poster frames are switches; the MP4 picture is H.264 / HEVC", async () => {
+    await mount();
+    expect(within(panel()).getByRole("switch", { name: "Poster frames" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(panel()).getByRole("switch", { name: "Sequence per song" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { song_sequences: true }));
+    fireEvent.click(within(panel()).getByRole("switch", { name: "Multicam sequence" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { multicam_sequence: true }));
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP4 picture" })).getByRole("radio", { name: "HEVC" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_codec: "hevc" }));
+  });
+
+  it("after an export: the written files fold under Also saved, each with Show in Finder; the crowd line only with the crowd on", async () => {
+    a.exportPremiere.mockImplementation(async () => {
+      exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
+      return {
+        path: FILE,
+        warnings: [
+          "The master and the crowd together can peak at about +1.3 dB. Lower the mix by 2.3 dB in Premiere (or pick a lower crowd level) so it doesn't clip.",
+          "GOPRO 2's sound could not be read, so the crowd was left out.",
+          "2 held frames' pictures couldn't be saved, so the picture is empty there. Look for \"No footage here\" markers in Premiere.",
+        ],
+        files: { tracklist: "/x/SET full set tracklist.txt", srt: "/x/SET full set songs.srt", vtt: "/x/SET full set songs.vtt", markers: "/x/SET full set markers.csv", posters: ["/x/p/01 Song.jpg", "/x/p/02 Song.jpg"] },
+      };
+    });
+    await mount({ crowd_level: "low" });
+    const go = within(panel()).getByRole("button", { name: "Export to Premiere" });
+    fireEvent.click(go);
+    expect(go).toHaveTextContent("Rendering the crowd sound…");
+    const fold = await within(panel()).findByRole("button", { name: /Also saved/ });
+    expect(fold).toHaveTextContent("4 files · 2 posters");
+    fireEvent.click(fold);
+    const list = within(panel()).getByRole("list", { name: "Also saved" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.querySelector(".saved-files-name")!.textContent)).toEqual(["Tracklist", "Captions .srt", "Captions .vtt", "Markers .csv", "2 posters"]);
+    fireEvent.click(within(list).getByRole("button", { name: "Show Markers .csv in Finder" }));
+    expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set markers.csv");
+    expect(within(panel()).getByText("Keep the crowd folder with this file.")).toBeInTheDocument();
+    // the warnings, one short line each; the engine's words stay for screen readers
+    const warns = within(panel()).getByRole("list", { name: "Warnings" });
+    expect(within(warns).getByText("Peaks at +1.3 dB: lower the mix 2.3 dB")).toBeInTheDocument();
+    expect(within(warns).getByText("Can't read GOPRO 2's sound: no crowd")).toBeInTheDocument();
+    expect(within(warns).getByText("2 held frames are empty")).toBeInTheDocument();
+    expect(within(warns).getByText(/Lower the mix by 2.3 dB in Premiere/)).toHaveClass("sr-only");
+  });
+
+  it("without the crowd there is no crowd folder line", async () => {
+    a.exportPremiere.mockImplementation(async () => {
+      exported = { path: FILE, at: "2026-11-18T21:40:00", fingerprint: "f" };
+      return { path: FILE, warnings: [], files: { tracklist: "/x/t.txt" } };
+    });
+    await mount();
+    expect(within(panel()).getByRole("button", { name: "Export to Premiere" })).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    await within(panel()).findByRole("button", { name: /Also saved/ });
+    expect(within(panel()).queryByText("Keep the crowd folder with this file.")).toBeNull();
+  });
+
+  it("Resolve / Final Cut writes an FCPXML and says where", async () => {
+    vi.mocked(exportFcpxml).mockResolvedValue({ path: "/x/SET full set 2026-11-22 1530.fcpxml", sequences: ["SET full set"], warnings: [] });
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
+    expect(exportFcpxml).toHaveBeenCalledWith("p1");
+    const saved = await within(panel()).findByRole("button", { name: "Saved SET full set 2026-11-22 1530.fcpxml, show in Finder" });
+    fireEvent.click(saved);
+    expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set 2026-11-22 1530.fcpxml");
+  });
+});
+
+describe("Export panel: Render MP4", () => {
+  const job = (over: Partial<Job>): Job => ({ id: "j1", kind: "render", project_id: "p1", target: "full_set", status: "queued", progress: 0, message: "", error: null, ...over });
+  let jobs: Job[];
+  const jobsTree = () => (
+    <JobsContext.Provider value={jobs}>
+      {tree()}
+    </JobsContext.Provider>
+  );
+
+  it("starts a render job, shows its progress with Cancel, then the file with Show in Finder", async () => {
+    jobs = [];
+    vi.mocked(startRender).mockResolvedValue(job({}));
+    vi.mocked(renderResult).mockResolvedValue({ path: "/x/SET full set 2026-11-22 1600.mp4", seconds: 2024, encoder: "h264_videotoolbox", frames: 60000, notes: [] });
+    a.cancelJob.mockResolvedValue(job({ status: "cancelled" }));
+    state = { ...DEFAULTS };
+    const r = render(jobsTree());
+    await screen.findByRole("heading", { name: "Export to Premiere" });
+    const go = within(panel()).getByRole("button", { name: "Render MP4" });
+    fireEvent.click(go);
+    expect(startRender).toHaveBeenCalledWith("p1", { full_set: true });
+    jobs = [job({ status: "running", progress: 0.4, message: "Rendering 40%" })];
+    r.rerender(jobsTree());
+    const bar = await within(panel()).findByRole("progressbar", { name: "Rendering MP4" });
+    expect(bar).toHaveAttribute("aria-valuenow", "40");
+    expect(within(panel()).getByRole("button", { name: "Rendering…" })).toBeDisabled();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Cancel" }));
+    expect(a.cancelJob).toHaveBeenCalledWith("j1");
+    jobs = [job({ status: "done", progress: 1 })];
+    r.rerender(jobsTree());
+    expect(await within(panel()).findByText("SET full set 2026-11-22 1600.mp4")).toHaveClass("mono");
+    expect(renderResult).toHaveBeenCalledWith("p1", "j1");
+    const box = within(panel()).getByRole("group", { name: "Render" });
+    fireEvent.click(within(box).getByRole("button", { name: "Show in Finder" }));
+    expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set 2026-11-22 1600.mp4");
+    // Play: the render plays right here, from the engine's exports route
+    fireEvent.click(within(box).getByRole("button", { name: "Play" }));
+    const video = within(box).getByLabelText("Rendered SET full set 2026-11-22 1600.mp4");
+    expect(video).toHaveAttribute("src", "/api/projects/p1/export/renders/SET%20full%20set%202026-11-22%201600.mp4");
+    expect(within(box).getByRole("button", { name: "Play" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(box).getByRole("button", { name: "Play" }));
+    expect(within(box).queryByLabelText("Rendered SET full set 2026-11-22 1600.mp4")).toBeNull();
+    expect(within(panel()).getByRole("button", { name: "Render MP4" })).toBeEnabled();
+  });
+
+  it("a failed render says so with the engine's words under Details; a stopped one says it stopped", async () => {
+    jobs = [job({ status: "failed", error: "ffmpeg exited 1" })];
+    state = { ...DEFAULTS };
+    const r = render(jobsTree());
+    await screen.findByRole("heading", { name: "Export to Premiere" });
+    const box = within(panel()).getByRole("group", { name: "Render" });
+    expect(box).toHaveTextContent("Couldn't render. Try again.");
+    expect(within(box).getByText("ffmpeg exited 1")).toBeInTheDocument();
+    jobs = [job({ status: "cancelled" })];
+    r.rerender(jobsTree());
+    expect(within(panel()).getByRole("group", { name: "Render" })).toHaveTextContent("Render stopped.");
+  });
+
+  it("a refused start says what to do", async () => {
+    jobs = [];
+    vi.mocked(startRender).mockRejectedValue(new ApiError(409, "edit_stale", "stale"));
+    state = { ...DEFAULTS };
+    render(jobsTree());
+    await screen.findByRole("heading", { name: "Export to Premiere" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Render MP4" }));
+    expect(await within(panel()).findByRole("alert")).toHaveTextContent(/Update it on Cuts|out of date/);
   });
 });

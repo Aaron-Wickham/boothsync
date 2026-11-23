@@ -573,4 +573,123 @@ describe("useEdit of a clip", () => {
     act(() => hook.result.current.clearRedo()); // a fresh change elsewhere: one history, one redo line
     expect(hook.result.current.parked).toEqual([]);
   });
+  it("a change queued behind another is still sent, with its undo step, when another clip is opened (U8)", async () => {
+    const hook = await mountClip(clipView(base()));
+    const locked = clipView(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]));
+    const both = clipView(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b", true)]));
+    let release!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
+      calls.push({ method: init?.method ?? "GET", url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Promise<Response>((r) => (release = r));
+    });
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }]);
+      second = hook.result.current.applyOps([{ op: "lock", start: 10, end: 20 }], "Lock the second cut");
+    });
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1));
+
+    const other = clipView(mkEdit(9, [shot(0, 4, "z")])); // what the other clip's edit reads as
+    const plain = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url) === "/api/projects/p1/clips/def/edit" ? (calls.push({ method: "GET", url: String(url), body: undefined }), new Response(JSON.stringify(other), { status: 200 })) : plain(url, init),
+    );
+    hook.rerender({ c: "def" });
+    await waitFor(() => expect(hook.result.current.view?.edit?.seed).toBe(9)); // the other clip opens without waiting for the first one's changes
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/projects/p1/clips/def/edit")).toBe(true));
+
+    answers[0] = both; // the second change's answer
+    await act(async () => {
+      release(new Response(JSON.stringify(locked), { status: 200 }));
+      expect(await first).toBe(true);
+      expect(await second).toBe(true);
+    });
+    const patches = calls.filter((c) => c.method === "PATCH");
+    expect(patches.map((c) => c.url)).toEqual(["/api/projects/p1/clips/abc/edit/shots", "/api/projects/p1/clips/abc/edit/shots"]);
+    expect(patches[1].body).toEqual({ ops: [{ op: "lock", start: 10, end: 20 }] });
+    // the open clip is untouched: its view and its (empty) history are its own
+    expect(hook.result.current.view?.edit?.seed).toBe(9);
+    expect(hook.result.current.canUndo).toBe(false);
+    // both steps wait in the first clip's history, the later one on top
+    expect(hook.result.current.parked).toEqual([expect.objectContaining({ clipId: "abc", undoLabel: "Lock the second cut" })]);
+    hook.rerender({ c: "abc" });
+    expect(hook.result.current.undoLabel).toBe("Lock the second cut");
+    await waitFor(() => expect(hook.result.current.view).not.toBeNull());
+    // the second step goes back to the first change's answer, not to the edit before both
+    const n = calls.length;
+    await act(async () => void (await hook.result.current.undo()));
+    const restore = (calls[n].body as { ops: ShotOp[] }).ops[0];
+    expect(restore.op === "restore" && restore.edit.shots.map((x) => x.locked)).toEqual([true, false]);
+    expect(hook.result.current.undoLabel).toBe("Lock 1 cut");
+  });
+});
+
+describe("useEdit and requests that run out of time (U6)", () => {
+  it("a timed-out change puts the view back, says so, reads the edit again, and lets the next change through", async () => {
+    const hook = await mount(view(base()));
+    mocked.patchShots.mockRejectedValueOnce(new ApiError(0, "timeout", "change"));
+    const after = view(mkEdit(1, [shot(0, 10), shot(10, 20, "b", true)]));
+    mocked.patchShots.mockResolvedValueOnce(after);
+    const gets = mocked.getEdit.mock.calls.length;
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    await act(async () => {
+      a = hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }]);
+      b = hook.result.current.applyOps([{ op: "lock", start: 10, end: 20 }]);
+      expect(await a).toBe(false);
+      expect(await b).toBe(true);
+    });
+    await waitFor(() => expect(hook.result.current.saving).toBe(false));
+    expect(mocked.patchShots).toHaveBeenCalledTimes(2);
+    expect(mocked.getEdit.mock.calls.length).toBeGreaterThan(gets); // the engine may have taken it after all
+    expect(hook.result.current.undoLabel).toBe("Lock 1 cut"); // one step: the change that was saved
+  });
+
+  it("the error of a timed-out change is the one the screen shows as not saved", async () => {
+    const hook = await mount(view(base()));
+    mocked.patchShots.mockRejectedValueOnce(new ApiError(0, "timeout", "change"));
+    mocked.getEdit.mockRejectedValue(new ApiError(0, "timeout", "read"));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    expect(hook.result.current.error).toMatchObject({ code: "timeout", detail: "change" });
+    expect(hook.result.current.errorKind).toBe("change");
+    expect(hook.result.current.view?.edit?.shots[0].locked).toBe(false);
+  });
+});
+
+describe("useEdit and its own echo (U3)", () => {
+  const changed = { type: "project_changed", project_id: "p1" } as EngineEvent;
+
+  it("the project_changed its own change causes is not fetched again, before or after the answer", async () => {
+    const hook = await mount(view(base()));
+    const after = view(mkEdit(1, [shot(0, 10, "a", true), shot(10, 20, "b")]));
+    // the event after the answer
+    mocked.patchShots.mockResolvedValueOnce(after);
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    await act(async () => void h.handler!(changed));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(1);
+    // the event while the change is still out
+    let resolve!: (v: EditView) => void;
+    mocked.patchShots.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    let done!: Promise<boolean>;
+    act(() => void (done = hook.result.current.applyOps([{ op: "unlock", start: 0, end: 10 }])));
+    await waitFor(() => expect(mocked.patchShots).toHaveBeenCalledTimes(2));
+    await act(async () => void h.handler!(changed));
+    await act(async () => {
+      resolve(view(base()));
+      await done;
+    });
+    expect(mocked.getEdit).toHaveBeenCalledTimes(1);
+    // a second event is someone else's change
+    await act(async () => void h.handler!(changed));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(2);
+  });
+
+  it("a refused change owes no echo: the next project_changed is fetched", async () => {
+    const hook = await mount(view(base()));
+    mocked.patchShots.mockRejectedValueOnce(new ApiError(400, "invalid_op", "no"));
+    await act(async () => void (await hook.result.current.applyOps([{ op: "lock", start: 0, end: 10 }])));
+    await act(async () => void h.handler!(changed));
+    expect(mocked.getEdit).toHaveBeenCalledTimes(2);
+  });
 });

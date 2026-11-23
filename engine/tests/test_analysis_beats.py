@@ -146,3 +146,32 @@ def test_real_model_synthetic_loop(tmp_path):
           f"n_est={len(est)} n_true={len(true_beats)} dev={r.device}")
     assert frac >= 0.95
     assert dfrac >= 0.9
+
+
+def test_an_error_that_is_not_the_gpus_is_not_retried_on_the_cpu(tmp_path, master, monkeypatch, caplog):
+    # audit N10: a full disk or an unreadable file is the cause to report, not a reason to run again on the CPU
+    monkeypatch.setattr(models, "device", lambda: "mps")
+    seen = []
+
+    def _load(dev):
+        seen.append(dev)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(B, "_load_model", _load)
+    with pytest.raises(OSError, match="No space left"):
+        B.track_beats(master, tmp_path / "proj", lambda f, m="": None)
+    assert seen == ["mps"]
+
+
+def test_the_gpu_failure_behind_a_cpu_run_is_logged(tmp_path, master, monkeypatch, caplog):
+    monkeypatch.setattr(models, "device", lambda: "mps")
+
+    def _load(dev):
+        if dev == "mps":
+            raise RuntimeError("MPS op not supported")
+        return lambda sig, sr: ([1.0, 2.0], [1.0])
+
+    monkeypatch.setattr(B, "_load_model", _load)
+    with caplog.at_level("WARNING"):
+        B.track_beats(master, tmp_path / "proj", lambda f, m="": None)
+    assert "MPS op not supported" in caplog.text

@@ -1,6 +1,7 @@
 /** The Export panel's words and limits, kept apart from the component so they read as plain rules. */
 import { ApiError } from "../api/client";
 import type { ExportBlockedReason, ExportSequenceFacts, ExportSettings, ExportView, Project, RoomCamera } from "../api/types";
+import { timeoutText } from "./errors";
 import { toMaster, toRecording } from "./syncMap";
 
 /** Where the start and end sit by default, in seconds before and after the music. */
@@ -145,6 +146,7 @@ const EXPORT_WORDS: Record<string, string> = {
 /** A refused or failed export: the known refusals in plain words; anything else says to try again, with Details. */
 export function exportErrorText(e: unknown): ErrorWords {
   if (!(e instanceof ApiError)) return { text: "Couldn't export. Try again.", raw: e instanceof Error ? e.message : String(e) };
+  if (e.code === "timeout") return { text: "The export took too long and was stopped. Try again.", raw: null };
   if (e.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
   const known = EXPORT_WORDS[e.code];
   return known ? { text: known, raw: null } : { text: "Couldn't export. Try again.", raw: rawOf(e) };
@@ -153,6 +155,8 @@ export function exportErrorText(e: unknown): ErrorWords {
 /** A change the engine refused (or couldn't take): no_sound is the engine's own sentence; anything else says to try again, with Details. */
 export function changeErrorText(err: ApiError): ErrorWords {
   if (err.code === "no_sound" && err.detail) return { text: err.detail, raw: null };
+  const slow = timeoutText(err);
+  if (slow) return { text: slow, raw: null };
   if (err.status === 0) return { text: "Can't reach the engine. Try again once it's back.", raw: null };
   return { text: "Couldn't save that change. Try again.", raw: rawOf(err) };
 }

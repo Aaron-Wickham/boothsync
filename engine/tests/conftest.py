@@ -230,6 +230,13 @@ def _no_auto_update(monkeypatch):
     monkeypatch.setenv("SETCUT_AUTO_UPDATE", "0")
 
 
+@pytest.fixture(autouse=True)
+def _no_auto_people(monkeypatch):
+    """Finding people is queued after every proxy in the app (services._video_after_proxy); tests that
+    count or wait on jobs keep it off. Tests of it set SETCUT_AUTO_PEOPLE=1 themselves."""
+    monkeypatch.setenv("SETCUT_AUTO_PEOPLE", "0")
+
+
 def pytest_collection_modifyitems(config, items):
     if os.environ.get("SETCUT_SLOW_TESTS") == "1":
         return
