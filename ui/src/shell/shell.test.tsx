@@ -403,6 +403,9 @@ describe("jobs button and popover", () => {
     renderAt();
     const btn = await screen.findByRole("button", { name: /1 job · 10%/ });
     expect(btn.textContent).not.toContain("~");
+    // the time-left sample is taken in a passive effect, which React may run after the button is drawn:
+    // let it run at 12:00:00 before the clock moves, or a slow runner takes the 10% sample at 12:00:15
+    await act(async () => {});
     vi.setSystemTime(new Date("2026-11-16T12:00:15Z"));
     await send({ type: "job", job: job("a", { kind: "proxy", target: "r1", status: "running", progress: 0.3 }) });
     expect(screen.getByRole("button", { name: /1 job · 30%/ }).textContent).not.toContain("~");
