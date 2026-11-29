@@ -1,7 +1,8 @@
 /**
  * What the Export step shows once a file is written: "✓ Exported", the file's name (wraps, never cut), then the
  * hand-off to Premiere. With Premiere on this Mac, Open in Premiere is the amber button, Show in Finder plain, and a
- * short list of what the file holds (the sequence, its markers, the YouTube chapters to copy). Without it, Show in
+ * short list of what the file holds (the sequence, its markers, the YouTube chapters to copy; "each export is a new
+ * file" is the Export again button's tip, not a line here). Without it, Show in
  * Finder is the amber button and one line says how to bring the file in on the editing Mac.
  */
 import type { ExportResult, PremiereInfo } from "../api/types";
@@ -56,7 +57,7 @@ export function ExportHandoff({ path, result, premiere, onCopyChapters, onOpen, 
               {onCopyChapters && (
                 <div className="fact export-fact-youtube">
                   <dt>YouTube</dt>
-                  <dd className="grow">Chapters for the description</dd>
+                  <dd className="grow">Chapters</dd>
                   <dd>
                     <Button size="sm" aria-label="Copy YouTube chapters" onClick={onCopyChapters}>
                       Copy
@@ -66,7 +67,6 @@ export function ExportHandoff({ path, result, premiere, onCopyChapters, onOpen, 
               )}
             </dl>
           )}
-          <p className="muted">Changed something? Export again: each export is a new file.</p>
         </>
       ) : (
         <>

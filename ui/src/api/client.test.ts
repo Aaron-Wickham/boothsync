@@ -19,6 +19,14 @@ describe("api errors", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("failed")));
     await expect(api.listProjects()).rejects.toMatchObject({ status: 0, code: "network" });
   });
+
+  it("a gateway's own 502 (no engine behind it) is the same network failure, never a raw \"Bad Gateway\"", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 502, statusText: "Bad Gateway" })));
+    await expect(api.listProjects()).rejects.toMatchObject({ status: 0, code: "network" });
+    // an engine answer with that status keeps its own code and words
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "busy", detail: "later" }), { status: 503 })));
+    await expect(api.listProjects()).rejects.toMatchObject({ status: 503, code: "busy", detail: "later" });
+  });
 });
 
 describe("getEnvelope", () => {

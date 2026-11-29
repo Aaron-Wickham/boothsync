@@ -132,7 +132,7 @@ function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; 
   return (
     <div className="stack-tight clip-section clip-fade" role="group" aria-label="Fade out at the end">
       <div className="row">
-        <span className="strong grow">Fade out at the end</span>
+        <span className="strong grow" title="At the end of the clip">Fade out</span>
         <Segmented
           label="Fade out length"
           size="sm"

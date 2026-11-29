@@ -303,7 +303,8 @@ describe("Export panel: export", () => {
     expect(open).toHaveAttribute("title", "Open in Adobe Premiere Pro 2026");
     expect(within(box).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
     expect(facts(box)).toEqual(["Sequence: 4K · 29.97 fps · 33:44", "Markers: 15 songs, 23 drops"]);
-    expect(box).toHaveTextContent("Changed something? Export again: each export is a new file.");
+    expect(box).not.toHaveTextContent("Changed something?");
+    expect(within(panel()).getByRole("button", { name: "Export again" })).toHaveAttribute("title", "Each export is a new file.");
     expect(box).not.toHaveTextContent("File › Import");
     expect(within(panel()).getByText("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBeInTheDocument();
     expect(await screen.findByText("Exported: SET 012 full set 2026-11-18 2140.xml")).toBeInTheDocument();
@@ -598,7 +599,7 @@ describe("Export panel: YouTube chapters", () => {
     fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
     const box = await within(panel()).findByRole("group", { name: "Export result" });
     expect(box).toHaveTextContent("Markers3 songs, 1 drop");
-    expect(box).toHaveTextContent("YouTubeChapters for the description");
+    expect(box).toHaveTextContent("YouTubeChapters");
     const copy = within(box).getByRole("button", { name: "Copy YouTube chapters" });
     expect(copy).not.toHaveClass("primary");
     fireEvent.click(copy);

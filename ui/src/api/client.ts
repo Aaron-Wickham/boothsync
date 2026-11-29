@@ -204,6 +204,9 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
     } catch {
       /* non-JSON error body */
     }
+    // A gateway's own answer (no engine JSON in it) means nothing is running behind it: the same as no
+    // answer at all, so the screen says "Can't reach the engine", never a raw "Bad Gateway".
+    if (data === null && (res.status === 502 || res.status === 503 || res.status === 504)) throw new ApiError(0, "network", res.statusText);
     const code = typeof data?.error === "string" ? data.error : `http_${res.status}`;
     // Engine errors carry `detail`, sometimes `path`; FastAPI validation errors carry a `detail` list.
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);

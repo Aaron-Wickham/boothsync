@@ -34,6 +34,9 @@ export default function ShortcutSheet({ pathname, onClose }: { pathname: string;
     <Dialog
       title="Keyboard shortcuts"
       onClose={onClose}
+      // focus starts on Close: the first control in the body is the fold at its foot, and focusing that scrolled a
+      // tall sheet past its first rows in a short window
+      initialFocus=".dialog-actions button"
       actions={
         <button className="btn" onClick={onClose}>
           Close

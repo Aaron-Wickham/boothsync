@@ -312,8 +312,11 @@ describe("Clips step", () => {
     const tab = await openClips();
     const rows = await tab.findAllByRole("listitem");
     // Clips spec §5.1: each row reads its name, "0:48 · 24 bars" and its state; the song and times stay in its accessible name
-    // each tile reads its name and "0:48 · 24 bars"; the state is its dot (title) and ends its button's name
-    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1 · Drop 10:48 · 24 bars", "Late0:48 · 24 bars"]);
+    // each tile reads its name and "0:48 · 24 bars"; the state is its dot (title) and ends its button's name.
+    // "Drop 1" has its own line under the song (a long song title clamps; the drop never does)
+    expect(rows.map((r) => within(r).getByRole("button", { name: /^Open / }).textContent)).toEqual(["Song 1Drop 10:48 · 24 bars", "Late0:48 · 24 bars"]);
+    expect(within(rows[0]).getByText("Drop 1")).toHaveClass("clip-part");
+    expect(within(rows[0]).getByText("Song 1")).toHaveAttribute("title", "Song 1 · Drop 1");
     expect(within(rows[1]).getByRole("button", { name: "Open Late, Song 2, 24 bars, 0:18:20 to 0:19:08, Not exported yet" })).toBeInTheDocument();
     expect(within(rows[1]).getByTitle("Not exported yet")).toHaveClass("clip-dot");
     expect(within(rows[0]).getByText("Its drop is gone from the song map.")).toBeInTheDocument();

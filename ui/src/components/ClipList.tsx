@@ -34,6 +34,11 @@ interface ListProps {
 }
 
 const byStart = (a: Clip, b: Clip) => a.start - b.start || a.end - b.end;
+/** A tile's name in two parts: the song, and what follows its last " · " ("Drop 2", "0:12–1:36"), which a long song must never hide. */
+export function tileName(name: string): { song: string; part: string } {
+  const at = name.lastIndexOf(" · ");
+  return at > 0 ? { song: name.slice(0, at), part: name.slice(at + 3) } : { song: name, part: "" };
+}
 
 /** The automatic name a blank field returns to: a drop clip's "{song} · Drop n", a range clip's time range. */
 const blankHelp = (c: Clip, autoName: string) => (c.source === "drop" ? `${autoName} if left empty.` : `${hms(c.start)}–${hms(c.end)} if left empty.`);
@@ -281,7 +286,8 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
                 // double-click the first click of which already opened the clip
                 <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}, ${state.text}`} onClick={() => onOpen(c)}>
                   <span className="clip-cap">
-                    <span className="clip-name clamp">{c.name}</span>
+                    <span className="clip-name clamp" title={c.name}>{tileName(c.name).song}</span>
+                    {tileName(c.name).part && <span className="clip-part">{tileName(c.name).part}</span>}
                     <span className="clip-facts muted mono-times">
                       {clipLengthLine(c)}
                       <span className={`clip-dot ${state.tone}`} title={state.text} />

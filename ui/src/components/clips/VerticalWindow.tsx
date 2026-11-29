@@ -88,7 +88,18 @@ export function VerticalWindow({ view, phone, startX, xAfterDrag, onPreview, onC
       </div>
       {followed && (
         <div className="vw-followed" data-testid="vw-followed" style={{ left: pct(followed.left), width: pct(followed.width), height: pct(followed.height) }}>
-          <span className="vw-chip vw-following">Following</span>
+          {/* the tag stays inside the picture: on the right half it hangs from the box's right edge, and a box
+              that runs past the picture's edge pulls its tag back in by as much */}
+          <span
+            className="vw-chip vw-following"
+            style={
+              followed.left + followed.width / 2 > 0.5
+                ? { left: "auto", right: pct(Math.max(0, followed.left + followed.width - 1) / followed.width) }
+                : { left: pct(Math.max(0, -followed.left) / followed.width) }
+            }
+          >
+            Following
+          </span>
         </div>
       )}
       {holding && <span className="vw-chip vw-holding" role="status">{NOBODY_TEXT}</span>}
