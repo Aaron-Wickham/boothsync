@@ -103,8 +103,10 @@
 .ladder { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
 .ladder-sep { color: var(--text-muted); }
 .ladder-pill {
-  min-height: var(--hit-min); padding: 0 var(--sp-3); border: 1px solid var(--control-edge); border-radius: var(--r-pill);
-  background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  /* --r-lg is a full pill on one line (24px tall); a long song name that wraps gets a rounded box, not a capsule */
+  min-height: var(--hit-min); padding: 2px var(--sp-3); border: 1px solid var(--control-edge); border-radius: var(--r-lg);
+  background: transparent; color: var(--text-muted); font: inherit; font-size: var(--fs-sm); line-height: 1.3; cursor: pointer;
+  max-width: 100%; text-align: left; overflow-wrap: anywhere;
 }
 .ladder-pill:hover { color: var(--text); }
 .ladder-pill[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }

@@ -628,31 +628,34 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
         <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} codec={sound.codec} onChange={(p) => void patch(p)} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
         <div className="export-foot stack-tight">
-          {last && (
-            <ExportHandoff
-              path={last.path}
-              result={mine}
-              premiere={premiere}
-              onCopyChapters={view.chapters ? copier.copy : undefined}
-              onOpen={() => openInPremiere(last.path)}
-              onReveal={() => reveal(last.path)}
-            />
-          )}
-          {mine && <SavedFiles files={files} onReveal={reveal} />}
-          {mine && crowdOn && (
-            <p className="muted crowd-keep" title="The crowd sound is a file in exports/crowd: Premiere finds it beside the XML.">
-              Keep the crowd folder with this file.
-            </p>
-          )}
-          <IssueList issues={view.issues} onJump={onJump} />
-          <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
-          {failed && <ErrorLine className="notice error" words={failed} />}
-          {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}
-          {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
-          {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
-          <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} />
-          {/* after an export the hand-off has the amber button: Export again goes plain until something changes */}
-          {exporting && progress && <Progress label="Export" value={progress.progress} />}
+          {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
+          <div className="export-foot-info stack-tight">
+            {last && (
+              <ExportHandoff
+                path={last.path}
+                result={mine}
+                premiere={premiere}
+                onCopyChapters={view.chapters ? copier.copy : undefined}
+                onOpen={() => openInPremiere(last.path)}
+                onReveal={() => reveal(last.path)}
+              />
+            )}
+            {mine && <SavedFiles files={files} onReveal={reveal} />}
+            {mine && crowdOn && (
+              <p className="muted crowd-keep" title="The crowd sound is a file in exports/crowd: Premiere finds it beside the XML.">
+                Keep the crowd folder with this file.
+              </p>
+            )}
+            <IssueList issues={view.issues} onJump={onJump} />
+            <ExportWarnings warnings={warnings} onLower={(db) => void lowerMix(db)} lowered={sound.loudness !== "off"} lowering={lowering} />
+            {failed && <ErrorLine className="notice error" words={failed} />}
+            {fcp.result && <SavedLine name={fileName(fcp.result.path)} onReveal={() => reveal(fcp.result!.path)} />}
+            {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
+            {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
+            <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} />
+            {/* after an export the hand-off has the amber button: Export again goes plain until something changes */}
+            {exporting && progress && <Progress label="Export" value={progress.progress} />}
+          </div>
           <Button
             variant={last ? "secondary" : "primary"}
             size="lg"
@@ -660,6 +663,7 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
             busy={exporting}
             busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Rendering the crowd sound…" : "Exporting…"}
             disabled={exp.saving}
+            title={view.last_export ? "Each export is a new file." : undefined}
             onClick={() => void run()}
           >
             {view.last_export ? "Export again" : "Export to Premiere"}

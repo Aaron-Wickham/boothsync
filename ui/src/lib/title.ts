@@ -37,6 +37,7 @@ export function useDocumentTitle(pathname: string, project: Project | null, jobs
     else if (stats.active > 0) head = `${stats.pct}%`;
     else if (ready && !onSync) head = attention > 0 ? `Ready to review · ${attention} need attention` : "Ready to review";
     else head = screenName(pathname);
-    document.title = `${head} · ${tail}`;
+    // an address with no screen of its own (a wrong link) is just "MultiCut", never "MultiCut · MultiCut"
+    document.title = head === tail ? tail : `${head} · ${tail}`;
   }, [pathname, project, stats.failed, stats.active, stats.pct, ready, onSync, attention]);
 }

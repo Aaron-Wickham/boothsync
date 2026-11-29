@@ -71,7 +71,9 @@
 .cam-zoom-row { gap: var(--sp-2); }
 .cam-zoom-row .cam-pic { width: 48px; flex: none; border: 0; border-radius: var(--r-sm); overflow: hidden; }
 .cam-zoom-row .cam-pic.none { height: 27px; }
-.cam-zoom-name { flex: 1 1 auto; min-width: 0; gap: var(--sp-1); overflow-wrap: anywhere; }
+/* a long camera name wraps beside its picture and its choice; the row never breaks into three */
+.edit-panel .row.cam-zoom-row { flex-wrap: nowrap; }
+.cam-zoom-name { flex: 1 1 0; min-width: 0; gap: var(--sp-1); overflow-wrap: anywhere; align-items: flex-start; line-height: 1.3; }
 .cam-zoom-row .segmented { flex: none; }
 
 /* One cut: a head with the lock, one fact line, camera pictures, quiet actions */
@@ -136,6 +138,9 @@
 
 /* "N things to look at" (the continuity check): one row per issue, its time then one short line; a row jumps the playhead */
 .issue-list { margin: 0; }
+/* after another line in a stack ("Reconnecting to the engine…") the list keeps the stack's gap; margin: 0 above would close it */
+.stack > * + .issue-list { margin-top: var(--sp-3); }
+.stack-tight > * + .issue-list { margin-top: var(--sp-2); }
 .issue-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
 .issue-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .issue-row {
