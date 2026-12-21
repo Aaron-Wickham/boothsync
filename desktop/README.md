@@ -24,7 +24,7 @@ npm run install-local   # builds ui/, packs BoothSync.app, puts it in ~/Applicat
 `npm start` runs it straight from source (dev tools in the View menu).
 
 Once `npm run setup-auto-release` has run (below), this Mac's BoothSync runs from its own clean copy of
-main (`~/.multicut/app`) instead, and keeps itself up to date: no `install-local` needed after a merge.
+main (`~/.boothsync-release/app`) instead, and keeps itself up to date: no `install-local` needed after a merge.
 
 The packed app runs the engine from this BoothSync folder (`build/engine.json`, mode `repo`): it needs the
 folder's `engine/.venv` (scripts/setup.sh) and picks up engine changes on its next launch; UI changes need
@@ -127,7 +127,7 @@ engine version, downloaded by the app on first launch and kept, so most updates 
   `build/runtime/<key>/boothsync-runtime-<key>.tar.gz` with `runtime.json` (key, url, SHA-256, size), and
   `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows exactly which pack it runs
   on and its checksum. The same key on the same Mac reuses the archive (same bytes, same hash).
-- **Publishing** (`MULTICUT_RUNTIME_PACK=1` for the auto-release): the pack is its own release of the
+- **Publishing** (`BOOTHSYNC_RUNTIME_PACK=1` for the auto-release): the pack is its own release of the
   releases repo, tag `runtime-<key>`, never marked latest, uploaded before the installer that needs it. A
   release whose key is already published downloads that release's `runtime.json` first, so it neither
   packs nor uploads the pack again.
@@ -139,7 +139,7 @@ engine version, downloaded by the app on first launch and kept, so most updates 
   download that fails says why in plain words (no connection, not found, damaged, no space) with **Try
   Again** or Quit; nothing half-made is ever run.
 - **The full installer stays**: `npm run dist` still bundles everything and is what the auto-release
-  ships unless `MULTICUT_RUNTIME_PACK=1` is set. The small one is unit-tested (key, hash, download, unpack,
+  ships unless `BOOTHSYNC_RUNTIME_PACK=1` is set. The small one is unit-tested (key, hash, download, unpack,
   reuse, pruning, the build's archive and manifest) but **not yet tried end to end** (a real build, the
   upload and a first launch on a clean Mac): until it has been, keep the full one.
 
@@ -165,14 +165,14 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 ## Main, released once a day: the auto-release
 
 `npm run setup-auto-release`, once per Mac, sets up `scripts/auto-release.sh` as a launchd agent
-(`app.multicut.auto-release`) that runs every 15 minutes and at login. When main has moved:
+(`app.boothsync.auto-release`) that runs every 15 minutes and at login. When main has moved:
 
-1. **The installer**, at most once a day: a clean copy of main (`~/.multicut/build`) is tested, builds
+1. **The installer**, at most once a day: a clean copy of main (`~/.boothsync-release/build`) is tested, builds
    the `.dmg`, numbered `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the
    public repo [Aaron-Wickham/boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases)
    (installers only; the source stays private). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
-2. **This Mac's BoothSync**, on every merge: `~/Applications/BoothSync.app` runs from `~/.multicut/app`,
+2. **This Mac's BoothSync**, on every merge: `~/Applications/BoothSync.app` runs from `~/.boothsync-release/app`,
    which moves to the new main and is rebuilt only while BoothSync is closed (within 15 minutes of
    quitting it). It never runs from the folder code is written in, so it never runs unmerged work, and it
    doesn't show the download prompt (it updates itself).
@@ -181,7 +181,7 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 last one went out at least 24 hours ago. Merges in between wait and go out together, with all their
 notes. The reason is the unsigned app: everyone who updates has to press Open Anyway once per version,
 so a release per merge would ask that several times a day. A quiet day's first merge still goes out
-within 15 minutes. `npm run auto-release -- --force` releases now; `MULTICUT_RELEASE_EVERY_HOURS`
+within 15 minutes. `npm run auto-release -- --force` releases now; `BOOTHSYNC_RELEASE_EVERY_HOURS`
 (set it when running `npm run setup-auto-release`, which writes it into the agent) changes the interval. With a Developer ID the rule can go.
 
 **What has to pass first.** On the clean copy, before anything is built: the engine tests
@@ -193,7 +193,7 @@ the step. That commit isn't tried again until main moves (or `--force`).
 **Blips are tried again.** Fetching, `uv sync`, `npm ci`, the upload and the website's push are each
 tried three times, with a pause that doubles. If fetching main or the upload still fails, nothing is
 marked failed: the release starts again on the next run, up to four runs. The main repo's
-release and the website have their own state (`~/.multicut/state/source-released`, `site-published`):
+release and the website have their own state (`~/.boothsync-release/state/source-released`, `site-published`):
 if one doesn't go through, the installer is still out, and that one step is tried again on every run
 until it has, from the files kept at release time (`state/site`), without building anything again.
 A setup from before these records existed counts each as done only when it really is: the live
@@ -213,9 +213,9 @@ committed `whatsnew.json` is only what a copy run from source shows.
 A release takes about 4 minutes of tests, then about 2 minutes when the engine hasn't changed (the
 frozen engine and the models are reused, keyed by the engine's committed code and lock file), about 3
 when it has, plus the ~520 MB upload. A notification says when a version is out or which step stopped
-it; details in `~/.multicut/auto-release.log` (set aside as `auto-release.log.1` once it passes 5 MB).
+it; details in `~/.boothsync-release/auto-release.log` (set aside as `auto-release.log.1` once it passes 5 MB).
 The Mac has to be on (asleep is fine: it catches up when it wakes). Turn it off with
-`launchctl bootout gui/$(id -u)/app.multicut.auto-release`.
+`launchctl bootout gui/$(id -u)/app.boothsync.auto-release`.
 
 **What the build Mac trusts.** It builds and publishes whatever is on main, with the `gh` account it is
 signed in to. Node modules are installed with `npm ci --ignore-scripts` (no package's install script
@@ -232,8 +232,8 @@ the user drags the new copy to Applications (true in-place updates need a signed
 Releases are made by the auto-release (above). By hand, the same steps:
 
 ```bash
-MULTICUT_VERSION=0.1.60 npm run dist       # dist/BoothSync-0.1.60-arm64.dmg
-MULTICUT_VERSION=0.1.60 npm run feed -- https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/ "What's new"
+BOOTHSYNC_VERSION=0.1.60 npm run dist       # dist/BoothSync-0.1.60-arm64.dmg
+BOOTHSYNC_VERSION=0.1.60 npm run feed -- https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/ "What's new"
 gh release create v0.1.60 --repo Aaron-Wickham/boothsync-releases dist/BoothSync-0.1.60-arm64.dmg dist/latest.json
 ```
 
@@ -272,8 +272,8 @@ trackers from other sites, and a strict content security policy).
   after an analysis change, and the set can't be edited meanwhile (a 409, waited out and tried again).
   A capture that fails never holds the page back: it goes out with the new `latest.json` and notes and
   the last images, and the images are tried again on the next release. The demo engine runs on port 8798
-  (`MULTICUT_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
-  `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.multicut/demo`
+  (`BOOTHSYNC_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
+  `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.boothsync-release/demo`
   (its proxies linked, read-only; `~/.boothsync` is never touched) and run it again to refresh the copy.
   On the copy only, drops still to check are confirmed and a stale edit is made again before the shots.
 

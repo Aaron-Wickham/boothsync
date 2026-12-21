@@ -24,8 +24,8 @@ const W = 1440;
 const H = 900;
 const SCALE = 2;
 const TOURS = ["import", "sync", "drops", "cuts", "motion", "export", "clips", "t"];
-const ANALYSIS_WAIT_MS = Number(process.env.MULTICUT_CAPTURE_WAIT_S || 600) * 1000;
-const LIMIT_MS = Number(process.env.MULTICUT_CAPTURE_LIMIT_S || 1800) * 1000; // the whole capture, whatever hangs
+const ANALYSIS_WAIT_MS = Number(process.env.BOOTHSYNC_CAPTURE_WAIT_S || 600) * 1000;
+const LIMIT_MS = Number(process.env.BOOTHSYNC_CAPTURE_LIMIT_S || 1800) * 1000; // the whole capture, whatever hangs
 
 /**
  * The shots, in the order the page tells the story. `keys`: keys pressed once the screen has settled

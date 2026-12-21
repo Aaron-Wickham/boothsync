@@ -57,7 +57,7 @@ test("the command writes dist/latest.json as before, now with the checksum", (t)
     if (before) fs.writeFileSync(latest, before);
     else fs.rmSync(latest, { force: true });
   });
-  const r = spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "write-feed.js"), "https://example.com/d/", "Notes"], { encoding: "utf8", env: { ...process.env, MULTICUT_VERSION: version } });
+  const r = spawnSync(process.execPath, [path.join(__dirname, "..", "scripts", "write-feed.js"), "https://example.com/d/", "Notes"], { encoding: "utf8", env: { ...process.env, BOOTHSYNC_VERSION: version } });
   assert.equal(r.status, 0, r.stderr);
   const feed = JSON.parse(fs.readFileSync(latest, "utf8"));
   assert.equal(feed.sha256, crypto.createHash("sha256").update("dmg").digest("hex"));
