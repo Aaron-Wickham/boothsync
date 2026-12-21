@@ -9,7 +9,7 @@
 // again if that left it out of date, and a copy with no clips gets one around every drop: the images show
 // a finished project, not a to-do banner. Before any of that it waits (up to 10 minutes, saying how it's
 // going) until the engine has a current, finished analysis of the set: a fresh engine redoes it when
-// MultiCut's analysis changed, and the copy can't be edited meanwhile (scripts/capture-wait.js).
+// BoothSync's analysis changed, and the copy can't be edited meanwhile (scripts/capture-wait.js).
 // A capture that fails never holds up the release: auto-release.sh publishes the page with the last images.
 "use strict";
 const fs = require("node:fs");

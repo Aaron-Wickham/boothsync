@@ -471,7 +471,7 @@ export type AnalysisView = AnalysisJobState & {
   status: AnalysisStatus;
   /** with data only: true when it is an analysis of the current master (editable even if a re-run failed) */
   current?: boolean;
-  /** why a stale analysis is out of date: "version" (MultiCut's analysis improved; same master) or "master" */
+  /** why a stale analysis is out of date: "version" (BoothSync's analysis improved; same master) or "master" */
   stale_reason?: "version" | "master" | null;
 } & Partial<AnalysisData>;
 

@@ -1,6 +1,6 @@
 // Writes build/engine.json, which the packaged app reads (src/config.js): "repo" runs the engine
-// from this MultiCut folder (this Mac only); "bundled" (for sharing) runs the frozen engine
-// shipped in the app's resources (see README "Sharing MultiCut").
+// from this BoothSync folder (this Mac only); "bundled" (for sharing) runs the frozen engine
+// shipped in the app's resources (see README "Sharing BoothSync").
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");

@@ -49,7 +49,7 @@ export function RoomMicTiles({ projectId, cameras, view, value, onChange, disabl
   const autoId = mics.find((m) => m.auto)?.camera_id ?? (value === null ? view.room_camera_id : null);
   const autoLabel = view.cameras.find((c) => c.camera_id === autoId)?.label ?? null;
   const tiles: MicTile[] = [
-    { id: AUTO, name: "Auto", line: autoLabel ? `Picks ${autoLabel}` : "The best sound", title: "MultiCut picks the camera with the cleanest, steadiest sound.", cam: null },
+    { id: AUTO, name: "Auto", line: autoLabel ? `Picks ${autoLabel}` : "The best sound", title: "BoothSync picks the camera with the cleanest, steadiest sound.", cam: null },
     ...view.cameras.map((c) => ({
       id: c.camera_id,
       name: c.label,

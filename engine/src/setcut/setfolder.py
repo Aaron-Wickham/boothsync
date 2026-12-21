@@ -1,6 +1,6 @@
 """Sort a dropped set folder: the master audio, a camera per device, and the track files.
 
-`sort_folder(root)` reads the folder (and its subfolders, skipping hidden ones and MultiCut's own
+`sort_folder(root)` reads the folder (and its subfolders, skipping hidden ones and BoothSync's own
 project folders), probes every audio and video file, and answers a plan for Import to show and
 then carry out with the usual routes (master, cameras, their files, track files). Nothing is
 changed here.
@@ -17,7 +17,7 @@ changed here.
 - Every other audio file shorter than TRACK_MAX_S is a track file (the user's own copy of a song
   played in the set); longer ones are left out and counted.
 - A subfolder with nothing to import is named in `skipped`, with why ("empty", "no audio or video",
-  or "not read": a name MultiCut leaves out, like proxies or exports).
+  or "not read": a name BoothSync leaves out, like proxies or exports).
 """
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def sort_folder(root: Path) -> dict:
     long_left = [f for f in sounds if f != master and infos[f].duration_s >= TRACK_MAX_S]
 
     if master is None and not cameras and not tracks:
-        raise FolderError("No audio or video MultiCut reads in that folder.")
+        raise FolderError("No audio or video BoothSync reads in that folder.")
     return {
         "folder": str(root),
         "master": {"path": str(master), "duration_s": round(infos[master].duration_s, 1)} if master else None,

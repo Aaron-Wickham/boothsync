@@ -1,6 +1,6 @@
 """Finding the set's own track files in the master, by their sound (harmony and timbre).
 
-The user points MultiCut at the files of the tracks they played. Each file and the master are
+The user points BoothSync at the files of the tracks they played. Each file and the master are
 described beat by beat: CHROMA chroma bins (the harmony, scaled to unit length so loudness and EQ
 don't count) and the MFCCs 1..MFCC (the timbre, without the level coefficient), each scaled to
 the source's own mean and spread. Beats make the comparison tempo-proof: the master's beats come
@@ -148,7 +148,7 @@ def decode(path: Path) -> np.ndarray:
     proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1",
                            "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
     if proc.returncode != 0 or not proc.stdout:
-        raise ValueError(f"MultiCut can't read {path.name}.")
+        raise ValueError(f"BoothSync can't read {path.name}.")
     raw = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 4]
     return np.frombuffer(raw, dtype="<f4").copy()
 

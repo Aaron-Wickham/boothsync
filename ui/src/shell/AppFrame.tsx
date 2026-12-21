@@ -106,7 +106,7 @@ export default function AppFrame({ projectId, state, children }: Props) {
       <header className="app-bar">
         {projectId ? (
           <>
-            <Link to="/" className="brand brand-mark" aria-label="MultiCut, all projects" title="All projects">
+            <Link to="/" className="brand brand-mark" aria-label="BoothSync, all projects" title="All projects">
               <Logo variant="mark" height={20} />
             </Link>
             {project ? <ProjectMenu project={project} /> : <span className="skeleton name-skel" aria-hidden="true" />}

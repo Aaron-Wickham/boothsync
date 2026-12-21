@@ -22,7 +22,7 @@ test("a window shows only the app's own origin, not addresses that start like it
 });
 
 test("an engine on the usual port is used only when it takes this launch's key", () => {
-  assert.equal(enginePlan({ healthy: true, probe: 200, free: false }), "adopt"); // MultiCut.command's: no key of its own
+  assert.equal(enginePlan({ healthy: true, probe: 200, free: false }), "adopt"); // BoothSync.command's: no key of its own
   assert.equal(enginePlan({ healthy: true, probe: 403, free: false }), "other"); // a leftover with another launch's key
   assert.equal(enginePlan({ healthy: true, probe: null, free: false }), "other"); // healthy, then silent
   assert.equal(enginePlan({ healthy: true, probe: 500, free: false }), "other");
@@ -78,9 +78,9 @@ test("the window opens where it was left, when that is still on a screen", () =>
   assert.deepEqual(windowBounds({ x: 100, y: 80, width: 1300, height: 800 }, [], usual), { width: 1440, height: 900 });
 });
 
-test("only https addresses in MultiCut's releases on GitHub count as releases", () => {
+test("only https addresses in BoothSync's releases on GitHub count as releases", () => {
   assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json"));
-  assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/MultiCut-0.1.60-arm64.dmg"));
+  assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/BoothSync-0.1.60-arm64.dmg"));
   assert.ok(releasesUrl("https://github.com/aaron-wickham/multicut-releases/releases")); // GitHub ignores case
   assert.ok(releasesUrl("https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v0.2.0/BoothSync-0.2.0-arm64.dmg")); // the new name
   assert.equal(releasesUrl("https://github.com/Aaron-Wickham/boothsync-releases-evil/x.dmg"), false);

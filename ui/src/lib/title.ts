@@ -7,13 +7,13 @@ const SCREENS: Record<string, string> = { import: "Import", sync: "Sync", ...STE
 
 export function screenName(pathname: string): string {
   if (pathname === "/") return "Projects";
-  return SCREENS[pathname.split("/")[3] ?? ""] ?? "MultiCut";
+  return SCREENS[pathname.split("/")[3] ?? ""] ?? "BoothSync";
 }
 
 /**
  * Priority: "{n} failed" > "{pct}%" while jobs run > "Ready to review" (plus "· n need attention")
  * once a sync finished and the user has not opened Sync since > "{screen}".
- * Always followed by "· {project} · MultiCut".
+ * Always followed by "· {project} · BoothSync".
  */
 export function useDocumentTitle(pathname: string, project: Project | null, jobs: Job[], stats: JobStats, attention: number) {
   const [ready, setReady] = useState(false);
@@ -31,13 +31,13 @@ export function useDocumentTitle(pathname: string, project: Project | null, jobs
   }, [onSync, pathname]);
 
   useEffect(() => {
-    const tail = [project?.name, "MultiCut"].filter(Boolean).join(" · ");
+    const tail = [project?.name, "BoothSync"].filter(Boolean).join(" · ");
     let head: string;
     if (stats.failed > 0) head = `${stats.failed} failed`;
     else if (stats.active > 0) head = `${stats.pct}%`;
     else if (ready && !onSync) head = attention > 0 ? `Ready to review · ${attention} need attention` : "Ready to review";
     else head = screenName(pathname);
-    // an address with no screen of its own (a wrong link) is just "MultiCut", never "MultiCut · MultiCut"
+    // an address with no screen of its own (a wrong link) is just "BoothSync", never "BoothSync · BoothSync"
     document.title = head === tail ? tail : `${head} · ${tail}`;
   }, [pathname, project, stats.failed, stats.active, stats.pct, ready, onSync, attention]);
 }

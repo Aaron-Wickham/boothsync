@@ -1,4 +1,4 @@
-// The starting window's one way in: main.js says what is happening ("Downloading MultiCut's engine: 120 of
+// The starting window's one way in: main.js says what is happening ("Downloading BoothSync's engine: 120 of
 // 640 MB") and how far along (a fraction, or null for the moving bar). Nothing goes back.
 "use strict";
 const { ipcRenderer } = require("electron");

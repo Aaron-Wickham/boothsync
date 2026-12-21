@@ -1,4 +1,4 @@
-/* MultiCut's website: the Booth tokens (DESIGN.md: true black, one amber, Inter), set big. Fonts from
+/* BoothSync's website: the Booth tokens (DESIGN.md: true black, one amber, Inter), set big. Fonts from
    fonts/ (Inter cut down to Latin, punctuation and arrows, ~24 KB a weight: pyftsubset, see
    docs/audit-2026-11-22.md), images from shots/ (desktop/scripts/capture-site.js takes them from the real app). Nothing loads
    from anywhere else. The one signature is the set strip: a real set's songs and drops, amber. */

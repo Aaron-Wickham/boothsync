@@ -11,10 +11,10 @@
 <div class="bar"></div>
 <main>
   <h1>Licences</h1>
-  <p class="lede">MultiCut is built with these. Thank you to their authors.</p>
+  <p class="lede">BoothSync is built with these. Thank you to their authors.</p>
   <h2>In the app</h2>
   <ul class="parts">
-    <li><span class="what">FFmpeg 9.0.2</span><span class="lic">LGPL-2.1-or-later</span><span class="who">ffmpeg and ffprobe, built by MultiCut from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its licence ships beside them in the app: MultiCut.app/Contents/Resources/bin/FFMPEG-LICENSE.txt. Built with: <code>--arch=arm64 --cc=clang --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-bzlib --disable-network --disable-doc --disable-ffplay --disable-debug --enable-static --disable-shared</code>. Source: ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz</span></li>
+    <li><span class="what">FFmpeg 9.0.2</span><span class="lic">LGPL-2.1-or-later</span><span class="who">ffmpeg and ffprobe, built by BoothSync from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its licence ships beside them in the app: BoothSync.app/Contents/Resources/bin/FFMPEG-LICENSE.txt. Built with: <code>--arch=arm64 --cc=clang --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-bzlib --disable-network --disable-doc --disable-ffplay --disable-debug --enable-static --disable-shared</code>. Source: ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz</span></li>
     <li><span class="what">libsndfile</span><span class="lic">LGPL-2.1-or-later</span><span class="who">Reads and writes audio files. A library of its own inside the soundfile 0.14.0 package, unchanged. Source: github.com/libsndfile/libsndfile</span></li>
     <li><span class="what">LAME</span><span class="lic">LGPL-2.0-or-later</span><span class="who">MP3 encoding, built into libsndfile. Used under version 2.1 of the licence, as it allows. Source: lame.sourceforge.io</span></li>
     <li><span class="what">mpg123</span><span class="lic">LGPL-2.1-only</span><span class="who">MP3 decoding, built into libsndfile. Source: www.mpg123.de</span></li>
@@ -30,12 +30,12 @@
     <li><span class="what">Inter</span><span class="lic">OFL-1.1</span><span class="who">The Inter Project Authors. The typeface of the app and the website. Source: github.com/rsms/inter</span></li>
   </ul>
   <h2 id="source-offer">LGPL parts: your rights and their source</h2>
-  <p>FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). MultiCut uses them unchanged. You may study them, change them and use your own versions in your copy of MultiCut: ffmpeg and ffprobe are separate programs in MultiCut.app/Contents/Resources/bin, and libsndfile is a separate library in the engine's folder.</p>
-  <p>Their complete source code is at the addresses listed with each. If you would rather get it from us, ask at github.com/Aaron-Wickham/multicut-releases/issues within three years of downloading MultiCut: we will send the source code of the exact versions in your copy, for no more than the cost of sending it.</p>
+  <p>FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). BoothSync uses them unchanged. You may study them, change them and use your own versions in your copy of BoothSync: ffmpeg and ffprobe are separate programs in BoothSync.app/Contents/Resources/bin, and libsndfile is a separate library in the engine's folder.</p>
+  <p>Their complete source code is at the addresses listed with each. If you would rather get it from us, ask at github.com/Aaron-Wickham/multicut-releases/issues within three years of downloading BoothSync: we will send the source code of the exact versions in your copy, for no more than the cost of sending it.</p>
   <h2>Analysis models</h2>
   <ul class="parts">
-    <li><span class="what">beat_this, checkpoint final0</span><span class="lic">MIT</span><span class="who">The beat tracker's weights, included in MultiCut. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences. Source: github.com/CPJKU/beat_this</span></li>
-    <li><span class="what">Demucs, model htdemucs</span><span class="lic">Not stated by their author</span><span class="who">The stem separation weights are not part of MultiCut: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a licence for them: &quot;The license of the weights is not clear&quot; (Demucs README). The Demucs code MultiCut runs them with is under the MIT licence (listed with the Python libraries). Source: huggingface.co/adefossez/HTDemucs</span></li>
+    <li><span class="what">beat_this, checkpoint final0</span><span class="lic">MIT</span><span class="who">The beat tracker's weights, included in BoothSync. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences. Source: github.com/CPJKU/beat_this</span></li>
+    <li><span class="what">Demucs, model htdemucs</span><span class="lic">Not stated by their author</span><span class="who">The stem separation weights are not part of BoothSync: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a licence for them: &quot;The license of the weights is not clear&quot; (Demucs README). The Demucs code BoothSync runs them with is under the MIT licence (listed with the Python libraries). Source: huggingface.co/adefossez/HTDemucs</span></li>
   </ul>
   <h2>Python libraries</h2>
   <p>The engine's libraries, from its lock file (engine/uv.lock), with the copyright holders their licences name.</p>
@@ -125,7 +125,7 @@
     <li><span class="what">scheduler 0.28.0</span><span class="lic">MIT</span><span class="who">Copyright (c) Meta Platforms, Inc. and affiliates. · react.dev</span></li>
     <li><span class="what">set-cookie-parser 2.7.3</span><span class="lic">MIT</span><span class="who">Copyright (c) 2015 Nathan Friedly (http://nfriedly.com/) · github.com/nfriedly/set-cookie-parser</span></li>
   </ul>
-  <p>Installed with the libraries above but left out of the app, because MultiCut never runs them: sphn (Apache-2.0), lameenc (LGPL-3.0-or-later).</p>
+  <p>Installed with the libraries above but left out of the app, because BoothSync never runs them: sphn (Apache-2.0), lameenc (LGPL-3.0-or-later).</p>
   <h2>Licence texts</h2>
   <p>The text of each licence named above. Where one says &quot;the copyright holders&quot;, they are the ones listed with each part.</p>
   <details><summary>BSD Zero Clause License (0BSD)</summary><pre>Copyright (c) the copyright holders

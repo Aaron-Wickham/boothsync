@@ -760,7 +760,7 @@ describe("Export panel: where the music starts and ends", () => {
     expect(set).toHaveBeenLastCalledWith("start", 0);
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
     expect(screen.getByRole("menuitem", { name: /Music ends at the master's end/ })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /Back to what MultiCut found/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Back to what BoothSync found/ })).toBeNull();
     unmount();
     render(
       <MemoryRouter>
@@ -772,7 +772,7 @@ describe("Export panel: where the music starts and ends", () => {
     await screen.findByRole("heading", { name: "Export to Premiere" });
     expect(within(panel()).getByText(/set by you/)).toBeInTheDocument();
     fireEvent.click(within(panel()).getByRole("button", { name: "Export actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Back to what MultiCut found/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Back to what BoothSync found/ }));
     expect(set).toHaveBeenLastCalledWith("start", null);
   });
 });

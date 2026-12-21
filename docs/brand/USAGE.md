@@ -1,4 +1,4 @@
-# MultiCut logo: usage
+# BoothSync logo: usage
 
 **The idea:** one frame, one cut; the right half drops a beat. It's a cut landing on the drop.
 

@@ -35,10 +35,10 @@ test("cancelling the picker does nothing", async () => {
   assert.deepEqual(calls.sent, []);
 });
 
-test("a project already in MultiCut is opened, found by its folder", async () => {
+test("a project already in BoothSync is opened, found by its folder", async () => {
   const { o, calls } = harness({
     folder: "/Volumes/Gigs/Friday/",
-    answer: { status: 409, body: { error: "already_open", detail: "Friday is already in MultiCut." } },
+    answer: { status: 409, body: { error: "already_open", detail: "Friday is already in BoothSync." } },
     list: [{ id: "p0", folder: "/elsewhere" }, { id: "p2", folder: "/volumes/gigs/friday" }],
   });
   assert.equal(await openProject(o), "p2");
@@ -46,9 +46,9 @@ test("a project already in MultiCut is opened, found by its folder", async () =>
 });
 
 test("a refusal shows the engine's own words; no engine says so", async () => {
-  const notProject = harness({ answer: { status: 400, body: { error: "not_a_project", detail: "That folder has no MultiCut project." } } });
+  const notProject = harness({ answer: { status: 400, body: { error: "not_a_project", detail: "That folder has no BoothSync project." } } });
   assert.equal(await openProject(notProject.o), null);
-  assert.deepEqual(notProject.calls.errors, ["That folder has no MultiCut project."]);
+  assert.deepEqual(notProject.calls.errors, ["That folder has no BoothSync project."]);
   assert.deepEqual(notProject.calls.sent, []);
   const gone = harness({ answer: null });
   await openProject(gone.o);

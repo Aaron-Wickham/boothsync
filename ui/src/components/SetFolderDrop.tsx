@@ -190,10 +190,10 @@ export default function SetFolderDrop({
           <span className="set-drop-icon" aria-hidden="true">
             ⇣
           </span>
-          <h2 id={titleId} title="MultiCut finds the master audio, each camera's footage and any track files, then syncs everything by itself.">
+          <h2 id={titleId} title="BoothSync finds the master audio, each camera's footage and any track files, then syncs everything by itself.">
             {reading ? "Reading the folder…" : "Drop the whole set folder"}
           </h2>
-          <p className="sr-only">MultiCut finds the master audio, each camera's footage and any track files, then syncs everything by itself.</p>
+          <p className="sr-only">BoothSync finds the master audio, each camera's footage and any track files, then syncs everything by itself.</p>
           <div className="row">
             <button type="button" className="btn primary lg" disabled={readOnly || reading} onClick={() => void choose()}>
               {reading ? "Reading…" : "Choose set folder…"}
@@ -279,7 +279,7 @@ export default function SetFolderDrop({
 function LeftOut({ plan }: { plan: FolderPlan }) {
   const parts = [
     plan.left_out.long_audio && `${plural(plan.left_out.long_audio, "long audio file")} left out`,
-    plan.left_out.unreadable && `${plural(plan.left_out.unreadable, "file")} MultiCut can't read`,
+    plan.left_out.unreadable && `${plural(plan.left_out.unreadable, "file")} BoothSync can't read`,
     plan.left_out.over_limit && `${plural(plan.left_out.over_limit, "file")} past the first 400`,
   ].filter((x): x is string => !!x);
   const skipped = plan.skipped?.length ? `Skipped: ${plan.skipped.map((s) => `${s.folder} (${s.reason})`).join(", ")}` : null;

@@ -34,7 +34,7 @@ const GLYPH = { error: "✕", warn: "▲", info: "ⓘ" } as const;
 const COLOR_CHOICES: Array<{ label: string; profile: ColorProfile | null }> = [
   { label: "GP-Log", profile: "gp_log" },
   { label: "Normal colour", profile: "standard" },
-  { label: "Let MultiCut decide", profile: null },
+  { label: "Let BoothSync decide", profile: null },
 ];
 
 export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly, checkingLut, onChanged, upsertJob, onCheckLut, onRemoved }: Props) {
@@ -293,7 +293,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, env, readOnly
             setRemoveError(null);
           }}
         >
-          MultiCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later.
+          BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later.
         </ConfirmDialog>
       )}
     </li>

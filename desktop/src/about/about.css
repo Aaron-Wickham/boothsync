@@ -1,4 +1,4 @@
-/* About MultiCut and Licences: the Booth tokens (DESIGN.md), Inter from the files beside this one. */
+/* About BoothSync and Licences: the Booth tokens (DESIGN.md), Inter from the files beside this one. */
 @font-face { font-family: "Inter"; font-weight: 400; font-display: block; src: url("fonts/Inter-Regular.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-weight: 500; font-display: block; src: url("fonts/Inter-Medium.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-weight: 600; font-display: block; src: url("fonts/Inter-SemiBold.woff2") format("woff2"); }
@@ -123,7 +123,7 @@ body.licences { user-select: text; }
 .licences a:hover { color: var(--accent); }
 .licences p { font-size: 13px; color: var(--text-muted); }
 
-/* ---- Starting MultiCut… (the window shown while the engine comes up) ---- */
+/* ---- Starting BoothSync… (the window shown while the engine comes up) ---- */
 body.starting { -webkit-app-region: drag; }
 .starting main {
   flex: 1;

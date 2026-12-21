@@ -288,11 +288,11 @@ describe("mapState", () => {
     const idle = st({ ...ready(), status: "stale" });
     expect(idle).toMatchObject({ head: "", note: { text: "Master changed.", action: "rerun" } });
   });
-  it("stale after an app update (same master): says MultiCut got better, never 'the new master'", () => {
+  it("stale after an app update (same master): says BoothSync got better, never 'the new master'", () => {
     const up = st({ ...ready(), status: "stale", stale_reason: "version", job_id: "a2", progress: 0.3 });
     expect(up).toMatchObject({
       phase: "stale",
-      staleNotice: "MultiCut got better at finding drops. Your drops and edits stay.",
+      staleNotice: "BoothSync got better at finding drops. Your drops and edits stay.",
       staleProgress: "Re-analysing…",
     });
     expect(up.note?.text).not.toMatch(/master/);
@@ -327,7 +327,7 @@ describe("mapState", () => {
       failure: { text: "Music analysis failed.", detail: "boom", action: "retry" },
     });
     expect(st({ status: "failed", code: "model_unavailable", detail: "ModelUnavailable: x" }).failure).toEqual({
-      text: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
+      text: "Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then try again.",
       detail: "ModelUnavailable: x",
       action: "retry",
     });

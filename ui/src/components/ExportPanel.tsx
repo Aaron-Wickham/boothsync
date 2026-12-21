@@ -94,7 +94,7 @@ export interface MusicEdges {
   edited: { start: boolean; end: boolean };
   /** the playhead now (master s) */
   now: () => number;
-  /** t null = back to what MultiCut found */
+  /** t null = back to what BoothSync found */
   set: (edge: "start" | "end", t: number | null) => void;
   /** why the edges can't move now; null = they can */
   off: string | null;
@@ -161,7 +161,7 @@ function usePremiere() {
   return [info, setInfo] as const;
 }
 
-/** The ⋯ menu's music edges: back to the master's own edges, or to what MultiCut found. */
+/** The ⋯ menu's music edges: back to the master's own edges, or to what BoothSync found. */
 function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuItem[] {
   if (!music || !view.music) return [];
   const [m0, m1] = view.music;
@@ -172,7 +172,7 @@ function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuIt
   ];
   if (music.edited.start || music.edited.end)
     items.push({
-      label: "Back to what MultiCut found",
+      label: "Back to what BoothSync found",
       divider: true,
       disabled: off,
       onSelect: () => {
@@ -183,7 +183,7 @@ function musicMenuItems(view: ExportView, music: MusicEdges | undefined): MenuIt
   return items;
 }
 
-/** "Music 0:12 – 33:34", then Start / End at the playhead: where MultiCut thinks the music starts and ends, which Before and After count from. */
+/** "Music 0:12 – 33:34", then Start / End at the playhead: where BoothSync thinks the music starts and ends, which Before and After count from. */
 function MusicLine({ view, music }: { view: ExportView; music: MusicEdges }) {
   const id = useId();
   if (!view.music) return null;

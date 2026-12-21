@@ -696,7 +696,7 @@ NAME_BYTES = 90  # the project name and the clip name each, in a file name: with
 
 
 def _safe_name(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "MultiCut"
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip() or "BoothSync"
 
 
 def _fit(text: str, limit: int = NAME_BYTES) -> str:

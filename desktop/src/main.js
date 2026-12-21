@@ -1,4 +1,4 @@
-// MultiCut's desktop app: starts the engine, opens the window on it, and gives the screens a few
+// BoothSync's desktop app: starts the engine, opens the window on it, and gives the screens a few
 // native features (preload.js). The screens are the same ones the browser shows (ui/dist).
 "use strict";
 const { app, BrowserWindow, dialog, ipcMain, net, Notification, screen, session, shell } = require("electron");
@@ -14,12 +14,15 @@ const { openProject } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
 const { PICK, allowPermission, menuTarget, quitQuestion, sameOrigin, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
+const { carryOver } = require("./carryover");
 const path = require("node:path");
+
+carryOver(app.getPath("appData")); // MultiCut's settings, the first time BoothSync opens: before anything writes them
 
 const DEV = !app.isPackaged;
 let win = null;
 let settingsWin = null;
-let splash = null; // "Starting MultiCut…", until the main window has something to show
+let splash = null; // "Starting BoothSync…", until the main window has something to show
 let engine = null;
 let appOrigin = null; // the engine's pages, this launch: the only ones a window shows or the handlers answer
 let quitting = false; // the app is on its way out: the engine stopping is expected
@@ -30,14 +33,14 @@ let menuState = {};
 let recent = [];
 
 if (!app.requestSingleInstanceLock()) {
-  app.quit(); // one MultiCut at a time: the second launch brings the first to the front
+  app.quit(); // one BoothSync at a time: the second launch brings the first to the front
 } else {
   app.on("second-instance", front);
   app.on("activate", front); // a click on the Dock icon
   app.whenReady().then(start);
 }
 
-/** Only MultiCut's own windows, showing the engine's pages, are answered. */
+/** Only BoothSync's own windows, showing the engine's pages, are answered. */
 function trusted(e) {
   const from = BrowserWindow.fromWebContents(e.sender);
   if (!from || (from !== win && from !== settingsWin)) return false;
@@ -126,7 +129,7 @@ function sendToPage(id, arg) {
  */
 const TOKEN = crypto.randomBytes(32).toString("hex");
 
-/** The key as a cookie for the engine's pages, before a window loads them (gone when MultiCut quits). */
+/** The key as a cookie for the engine's pages, before a window loads them (gone when BoothSync quits). */
 function keyFor(origin) {
   return session.defaultSession.cookies
     .set({ url: origin, name: "multicut_token", value: TOKEN, httpOnly: true, sameSite: "strict" })
@@ -246,7 +249,7 @@ const RELEASES_PAGE = "https://github.com/Aaron-Wickham/multicut-releases/releas
 async function whatsNew(parent = win) {
   const w = JSON.parse(fs.readFileSync(path.join(__dirname, "whatsnew.json"), "utf8"));
   const { response } = await dialog.showMessageBox(parent ?? undefined, {
-    message: `What's new in MultiCut ${app.getVersion()}`,
+    message: `What's new in BoothSync ${app.getVersion()}`,
     detail: w.items.map((x) => `• ${x}`).join("\n\n"),
     buttons: ["OK", "All Releases"],
     defaultId: 0,
@@ -277,7 +280,7 @@ function openSettings() {
   });
 }
 
-/** Only MultiCut's own pages in a window; any other link opens in the user's browser. */
+/** Only BoothSync's own pages in a window; any other link opens in the user's browser. */
 function guard(w) {
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
@@ -322,7 +325,7 @@ function saveBoundsSoon() {
   boundsTimer = setTimeout(saveBounds, 500);
 }
 
-/** Bring MultiCut's window forward (a second launch, the Dock icon), opening it again if it is gone. */
+/** Bring BoothSync's window forward (a second launch, the Dock icon), opening it again if it is gone. */
 function front() {
   if (quitting) return;
   if (win) {
@@ -348,7 +351,7 @@ function showSplash() {
     maximizable: false,
     fullscreenable: false,
     frame: false,
-    title: "MultiCut",
+    title: "BoothSync",
     backgroundColor: "#111113",
     show: false,
     webPreferences: { preload: path.join(__dirname, "about", "starting-preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
@@ -370,7 +373,7 @@ function splashStatus(text, fraction = null) {
 
 /**
  * The small installer's engine (engine.json mode "runtime"): the runtime pack in
- * ~/Library/Application Support/MultiCut/runtime/<key>/, downloaded first when it isn't there (once, and
+ * ~/Library/Application Support/BoothSync/runtime/<key>/, downloaded first when it isn't there (once, and
  * again only when an update changed the engine). A failure says why, plainly, with Try Again. Returns the
  * pack's folder, or null when the user chose Quit.
  */
@@ -391,21 +394,21 @@ async function runtimeReady(manifest) {
         },
       });
       pruneOld(root, manifest.key); // the engine an older version ran on
-      splashStatus("Starting MultiCut…");
+      splashStatus("Starting BoothSync…");
       return dir;
     } catch (err) {
       if (quitting) return null;
-      splashStatus("MultiCut couldn't get its engine.");
+      splashStatus("BoothSync couldn't get its engine.");
       const { response } = await dialog.showMessageBox(splash && !splash.isDestroyed() ? splash : undefined, {
         type: "warning",
-        message: "MultiCut couldn't download its engine",
+        message: "BoothSync couldn't download its engine",
         detail: describeFailure(err, manifest),
         buttons: ["Try Again", "Quit"],
         defaultId: 0,
         cancelId: 1,
       });
       if (response !== 0) return null;
-      splashStatus("Starting MultiCut…");
+      splashStatus("Starting BoothSync…");
     }
   }
 }
@@ -442,15 +445,15 @@ async function start() {
     quitting = true;
     allowQuit = true;
     stopped = true; // start() stopped what it had started
-    dialog.showErrorBox("MultiCut couldn't start", String(err.message || err));
+    dialog.showErrorBox("BoothSync couldn't start", String(err.message || err));
     closeSplash();
     app.quit();
     return;
   }
   if (quitting) return;
-  if (engine.shared) stopped = true; // MultiCut.command's engine: not ours to stop, and its work goes on
+  if (engine.shared) stopped = true; // BoothSync.command's engine: not ours to stop, and its work goes on
   createWindow(port);
-  // a newer MultiCut? asked once the window is up, quietly (nothing is said when there isn't one)
+  // a newer BoothSync? asked once the window is up, quietly (nothing is said when there isn't one)
   setTimeout(() => !quitting && void checkForUpdates(win, { quiet: true }), 5000);
 }
 
@@ -462,9 +465,9 @@ function createWindow(port) {
     minWidth: USUAL.minWidth,
     minHeight: USUAL.minHeight,
     backgroundColor: "#000000",
-    title: "MultiCut",
+    title: "BoothSync",
     show: false,
-    // MultiCut's own top bar is the title bar: the window buttons sit in it (html.is-app styles)
+    // BoothSync's own top bar is the title bar: the window buttons sit in it (html.is-app styles)
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 16, y: 13 },
     webPreferences: {
@@ -509,7 +512,7 @@ function onEngineExit(code, signal) {
   if (quitting) return;
   const choice = dialog.showMessageBoxSync({
     type: "error",
-    message: "MultiCut's engine stopped",
+    message: "BoothSync's engine stopped",
     detail: `It exited (${signal || code}). Your projects are saved.\n\n${engine.tail(8)}`,
     buttons: ["Restart", "Quit"],
     defaultId: 0,
@@ -533,7 +536,7 @@ function onEngineExit(code, signal) {
     quitting = true;
     allowQuit = true;
     stopped = true;
-    dialog.showErrorBox("MultiCut couldn't restart", String(err.message || err));
+    dialog.showErrorBox("BoothSync couldn't restart", String(err.message || err));
     app.quit();
   });
 }

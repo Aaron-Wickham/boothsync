@@ -25,7 +25,7 @@ async function openProject(o) {
   if (!folder) return null;
   const r = await o.post("/api/projects/open", { folder });
   if (!r) {
-    o.showError("Couldn't open that project", "MultiCut's engine isn't answering. Try again in a moment.");
+    o.showError("Couldn't open that project", "BoothSync's engine isn't answering. Try again in a moment.");
     return null;
   }
   if (r.status === 200 && r.body && typeof r.body.id === "string") {

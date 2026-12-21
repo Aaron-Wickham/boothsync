@@ -88,7 +88,7 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
       const cam = cameraLabel(projectRef.current, j);
       const what = cam ? ` for ${cam}` : "";
       if (LONG.has(j.kind) && (j.status === "done" || j.status === "failed"))
-        void desktop()?.notify(`${KIND_LABEL[j.kind]} ${j.status === "done" ? "done" : "failed"}`, projectRef.current?.name ?? "MultiCut");
+        void desktop()?.notify(`${KIND_LABEL[j.kind]} ${j.status === "done" ? "done" : "failed"}`, projectRef.current?.name ?? "BoothSync");
       if (j.status === "failed") {
         const reason = j.error?.split("\n")[0].trim();
         setMessage(`${KIND_LABEL[j.kind]} failed${what}${reason ? `: ${reason}` : ""}${reason?.endsWith(".") ? "" : "."}`);

@@ -30,7 +30,7 @@ function Pic({ p, small }: { p: ProjectSummary | undefined; small?: boolean }) {
 
 /**
  * The open project's name in the app bar opens a small card: this project (picture, one fact line,
- * Rename, Show in Finder and Remove from MultiCut…, which asks first), up to three recent others (one click to open), All projects and
+ * Rename, Show in Finder and Remove from BoothSync…, which asks first), up to three recent others (one click to open), All projects and
  * New project. Not a pick-one list. The project list loads each time the card opens.
  */
 export default function ProjectMenu({ project }: { project: Project }) {
@@ -176,7 +176,7 @@ export default function ProjectMenu({ project }: { project: Project }) {
                       setRemoving(true);
                     }}
                   >
-                    Remove from MultiCut…
+                    Remove from BoothSync…
                   </button>
                 </span>
               )}

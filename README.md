@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-horizontal-amber.svg">
-    <img src="docs/brand/lockup-horizontal-black.svg" alt="MultiCut" width="300">
+    <img src="docs/brand/lockup-horizontal-black.svg" alt="BoothSync" width="300">
   </picture>
 </p>
 
@@ -12,15 +12,15 @@
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
-MultiCut is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. Premiere Pro opens it finished. It all runs on your Mac; your footage never leaves it.
+BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. Point it at the mixer recording and every camera's files. It syncs each camera to the mixer, finds the drops in the music, and builds the multicam edit, cut on the beat with zooms into every drop, plus vertical clips for socials. Premiere Pro opens it finished. It all runs on your Mac; your footage never leaves it.
 
-<p align="center"><img src="site/shots/cameras.jpg" alt="MultiCut on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
+<p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
 
 **Website:** https://aaron-wickham.github.io/multicut-releases/
 
 ## Built for multicam DJ sets
 
-General video editors treat a DJ set like any long recording. MultiCut is built around what makes a set a set:
+General video editors treat a DJ set like any long recording. BoothSync is built around what makes a set a set:
 
 - **The mixer is the clock.** Every camera is synced to the mixer recording, drift included, even GoPros that overheated, restarted or split their files. On the test sets every check point landed within one frame.
 - **The drops are the moments.** The music is analysed (beats, bars, songs, stems) and the drops are found where the bass and kick come back. You hear each one and keep it or not.
@@ -29,7 +29,7 @@ General video editors treat a DJ set like any long recording. MultiCut is built 
 
 ## Download
 
-**[Download the latest MultiCut](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag MultiCut to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. MultiCut tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
+**[Download the latest BoothSync](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
 
@@ -47,10 +47,10 @@ A project walks through seven steps, each a tab in the app:
 | **Export** | One Premiere Pro project (FCP7 XML): the multicam cut, the master audio with an optional crowd mix from the room camera, colour matched between cameras, songs and drops as markers, plus YouTube chapters. **Open in Premiere** hands it straight over. |
 | **Clips** | Vertical 9:16 clips for socials from any drop or range, framed to follow the DJ, exported the same way. |
 
-Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only MultiCut's own windows can talk to the engine (a per-launch key).
+Under the hood: a Python engine (FastAPI) does the media work, analysis, edit and export; a React UI shows it; an Electron shell makes it a Mac app that starts and stops its own engine. Only BoothSync's own windows can talk to the engine (a per-launch key).
 
 ```
-MultiCut.app (Electron, desktop/)
+BoothSync.app (Electron, desktop/)
  ├─ window: the React UI (ui/, built to ui/dist)
  └─ engine: Python + FastAPI (engine/), on 127.0.0.1
       ingest · proxies · sync · music analysis (beat_this, Demucs) · edit · Premiere export
@@ -73,9 +73,9 @@ scripts/setup.sh     # checks the tools, installs engine and UI dependencies, do
 scripts/start.sh     # rebuilds the UI if needed, starts the engine, opens http://127.0.0.1:8765
 ```
 
-Double-clicking `MultiCut.command` in Finder does the same as `start.sh`. Engine log: `~/.setcut/engine.log`. Press `?` in the app for keyboard shortcuts.
+Double-clicking `BoothSync.command` in Finder does the same as `start.sh`. Engine log: `~/.setcut/engine.log`. Press `?` in the app for keyboard shortcuts.
 
-The Mac app: `cd desktop && npm install && npm run install-local` puts **MultiCut.app** in `~/Applications`, running this folder's engine. See [desktop/README.md](desktop/README.md) for the app, the installer and releases.
+The Mac app: `cd desktop && npm install && npm run install-local` puts **BoothSync.app** in `~/Applications`, running this folder's engine. See [desktop/README.md](desktop/README.md) for the app, the installer and releases.
 
 ### Tests
 
@@ -96,7 +96,7 @@ Test against copies, never your real projects: set `SETCUT_HOME` to a scratch fo
 | `SETCUT_NO_OPEN` | | `1`: `start.sh` doesn't open the browser |
 | `SETCUT_UI_DIST` | `ui/dist` | The built UI the engine serves |
 
-MultiCut was called SetCut. Inside, it keeps that name so existing projects and settings carry on working: the data folder `~/.setcut`, the `SETCUT_*` variables, the Python package `setcut` and the UI's `setcut:` browser-storage keys.
+BoothSync was called SetCut. Inside, it keeps that name so existing projects and settings carry on working: the data folder `~/.setcut`, the `SETCUT_*` variables, the Python package `setcut` and the UI's `setcut:` browser-storage keys.
 
 ### Where data lives
 
@@ -106,7 +106,7 @@ MultiCut was called SetCut. Inside, it keeps that name so existing projects and 
 
 ## Releases
 
-`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [multicut-releases](https://github.com/Aaron-Wickham/multicut-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own MultiCut runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
+`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [multicut-releases](https://github.com/Aaron-Wickham/multicut-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
 
 ## Project layout
 
@@ -119,11 +119,11 @@ MultiCut was called SetCut. Inside, it keeps that name so existing projects and 
 | `scripts/` | `setup.sh`, `start.sh` |
 | `docs/` | Brand kit, verification log, design specs and plans ([index](docs/README.md)) |
 | `DESIGN.md` | The design system: tokens, components, copy rules |
-| `MultiCut.command` | Finder launcher for `start.sh` |
+| `BoothSync.command` | Finder launcher for `start.sh` |
 
 ## Docs
 
-- [DESIGN.md](DESIGN.md): how MultiCut looks, moves and talks
+- [DESIGN.md](DESIGN.md): how BoothSync looks, moves and talks
 - [docs/brand/USAGE.md](docs/brand/USAGE.md): the logo, its files and rules
 - [desktop/README.md](desktop/README.md): the Mac app, installer, updates and releases
 - [docs/verification.md](docs/verification.md): what was measured on real sets

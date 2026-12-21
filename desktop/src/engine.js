@@ -1,5 +1,5 @@
 // The engine's life with the app's: started on a free port when the app opens (or an engine already
-// running from MultiCut.command is used, never a second one on the same projects), its output kept
+// running from BoothSync.command is used, never a second one on the same projects), its output kept
 // in the app's logs, stopped when the app quits: the engine and everything it started (ffmpeg), as one
 // process group.
 "use strict";
@@ -106,7 +106,7 @@ class Engine {
     this.ready = false;
     this.shared = false;
     this.child = null;
-    // an engine already on the usual port is used only if it takes this launch's key (MultiCut.command's
+    // an engine already on the usual port is used only if it takes this launch's key (BoothSync.command's
     // has none). One that refuses is a leftover or someone else's: ours starts beside it.
     const up = await healthy(BROWSER_PORT);
     const plan = enginePlan({
@@ -127,8 +127,8 @@ class Engine {
     const { cmd, args, cwd, env } = engineCommand(this.cfg, this.port);
     if (!fs.existsSync(cmd)) {
       throw new Error(this.cfg.mode === "bundled" || this.cfg.mode === "runtime"
-        ? "Part of MultiCut is missing. Download it again and replace the copy in Applications."
-        : `MultiCut's engine isn't set up at ${cmd}. Run scripts/setup.sh in the MultiCut folder.`);
+        ? "Part of BoothSync is missing. Download it again and replace the copy in Applications."
+        : `BoothSync's engine isn't set up at ${cmd}. Run scripts/setup.sh in the BoothSync folder.`);
     }
     fs.mkdirSync(path.dirname(this.logPath), { recursive: true });
     rotateLog(this.logPath);
@@ -165,7 +165,7 @@ class Engine {
     if (!(await waitHealthy(this.port, 90_000, child))) {
       const stopped = this.stopping; // the app is quitting: not a failure to report
       await this.stop();
-      const err = new Error(`MultiCut's engine didn't start.\n\n${this.tail()}`);
+      const err = new Error(`BoothSync's engine didn't start.\n\n${this.tail()}`);
       err.stopped = stopped;
       throw err;
     }

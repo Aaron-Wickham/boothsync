@@ -1,4 +1,4 @@
-// node --test test/  (npm test): About MultiCut's rows, with electron stubbed out
+// node --test test/  (npm test): About BoothSync's rows, with electron stubbed out
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");

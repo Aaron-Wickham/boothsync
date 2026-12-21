@@ -1,6 +1,6 @@
 # Verified on real sets
 
-What was measured on real recordings as each part of MultiCut was built, newest at the bottom. Sets #012 and #013 are two ~33-minute DJ sets filmed on two GoPro HERO13 Blacks. Numbers are as measured at the time; later changes are in the pull requests, not back-filled here.
+What was measured on real recordings as each part of BoothSync was built, newest at the bottom. Sets #012 and #013 are two ~33-minute DJ sets filmed on two GoPro HERO13 Blacks. Numbers are as measured at the time; later changes are in the pull requests, not back-filled here.
 
 **Set #012** (2026-11-16, Apple M5, 24 GB): 2 × GoPro HERO13 Black, 5312×2988 HEVC 8-bit 29.97 fps, ~33 min single files; master `#012 Master.wav` 48 kHz / 24-bit, 31:36.
 

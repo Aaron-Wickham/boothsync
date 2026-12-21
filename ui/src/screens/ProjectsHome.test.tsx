@@ -53,7 +53,7 @@ function renderHome() {
 beforeEach(() => {
   vi.resetAllMocks();
   engineLost.mockReturnValue(false);
-  health.mockResolvedValue({ default_project_dir: "/Users/dj/MultiCut/projects" } as Health);
+  health.mockResolvedValue({ default_project_dir: "/Users/dj/BoothSync/projects" } as Health);
 });
 
 describe("truncateMiddle", () => {
@@ -213,11 +213,11 @@ describe("ProjectsHome", () => {
     expect(await screen.findByText(/import screen/)).toBeInTheDocument();
   });
 
-  it("shows an error with Try again and the MultiCut.command hint", async () => {
+  it("shows an error with Try again and the BoothSync.command hint", async () => {
     listProjects.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     listProjects.mockResolvedValueOnce([summary({ home: home() })]);
     renderHome();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Start it with MultiCut.command");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Start it with BoothSync.command");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("region", { name: "Warehouse set" })).toBeInTheDocument();
   });
@@ -305,7 +305,7 @@ describe("New project dialog", () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
-    const where = await within(dialog).findByText("~/MultiCut/projects");
+    const where = await within(dialog).findByText("~/BoothSync/projects");
     expect(where).toHaveClass("mono");
     expect(where.closest(".new-project-where")).toHaveAttribute("title", expect.stringContaining("Put it on the drive with your footage."));
     expect(within(dialog).queryByText("Put it on the drive with your footage.")).toBeNull();
@@ -371,7 +371,7 @@ describe("New project dialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
     expect(await within(dialog).findByText("/Volumes/set")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Default" }));
-    expect(await within(dialog).findByText("~/MultiCut/projects")).toBeInTheDocument();
+    expect(await within(dialog).findByText("~/BoothSync/projects")).toBeInTheDocument();
     expect(within(dialog).queryByText("/Volumes/set")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Default" })).toBeNull();
   });
@@ -428,10 +428,10 @@ describe("New project dialog", () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     const dialog = await openDialog();
-    const where = (await within(dialog).findByText("~/MultiCut/projects")).closest(".new-project-where")!;
+    const where = (await within(dialog).findByText("~/BoothSync/projects")).closest(".new-project-where")!;
     expect(where.getAttribute("title")).not.toMatch(/Project folder:/);
     await userEvent.type(within(dialog).getByLabelText("Name"), "Friday: set");
-    expect(where).toHaveAttribute("title", expect.stringContaining("Project folder: /Users/dj/MultiCut/projects/Friday- set"));
+    expect(where).toHaveAttribute("title", expect.stringContaining("Project folder: /Users/dj/BoothSync/projects/Friday- set"));
   });
 
   it("the tooltip follows a picked save folder", async () => {
@@ -452,7 +452,7 @@ describe("New project dialog", () => {
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "There's already a MultiCut project there. Choose another folder or name.",
+      "There's already a BoothSync project there. Choose another folder or name.",
     );
   });
 
@@ -462,7 +462,7 @@ describe("New project dialog", () => {
     renderHome();
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("Name"), "X{Enter}");
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder already has a MultiCut project. Choose another.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder already has a BoothSync project. Choose another.");
   });
 
   it("creates a project in a picked save folder and navigates to import", async () => {
@@ -525,15 +525,15 @@ describe("remove, locate and open a project folder", () => {
     return screen.getByRole("menu");
   };
 
-  it("Remove from MultiCut… asks first, says the folder and footage stay, then forgets it with an Undo", async () => {
+  it("Remove from BoothSync… asks first, says the folder and footage stay, then forgets it with an Undo", async () => {
     listProjects.mockResolvedValue([summary({ home: home() }), summary({ id: "c3", name: "Other", home: home() })]);
     remove.mockResolvedValue({ ok: true, folder: "/Volumes/T7/Sets/012" });
     openFolder.mockResolvedValue({ id: "a1", name: "Warehouse set" } as Project);
     renderWithToasts();
-    const item = within(await menuOf("Warehouse set")).getByRole("menuitem", { name: "Remove from MultiCut…" });
+    const item = within(await menuOf("Warehouse set")).getByRole("menuitem", { name: "Remove from BoothSync…" });
     expect(item).toHaveClass("danger-text");
     await userEvent.click(item);
-    const dialog = screen.getByRole("dialog", { name: "Remove Warehouse set from MultiCut?" });
+    const dialog = screen.getByRole("dialog", { name: "Remove Warehouse set from BoothSync?" });
     expect(dialog).toHaveTextContent("Its folder and footage stay where they are.");
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(remove).not.toHaveBeenCalled();
@@ -551,11 +551,11 @@ describe("remove, locate and open a project folder", () => {
     listProjects.mockResolvedValue([summary({ home: home() })]);
     remove.mockRejectedValue(new ApiError(500, "boom", ""));
     renderHome();
-    await userEvent.click(within(await menuOf("Warehouse set")).getByRole("menuitem", { name: "Remove from MultiCut…" }));
+    await userEvent.click(within(await menuOf("Warehouse set")).getByRole("menuitem", { name: "Remove from BoothSync…" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(remove).not.toHaveBeenCalled();
-    await userEvent.click(within(await menuOf("Warehouse set")).getByRole("menuitem", { name: "Remove from MultiCut…" }));
+    await userEvent.click(within(await menuOf("Warehouse set")).getByRole("menuitem", { name: "Remove from BoothSync…" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't remove it. Try again.");
     expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
@@ -580,7 +580,7 @@ describe("remove, locate and open a project folder", () => {
 
   it("a missing project's card has its own Locate… button; in a browser it asks for the folder's path", async () => {
     listProjects.mockResolvedValue([gone]);
-    openFolder.mockRejectedValueOnce(new ApiError(400, "not_a_project", "That folder has no MultiCut project. Choose the folder with project.json in it."));
+    openFolder.mockRejectedValueOnce(new ApiError(400, "not_a_project", "That folder has no BoothSync project. Choose the folder with project.json in it."));
     openFolder.mockResolvedValue({ id: "b2", name: "Rooftop" } as Project);
     renderHome();
     const card = (await screen.findByText("Rooftop", { selector: ".card-name" })).closest(".card") as HTMLElement;
@@ -593,7 +593,7 @@ describe("remove, locate and open a project folder", () => {
     expect(dialog.querySelector("select")).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Project folder"), "'/Volumes/T9/My\\ Sets/011'");
     await userEvent.click(locate);
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder has no MultiCut project.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That folder has no BoothSync project.");
     expect(openFolder).toHaveBeenCalledWith("/Volumes/T9/My Sets/011");
     await userEvent.click(within(dialog).getByRole("button", { name: "Locate" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -616,11 +616,11 @@ describe("remove, locate and open a project folder", () => {
     asApp();
     listProjects.mockResolvedValue([summary({ home: home() })]);
     pick.mockResolvedValue({ paths: ["/Volumes/T7/Photos"] });
-    openFolder.mockRejectedValue(new ApiError(400, "not_a_project", "That folder has no MultiCut project. Choose the folder with project.json in it."));
+    openFolder.mockRejectedValue(new ApiError(400, "not_a_project", "That folder has no BoothSync project. Choose the folder with project.json in it."));
     renderHome();
     await userEvent.click(await screen.findByRole("button", { name: "Open project…" }));
     const dialog = await screen.findByRole("dialog", { name: "Open a project folder" });
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("That folder has no MultiCut project.");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("That folder has no BoothSync project.");
     expect(within(dialog).getByLabelText("Project folder")).toHaveValue("/Volumes/T7/Photos");
     pick.mockResolvedValue({ paths: [] }); // cancelled: nothing changes
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));

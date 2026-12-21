@@ -1072,7 +1072,7 @@ describe("Sync review: review fixes", () => {
     await userEvent.keyboard("{ArrowRight}{ArrowLeft}");
     await userEvent.click(within(inspector()).getByRole("button", { name: "These line up" }));
     const dialog = screen.getByRole("dialog", { name: "Line up Cam 1 by hand?" });
-    expect(dialog).toHaveTextContent(/The camera will start .* the master\. This replaces MultiCut's sync for this recording\. Sync it again to get that back\./);
+    expect(dialog).toHaveTextContent(/The camera will start .* the master\. This replaces BoothSync's sync for this recording\. Sync it again to get that back\./);
     expect(dialog).not.toHaveTextContent(/\d:\d\d:\d\d\.\d{3}|offset/i);
     expect(a.setManualOffset).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Line up by hand" }));
@@ -1089,7 +1089,7 @@ describe("Sync review: review fixes", () => {
     await userEvent.type(input, "-0:01:04.000");
     await userEvent.click(screen.getByRole("button", { name: "Set offset" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("This replaces MultiCut's sync for this recording. Sync it again to get that back.");
+    expect(dialog).toHaveTextContent("This replaces BoothSync's sync for this recording. Sync it again to get that back.");
     expect(a.setManualOffset).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Set offset" }));
     expect(a.setManualOffset).toHaveBeenCalledWith("p1", "r1", -64);

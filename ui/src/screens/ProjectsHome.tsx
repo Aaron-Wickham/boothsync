@@ -237,7 +237,7 @@ export default function ProjectsHome() {
           () => toast("Couldn't copy the path."),
         ),
     },
-    { label: "Remove from MultiCut…", danger: true, divider: true, onSelect: () => setRemoving(p) },
+    { label: "Remove from BoothSync…", danger: true, divider: true, onSelect: () => setRemoving(p) },
   ];
   const onContext = (p: ProjectSummary) => (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -256,7 +256,7 @@ export default function ProjectsHome() {
     </Link>
   );
 
-  // no projects yet (a first launch): one screen that says what MultiCut needs, and starts from the set folder
+  // no projects yet (a first launch): one screen that says what BoothSync needs, and starts from the set folder
   const folderDialog = opening && (
     <OpenFolderDialog key={opening.locate?.id ?? "open"} {...opening} onClose={() => setOpening(null)} onOpened={(p) => opened(p, opening.locate)} />
   );
@@ -299,7 +299,7 @@ export default function ProjectsHome() {
             <span className="dot" aria-hidden="true" />
             {lost ? "Can't reach the engine" : "Engine running"}
           </span>
-          {version && <span className="muted mono">MultiCut {version}</span>}
+          {version && <span className="muted mono">BoothSync {version}</span>}
         </div>
       </nav>
 
@@ -422,7 +422,7 @@ export default function ProjectsHome() {
                     {folderMissing(p) && (
                       // not dimmed with the card: Locate… is the one thing to do here
                       <span className="row card-locate">
-                        <button type="button" className="btn sm" disabled={lost} title="Moved or renamed the folder? Point MultiCut at it." onClick={() => void openFolder(p)}>
+                        <button type="button" className="btn sm" disabled={lost} title="Moved or renamed the folder? Point BoothSync at it." onClick={() => void openFolder(p)}>
                           Locate…
                         </button>
                       </span>
@@ -459,7 +459,7 @@ export default function ProjectsHome() {
 }
 
 /**
- * "Remove from MultiCut…": the project leaves the list and nothing else happens (its folder,
+ * "Remove from BoothSync…": the project leaves the list and nothing else happens (its folder,
  * footage and exports stay; opening the folder brings it back). Also used by the app bar's project card.
  */
 export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: { id: string; name: string }; onClose: () => void; onRemoved: (folder: string) => void }) {
@@ -476,7 +476,7 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
     }
   }
   return (
-    <ConfirmDialog title={`Remove ${project.name} from MultiCut?`} confirmLabel="Remove" busyLabel="Removing…" busy={busy} error={error} onConfirm={() => void confirm()} onCancel={onClose}>
+    <ConfirmDialog title={`Remove ${project.name} from BoothSync?`} confirmLabel="Remove" busyLabel="Removing…" busy={busy} error={error} onConfirm={() => void confirm()} onCancel={onClose}>
       Its folder and footage stay where they are.
     </ConfirmDialog>
   );
@@ -795,7 +795,7 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
     <main className="welcome">
       <div className="welcome-head">
         <h1>Make your first edit</h1>
-        <p className="muted">Point MultiCut at the folder from one set.</p>
+        <p className="muted">Point BoothSync at the folder from one set.</p>
       </div>
       <div
         className={`welcome-drop${over ? " over" : ""}`}
@@ -851,7 +851,7 @@ function Welcome({ lost, onEmpty, onOpen, emptyRef }: { lost: boolean; onEmpty: 
         <button ref={emptyRef} type="button" className="btn ghost sm" disabled={lost} aria-keyshortcuts="N" onClick={onEmpty}>
           Start an empty project instead
         </button>
-        <button type="button" className="btn ghost sm" disabled={lost} title="A MultiCut project that's already on this Mac or a drive" onClick={onOpen}>
+        <button type="button" className="btn ghost sm" disabled={lost} title="A BoothSync project that's already on this Mac or a drive" onClick={onOpen}>
           Open a project folder…
         </button>
         {lost ? (

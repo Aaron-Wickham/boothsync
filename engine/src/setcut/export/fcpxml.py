@@ -130,7 +130,7 @@ def _format_id(rate: Rate, w: int, h: int, formats: dict) -> str:
     return formats[key]
 
 
-def write_fcpxml(sequences: list[ExportSequence], event: str = "MultiCut Export") -> str:
+def write_fcpxml(sequences: list[ExportSequence], event: str = "BoothSync Export") -> str:
     root = ET.Element("fcpxml", version=VERSION)
     resources = ET.SubElement(root, "resources")
     formats: dict[tuple, str] = {}
@@ -166,7 +166,7 @@ def write_fcpxml(sequences: list[ExportSequence], event: str = "MultiCut Export"
         sq = ET.SubElement(project, "sequence", format=fmt, duration=rt(seq.duration, seq.rate), tcStart="0s",
                            tcFormat="DF" if df else "NDF", audioLayout="stereo", audioRate="48k")
         spine = ET.SubElement(sq, "spine")
-        gap = ET.SubElement(spine, "gap", name="MultiCut", offset="0s", start="0s",
+        gap = ET.SubElement(spine, "gap", name="BoothSync", offset="0s", start="0s",
                             duration=rt(seq.duration, seq.rate))
         for i, track in enumerate(seq.video):
             for it in sorted(track, key=lambda x: x.start):

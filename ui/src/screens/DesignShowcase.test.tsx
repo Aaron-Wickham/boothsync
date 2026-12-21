@@ -41,7 +41,7 @@ describe("/_design showcase", () => {
     expect(screen.queryAllByRole("spinbutton")).toHaveLength(0);
     expect(screen.getAllByRole("tab").length).toBeGreaterThan(1);
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("img", { name: /multicut/i }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("img", { name: /boothsync/i }).length).toBeGreaterThanOrEqual(2);
   });
 
   it("tiles are a radiogroup with nothing lit until one is chosen", async () => {

@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import Logo from "./Logo";
 
 describe("Logo", () => {
-  it("is an img named MultiCut, 22 high by default", () => {
+  it("is an img named BoothSync, 22 high by default", () => {
     render(<Logo />);
-    const svg = screen.getByRole("img", { name: "MultiCut" });
+    const svg = screen.getByRole("img", { name: "BoothSync" });
     expect(svg).toHaveAttribute("height", "22");
   });
 
@@ -19,7 +19,7 @@ describe("Logo", () => {
 
   it("renders only the mark for variant=mark", () => {
     const { container } = render(<Logo variant="mark" height={16} />);
-    expect(screen.getByRole("img", { name: "MultiCut" })).toHaveAttribute("height", "16");
+    expect(screen.getByRole("img", { name: "BoothSync" })).toHaveAttribute("height", "16");
     const groups = container.querySelectorAll("g");
     expect(groups).toHaveLength(1);
     expect((groups[0] as SVGGElement).style.fill).toBe("var(--accent)");

@@ -1,10 +1,10 @@
-// Is there a newer MultiCut? On launch (quietly) and from Help › Check for Updates… the app reads a small
+// Is there a newer BoothSync? On launch (quietly) and from Help › Check for Updates… the app reads a small
 // release feed and, when a newer version is out, offers to open its download page. It never downloads or
 // installs anything itself: replacing the app is the user's (drag the new one to Applications).
 //
-// The feed is a public JSON file: {"version": "0.2.0", "url": "https://…/MultiCut-0.2.0-arm64.dmg", "notes": "…"}.
+// The feed is a public JSON file: {"version": "0.2.0", "url": "https://…/BoothSync-0.2.0-arm64.dmg", "notes": "…"}.
 // Its address is package.json "updateFeed" (or MULTICUT_UPDATE_FEED); empty: no checking at all. Both the
-// feed and the download it names must be https addresses in MultiCut's releases repo on GitHub.
+// feed and the download it names must be https addresses in BoothSync's releases repo on GitHub.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -36,7 +36,7 @@ function compareVersions(a, b) {
 }
 
 /**
- * The feed's answer, when it names a newer version whose download is in MultiCut's releases on GitHub
+ * The feed's answer, when it names a newer version whose download is in BoothSync's releases on GitHub
  * (https, that host, that repo: a feed can't send anyone anywhere else); else null.
  */
 function newer(feed, current) {
@@ -65,7 +65,7 @@ async function readFeed() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    if (!releasesUrl(FEED)) return null; // only ever MultiCut's releases
+    if (!releasesUrl(FEED)) return null; // only ever BoothSync's releases
     const res = await net.fetch(FEED, { signal: ctl.signal, cache: "no-cache" });
     return res.ok ? await res.json() : null;
   } catch {
@@ -76,7 +76,7 @@ async function readFeed() {
 }
 
 /**
- * The app's name now, from the feed: "BoothSync" once MultiCut is renamed (the feed's "product"), else null.
+ * The app's name now, from the feed: "BoothSync" once BoothSync is renamed (the feed's "product"), else null.
  * Only a plain name of letters, digits and spaces is shown.
  */
 function renamedTo(feed, current) {
@@ -91,11 +91,11 @@ function renamedTo(feed, current) {
 async function checkForUpdates(win, { quiet }) {
   if (selfUpdating()) {
     // this Mac's own copy runs from a copy of main the auto-release keeps current (scripts/auto-release.sh)
-    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: `MultiCut ${app.getVersion()} updates itself from main.`, detail: "New versions arrive within 15 minutes of being merged, once MultiCut is closed.", buttons: ["OK"] });
+    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: `BoothSync ${app.getVersion()} updates itself from main.`, detail: "New versions arrive within 15 minutes of being merged, once BoothSync is closed.", buttons: ["OK"] });
     return;
   }
   if (!FEED) {
-    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: "Update checks aren't set up for this copy of MultiCut.", buttons: ["OK"] });
+    if (!quiet) await dialog.showMessageBox(win, { type: "info", message: "Update checks aren't set up for this copy of BoothSync.", buttons: ["OK"] });
     return;
   }
   const feed = await readFeed();
@@ -104,7 +104,7 @@ async function checkForUpdates(win, { quiet }) {
     if (!quiet) {
       await dialog.showMessageBox(win, {
         type: "info",
-        message: feed ? `MultiCut ${app.getVersion()} is the latest version.` : "Couldn't check for updates. Try again later.",
+        message: feed ? `BoothSync ${app.getVersion()} is the latest version.` : "Couldn't check for updates. Try again later.",
         buttons: ["OK"],
       });
     }
@@ -114,9 +114,9 @@ async function checkForUpdates(win, { quiet }) {
   const product = renamedTo(update, app.getName());
   const { response } = await dialog.showMessageBox(win, {
     type: "info",
-    message: product ? `MultiCut is now ${product}` : `MultiCut ${update.version} is out`,
+    message: product ? `${app.getName()} is now ${product}` : `BoothSync ${update.version} is out`,
     detail: (product
-      ? [update.notes, `${product} ${update.version} is the next version of MultiCut. Download it and drag it to Applications. Your projects come with it. Once it opens them, you can delete MultiCut.`]
+      ? [update.notes, `${product} ${update.version} is the next version of ${app.getName()}. Download it and drag it to Applications. Your projects come with it. Once it opens them, you can delete ${app.getName()}.`]
       : [update.notes, `You have ${app.getVersion()}. Download it, then drag it to Applications to replace this one. Your projects stay as they are.`])
       .filter(Boolean)
       .join("\n\n"),

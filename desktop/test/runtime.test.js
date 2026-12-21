@@ -60,7 +60,7 @@ function fakeFetch(body, { status = 200, fail = null, length = true } = {}) {
 
 const manifest = (buf, key = KEY) => ({ key, url: URL_OF(key), sha256: sha(buf), size: buf.length });
 
-test("only a pack in MultiCut's releases, with a key and a SHA-256, is accepted", () => {
+test("only a pack in BoothSync's releases, with a key and a SHA-256, is accepted", () => {
   const good = { key: KEY, url: URL_OF(KEY), sha256: "a".repeat(64), size: 10 };
   assert.deepEqual(rt.checkManifest(good), good);
   for (const bad of [null, { ...good, key: "../x" }, { ...good, sha256: "abc" }, { ...good, url: "https://example.com/x.tar.gz" }, { ...good, url: URL_OF(KEY).replace("https", "http") }]) {
@@ -140,8 +140,8 @@ test("a new key downloads its own pack; older packs and leftovers are removed, n
 });
 
 test("the starting window's words", () => {
-  assert.deepEqual(rt.progressText({ phase: "download", received: 120e6, total: 640e6 }), { text: "Downloading MultiCut's engine: 120 of 640 MB", fraction: 0.1875 });
-  assert.deepEqual(rt.progressText({ phase: "download", received: 5e6, total: null }), { text: "Downloading MultiCut's engine: 5 MB", fraction: null });
+  assert.deepEqual(rt.progressText({ phase: "download", received: 120e6, total: 640e6 }), { text: "Downloading BoothSync's engine: 120 of 640 MB", fraction: 0.1875 });
+  assert.deepEqual(rt.progressText({ phase: "download", received: 5e6, total: null }), { text: "Downloading BoothSync's engine: 5 MB", fraction: null });
   assert.equal(rt.progressText({ phase: "unpack" }).fraction, null);
 });
 

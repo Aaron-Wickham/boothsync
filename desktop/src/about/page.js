@@ -1,4 +1,4 @@
-// About MultiCut's page: fills in the version and the engine's rows, and hands the buttons to the app
+// About BoothSync's page: fills in the version and the engine's rows, and hands the buttons to the app
 // (window.about, from preload.js).
 "use strict";
 (() => {

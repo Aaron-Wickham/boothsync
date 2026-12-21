@@ -14,7 +14,7 @@ import { ToastProvider } from "./ui/Toast";
 // Dev-only: `import.meta.env.DEV` is false in production, so the page and this import are dropped from the bundle.
 const DesignShowcase = import.meta.env.DEV ? lazy(() => import("./screens/DesignShowcase")) : null;
 
-/** Any address MultiCut has no screen for. */
+/** Any address BoothSync has no screen for. */
 function NotFound() {
   return (
     <main className="screen">

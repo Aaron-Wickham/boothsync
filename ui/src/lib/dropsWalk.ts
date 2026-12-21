@@ -1,5 +1,5 @@
 /**
- * The Drops step's walk through the analysis (Phase 4a, calls 3 and 4): the drops MultiCut found (to
+ * The Drops step's walk through the analysis (Phase 4a, calls 3 and 4): the drops BoothSync found (to
  * confirm), its unsure guesses (Maybe: make it a drop or not), and the counts the strip and the step
  * bar show. Pure helpers over the effective analysis.
  */
@@ -12,7 +12,7 @@ export interface DropsProgress {
   found: number;
   /** of those, confirmed by ear */
   confirmed: number;
-  /** MultiCut's unsure guesses: possible drops (dismissed ones too) and the ones made a drop */
+  /** BoothSync's unsure guesses: possible drops (dismissed ones too) and the ones made a drop */
   maybe: number;
   /** possible drops not yet answered (not dismissed) */
   maybeLeft: number;
@@ -46,7 +46,7 @@ export function likelihood(d: EffectiveDrop): Likelihood | null {
   if (d.score === undefined || d.score === null) return null;
   return d.score >= LIKELY ? "Likely a drop" : d.score < UNLIKELY ? "Unlikely" : "Could be";
 }
-/** What MultiCut heard there, in a few words (the sound, not the verdict). */
+/** What BoothSync heard there, in a few words (the sound, not the verdict). */
 export const likelihoodWhy = (d: EffectiveDrop) =>
   d.kind === "full" ? "the kick and bass come back" : d.kind === "bass_only" ? "the bass comes back, the kick doesn't" : "the kick comes back, the bass doesn't";
 
@@ -63,7 +63,7 @@ export function dropsProgress(a: Drops): DropsProgress {
 export const dropsTodo = (p: DropsProgress) => p.found - p.confirmed;
 
 /**
- * Suggestions, for after every drop is checked: the possible drops nobody has said no to (MultiCut's
+ * Suggestions, for after every drop is checked: the possible drops nobody has said no to (BoothSync's
  * unsure guesses, and the ones a track's file passed over), most likely first. A possible drop the
  * user said isn't one is not offered again.
  */
@@ -85,7 +85,7 @@ export function openSuggestions(a: Drops): { t: number; drop: EffectiveDrop | nu
   return [...possible.filter((p) => !isUnlikely(p)), ...jumps, ...low];
 }
 
-/** A suggestion MultiCut thinks unlikely (a possible drop scored under UNLIKELY; never a bass jump). */
+/** A suggestion BoothSync thinks unlikely (a possible drop scored under UNLIKELY; never a bass jump). */
 export const isUnlikely = (sg: { drop: EffectiveDrop | null }) => !!sg.drop && likelihood(sg.drop) === "Unlikely";
 
 /** The next index from `i` in `dir`, wrapping; -1 on an empty list. */
@@ -108,7 +108,7 @@ export function nextUnconfirmed(list: readonly EffectiveDrop[], i: number): numb
 /** "Maybe {i} of {maybe}": the answered ones count first, so the number moves on as you check. */
 export const maybePosition = (p: Pick<DropsProgress, "maybe" | "maybeLeft">, index: number) => p.maybe - p.maybeLeft + index + 1;
 
-/** MultiCut isn't sure of this drop (the map's unsure flags). */
+/** BoothSync isn't sure of this drop (the map's unsure flags). */
 const unsure = (d: EffectiveDrop) => d.off_downbeat || !d.timed || d.beat_unsure || d.phase_contested;
 
 export type DropStatus = "Confirmed" | "Needs a listen" | "Found";
@@ -119,7 +119,7 @@ export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Conf
 export function unsureChip(d: EffectiveDrop): string | null {
   if (d.confirmed) return null;
   if (d.beat_unsure) return "Not sure: the beat is unclear just before it";
-  if (!d.timed) return "Not sure: MultiCut's timing is a guess";
+  if (!d.timed) return "Not sure: BoothSync's timing is a guess";
   return null;
 }
 

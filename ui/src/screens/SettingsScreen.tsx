@@ -1,5 +1,5 @@
 /**
- * Settings (the desktop app's MultiCut › Settings…, its own window; /settings in a browser too):
+ * Settings (the desktop app's BoothSync › Settings…, its own window; /settings in a browser too):
  * what new projects start from, the SoundCloud connection, where projects live, the engine. One row per setting.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
@@ -41,7 +41,7 @@ export default function SettingsScreen() {
   }, []);
 
   useEffect(() => {
-    document.title = "Settings · MultiCut";
+    document.title = "Settings · BoothSync";
     api.getDefaults().then(setD, (e) => setError(describeError(e, "Couldn't read the settings.")));
     checkHealth();
     checkSc();
@@ -156,7 +156,7 @@ export default function SettingsScreen() {
       </section>
 
       {(version || ffmpeg) && (
-        <p className="muted settings-foot">{[version && `MultiCut ${version}`, ffmpeg && `ffmpeg ${ffmpeg}`].filter(Boolean).join(" · ")}</p>
+        <p className="muted settings-foot">{[version && `BoothSync ${version}`, ffmpeg && `ffmpeg ${ffmpeg}`].filter(Boolean).join(" · ")}</p>
       )}
     </main>
   );
@@ -178,7 +178,7 @@ function CheckFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
 }
 
 /**
- * Settings › Music (app-wide): the music folder MultiCut looks in for the tracks a set played, learning from
+ * Settings › Music (app-wide): the music folder BoothSync looks in for the tracks a set played, learning from
  * your drop answers, and the online song lookup (AcoustID: off until you enter your own key).
  */
 export function MusicCard() {
@@ -295,7 +295,7 @@ export function MusicCard() {
             ) : (
               <span className="grow muted">None yet</span>
             )}
-            <button type="button" className="btn" disabled={busy} title="Where your tracks are: MultiCut finds the ones a set played. Files are only read." onClick={() => (app ? void chooseFolder() : setEditFolder(true))}>
+            <button type="button" className="btn" disabled={busy} title="Where your tracks are: BoothSync finds the ones a set played. Files are only read." onClick={() => (app ? void chooseFolder() : setEditFolder(true))}>
               {app ? "Choose…" : "Change…"}
             </button>
           </>

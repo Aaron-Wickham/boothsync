@@ -43,7 +43,7 @@ describe("Settings", () => {
     expect(screen.getByText("Ready · Apple GPU")).toBeInTheDocument();
     expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
     expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
-    expect(document.title).toBe("Settings · MultiCut");
+    expect(document.title).toBe("Settings · BoothSync");
   });
 
   it("a check that fails says so on its row, with Try again (never a blank row)", async () => {

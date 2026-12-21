@@ -160,11 +160,11 @@ type Answered = { t: number; label: "Added" | "Not a drop" };
 
 /** How likely, as 1–3 filled dots (a bass jump: none). */
 const dotsOf = (d: EffectiveDrop | null) => (!d ? 0 : (d.score ?? 0) >= LIKELY ? 3 : (d.score ?? 0) >= UNLIKELY ? 2 : 1);
-/** The open suggestion's one line: how likely, and what MultiCut heard. */
+/** The open suggestion's one line: how likely, and what BoothSync heard. */
 const whyOf = (sg: Suggestion) => (sg.drop ? `${likelihood(sg.drop) ?? "Maybe a drop"} · ${likelihoodWhy(sg.drop)}` : "Bass jumps here");
 
 /**
- * The Drops step: first every drop MultiCut found gets a yes (kept, confirmed) or a no (removed);
+ * The Drops step: first every drop BoothSync found gets a yes (kept, confirmed) or a no (removed);
  * then, with all of them checked, the suggestions to add any it missed, and Mark drop (D).
  */
 function DropsPanel(props: Props) {

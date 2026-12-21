@@ -144,7 +144,7 @@ function noteChange(url: string): () => void {
 
 const removedListeners = new Set<(projectId: string) => void>();
 /**
- * Call `fn` with a project's id once the engine has removed it from MultiCut (a `DELETE` of the project
+ * Call `fn` with a project's id once the engine has removed it from BoothSync (a `DELETE` of the project
  * itself that succeeded), whoever asked. For dropping what this Mac remembers about it. Returns a
  * function that stops listening.
  */
@@ -486,7 +486,7 @@ import type { RemovedProject, RemovedTracklist } from "./types";
  */
 export const openProjectFolder = (folder: string) => request<Project>("POST", "/api/projects/open", { folder });
 
-/** Remove a project from MultiCut's list only: its folder, footage and exports are not touched. */
+/** Remove a project from BoothSync's list only: its folder, footage and exports are not touched. */
 export const removeProject = (id: string) => request<RemovedProject>("DELETE", base(id));
 
 /** Remove the tracklist, getting it back as it was: what `restoreTracklist` takes to undo it. */
