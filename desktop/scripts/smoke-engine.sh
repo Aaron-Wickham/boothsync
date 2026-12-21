@@ -2,21 +2,21 @@
 # Does the frozen engine start? Runs build/engine/boothsync-engine (or the engine given as $1) the way the
 # shared app does: its own ffmpeg first on the PATH, a spare port, and a scratch BOOTHSYNC_HOME (never
 # ~/.boothsync). First `boothsync-engine --self-test` (the analysis libraries import, the stem model's
-# first-use download is pinned to a revision and checksums, and build/models, or $MULTICUT_SMOKE_MODELS,
+# first-use download is pinned to a revision and checksums, and build/models, or $BOOTHSYNC_SMOKE_MODELS,
 # holds the beat tracker's checkpoint with a readable index and none of the stem model, which is never
 # shipped: it prints OK). Then the engine itself:
 # asks /api/health, checks the answer, stops the engine. Exit 0 only when:
 #   - the self-test printed OK and exited 0;
-#   - the engine answered within MULTICUT_SMOKE_WAIT seconds (default 120: a cold start imports PyTorch);
+#   - the engine answered within BOOTHSYNC_SMOKE_WAIT seconds (default 120: a cold start imports PyTorch);
 #   - "ok" is true, ffmpeg and ffprobe were found, and the analysis libraries are all there;
 #   - PyTorch itself imported (the engine logs "torch unavailable" when it didn't: the one sign that a
 #     part the spec leaves out, engine/packaging/boothsync-engine.spec, was needed after all).
 # `npm run dist` runs it right after the freeze, so a broken engine never reaches the installer.
-#   MULTICUT_SMOKE_PORT: the port to use (default: a free one).
+#   BOOTHSYNC_SMOKE_PORT: the port to use (default: a free one).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ENGINE="${1:-$HERE/build/engine/boothsync-engine}"
-WAIT="${MULTICUT_SMOKE_WAIT:-120}"
+WAIT="${BOOTHSYNC_SMOKE_WAIT:-120}"
 [[ -x "$ENGINE" ]] || { echo "smoke test: no engine at $ENGINE (run scripts/build-engine.sh)" >&2; exit 1; }
 
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/boothsync-smoke.XXXXXX")"
@@ -32,7 +32,7 @@ cleanup() {
 trap cleanup EXIT
 
 # the libraries and the weights, before anything is served
-MODELS="${MULTICUT_SMOKE_MODELS:-$HERE/build/models}"
+MODELS="${BOOTHSYNC_SMOKE_MODELS:-$HERE/build/models}"
 MODEL_ARGS=()
 [[ -d "$MODELS" ]] && MODEL_ARGS=(--models "$MODELS")
 if ! selftest="$(PATH="$HERE/build/bin:/usr/bin:/bin:/usr/sbin:/sbin" BOOTHSYNC_HOME="$SCRATCH/home" \
@@ -43,7 +43,7 @@ if ! selftest="$(PATH="$HERE/build/bin:/usr/bin:/bin:/usr/sbin:/sbin" BOOTHSYNC_
 fi
 echo "self-test passed$([[ ${#MODEL_ARGS[@]} -gt 0 ]] && echo " (weights in $MODELS)")"
 
-PORT="${MULTICUT_SMOKE_PORT:-$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')}"
+PORT="${BOOTHSYNC_SMOKE_PORT:-$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')}"
 URL="http://127.0.0.1:$PORT/api/health"
 mkdir -p "$SCRATCH/home"
 

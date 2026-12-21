@@ -3,7 +3,7 @@
 # (scripts/setup-auto-release.sh); `npm run auto-release` runs it now (`-- --force` builds again).
 #
 #   1. The shared installer. When main has moved since the last release, and the last release is at
-#      least a day old (see "One release a day" below), a clean copy of main (~/.multicut/build) is
+#      least a day old (see "One release a day" below), a clean copy of main (~/.boothsync-release/build) is
 #      tested (engine, UI and desktop suites), builds the .dmg numbered 0.1.<commits on main>, starts the
 #      frozen engine once to see that it answers (scripts/smoke-engine.sh, inside `npm run dist`) and only
 #      then publishes it, with latest.json, as a release of the public repo below. Every shared copy's
@@ -12,16 +12,16 @@
 #      was built from, and the notes are the app's What's New (src/whatsnew.json, written into the build):
 #      one set of notes, three places (scripts/release-notes.js). The download page (site/) is published
 #      from the releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it,
-#      and its product images taken from this release's app on a copy of a real set (~/.multicut/demo,
+#      and its product images taken from this release's app on a copy of a real set (~/.boothsync-release/demo,
 #      made by setup-auto-release.sh --demo; scripts/capture-site.js) when the screens changed.
 #   2. This Mac's BoothSync. ~/Applications/BoothSync.app runs from its own clean copy of main
-#      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
+#      (~/.boothsync-release/app), never from the folder code is written in, so it never runs half-done work.
 #      That copy moves to the new main only while BoothSync is closed: replacing the code under a
 #      running engine would break it mid-session.
 #
 # One release a day. The app isn't signed by Apple yet, so everyone who updates has to allow the new copy
 # once (System Settings › Open Anyway). A release per merge would ask that of them several times a day:
-# so a release goes out only when the last one is MULTICUT_RELEASE_EVERY_HOURS old (default 24). Merges
+# so a release goes out only when the last one is BOOTHSYNC_RELEASE_EVERY_HOURS old (default 24). Merges
 # in between wait and go out together, with all their notes. `--force` releases now.
 #
 # What stops a release: a failing test, a build that fails, an engine that doesn't start. That commit is
@@ -32,7 +32,7 @@
 # own state (state/source-released, state/site-published): one that didn't go through is tried again on
 # every run until it does, without building anything again.
 #
-# The small installer (not yet the default). With MULTICUT_RUNTIME_PACK=1 the release is built with
+# The small installer (not yet the default). With BOOTHSYNC_RUNTIME_PACK=1 the release is built with
 # `npm run dist:runtime`: an installer of the app and its screens only, whose engine, ffmpeg and models are
 # the runtime pack (scripts/runtime-pack.js, src/runtime.js), published once per engine key as its own
 # release here (tag runtime-<key>, never marked latest). A release whose engine key is already published
@@ -52,16 +52,16 @@ RELEASES="Aaron-Wickham/boothsync-releases"  # public: the installers people dow
 # end the redirect, and with it every older copy's update check.
 FEED_DOWNLOADS="Aaron-Wickham/multicut-releases"
 SOURCE="Aaron-Wickham/boothsync"              # private: the same release, tagged on the commit it was built from
-ROOT="$HOME/.multicut"
+ROOT="$HOME/.boothsync-release"
 BUILD="$ROOT/build"
 APPDIR="$ROOT/app"
 PAGES="$ROOT/pages"   # a clone of the releases repo: its docs/ is the download page (GitHub Pages)
 STATE="$ROOT/state"
 LOG="$ROOT/auto-release.log"
 LOG_MAX_BYTES=5000000                                   # then it becomes auto-release.log.1 (one is kept)
-RELEASE_EVERY_HOURS="${MULTICUT_RELEASE_EVERY_HOURS:-24}"
-CAPTURE_PORT="${MULTICUT_CAPTURE_PORT:-8798}"          # the demo engine the website's images are taken from
-SITE_FEED="${MULTICUT_SITE_FEED:-https://aaron-wickham.github.io/boothsync-releases/latest.json}"  # the page's own copy
+RELEASE_EVERY_HOURS="${BOOTHSYNC_RELEASE_EVERY_HOURS:-${MULTICUT_RELEASE_EVERY_HOURS:-24}}"
+CAPTURE_PORT="${BOOTHSYNC_CAPTURE_PORT:-${MULTICUT_CAPTURE_PORT:-8798}}"          # the demo engine the website's images are taken from
+SITE_FEED="${BOOTHSYNC_SITE_FEED:-https://aaron-wickham.github.io/boothsync-releases/latest.json}"  # the page's own copy
 FORCE="${1:-}"
 CAPTURE_EPID=""
 STEP=""
@@ -214,7 +214,7 @@ upload_release() {
     "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
 }
 
-# The runtime pack (MULTICUT_RUNTIME_PACK=1): when runtime-$RUNTIME_KEY is already a release, its
+# The runtime pack (BOOTHSYNC_RUNTIME_PACK=1): when runtime-$RUNTIME_KEY is already a release, its
 # runtime.json goes where `runtime-pack.js pack` looks, so this build points at that archive and makes none.
 fetch_runtime_manifest() {
   local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY"
@@ -251,7 +251,7 @@ build_release() {
   cp "$notes_json" "$BUILD/desktop/src/whatsnew.json" || return 1
   notes_line=$(node -e 'const n=require(process.argv[1]); console.log(n.items.join("; ").slice(0, 300))' "$notes_json") || return 1
   NOTES_MD=$(node -e 'const n=require(process.argv[1]); console.log(n.items.map((x) => "- " + x).join("\n"))' "$notes_json") || return 1
-  if [[ "${MULTICUT_RUNTIME_PACK:-}" == "1" ]]; then
+  if [[ "${BOOTHSYNC_RUNTIME_PACK:-}" == "1" ]]; then
     STEP="the runtime pack's key"
     RUNTIME_KEY=$(cd "$BUILD/desktop" && node scripts/runtime-pack.js key) || return 1
     STEP="looking for runtime pack $RUNTIME_KEY"
@@ -259,9 +259,9 @@ build_release() {
     dist_cmd="dist:runtime"
   fi
   STEP="the build (npm run $dist_cmd: the installer, and the frozen engine's smoke test)"
-  (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run "$dist_cmd") || return 1
+  (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" npm run "$dist_cmd") || return 1
   STEP="latest.json"
-  (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$FEED_DOWNLOADS/releases/download/v$VERSION/" "$notes_line") || return 1
+  (cd "$BUILD/desktop" && BOOTHSYNC_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$FEED_DOWNLOADS/releases/download/v$VERSION/" "$notes_line") || return 1
   node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$notes_json" || return 1
   # the .dmg's SHA-256 (latest.json has it for the download page) ends the release's notes, here and in the main repo
   dmg_sha=$(node -e 'const f=require(process.argv[1]); const { checksumLine } = require(process.argv[2]); console.log(checksumLine(f.sha256, f.url.split("/").pop()))' \
@@ -301,7 +301,7 @@ capture_site() {
   local pid port="$CAPTURE_PORT" ok=1
   pid=$(node -e 'console.log(require(process.argv[1]).project)' "$ROOT/demo.json") || return 1
   if curl -fs --max-time 2 "http://127.0.0.1:$port/api/health" >/dev/null; then
-    say "port $port already has an engine on it: set MULTICUT_CAPTURE_PORT to a free one"
+    say "port $port already has an engine on it: set BOOTHSYNC_CAPTURE_PORT to a free one"
     return 1
   fi
   (cd "$BUILD/engine" && BOOTHSYNC_HOME="$ROOT/demo" BOOTHSYNC_PORT="$port" BOOTHSYNC_UI_DIST="$BUILD/ui/dist" \
@@ -359,7 +359,7 @@ publish_site() {
 }
 
 # the tests (desktop/test/release-auto.test.js) load the functions above and stop here: nothing below runs
-if [[ "${MULTICUT_AUTO_RELEASE_LIB:-}" == "1" ]]; then return 0 2>/dev/null || exit 0; fi
+if [[ "${BOOTHSYNC_AUTO_RELEASE_LIB:-}" == "1" ]]; then return 0 2>/dev/null || exit 0; fi
 
 mkdir -p "$STATE"
 rotate_log "$LOG" "$LOG_MAX_BYTES"
@@ -409,7 +409,7 @@ if [[ "$WHY" == "due" ]]; then
   else
     echo "$NEW" >"$STATE/failed"
     say "release $VERSION FAILED at: $STEP"
-    notify "BoothSync $VERSION wasn't released" "Stopped at $STEP. See ~/.multicut/auto-release.log"
+    notify "BoothSync $VERSION wasn't released" "Stopped at $STEP. See ~/.boothsync-release/auto-release.log"
   fi
 elif [[ "$WHY" == wait:* && "$(state waiting)" != "$NEW" ]]; then
   # said once per commit, not every 15 minutes
@@ -445,18 +445,18 @@ if [[ "$FORCE" == "--force" || ( "$(state app-installed)" != "$NEW" && "$(state 
     say "BoothSync is open: it moves to $VERSION once it's closed"
   elif checkout "$APPDIR" \
        && { [[ ! -f "$STATE/notes/$VERSION.json" ]] || cp "$STATE/notes/$VERSION.json" "$APPDIR/desktop/src/whatsnew.json"; } \
-       && (cd "$APPDIR/desktop" && MULTICUT_VERSION="$VERSION" npm run install-local); then
+       && (cd "$APPDIR/desktop" && BOOTHSYNC_VERSION="$VERSION" npm run install-local); then
     echo "$NEW" >"$STATE/app-installed"; rm -f "$STATE/app-failed"
     say "this Mac's BoothSync is on $VERSION"
     notify "BoothSync updated to $VERSION" "Open it as usual."
   else
     echo "$NEW" >"$STATE/app-failed"
     say "updating this Mac's BoothSync to $VERSION FAILED"
-    notify "BoothSync didn't update" "See ~/.multicut/auto-release.log"
+    notify "BoothSync didn't update" "See ~/.boothsync-release/auto-release.log"
   fi
 fi
 
-# launchd runs ~/.multicut/auto-release.sh, a copy: the next run uses main's version of this script, read
+# launchd runs ~/.boothsync-release/auto-release.sh, a copy: the next run uses main's version of this script, read
 # straight from main (the build copy only moves when a release is built), checked to be a script bash can
 # read, and moved into place as a new file (never this one rewritten while bash still reads it).
 if git -C "$BUILD" show "$NEW:desktop/scripts/auto-release.sh" >"$ROOT/auto-release.sh.new" 2>/dev/null \

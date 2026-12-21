@@ -42,7 +42,7 @@ function smoke(mode, env = {}) {
   const engine = path.join(dir, "boothsync-engine");
   // the smoke test gives the engine the app's PATH (its own ffmpeg, then the system's): node by its full path
   fs.writeFileSync(engine, `#!/bin/bash\nexec "${process.execPath}" "${path.join(dir, "server.js")}" "$@"\n`, { mode: 0o755 });
-  const r = spawnSync("/bin/bash", [SMOKE, engine], { encoding: "utf8", env: { ...process.env, FAKE_ENGINE: mode, MULTICUT_SMOKE_WAIT: "20", MULTICUT_SMOKE_MODELS: path.join(dir, "no-models"), ...env } });
+  const r = spawnSync("/bin/bash", [SMOKE, engine], { encoding: "utf8", env: { ...process.env, FAKE_ENGINE: mode, BOOTHSYNC_SMOKE_WAIT: "20", BOOTHSYNC_SMOKE_MODELS: path.join(dir, "no-models"), ...env } });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
@@ -62,7 +62,7 @@ test("the engine's self-test runs first: a failure, or no OK, stops it before it
 
 test("the self-test is given the weights folder when there is one", () => {
   const models = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-fake-models-"));
-  const r = smoke("ok", { MULTICUT_SMOKE_MODELS: models });
+  const r = smoke("ok", { BOOTHSYNC_SMOKE_MODELS: models });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /self-test passed \(weights in /);
 });

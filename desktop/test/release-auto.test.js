@@ -1,6 +1,6 @@
 // node --test test/  (npm test): the auto-release's decisions (scripts/auto-release.sh): when a release is
 // due, how a failing step is tried again, when the website's images are retaken, and the log's rotation.
-// The script is loaded with MULTICUT_AUTO_RELEASE_LIB=1, which defines its functions and stops: nothing
+// The script is loaded with BOOTHSYNC_AUTO_RELEASE_LIB=1, which defines its functions and stops: nothing
 // is built, published or written outside the scratch HOME each test makes.
 "use strict";
 const test = require("node:test");
@@ -16,7 +16,7 @@ const SCRIPT = path.join(__dirname, "..", "scripts", "auto-release.sh");
 function sh(body, home = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-auto-"))) {
   const r = spawnSync("/bin/bash", ["-c", `source "$SCRIPT"\n${body}`], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, HOME: home, SCRIPT, MULTICUT_AUTO_RELEASE_LIB: "1" },
+    env: { PATH: process.env.PATH, HOME: home, SCRIPT, BOOTHSYNC_AUTO_RELEASE_LIB: "1" },
   });
   return { code: r.status, out: r.stdout.trim(), err: r.stderr, home };
 }
