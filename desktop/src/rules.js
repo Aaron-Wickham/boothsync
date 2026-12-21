@@ -133,8 +133,9 @@ function menuTarget(kind, focused, main) {
 }
 
 const RELEASES_HOST = "github.com";
-// BoothSync is becoming BoothSync: its releases move to boothsync-releases. Both names count, so a copy of
-// BoothSync can still follow the feed (GitHub redirects the old name) to the BoothSync download it names.
+// MultiCut became BoothSync, and its releases repo multicut-releases became boothsync-releases. Both names
+// count: the feed's download link keeps the old name (GitHub redirects it) so copies from before the rename,
+// which accept only that one, still update.
 const RELEASES_PATHS = ["/Aaron-Wickham/multicut-releases/", "/Aaron-Wickham/boothsync-releases/"];
 
 /** Is `url` an https address inside the app's releases on GitHub? The feed and its download must both be. */

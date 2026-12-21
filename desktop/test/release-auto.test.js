@@ -212,5 +212,5 @@ test("a release from before its website files were kept: they come from its comm
     cat "$PAGES/docs/index.html" "$PAGES/docs/latest.json"`);
   assert.match(r.out, /published: 0/, r.err);
   assert.match(r.out, /<html>491\n\{"version":"0\.1\.491"\}/);
-  assert.match(r.err, /gh release download v0\.1\.491 --repo Aaron-Wickham\/multicut-releases --pattern latest\.json/);
+  assert.match(r.err, /gh release download v0\.1\.491 --repo Aaron-Wickham\/boothsync-releases --pattern latest\.json/);
 });

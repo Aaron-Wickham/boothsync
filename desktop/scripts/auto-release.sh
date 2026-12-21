@@ -45,8 +45,13 @@
 set -uo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-RELEASES="Aaron-Wickham/multicut-releases"  # public: the installers people download
-SOURCE="Aaron-Wickham/multicut"              # private: the same release, tagged on the commit it was built from
+RELEASES="Aaron-Wickham/boothsync-releases"  # public: the installers people download
+# The download link inside latest.json keeps the repo's old name, which GitHub redirects: copies of the app
+# from before 0.1.510 accept only links into multicut-releases, and would never see an update otherwise.
+# So no repo may ever be made under the old names (Aaron-Wickham/multicut, multicut-releases): it would
+# end the redirect, and with it every older copy's update check.
+FEED_DOWNLOADS="Aaron-Wickham/multicut-releases"
+SOURCE="Aaron-Wickham/boothsync"              # private: the same release, tagged on the commit it was built from
 ROOT="$HOME/.multicut"
 BUILD="$ROOT/build"
 APPDIR="$ROOT/app"
@@ -56,7 +61,7 @@ LOG="$ROOT/auto-release.log"
 LOG_MAX_BYTES=5000000                                   # then it becomes auto-release.log.1 (one is kept)
 RELEASE_EVERY_HOURS="${MULTICUT_RELEASE_EVERY_HOURS:-24}"
 CAPTURE_PORT="${MULTICUT_CAPTURE_PORT:-8798}"          # the demo engine the website's images are taken from
-SITE_FEED="${MULTICUT_SITE_FEED:-https://aaron-wickham.github.io/multicut-releases/latest.json}"  # the page's own copy
+SITE_FEED="${MULTICUT_SITE_FEED:-https://aaron-wickham.github.io/boothsync-releases/latest.json}"  # the page's own copy
 FORCE="${1:-}"
 CAPTURE_EPID=""
 STEP=""
@@ -256,7 +261,7 @@ build_release() {
   STEP="the build (npm run $dist_cmd: the installer, and the frozen engine's smoke test)"
   (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" npm run "$dist_cmd") || return 1
   STEP="latest.json"
-  (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$RELEASES/releases/download/v$VERSION/" "$notes_line") || return 1
+  (cd "$BUILD/desktop" && MULTICUT_VERSION="$VERSION" node scripts/write-feed.js "https://github.com/$FEED_DOWNLOADS/releases/download/v$VERSION/" "$notes_line") || return 1
   node -e 'const fs=require("fs"); const f=process.argv[1]; const j=JSON.parse(fs.readFileSync(f)); j.items=require(process.argv[2]).items; fs.writeFileSync(f, JSON.stringify(j, null, 2)+"\n")' "$BUILD/desktop/dist/latest.json" "$notes_json" || return 1
   # the .dmg's SHA-256 (latest.json has it for the download page) ends the release's notes, here and in the main repo
   dmg_sha=$(node -e 'const f=require(process.argv[1]); const { checksumLine } = require(process.argv[2]); console.log(checksumLine(f.sha256, f.url.split("/").pop()))' \

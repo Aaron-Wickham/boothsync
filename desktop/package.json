@@ -5,7 +5,7 @@
   "description": "BoothSync: multicam DJ set editing",
   "private": true,
   "main": "src/main.js",
-  "updateFeed": "https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json",
+  "updateFeed": "https://github.com/Aaron-Wickham/boothsync-releases/releases/latest/download/latest.json",
   "scripts": {
     "start": "npm --prefix ../ui run build && electron .",
     "pack": "node scripts/write-licences.js && npm --prefix ../ui run build && node scripts/write-engine-json.js repo && electron-builder --dir --config electron-builder.repo.js",

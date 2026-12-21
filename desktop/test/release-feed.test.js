@@ -20,10 +20,10 @@ function fakeDmg(t, bytes = crypto.randomBytes(3 * 1024 * 1024 + 17)) {
 
 test("the feed names the download, its size and its SHA-256", (t) => {
   const { file, bytes } = fakeDmg(t);
-  const feed = feedFor({ version: "0.1.70", base: "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.70", notes: "Faster.", dmgPath: file });
+  const feed = feedFor({ version: "0.1.70", base: "https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v0.1.70", notes: "Faster.", dmgPath: file });
   assert.deepEqual(Object.keys(feed), ["product", "version", "url", "notes", "size", "sha256"]);
   assert.equal(feed.product, "BoothSync"); // copies of MultiCut read this and say it was renamed
-  assert.equal(feed.url, "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.70/BoothSync-0.1.70-arm64.dmg");
+  assert.equal(feed.url, "https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v0.1.70/BoothSync-0.1.70-arm64.dmg");
   assert.equal(feed.size, bytes.length);
   // read in pieces (a .dmg is ~500 MB), the same as hashing it whole, and as shasum -a 256 says
   assert.equal(feed.sha256, crypto.createHash("sha256").update(bytes).digest("hex"));

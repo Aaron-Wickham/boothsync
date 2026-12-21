@@ -9,7 +9,7 @@ const { setFacts, stripLabel, videoShouldPlay } = require("../../site/site.js");
 const { variantNames } = require("../scripts/site-variants.js");
 
 const SITE = path.join(__dirname, "..", "..", "site");
-const URL_ = "https://aaron-wickham.github.io/multicut-releases/";
+const URL_ = "https://aaron-wickham.github.io/boothsync-releases/";
 const html = fs.readFileSync(path.join(SITE, "index.html"), "utf8");
 const attr = (tag, name) => (new RegExp(`\\s${name}="([^"]*)"`).exec(tag) || [])[1];
 const meta = (key) => attr((html.match(new RegExp(`<meta (?:property|name)="${key}"[^>]*>`)) || [""])[0], "content");
@@ -94,7 +94,7 @@ test("the page says what is true: the footage stays on the Mac, each update need
 });
 
 test("help is one click away, and the page still loads nothing from anywhere else", () => {
-  assert.match(html, /<a href="https:\/\/github\.com\/Aaron-Wickham\/multicut-releases\/issues">Help and feedback<\/a>/);
+  assert.match(html, /<a href="https:\/\/github\.com\/Aaron-Wickham\/boothsync-releases\/issues">Help and feedback<\/a>/);
   assert.match(html, /default-src 'self'; script-src 'self'; style-src 'self'/);
   assert.ok(!/<script(?![^>]*\ssrc=)/.test(html), "no inline scripts");
   assert.ok(!/\sstyle="/.test(html), "no inline styles");
