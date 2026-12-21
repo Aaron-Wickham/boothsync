@@ -80,7 +80,7 @@ def _request(req: urllib.request.Request, timeout: float):
     except (urllib.error.URLError, TimeoutError, OSError):
         raise SoundCloudError("Couldn't reach SoundCloud. Check the connection and try again.") from None
     except ValueError:
-        raise SoundCloudError("SoundCloud sent something MultiCut couldn't read. Try again.") from None
+        raise SoundCloudError("SoundCloud sent something BoothSync couldn't read. Try again.") from None
 
 
 def _http(e: urllib.error.HTTPError) -> SoundCloudError:
@@ -137,7 +137,7 @@ def get(url: str, timeout: float = 15.0):
     except ValueError:
         ok = False
     if not ok:  # a page's next_href names where to go next: never anywhere but SoundCloud
-        raise SoundCloudError("SoundCloud sent a link MultiCut won't follow. Try again.")
+        raise SoundCloudError("SoundCloud sent a link BoothSync won't follow. Try again.")
     req = urllib.request.Request(full, headers={"Authorization": f"OAuth {_token(timeout)}", "Accept": "application/json"})
     return _request(req, timeout)
 

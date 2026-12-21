@@ -15,7 +15,7 @@ Track files: placing the set's track files on a copy (Find in my music folder, o
 rewrites the copy's tracklist, and with it the drops and songs its truth would show: the files' own
 drops and song changes, which the user never saw or answered. So the truth is read from the project
 as the user finished it (`--truth`: its folder or its project.json; its overrides and tracklist, on
-the copy's analysis), and `--with-files` scores what MultiCut shows with the copy's tracklist (the
+the copy's analysis), and `--with-files` scores what BoothSync shows with the copy's tracklist (the
 files placed) and none of the user's changes, against it.
 """
 

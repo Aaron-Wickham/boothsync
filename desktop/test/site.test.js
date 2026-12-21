@@ -19,7 +19,7 @@ test("the version line: version, the Mac it needs, the size when the feed has on
 });
 
 test("only a feed with a version and an https download turns the button on", () => {
-  assert.ok(usable({ version: "0.1.0", url: "https://example.com/MultiCut-0.1.0-arm64.dmg" }));
+  assert.ok(usable({ version: "0.1.0", url: "https://example.com/BoothSync-0.1.0-arm64.dmg" }));
   assert.equal(usable({ version: "0.1.0", url: "http://example.com/a.dmg" }), false);
   assert.equal(usable({ url: "https://example.com/a.dmg" }), false);
   assert.equal(usable(null), false);

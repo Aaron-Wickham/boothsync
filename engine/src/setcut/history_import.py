@@ -339,7 +339,7 @@ def read_history(path: Path, playlist: str | None = None) -> History:
     elif "\t" in head:
         h = read_rekordbox_txt(text)
     else:
-        raise HistoryError("That isn't a DJ history MultiCut reads: rekordbox XML or text, Serato CSV, Traktor NML or a CUE sheet.")
+        raise HistoryError("That isn't a DJ history BoothSync reads: rekordbox XML or text, Serato CSV, Traktor NML or a CUE sheet.")
     # the same track loaded twice in a row is one play
     entries: list[Entry] = []
     for e in h.entries[: MAX_TRACKS * 2]:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MultiCut setup: checks tools, installs engine and UI dependencies, creates ~/.setcut/luts.
+# BoothSync setup: checks tools, installs engine and UI dependencies, creates ~/.setcut/luts.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -1,4 +1,4 @@
-# MultiCut
+# BoothSync
 
 A Mac app that syncs, cuts and exports multicam DJ sets. `engine/` (Python, FastAPI) does the work, `ui/` (React, TypeScript) is the screens, `desktop/` (Electron) is the app and its releases, `site/` is the public download page. [README.md](README.md) has the full layout.
 
@@ -42,7 +42,7 @@ The rules broken most easily:
 
 Merging to `main` releases to everyone using the app, at most once a day. Work on a branch and open a pull request.
 
-Start every pull request description with one or more `Release note:` lines, in plain words for the people using MultiCut (no jargon). If nobody using the app would notice the change, write `Release note: none`. These lines become the release notes, the update prompt and the app's What's New. Without one, users see the pull request's title.
+Start every pull request description with one or more `Release note:` lines, in plain words for the people using BoothSync (no jargon). If nobody using the app would notice the change, write `Release note: none`. These lines become the release notes, the update prompt and the app's What's New. Without one, users see the pull request's title.
 
 ## Claude Code setup
 

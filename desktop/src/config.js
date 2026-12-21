@@ -1,8 +1,8 @@
-// Where the engine comes from. One switch between running it from the MultiCut source folder
+// Where the engine comes from. One switch between running it from the BoothSync source folder
 // ("repo", for now: this Mac only), running the copy bundled inside the app ("bundled", the full
 // installer: the engine frozen with its Python, ffmpeg and the models inside the app), and running the
 // runtime pack the small installer downloads once ("runtime": the same frozen engine, ffmpeg and models,
-// unpacked into ~/Library/Application Support/MultiCut/runtime/<key>/ by src/runtime.js; main.js sets
+// unpacked into ~/Library/Application Support/BoothSync/runtime/<key>/ by src/runtime.js; main.js sets
 // `runtimeDir` once it is there).
 "use strict";
 const fs = require("node:fs");
@@ -19,11 +19,11 @@ function engineConfig() {
 /** The command that runs the engine on `port`, and the environment it needs. */
 function engineCommand(cfg, port) {
   const env = { ...process.env, SETCUT_PORT: String(port), PYTHONUNBUFFERED: "1" };
-  if (cfg.token) env.SETCUT_TOKEN = cfg.token; // this launch's key (main.js): only MultiCut's windows reach the engine
+  if (cfg.token) env.SETCUT_TOKEN = cfg.token; // this launch's key (main.js): only BoothSync's windows reach the engine
   if (cfg.mode === "bundled" || cfg.mode === "runtime") {
     // the full installer has it all in the app; the small one has the screens, the pack the rest
     const root = cfg.mode === "runtime" ? cfg.runtimeDir : process.resourcesPath;
-    if (!root) throw new Error("MultiCut's engine hasn't been downloaded yet.");
+    if (!root) throw new Error("BoothSync's engine hasn't been downloaded yet.");
     const dir = path.join(root, "engine");
     env.SETCUT_UI_DIST = path.join(process.resourcesPath, "ui");
     env.SETCUT_BUNDLED_MODELS = path.join(root, "models");

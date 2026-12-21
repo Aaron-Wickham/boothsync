@@ -15,7 +15,7 @@ Module._load = function (request, ...rest) {
 const { probe, healthy } = require("../src/engine.js");
 const { engineCommand } = require("../src/config.js");
 
-/** A stand-in engine: /api/health open, everything else needs `key` (null: no key, like MultiCut.command's). */
+/** A stand-in engine: /api/health open, everything else needs `key` (null: no key, like BoothSync.command's). */
 function fakeEngine(t, key) {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
@@ -35,7 +35,7 @@ test("an engine started with another launch's key is healthy but refuses this la
   assert.equal(await probe(port, "last-launch"), 200);
 });
 
-test("an engine with no key (MultiCut.command) takes any launch", async (t) => {
+test("an engine with no key (BoothSync.command) takes any launch", async (t) => {
   const port = await fakeEngine(t, null);
   assert.equal(await probe(port, "this-launch"), 200);
 });
@@ -67,18 +67,18 @@ test("this Mac's copy runs the engine through the entry point that leaves with t
 
 test("the small installer runs the engine, ffmpeg and models from its runtime pack, the screens from the app", () => {
   const was = process.resourcesPath;
-  process.resourcesPath = "/Applications/MultiCut.app/Contents/Resources";
+  process.resourcesPath = "/Applications/BoothSync.app/Contents/Resources";
   try {
-    const dir = "/Users/x/Library/Application Support/MultiCut/runtime/0123456789abcdef";
+    const dir = "/Users/x/Library/Application Support/BoothSync/runtime/0123456789abcdef";
     const c = engineCommand({ mode: "runtime", runtimeDir: dir, token: "k" }, 9000);
     assert.equal(c.cmd, `${dir}/engine/multicut-engine`);
     assert.equal(c.env.SETCUT_BUNDLED_MODELS, `${dir}/models`);
     assert.equal(c.env.PATH.split(":")[0], `${dir}/bin`);
-    assert.equal(c.env.SETCUT_UI_DIST, "/Applications/MultiCut.app/Contents/Resources/ui");
+    assert.equal(c.env.SETCUT_UI_DIST, "/Applications/BoothSync.app/Contents/Resources/ui");
     assert.equal(c.env.SETCUT_TOKEN, "k");
     assert.throws(() => engineCommand({ mode: "runtime" }, 9000), /hasn't been downloaded/);
     // the full installer is as it was
-    assert.equal(engineCommand({ mode: "bundled" }, 9000).cmd, "/Applications/MultiCut.app/Contents/Resources/engine/multicut-engine");
+    assert.equal(engineCommand({ mode: "bundled" }, 9000).cmd, "/Applications/BoothSync.app/Contents/Resources/engine/multicut-engine");
   } finally {
     process.resourcesPath = was;
   }

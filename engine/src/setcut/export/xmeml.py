@@ -367,7 +367,7 @@ def write_xmeml(sequences: list[ExportSequence]) -> str:
     parent = root
     if len(sequences) > 1:
         bin_el = ET.SubElement(root, "bin")
-        _text(bin_el, "name", "MultiCut Export")
+        _text(bin_el, "name", "BoothSync Export")
         parent = ET.SubElement(bin_el, "children")
     # Media ids are local to each ExportSequence; renumber by path so one file has one
     # document-wide id and different files never collide.

@@ -184,7 +184,7 @@ export function provenance(d: EffectiveDrop): string {
   if (d.source === "user") return "Added by you.";
   if (d.promoted) return "Made a drop by you.";
   if (d.moved) return "Moved by you.";
-  return "Found by MultiCut.";
+  return "Found by BoothSync.";
 }
 
 export interface DropReason {
@@ -533,25 +533,25 @@ export const COPY = {
   noMaster: "No master audio yet.",
   offline: "Connect the master's drive to analyse the music.",
   noBeats: "No steady beat found in this master.",
-  modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so MultiCut can download them, then try again.",
+  modelUnavailable: "Couldn't load the analysis models. Connect to the internet once so BoothSync can download them, then try again.",
   modelDownload: "Couldn't download the stem model (84 MB, needed once). Connect to the internet, then try again.",
   unreadable: "The saved analysis couldn't be read. Re-run it to rebuild the map.",
   staleNotice: "Master changed: this is the old map, read-only. Your edits come back after the new analysis.",
-  staleUpgrade: "MultiCut got better at finding drops: re-analysing. Showing the previous map until then.",
-  staleUpgradeIdle: "MultiCut got better at finding drops.",
-  staleUpgradeNotice: "MultiCut got better at finding drops. Your drops and edits stay.",
+  staleUpgrade: "BoothSync got better at finding drops: re-analysing. Showing the previous map until then.",
+  staleUpgradeIdle: "BoothSync got better at finding drops.",
+  staleUpgradeNotice: "BoothSync got better at finding drops. Your drops and edits stay.",
   /** the progress line under the stale notice, per reason */
   staleProgress: "Analysing the new master…",
   staleUpgradeProgress: "Re-analysing…",
   rerunOffline: "Connect the drive to re-run.",
   cancelled: "Music analysis was cancelled.",
-  engineLost: "Can't reach the engine. Start it with MultiCut.command, then try again.",
+  engineLost: "Can't reach the engine. Start it with BoothSync.command, then try again.",
   loadFailed: "Couldn't load the song map.",
   rerunRunning: "Music analysis is already running.",
   beatUnsure: "Beat lost here: the cut holds through it.",
   beatUnsureLong: "The beat couldn't be tracked here. The auto-cut holds the cut through this stretch instead of cutting.",
   barStartUnsure: "Is beat 1 right? Listen from 2 bars before (A).",
-  barStartUnsureLong: "MultiCut isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines.",
+  barStartUnsureLong: "BoothSync isn't sure which beat is beat 1 here. Listen from 2 bars before (A) and check the lines.",
   possibleConsequence: "Not used for cuts yet.",
   possibleConsequenceLong: "Not used for cuts until you make it a drop.",
   noDrops: "No drops yet. Press D on one.",
@@ -589,7 +589,7 @@ export interface MapState {
   /** flagged drops + bar start unsure stretches */
   toCheck: number;
   /** what the to-check count is made of, in words ("1 drop off the beat and 6 stretches where the bar start is unsure") */
-  /** the stale notice: the master changed, or MultiCut's analysis improved */
+  /** the stale notice: the master changed, or BoothSync's analysis improved */
   staleNotice?: string;
   /** the progress line while the stale map's re-run runs ("Re-analysing…" or "Analysing the new master…") */
   staleProgress?: string;

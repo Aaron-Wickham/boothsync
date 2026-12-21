@@ -1,10 +1,10 @@
-# MultiCut docs
+# BoothSync docs
 
-MultiCut edits multicam DJ sets: every camera synced to the mixer recording, the drops found, the edit cut on the beat and finished in Premiere Pro. These are its docs.
+BoothSync edits multicam DJ sets: every camera synced to the mixer recording, the drops found, the edit cut on the beat and finished in Premiere Pro. These are its docs.
 
 | Doc | What |
 |---|---|
-| [../README.md](../README.md) | What MultiCut does for multicam DJ sets, download, develop |
+| [../README.md](../README.md) | What BoothSync does for multicam DJ sets, download, develop |
 | [Website](https://aaron-wickham.github.io/multicut-releases/) | The public site (`site/`), its product images retaken from the app each release |
 | [../DESIGN.md](../DESIGN.md) | The design system ("Booth"): tokens, components, copy rules |
 | [brand/USAGE.md](brand/USAGE.md) | The logo: which file for which use, colour, clear space, don'ts |
@@ -13,7 +13,7 @@ MultiCut edits multicam DJ sets: every camera synced to the mixer recording, the
 
 ## Design specs
 
-How each part was designed, written before it was built. MultiCut was called SetCut then; the names in these files are as written. Where a spec and the code disagree, the code (and DESIGN.md) is current.
+How each part was designed, written before it was built. BoothSync was called SetCut then; the names in these files are as written. Where a spec and the code disagree, the code (and DESIGN.md) is current.
 
 | Date | Spec |
 |---|---|
@@ -26,7 +26,7 @@ How each part was designed, written before it was built. MultiCut was called Set
 | 2026-11-17 | [SetCut redesign, Phase 2: shell, Projects home, Import](superpowers/specs/2026-11-17-setcut-redesign-phase2-design.md) |
 | 2026-11-17 | [SetCut Phase 2b design: the cut on the Timeline (EDIT lane, program monitor, generator controls)](superpowers/specs/2026-11-17-setcut-ui-phase2b-ux.md) |
 | 2026-11-17 | [SetCut Phase 2c design: effects and the clip bank (Timeline)](superpowers/specs/2026-11-17-setcut-ui-phase2c-ux.md) |
-| 2026-11-18 | [MultiCut: crowd sound under the music, and matched camera colour](superpowers/specs/2026-11-18-multicut-crowd-and-colour-design.md) |
+| 2026-11-18 | [BoothSync: crowd sound under the music, and matched camera colour](superpowers/specs/2026-11-18-multicut-crowd-and-colour-design.md) |
 | 2026-11-18 | [SetCut: the Clips step (vertical Reels and TikToks around a drop)](superpowers/specs/2026-11-18-setcut-clips-design.md) |
 | 2026-11-18 | [SetCut: full-set Premiere export, with the intro/outro fades](superpowers/specs/2026-11-18-setcut-premiere-export-design.md) |
 | 2026-11-18 | [SetCut redesign, Phase 3: Sync review](superpowers/specs/2026-11-18-setcut-redesign-phase3-design.md) |

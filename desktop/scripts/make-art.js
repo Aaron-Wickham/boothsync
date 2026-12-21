@@ -46,7 +46,7 @@ function svgPage(file) {
 async function icons() {
   const big = svgPage(path.join(BRAND, "app-icon.svg"));
   const small = svgPage(path.join(BRAND, "app-icon-small.svg"));
-  const set = path.join(WORK, "MultiCut.iconset");
+  const set = path.join(WORK, "BoothSync.iconset");
   fs.rmSync(set, { recursive: true, force: true });
   fs.mkdirSync(set);
   // [file name, pixels]: 32 px and under use the brand's small cut, which survives at that size

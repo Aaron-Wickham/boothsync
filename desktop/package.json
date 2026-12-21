@@ -1,8 +1,8 @@
 {
-  "name": "multicut-desktop",
-  "productName": "MultiCut",
+  "name": "boothsync-desktop",
+  "productName": "BoothSync",
   "version": "0.1.0",
-  "description": "MultiCut: multicam DJ set editing",
+  "description": "BoothSync: multicam DJ set editing",
   "private": true,
   "main": "src/main.js",
   "updateFeed": "https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json",
@@ -21,8 +21,8 @@
     "art": "electron scripts/make-art.js"
   },
   "build": {
-    "appId": "app.multicut.desktop",
-    "productName": "MultiCut",
+    "appId": "app.boothsync.desktop",
+    "productName": "BoothSync",
     "directories": {
       "output": "dist",
       "buildResources": "build"

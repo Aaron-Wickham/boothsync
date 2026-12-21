@@ -13,7 +13,7 @@ for pkg in ("beat_this", "demucs", "librosa", "lazy_loader", "julius", "rotary_e
     hiddenimports += h
 hiddenimports += collect_submodules("setcut")
 
-# ---- Parts nothing in MultiCut runs (audit R4) -------------------------------------------------------
+# ---- Parts nothing in BoothSync runs (audit R4) -------------------------------------------------------
 # Checked on 2026-11-22 against torch 2.15.0 by blocking every name below at import and running a whole
 # analysis (beat tracker, Demucs on the Apple GPU, features): none was asked for. What must stay, because
 # `import torch` itself loads it: torch.testing (and _internal.common_dtype, _internal.logging_tensor),

@@ -151,7 +151,7 @@ PREVIEW_S = 30.0  # SoundCloud reports a Go+ track (to a key without Go+) as a 3
 def full_duration(permalink: str, timeout: float = 10.0) -> float | None:
     """A track's whole length from its public page (the API gives a Go+ track's preview length)."""
     try:
-        req = urllib.request.Request(permalink.split("?")[0], headers={"User-Agent": "Mozilla/5.0 (Macintosh) MultiCut"})
+        req = urllib.request.Request(permalink.split("?")[0], headers={"User-Agent": "Mozilla/5.0 (Macintosh) BoothSync"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             page = r.read(4_000_000).decode("utf-8", errors="replace")
         m = _HYDRATION.search(page)
@@ -183,7 +183,7 @@ def fetch_soundcloud(url: str, timeout: float = 10.0) -> tuple[list[Track], bool
         if not items:
             raise TracklistError("That playlist has no tracks.")
         return _with_waveforms([track_from_api(t) for t in items[:MAX_TRACKS]], timeout), True
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) MultiCut"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh) BoothSync"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             page = r.read(4_000_000).decode("utf-8", errors="replace")
@@ -215,7 +215,7 @@ def fetch_track_links(links: list[str], timeout: float = 10.0) -> list[Track]:
                 raise TracklistError(f"{link}: {exc}") from None
             pairs.append(track_from_api(t))
             continue
-        req = urllib.request.Request(link.split("?")[0], headers={"User-Agent": "Mozilla/5.0 (Macintosh) MultiCut"})
+        req = urllib.request.Request(link.split("?")[0], headers={"User-Agent": "Mozilla/5.0 (Macintosh) BoothSync"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 page = r.read(4_000_000).decode("utf-8", errors="replace")
@@ -236,7 +236,7 @@ def fetch_waveform(png_url: str, timeout: float = 10.0) -> list[int] | None:
     if not re.match(r"^https://wave\.sndcdn\.com/[\w-]+_m\.json$", url):
         return None
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MultiCut"}), timeout=timeout) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "BoothSync"}), timeout=timeout) as r:
             data = json.loads(r.read(1_000_000))
         samples = data.get("samples")
         return [int(x) for x in samples][:4000] if isinstance(samples, list) and len(samples) >= 100 else None

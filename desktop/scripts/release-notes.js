@@ -3,7 +3,7 @@
 // app's What's New (src/whatsnew.json). One item per change that reached main between the last release
 // (`from`) and this one (`to`), however it got there:
 //   - a merged pull request ("Merge pull request #12 …") or a squashed one ("Title (#12)"): the
-//     "Release note:" lines of its description (written for the people using MultiCut), else its title;
+//     "Release note:" lines of its description (written for the people using BoothSync), else its title;
 //   - a commit pushed straight to main: the "Release note:" lines of its message, else its first line.
 // "Release note: none" (a docs or tooling change nobody using the app would notice) adds nothing.
 // `**Release note:** …`, `- Release note: …` and `Release notes: …` read the same as the plain form.

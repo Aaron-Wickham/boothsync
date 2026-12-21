@@ -1,4 +1,4 @@
-// MultiCut › About MultiCut: a small window of MultiCut's own (src/about/), in place of Electron's
+// BoothSync › About BoothSync: a small window of BoothSync's own (src/about/), in place of Electron's
 // standard panel. The version, whether the engine is running and on what, where projects are kept,
 // and a way to updates, what's new, the licences and the logs. A local page with no Node in it: its
 // preload (about/preload.js) reaches only the handlers below, and only from this window.
@@ -85,14 +85,14 @@ function setupAbout(o) {
   ipcMain.handle("about:licences", (e) => mine(e) && openLicences());
 }
 
-/** MultiCut › About MultiCut: one window; asked again, it comes to the front. */
+/** BoothSync › About BoothSync: one window; asked again, it comes to the front. */
 function openAbout() {
   if (aboutWin) return aboutWin.focus();
   aboutWin = pageWindow({
     width: 520,
     height: 620,
     resizable: false,
-    title: "About MultiCut",
+    title: "About BoothSync",
     webPreferences: { preload: path.join(PAGE, "preload.js") },
   }, "about.html");
   aboutWin.on("closed", () => {

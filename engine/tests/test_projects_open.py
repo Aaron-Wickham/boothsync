@@ -103,7 +103,7 @@ def test_open_route_brings_it_back_and_says_no_in_plain_words(client, tmp_path):
     folder = client.app.state.store.project_dir(pid)
     r = client.post("/api/projects/open", json={"folder": str(folder)})
     assert r.status_code == 409 and r.json()["error"] == "already_open"
-    assert "already in MultiCut" in r.json()["detail"]
+    assert "already in BoothSync" in r.json()["detail"]
     client.delete(f"/api/projects/{pid}")
     r = client.post("/api/projects/open", json={"folder": str(folder)})
     assert r.status_code == 200 and r.json()["id"] == pid
@@ -138,7 +138,7 @@ def test_open_route_refuses_a_project_from_a_newer_multicut(client):
     f.write_text(json.dumps(data))
     r = client.post("/api/projects/open", json={"folder": str(f.parent)})
     assert r.status_code == 409 and r.json()["error"] == "project_unreadable"
-    assert "newer MultiCut" in r.json()["detail"]
+    assert "newer BoothSync" in r.json()["detail"]
 
 
 # -- a removed tracklist can be put back (U22) ---------------------------------------------------

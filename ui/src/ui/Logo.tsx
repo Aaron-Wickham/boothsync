@@ -1,4 +1,4 @@
-/** MultiCut "Offset Cut" logo: amber mark plus wordmark in the text colour. Colours come from tokens. */
+/** BoothSync "Offset Cut" logo: amber mark plus wordmark in the text colour. Colours come from tokens. */
 interface Props {
   variant?: "lockup" | "mark";
   height?: number;
@@ -26,7 +26,7 @@ export default function Logo({ variant = "lockup", height = 22 }: Props) {
   return (
     <svg
       role="img"
-      aria-label="MultiCut"
+      aria-label="BoothSync"
       viewBox={viewBox}
       width={width}
       height={height}

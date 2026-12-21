@@ -40,7 +40,7 @@ export default function ProjectShell() {
     if (notFound) {
       return (
         <main className="workspace">
-          <h1>This project isn't in MultiCut anymore</h1>
+          <h1>This project isn't in BoothSync anymore</h1>
           <p>
             <Link to="/">Back to projects</Link>
           </p>

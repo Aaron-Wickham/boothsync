@@ -146,7 +146,7 @@ export function nextStep(project: Project, allJobs: Job[], etaMin: number | null
   if (project.master_offline && !r.ready) {
     return {
       ...base, action: "continue", enabled: false, reason: "The master audio is offline",
-      title: "Connect the drive with your master audio.", body: "Syncing waits until MultiCut can read the master audio.",
+      title: "Connect the drive with your master audio.", body: "Syncing waits until BoothSync can read the master audio.",
     };
   }
   if (r.stuckIds.length > 0) {

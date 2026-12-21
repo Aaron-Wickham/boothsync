@@ -20,7 +20,7 @@ const hasNote = (text) => {
 /** What to tell Claude, or null when the call is fine. */
 function problem({ tool_name: tool, tool_input: input = {}, cwd = process.cwd() }) {
   const missing =
-    'This pull request has no "Release note:" line. Start its description with one or more, in plain words for the people using MultiCut, or "Release note: none" if nobody using the app would notice the change.';
+    'This pull request has no "Release note:" line. Start its description with one or more, in plain words for the people using BoothSync, or "Release note: none" if nobody using the app would notice the change.';
   if (tool !== "Bash") {
     if (input.repo && input.repo.toLowerCase() !== "multicut") return null;
     return hasNote(input.body) ? null : missing;

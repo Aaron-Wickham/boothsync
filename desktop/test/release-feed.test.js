@@ -13,7 +13,7 @@ const { feedFor, checksumLine, sha256File } = require("../scripts/write-feed.js"
 function fakeDmg(t, bytes = crypto.randomBytes(3 * 1024 * 1024 + 17)) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-feed-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, "MultiCut-0.1.70-arm64.dmg");
+  const file = path.join(dir, "BoothSync-0.1.70-arm64.dmg");
   fs.writeFileSync(file, bytes);
   return { file, bytes, dir };
 }
@@ -21,8 +21,9 @@ function fakeDmg(t, bytes = crypto.randomBytes(3 * 1024 * 1024 + 17)) {
 test("the feed names the download, its size and its SHA-256", (t) => {
   const { file, bytes } = fakeDmg(t);
   const feed = feedFor({ version: "0.1.70", base: "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.70", notes: "Faster.", dmgPath: file });
-  assert.deepEqual(Object.keys(feed), ["version", "url", "notes", "size", "sha256"]);
-  assert.equal(feed.url, "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.70/MultiCut-0.1.70-arm64.dmg");
+  assert.deepEqual(Object.keys(feed), ["product", "version", "url", "notes", "size", "sha256"]);
+  assert.equal(feed.product, "BoothSync"); // copies of MultiCut read this and say it was renamed
+  assert.equal(feed.url, "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.70/BoothSync-0.1.70-arm64.dmg");
   assert.equal(feed.size, bytes.length);
   // read in pieces (a .dmg is ~500 MB), the same as hashing it whole, and as shasum -a 256 says
   assert.equal(feed.sha256, crypto.createHash("sha256").update(bytes).digest("hex"));
@@ -33,8 +34,8 @@ test("the feed names the download, its size and its SHA-256", (t) => {
 
 test("the release notes end with the checksum line", (t) => {
   const { file } = fakeDmg(t, Buffer.from("x"));
-  const line = checksumLine(sha256File(file), "MultiCut-0.1.70-arm64.dmg");
-  assert.equal(line, "SHA-256 of MultiCut-0.1.70-arm64.dmg: `2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881`");
+  const line = checksumLine(sha256File(file), "BoothSync-0.1.70-arm64.dmg");
+  assert.equal(line, "SHA-256 of BoothSync-0.1.70-arm64.dmg: `2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881`");
 });
 
 test("no https address or no .dmg is an error", (t) => {
@@ -46,7 +47,7 @@ test("no https address or no .dmg is an error", (t) => {
 test("the command writes dist/latest.json as before, now with the checksum", (t) => {
   const dist = path.join(__dirname, "..", "dist");
   const version = "0.0.0-feedtest";
-  const dmg = path.join(dist, `MultiCut-${version}-arm64.dmg`);
+  const dmg = path.join(dist, `BoothSync-${version}-arm64.dmg`);
   const latest = path.join(dist, "latest.json");
   const before = fs.existsSync(latest) ? fs.readFileSync(latest) : null;
   fs.mkdirSync(dist, { recursive: true });
@@ -60,5 +61,5 @@ test("the command writes dist/latest.json as before, now with the checksum", (t)
   assert.equal(r.status, 0, r.stderr);
   const feed = JSON.parse(fs.readFileSync(latest, "utf8"));
   assert.equal(feed.sha256, crypto.createHash("sha256").update("dmg").digest("hex"));
-  assert.equal(feed.url, `https://example.com/d/MultiCut-${version}-arm64.dmg`);
+  assert.equal(feed.url, `https://example.com/d/BoothSync-${version}-arm64.dmg`);
 });

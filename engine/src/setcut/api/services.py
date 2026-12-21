@@ -147,7 +147,7 @@ def _offline(project_id: str) -> ApiError:
 
 
 def _unreadable(project_id: str, exc: ValueError) -> ApiError:
-    """A project.json that is damaged, or was written by a newer MultiCut: 409, with why."""
+    """A project.json that is damaged, or was written by a newer BoothSync: 409, with why."""
     return ApiError(409, {"error": "project_unreadable", "project_id": project_id,
                           "detail": f"This project's file can't be read: {exc}"})
 
@@ -1148,7 +1148,7 @@ class Services:
             else:
                 status = "running" if live else ("failed" if failed else "ready")
             # `current`: the data is of the current master (editable, even when a re-run failed);
-            # `stale_reason`: "version" when only MultiCut's analysis changed (same master file), else "master"
+            # `stale_reason`: "version" when only BoothSync's analysis changed (same master file), else "master"
             reason = None
             if not current:
                 same_file = stored.stamp.master_mtime_ns is None or _mtime_now(master.path) in (None, stored.stamp.master_mtime_ns)

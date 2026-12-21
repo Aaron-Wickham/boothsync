@@ -23,6 +23,6 @@ contextBridge.exposeInMainWorld("multicut", {
   /** Show a file or folder in Finder (only one that exists) */
   reveal: (p) => ipcRenderer.invoke("app:reveal", p),
   showLogs: () => ipcRenderer.invoke("app:logs"),
-  /** The Settings window (the same as MultiCut > Settings…) */
+  /** The Settings window (the same as BoothSync > Settings…) */
   openSettings: () => ipcRenderer.invoke("app:settings"),
 });

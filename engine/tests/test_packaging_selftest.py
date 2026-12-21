@@ -57,7 +57,7 @@ def test_models_from_the_apps_variable(entry, tmp_path, monkeypatch):
 
 
 def test_the_stem_model_in_the_bundle_fails(entry, tmp_path, capsys):
-    """Its weights have no stated licence: MultiCut downloads them on first use and must never ship them."""
+    """Its weights have no stated licence: BoothSync downloads them on first use and must never ship them."""
     root = _models(tmp_path / "models")
     _safetensors(root / "hf" / "models--adefossez--HTDemucs" / "snapshots" / "x" / "955717e8.safetensors",
                  {"w": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}})

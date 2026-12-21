@@ -130,7 +130,7 @@ class OpenBody(BaseModel):
     folder: str
 
 
-# a folder that isn't a project is the caller's to fix (400); one MultiCut has, or can't read, is a clash (409)
+# a folder that isn't a project is the caller's to fix (400); one BoothSync has, or can't read, is a clash (409)
 _OPEN_STATUS = {"folder_not_found": 400, "not_a_project": 400}
 
 
@@ -152,7 +152,7 @@ def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Proje
 
 @router.delete("/{project_id}")
 def remove_project(project_id: str, svc: Services = Depends(get_services)) -> dict:
-    """Remove the project from MultiCut's list, and nothing else: its folder, footage and exports
+    """Remove the project from BoothSync's list, and nothing else: its folder, footage and exports
     are not touched (POST /open with `folder` brings it back). Its running jobs stop."""
     svc.store.project_dir(project_id)  # 404 for an unknown project
     for job in svc.jobs.list(project_id):
@@ -449,7 +449,7 @@ async def upload_track_file(project_id: str, name: str, request: Request, svc: S
     svc.load(project_id)
     base = Path(name).name.strip()
     if not base or base.startswith(".") or Path(base).suffix.lower() not in AUDIO_EXT:
-        raise ApiError(400, {"error": "not_audio", "detail": f"{base or 'That file'} isn't an audio file MultiCut reads."})
+        raise ApiError(400, {"error": "not_audio", "detail": f"{base or 'That file'} isn't an audio file BoothSync reads."})
     folder = svc.store.project_dir(project_id) / "tracks"
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / base

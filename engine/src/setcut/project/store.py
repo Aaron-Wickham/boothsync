@@ -45,7 +45,7 @@ class ProjectOpenError(ValueError):
         self.detail = detail
 
 
-# The project.json format this MultiCut writes. A format change adds 1 and an entry in
+# The project.json format this BoothSync writes. A format change adds 1 and an entry in
 # _MIGRATIONS that turns the previous format's JSON into the new one.
 SCHEMA_VERSION = 1
 _MIGRATIONS: dict[int, "Callable[[dict], dict]"] = {}  # from version n -> the raw project at n + 1
@@ -54,17 +54,17 @@ _MIGRATIONS: dict[int, "Callable[[dict], dict]"] = {}  # from version n -> the r
 def _migrate(raw: dict) -> dict:
     """`raw` (a parsed project.json) brought up to SCHEMA_VERSION, one step at a time; today's format
     comes back as it is. ValueError, in words a user can read, for a project written by a newer
-    MultiCut or one whose format isn't known."""
+    BoothSync or one whose format isn't known."""
     version = raw.get("schema_version") if isinstance(raw, dict) else None
     if isinstance(version, bool) or not isinstance(version, int):
-        raise ValueError(f"its format isn't one MultiCut knows ({version!r})")
+        raise ValueError(f"its format isn't one BoothSync knows ({version!r})")
     if version > SCHEMA_VERSION:
-        raise ValueError(f"it was made by a newer MultiCut (format {version}; this one reads up to {SCHEMA_VERSION}). "
-                         "Update MultiCut to open it.")
+        raise ValueError(f"it was made by a newer BoothSync (format {version}; this one reads up to {SCHEMA_VERSION}). "
+                         "Update BoothSync to open it.")
     while version < SCHEMA_VERSION:
         step = _MIGRATIONS.get(version)
         if step is None:
-            raise ValueError(f"its format is too old for this MultiCut (format {version})")
+            raise ValueError(f"its format is too old for this BoothSync (format {version})")
         raw = step(raw)
         version += 1
         raw["schema_version"] = version
@@ -251,28 +251,28 @@ class ProjectStore:
             if not folder.is_dir():
                 raise ProjectOpenError("folder_not_found", "That folder isn't there. Connect its drive, or choose another.")
             if not file.is_file():
-                raise ProjectOpenError("not_a_project", "That folder has no MultiCut project. Choose the folder with project.json in it.")
+                raise ProjectOpenError("not_a_project", "That folder has no BoothSync project. Choose the folder with project.json in it.")
             text = file.read_text(encoding="utf-8")
         except OSError:
-            raise ProjectOpenError("folder_not_found", "MultiCut can't read that folder. Check its drive, then try again.") from None
+            raise ProjectOpenError("folder_not_found", "BoothSync can't read that folder. Check its drive, then try again.") from None
         try:
             project = Project.model_validate(_migrate(json.loads(text)))
         except ValueError as exc:  # damaged JSON, a newer format, fields that don't fit
-            why = str(exc) if "MultiCut" in str(exc) else "it's damaged"
+            why = str(exc) if "BoothSync" in str(exc) else "it's damaged"
             raise ProjectOpenError("project_unreadable", f"This project's file can't be read: {why}") from None
         with _registry_lock:
             registry = self._registry()
             for pid, entry in registry.items():
                 if pid != project.id and _same_place(Path(entry["folder"]), folder):
-                    raise ProjectOpenError("already_open", f"That folder is already in MultiCut, as {entry.get('name') or pid}.")
+                    raise ProjectOpenError("already_open", f"That folder is already in BoothSync, as {entry.get('name') or pid}.")
             entry = registry.get(project.id)
             moved = False
             if entry is not None:
                 if _same_place(Path(entry["folder"]), folder):
-                    raise ProjectOpenError("already_open", f"{project.name} is already in MultiCut.")
+                    raise ProjectOpenError("already_open", f"{project.name} is already in BoothSync.")
                 if (Path(entry["folder"]) / "project.json").is_file():
                     raise ProjectOpenError("project_copy", f"That's a copy of {entry.get('name') or project.name}, which is already "
-                                           "in MultiCut. Remove that one first to use this copy.")
+                                           "in BoothSync. Remove that one first to use this copy.")
                 moved = True
             registry[project.id] = {"folder": str(folder), "name": project.name, "created_at": project.created_at.isoformat()}
             _write_registry(registry)

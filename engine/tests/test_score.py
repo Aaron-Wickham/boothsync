@@ -34,7 +34,7 @@ def _finished(folder, stored, tracklist, overrides=None):
 
 def test_track_files_placed_on_a_copy_are_scored_against_the_project_as_the_user_finished_it(tmp_path):
     """Placing the track files rewrites the copy's tracklist: the truth comes from the finished project
-    (--truth), and --with-files scores what MultiCut shows with the files placed and no user changes."""
+    (--truth), and --with-files scores what BoothSync shows with the files placed and no user changes."""
     from test_analysis_effective import make_stored
     from test_tracklist import _placed, toned
 

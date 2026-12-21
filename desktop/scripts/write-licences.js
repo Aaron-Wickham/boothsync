@@ -1,6 +1,6 @@
 // node scripts/write-licences.js [--check | --refresh]        (npm run licences)
 // Writes both licence pages, the website's (site/licences.html) and the app's (About › Licences,
-// src/about/licences.html), from what MultiCut actually ships:
+// src/about/licences.html), from what BoothSync actually ships:
 //   - engine/uv.lock: every Python library the engine depends on to run (not the test or build tools);
 //   - ui/package-lock.json: the libraries built into the screens (not the build tools);
 //   - desktop/package-lock.json: Electron;
@@ -209,7 +209,7 @@ function render(model, page) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Licences · MultiCut</title>
+<title>Licences · BoothSync</title>
 <link rel="canonical" href="https://aaron-wickham.github.io/multicut-releases/licences.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
@@ -217,9 +217,9 @@ ${GENERATED}
 </head>
 <body>
 <header class="wrap top">
-  <a class="brand" href="./" aria-label="MultiCut, download page">
+  <a class="brand" href="./" aria-label="BoothSync, download page">
     <svg width="24" height="24" viewBox="0 0 256 256" aria-hidden="true"><g fill="#FFB23E"><path d="M80 23H117V199H80A40 40 0 0 1 40 159V63A40 40 0 0 1 80 23Z"/><path d="M139 53H176A40 40 0 0 1 216 93V189A40 40 0 0 1 176 229H139V53Z"/></g></svg>
-    <span>MultiCut</span>
+    <span>BoothSync</span>
   </a>
 </header>
 <main class="wrap licences">

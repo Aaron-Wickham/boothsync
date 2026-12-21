@@ -5,12 +5,12 @@ import { describeError, jobErrorReason, plainImportError, plainJobError } from "
 describe("describeError", () => {
   it("names the engine when it cannot be reached", () => {
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x")).toBe(
-      "Can't reach the engine. Start it with MultiCut.command, then try again.",
+      "Can't reach the engine. Start it with BoothSync.command, then try again.",
     );
   });
   it("maps known codes to plain copy", () => {
     expect(describeError(new ApiError(409, "folder_exists", ""), "x")).toBe(
-      "That folder already has a MultiCut project. Choose another.",
+      "That folder already has a BoothSync project. Choose another.",
     );
     expect(describeError(new ApiError(409, "not_retryable", ""), "x")).toBe("That job can't be retried.");
     expect(describeError(new ApiError(404, "project_offline", ""), "x")).toBe(
@@ -29,7 +29,7 @@ describe("describeError", () => {
     );
     expect(describeError(new ApiError(404, "project_offline", ""), "x", plain)).toBe("Project folder is offline. Connect its drive, then try again.");
     expect(describeError(new ApiError(0, "network", "Failed to fetch"), "x", plain)).toBe(
-      "Can't reach the engine. Start it with MultiCut.command, then try again.",
+      "Can't reach the engine. Start it with BoothSync.command, then try again.",
     );
   });
 });
@@ -49,9 +49,9 @@ describe("jobErrorReason", () => {
     ["write failed: No space left on device", "The disk is full. Free some space, then Try again."],
     ["/Volumes/T7/x.MP4: No such file or directory", "The file isn't where it was. Connect its drive, then Try again."],
     ["path does not exist", "The file isn't where it was. Connect its drive, then Try again."],
-    ["Invalid data found when processing input", "MultiCut can't read this file. Remove it, or convert it and add it again."],
-    ["Could not find codec parameters", "MultiCut can't read this file. Remove it, or convert it and add it again."],
-    ["unsupported codec hevc_foo", "MultiCut can't read this file. Remove it, or convert it and add it again."],
+    ["Invalid data found when processing input", "BoothSync can't read this file. Remove it, or convert it and add it again."],
+    ["Could not find codec parameters", "BoothSync can't read this file. Remove it, or convert it and add it again."],
+    ["unsupported codec hevc_foo", "BoothSync can't read this file. Remove it, or convert it and add it again."],
     ["No master audio set", "There's no master audio yet."],
     ["encoder busy", "Something went wrong. Try again; if it keeps failing, remove this recording."],
   ] as const)("%s", (raw, line) => {
@@ -65,7 +65,7 @@ describe("jobErrorReason", () => {
 describe("plainImportError", () => {
   it.each([
     ["no media files found", "Couldn't read the footage: there are no video files there."],
-    ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: MultiCut can't read these files."],
+    ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: BoothSync can't read these files."],
     ["[Errno 2] No such file or directory: '/Volumes/T7/x'", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
     ["path does not exist", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
     ["ffprobe exited 1", "Couldn't read the footage. Try again."],

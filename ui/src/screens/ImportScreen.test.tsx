@@ -860,7 +860,7 @@ describe("Import screen", () => {
       expect(appCss).toMatch(/\.warnings li \{[^}]*align-items: center/);
     });
 
-    it("a colour the user set reads in plain words; GP-Log, Normal colour and Let MultiCut decide sit side by side", async () => {
+    it("a colour the user set reads in plain words; GP-Log, Normal colour and Let BoothSync decide sit side by side", async () => {
       const set = gp();
       set.color_override = "gp_log";
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Cam 2", [set], "c2")] }));
@@ -876,7 +876,7 @@ describe("Import screen", () => {
       expect(profile().getByRole("radio", { name: "GP-Log" })).toHaveAttribute("aria-checked", "true");
       await choose("Normal colour");
       expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "standard");
-      await choose("Let MultiCut decide");
+      await choose("Let BoothSync decide");
       expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", null);
       await choose("GP-Log");
       expect(a.setColor).toHaveBeenLastCalledWith("p1", "r2", "gp_log");
@@ -913,7 +913,7 @@ describe("Import screen", () => {
       await user.click(screen.getByRole("button", { name: "Remove GX010044…" }));
       const dlg = screen.getByRole("dialog", { name: "Remove GX010044 from Cam 2?" });
       expect(
-        within(dlg).getByText("MultiCut forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."),
+        within(dlg).getByText("BoothSync forgets this recording and stops its jobs. The file on disk is not touched, so you can add it again later."),
       ).toBeInTheDocument();
       expect(within(dlg).getByRole("button", { name: "Cancel" })).toHaveFocus();
       expect(a.deleteRecording).not.toHaveBeenCalled();
@@ -1272,7 +1272,7 @@ describe("Import screen", () => {
       expect(a.processRecording).toHaveBeenCalledWith("p1", "r2");
       expect(screen.queryByText(/Couldn't start/)).not.toBeInTheDocument();
       // every call came back with nothing queued: say so rather than do nothing (4)
-      expect(await screen.findByRole("alert")).toHaveTextContent("Nothing to start: MultiCut has what it needs for these recordings.");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Nothing to start: BoothSync has what it needs for these recordings.");
     });
 
     it("master offline: says to connect its drive, Continue disabled with the reason, no Start them (4)", async () => {
@@ -1280,7 +1280,7 @@ describe("Import screen", () => {
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
       expect(strip().getByText("Connect the drive with your master audio.")).toBeInTheDocument();
-      expect(strip().getByText("Syncing waits until MultiCut can read the master audio.")).toBeInTheDocument();
+      expect(strip().getByText("Syncing waits until BoothSync can read the master audio.")).toBeInTheDocument();
       expect(strip().getByRole("button", { name: "Continue to Sync" })).toBeDisabled();
       expect(strip().getByText("The master audio is offline")).toBeInTheDocument();
       expect(strip().queryByRole("button", { name: "Start them" })).toBeNull();

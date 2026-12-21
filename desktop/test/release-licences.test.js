@@ -1,5 +1,5 @@
 // node --test test/  (npm test): the licence pages (scripts/write-licences.js). They fail when something
-// MultiCut ships is missing from a page: a library added to a lock file, a new Electron or FFmpeg, a page
+// BoothSync ships is missing from a page: a library added to a lock file, a new Electron or FFmpeg, a page
 // edited by hand or not written again. The fix is `npm run licences` (with `-- --refresh` for a new library).
 "use strict";
 const test = require("node:test");
@@ -137,10 +137,10 @@ test("what no lock file names is there too: the LGPL parts with a source offer, 
     assert.match(html, /multicut-releases\/issues/, page);
     assert.match(html, /--disable-autodetect/, `${page}: FFmpeg's configure flags`);
     assert.match(html, /beat_this, checkpoint final0/, page);
-    assert.match(html, /beat_this, checkpoint final0[\s\S]{0,200}included in MultiCut[\s\S]{0,200}weights under the MIT licence/, page);
+    assert.match(html, /beat_this, checkpoint final0[\s\S]{0,200}included in BoothSync[\s\S]{0,200}weights under the MIT licence/, page);
     // the stem model: not shipped, downloaded once from its author's page, its licence not stated (quoted)
     assert.match(html, /Demucs, model htdemucs<\/span><span class="lic">Not stated by their author<\/span>/, page);
-    assert.match(html, /Demucs, model htdemucs[\s\S]{0,200}not part of MultiCut: the first analysis downloads them once/, page);
+    assert.match(html, /Demucs, model htdemucs[\s\S]{0,200}not part of BoothSync: the first analysis downloads them once/, page);
     assert.match(html, /&quot;The license of the weights is not clear&quot; \(Demucs README\)/, page);
     assert.match(html, /huggingface\.co\/adefossez\/HTDemucs/, page);
     assert.match(html, /<span class="what">demucs [^<]+<\/span><span class="lic">MIT<\/span>/, `${page}: Demucs' code keeps its MIT notice`);

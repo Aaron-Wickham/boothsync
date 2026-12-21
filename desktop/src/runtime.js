@@ -1,4 +1,4 @@
-// The runtime pack: MultiCut's engine (frozen Python and libraries), its ffmpeg and the analysis models as
+// The runtime pack: BoothSync's engine (frozen Python and libraries), its ffmpeg and the analysis models as
 // one archive of their own, downloaded once instead of inside every installer.
 //
 // A small installer (`npm run dist:runtime`) ships the app and its screens only. Its engine.json says which
@@ -11,7 +11,7 @@
 //   a folder of its own -> rename to runtime/<key>/ -> mark it complete -> remove older packs.
 //
 // Nothing is run from a pack that isn't complete and whole. No Electron in here (test/runtime.test.js):
-// main.js passes in the fetch, the folder (~/Library/Application Support/MultiCut/runtime) and the progress.
+// main.js passes in the fetch, the folder (~/Library/Application Support/BoothSync/runtime) and the progress.
 "use strict";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -34,12 +34,12 @@ class RuntimeError extends Error {
   }
 }
 
-/** The pack engine.json names, checked: a key, an https download in MultiCut's releases, its SHA-256. */
+/** The pack engine.json names, checked: a key, an https download in BoothSync's releases, its SHA-256. */
 function checkManifest(m) {
   if (!m || typeof m !== "object") throw new RuntimeError("manifest", "engine.json names no runtime pack");
   if (typeof m.key !== "string" || !KEY.test(m.key)) throw new RuntimeError("manifest", "the runtime pack's key isn't valid");
   if (typeof m.sha256 !== "string" || !SHA256.test(m.sha256)) throw new RuntimeError("manifest", "the runtime pack's SHA-256 isn't valid");
-  if (!releasesUrl(m.url)) throw new RuntimeError("manifest", "the runtime pack isn't in MultiCut's releases");
+  if (!releasesUrl(m.url)) throw new RuntimeError("manifest", "the runtime pack isn't in BoothSync's releases");
   const size = Number.isFinite(m.size) && m.size > 0 ? m.size : null;
   return { key: m.key, url: m.url, sha256: m.sha256, size };
 }
@@ -181,14 +181,14 @@ function pruneOld(root, keep) {
 
 const mb = (n) => `${Math.max(1, Math.round(n / 1e6))} MB`;
 
-/** "Downloading MultiCut's engine: 120 of 640 MB" (and the fraction for the bar), for the starting window. */
+/** "Downloading BoothSync's engine: 120 of 640 MB" (and the fraction for the bar), for the starting window. */
 function progressText(p) {
-  if (p.phase === "unpack") return { text: "Unpacking MultiCut's engine…", fraction: null };
+  if (p.phase === "unpack") return { text: "Unpacking BoothSync's engine…", fraction: null };
   if (p.total) {
     const of = Math.max(1, Math.round(p.total / 1e6));
-    return { text: `Downloading MultiCut's engine: ${Math.min(of, Math.round(p.received / 1e6))} of ${of} MB`, fraction: Math.min(1, p.received / p.total) };
+    return { text: `Downloading BoothSync's engine: ${Math.min(of, Math.round(p.received / 1e6))} of ${of} MB`, fraction: Math.min(1, p.received / p.total) };
   }
-  return { text: `Downloading MultiCut's engine: ${mb(p.received || 0)}`, fraction: null };
+  return { text: `Downloading BoothSync's engine: ${mb(p.received || 0)}`, fraction: null };
 }
 
 /** What went wrong, in plain words, for the Try Again dialog. */
@@ -196,17 +196,17 @@ function describeFailure(err, manifest) {
   const size = manifest?.size ? ` (${mb(manifest.size)})` : "";
   switch (err?.code) {
     case "network":
-      return `MultiCut downloads its engine${size} the first time it opens, and after some updates. It couldn't: check your internet connection, then try again.`;
+      return `BoothSync downloads its engine${size} the first time it opens, and after some updates. It couldn't: check your internet connection, then try again.`;
     case "http":
-      return `MultiCut's engine${size} couldn't be downloaded (the server answered ${err.status}). Try again later, or download MultiCut again from its website.`;
+      return `BoothSync's engine${size} couldn't be downloaded (the server answered ${err.status}). Try again later, or download BoothSync again from its website.`;
     case "damaged":
-      return "MultiCut's engine arrived damaged, so it wasn't used. Try again.";
+      return "BoothSync's engine arrived damaged, so it wasn't used. Try again.";
     case "space":
-      return `Your Mac is out of space for MultiCut's engine${manifest?.size ? `: it needs about ${mb(manifest.size * 2.5)}` : ""}. Free some space, then try again.`;
+      return `Your Mac is out of space for BoothSync's engine${manifest?.size ? `: it needs about ${mb(manifest.size * 2.5)}` : ""}. Free some space, then try again.`;
     case "manifest":
-      return "This copy of MultiCut doesn't say which engine it needs. Download MultiCut again from its website.";
+      return "This copy of BoothSync doesn't say which engine it needs. Download BoothSync again from its website.";
     default:
-      return `MultiCut's engine couldn't be set up: ${err?.message || err}. Try again.`;
+      return `BoothSync's engine couldn't be set up: ${err?.message || err}. Try again.`;
   }
 }
 

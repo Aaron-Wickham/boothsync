@@ -137,7 +137,7 @@ def create_app(
         app.state.services.learner.stop()
         jobs.shutdown()
 
-    app = FastAPI(title="MultiCut engine", lifespan=lifespan)
+    app = FastAPI(title="BoothSync engine", lifespan=lifespan)
     # Innermost: exports under way count as active work (GET /api/jobs) and are followed by pruning
     # the crowd stems no XML uses (setcut.api.export_watch).
     app.state.exports = ExportRegistry()
@@ -167,7 +167,7 @@ def create_app(
     @app.exception_handler(RegistryUnreadableError)
     async def _registry_unreadable(_: Request, exc: RegistryUnreadableError) -> JSONResponse:
         return JSONResponse({"error": "registry_unreadable",
-                             "detail": "MultiCut's list of projects can't be read. Your project folders are untouched."},
+                             "detail": "BoothSync's list of projects can't be read. Your project folders are untouched."},
                             status_code=500)
 
     @app.exception_handler(ApiError)

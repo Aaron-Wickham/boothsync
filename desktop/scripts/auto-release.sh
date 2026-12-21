@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keeps MultiCut on main, on this Mac and for everyone else. launchd runs it every 15 minutes
+# Keeps BoothSync on main, on this Mac and for everyone else. launchd runs it every 15 minutes
 # (scripts/setup-auto-release.sh); `npm run auto-release` runs it now (`-- --force` builds again).
 #
 #   1. The shared installer. When main has moved since the last release, and the last release is at
@@ -14,9 +14,9 @@
 #      from the releases repo's docs/ folder (GitHub Pages) with this release's latest.json beside it,
 #      and its product images taken from this release's app on a copy of a real set (~/.multicut/demo,
 #      made by setup-auto-release.sh --demo; scripts/capture-site.js) when the screens changed.
-#   2. This Mac's MultiCut. ~/Applications/MultiCut.app runs from its own clean copy of main
+#   2. This Mac's BoothSync. ~/Applications/BoothSync.app runs from its own clean copy of main
 #      (~/.multicut/app), never from the folder code is written in, so it never runs half-done work.
-#      That copy moves to the new main only while MultiCut is closed: replacing the code under a
+#      That copy moves to the new main only while BoothSync is closed: replacing the code under a
 #      running engine would break it mid-session.
 #
 # One release a day. The app isn't signed by Apple yet, so everyone who updates has to allow the new copy
@@ -205,8 +205,8 @@ upload_release() {
   if gh release view "v$VERSION" --repo "$RELEASES" >/dev/null 2>&1; then
     gh release delete "v$VERSION" --repo "$RELEASES" --yes --cleanup-tag || return 1
   fi
-  gh release create "v$VERSION" --repo "$RELEASES" --title "MultiCut $VERSION" --notes "$NOTES_MD" --latest \
-    "$BUILD/desktop/dist/MultiCut-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
+  gh release create "v$VERSION" --repo "$RELEASES" --title "BoothSync $VERSION" --notes "$NOTES_MD" --latest \
+    "$BUILD/desktop/dist/BoothSync-$VERSION-arm64.dmg" "$BUILD/desktop/dist/latest.json"
 }
 
 # The runtime pack (MULTICUT_RUNTIME_PACK=1): when runtime-$RUNTIME_KEY is already a release, its
@@ -226,8 +226,8 @@ upload_runtime() {
   gh release view "runtime-$RUNTIME_KEY" --repo "$RELEASES" >/dev/null 2>&1 && return 0  # the engine didn't change
   local dir="$BUILD/desktop/build/runtime/$RUNTIME_KEY" sha
   sha=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/runtime.json") || return 1
-  gh release create "runtime-$RUNTIME_KEY" --repo "$RELEASES" --latest=false --title "MultiCut runtime $RUNTIME_KEY" \
-    --notes "MultiCut's engine, ffmpeg and analysis models, downloaded once by the app itself (not an installer). SHA-256: \`$sha\`" \
+  gh release create "runtime-$RUNTIME_KEY" --repo "$RELEASES" --latest=false --title "BoothSync runtime $RUNTIME_KEY" \
+    --notes "BoothSync's engine, ffmpeg and analysis models, downloaded once by the app itself (not an installer). SHA-256: \`$sha\`" \
     "$dir/multicut-runtime-$RUNTIME_KEY.tar.gz" "$dir/runtime.json" || return 1
   rm -f "$dir/multicut-runtime-$RUNTIME_KEY.tar.gz"  # published; runtime.json is all a later build needs
 }
@@ -285,8 +285,8 @@ source_release() {
   if gh release view "v$version" --repo "$SOURCE" >/dev/null 2>&1; then
     gh release delete "v$version" --repo "$SOURCE" --yes --cleanup-tag || return 1
   fi
-  gh release create "v$version" --repo "$SOURCE" --target "$sha" --title "MultiCut $version" --latest \
-    --notes "$md"$'\n\n'"**Download:** [MultiCut-$version-arm64.dmg](https://github.com/$RELEASES/releases/download/v$version/MultiCut-$version-arm64.dmg)" >/dev/null
+  gh release create "v$version" --repo "$SOURCE" --target "$sha" --title "BoothSync $version" --latest \
+    --notes "$md"$'\n\n'"**Download:** [BoothSync-$version-arm64.dmg](https://github.com/$RELEASES/releases/download/v$version/BoothSync-$version-arm64.dmg)" >/dev/null
 }
 
 # The website's images: this release's engine and screens on the demo copy (never ~/.setcut), shot by
@@ -347,7 +347,7 @@ publish_site() {
   fi
   git -C "$PAGES" add -A docs || return 1
   if ! git -C "$PAGES" diff --cached --quiet; then
-    git -C "$PAGES" commit -q -m "Website for MultiCut $version" || return 1
+    git -C "$PAGES" commit -q -m "Website for BoothSync $version" || return 1
   fi
   # also sends a commit an earlier run made but couldn't push
   retry 3 20 git -C "$PAGES" push -q origin HEAD
@@ -395,16 +395,16 @@ if [[ "$WHY" == "due" ]]; then
   if [[ $BUILT -eq 0 ]]; then
     echo "$NEW" >"$STATE/released"; date +%s >"$STATE/released-at"
     rm -f "$STATE/failed" "$STATE/try-later" "$STATE/source-released" "$STATE/site-published" "$STATE/waiting"
-    rm -f "$BUILD"/desktop/dist/MultiCut-*.dmg "$BUILD"/desktop/dist/*.blockmap  # published: no need to keep 500 MB around
+    rm -f "$BUILD"/desktop/dist/BoothSync-*.dmg "$BUILD"/desktop/dist/*.blockmap  # published: no need to keep 500 MB around
     say "released $VERSION"
-    notify "MultiCut $VERSION is out" "The installer is published."
+    notify "BoothSync $VERSION is out" "The installer is published."
   elif [[ $BUILT -eq 2 ]] && try_later "$STATE/try-later" "$NEW" 4; then
     # not the commit's fault: nothing is marked failed, the next run (15 minutes) starts again
     say "release $VERSION stopped at: $STEP (after its retries); trying again on the next run"
   else
     echo "$NEW" >"$STATE/failed"
     say "release $VERSION FAILED at: $STEP"
-    notify "MultiCut $VERSION wasn't released" "Stopped at $STEP. See ~/.multicut/auto-release.log"
+    notify "BoothSync $VERSION wasn't released" "Stopped at $STEP. See ~/.multicut/auto-release.log"
   fi
 elif [[ "$WHY" == wait:* && "$(state waiting)" != "$NEW" ]]; then
   # said once per commit, not every 15 minutes
@@ -433,21 +433,21 @@ if [[ -n "$RELEASED" ]]; then
   fi
 fi
 
-# ---- 2. this Mac's MultiCut ----------------------------------------------------------------------------
+# ---- 2. this Mac's BoothSync ----------------------------------------------------------------------------
 # what's installed is recorded when it's installed (the copy itself may already sit on main: a fresh setup)
 if [[ "$FORCE" == "--force" || ( "$(state app-installed)" != "$NEW" && "$(state app-failed)" != "$NEW" ) ]]; then
-  if pgrep -qf "MultiCut.app/Contents/MacOS/MultiCut"; then
-    say "MultiCut is open: it moves to $VERSION once it's closed"
+  if pgrep -qf "BoothSync.app/Contents/MacOS/BoothSync"; then
+    say "BoothSync is open: it moves to $VERSION once it's closed"
   elif checkout "$APPDIR" \
        && { [[ ! -f "$STATE/notes/$VERSION.json" ]] || cp "$STATE/notes/$VERSION.json" "$APPDIR/desktop/src/whatsnew.json"; } \
        && (cd "$APPDIR/desktop" && MULTICUT_VERSION="$VERSION" npm run install-local); then
     echo "$NEW" >"$STATE/app-installed"; rm -f "$STATE/app-failed"
-    say "this Mac's MultiCut is on $VERSION"
-    notify "MultiCut updated to $VERSION" "Open it as usual."
+    say "this Mac's BoothSync is on $VERSION"
+    notify "BoothSync updated to $VERSION" "Open it as usual."
   else
     echo "$NEW" >"$STATE/app-failed"
-    say "updating this Mac's MultiCut to $VERSION FAILED"
-    notify "MultiCut didn't update" "See ~/.multicut/auto-release.log"
+    say "updating this Mac's BoothSync to $VERSION FAILED"
+    notify "BoothSync didn't update" "See ~/.multicut/auto-release.log"
   fi
 fi
 

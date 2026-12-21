@@ -1,5 +1,5 @@
 // Waiting on the demo engine before the website's images are taken (scripts/capture-site.js). A fresh
-// engine re-analyses the demo set whenever MultiCut's analysis changed (a newer ANALYSIS_VERSION), and
+// engine re-analyses the demo set whenever BoothSync's analysis changed (a newer ANALYSIS_VERSION), and
 // while it does, the stored analysis is read-only: PATCH /analysis/overrides answers 409. So the capture
 // first waits until GET /analysis reports a current, finished analysis, and a 409 met anyway (the engine
 // started a re-run in between) is waited out and tried again. No browser here: node --test runs it.

@@ -211,7 +211,7 @@ describe("step nav", () => {
   it("shows a not-found state for an unknown project", async () => {
     getProject.mockRejectedValue(new ApiError(404, "not_found", "x"));
     renderAt();
-    expect(await screen.findByText("This project isn't in MultiCut anymore")).toBeInTheDocument();
+    expect(await screen.findByText("This project isn't in BoothSync anymore")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to projects" })).toHaveAttribute("href", "/");
   });
 });
@@ -235,7 +235,7 @@ describe("project menu", () => {
     renderAt();
     const btn = await projectButton();
     expect(btn).toHaveAttribute("aria-haspopup", "dialog");
-    expect(screen.getByRole("link", { name: "MultiCut, all projects" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "BoothSync, all projects" })).toHaveAttribute("href", "/");
     expect(document.querySelector(".app-bar .sep")).toBeNull();
   });
 
@@ -297,23 +297,23 @@ describe("project menu", () => {
     expect(where()).toBe("/");
   });
 
-  it("Remove from MultiCut… asks first (the folder and footage stay), then forgets it and goes home", async () => {
+  it("Remove from BoothSync… asks first (the folder and footage stay), then forgets it and goes home", async () => {
     vi.mocked(removeProject).mockResolvedValue({ ok: true, folder: "/Sets/p1" });
     const user = userEvent.setup();
     renderAt();
     await user.click(await projectButton());
-    const btn = within(card()).getByRole("button", { name: "Remove from MultiCut…" });
+    const btn = within(card()).getByRole("button", { name: "Remove from BoothSync…" });
     expect(btn).toHaveClass("danger");
     await user.click(btn);
     expect(screen.queryByRole("dialog", { name: "Project" })).toBeNull(); // the confirm takes over from the card
-    const confirm = screen.getByRole("dialog", { name: "Remove #012 Warehouse from MultiCut?" });
+    const confirm = screen.getByRole("dialog", { name: "Remove #012 Warehouse from BoothSync?" });
     expect(confirm).toHaveTextContent("Its folder and footage stay where they are.");
     expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus();
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(removeProject).not.toHaveBeenCalled();
     expect(where()).toBe("/p/p1/import");
     await user.click(await projectButton());
-    await user.click(within(card()).getByRole("button", { name: "Remove from MultiCut…" }));
+    await user.click(within(card()).getByRole("button", { name: "Remove from BoothSync…" }));
     vi.mocked(api.listProjects).mockResolvedValue([summary("p2", "#013 Boiler", "2026-11-12T12:00:00")]);
     await user.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(removeProject).toHaveBeenCalledWith("p1"));
@@ -341,7 +341,7 @@ describe("offline project folder", () => {
     const help = await screen.findByText(/Connect the drive with/);
     expect(help).toHaveTextContent("Connect the drive with /Volumes/T7/Sets/012, then Check again.");
     expect(within(help).getByText("/Volumes/T7/Sets/012")).toHaveClass("mono");
-    expect(screen.queryByText("This project isn't in MultiCut anymore")).toBeNull();
+    expect(screen.queryByText("This project isn't in BoothSync anymore")).toBeNull();
     getProject.mockResolvedValue(twoCams());
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
@@ -361,7 +361,7 @@ describe("offline project folder", () => {
     getProject.mockRejectedValue(offline());
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(await screen.findByRole("heading", { name: "Project folder is offline" })).toBeInTheDocument();
-    expect(screen.queryByText("This project isn't in MultiCut anymore")).toBeNull();
+    expect(screen.queryByText("This project isn't in BoothSync anymore")).toBeNull();
   });
 });
 
@@ -734,7 +734,7 @@ describe("notices", () => {
     act(() => vi.advanceTimersByTime(2999));
     expect(screen.queryByRole("alert")).toBeNull();
     act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with MultiCut.command, then try again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the engine. Start it with BoothSync.command, then try again.");
     // last known data stays on screen
     expect(screen.getByText("#012 Warehouse")).toBeInTheDocument();
     const before = getProject.mock.calls.length;
@@ -778,11 +778,11 @@ describe("keyboard, title and announcements", () => {
   it("titles the tab with progress, then Ready to review when the last sync finishes", async () => {
     projectJobs.mockResolvedValue([job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 })]);
     renderAt();
-    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · BoothSync"));
     const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
     projectJobs.mockResolvedValue([finished]);
     await send({ type: "job", job: finished });
-    await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("Ready to review · 2 need attention · #012 Warehouse · BoothSync"));
   });
 
   it("is not blocked by a stale failed sync job once it was retried (A)", async () => {
@@ -792,39 +792,39 @@ describe("keyboard, title and announcements", () => {
       job("s", { kind: "sync", target: "r1", status: "running", progress: 0.5 }),
     ]);
     renderAt();
-    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("50% · #012 Warehouse · BoothSync"));
     const finished = job("s", { kind: "sync", target: "r1", status: "done", progress: 1 });
     projectJobs.mockResolvedValue([job("old", { kind: "sync", target: "r1", status: "failed", error: "x" }), finished]);
     await send({ type: "job", job: finished });
-    await waitFor(() => expect(document.title).toBe("Ready to review · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("Ready to review · #012 Warehouse · BoothSync"));
     expect(await screen.findByRole("link", { name: "Sync, done" })).toBeInTheDocument();
   });
 
   it("puts a failure first in the tab title (1)", async () => {
     projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "r1", status: "failed", error: "x" })]);
     renderAt();
-    await waitFor(() => expect(document.title).toBe("1 failed · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("1 failed · #012 Warehouse · BoothSync"));
   });
 
   it("a removed recording's failed job no longer counts in the tab title or the jobs button (2)", async () => {
     projectJobs.mockResolvedValue([job("f", { kind: "proxy", target: "removed", status: "failed", error: "x" })]);
     renderAt("/p/p1/drops");
-    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · BoothSync"));
     expect(screen.queryByRole("button", { name: /failed/ })).toBeNull();
   });
 
   it("uses the screen name when idle: each Timeline step by its own name", async () => {
     renderAt("/p/p1/drops");
-    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("Drops · #012 Warehouse · BoothSync"));
     for (const [n, name] of [["4", "Cuts"], ["5", "Motion"], ["6", "Export"], ["7", "Clips"]]) {
       await userEvent.keyboard(`{Alt>}${n}{/Alt}`);
-      await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · MultiCut`));
+      await waitFor(() => expect(document.title).toBe(`${name} · #012 Warehouse · BoothSync`));
     }
   });
 
   it("calls the Sync screen Sync in the tab title", async () => {
     renderAt("/p/p1/sync");
-    await waitFor(() => expect(document.title).toBe("Sync · #012 Warehouse · MultiCut"));
+    await waitFor(() => expect(document.title).toBe("Sync · #012 Warehouse · BoothSync"));
   });
 
   it("announces job completions with the sync result, not progress", async () => {

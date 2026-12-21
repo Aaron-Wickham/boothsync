@@ -1,7 +1,7 @@
 """The stem separation model (Demucs htdemucs): found in the model folder, or downloaded once from its
 author's Hugging Face page.
 
-MultiCut does not ship these weights: their author states no licence for them (the Demucs README:
+BoothSync does not ship these weights: their author states no licence for them (the Demucs README:
 "The license of the weights is not clear"). The first analysis that needs them downloads exactly the
 two files the model loads, from one pinned revision of https://huggingface.co/adefossez/HTDemucs, and
 checks each against its pinned SHA-256 before it is used:
@@ -14,7 +14,7 @@ checks each against its pinned SHA-256 before it is used:
   between blocks (the `.part` stays for next time);
 - any failure is a ModelDownloadFailed whose detail says what went wrong in plain words.
 
-Copies already on this Mac are used as they are, never downloaded again: MultiCut's own folder
+Copies already on this Mac are used as they are, never downloaded again: BoothSync's own folder
 (`models_dir()/htdemucs/<revision>`) or the Hugging Face cache layout earlier versions wrote
 (`models_dir()/hf/models--adefossez--HTDemucs/snapshots/<revision>`), each checked against the same
 checksums (once per process).
@@ -52,7 +52,7 @@ MESSAGE = f"Downloading the stem model ({SIZE_LABEL}) once…"
 RETRIES = 3
 TIMEOUT_S = 30.0
 BLOCK = 1 << 20
-USER_AGENT = "MultiCut"
+USER_AGENT = "BoothSync"
 
 ProgressFn = Callable[[float, str], None]
 Opener = Callable[..., object]  # urllib.request.urlopen's shape: (request, timeout=) -> response
@@ -67,7 +67,7 @@ _verified: dict[tuple[str, int, int], bool] = {}  # (path, size, mtime_ns) -> ch
 
 
 def own_dir() -> Path:
-    """Where MultiCut downloads the model to."""
+    """Where BoothSync downloads the model to."""
     return models.models_dir() / "htdemucs" / REVISION
 
 

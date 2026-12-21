@@ -6,7 +6,7 @@ const Module = require("node:module");
 
 const load = Module._load;
 Module._load = function (request, ...rest) {
-  if (request === "electron") return { app: { name: "MultiCut" }, Menu: { buildFromTemplate: (t) => t, setApplicationMenu() {} } };
+  if (request === "electron") return { app: { name: "BoothSync" }, Menu: { buildFromTemplate: (t) => t, setApplicationMenu() {} } };
   return load.call(this, request, ...rest);
 };
 const { buildMenu } = require("../src/menu.js");

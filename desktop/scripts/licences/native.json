@@ -1,10 +1,10 @@
 {
-  "lede": "MultiCut is built with these. Thank you to their authors.",
+  "lede": "BoothSync is built with these. Thank you to their authors.",
   "parts": [
     {
       "name": "FFmpeg {ffmpeg}",
       "licence": "LGPL-2.1-or-later",
-      "note": "ffmpeg and ffprobe, built by MultiCut from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its licence ships beside them in the app: MultiCut.app/Contents/Resources/bin/FFMPEG-LICENSE.txt.",
+      "note": "ffmpeg and ffprobe, built by BoothSync from FFmpeg's own release, unchanged, with no GPL or non-free parts and no outside libraries. Its licence ships beside them in the app: BoothSync.app/Contents/Resources/bin/FFMPEG-LICENSE.txt.",
       "flags": "ffmpeg",
       "source": "https://ffmpeg.org/releases/ffmpeg-{ffmpeg}.tar.xz"
     },
@@ -89,27 +89,27 @@
   "offer": {
     "title": "LGPL parts: your rights and their source",
     "text": [
-      "FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). MultiCut uses them unchanged. You may study them, change them and use your own versions in your copy of MultiCut: ffmpeg and ffprobe are separate programs in MultiCut.app/Contents/Resources/bin, and libsndfile is a separate library in the engine's folder.",
-      "Their complete source code is at the addresses listed with each. If you would rather get it from us, ask at {issues} within three years of downloading MultiCut: we will send the source code of the exact versions in your copy, for no more than the cost of sending it."
+      "FFmpeg, libsndfile, LAME, mpg123 and libsoxr are free software under the GNU Lesser General Public License (text below). BoothSync uses them unchanged. You may study them, change them and use your own versions in your copy of BoothSync: ffmpeg and ffprobe are separate programs in BoothSync.app/Contents/Resources/bin, and libsndfile is a separate library in the engine's folder.",
+      "Their complete source code is at the addresses listed with each. If you would rather get it from us, ask at {issues} within three years of downloading BoothSync: we will send the source code of the exact versions in your copy, for no more than the cost of sending it."
     ]
   },
   "models": [
     {
       "name": "beat_this, checkpoint final0",
       "licence": "MIT",
-      "note": "The beat tracker's weights, included in MultiCut. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences.",
+      "note": "The beat tracker's weights, included in BoothSync. Institute of Computational Perception, JKU Linz: its authors release the code and the published weights under the MIT licence, and note that some of the music it was trained on is copyrighted or under limited Creative Commons licences.",
       "source": "https://github.com/CPJKU/beat_this"
     },
     {
       "name": "Demucs, model htdemucs",
       "licence": "Not stated by their author",
-      "note": "The stem separation weights are not part of MultiCut: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a licence for them: \"The license of the weights is not clear\" (Demucs README). The Demucs code MultiCut runs them with is under the MIT licence (listed with the Python libraries).",
+      "note": "The stem separation weights are not part of BoothSync: the first analysis downloads them once (84 MB) from their author's page. Their author doesn't state a licence for them: \"The license of the weights is not clear\" (Demucs README). The Demucs code BoothSync runs them with is under the MIT licence (listed with the Python libraries).",
       "source": "https://huggingface.co/adefossez/HTDemucs"
     }
   ],
   "pythonIntro": "The engine's libraries, from its lock file (engine/uv.lock), with the copyright holders their licences name.",
   "npmIntro": "Built into the app's screens, from their lock file (ui/package-lock.json).",
-  "leftOutIntro": "Installed with the libraries above but left out of the app, because MultiCut never runs them:",
+  "leftOutIntro": "Installed with the libraries above but left out of the app, because BoothSync never runs them:",
   "leftOut": [
     {
       "name": "sphn",

@@ -4,7 +4,7 @@ For each song of the set nobody named yet, SAMPLE_S seconds from the middle of i
 master (ffmpeg, to a temporary WAV that is deleted right after), fingerprinted on this Mac by
 Chromaprint's `fpcalc`, and only that fingerprint (a string of numbers, never audio) and its length
 are sent to api.acoustid.org with the user's key. An answer scored at least MIN_SCORE names the song
-(artist, title, the AcoustID score). MultiCut doesn't install fpcalc: without it the lookup says so
+(artist, title, the AcoustID score). BoothSync doesn't install fpcalc: without it the lookup says so
 (`FpcalcMissing`) and sends nothing.
 
 AcoustID matches whole recordings best; a stretch of a DJ mix (other tracks blended in, the pitch
@@ -70,7 +70,7 @@ def fingerprint(master: Path, start: float, seconds: float = SAMPLE_S, fpcalc: s
                               "-t", f"{seconds:.3f}", "-i", str(master), "-vn", "-ac", "2", "-ar", "44100", str(wav)],
                              capture_output=True, timeout=120)
         if cut.returncode != 0 or not wav.is_file():
-            raise LookupError_("MultiCut couldn't read that part of the master.")
+            raise LookupError_("BoothSync couldn't read that part of the master.")
         out = subprocess.run([fp, "-json", "-length", str(int(seconds) + 1), str(wav)], capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         raise LookupError_("fpcalc couldn't fingerprint the master.")
@@ -78,14 +78,14 @@ def fingerprint(master: Path, start: float, seconds: float = SAMPLE_S, fpcalc: s
         data = json.loads(out.stdout)
         return int(round(float(data["duration"]))), str(data["fingerprint"])
     except (ValueError, KeyError, TypeError):
-        raise LookupError_("fpcalc gave an answer MultiCut can't read.") from None
+        raise LookupError_("fpcalc gave an answer BoothSync can't read.") from None
 
 
 def lookup(key: str, duration: int, fp: str, timeout: float = TIMEOUT_S) -> dict | None:
     """The best recording AcoustID names for a fingerprint: {artist, title, score, id}, or None."""
     body = urllib.parse.urlencode({"client": key, "meta": "recordings", "duration": str(duration),
                                    "fingerprint": fp, "format": "json"}).encode()
-    req = urllib.request.Request(LOOKUP_URL, data=body, headers={"User-Agent": "MultiCut",
+    req = urllib.request.Request(LOOKUP_URL, data=body, headers={"User-Agent": "BoothSync",
                                                                  "Content-Type": "application/x-www-form-urlencoded"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

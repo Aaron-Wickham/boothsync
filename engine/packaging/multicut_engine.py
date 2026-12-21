@@ -93,7 +93,7 @@ def check_stem_downloader() -> None:
 def self_test(models=None) -> int:
     """`--self-test`: the libraries the analysis needs import, the stem model's downloader is pinned, and
     the bundled weights' headers read: the beat tracker's checkpoint must be there, and the stem model's
-    weights must not (MultiCut doesn't ship them). Prints one line per check and OK at the end; 1 on the
+    weights must not (BoothSync doesn't ship them). Prints one line per check and OK at the end; 1 on the
     first failure (`scripts/smoke-engine.sh`)."""
     import importlib
     from pathlib import Path

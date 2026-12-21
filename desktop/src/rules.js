@@ -28,7 +28,7 @@ function sameOrigin(url, origin) {
  * @returns {"adopt"|"usual"|"other"} use that engine; start ours there; start ours on another port
  */
 function enginePlan({ healthy, probe, free }) {
-  // an engine that takes our key has no key of its own (MultiCut.command): share it, never a second
+  // an engine that takes our key has no key of its own (BoothSync.command): share it, never a second
   // one on the same projects. One that refuses (403: another launch's leftover, or someone else's)
   // can't be used by this launch's windows at all.
   if (healthy) return probe !== null && probe >= 200 && probe < 300 ? "adopt" : "other";
@@ -75,7 +75,7 @@ function quitQuestion(jobs) {
   if (!lines.length) return null;
   return {
     type: "warning",
-    message: "MultiCut is still working",
+    message: "BoothSync is still working",
     detail: `${lines.map((l) => `• ${l}`).join("\n")}\n\nQuitting now stops this work.`,
     buttons: ["Keep working", "Quit anyway"],
     defaultId: 0,
@@ -133,8 +133,8 @@ function menuTarget(kind, focused, main) {
 }
 
 const RELEASES_HOST = "github.com";
-// MultiCut is becoming BoothSync: its releases move to boothsync-releases. Both names count, so a copy of
-// MultiCut can still follow the feed (GitHub redirects the old name) to the BoothSync download it names.
+// BoothSync is becoming BoothSync: its releases move to boothsync-releases. Both names count, so a copy of
+// BoothSync can still follow the feed (GitHub redirects the old name) to the BoothSync download it names.
 const RELEASES_PATHS = ["/Aaron-Wickham/multicut-releases/", "/Aaron-Wickham/boothsync-releases/"];
 
 /** Is `url` an https address inside the app's releases on GitHub? The feed and its download must both be. */

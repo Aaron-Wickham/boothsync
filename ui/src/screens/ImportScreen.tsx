@@ -147,7 +147,7 @@ export default function ImportScreen() {
       }
     });
     if (results.every((res) => res.status === "fulfilled" && res.value.length === 0)) {
-      errors.add("Nothing to start: MultiCut has what it needs for these recordings.");
+      errors.add("Nothing to start: BoothSync has what it needs for these recordings.");
     }
     setStartErrors([...errors]);
     try {

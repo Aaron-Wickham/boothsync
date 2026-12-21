@@ -321,7 +321,7 @@ export const edits = {
   setMusicEdge: (edge: "start" | "end", t: number | null): Edit => ({
     ops: [{ op: edge === "start" ? "set_music_start" : "set_music_end", t }],
     label: edge === "start" ? "Set where the music starts" : "Set where the music ends",
-    done: t === null ? `Music ${edge === "start" ? "start" : "end"} back to what MultiCut found.` : `The music now ${edge === "start" ? "starts" : "ends"} at ${fmtTime(t)}.`,
+    done: t === null ? `Music ${edge === "start" ? "start" : "end"} back to what BoothSync found.` : `The music now ${edge === "start" ? "starts" : "ends"} at ${fmtTime(t)}.`,
   }),
   /** Drag a music edge: on the grid line it landed on. */
   moveMusicEdge: (edge: "start" | "end", to: GridBeat): Edit => ({

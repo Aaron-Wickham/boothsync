@@ -1,5 +1,5 @@
 /**
- * The desktop app's native features (desktop/src/preload.js), when MultiCut runs as the app; null
+ * The desktop app's native features (desktop/src/preload.js), when BoothSync runs as the app; null
  * in a browser, where every caller keeps its browser way (the engine's picker, uploads).
  */
 import type { PickKind, PickResult } from "../api/types";

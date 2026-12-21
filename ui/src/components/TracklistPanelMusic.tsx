@@ -61,7 +61,7 @@ export function useTrackMatches(projectId: string, key: string): Map<number, Mus
   return byIndex;
 }
 
-/** A row's marker: a filled dot when MultiCut is sure where the track plays, a hollow one when not; the words are its name. */
+/** A row's marker: a filled dot when BoothSync is sure where the track plays, a hollow one when not; the words are its name. */
 export function SureMark({ match }: { match: MusicTrack | undefined }) {
   if (!match?.sure) return null;
   const sure = match.sure === "high";

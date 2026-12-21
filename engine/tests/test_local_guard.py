@@ -56,7 +56,7 @@ def test_the_vite_origin_is_allowed_only_outside_the_packaged_app(monkeypatch):
     monkeypatch.delenv("SETCUT_BUNDLED_MODELS", raising=False)
     assert local_guard.packaged() is False
     assert dev in local_guard.allowed_origins(8765)
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", "/Applications/MultiCut.app/Contents/Resources/models")
+    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", "/Applications/BoothSync.app/Contents/Resources/models")
     assert local_guard.packaged() is True
     origins = local_guard.allowed_origins(8765)
     assert dev not in origins and origins == {"http://127.0.0.1:8765", "http://localhost:8765"}
@@ -216,7 +216,7 @@ def test_an_older_format_is_upgraded_step_by_step_on_load(store, monkeypatch):
 def test_a_newer_or_unknown_format_says_why_in_plain_words(store):
     p = store.create("Gig")
     _rewrite(store, p.id, schema_version=7)
-    with pytest.raises(ValueError, match="newer MultiCut"):
+    with pytest.raises(ValueError, match="newer BoothSync"):
         store.load(p.id)
     for bad in (0, None, "1", True):
         _rewrite(store, p.id, schema_version=bad)
@@ -229,7 +229,7 @@ def test_a_newer_project_is_a_readable_409(client):
     _rewrite(client.app.state.store, pid, schema_version=2)
     r = client.get(f"/api/projects/{pid}")
     assert r.status_code == 409 and r.json()["error"] == "project_unreadable"
-    assert "newer MultiCut" in r.json()["detail"]
+    assert "newer BoothSync" in r.json()["detail"]
 
 
 # -- N11 ---------------------------------------------------------------------------------------

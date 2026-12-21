@@ -39,7 +39,7 @@ export function CamPicture({ project, camera }: { project: Project; camera: Came
 const MOTION_SHORT: Record<string, string> = { fixed: "Fixed", mobile: "Handheld", gimbal: "Gimbal" };
 const MOTION_TIPS: Record<string, string> = {
   fixed: "On a tripod or stand",
-  mobile: "Held or moving: MultiCut is gentler with shaky footage",
+  mobile: "Held or moving: BoothSync is gentler with shaky footage",
   gimbal: "On a gimbal or stabilised",
 };
 

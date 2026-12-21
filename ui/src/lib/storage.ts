@@ -70,7 +70,7 @@ if (typeof window !== "undefined") {
 /** Every key kept per project, by its prefix (the project id follows). */
 export const PROJECT_KEYS = ["setcut:view:", "setcut:new-cameras:", "setcut:roles-chosen:", "setcut:drops-walk:"];
 
-/** Drop what this Mac remembers about a project (it was removed from MultiCut). */
+/** Drop what this Mac remembers about a project (it was removed from BoothSync). */
 export function forgetProject(projectId: string): void {
   for (const prefix of PROJECT_KEYS) {
     waiting.delete(prefix + projectId);

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets up scripts/auto-release.sh on this Mac, once: two clean copies of main (their own clones, detached:
 # nobody edits them), ~/.multicut/build for the shared installer and ~/.multicut/app for this Mac's
-# MultiCut. Clones, not worktrees: macOS keeps background jobs out of ~/Documents, where a worktree's git
+# BoothSync. Clones, not worktrees: macOS keeps background jobs out of ~/Documents, where a worktree's git
 # data would live. Seeded with the slow build parts this checkout already has (ffmpeg, the models); then a
 # launchd agent that runs the auto-release every 15 minutes and at login (it releases at most once a day:
 # see auto-release.sh). Safe to run again.

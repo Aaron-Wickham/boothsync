@@ -1,14 +1,14 @@
 import { ApiError } from "../api/client";
 
-export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with MultiCut.command, then try again.";
+export const ENGINE_LOST_COPY = "Can't reach the engine. Start it with BoothSync.command, then try again.";
 /** A change that ran out of time: it wasn't confirmed, so the screen shows what was there before it. */
 export const CHANGE_TIMEOUT_COPY = "That took too long, so the change wasn't saved. Try again.";
 export const READ_TIMEOUT_COPY = "That took too long to load. Try again.";
 
 const KNOWN: Record<string, string> = {
-  folder_exists: "That folder already has a MultiCut project. Choose another.",
+  folder_exists: "That folder already has a BoothSync project. Choose another.",
   project_offline: "Project folder is offline. Connect its drive, then try again.",
-  project_exists: "There's already a MultiCut project there. Choose another folder or name.",
+  project_exists: "There's already a BoothSync project there. Choose another folder or name.",
   not_retryable: "That job can't be retried.",
 };
 
@@ -37,7 +37,7 @@ const JOB_ERRORS: Array<[string[], string]> = [
   [["moov atom not found"], "the file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."],
   [["no space left"], "the disk is full. Free some space, then Try again."],
   [["no such file", "does not exist"], "the file isn't where it was. Connect its drive, then Try again."],
-  [["invalid data found", "could not find codec", "unsupported codec"], "MultiCut can't read this file. Remove it, or convert it and add it again."],
+  [["invalid data found", "could not find codec", "unsupported codec"], "BoothSync can't read this file. Remove it, or convert it and add it again."],
   [["no master audio"], "there's no master audio yet."],
 ];
 
@@ -60,7 +60,7 @@ export function jobErrorReason(raw: string | null): string {
 
 const IMPORT_ERRORS: Array<[string[], string]> = [
   [["no media files found"], "there are no video files there."],
-  [["no readable media files"], "MultiCut can't read these files."],
+  [["no readable media files"], "BoothSync can't read these files."],
   [["no such file", "does not exist", "not_found"], "the files aren't where they were. Connect their drive."],
 ];
 

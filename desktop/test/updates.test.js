@@ -18,16 +18,16 @@ test("versions compare as dotted numbers", () => {
   assert.equal(compareVersions("0.1.0", "0.2.0"), -1);
 });
 
-const DMG = "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.2.0/MultiCut-0.2.0-arm64.dmg";
+const DMG = "https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.2.0/BoothSync-0.2.0-arm64.dmg";
 
-test("only a newer version whose download is in MultiCut's releases is offered", () => {
+test("only a newer version whose download is in BoothSync's releases is offered", () => {
   assert.ok(newer({ version: "0.2.0", url: DMG }, "0.1.0"));
   assert.ok(newer({ version: "0.2.0", url: DMG, notes: "", size: 556_000_000 }, "0.1.0")); // the page's size: ignored
   assert.equal(newer({ version: "0.1.0", url: DMG }, "0.1.0"), null);
   assert.equal(newer({ version: "9.0.0", url: DMG.replace("https:", "http:") }, "0.1.0"), null);
-  assert.equal(newer({ version: "9.0.0", url: "https://example.com/MultiCut.dmg" }, "0.1.0"), null); // any other host
-  assert.equal(newer({ version: "9.0.0", url: "https://github.com/someone-else/multicut-releases/releases/download/v9/MultiCut.dmg" }, "0.1.0"), null);
-  assert.equal(newer({ version: "9.0.0", url: "https://github.com.evil.com/Aaron-Wickham/multicut-releases/MultiCut.dmg" }, "0.1.0"), null);
+  assert.equal(newer({ version: "9.0.0", url: "https://example.com/BoothSync.dmg" }, "0.1.0"), null); // any other host
+  assert.equal(newer({ version: "9.0.0", url: "https://github.com/someone-else/multicut-releases/releases/download/v9/BoothSync.dmg" }, "0.1.0"), null);
+  assert.equal(newer({ version: "9.0.0", url: "https://github.com.evil.com/Aaron-Wickham/multicut-releases/BoothSync.dmg" }, "0.1.0"), null);
   assert.equal(newer({ version: "9.0.0" }, "0.1.0"), null);
   assert.equal(newer(null, "0.1.0"), null);
 });
@@ -40,7 +40,7 @@ test("a download in the renamed releases repo is offered too", () => {
 test("the feed's product names the app it became, only as a plain name", () => {
   assert.equal(renamedTo({ product: "BoothSync" }, "MultiCut"), "BoothSync");
   assert.equal(renamedTo({ product: " BoothSync " }, "MultiCut"), "BoothSync");
-  assert.equal(renamedTo({ product: "MultiCut" }, "MultiCut"), null); // same name: a normal update
+  assert.equal(renamedTo({ product: "BoothSync" }, "BoothSync"), null); // same name: a normal update
   assert.equal(renamedTo({}, "MultiCut"), null);
   assert.equal(renamedTo(null, "MultiCut"), null);
   assert.equal(renamedTo({ product: "Click <here>" }, "MultiCut"), null);
