@@ -133,9 +133,11 @@ function menuTarget(kind, focused, main) {
 }
 
 const RELEASES_HOST = "github.com";
-const RELEASES_PATH = "/Aaron-Wickham/multicut-releases/";
+// MultiCut is becoming BoothSync: its releases move to boothsync-releases. Both names count, so a copy of
+// MultiCut can still follow the feed (GitHub redirects the old name) to the BoothSync download it names.
+const RELEASES_PATHS = ["/Aaron-Wickham/multicut-releases/", "/Aaron-Wickham/boothsync-releases/"];
 
-/** Is `url` an https address inside MultiCut's releases on GitHub? The feed and its download must both be. */
+/** Is `url` an https address inside the app's releases on GitHub? The feed and its download must both be. */
 function releasesUrl(url) {
   let u;
   try {
@@ -144,7 +146,7 @@ function releasesUrl(url) {
     return false;
   }
   return u.protocol === "https:" && u.hostname === RELEASES_HOST && u.port === "" && !u.username && !u.password
-    && u.pathname.toLowerCase().startsWith(RELEASES_PATH.toLowerCase());
+    && RELEASES_PATHS.some((p) => u.pathname.toLowerCase().startsWith(p.toLowerCase()));
 }
 
 /** Finder's picker for each kind a page may ask for (app:pick): what it shows and what it lets you choose. */

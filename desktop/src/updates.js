@@ -76,6 +76,15 @@ async function readFeed() {
 }
 
 /**
+ * The app's name now, from the feed: "BoothSync" once MultiCut is renamed (the feed's "product"), else null.
+ * Only a plain name of letters, digits and spaces is shown.
+ */
+function renamedTo(feed, current) {
+  const p = feed && typeof feed.product === "string" ? feed.product.trim() : "";
+  return /^[A-Za-z][A-Za-z0-9 ]{0,29}$/.test(p) && p !== current ? p : null;
+}
+
+/**
  * Check the feed. `quiet` (on launch): say something only when a newer version is out that the user hasn't
  * chosen to skip. Otherwise (the menu item) always answer, up to date or not.
  */
@@ -102,10 +111,13 @@ async function checkForUpdates(win, { quiet }) {
     return;
   }
   if (quiet && skipped() === update.version) return;
+  const product = renamedTo(update, app.getName());
   const { response } = await dialog.showMessageBox(win, {
     type: "info",
-    message: `MultiCut ${update.version} is out`,
-    detail: [update.notes, `You have ${app.getVersion()}. Download it, then drag it to Applications to replace this one. Your projects stay as they are.`]
+    message: product ? `MultiCut is now ${product}` : `MultiCut ${update.version} is out`,
+    detail: (product
+      ? [update.notes, `${product} ${update.version} is the next version of MultiCut. Download it and drag it to Applications. Your projects come with it. Once it opens them, you can delete MultiCut.`]
+      : [update.notes, `You have ${app.getVersion()}. Download it, then drag it to Applications to replace this one. Your projects stay as they are.`])
       .filter(Boolean)
       .join("\n\n"),
     buttons: ["Download", "Later", "Skip This Version"],
@@ -116,4 +128,4 @@ async function checkForUpdates(win, { quiet }) {
   else if (response === 2) skip(update.version);
 }
 
-module.exports = { checkForUpdates, compareVersions, newer };
+module.exports = { checkForUpdates, compareVersions, newer, renamedTo };

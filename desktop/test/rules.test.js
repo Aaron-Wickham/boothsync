@@ -82,6 +82,9 @@ test("only https addresses in MultiCut's releases on GitHub count as releases", 
   assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/latest/download/latest.json"));
   assert.ok(releasesUrl("https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/MultiCut-0.1.60-arm64.dmg"));
   assert.ok(releasesUrl("https://github.com/aaron-wickham/multicut-releases/releases")); // GitHub ignores case
+  assert.ok(releasesUrl("https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v0.2.0/BoothSync-0.2.0-arm64.dmg")); // the new name
+  assert.equal(releasesUrl("https://github.com/Aaron-Wickham/boothsync-releases-evil/x.dmg"), false);
+  assert.equal(releasesUrl("https://github.com/Someone-Else/boothsync-releases/x.dmg"), false);
   assert.equal(releasesUrl("http://github.com/Aaron-Wickham/multicut-releases/releases/x.dmg"), false);
   assert.equal(releasesUrl("https://github.com.evil.com/Aaron-Wickham/multicut-releases/x.dmg"), false);
   assert.equal(releasesUrl("https://evil.com/github.com/Aaron-Wickham/multicut-releases/x.dmg"), false);

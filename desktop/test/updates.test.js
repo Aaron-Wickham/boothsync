@@ -9,7 +9,7 @@ Module._load = function (request, ...rest) {
   if (request === "electron") return { app: {}, dialog: {}, net: {}, shell: {} };
   return load.call(this, request, ...rest);
 };
-const { compareVersions, newer } = require("../src/updates.js");
+const { compareVersions, newer, renamedTo } = require("../src/updates.js");
 
 test("versions compare as dotted numbers", () => {
   assert.equal(compareVersions("0.10.0", "0.9.3"), 1);
@@ -30,4 +30,20 @@ test("only a newer version whose download is in MultiCut's releases is offered",
   assert.equal(newer({ version: "9.0.0", url: "https://github.com.evil.com/Aaron-Wickham/multicut-releases/MultiCut.dmg" }, "0.1.0"), null);
   assert.equal(newer({ version: "9.0.0" }, "0.1.0"), null);
   assert.equal(newer(null, "0.1.0"), null);
+});
+
+test("a download in the renamed releases repo is offered too", () => {
+  const next = "https://github.com/Aaron-Wickham/boothsync-releases/releases/download/v0.2.0/BoothSync-0.2.0-arm64.dmg";
+  assert.ok(newer({ version: "0.2.0", url: next, product: "BoothSync" }, "0.1.0"));
+});
+
+test("the feed's product names the app it became, only as a plain name", () => {
+  assert.equal(renamedTo({ product: "BoothSync" }, "MultiCut"), "BoothSync");
+  assert.equal(renamedTo({ product: " BoothSync " }, "MultiCut"), "BoothSync");
+  assert.equal(renamedTo({ product: "MultiCut" }, "MultiCut"), null); // same name: a normal update
+  assert.equal(renamedTo({}, "MultiCut"), null);
+  assert.equal(renamedTo(null, "MultiCut"), null);
+  assert.equal(renamedTo({ product: "Click <here>" }, "MultiCut"), null);
+  assert.equal(renamedTo({ product: "x".repeat(40) }, "MultiCut"), null);
+  assert.equal(renamedTo({ product: 7 }, "MultiCut"), null);
 });
