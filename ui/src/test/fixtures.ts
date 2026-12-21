@@ -32,7 +32,7 @@ export const job = (id: string, over: Partial<Job> = {}): Job => ({
 /** Marks the Cuts, Motion, Export and Clips tours seen (each holds the keys while open; they have their own tests in TimelineScreen.test). */
 export function seeStepTours() {
   try {
-    for (const id of ["cuts", "motion", "export", "clips"]) localStorage.setItem(`setcut:tour:${id}`, "1");
+    for (const id of ["cuts", "motion", "export", "clips"]) localStorage.setItem(`boothsync:tour:${id}`, "1");
   } catch {
     /* storage unavailable */
   }

@@ -20,8 +20,8 @@ test("the engine row says whether it runs, and on what", () => {
 });
 
 test("the home folder reads as ~", () => {
-  assert.equal(homeShort("/Users/dj/.setcut/projects", "/Users/dj"), "~/.setcut/projects");
-  assert.equal(homeShort("/Users/dj/.setcut/projects", "/Users/dj/"), "~/.setcut/projects");
+  assert.equal(homeShort("/Users/dj/.boothsync/projects", "/Users/dj"), "~/.boothsync/projects");
+  assert.equal(homeShort("/Users/dj/.boothsync/projects", "/Users/dj/"), "~/.boothsync/projects");
   assert.equal(homeShort("/Users/dj", "/Users/dj"), "~");
   assert.equal(homeShort("/Users/djx/projects", "/Users/dj"), "/Users/djx/projects");
   assert.equal(homeShort("/Volumes/Sets/projects", "/Users/dj"), "/Volumes/Sets/projects");

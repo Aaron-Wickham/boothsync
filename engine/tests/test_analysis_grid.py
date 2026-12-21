@@ -6,8 +6,8 @@ import pytest
 from scipy.signal import resample_poly
 
 from conftest import bass_note, make_drum_loop, make_wav
-from setcut.analysis import grid as G
-from setcut.analysis.beats import RawBeats
+from boothsync.analysis import grid as G
+from boothsync.analysis.beats import RawBeats
 
 RATE = G.ENV_RATE
 SYNTH_SR = 22050  # ghost_loop's audio rate (its envelopes only need < 200 Hz, the align bands < 11 kHz)

@@ -5,15 +5,15 @@ from datetime import datetime, timezone
 
 import pytest
 
-from setcut.analysis.effective import effective_analysis
-from setcut.analysis.features import BarFeatures
-from setcut.analysis.grid import Grid, GridBeat
-from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
-from setcut.analysis.structure import Drop, Song, parts
-from setcut import clips
-from setcut.clips import InvalidOp, OpsBody, TooShort, apply_ops, clip_views, drop_clip_span, snap_span
-from setcut.edit.models import Shot
-from setcut.project.models import AnalysisOverrides, Clip, DropRef, Framing, NameOverride, Project, framing_for
+from boothsync.analysis.effective import effective_analysis
+from boothsync.analysis.features import BarFeatures
+from boothsync.analysis.grid import Grid, GridBeat
+from boothsync.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
+from boothsync.analysis.structure import Drop, Song, parts
+from boothsync import clips
+from boothsync.clips import InvalidOp, OpsBody, TooShort, apply_ops, clip_views, drop_clip_span, snap_span
+from boothsync.edit.models import Shot
+from boothsync.project.models import AnalysisOverrides, Clip, DropRef, Framing, NameOverride, Project, framing_for
 
 BPM = 140.0
 P = 60 / BPM
@@ -185,7 +185,7 @@ def test_remove_and_restore(a):
 
 
 def test_restore_keeps_each_clips_settings_and_export_state(a):
-    from setcut.project.models import EditSettings, EffectSettings, LastExport
+    from boothsync.project.models import EditSettings, EffectSettings, LastExport
 
     own = clip(bt(1), bt(9), id="bbbbbbbbbbbb", fade_out_s=3.5, edit_settings=EditSettings(energy=2),
                effect_settings=EffectSettings(),
@@ -200,7 +200,7 @@ def test_restore_keeps_each_clips_settings_and_export_state(a):
 
 
 def test_restore_keeps_a_present_clips_own_export_state(a):
-    from setcut.project.models import LastExport
+    from boothsync.project.models import LastExport
 
     before = [clip(bt(1), bt(9), id="bbbbbbbbbbbb", name="Old")]
     snap = [c.model_dump(mode="json") for c in before]
@@ -211,7 +211,7 @@ def test_restore_keeps_a_present_clips_own_export_state(a):
 
 
 def test_restore_keeps_a_present_clips_span_and_settings_from_its_edit(a):
-    from setcut.project.models import EditSettings, EffectSettings
+    from boothsync.project.models import EditSettings, EffectSettings
 
     old = clip(bt(1), bt(9), id="bbbbbbbbbbbb", name="Old", fade_out_s=1.0)
     snap = [old.model_dump(mode="json")]
@@ -224,7 +224,7 @@ def test_restore_keeps_a_present_clips_span_and_settings_from_its_edit(a):
 
 
 def test_restore_brings_a_removed_clip_back_whole(a):
-    from setcut.project.models import EditSettings, LastExport
+    from boothsync.project.models import EditSettings, LastExport
 
     gone = clip(bt(1), bt(9), id="bbbbbbbbbbbb", edit_settings=EditSettings(energy=2),
                 last_export=LastExport(path="/x/a.xml", at=NOW, fingerprint="f" * 16))
@@ -302,8 +302,8 @@ def test_span_view_and_bars_outside_grid_is_none(a):
 def test_clip_view_carries_drop_t_and_created_at_for_restore():
     from datetime import datetime, timezone
 
-    from setcut.clips import clip_views
-    from setcut.project.models import Clip
+    from boothsync.clips import clip_views
+    from boothsync.project.models import Clip
 
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     (v,) = clip_views([Clip(id="a" * 12, start=1.0, end=9.0, name=None, source="drop", drop_t=5.0, created_at=now)], None)
@@ -349,7 +349,7 @@ def test_add_every_drop_adds_only_missing_drops_in_one_op(a):
     assert new.source == "drop" and new.drop_t == pytest.approx(d2.t)
     again, added2, _ = apply_ops(cur, a, ops({"op": "add_every_drop"}), a.duration_s)
     assert again == cur and added2 == []
-    from setcut.clips import needs_analysis
+    from boothsync.clips import needs_analysis
     assert needs_analysis(ops({"op": "add_every_drop"}))
 
 
@@ -372,7 +372,7 @@ def test_views_in_range_edges(a, seconds, ok):
 
 
 def test_view_list_states(a):
-    from setcut.project.models import LastExport
+    from boothsync.project.models import LastExport
     c = clip(10.0, 40.0, fade_out_s=1.5)
     (v,) = clip_views([c], a)
     assert (v.has_edit, v.stale, v.export_state, v.fade_out_s) == (False, False, "never", 1.5)

@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut import soundcloud
-from setcut.app import create_app
-from setcut.tracklist import make_tracklist
+from boothsync import soundcloud
+from boothsync.app import create_app
+from boothsync.tracklist import make_tracklist
 
 
 class Fake:
@@ -36,7 +36,7 @@ class Fake:
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     return tmp_path / "home"
 
 

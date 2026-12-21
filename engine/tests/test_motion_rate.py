@@ -6,10 +6,10 @@ import pytest
 from test_edit_cadence import P, make
 from test_edit_effects import bars_for, fx, is_out, mshots
 
-from setcut.analysis.features import BarFeatures
-from setcut.edit.effects import LONG_MAX, REF_BEATS, effects_hash, place_effects
-from setcut.edit.models import Shot
-from setcut.project.models import EffectSetting
+from boothsync.analysis.features import BarFeatures
+from boothsync.edit.effects import LONG_MAX, REF_BEATS, effects_hash, place_effects
+from boothsync.edit.models import Shot
+from boothsync.project.models import EffectSetting
 
 ON = EffectSetting(on=True)  # Medium: 6 % on a drop
 

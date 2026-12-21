@@ -1,9 +1,9 @@
 // The only native features the screens can reach (contextIsolation: no Node in the page). The UI
-// checks for `window.multicut` and falls back to the browser's ways without it.
+// checks for `window.boothsync` and falls back to the browser's ways without it.
 "use strict";
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
-contextBridge.exposeInMainWorld("multicut", {
+contextBridge.exposeInMainWorld("boothsync", {
   isApp: true,
   version: () => ipcRenderer.invoke("app:version"),
   /** Finder's picker: "files" | "folder" | "audio" | "tracks" | "history" -> {paths} ([] when cancelled) */

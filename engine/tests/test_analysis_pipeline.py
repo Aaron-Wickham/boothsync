@@ -10,17 +10,17 @@ import pytest
 import soundfile as sf
 
 from conftest import make_drum_loop
-from setcut.analysis import grid as G
-from setcut.analysis import pipeline as P
-from setcut.analysis import stems as S
-from setcut.analysis import structure as ST
-from setcut.analysis.beats import RawBeats
-from setcut.analysis.models import ModelUnavailable
-from setcut.analysis.store import (
+from boothsync.analysis import grid as G
+from boothsync.analysis import pipeline as P
+from boothsync.analysis import stems as S
+from boothsync.analysis import structure as ST
+from boothsync.analysis.beats import RawBeats
+from boothsync.analysis.models import ModelUnavailable
+from boothsync.analysis.store import (
     ANALYSIS_VERSION, AnalysisStamp, StoredAnalysis, analysis_path, is_current, load_analysis, save_analysis, stamp_for,
 )
-from setcut.jobs.queue import JobCancelled
-from setcut.project.models import MediaInfo
+from boothsync.jobs.queue import JobCancelled
+from boothsync.project.models import MediaInfo
 
 SR = 44100
 BPM = 128.0
@@ -149,7 +149,7 @@ def test_pipeline_order_and_data_flow(synth_set, monkeypatch):
 
 def test_pipeline_stores_kick_cuts_computed_on_the_final_grid(synth_set, monkeypatch):
     d, raw, _ = synth_set
-    from setcut.analysis import kicks as K
+    from boothsync.analysis import kicks as K
 
     seen = {}
     real = K.kick_cuts
@@ -273,7 +273,7 @@ def test_stamp_names_master_path_mtime_and_version(tmp_path):
 
 def test_the_master_and_the_drums_stem_are_each_decoded_once(synth_set, monkeypatch):
     # audit N9: the low envelope, the band envelopes and the two kick envelopes each decoded their file again
-    from setcut.analysis import beats as B
+    from boothsync.analysis import beats as B
 
     d, raw, _ = synth_set
     decoded = []
@@ -287,7 +287,7 @@ def test_the_master_and_the_drums_stem_are_each_decoded_once(synth_set, monkeypa
 
 
 def test_a_long_master_is_let_go_before_the_stems(synth_set, monkeypatch):
-    from setcut.analysis import beats as B
+    from boothsync.analysis import beats as B
 
     d, raw, _ = synth_set
     monkeypatch.setattr(P, "HOLD_MASTER_S", 1.0)

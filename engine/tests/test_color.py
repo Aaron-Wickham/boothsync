@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 from conftest import make_video
-from setcut.media import color
-from setcut.media.color import detect_color_profile, hlg_to_rec709, lut_for, pq_to_rec709, write_cube
-from setcut.media.ffmpeg import run_ffprobe
+from boothsync.media import color
+from boothsync.media.color import detect_color_profile, hlg_to_rec709, lut_for, pq_to_rec709, write_cube
+from boothsync.media.ffmpeg import run_ffprobe
 
 
 def _detect(path):
@@ -66,7 +66,7 @@ def test_write_cube_header_and_size(tmp_path):
 
 
 def test_gplog_lut_missing_returns_none(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
     assert lut_for("gp_log") is None
     assert lut_for("standard") is None
     (tmp_path / "luts").mkdir()
@@ -75,7 +75,7 @@ def test_gplog_lut_missing_returns_none(tmp_path, monkeypatch):
 
 
 def test_lut_for_hdr_generates_lazily(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
     p = lut_for("hdr_hlg")
     assert p == tmp_path / "luts" / "hlg_to_rec709.cube"
     assert p.exists() and p.read_text().startswith("LUT_3D_SIZE 33")

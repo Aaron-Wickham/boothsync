@@ -121,7 +121,7 @@ const DEFAULT_FPS = { num: 30, den: 1 };
 const NO_SHOTS: never[] = [];
 const NO_SPANS: [number, number][] = [];
 
-const viewKey = (projectId: string) => `setcut:view:${projectId}`;
+const viewKey = (projectId: string) => `boothsync:view:${projectId}`;
 /** The remembered Program / Cameras choice of a project, null when there is none (or storage is unavailable). */
 function readViewPref(projectId: string): VideoView | null {
   try {

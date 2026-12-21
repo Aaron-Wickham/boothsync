@@ -1,0 +1,492 @@
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field, field_validator
+
+from boothsync.api.services import (
+    ApiError, Services, find_camera, get_services, project_view, require_path,
+)
+from boothsync.jobs.queue import Job
+from boothsync.media.ffmpeg import FFmpegError
+from boothsync.media.probe import probe_file
+from boothsync.project.models import (
+    AnalysisOverrides, Camera, CameraZoom, ColorProfile, Fps, Motion, Project, ProjectSummary, Recording, Role, Tracklist,
+    standard_fps,
+)
+from boothsync.project.store import ProjectExistsError, ProjectOpenError
+from boothsync.project.sync_state import is_stale, pending_result
+from boothsync.analysis.beats import decode_mono
+from boothsync.tracklist import LOCATE_SR, TracklistError, keep_waveforms, locate, make_tracklist, master_envelope, merge_found
+
+router = APIRouter(prefix="/api/projects")
+
+
+class NewProject(BaseModel):
+    name: str
+    folder: str | None = None
+
+
+class ProjectPatch(BaseModel):
+    name: str
+
+
+class MasterBody(BaseModel):
+    path: str
+
+
+class CameraCreate(BaseModel):
+    label: str | None = None
+
+
+class CameraPatch(BaseModel):
+    label: str | None = None
+    role: Role | None = None
+    motion: Motion | None = None
+    zoom: CameraZoom | None = None  # the camera's Motion: full, half or off (the mount's default until set)
+    full_set: bool | None = None  # "Use in the full set" (a portrait or odd-shaped camera is left out until set)
+
+
+class ColorBody(BaseModel):
+    profile: ColorProfile | None
+
+
+class FilesBody(BaseModel):
+    paths: list[str]
+
+
+class SettingsPatch(BaseModel):
+    """The project format. Only a size and rate an edit can be built at is taken (422 otherwise):
+    a zero rate or size once saved made every later edit and export call fail."""
+
+    width: int | None = Field(default=None, ge=16, le=16384)
+    height: int | None = Field(default=None, ge=16, le=16384)
+    fps: Fps | None = None
+
+    @field_validator("width", "height")
+    @classmethod
+    def _even(cls, v: int | None) -> int | None:
+        if v is not None and v % 2:
+            raise ValueError("must be an even number of pixels")
+        return v
+
+    @field_validator("fps")
+    @classmethod
+    def _standard(cls, v: Fps | None) -> Fps | None:
+        if v is None:
+            return None
+        fps = standard_fps(v)
+        if fps is None:
+            raise ValueError("not a frame rate an edit can be built at")
+        return fps
+
+
+@router.get("")
+def list_projects(svc: Services = Depends(get_services)) -> list[ProjectSummary]:
+    """Every project, newest first, each with what the Projects home shows (`home`, boothsync.home)."""
+    out = []
+    for s in svc.store.list():
+        home = None if s.offline else svc.home_overview(s.id)
+        if home and home["stage"]["key"] == "analysing" and not svc.analysis_running(s.id):
+            # out of date, not running: it runs when the project is opened
+            home = {**home, "stage": {**home["stage"], "label": "Music to analyse", "tone": "muted"}}
+        out.append(s.model_copy(update={"home": home}))
+    return out
+
+
+@router.get("/{project_id}/thumb")
+def project_thumb(project_id: str, svc: Services = Depends(get_services)):
+    """The Projects home's picture of the project (boothsync.home): a cached JPEG, 404 when there is none
+    yet (no footage). The list's `home.thumb_key` names the current one, so the page can cache it."""
+    from fastapi.responses import FileResponse
+
+    from boothsync import home as home_mod
+    from boothsync.analysis.effective import effective_analysis
+    from boothsync.analysis.store import is_current
+
+    project = svc.load(project_id)
+    stored = svc.stored_analysis(project_id)
+    a = None
+    if stored is not None and project.master_audio is not None and is_current(stored, project.master_audio):
+        a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.thumb_source(project, a, pdir)
+    path = home_mod.render_thumb(pdir, src) if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No footage to show yet."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.post("")
+def create_project(body: NewProject, svc: Services = Depends(get_services)) -> Project:
+    folder = Path(body.folder).expanduser() if body.folder else None
+    try:
+        return project_view(svc.store.create(body.name, folder))
+    except ProjectExistsError as exc:
+        raise ApiError(409, {"error": "project_exists", "folder": str(exc.folder)}) from None
+
+
+class OpenBody(BaseModel):
+    folder: str
+
+
+# a folder that isn't a project is the caller's to fix (400); one BoothSync has, or can't read, is a clash (409)
+_OPEN_STATUS = {"folder_not_found": 400, "not_a_project": 400}
+
+
+@router.post("/open")
+def open_project(body: OpenBody, svc: Services = Depends(get_services)) -> Project:
+    """Put an existing project folder (one with a project.json) on the list: a project that was
+    removed, or whose folder moved (the same project then points at the new place). Refusals say
+    why in `detail`: folder_not_found / not_a_project (400), already_open / project_copy /
+    project_unreadable (409)."""
+    if not body.folder.strip():
+        raise ApiError(400, {"error": "folder_not_found", "detail": "Choose the project's folder."})
+    try:
+        project, _moved = svc.store.open(Path(body.folder.strip()).expanduser())
+    except ProjectOpenError as exc:
+        raise ApiError(_OPEN_STATUS.get(exc.code, 409), {"error": exc.code, "detail": exc.detail}) from None
+    svc.jobs.publish_project_changed(project.id)
+    return project_view(project)
+
+
+@router.delete("/{project_id}")
+def remove_project(project_id: str, svc: Services = Depends(get_services)) -> dict:
+    """Remove the project from BoothSync's list, and nothing else: its folder, footage and exports
+    are not touched (POST /open with `folder` brings it back). Its running jobs stop."""
+    svc.store.project_dir(project_id)  # 404 for an unknown project
+    for job in svc.jobs.list(project_id):
+        if job.status in ("queued", "running"):
+            svc.jobs.cancel(job.id)
+    folder = svc.store.forget(project_id)
+    svc.forget_project(project_id)  # what was kept in memory for it (caches, its lock)
+    return {"ok": True, "folder": str(folder)}
+
+
+@router.get("/{project_id}")
+def get_project(project_id: str, svc: Services = Depends(get_services)) -> Project:
+    return project_view(svc.load(project_id))
+
+
+@router.patch("/{project_id}")
+def rename_project(project_id: str, body: ProjectPatch, svc: Services = Depends(get_services)) -> Project:
+    """Rename a project: its display name only (project.json and the registry), never its folder."""
+    name = " ".join(body.name.split())
+    if not name:
+        raise ApiError(400, {"error": "invalid_name", "detail": "Give the project a name."})
+    if len(name) > 120:
+        raise ApiError(400, {"error": "invalid_name", "detail": "That name is too long."})
+
+    def set_it(p: Project) -> None:
+        p.name = name
+
+    svc.mutate(project_id, set_it)
+    svc.store.rename_in_registry(project_id, name)
+    return project_view(svc.load(project_id))
+
+
+@router.get("/{project_id}/jobs")
+def project_jobs(project_id: str, svc: Services = Depends(get_services)) -> list[Job]:
+    """Current state of every job of the project, so a UI can recover after a websocket reconnect."""
+    svc.store.project_dir(project_id)  # 404 for unknown projects
+    return svc.jobs.list(project_id)
+
+
+@router.put("/{project_id}/master")
+def set_master(project_id: str, body: MasterBody, svc: Services = Depends(get_services)) -> Project:
+    path = require_path(body.path)
+    try:
+        info = probe_file(path)
+    except FFmpegError as exc:
+        raise ApiError(400, {"error": "unreadable_media", "path": body.path, "detail": exc.stderr_tail}) from None
+    if not info.has_audio:
+        raise ApiError(400, {"error": "no_audio", "path": body.path})
+    current = svc.load(project_id)
+    results = list(current.sync.values())
+    if current.master_audio == info and results and all(r.master_path and not is_stale(r, info) for r in results):
+        # the same file, unchanged since the cameras were synced to it: nothing to redo, and every
+        # sync decision (accepts, nudges, offsets set by hand) stays
+        return project_view(current)
+
+    def set_it(p: Project) -> None:
+        if p.master_audio is not None and p.master_audio.path != info.path:
+            # Another file is another set: the analysis edits were about the old one, so
+            # they are kept with the old path and come back if that path is set again. A
+            # same-path re-export keeps them in place (re-snapped to the new analysis).
+            if p.analysis_overrides != AnalysisOverrides():
+                p.analysis_overrides_by_master[p.master_audio.path] = p.analysis_overrides
+            p.analysis_overrides = p.analysis_overrides_by_master.pop(info.path, AnalysisOverrides())
+            if p.tracklist is not None:  # where each track was found was in the old set
+                p.tracklist = p.tracklist.model_copy(update={"tracks": [t.model_copy(update=_UNPLACED) for t in p.tracklist.tracks]})
+        p.master_audio = info
+        # Every result belongs to the old master: start over (offline recordings, which
+        # cannot be re-synced now, stay pending rather than keep a stale offset).
+        p.sync = {rid: pending_result() for rid in p.sync}
+
+    before = svc.load(project_id).master_audio
+    svc.mutate(project_id, set_it)
+    project = svc.load(project_id)
+    svc.sync_recordings(project)
+    svc.analyze_if_needed(project_id)  # beside the sync pipeline, on its own lane
+    if before is not None and before.path != info.path and project.tracklist is not None:
+        project = _find_again(project_id, project, svc)
+    return project_view(project)
+
+
+# a track's place in the set, cleared when the set (the master) is another one
+_UNPLACED = {"found_t": None, "found_end": None, "found_score": None, "found_by": None, "found_margin": None,
+             "heard": None, "heard_spans": [], "drops": [], "sung": [], "vocals_checked": False}
+
+
+def _located(tl: Tracklist, project: Project) -> Tracklist:
+    """`tl` with its SoundCloud tracks found in the project's master by their waveforms (boothsync.tracklist.locate)."""
+    master = project.master_audio
+    if master is None or project.master_offline or not any(t.waveform for t in tl.tracks):
+        return tl
+    try:  # about a second for a 30-minute set
+        env = master_envelope(decode_mono(Path(master.path), LOCATE_SR), LOCATE_SR)
+        return tl.model_copy(update={"tracks": locate(tl.tracks, env)})
+    except (FFmpegError, OSError):
+        return tl  # the list still counts and names the songs; nothing is found by sound
+
+
+def _find_again(project_id: str, project: Project, svc: Services) -> Project:
+    """After the master is replaced: the tracks are found again in the new set, by their waveforms
+    now and by their files in a job (once its analysis is done)."""
+    old = project.tracklist
+    tl = _located(old, project)
+    if tl is not old:
+        def put(p: Project) -> None:
+            if p.tracklist == old and p.master_audio == project.master_audio:
+                p.tracklist = tl
+
+        svc.mutate(project_id, put)
+    files = list(dict.fromkeys(t.file for t in old.tracks if t.file))
+    if files:
+        try:
+            svc.submit_track_files(project_id, files)
+        except ApiError:
+            pass  # files gone, or no analysis coming: the tracks stay unplaced until added again
+    return svc.load(project_id)
+
+
+@router.post("/{project_id}/cameras")
+def add_camera(project_id: str, body: CameraCreate | None = None, svc: Services = Depends(get_services)) -> Camera:
+    def add(p: Project) -> Camera:
+        label = body.label if body and body.label else None
+        if label is None:
+            n = len(p.cameras) + 1
+            taken = {c.label for c in p.cameras}
+            while f"Cam {n}" in taken:
+                n += 1
+            label = f"Cam {n}"
+        cam = Camera(id=uuid.uuid4().hex[:8], label=label)
+        p.cameras.append(cam)
+        return cam
+
+    return svc.mutate(project_id, add)
+
+
+@router.get("/{project_id}/cameras/{cam_id}/thumb")
+def camera_thumb(project_id: str, cam_id: str, svc: Services = Depends(get_services)):
+    """One frame of the camera's footage for its Import card (boothsync.home): 404 no_picture until a
+    recording has a proxy. Sent no-cache: the browser revalidates (it changes when footage does)."""
+    from fastapi.responses import FileResponse
+
+    from boothsync import home as home_mod
+
+    project = svc.load(project_id)
+    find_camera(project, cam_id)
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.camera_thumb_source(project, cam_id, pdir)
+    path = home_mod.render_thumb(pdir, src, prefix=f"cam-{cam_id}") if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No footage to show yet."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/{project_id}/frame")
+def set_frame(project_id: str, t: float, svc: Services = Depends(get_services)):
+    """A small picture of the set at master time `t` (the camera the edit shows there): the Drops cards'
+    frames (boothsync.home.frame_source). Cached by recording and time; 404 no_picture without footage."""
+    from fastapi.responses import FileResponse
+
+    from boothsync import home as home_mod
+
+    project = svc.load(project_id)
+    pdir = svc.store.project_dir(project_id)
+    src = home_mod.frame_source(project, pdir, t)
+    path = home_mod.render_thumb(pdir, src, prefix="frame", width=320, keep_others=True) if src else None
+    if path is None:
+        raise ApiError(404, {"error": "no_picture", "detail": "No footage there."})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
+class FolderBody(BaseModel):
+    path: str
+
+
+@router.post("/{project_id}/sort-folder")
+def sort_set_folder(project_id: str, body: FolderBody, svc: Services = Depends(get_services)) -> dict:
+    """What a dropped set folder holds, sorted (boothsync.setfolder): the master, a camera per device
+    with its files, the track files. Changes nothing; Import shows it, then adds them with the usual
+    routes. 400 not_a_folder / no_media."""
+    from boothsync.setfolder import FolderError, sort_folder
+
+    svc.load(project_id)
+    path = require_path(body.path)
+    if not path.is_dir():
+        raise ApiError(400, {"error": "not_a_folder", "detail": "Drop a folder, or add files to a camera."})
+    try:
+        return sort_folder(path)
+    except FolderError as exc:
+        raise ApiError(400, {"error": "no_media", "detail": str(exc)}) from None
+
+
+@router.patch("/{project_id}/cameras/{cam_id}")
+def patch_camera(project_id: str, cam_id: str, body: CameraPatch, svc: Services = Depends(get_services)) -> Camera:
+    changes = body.model_dump(exclude_none=True)
+
+    def patch(p: Project) -> Camera:
+        cam = find_camera(p, cam_id)
+        for k, v in changes.items():
+            setattr(cam, k, v)
+        return cam.model_copy(deep=True)
+
+    return svc.mutate(project_id, patch)
+
+
+@router.delete("/{project_id}/cameras/{cam_id}")
+def delete_camera(project_id: str, cam_id: str, svc: Services = Depends(get_services)) -> dict:
+    svc.remove_camera(project_id, cam_id)
+    return {"ok": True}
+
+
+@router.post("/{project_id}/cameras/{cam_id}/files")
+def import_files(project_id: str, cam_id: str, body: FilesBody, svc: Services = Depends(get_services)) -> Job:
+    find_camera(svc.load(project_id), cam_id)  # 404 before queueing
+    if not body.paths:
+        raise ApiError(400, {"error": "no_paths"})
+    paths = [require_path(p) for p in body.paths]
+    return svc.submit_import(project_id, cam_id, paths)
+
+
+@router.patch("/{project_id}/settings")
+def patch_settings(project_id: str, body: SettingsPatch, svc: Services = Depends(get_services)) -> Project:
+    changes = body.model_dump(exclude_none=True)
+
+    def patch(p: Project) -> None:
+        p.settings = p.settings.model_copy(update={k: (body.fps if k == "fps" else v) for k, v in changes.items()})
+
+    svc.mutate(project_id, patch)
+    return project_view(svc.load(project_id))
+
+
+@router.put("/{project_id}/recordings/{rec_id}/color")
+def set_color(project_id: str, rec_id: str, body: ColorBody, svc: Services = Depends(get_services)) -> Recording:
+    return svc.set_color_override(project_id, rec_id, body.profile)
+
+
+@router.delete("/{project_id}/recordings/{rec_id}")
+def delete_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> dict:
+    svc.remove_recording(project_id, rec_id)
+    return {"ok": True}
+
+
+@router.post("/{project_id}/recordings/{rec_id}/process")
+def process_recording(project_id: str, rec_id: str, svc: Services = Depends(get_services)) -> list[Job]:
+    return svc.process_recording(project_id, rec_id)
+
+
+class TracklistBody(BaseModel):
+    text: str | None = None
+    url: str | None = None
+
+
+@router.put("/{project_id}/tracklist")
+def set_tracklist(project_id: str, body: TracklistBody, svc: Services = Depends(get_services)) -> Tracklist:
+    """The set's tracklist from pasted text or a SoundCloud playlist link (boothsync.tracklist). The
+    song map then has as many songs as tracks, named from it. 400 invalid_tracklist says what to do."""
+    project = svc.load(project_id)  # 404 first: never fetch for a project that isn't there
+    try:
+        tl = make_tracklist(body.text, body.url)  # outside the lock: a fetch can take seconds
+    except TracklistError as exc:
+        raise ApiError(400, {"error": "invalid_tracklist", "detail": str(exc)}) from None
+    tl = _located(keep_waveforms(tl, project.tracklist), project)  # each track found by its waveform
+
+    seen = project.tracklist
+
+    def put(p: Project) -> Tracklist:
+        # A find-tracks job may have saved where the files play while this list was being read
+        # (the fetch and the waveform search run outside the lock): its finding goes onto the new
+        # list rather than being written over.
+        p.tracklist = tl if p.tracklist is None or p.tracklist == seen else merge_found(tl, p.tracklist)
+        return p.tracklist.model_copy(deep=True)
+
+    return svc.mutate(project_id, put)
+
+
+class TrackFilesBody(BaseModel):
+    paths: list[str]
+
+
+@router.post("/{project_id}/tracklist/files")
+def add_track_files(project_id: str, body: TrackFilesBody, svc: Services = Depends(get_services)) -> Job:
+    """Find the user's own track files in the set (a job): each pairs with its track on the list by
+    name, or becomes one; songs then start and are named where each plays (boothsync.trackfiles)."""
+    return svc.submit_track_files(project_id, [str(require_path(p)) for p in body.paths][:200])
+
+
+UPLOAD_MAX = 400 * 1024 * 1024  # bytes: one track file
+
+
+@router.put("/{project_id}/tracklist/upload")
+async def upload_track_file(project_id: str, name: str, request: Request, svc: Services = Depends(get_services)) -> dict:
+    """A track file dropped on the Tracklist card (a browser can't say where a file is): its bytes,
+    kept in the project's tracks/ folder under its own name; {path} for tracklist/files."""
+    from boothsync.trackfiles import AUDIO_EXT
+
+    svc.load(project_id)
+    base = Path(name).name.strip()
+    if not base or base.startswith(".") or Path(base).suffix.lower() not in AUDIO_EXT:
+        raise ApiError(400, {"error": "not_audio", "detail": f"{base or 'That file'} isn't an audio file BoothSync reads."})
+    folder = svc.store.project_dir(project_id) / "tracks"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / base
+    tmp = folder / f".{base}.part"
+    size = 0
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > UPLOAD_MAX:
+                    raise ApiError(413, {"error": "too_big", "detail": f"{base} is over 400 MB."})
+                f.write(chunk)
+        if size == 0:
+            raise ApiError(400, {"error": "empty", "detail": f"{base} is empty."})
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"path": str(dest)}
+
+
+@router.delete("/{project_id}/tracklist")
+def clear_tracklist(project_id: str, svc: Services = Depends(get_services)) -> dict:
+    """Remove the tracklist. `removed` is the list as it was (None when there was none): what
+    PUT tracklist/restore takes to undo it."""
+    def clear(p: Project) -> Tracklist | None:
+        removed, p.tracklist = p.tracklist, None
+        return removed
+
+    return {"ok": True, "removed": svc.mutate(project_id, clear)}
+
+
+@router.put("/{project_id}/tracklist/restore")
+def restore_tracklist(project_id: str, body: Tracklist, svc: Services = Depends(get_services)) -> Tracklist:
+    """Put back a tracklist exactly as DELETE handed it over (the undo of Remove tracklist): its
+    files and where each track plays come back too, with nothing fetched or searched again."""
+    def put(p: Project) -> Tracklist:
+        p.tracklist = body
+        return body.model_copy(deep=True)
+
+    return svc.mutate(project_id, put)

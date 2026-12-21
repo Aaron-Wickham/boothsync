@@ -885,7 +885,7 @@ describe("Song map editing: fix round 1", () => {
 
 describe("Song map editing: No on the Drops step", () => {
   it("removes the drop as one undoable edit; the toast's Undo restores the overrides from before", async () => {
-    localStorage.setItem("setcut:tour:drops", "1");
+    localStorage.setItem("boothsync:tour:drops", "1");
     const removed = answer((d) => {
       d.drops.splice(0, 1);
       d.overrides.drops_removed = [{ t: 410, orphaned: false }];

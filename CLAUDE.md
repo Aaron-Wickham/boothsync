@@ -2,16 +2,16 @@
 
 A Mac app that syncs, cuts and exports multicam DJ sets. `engine/` (Python, FastAPI) does the work, `ui/` (React, TypeScript) is the screens, `desktop/` (Electron) is the app and its releases, `site/` is the public download page. [README.md](README.md) has the full layout.
 
-It was called SetCut. The old name stays inside on purpose (`setcut` package, `SETCUT_*` variables, `~/.setcut`, `setcut:` storage keys): don't rename it.
+It was called SetCut, then MultiCut. Inside it is `boothsync` now (the Python package, `BOOTHSYNC_*` variables, `~/.boothsync`, `boothsync:` storage keys). The old `SETCUT_*` variable names still work, and the app copies `~/.setcut` into `~/.boothsync` once on its first run. Release tooling on the Mac (`~/.multicut`, `MULTICUT_*` in `desktop/scripts`) keeps its old name for now.
 
 ## Never touch the real projects
 
-`~/.setcut` holds real projects and settings. Never edit, delete or test against it.
+`~/.boothsync` holds real settings and the project list. `~/.setcut`, from before the rename, holds real projects and settings too: project folders made before the rename stay in `~/.setcut/projects`. Never edit, delete or test against either.
 
-- To run the engine, set `SETCUT_HOME` to a scratch folder and `SETCUT_PORT` to a port other than 8765. Work on a copy of a project.
-- The engine tests already give each test its own `SETCUT_HOME`.
+- To run the engine, set `BOOTHSYNC_HOME` to a scratch folder and `BOOTHSYNC_PORT` to a port other than 8765. Work on a copy of a project.
+- The engine tests already give each test its own `BOOTHSYNC_HOME`.
 - Original recordings are never changed.
-- Vite must stay on port 5173: the engine refuses other origins. Point it at a scratch engine with `SETCUT_ENGINE=127.0.0.1:<port>`.
+- Vite must stay on port 5173: the engine refuses other origins. Point it at a scratch engine with `BOOTHSYNC_ENGINE=127.0.0.1:<port>`.
 
 ## Checks
 
@@ -23,8 +23,8 @@ cd engine && uv run pytest -q
 cd desktop && npm test
 ```
 
-- `ui/src/api/types.ts` is a hand-written copy of the engine's models (`engine/src/setcut/project/models.py`, `jobs/queue.py` and others). Change both sides together: no check catches a mismatch.
-- Changing drop or song detection: run `cd engine && uv run python -m setcut.score "<project folder>"` before and after, and report both scores.
+- `ui/src/api/types.ts` is a hand-written copy of the engine's models (`engine/src/boothsync/project/models.py`, `jobs/queue.py` and others). Change both sides together: no check catches a mismatch.
+- Changing drop or song detection: run `cd engine && uv run python -m boothsync.score "<project folder>"` before and after, and report both scores.
 
 ## Screens
 
@@ -50,4 +50,4 @@ Start every pull request description with one or more `Release note:` lines, in 
 
 - `.claude/hooks/check-ui.js`: type check and lint before finishing, when `ui/` has uncommitted changes.
 - `.claude/hooks/release-note.js`: stops a pull request that has no `Release note:` line.
-- File edits under `~/.setcut` are denied. Shell commands aren't covered, so the rule above still needs following.
+- File edits under `~/.boothsync` and `~/.setcut` are denied. Shell commands aren't covered, so the rule above still needs following.

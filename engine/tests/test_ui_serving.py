@@ -1,23 +1,23 @@
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.app import create_app
+from boothsync.app import create_app
 
 
 def _dist(tmp_path):
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
-    (dist / "index.html").write_text("<html>setcut-ui</html>")
+    (dist / "index.html").write_text("<html>boothsync-ui</html>")
     (dist / "assets" / "app.js").write_text("console.log(1)")
     return dist
 
 
 def test_serves_index_assets_and_spa_fallback(tmp_path):
     client = TestClient(create_app(data_dir=tmp_path / "d", ui_dist=_dist(tmp_path), allowed_hosts=TEST_HOSTS))
-    assert "setcut-ui" in client.get("/").text
+    assert "boothsync-ui" in client.get("/").text
     assert client.get("/assets/app.js").text == "console.log(1)"
     deep = client.get("/p/abc123/timeline")
-    assert deep.status_code == 200 and "setcut-ui" in deep.text
+    assert deep.status_code == 200 and "boothsync-ui" in deep.text
 
 
 def test_api_and_ws_paths_are_not_swallowed(tmp_path):
@@ -42,9 +42,9 @@ def test_no_ui_mounted_without_built_dist(tmp_path):
 
 
 def test_env_var_selects_dist(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_UI_DIST", str(_dist(tmp_path)))
+    monkeypatch.setenv("BOOTHSYNC_UI_DIST", str(_dist(tmp_path)))
     client = TestClient(create_app(data_dir=tmp_path / "d", allowed_hosts=TEST_HOSTS))
-    assert "setcut-ui" in client.get("/anything").text
+    assert "boothsync-ui" in client.get("/anything").text
 
 
 def test_a_missing_asset_is_a_404_not_the_page(tmp_path):
@@ -75,7 +75,7 @@ def test_the_page_carries_a_content_security_policy(tmp_path):
 
 
 def test_a_strange_host_never_reaches_the_policy():
-    from setcut.app import ui_csp
+    from boothsync.app import ui_csp
 
     assert "connect-src 'self';" in ui_csp('evil"; script-src *')
     assert "connect-src 'self';" in ui_csp(None)

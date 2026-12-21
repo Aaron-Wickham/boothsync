@@ -2,17 +2,17 @@ from datetime import datetime
 
 import pytest
 
-from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
-from setcut.edit.models import Shot, ShotEffect
-from setcut.export.fades import fade_plan, master_gain, room_gain
-from setcut.export.full_set import (
+from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
+from boothsync.edit.models import Shot, ShotEffect
+from boothsync.export.fades import fade_plan, master_gain, room_gain
+from boothsync.export.full_set import (
     default_room_camera,
     effective,
     full_set_sequence,
     limits,
     room_cameras,
 )
-from setcut.project.models import (
+from boothsync.project.models import (
     Camera,
     ExportSettings,
     Fps,
@@ -22,7 +22,7 @@ from setcut.project.models import (
     Recording,
     SyncResult,
 )
-from setcut.sync.service import to_recording
+from boothsync.sync.service import to_recording
 
 FPS = 25
 SPAN = (100.0, 400.0)  # music
@@ -443,8 +443,8 @@ def test_room_fade_end_keys_land_inside_their_items():
 
 
 def test_every_part_kind_has_a_marker_label():
-    from setcut.export.common import _LABEL
-    from setcut.project.models import PART_KINDS
+    from boothsync.export.common import _LABEL
+    from boothsync.project.models import PART_KINDS
     assert set(_LABEL) == set(PART_KINDS)
     assert _LABEL["breakdown"] == "Breakdown" and _LABEL["outro"] == "Outro"
 
@@ -591,7 +591,7 @@ def test_a_held_frame_is_a_still_image_not_black():
 
 
 def test_a_held_frame_writes_its_still_once(tmp_path, monkeypatch):
-    import setcut.export.common as common
+    import boothsync.export.common as common
     calls = []
 
     def fake_run(cmd, **kw):
@@ -611,7 +611,7 @@ def test_a_held_frame_that_cannot_be_saved_is_not_referenced_and_is_reported(tmp
     """ffmpeg fails on the still: the XML must not point at a PNG that isn't there, and the export says so."""
     import subprocess
 
-    import setcut.export.common as common
+    import boothsync.export.common as common
 
     def fail(cmd, **kw):
         raise subprocess.CalledProcessError(1, cmd)
@@ -641,14 +641,14 @@ def test_the_sequence_starts_on_a_master_frame_so_the_master_audio_is_not_half_a
     assert first.start == 0 and first.src_in == round(start * FPS)  # the camera (offset 0) at that same moment
     assert second.start == round((250.0 - start) * FPS) and second.src_in == round((start + second.start / FPS) * FPS)
     assert seq.duration == round((415.0 - start) * FPS)
-    from setcut.export.full_set import sequence_window
+    from boothsync.export.full_set import sequence_window
     assert sequence_window(p, ExportSettings(), span) == (start, seq.duration / FPS)
 
 
 def test_a_flash_into_a_drop_is_a_dip_to_white_on_its_cut_in_the_xml():
     import xml.etree.ElementTree as ET
 
-    from setcut.export.xmeml import write_xmeml
+    from boothsync.export.xmeml import write_xmeml
 
     cam = Camera(id="c1", label="c", recordings=[_rec("r1", [("a.mp4", 2000.0)])])
     p = _project([cam], {"r1": _sync(0.0)})

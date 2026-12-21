@@ -63,8 +63,8 @@ function renderScreen() {
 
 beforeEach(() => {
   // what Import keeps on this Mac: which cameras had a role picked, and cameras added but not yet touched
-  localStorage.removeItem("setcut:roles-chosen:p1");
-  localStorage.removeItem("setcut:new-cameras:p1");
+  localStorage.removeItem("boothsync:roles-chosen:p1");
+  localStorage.removeItem("boothsync:new-cameras:p1");
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
   vi.mocked(subscribe).mockImplementation((cb) => {
@@ -75,8 +75,8 @@ beforeEach(() => {
   a.projectJobs.mockResolvedValue([]);
   a.health.mockResolvedValue({ gplog_lut: true } as Health);
   // the Import tour opens on a first visit; these tests are about the screen behind it (its own tests clear this)
-  localStorage.setItem("setcut:tour:import", "1");
-  localStorage.setItem("setcut:tour:sync", "1");
+  localStorage.setItem("boothsync:tour:import", "1");
+  localStorage.setItem("boothsync:tour:sync", "1");
 });
 afterEach(() => {
   document.title = "";
@@ -844,7 +844,7 @@ describe("Import screen", () => {
       a.health.mockResolvedValue({ gplog_lut: false } as Health);
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 2" }));
-      expect(await c.findByText("GP-Log LUT missing. Put it at ~/.setcut/luts/gplog_to_rec709.cube")).toBeInTheDocument();
+      expect(await c.findByText("GP-Log LUT missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube")).toBeInTheDocument();
       a.health.mockResolvedValue({ gplog_lut: true } as Health);
       await userEvent.click(c.getByRole("button", { name: "Check again" }));
       await waitFor(() => expect(c.queryByText(/GP-Log LUT missing/)).not.toBeInTheDocument());
@@ -1435,7 +1435,7 @@ describe("Import screen", () => {
   });
 
   describe("tour", () => {
-    beforeEach(() => localStorage.removeItem("setcut:tour:import"));
+    beforeEach(() => localStorage.removeItem("boothsync:tour:import"));
 
     it("opens on a first visit; Skip tour remembers it", async () => {
       renderScreen();
@@ -1444,7 +1444,7 @@ describe("Import screen", () => {
       expect(card.querySelectorAll(".tour-dots span")).toHaveLength(3);
       await userEvent.click(within(card).getByRole("button", { name: "Skip tour" }));
       expect(screen.queryByRole("dialog", { name: "Master audio" })).not.toBeInTheDocument();
-      expect(localStorage.getItem("setcut:tour:import")).not.toBeNull();
+      expect(localStorage.getItem("boothsync:tour:import")).not.toBeNull();
     });
 
     it("walks the three steps, one short line each", () => {
@@ -1464,7 +1464,7 @@ describe("Import screen", () => {
     });
 
     it("Help → Show the Import tour reopens it", async () => {
-      localStorage.setItem("setcut:tour:import", "1");
+      localStorage.setItem("boothsync:tour:import", "1");
       renderScreen();
       await screen.findByRole("region", { name: "Cam 1" });
       expect(screen.queryByRole("dialog", { name: "Master audio" })).not.toBeInTheDocument();

@@ -4,13 +4,13 @@ from datetime import datetime, timezone
 from hashlib import sha1
 from pathlib import Path
 
-from setcut.media.gopro import (
+from boothsync.media.gopro import (
     GoProName,
     collect_media_files,
     group_recordings,
     parse_gopro_name,
 )
-from setcut.project.models import Fps, MediaInfo
+from boothsync.project.models import Fps, MediaInfo
 
 
 def info(path: Path, duration: float = 10.0, created: datetime | None = None) -> MediaInfo:
@@ -191,7 +191,7 @@ def test_two_cameras_same_names_distinct_ids(tmp_path):
 
 
 def test_natural_key_survives_unicode_digits():
-    from setcut.media.gopro import natural_key
+    from boothsync.media.gopro import natural_key
 
     natural_key("clip².mov")  # superscript two: isdigit() but not int()-able
     natural_key("clip٣.mov")

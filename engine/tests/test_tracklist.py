@@ -8,10 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.analysis.effective import OpsBody, apply_ops, effective_analysis
-from setcut.app import create_app
-from setcut.project.models import AnalysisOverrides, Track, Tracklist
-from setcut.tracklist import TracklistError, make_tracklist, parse_line, parse_text, tracks_from_hydration
+from boothsync.analysis.effective import OpsBody, apply_ops, effective_analysis
+from boothsync.app import create_app
+from boothsync.project.models import AnalysisOverrides, Track, Tracklist
+from boothsync.tracklist import TracklistError, make_tracklist, parse_line, parse_text, tracks_from_hydration
 from test_analysis_effective import BAR, bar_t, make_stored
 
 
@@ -69,7 +69,7 @@ def test_a_pasted_soundcloud_link_is_read_as_a_link(monkeypatch):
         seen["url"] = url
         return [Track(title="A"), Track(title="B")], True
 
-    monkeypatch.setattr("setcut.tracklist.fetch_soundcloud", fake)
+    monkeypatch.setattr("boothsync.tracklist.fetch_soundcloud", fake)
     tl = make_tracklist("  https://soundcloud.com/dj/sets/friday-night \n", None)
     assert seen["url"] == "https://soundcloud.com/dj/sets/friday-night" and tl.source == seen["url"]
     assert make_tracklist("A - x\nB - y", None).source == "paste"
@@ -129,7 +129,7 @@ def test_without_tone_or_with_one_track_the_analysis_songs_stay():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 
@@ -148,9 +148,9 @@ def test_put_and_delete_the_tracklist(client):
 
 # ------------------------------------------------------------------ finding tracks by their waveform
 
-from setcut.analysis.effective import song_names  # noqa: E402
-from setcut.analysis.effective import EffectiveSong  # noqa: E402
-from setcut.tracklist import keep_waveforms, locate  # noqa: E402
+from boothsync.analysis.effective import song_names  # noqa: E402
+from boothsync.analysis.effective import EffectiveSong  # noqa: E402
+from boothsync.tracklist import keep_waveforms, locate  # noqa: E402
 
 
 def shape(seconds, seed):
@@ -194,7 +194,7 @@ def test_editing_a_soundcloud_list_as_text_keeps_each_tracks_waveform():
 
 
 def test_editing_a_list_as_text_even_unchanged_keeps_where_each_track_was_found_by_its_file():
-    from setcut.tracklist import make_tracklist
+    from boothsync.tracklist import make_tracklist
     placed = Track(artist="ZUKE", title="San Andreas Dub", found_t=97.2, found_end=240.0, found_score=0.8, found_by="file",
                    file="/t/zuke.mp3", heard=(90.0, 246.0), drops=[150.5], sung=[(100.0, 120.0)], vocals_checked=True)
     old = Tracklist(tracks=[placed, Track(artist="B", title="y")], source="files")
@@ -204,7 +204,7 @@ def test_editing_a_list_as_text_even_unchanged_keeps_where_each_track_was_found_
 
 
 def test_a_go_plus_preview_length_is_replaced_by_the_whole_length_from_its_page(monkeypatch):
-    from setcut import tracklist as T
+    from boothsync import tracklist as T
     monkeypatch.setattr(T, "full_duration", lambda link, timeout=10.0: 233.779 if "no-sleep" in link else None)
     tr, _ = T.track_from_api({"title": "No Sleep", "duration": 30000, "permalink_url": "https://soundcloud.com/x/no-sleep"})
     assert tr.duration_s == 233.779
@@ -245,7 +245,7 @@ def test_a_timed_list_out_of_order_names_each_song_by_its_time():
 
 
 def test_a_name_says_the_artist_once_when_the_title_already_starts_with_it():
-    from setcut.project.models import Track, Tracklist
+    from boothsync.project.models import Track, Tracklist
     tl = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub"), Track(artist="zuke", title="Zuke – Other"),
                            Track(artist="Hot Meal Records", title="Ollie Lishman - DROP IT"), Track(title="Solo")])
     assert [tl.name(i) for i in range(4)] == ["ZUKE – San Andreas Dub", "zuke – Other", "Hot Meal Records – Ollie Lishman - DROP IT", "Solo"]
@@ -254,8 +254,8 @@ def test_a_name_says_the_artist_once_when_the_title_already_starts_with_it():
 def test_editing_a_list_whose_names_repeat_the_artist_keeps_where_each_track_plays():
     """The Edit box shows "ZUKE – San Andreas Dub" for a file tagged ZUKE / "ZUKE - San Andreas Dub":
     taking the text back keeps that track's placement."""
-    from setcut.project.models import Track, Tracklist
-    from setcut.tracklist import keep_waveforms, make_tracklist
+    from boothsync.project.models import Track, Tracklist
+    from boothsync.tracklist import keep_waveforms, make_tracklist
     old = Tracklist(tracks=[Track(artist="ZUKE", title="ZUKE - San Andreas Dub", found_t=10.0, found_end=90.0,
                                   found_by="file", drops=[40.0]), Track(artist="B", title="Two", found_t=100.0, found_end=200.0, found_by="file")])
     text = "\n".join(old.name(i) for i in range(len(old.tracks)))
@@ -304,7 +304,7 @@ def test_times_that_run_backwards_down_the_list_are_not_trusted_as_anchors():
 
 def test_the_masters_level_has_a_shape_even_when_every_second_peaks_at_full_scale():
     # a limited master (audit N11): a full-scale click every second, loud and quiet stretches under it
-    from setcut.tracklist import master_envelope
+    from boothsync.tracklist import master_envelope
 
     sr = 4000
     rng = np.random.default_rng(0)

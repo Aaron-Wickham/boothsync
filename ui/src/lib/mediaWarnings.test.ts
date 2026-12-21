@@ -46,7 +46,7 @@ describe("warningsFor", () => {
   it("errors with the LUT path when GP-Log is in force and the LUT is missing", () => {
     const w = texts(one({ color_profile: "gp_log", color_confidence: 0.95 }), { gplogLut: false });
     expect(w).toEqual([
-      { level: "error", text: "GP-Log LUT missing. Put it at ~/.setcut/luts/gplog_to_rec709.cube", recId: "r1", action: "check-lut" },
+      { level: "error", text: "GP-Log LUT missing. Put it at ~/.boothsync/luts/gplog_to_rec709.cube", recId: "r1", action: "check-lut" },
     ]);
   });
 

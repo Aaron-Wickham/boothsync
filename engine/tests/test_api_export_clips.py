@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from setcut.api import export as export_api
-from setcut.colour_match import CameraMatch
-from setcut.export.timeline import Lumetri
-from setcut.edit.people import PeopleAnalysis
-from setcut.edit.store import clip_edit_path, read_edit, save_edit
+from boothsync.api import export as export_api
+from boothsync.colour_match import CameraMatch
+from boothsync.export.timeline import Lumetri
+from boothsync.edit.people import PeopleAnalysis
+from boothsync.edit.store import clip_edit_path, read_edit, save_edit
 
 from test_analysis_effective import bar_t
 from test_api import client, media  # noqa: F401
@@ -174,7 +174,7 @@ def test_very_long_names_are_cut_to_fit_a_file_name(client, bank, clock):
 def test_an_export_that_cannot_be_written_is_a_plain_409(tmp_path):
     from datetime import datetime
 
-    from setcut.api.services import ApiError
+    from boothsync.api.services import ApiError
 
     blocked = tmp_path / "exports"
     blocked.write_text("a file where the folder should be")

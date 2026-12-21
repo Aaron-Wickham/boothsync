@@ -13,7 +13,7 @@ const { spawnSync } = require("node:child_process");
 const SCRIPT = path.join(__dirname, "..", "scripts", "auto-release.sh");
 
 /** Run `body` in bash with the script's functions loaded. Returns { code, out, home }. */
-function sh(body, home = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-auto-"))) {
+function sh(body, home = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-auto-"))) {
   const r = spawnSync("/bin/bash", ["-c", `source "$SCRIPT"\n${body}`], {
     encoding: "utf8",
     env: { PATH: process.env.PATH, HOME: home, SCRIPT, MULTICUT_AUTO_RELEASE_LIB: "1" },
@@ -105,7 +105,7 @@ test("a blip that outlasts its retries: the release is tried again on the next r
 });
 
 test("the website's images are retaken only when the screens or the capture changed", () => {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-shots-"));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-shots-"));
   const git = (...a) => {
     const r = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
@@ -168,7 +168,7 @@ test("a set-up with its release-at record needs no migration; one never released
 });
 
 test("the website goes out with the new latest.json even when its images can't be taken", () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-site-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-site-"));
   const r = sh(`
     export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
     g() { git -c commit.gpgsign=false -c init.defaultBranch=main "$@"; }

@@ -22,10 +22,10 @@ if (process.argv.includes("--self-test")) {
 }
 const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
 if (mode === "dies") { console.error("ImportError: no module named torch._inductor"); process.exit(3); }
-if (mode === "torch") console.error("WARNING setcut.analysis.models: torch unavailable, analysis on the CPU");
+if (mode === "torch") console.error("WARNING boothsync.analysis.models: torch unavailable, analysis on the CPU");
 const health = {
   ok: true, ffmpeg: mode === "no-ffmpeg" ? "ffmpeg not found" : "ffmpeg version 9.0.2", ffprobe: "ffprobe version 9.0.2",
-  home: process.env.SETCUT_HOME,
+  home: process.env.BOOTHSYNC_HOME,
   analysis: mode === "missing" ? { ready: false, device: "cpu", detail: "missing libraries: demucs" } : { ready: true, device: mode === "torch" ? "cpu" : "mps", detail: "" },
 };
 http.createServer((req, res) => {
@@ -35,11 +35,11 @@ http.createServer((req, res) => {
 }).listen(port, "127.0.0.1");
 `;
 
-/** A stand-in for build/engine/multicut-engine, and the smoke test's result on it. */
+/** A stand-in for build/engine/boothsync-engine, and the smoke test's result on it. */
 function smoke(mode, env = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-fake-engine-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-fake-engine-"));
   fs.writeFileSync(path.join(dir, "server.js"), SERVER);
-  const engine = path.join(dir, "multicut-engine");
+  const engine = path.join(dir, "boothsync-engine");
   // the smoke test gives the engine the app's PATH (its own ffmpeg, then the system's): node by its full path
   fs.writeFileSync(engine, `#!/bin/bash\nexec "${process.execPath}" "${path.join(dir, "server.js")}" "$@"\n`, { mode: 0o755 });
   const r = spawnSync("/bin/bash", [SMOKE, engine], { encoding: "utf8", env: { ...process.env, FAKE_ENGINE: mode, MULTICUT_SMOKE_WAIT: "20", MULTICUT_SMOKE_MODELS: path.join(dir, "no-models"), ...env } });
@@ -61,7 +61,7 @@ test("the engine's self-test runs first: a failure, or no OK, stops it before it
 });
 
 test("the self-test is given the weights folder when there is one", () => {
-  const models = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-fake-models-"));
+  const models = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-fake-models-"));
   const r = smoke("ok", { MULTICUT_SMOKE_MODELS: models });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /self-test passed \(weights in /);
@@ -90,7 +90,7 @@ test("missing analysis libraries or a missing ffmpeg fail", () => {
 });
 
 test("no engine at all is an error, not a pass", () => {
-  const r = spawnSync("/bin/bash", [SMOKE, path.join(os.tmpdir(), "no-such-multicut-engine")], { encoding: "utf8" });
+  const r = spawnSync("/bin/bash", [SMOKE, path.join(os.tmpdir(), "no-such-boothsync-engine")], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /no engine at/);
 });

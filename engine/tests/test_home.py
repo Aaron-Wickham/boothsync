@@ -1,4 +1,4 @@
-"""The Projects home: each project's next step, the set at a glance and its picture (setcut.home)."""
+"""The Projects home: each project's next step, the set at a glance and its picture (boothsync.home)."""
 from __future__ import annotations
 
 import os
@@ -8,8 +8,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from setcut import home
-from setcut.project.models import DropRef
+from boothsync import home
+from boothsync.project.models import DropRef
 
 from conftest import make_video
 from test_api import client, media, new_project  # noqa: F401
@@ -217,7 +217,7 @@ def test_unknown_project_thumb_is_404(client):
 def test_frame_route_shows_the_set_at_a_time(client, pictured):
     pid, _, _ = pictured
     p = project_with(client, pid)
-    from setcut.sync.service import to_recording
+    from boothsync.sync.service import to_recording
     t = next(x / 10 for x in range(-6000, 6000) if 0.5 < to_recording(p.sync["r-loud"], x / 10) < 3.5)
     r = client.get(f"/api/projects/{pid}/frame", params={"t": t})
     assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
@@ -229,7 +229,7 @@ def test_frame_cache_keeps_the_newest(client, pictured, monkeypatch):
     pid, _, _ = pictured
     monkeypatch.setattr(home, "FRAME_KEEP", 2)
     p = project_with(client, pid)
-    from setcut.sync.service import to_recording
+    from boothsync.sync.service import to_recording
     ts = [x / 10 for x in range(-6000, 6000) if 0.5 < to_recording(p.sync["r-loud"], x / 10) < 3.5][:4]
     for t in ts:
         assert client.get(f"/api/projects/{pid}/frame", params={"t": t}).status_code == 200

@@ -9,11 +9,11 @@ from test_edit_cadence import P, make
 from test_edit_generate import FULL, check_valid, long_set, rig
 from test_edit_store import an_edit
 
-from setcut.edit import clip_edit, store
-from setcut.edit.cadence import candidates
-from setcut.edit.generate import generate
-from setcut.edit.models import CameraShare, Edit, EditStats, Shot
-from setcut.project.models import Camera, EditSettings, EffectSetting, Project, Recording, SyncResult
+from boothsync.edit import clip_edit, store
+from boothsync.edit.cadence import candidates
+from boothsync.edit.generate import generate
+from boothsync.edit.models import CameraShare, Edit, EditStats, Shot
+from boothsync.project.models import Camera, EditSettings, EffectSetting, Project, Recording, SyncResult
 
 SPAN = (200.0, 242.0)
 A = make(1000)  # 140 BPM, 428 s

@@ -9,9 +9,9 @@ import pytest
 from test_edit_cadence import P, make
 from test_edit_generate import FULL, beat_pos, check_valid, no_repeats, rig, shares
 
-from setcut.edit.cadence import candidates
-from setcut.edit.generate import generate, reroll_range
-from setcut.project.models import EditSettings
+from boothsync.edit.cadence import candidates
+from boothsync.edit.generate import generate, reroll_range
+from boothsync.project.models import EditSettings
 
 SONG = [("intro", 64), ("groove", 64), ("breakdown", 64), ("build", 32), ("drop", 128),
         ("breakdown", 64), ("build", 32), ("drop", 128), ("outro", 64)]

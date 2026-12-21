@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from setcut.api import clip_edit_ops, edit_service
-from setcut.edit.cadence import MIN_BEATS, candidates
-from setcut.edit.video import VideoAnalysis, video_path
-from setcut.project.models import EditSettings
+from boothsync.api import clip_edit_ops, edit_service
+from boothsync.edit.cadence import MIN_BEATS, candidates
+from boothsync.edit.video import VideoAnalysis, video_path
+from boothsync.project.models import EditSettings
 
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
@@ -113,7 +113,7 @@ def test_undo_across_a_song_map_change_takes_the_hand_pick_back_and_keeps_the_ne
     """Not a defect: the restored edit is of the old song map, so it is brought up to date like any
     other (same seed, its own locks). What the undo took back, the hand pick, stays taken back."""
     pid, cams = rig
-    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "1")
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
     first = gen(client, pid)["edit"]
     target = first["shots"][3]
     other = next(c for c in cams if c != target["camera_id"])

@@ -10,11 +10,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from setcut.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
-from setcut.colour_match import apply
-from setcut.export.posters import frame_score, write_poster
-from setcut.export.render import Look, RenderCancelled, piecewise, render_mp4, value_at
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
+from boothsync.clips_framing import WINDOW_H, WINDOW_W, fit, offset_px
+from boothsync.colour_match import apply
+from boothsync.export.posters import frame_score, write_poster
+from boothsync.export.render import Look, RenderCancelled, piecewise, render_mp4, value_at
+from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Media, Param, Rate
 
 RATE = Rate(timebase=30, ntsc=True)
 FPS = 30000 / 1001
@@ -112,7 +112,7 @@ def test_a_stopped_render_leaves_nothing(src):
                     params=[Param(name="scale", value=fit(1920, 1080) * 100)])
     with pytest.raises(RenderCancelled):
         render_mp4(_clip(path, [item], 60), d / "stopped.mp4", lambda i: None, cancel=lambda: True)
-    assert not list(d.glob("stopped*")) and not list(d.glob("multicut-render-*"))
+    assert not list(d.glob("stopped*")) and not list(d.glob("boothsync-render-*"))
 
 
 def test_piecewise_expression_matches_straight_lines():
@@ -136,8 +136,8 @@ def test_a_poster_is_the_sharp_frame_not_the_black_one(src, tmp_path):
 
 
 def test_posters_score_from_the_proxy_and_draw_the_poster_small_from_the_original(src, tmp_path):
-    from setcut.export.posters import score_command, write_posters
-    from setcut.export.render import Look, frame_command
+    from boothsync.export.posters import score_command, write_posters
+    from boothsync.export.render import Look, frame_command
 
     d, path, _ = src
     s = fit(1920, 1080) * 100

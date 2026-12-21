@@ -1,7 +1,7 @@
 #!/bin/bash
-# Does the frozen engine start? Runs build/engine/multicut-engine (or the engine given as $1) the way the
-# shared app does: its own ffmpeg first on the PATH, a spare port, and a scratch SETCUT_HOME (never
-# ~/.setcut). First `multicut-engine --self-test` (the analysis libraries import, the stem model's
+# Does the frozen engine start? Runs build/engine/boothsync-engine (or the engine given as $1) the way the
+# shared app does: its own ffmpeg first on the PATH, a spare port, and a scratch BOOTHSYNC_HOME (never
+# ~/.boothsync). First `boothsync-engine --self-test` (the analysis libraries import, the stem model's
 # first-use download is pinned to a revision and checksums, and build/models, or $MULTICUT_SMOKE_MODELS,
 # holds the beat tracker's checkpoint with a readable index and none of the stem model, which is never
 # shipped: it prints OK). Then the engine itself:
@@ -10,16 +10,16 @@
 #   - the engine answered within MULTICUT_SMOKE_WAIT seconds (default 120: a cold start imports PyTorch);
 #   - "ok" is true, ffmpeg and ffprobe were found, and the analysis libraries are all there;
 #   - PyTorch itself imported (the engine logs "torch unavailable" when it didn't: the one sign that a
-#     part the spec leaves out, engine/packaging/multicut-engine.spec, was needed after all).
+#     part the spec leaves out, engine/packaging/boothsync-engine.spec, was needed after all).
 # `npm run dist` runs it right after the freeze, so a broken engine never reaches the installer.
 #   MULTICUT_SMOKE_PORT: the port to use (default: a free one).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-ENGINE="${1:-$HERE/build/engine/multicut-engine}"
+ENGINE="${1:-$HERE/build/engine/boothsync-engine}"
 WAIT="${MULTICUT_SMOKE_WAIT:-120}"
 [[ -x "$ENGINE" ]] || { echo "smoke test: no engine at $ENGINE (run scripts/build-engine.sh)" >&2; exit 1; }
 
-SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/multicut-smoke.XXXXXX")"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/boothsync-smoke.XXXXXX")"
 LOG="$SCRATCH/engine.log"
 EPID=""
 cleanup() {
@@ -35,7 +35,7 @@ trap cleanup EXIT
 MODELS="${MULTICUT_SMOKE_MODELS:-$HERE/build/models}"
 MODEL_ARGS=()
 [[ -d "$MODELS" ]] && MODEL_ARGS=(--models "$MODELS")
-if ! selftest="$(PATH="$HERE/build/bin:/usr/bin:/bin:/usr/sbin:/sbin" SETCUT_HOME="$SCRATCH/home" \
+if ! selftest="$(PATH="$HERE/build/bin:/usr/bin:/bin:/usr/sbin:/sbin" BOOTHSYNC_HOME="$SCRATCH/home" \
       "$ENGINE" --self-test ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} 2>&1)" || [[ "$(tail -n 1 <<<"$selftest")" != "OK" ]]; then
   echo "smoke test FAILED: the engine's self-test" >&2
   echo "$selftest" | tail -n 20 >&2
@@ -47,8 +47,8 @@ PORT="${MULTICUT_SMOKE_PORT:-$(node -e 'const s=require("net").createServer();s.
 URL="http://127.0.0.1:$PORT/api/health"
 mkdir -p "$SCRATCH/home"
 
-PATH="$HERE/build/bin:/usr/bin:/bin:/usr/sbin:/sbin" SETCUT_HOME="$SCRATCH/home" SETCUT_PORT="$PORT" \
-  SETCUT_UI_DIST="$HERE/../ui/dist" PYTHONUNBUFFERED=1 \
+PATH="$HERE/build/bin:/usr/bin:/bin:/usr/sbin:/sbin" BOOTHSYNC_HOME="$SCRATCH/home" BOOTHSYNC_PORT="$PORT" \
+  BOOTHSYNC_UI_DIST="$HERE/../ui/dist" PYTHONUNBUFFERED=1 \
   "$ENGINE" --host 127.0.0.1 --port "$PORT" >"$LOG" 2>&1 &
 EPID=$!
 

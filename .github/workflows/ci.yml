@@ -56,11 +56,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: engine/uv.lock
       - run: uv sync --locked
-      # the real-model tests stay off (SETCUT_SLOW_TESTS): they need the 170 MB of models
+      # the real-model tests stay off (BOOTHSYNC_SLOW_TESTS): they need the 170 MB of models
       - name: Tests
         run: uv run pytest -q
         env:
-          SETCUT_HOME: ${{ runner.temp }}/setcut-home
+          BOOTHSYNC_HOME: ${{ runner.temp }}/boothsync-home
 
   desktop:
     name: Desktop (node tests)

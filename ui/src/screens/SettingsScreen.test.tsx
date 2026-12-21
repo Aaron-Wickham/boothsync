@@ -22,7 +22,7 @@ const D = { energy: 1 as const, plan: "club" as const, effects: { motion: { on: 
 beforeEach(() => {
   vi.resetAllMocks();
   a.getDefaults.mockResolvedValue(D);
-  a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.setcut/projects", analysis: { ready: true, device: "mps", detail: "" } });
+  a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.boothsync/projects", analysis: { ready: true, device: "mps", detail: "" } });
   a.soundcloudStatus.mockResolvedValue({ connected: false, key_help: "https://developers.soundcloud.com/docs/api/register-app" });
   m.settings.mockResolvedValue(MUSIC);
 });
@@ -36,10 +36,10 @@ describe("Settings", () => {
     expect(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Medium" })).toBeChecked();
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect SoundCloud…" })).toBeInTheDocument();
-    expect(screen.getByText("~/.setcut/projects")).toBeInTheDocument();
+    expect(screen.getByText("~/.boothsync/projects")).toBeInTheDocument();
     // a long path gives way at its start (left ellipsis); the full path is the tooltip
-    expect(screen.getByText("~/.setcut/projects").parentElement).toHaveClass("path-tail");
-    expect(screen.getByText("~/.setcut/projects").parentElement).toHaveAttribute("title", expect.stringContaining("/Users/me/.setcut/projects"));
+    expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveClass("path-tail");
+    expect(screen.getByText("~/.boothsync/projects").parentElement).toHaveAttribute("title", expect.stringContaining("/Users/me/.boothsync/projects"));
     expect(screen.getByText("Ready · Apple GPU")).toBeInTheDocument();
     expect(screen.getByText("ffmpeg 9.0.2")).toBeInTheDocument();
     expect(screen.queryByText(/Each keeps its analysis/)).toBeNull();
@@ -83,7 +83,7 @@ describe("Settings", () => {
   });
 
   it("shortens the home folder", () => {
-    expect(shortPath("/Users/me/.setcut/projects")).toBe("~/.setcut/projects");
+    expect(shortPath("/Users/me/.boothsync/projects")).toBe("~/.boothsync/projects");
     expect(shortPath("/Volumes/T7/projects")).toBe("/Volumes/T7/projects");
   });
 });

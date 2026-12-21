@@ -380,7 +380,7 @@ All live in `ui/src/ui/` and are imported from `ui/src/ui/index.ts`. Each keeps 
 ### Tour
 - **Purpose**: first-run coach marks, 2–3 per screen, each one line, pointing only at controls that exist.
 - **Look**: `.tour-card` (280px, `--surface-2`, `--border-strong`, `--shadow-pop`) beside its target, and a `.tour-ring` (2px `--accent`, `--r-md`, a soft amber halo) round every element the step targets, so a row step rings the head and the track as one row. The ring is cut to any panel that scrolls, follows its target when it resizes, and jumps between steps (no slide); the card sits by the visible ring. A title and one short line, progress dots (sr-only "Step 2 of 3"), a small × (named "Skip tour", title "Skip tour (Esc)"), then Back (from step 2) and Next / Done. The target scrolls into view first.
-- **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`setcut:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
+- **Behaviour**: no scrim, so the page stays clickable. Opens once while unseen; seen-state is stored per screen in `localStorage` (`boothsync:tour:{id}`, safe if storage is blocked). `useTour().start` replays it (from Help). It takes focus only when re-opened by hand.
 - **ARIA**: `role="dialog"`, named by the step title.
 - **Amber**: while a tour card is open, its Next / Done is the one accepted second amber button, because the card is a temporary top layer, like a dialog's own primary. It leaves with the card.
 

@@ -1,4 +1,4 @@
-"""Online song lookup through AcoustID (setcut.acoustid): every network call here is mocked."""
+"""Online song lookup through AcoustID (boothsync.acoustid): every network call here is mocked."""
 from __future__ import annotations
 
 import io
@@ -8,7 +8,7 @@ import urllib.parse
 
 import pytest
 
-from setcut import acoustid
+from boothsync import acoustid
 
 
 class FakeResponse(io.BytesIO):

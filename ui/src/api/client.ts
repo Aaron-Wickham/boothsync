@@ -544,7 +544,7 @@ export const startRender = (id: string, what: { clip_id: string } | { full_set: 
 export const renderResult = (id: string, jobId: string) => request<RenderResult>("GET", `${base(id)}/export/render/${seg(jobId)}`);
 
 // ---- Music features: app-wide music settings, drop intensity, track matches, DJ history, music folder, online lookup ----
-// (appended; engine setcut/api/music_features.py)
+// (appended; engine boothsync/api/music_features.py)
 import type { MusicDrop, MusicLearning, MusicSettingsPatch, MusicSettingsView, MusicTrack, HistoryAlignment } from "./types";
 
 export const music = {

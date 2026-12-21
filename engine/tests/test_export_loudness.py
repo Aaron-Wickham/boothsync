@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from conftest import make_wav
-from setcut.export.loudness import room_gain_db
-from setcut.project.models import Recording, SyncResult
+from boothsync.export.loudness import room_gain_db
+from boothsync.project.models import Recording, SyncResult
 
 SR = 48000
 
@@ -46,7 +46,7 @@ def test_silence_gives_zero(tmp_path):
 def test_gain_is_clamped_to_premieres_level_range(tmp_path):
     import math
 
-    from setcut.export.loudness import MAX_DB
+    from boothsync.export.loudness import MAX_DB
 
     # Premiere's clip Level tops out at 3.98109 (+12 dB); a cut can go down to -24 dB
     assert MAX_DB == 20 * math.log10(3.98109)
@@ -67,7 +67,7 @@ def test_window_is_read_at_the_synced_position(tmp_path):
 
 def test_audio_channels_reads_the_first_audio_stream(tmp_path):
     import soundfile as sf
-    from setcut.media.probe import audio_channels
+    from boothsync.media.probe import audio_channels
 
     mono = make_wav(tmp_path, "mono.wav", _tone(1, 0.1))
     stereo = tmp_path / "st.wav"
@@ -77,8 +77,8 @@ def test_audio_channels_reads_the_first_audio_stream(tmp_path):
 
 
 def test_a_failed_probe_is_not_cached(tmp_path, monkeypatch):
-    from setcut.media import probe
-    from setcut.media.ffmpeg import FFmpegError
+    from boothsync.media import probe
+    from boothsync.media.ffmpeg import FFmpegError
 
     wav = make_wav(tmp_path, "m.wav", _tone(1, 0.1))
     real = probe.run_ffprobe
@@ -99,7 +99,7 @@ def test_a_failed_probe_is_not_cached(tmp_path, monkeypatch):
 def test_a_window_across_a_chapter_boundary_reads_both_files(tmp_path):
     """A level window that starts in one chapter and ends in the next used to read only the first file
     (silence, or the wrong sound, for the rest)."""
-    from setcut.export.loudness import recording_window
+    from boothsync.export.loudness import recording_window
     from test_export_crowd_stem import _media
 
     a = make_wav(tmp_path, "a.wav", np.full(4 * SR, 0.25, dtype=np.float32))
@@ -113,7 +113,7 @@ def test_a_window_across_a_chapter_boundary_reads_both_files(tmp_path):
 
 
 def test_master_peak_reads_the_true_peak_once(tmp_path, monkeypatch):
-    from setcut.export import loudness
+    from boothsync.export import loudness
 
     t = np.arange(6 * SR) / SR
     # a sine at a quarter of the sample rate, 45 degrees off the samples: every sample is 0.5, the wave peaks at 0.707

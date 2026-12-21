@@ -71,7 +71,7 @@ function parseUvLock(text) {
 }
 
 /** The Python libraries the engine needs to run: everything `root` depends on, however far down. */
-function shippedPython(packages, root = "setcut") {
+function shippedPython(packages, root = "boothsync") {
   const seen = new Map();
   const queue = [...(packages.get(root) || { deps: [] }).deps];
   while (queue.length) {

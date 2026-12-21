@@ -1,4 +1,4 @@
-"""Part kinds since 3.0 (intro .. outro; "calm" read as a legacy kind) and shot plans (setcut.edit.plans)."""
+"""Part kinds since 3.0 (intro .. outro; "calm" read as a legacy kind) and shot plans (boothsync.edit.plans)."""
 from __future__ import annotations
 
 import pytest
@@ -6,11 +6,11 @@ from pydantic import ValidationError
 from test_edit_cadence import P, make
 from test_edit_generate import FULL, gen, rig
 
-from setcut.analysis.effective import EffectivePart, OpsBody
-from setcut.analysis.structure import Part
-from setcut.edit import plans
-from setcut.edit.generate import MixTargets
-from setcut.project.models import (
+from boothsync.analysis.effective import EffectivePart, OpsBody
+from boothsync.analysis.structure import Part
+from boothsync.edit import plans
+from boothsync.edit.generate import MixTargets
+from boothsync.project.models import (
     PART_KINDS,
     AnalysisOverrides,
     EditSettings,

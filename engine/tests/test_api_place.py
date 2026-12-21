@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from conftest import make_video, make_wav, noise_bursts
-from setcut.sync import service
+from boothsync.sync import service
 
 from test_api import TIMEOUT_S, all_recs, client, new_camera, new_project, project, wait_for  # noqa: F401
 
@@ -62,13 +62,13 @@ def test_place_never_clobbers_a_decision_made_while_it_ran(tmp_path, monkeypatch
 
     import numpy as np
 
-    from setcut.api import services as services_mod
-    from setcut.api.services import Services
-    from setcut.jobs.queue import JobQueue
-    from setcut.project.models import Camera
-    from setcut.project.store import ProjectStore
-    from setcut.project.sync_state import master_stamp
-    from setcut.sync.service import apply_nudge
+    from boothsync.api import services as services_mod
+    from boothsync.api.services import Services
+    from boothsync.jobs.queue import JobQueue
+    from boothsync.project.models import Camera
+    from boothsync.project.store import ProjectStore
+    from boothsync.project.sync_state import master_stamp
+    from boothsync.sync.service import apply_nudge
     from test_sync_pipeline_review import _res
     from test_sync_service import _media, _rec
 
@@ -123,11 +123,11 @@ def test_sync_and_place_do_not_wait_for_a_queued_proxy_and_cancelling_it_does_no
 
     import numpy as np
 
-    from setcut.api import services as services_mod
-    from setcut.api.services import Services
-    from setcut.jobs.queue import JobQueue
-    from setcut.project.models import Camera
-    from setcut.project.store import ProjectStore
+    from boothsync.api import services as services_mod
+    from boothsync.api.services import Services
+    from boothsync.jobs.queue import JobQueue
+    from boothsync.project.models import Camera
+    from boothsync.project.store import ProjectStore
     from test_sync_service import _media, _rec
 
     master = tmp_path / "master.wav"
@@ -174,12 +174,12 @@ def test_place_writes_nothing_for_a_camera_removed_while_it_ran(tmp_path, monkey
 
     import numpy as np
 
-    from setcut.api import services as services_mod
-    from setcut.api.services import Services
-    from setcut.jobs.queue import JobQueue
-    from setcut.project.models import Camera
-    from setcut.project.store import ProjectStore
-    from setcut.project.sync_state import master_stamp
+    from boothsync.api import services as services_mod
+    from boothsync.api.services import Services
+    from boothsync.jobs.queue import JobQueue
+    from boothsync.project.models import Camera
+    from boothsync.project.store import ProjectStore
+    from boothsync.project.sync_state import master_stamp
     from test_sync_pipeline_review import _res
     from test_sync_service import _media, _rec
 

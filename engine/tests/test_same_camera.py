@@ -1,4 +1,4 @@
-"""The same camera never jumps (setcut.edit.picture.one_camera_shots, the walk, hand edits, effects): no two
+"""The same camera never jumps (boothsync.edit.picture.one_camera_shots, the walk, hand edits, effects): no two
 shots in a row on one camera, a stretch only one camera has picture for is one long shot, and inside a shot
 (across a drop inside it, across the camera's next file) the zoom and the window never jump."""
 from __future__ import annotations
@@ -11,11 +11,11 @@ from test_edit_cadence import P
 from test_edit_generate import FULL, check_valid, long_set
 from test_edit_generate import rig as gen_rig
 
-from setcut.edit.effects import effect_drops, place_effects
-from setcut.edit.generate import generate
-from setcut.edit.models import Shot
-from setcut.edit.picture import ensure_picture, one_camera_shots, whole_shots
-from setcut.project.models import EditSettings, EffectSetting, EffectSettings
+from boothsync.edit.effects import effect_drops, place_effects
+from boothsync.edit.generate import generate
+from boothsync.edit.models import Shot
+from boothsync.edit.picture import ensure_picture, one_camera_shots, whole_shots
+from boothsync.project.models import EditSettings, EffectSetting, EffectSettings
 
 A = long_set(1600)  # ~13 min at 120 bpm, a drop every 256 beats
 

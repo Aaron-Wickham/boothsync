@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from setcut.analysis.features import BarFeatures
-from setcut.analysis.grid import Grid, GridBeat
-from setcut.analysis.structure import (
+from boothsync.analysis.features import BarFeatures
+from boothsync.analysis.grid import Grid, GridBeat
+from boothsync.analysis.structure import (
     DROP_MAX_BARS, Drop, Part, Song, energy_curve, find_drops, mix_spans, music_span, parts, songs,
 )
 
@@ -844,7 +844,7 @@ def test_music_span_of_silence_is_empty():
 
 # ---------------------------------------------------------------- section names (3.0)
 
-from setcut.analysis.structure import (  # noqa: E402
+from boothsync.analysis.structure import (  # noqa: E402
     INTRO_MAX_BARS, MIN_SONG_BARS, SONG_MAYBE, SONG_SURE, VOCAL_REL_DB, _sections, song_bounds,
 )
 
@@ -1034,7 +1034,7 @@ def test_the_tone_similarity_is_kept_per_analysis_and_never_a_bars_by_bars_matri
     # N7: 2 GB at 3 hours, rebuilt five times per song-map edit
     import tracemalloc
 
-    from setcut.analysis import structure as ST
+    from boothsync.analysis import structure as ST
 
     tone, _ = many_tracks([120] * 40)  # 4800 bars: 2.5 hours; bars x bars float64 would be 184 MB
     feats = section_feats(len(tone), tone=tone)

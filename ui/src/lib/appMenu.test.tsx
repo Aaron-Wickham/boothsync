@@ -7,7 +7,7 @@ import { screenOf, useAppMenu } from "./useAppMenu";
 let menuCb: ((id: string, arg?: string) => void) | null = null;
 const setMenuState = vi.fn();
 function app() {
-  window.multicut = {
+  window.boothsync = {
     isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: () => "", notify: vi.fn(), setMenuState,
     onMenu: (cb) => {
       menuCb = cb;
@@ -16,7 +16,7 @@ function app() {
   };
 }
 afterEach(() => {
-  delete window.multicut;
+  delete window.boothsync;
   menuCb = null;
   setMenuState.mockReset();
 });

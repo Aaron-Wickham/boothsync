@@ -10,9 +10,9 @@ import pytest
 import numpy as np
 
 from conftest import make_short_audio_chapters, make_video, onsets
-from setcut.media.probe import probe_file
-from setcut.media.proxy import PARAMS_VERSION, build_proxy_command, make_proxy, write_concat_list
-from setcut.project.models import Recording
+from boothsync.media.probe import probe_file
+from boothsync.media.proxy import PARAMS_VERSION, build_proxy_command, make_proxy, write_concat_list
+from boothsync.project.models import Recording
 
 
 def _rec(rid: str, files: list[Path]) -> Recording:
@@ -83,8 +83,8 @@ def test_proxy_command_no_faststart_and_hardware_decode_on_request(tmp_path):
 
 
 def test_proxy_falls_back_to_software_when_hardware_decode_fails(tmp_path, monkeypatch):
-    from setcut.media import proxy as proxy_mod
-    from setcut.media.ffmpeg import FFmpegError
+    from boothsync.media import proxy as proxy_mod
+    from boothsync.media.ffmpeg import FFmpegError
 
     a = make_video(tmp_path, "a.mp4", seconds=1.0)
     rec = _rec("rh", [a])
@@ -125,7 +125,7 @@ def test_proxy_builds_when_the_first_chapter_has_no_audio(tmp_path):
 
 
 def test_leftover_part_files_are_swept_before_a_new_proxy(tmp_path):
-    from setcut.media.proxy import sweep_parts
+    from boothsync.media.proxy import sweep_parts
 
     proxies = tmp_path / "proj" / "proxies"
     proxies.mkdir(parents=True)

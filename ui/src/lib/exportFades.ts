@@ -1,5 +1,5 @@
 /**
- * The export's fades, the same maths as the engine (engine/src/setcut/export/fades.py), so the
+ * The export's fades, the same maths as the engine (engine/src/boothsync/export/fades.py), so the
  * handles, the drawn ramps and the intro/outro preview show what Premiere will get.
  *
  * Times are master seconds (negative before the master file starts). S and E are the start and end

@@ -69,7 +69,7 @@ describe("layout", () => {
     function T() {
       const [v, setV] = useState("edit");
       return (
-        <Tabs label="Edit panel" value={v} onChange={setV} storageKey="setcut:edit-tab:p1" tabs={[{ id: "edit", label: "Edit" }, { id: "clips", label: "Clips", count: 2, ariaLabel: "Clips, 2" }]} />
+        <Tabs label="Edit panel" value={v} onChange={setV} storageKey="boothsync:edit-tab:p1" tabs={[{ id: "edit", label: "Edit" }, { id: "clips", label: "Clips", count: 2, ariaLabel: "Clips, 2" }]} />
       );
     }
     render(<T />);
@@ -77,7 +77,7 @@ describe("layout", () => {
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name: "Clips, 2" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Clips, 2" })).toHaveFocus();
-    expect(localStorage.getItem("setcut:edit-tab:p1")).toBe("clips");
+    expect(localStorage.getItem("boothsync:edit-tab:p1")).toBe("clips");
   });
 });
 

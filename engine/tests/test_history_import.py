@@ -1,4 +1,4 @@
-"""DJ histories read and put on the set's clock (setcut.history_import)."""
+"""DJ histories read and put on the set's clock (boothsync.history_import)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from setcut import history_import as H
-from setcut.project.models import Track, Tracklist
+from boothsync import history_import as H
+from boothsync.project.models import Track, Tracklist
 
 DATA = Path(__file__).parent / "data" / "history"
 

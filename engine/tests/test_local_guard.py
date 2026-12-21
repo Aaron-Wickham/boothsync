@@ -9,12 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut import local_guard, soundcloud
-from setcut.api import projects as projects_api, system
-from setcut.app import create_app
-from setcut.project import store as store_mod
-from setcut.project.models import Project
-from setcut.project.store import ProjectStore
+from boothsync import local_guard, soundcloud
+from boothsync.api import projects as projects_api, system
+from boothsync.app import create_app
+from boothsync.project import store as store_mod
+from boothsync.project.models import Project
+from boothsync.project.store import ProjectStore
 
 from test_api import client, new_project, project  # noqa: F401
 
@@ -22,9 +22,9 @@ from test_api import client, new_project, project  # noqa: F401
 @pytest.fixture
 def keyed(tmp_path, monkeypatch):
     """The engine as the Mac app starts it: with a per-launch key."""
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("SETCUT_PORT", raising=False)
-    monkeypatch.setenv("SETCUT_TOKEN", "k3y")
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("BOOTHSYNC_PORT", raising=False)
+    monkeypatch.setenv("BOOTHSYNC_TOKEN", "k3y")
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 
@@ -36,36 +36,36 @@ def test_health_keeps_the_projects_folder_from_callers_without_the_key(keyed, tm
     open_ = keyed.get("/api/health").json()
     assert open_["ok"] is True and "default_project_dir" not in open_
     assert str(tmp_path) not in json.dumps(open_)
-    with_header = keyed.get("/api/health", headers={"x-multicut-token": "k3y"}).json()
+    with_header = keyed.get("/api/health", headers={"x-boothsync-token": "k3y"}).json()
     assert with_header["default_project_dir"] == str(tmp_path / "projects")
-    assert "default_project_dir" not in keyed.get("/api/health", headers={"x-multicut-token": "no"}).json()
-    keyed.cookies.set("multicut_token", "k3y")  # the app's own window
+    assert "default_project_dir" not in keyed.get("/api/health", headers={"x-boothsync-token": "no"}).json()
+    keyed.cookies.set("boothsync_token", "k3y")  # the app's own window
     assert keyed.get("/api/health").json()["default_project_dir"] == str(tmp_path / "projects")
 
 
 def test_a_key_that_is_not_ascii_is_refused_not_a_crash(keyed):
-    r = keyed.get("/api/projects", headers={"x-multicut-token": "clé".encode("utf-8")})
+    r = keyed.get("/api/projects", headers={"x-boothsync-token": "clé".encode("utf-8")})
     assert r.status_code == 403 and r.json()["error"] == "forbidden_token"
-    r = keyed.get("/api/projects", headers={"cookie": "multicut_token=clé".encode("latin-1")})
+    r = keyed.get("/api/projects", headers={"cookie": "boothsync_token=clé".encode("latin-1")})
     assert r.status_code == 403
-    assert keyed.get("/api/health", headers={"x-multicut-token": "clé".encode("utf-8")}).status_code == 200
+    assert keyed.get("/api/health", headers={"x-boothsync-token": "clé".encode("utf-8")}).status_code == 200
 
 
 def test_the_vite_origin_is_allowed_only_outside_the_packaged_app(monkeypatch):
     dev = f"http://localhost:{local_guard.DEV_PORT}"
-    monkeypatch.delenv("SETCUT_BUNDLED_MODELS", raising=False)
+    monkeypatch.delenv("BOOTHSYNC_BUNDLED_MODELS", raising=False)
     assert local_guard.packaged() is False
     assert dev in local_guard.allowed_origins(8765)
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", "/Applications/BoothSync.app/Contents/Resources/models")
+    monkeypatch.setenv("BOOTHSYNC_BUNDLED_MODELS", "/Applications/BoothSync.app/Contents/Resources/models")
     assert local_guard.packaged() is True
     origins = local_guard.allowed_origins(8765)
     assert dev not in origins and origins == {"http://127.0.0.1:8765", "http://localhost:8765"}
 
 
 def test_the_packaged_app_refuses_a_request_from_the_vite_origin(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("SETCUT_PORT", raising=False)
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(tmp_path / "models"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("BOOTHSYNC_PORT", raising=False)
+    monkeypatch.setenv("BOOTHSYNC_BUNDLED_MODELS", str(tmp_path / "models"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         r = c.post("/api/projects", json={"name": "x"}, headers={"Origin": "http://localhost:5173"})
         assert r.status_code == 403 and r.json()["error"] == "forbidden_origin"
@@ -73,7 +73,7 @@ def test_the_packaged_app_refuses_a_request_from_the_vite_origin(tmp_path, monke
 
 
 def test_soundcloud_calls_only_go_to_soundcloud(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     calls = []
 
     def fake(req, timeout):
@@ -96,7 +96,7 @@ def test_soundcloud_calls_only_go_to_soundcloud(tmp_path, monkeypatch):
 
 
 def test_a_playlist_page_that_points_elsewhere_is_not_followed(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     calls = []
 
     def fake(req, timeout):
@@ -142,10 +142,10 @@ def test_a_missing_tool_is_looked_for_again(monkeypatch):
 
 
 def test_an_unknown_project_is_a_quiet_404_and_a_stray_keyerror_is_logged_with_its_traceback(tmp_path, monkeypatch, caplog):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     # no built UI: its catch-all route would answer before the route this test adds
     client = TestClient(create_app(data_dir=tmp_path / "projects", ui_dist=tmp_path / "no-ui", allowed_hosts=TEST_HOSTS))
-    with caplog.at_level(logging.WARNING, logger="setcut"):
+    with caplog.at_level(logging.WARNING, logger="boothsync"):
         r = client.get("/api/projects/nope")
     assert r.status_code == 404 and r.json()["error"] == "not_found" and "nope" in r.json()["detail"]
     assert not caplog.records  # a wrong id is not news
@@ -154,22 +154,22 @@ def test_an_unknown_project_is_a_quiet_404_and_a_stray_keyerror_is_logged_with_i
     def boom():
         return {}["missing"]
 
-    with caplog.at_level(logging.WARNING, logger="setcut"):
+    with caplog.at_level(logging.WARNING, logger="boothsync"):
         r = client.get("/api/boom")
     assert r.status_code == 404  # still 404: lookups elsewhere raise a bare KeyError too
-    (rec,) = [x for x in caplog.records if x.name == "setcut.app"]
+    (rec,) = [x for x in caplog.records if x.name == "boothsync.app"]
     assert rec.exc_info and "GET /api/boom" in rec.getMessage()
 
 
 def test_logging_is_set_up_once_with_timestamps_on_stderr(client, capsys):
     create_app(allowed_hosts=TEST_HOSTS)  # a second app adds no second handler
-    log = logging.getLogger("setcut")
-    ours = [h for h in log.handlers if getattr(h, "multicut", False)]
+    log = logging.getLogger("boothsync")
+    ours = [h for h in log.handlers if getattr(h, "boothsync", False)]
     assert len(ours) == 1 and log.level == logging.INFO
-    logging.getLogger("setcut.test").info("hello from a test")
+    logging.getLogger("boothsync.test").info("hello from a test")
     err = capsys.readouterr().err
     line = next(ln for ln in err.splitlines() if "hello from a test" in ln)
-    assert line[:4].isdigit() and " INFO " in line and "setcut.test" in line
+    assert line[:4].isdigit() and " INFO " in line and "boothsync.test" in line
 
 
 # -- G3: the project file's format can move on ---------------------------------------------------
@@ -177,7 +177,7 @@ def test_logging_is_set_up_once_with_timestamps_on_stderr(client, capsys):
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     return ProjectStore(tmp_path / "projects")
 
 
@@ -274,9 +274,9 @@ def test_a_list_removed_while_it_is_being_saved_is_saved_anyway(client, monkeypa
 
 
 def test_a_render_plays_only_for_the_apps_own_windows(keyed):
-    keyed.cookies.set("multicut_token", "k3y")
+    keyed.cookies.set("boothsync_token", "k3y")
     pid = keyed.post("/api/projects", json={"name": "Gig"}).json()["id"]
     keyed.cookies.clear()
     assert keyed.get(f"/api/projects/{pid}/export/renders/a.mp4").status_code == 403  # no key: like a proxy
-    keyed.cookies.set("multicut_token", "k3y")
+    keyed.cookies.set("boothsync_token", "k3y")
     assert keyed.get(f"/api/projects/{pid}/export/renders/a.mp4").status_code == 404  # its window: not there yet

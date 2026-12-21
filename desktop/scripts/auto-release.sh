@@ -38,7 +38,7 @@
 # release here (tag runtime-<key>, never marked latest). A release whose engine key is already published
 # doesn't pack or upload it again. Without the variable, the full installer (`npm run dist`), as before.
 #
-# Nothing here touches ~/.setcut (your projects) or the folder you work in.
+# Nothing here touches ~/.boothsync or ~/.setcut (your projects) or the folder you work in.
 #
 # No `set -e` here, on purpose: every step's failure is handled where it happens (a release that fails
 # must still write its state and send its notification, and part 2 must still run).
@@ -228,8 +228,8 @@ upload_runtime() {
   sha=$(node -e 'console.log(require(process.argv[1]).sha256)' "$dir/runtime.json") || return 1
   gh release create "runtime-$RUNTIME_KEY" --repo "$RELEASES" --latest=false --title "BoothSync runtime $RUNTIME_KEY" \
     --notes "BoothSync's engine, ffmpeg and analysis models, downloaded once by the app itself (not an installer). SHA-256: \`$sha\`" \
-    "$dir/multicut-runtime-$RUNTIME_KEY.tar.gz" "$dir/runtime.json" || return 1
-  rm -f "$dir/multicut-runtime-$RUNTIME_KEY.tar.gz"  # published; runtime.json is all a later build needs
+    "$dir/boothsync-runtime-$RUNTIME_KEY.tar.gz" "$dir/runtime.json" || return 1
+  rm -f "$dir/boothsync-runtime-$RUNTIME_KEY.tar.gz"  # published; runtime.json is all a later build needs
 }
 
 # Test, build, check and publish main as $VERSION. STEP names what was being done when it stopped.
@@ -289,7 +289,7 @@ source_release() {
     --notes "$md"$'\n\n'"**Download:** [BoothSync-$version-arm64.dmg](https://github.com/$RELEASES/releases/download/v$version/BoothSync-$version-arm64.dmg)" >/dev/null
 }
 
-# The website's images: this release's engine and screens on the demo copy (never ~/.setcut), shot by
+# The website's images: this release's engine and screens on the demo copy (never ~/.boothsync), shot by
 # scripts/capture-site.js, then copied into the page's shots/. Without a demo copy, the images in site/ stand.
 capture_site() {
   [[ -f "$ROOT/demo.json" ]] || return 0
@@ -299,8 +299,8 @@ capture_site() {
     say "port $port already has an engine on it: set MULTICUT_CAPTURE_PORT to a free one"
     return 1
   fi
-  (cd "$BUILD/engine" && SETCUT_HOME="$ROOT/demo" SETCUT_PORT="$port" SETCUT_UI_DIST="$BUILD/ui/dist" \
-     exec .venv/bin/python -m uvicorn --app-dir src setcut.app:create_app --factory --host 127.0.0.1 --port "$port") >"$ROOT/demo-engine.log" 2>&1 &
+  (cd "$BUILD/engine" && BOOTHSYNC_HOME="$ROOT/demo" BOOTHSYNC_PORT="$port" BOOTHSYNC_UI_DIST="$BUILD/ui/dist" \
+     exec .venv/bin/python -m uvicorn --app-dir src boothsync.app:create_app --factory --host 127.0.0.1 --port "$port") >"$ROOT/demo-engine.log" 2>&1 &
   CAPTURE_EPID=$!
   for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:$port/api/health" >/dev/null && ok=0 && break; sleep 1; done
   if [[ $ok -eq 0 ]]; then

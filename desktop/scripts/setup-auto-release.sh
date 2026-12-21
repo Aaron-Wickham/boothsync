@@ -6,7 +6,7 @@
 # launchd agent that runs the auto-release every 15 minutes and at login (it releases at most once a day:
 # see auto-release.sh). Safe to run again.
 #   --demo "<project name>": also copy that project to ~/.multicut/demo, the set the website's product
-#   images are taken from on each release (its proxies are linked, read-only; ~/.setcut is never touched).
+#   images are taken from on each release (its proxies are linked, read-only; ~/.boothsync and ~/.setcut are never touched).
 #   Run it again to refresh the copy from the project as it is now.
 # Undo: launchctl bootout gui/$(id -u)/app.multicut.auto-release; rm ~/Library/LaunchAgents/app.multicut.auto-release.plist
 set -euo pipefail
@@ -39,8 +39,8 @@ done
 
 if [[ -n "$DEMO" ]]; then
   # the project, as the registry names it: a copy of its folder, the proxies linked rather than copied
-  FIND='import json,os,sys; r=json.load(open(os.path.expanduser("~/.setcut/projects.json"))); m=[(k,v["folder"]) for k,v in r.items() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0][int(sys.argv[1])])'
-  PID="$(DEMO="$DEMO" python3 -c "$FIND" 0)" || { echo "no project named $DEMO in ~/.setcut/projects.json"; exit 1; }
+  FIND='import json,os,sys; h=os.path.expanduser("~/.boothsync"); h=h if os.path.isdir(h) else os.path.expanduser("~/.setcut"); r=json.load(open(h+"/projects.json")); m=[(k,v["folder"]) for k,v in r.items() if v["name"]==os.environ["DEMO"]]; m or sys.exit(1); print(m[0][int(sys.argv[1])])'
+  PID="$(DEMO="$DEMO" python3 -c "$FIND" 0)" || { echo "no project named $DEMO in the projects list (~/.boothsync/projects.json)"; exit 1; }
   SRC="$(DEMO="$DEMO" python3 -c "$FIND" 1)"
   DST="$ROOT/demo/projects/$(basename "$SRC")"
   rm -rf "$ROOT/demo/projects"

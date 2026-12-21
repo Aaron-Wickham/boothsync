@@ -7,14 +7,14 @@ import shutil
 
 import pytest
 
-from setcut.project.store import NotFound, ProjectOpenError, ProjectStore
+from boothsync.project.store import NotFound, ProjectOpenError, ProjectStore
 
 from test_api import client, new_project, project  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     return tmp_path / "home"
 
 
@@ -129,7 +129,7 @@ def test_open_route_relocates_a_moved_project(client, tmp_path):
     assert project(client, pid)["name"] == "Gig"
 
 
-def test_open_route_refuses_a_project_from_a_newer_multicut(client):
+def test_open_route_refuses_a_project_from_a_newer_boothsync(client):
     pid = new_project(client)
     f = client.app.state.store.project_dir(pid) / "project.json"
     client.delete(f"/api/projects/{pid}")

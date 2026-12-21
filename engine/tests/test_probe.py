@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from conftest import make_video, make_wav, noise_bursts
-from setcut.media.probe import probe_file
+from boothsync.media.probe import probe_file
 
 
 def test_probe_basic(tmp_path):
@@ -68,7 +68,7 @@ def test_probe_gopro_filename_and_unusual_aspect(tmp_path):
 
 
 def test_gopro_hero13_aspect(tmp_path):
-    from setcut.media.probe import aspect_label
+    from boothsync.media.probe import aspect_label
 
     assert aspect_label(5312, 2988) == "16:9"
     assert aspect_label(1080, 1920) == "9:16"
@@ -77,7 +77,7 @@ def test_gopro_hero13_aspect(tmp_path):
 def test_run_ffmpeg_progress_and_error(tmp_path):
     import pytest
 
-    from setcut.media.ffmpeg import FFmpegError, run_ffmpeg
+    from boothsync.media.ffmpeg import FFmpegError, run_ffmpeg
 
     src = make_video(tmp_path, "p.mp4", seconds=1.0)
     seen: list[float] = []
@@ -88,7 +88,7 @@ def test_run_ffmpeg_progress_and_error(tmp_path):
 
 
 def _fake_probe(monkeypatch, streams, fmt=None):
-    import setcut.media.probe as probe
+    import boothsync.media.probe as probe
 
     monkeypatch.setattr(probe, "run_ffprobe", lambda p: {"streams": streams, "format": fmt or {"duration": "1"}})
     monkeypatch.setattr(probe, "detect_color_profile", lambda p, d: ("standard", 0.0))
@@ -128,7 +128,7 @@ def test_attached_pic_ignored(monkeypatch, tmp_path):
 def test_run_ffmpeg_callback_raise_kills_child(tmp_path, monkeypatch):
     import subprocess
 
-    from setcut.media import ffmpeg as ff
+    from boothsync.media import ffmpeg as ff
 
     procs = []
     real_popen = subprocess.Popen
@@ -157,7 +157,7 @@ def test_run_ffmpeg_callback_raise_kills_child(tmp_path, monkeypatch):
 
 def test_run_ffmpeg_progress_not_duplicated(tmp_path):
     from conftest import make_video
-    from setcut.media.ffmpeg import run_ffmpeg
+    from boothsync.media.ffmpeg import run_ffmpeg
 
     src = make_video(tmp_path, "d.mp4", seconds=1.0)
     seen: list[float] = []
@@ -171,7 +171,7 @@ def test_run_ffmpeg_progress_not_duplicated(tmp_path):
 def test_unknown_duration_does_not_make_the_file_unreadable(monkeypatch, tmp_path):
     # ffprobe writes "N/A" for a length it does not know: float("N/A") raised, and the file was
     # reported unreadable (audit S5). The next known length is used, else 0.
-    import setcut.media.probe as probe
+    import boothsync.media.probe as probe
 
     def fake(fmt_dur, v_dur):
         return lambda path: {
@@ -206,7 +206,7 @@ def test_portrait_phone_clip_reports_its_display_size(tmp_path):
 
 
 def test_rotation_from_the_older_rotate_tag(monkeypatch, tmp_path):
-    import setcut.media.probe as probe
+    import boothsync.media.probe as probe
 
     monkeypatch.setattr(probe, "detect_color_profile", lambda path, data: ("standard", 1.0))
     monkeypatch.setattr(probe, "run_ffprobe", lambda path: {
@@ -221,8 +221,8 @@ def test_portrait_clip_proxy_is_upright(tmp_path):
     import json
     import subprocess
 
-    from setcut.media.proxy import make_proxy
-    from setcut.project.models import Recording
+    from boothsync.media.proxy import make_proxy
+    from boothsync.project.models import Recording
 
     flat = make_video(tmp_path, "flat.mp4", w=640, h=360, seconds=1.0)
     out = tmp_path / "up.mp4"

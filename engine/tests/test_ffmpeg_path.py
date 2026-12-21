@@ -2,7 +2,7 @@
 import os
 import shutil
 
-from setcut.media import ffmpeg
+from boothsync.media import ffmpeg
 
 
 def test_adds_the_usual_tool_folders_when_tools_are_missing(monkeypatch, tmp_path):

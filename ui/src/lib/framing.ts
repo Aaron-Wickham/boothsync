@@ -1,5 +1,5 @@
 /**
- * Vertical framing maths: the TypeScript twin of engine/src/setcut/clips_framing.py. Same constants,
+ * Vertical framing maths: the TypeScript twin of engine/src/boothsync/clips_framing.py. Same constants,
  * same steps in the same order, so the app's monitor and the export draw the same window. Keep the two
  * in step: framing.test.ts runs the engine's test numbers.
  *

@@ -1,13 +1,13 @@
 """The track-files job against the rest of the project: the analysis it waits for, a list removed
-or edited while it runs, and a master replaced after it placed the tracks (setcut.api.services)."""
+or edited while it runs, and a master replaced after it placed the tracks (boothsync.api.services)."""
 from __future__ import annotations
 
 import threading
 
 import pytest
 
-from setcut import trackfiles
-from setcut.project.models import Track, Tracklist
+from boothsync import trackfiles
+from boothsync.project.models import Track, Tracklist
 
 from conftest import make_wav, noise_bursts
 from test_api import client, media, new_project, project, wait_for  # noqa: F401
@@ -151,7 +151,7 @@ def test_files_added_while_others_are_found_join_them(client, media, fake, finde
 def test_finding_track_files_reads_the_beats_without_rebuilding_the_song_map(client, media, fake, finder, tmp_path, monkeypatch):
     # the beat times are the stored grid's (bar edits renumber, never move a beat): the sections
     # were rebuilt twice per submit just to read them (audit N7)
-    from setcut.api import services as services_mod
+    from boothsync.api import services as services_mod
 
     master, _ = media
     pid = client.post("/api/projects", json={"name": "Gig"}).json()["id"]

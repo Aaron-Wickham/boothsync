@@ -526,7 +526,7 @@ describe("Program monitor", () => {
     const first = renderScreen();
     await screen.findByRole("region", { name: "Program" });
     fireEvent.click(screen.getByRole("radio", { name: "Cameras" }));
-    expect(localStorage.getItem("setcut:view:p1")).toBe("cameras");
+    expect(localStorage.getItem("boothsync:view:p1")).toBe("cameras");
     first.unmount();
     renderScreen();
     await screen.findByRole("region", { name: "Cameras" });

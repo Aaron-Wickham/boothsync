@@ -8,8 +8,8 @@ from fractions import Fraction
 
 import pytest
 
-from setcut.export.fcpxml import frame_duration, rt, write_fcpxml
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate
+from boothsync.export.fcpxml import frame_duration, rt, write_fcpxml
+from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Media, Param, Rate
 
 RATES = {"29.97": Rate(timebase=30, ntsc=True), "25": Rate(timebase=25, ntsc=False), "23.976": Rate(timebase=24, ntsc=True)}
 

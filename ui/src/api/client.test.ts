@@ -347,12 +347,12 @@ describe("what the request core tells the hooks", () => {
 
   it("removing a project drops this Mac's stored keys for it", async () => {
     await import("../lib/storage");
-    localStorage.setItem("setcut:view:gone", "cuts");
-    localStorage.setItem("setcut:view:kept", "cuts");
+    localStorage.setItem("boothsync:view:gone", "cuts");
+    localStorage.setItem("boothsync:view:kept", "cuts");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"folder":"/x"}', { status: 200 })));
     await removeProject("gone");
-    expect(localStorage.getItem("setcut:view:gone")).toBeNull();
-    expect(localStorage.getItem("setcut:view:kept")).toBe("cuts");
+    expect(localStorage.getItem("boothsync:view:gone")).toBeNull();
+    expect(localStorage.getItem("boothsync:view:kept")).toBe("cuts");
   });
 
   it("counts this window's changes to a project while they are out, and when the last settled", async () => {

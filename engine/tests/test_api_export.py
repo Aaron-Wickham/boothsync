@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from setcut.api import export as export_api
-from setcut.api import system as system_api
-from setcut.project.models import Recording, SyncResult
+from boothsync.api import export as export_api
+from boothsync.api import system as system_api
+from boothsync.project.models import Recording, SyncResult
 
 from test_api import new_camera, new_project
 from test_api import client, media  # noqa: F401
@@ -331,7 +331,7 @@ def test_unknown_project_is_404(client):
 
 
 def test_unreadable_room_sound_warns_and_is_not_cached(client, rig, clock, monkeypatch):
-    from setcut.media.ffmpeg import FFmpegError
+    from boothsync.media.ffmpeg import FFmpegError
 
     pid, *_ = rig
     gen(client, pid)
@@ -365,7 +365,7 @@ def test_create_steps_past_a_file_that_appears_between_check_and_write(tmp_path)
 
 
 def test_a_room_gain_at_premieres_cap_warns(client, rig, clock, monkeypatch):
-    from setcut.export.loudness import MAX_DB
+    from boothsync.export.loudness import MAX_DB
 
     pid, *_ = rig
     gen(client, pid)

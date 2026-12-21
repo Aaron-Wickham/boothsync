@@ -6,10 +6,10 @@ import subprocess
 import numpy as np
 import pytest
 
-from setcut import trackfiles as T
-from setcut.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
+from boothsync import trackfiles as T
+from boothsync.analysis.effective import (AddDrop, ConfirmDrop, MoveDrop, RemoveDrop, apply_ops, effective_analysis,
                                        song_names)
-from setcut.project.models import AnalysisOverrides, Track, Tracklist
+from boothsync.project.models import AnalysisOverrides, Track, Tracklist
 from test_analysis_effective import BAR, P, bar_t, make_stored
 
 SR = T.SR
@@ -93,8 +93,8 @@ def test_match_files_places_the_file_on_its_list_track_and_adds_unknown_files(ma
 
 
 def test_a_dj_historys_alignment_stays_when_the_files_are_found_and_merged(made):
-    from setcut.project.models import HistoryAlignment
-    from setcut.tracklist import keep_waveforms, merge_found
+    from boothsync.project.models import HistoryAlignment
+    from boothsync.tracklist import keep_waveforms, merge_found
 
     d, the_set, beats, b_file, set_file = made
     al = HistoryAlignment(format="cue", offset_s=12.0, confidence="medium", anchors=1, timed=True)
@@ -161,8 +161,8 @@ def test_a_folders_videos_are_not_taken_as_tracks(tmp_path):
 def test_the_route_refuses_without_a_current_analysis(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from conftest import TEST_HOSTS
-    from setcut.app import create_app
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    from boothsync.app import create_app
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         pid = c.post("/api/projects", json={"name": "Set"}).json()["id"]
         f = tmp_path / "a.wav"
@@ -266,7 +266,7 @@ def test_a_drop_only_the_file_found_can_be_moved():
 
 
 def test_vocals_read_from_the_files_name_the_sung_stretch_a_verse_and_unread_ones_change_nothing():
-    from setcut.analysis.structure import _file_vocal
+    from boothsync.analysis.structure import _file_vocal
     from test_analysis_structure import section_feats
     feats = section_feats(16, vocal=[-30.0] * 16)
     base = np.zeros(16, bool)
@@ -278,8 +278,8 @@ def test_vocals_read_from_the_files_name_the_sung_stretch_a_verse_and_unread_one
 def test_a_dropped_file_is_kept_in_the_project_and_only_audio_is_taken(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from conftest import TEST_HOSTS
-    from setcut.app import create_app
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    from boothsync.app import create_app
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         pid = c.post("/api/projects", json={"name": "Set"}).json()["id"]
         r = c.put(f"/api/projects/{pid}/tracklist/upload", params={"name": "../Artist - Song.mp3"}, content=b"ID3data")
@@ -291,8 +291,8 @@ def test_a_dropped_file_is_kept_in_the_project_and_only_audio_is_taken(tmp_path,
 
 
 def test_only_a_person_at_the_djs_spot_counts_as_the_dj():
-    from setcut.edit.footage import _presence, dj_spot
-    from setcut.edit.people import Box, PeopleAnalysis
+    from boothsync.edit.footage import _presence, dj_spot
+    from boothsync.edit.people import Box, PeopleAnalysis
     dj, friend = Box(x=0.5, w=0.3, h=0.6, conf=0.9), Box(x=0.9, w=0.2, h=0.5, conf=0.9)
     samples = [[dj]] * 8 + [[friend]] * 4  # 3 s of the DJ, then 1 s with only a friend at the side
     pa = PeopleAnalysis(rec_id="r", proxy_mtime_ns=1, rate=4.0, samples=samples)
@@ -303,7 +303,7 @@ def test_only_a_person_at_the_djs_spot_counts_as_the_dj():
 
 def test_adding_a_drop_near_a_file_drop_keeps_both():
     """A drop the user made is theirs: the file drop next to it doesn't merge into it and vanish."""
-    from setcut.analysis.structure import Drop
+    from boothsync.analysis.structure import Drop
     st = make_stored(song_bounds=(), drops=[
         Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full", absence_bars=8),
         Drop(id="d2", t=bar_t(110), bar=110, confidence="medium", kind="full"),  # a possible drop, 10 bars on
@@ -322,8 +322,8 @@ def test_a_file_drop_on_a_drop_already_there_is_that_drop_and_keeps_its_answers(
     confirmed is that drop (no second one beside it), as is one a few bars from a drop the user promoted
     (as far as a found drop may be), and one on a possible drop the user
     said no to adds nothing."""
-    from setcut.analysis.effective import ConfirmDrop, DismissPossible, PromoteDrop
-    from setcut.analysis.structure import Drop
+    from boothsync.analysis.effective import ConfirmDrop, DismissPossible, PromoteDrop
+    from boothsync.analysis.structure import Drop
     st = make_stored(song_bounds=(), drops=[
         Drop(id="d1", t=bar_t(33), bar=33, confidence="high", kind="full", absence_bars=8),
         Drop(id="d2", t=bar_t(65), bar=65, confidence="medium", kind="full"),
@@ -370,7 +370,7 @@ def test_two_tracks_drops_a_few_bars_apart_both_show_and_removing_one_keeps_the_
 
 
 def test_splitting_a_song_keeps_its_file_drops_their_yes_and_what_was_dismissed():
-    from setcut.analysis.effective import SplitSong
+    from boothsync.analysis.effective import SplitSong
     st, tl = _two_tracks()
     ov = apply_ops(st, AnalysisOverrides(), [ConfirmDrop(op="confirm_drop", t=bar_t(63))], tl)
     before = effective_analysis(st, ov, tl)
@@ -382,7 +382,7 @@ def test_splitting_a_song_keeps_its_file_drops_their_yes_and_what_was_dismissed(
 
 
 def test_merging_two_songs_keeps_both_tracks_drops():
-    from setcut.analysis.effective import MergeSongs
+    from boothsync.analysis.effective import MergeSongs
     st, tl = _two_tracks()
     before = effective_analysis(st, AnalysisOverrides(), tl)
     b = before.songs[1].start
@@ -393,7 +393,7 @@ def test_merging_two_songs_keeps_both_tracks_drops():
 
 
 def test_a_song_split_one_bar_in_keeps_its_name_on_the_rest_of_the_song():
-    from setcut.analysis.effective import SplitSong
+    from boothsync.analysis.effective import SplitSong
     st, tl = _two_tracks()
     eff = effective_analysis(st, AnalysisOverrides(), tl)
     s2 = eff.songs[1]
@@ -494,7 +494,7 @@ def test_a_tracks_stems_are_deleted_once_its_vocals_are_read_and_not_separated_t
 
 
 def test_a_missing_separation_model_is_raised_and_another_failure_is_logged(made, tmp_path, caplog):
-    from setcut.analysis.models import ModelUnavailable
+    from boothsync.analysis.models import ModelUnavailable
 
     _, the_set, beats, b_file, _ = made
     sp = T.set_profile(the_set, beats)

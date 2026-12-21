@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 
 from conftest import make_wav
-from setcut.analysis.features import BarFeatures, bar_features
-from setcut.analysis.grid import Grid, GridBeat
-from setcut.analysis.stems import Stems
+from boothsync.analysis.features import BarFeatures, bar_features
+from boothsync.analysis.grid import Grid, GridBeat
+from boothsync.analysis.stems import Stems
 
 SR = 22050
 BPM = 140.0
@@ -142,7 +142,7 @@ def test_other_level_follows_the_other_stem(tmp_path):
 
 def test_measuring_in_blocks_gives_the_whole_signals_numbers(tmp_path, monkeypatch):
     # N2: the tone was measured on the whole set at once (130 MB a minute); now block by block
-    from setcut.analysis import features as F
+    from boothsync.analysis import features as F
 
     st, grid = synth_stems(tmp_path), synth_grid()
     whole = bar_features(st, grid)
@@ -158,7 +158,7 @@ def test_measuring_in_blocks_gives_the_whole_signals_numbers(tmp_path, monkeypat
 
 
 def test_blocks_are_whole_bars_of_bounded_length():
-    from setcut.analysis.features import BLOCK_S, _blocks
+    from boothsync.analysis.features import BLOCK_S, _blocks
 
     edges = [(i + 1, i * 1.7, (i + 1) * 1.7) for i in range(400)]
     blocks = _blocks(edges)
@@ -171,7 +171,7 @@ def test_blocks_are_whole_bars_of_bounded_length():
 def test_a_level_is_the_same_db_whatever_else_the_set_holds():
     # N5: a set's levels were stretched over its own p5-p95, so "gone" meant 19 dB under in a set with
     # many breakdowns and 4 dB under in one with few, and one loud track moved every other track
-    from setcut.analysis.features import LEVEL_RANGE_DB, _level
+    from boothsync.analysis.features import LEVEL_RANGE_DB, _level
 
     def track(level, gap_db, n=200):
         v = np.full(n, float(level))

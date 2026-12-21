@@ -1,4 +1,4 @@
-"""The music-features routes (setcut.api.music_features): settings, learning, drops with intensity,
+"""The music-features routes (boothsync.api.music_features): settings, learning, drops with intensity,
 track confidence, DJ history import, the library job and the online lookup (network mocked)."""
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from setcut import acoustid, library, trackfiles
-from setcut.analysis import learning
-from setcut.project.models import Track, Tracklist
+from boothsync import acoustid, library, trackfiles
+from boothsync.analysis import learning
+from boothsync.project.models import Track, Tracklist
 
 from test_analysis_effective import bar_t
 from test_api import client, media, new_project, wait_for  # noqa: F401
@@ -121,7 +121,7 @@ def test_drop_scores_follow_the_learned_model_without_anyone_clearing_a_cache(cl
     from test_analysis_learning import many_drops
 
     from test_analysis_effective import make_stored
-    from setcut import music_settings
+    from boothsync import music_settings
 
     client.app.state.services.learner.stop()  # only the model files decide here
     fake.make = lambda: make_stored(drops=many_drops())

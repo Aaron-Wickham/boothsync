@@ -142,7 +142,7 @@ describe("dismissing a failed job", () => {
     expect(groupJobs([failed], result.current).failed).toHaveLength(0);
     const again = { ...failed, id: "j2" } as Job;
     expect(groupJobs([failed, again], result.current).failed.map((j) => j.id)).toEqual(["j2"]);
-    expect(JSON.parse(localStorage.getItem("multicut:jobs:dismissed")!)).toEqual(["j1"]);
+    expect(JSON.parse(localStorage.getItem("boothsync:jobs:dismissed")!)).toEqual(["j1"]);
     resetDismissedJobs();
   });
 });

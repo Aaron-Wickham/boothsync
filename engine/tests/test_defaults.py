@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 
-from setcut import defaults
-from setcut.paths import app_dir
-from setcut.project.models import EditSettings, EffectSetting, EffectSettings, PartEffects
+from boothsync import defaults
+from boothsync.paths import app_dir
+from boothsync.project.models import EditSettings, EffectSetting, EffectSettings, PartEffects
 
 from test_api import client, new_project  # noqa: F401
 from test_api_analysis import EVIL
@@ -38,7 +38,7 @@ def test_an_untouched_2c_defaults_file_gets_the_new_defaults():
     assert defaults.load_defaults().effects == EffectSettings()
 
 
-def test_save_round_trips_and_empties_parts_inside_setcut_home(tmp_path):
+def test_save_round_trips_and_empties_parts_inside_boothsync_home(tmp_path):
     fx = EffectSettings(motion=EffectSetting(on=True, intensity=80),
                         parts=[PartEffects(t=3.0, effects={"motion": EffectSetting(on=False)})])
     defaults.save_defaults(defaults.ProjectDefaults(energy=2, effects=fx))
@@ -118,7 +118,7 @@ def test_from_project_refuses_a_foreign_origin_and_unknown_project(client):
 
 
 def test_defaults_keep_whole_set_motion_only_never_kinds_or_songs():
-    from setcut.project.models import SongEffects
+    from boothsync.project.models import SongEffects
     fx = EffectSettings(motion=EffectSetting(on=True, intensity=70), kinds={"drop": EffectSetting(on=False)},
                         songs=[SongEffects(t=3.0, motion=EffectSetting(on=True, intensity=90))])
     defaults.save_defaults(defaults.ProjectDefaults(energy=1, effects=fx))
@@ -129,8 +129,8 @@ def test_defaults_keep_whole_set_motion_only_never_kinds_or_songs():
 def test_settings_read_and_change_what_new_projects_start_from(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from conftest import TEST_HOSTS
-    from setcut.app import create_app
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    from boothsync.app import create_app
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         d = c.get("/api/defaults").json()
         assert d["energy"] == 1 and d["plan"] == "club" and d["effects"]["motion"]["on"] is True

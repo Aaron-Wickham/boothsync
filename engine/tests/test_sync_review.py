@@ -6,9 +6,9 @@ from datetime import datetime
 import pytest
 
 from conftest import make_camera, noise_bursts
-from setcut.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
-from setcut.sync.review import fmt_mss, review_camera
-from setcut.sync.service import sync_arrays
+from boothsync.project.models import Camera, Project, Recording, SyncReason, SyncResult, SyncWindow
+from boothsync.sync.review import fmt_mss, review_camera
+from boothsync.sync.service import sync_arrays
 
 from test_sync_service import FPS, SR, _media, _noop, _rec  # noqa: F401
 from test_sync_service import master900  # noqa: F401  (fixture)
@@ -61,7 +61,7 @@ def test_tiny_clip_zero_check_points(master900):
 
 
 def test_no_audio_reason(tmp_path):
-    from setcut.sync.service import sync_recording
+    from boothsync.sync.service import sync_recording
     from test_sync_service import _project
 
     rec = _rec([_media("a.mp4", audio=False)])

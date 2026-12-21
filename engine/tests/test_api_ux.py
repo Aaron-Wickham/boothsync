@@ -7,10 +7,10 @@ import time
 
 import pytest
 
-from setcut.api import services as services_mod
-from setcut.media import proxy as proxy_mod
-from setcut.media.color import write_cube
-from setcut.project.models import Project, SyncResult
+from boothsync.api import services as services_mod
+from boothsync.media import proxy as proxy_mod
+from boothsync.media.color import write_cube
+from boothsync.project.models import Project, SyncResult
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
     all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project, wait_for, wait_idle,
@@ -129,7 +129,7 @@ def test_color_override_requeue_chains_sync_when_none(client, media):
     master, _clip = media
     pid, cam, rec_id = _setup(client, media)
     # master set directly in the project so no sync job is auto-queued
-    from setcut.media.probe import probe_file
+    from boothsync.media.probe import probe_file
     mi = probe_file(master)
 
     def fn(p: Project) -> None:
@@ -146,10 +146,10 @@ def test_stale_old_colour_proxy_is_not_reused(tmp_path, monkeypatch):
     signature, so make_proxy re-encodes instead of reusing it."""
     import shutil
     from conftest import make_video
-    from setcut.media.probe import probe_file
-    from setcut.project.models import Recording
+    from boothsync.media.probe import probe_file
+    from boothsync.project.models import Recording
 
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     write_cube(tmp_path / "home" / "luts" / "gplog_to_rec709.cube", lambda rgb: rgb, size=2)
     a = make_video(tmp_path, "a.mp4", seconds=1.0)
     m = probe_file(a)
@@ -316,7 +316,7 @@ def test_accept_409_when_not_reviewable(client, media):
 
 
 def _flagged_overlap(client, pid, rec_id):
-    from setcut.project.models import SyncReason
+    from boothsync.project.models import SyncReason
 
     _put_sync(client, pid, rec_id, status="needs_review", nudge_s=0.2, reasons=[
         SyncReason(code="overlaps_recording", short="Overlaps another", detail="overlaps clip b", level="warn")])
@@ -417,7 +417,7 @@ def test_resync_offline_recording_is_400_and_sync_all_skips_it(client, media, tm
 def test_undo_accept_never_leaves_needs_review_without_a_reason(client, media):
     # Accepted on an overlap that has since gone (the other clip moved back): Undo restores
     # needs_review, but nothing is left to listen for, so it reads ok.
-    from setcut.project.models import PreAccept, SyncReason
+    from boothsync.project.models import PreAccept, SyncReason
 
     pid, cam, rec_id = _setup(client, media)
     clock = SyncReason(code="placed_by_clock", short="Placed using camera clock", detail="d", level="info")
@@ -488,7 +488,7 @@ def test_nudge_during_running_sync_is_preserved(client, media, monkeypatch):
     master, _ = media
     pid, cam, rec_id = _setup(client, media)
     # Master set directly (PUT master would reset results to pending), then a re-sync.
-    from setcut.media.probe import probe_file
+    from boothsync.media.probe import probe_file
     mi = probe_file(master)
     client.app.state.services.mutate(pid, lambda p: setattr(p, "master_audio", mi))
     _put_sync(client, pid, rec_id, status="ok", offset_s=1.0)

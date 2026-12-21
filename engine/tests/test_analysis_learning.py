@@ -1,4 +1,4 @@
-"""Drop scores learned from the user's answers (setcut.analysis.learning)."""
+"""Drop scores learned from the user's answers (boothsync.analysis.learning)."""
 from __future__ import annotations
 
 import json
@@ -6,12 +6,12 @@ import json
 import numpy as np
 import pytest
 
-from setcut import music_settings
-from setcut.analysis import learning as L
-from setcut.analysis.effective import effective_analysis
-from setcut.analysis.store import save_analysis
-from setcut.analysis.structure import Drop
-from setcut.project.models import AnalysisOverrides, DropMove, DropRef
+from boothsync import music_settings
+from boothsync.analysis import learning as L
+from boothsync.analysis.effective import effective_analysis
+from boothsync.analysis.store import save_analysis
+from boothsync.analysis.structure import Drop
+from boothsync.project.models import AnalysisOverrides, DropMove, DropRef
 
 from test_analysis_effective import bar_t, make_stored
 
@@ -60,7 +60,7 @@ def test_fit_learns_a_separable_rule():
 
 def _project(tmp_path, name, stored, ov):
     from datetime import datetime, timezone
-    from setcut.project.models import Project
+    from boothsync.project.models import Project
 
     folder = tmp_path / name
     folder.mkdir()
@@ -158,7 +158,7 @@ def test_the_answers_are_counted_from_the_files_and_read_again_only_when_they_ch
     stamp = L.answers_stamp(store)
     assert L.summary(store)["answers"] == N_DROPS + 4 and reads == []  # nothing changed: nothing read
     _project_json = b / "project.json"
-    from setcut.project.models import Project
+    from boothsync.project.models import Project
     p = Project.model_validate_json(_project_json.read_text(encoding="utf-8"))
     p.analysis_overrides = answers(st.drops[:6])
     _project_json.write_text(p.model_dump_json(), encoding="utf-8")

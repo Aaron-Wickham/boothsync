@@ -14,21 +14,21 @@ const rt = require("../src/runtime.js");
 const packer = require("../scripts/runtime-pack.js");
 
 const KEY = "0123456789abcdef";
-const URL_OF = (key) => `https://github.com/Aaron-Wickham/multicut-releases/releases/download/runtime-${key}/multicut-runtime-${key}.tar.gz`;
+const URL_OF = (key) => `https://github.com/Aaron-Wickham/multicut-releases/releases/download/runtime-${key}/boothsync-runtime-${key}.tar.gz`;
 const tmp = (t, name) => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), `multicut-${name}-`));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), `boothsync-${name}-`));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
   return d;
 };
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
-/** A .tar.gz laid out like a pack (engine/multicut-engine, models/, bin/), made with the Mac's tar. */
+/** A .tar.gz laid out like a pack (engine/boothsync-engine, models/, bin/), made with the Mac's tar. */
 function makePack(t, { withEngine = true } = {}) {
   const src = tmp(t, "packsrc");
   fs.mkdirSync(path.join(src, "engine"));
   fs.mkdirSync(path.join(src, "models"));
   fs.mkdirSync(path.join(src, "bin"));
-  if (withEngine) fs.writeFileSync(path.join(src, "engine", "multicut-engine"), "#!/bin/sh\necho engine\n", { mode: 0o755 });
+  if (withEngine) fs.writeFileSync(path.join(src, "engine", "boothsync-engine"), "#!/bin/sh\necho engine\n", { mode: 0o755 });
   fs.writeFileSync(path.join(src, "models", ".complete"), "");
   fs.writeFileSync(path.join(src, "models", "weights.bin"), crypto.randomBytes(8000)); // several chunks of download
   fs.writeFileSync(path.join(src, "bin", "ffmpeg"), "ff");
@@ -75,7 +75,7 @@ test("first launch: downloaded with progress, checked, unpacked into runtime/<ke
   const seen = [];
   const dir = await rt.ensureRuntime(manifest(buf), { root, fetchImpl, onProgress: (p) => seen.push(p) });
   assert.equal(dir, path.join(root, KEY));
-  assert.ok(fs.statSync(path.join(dir, "engine", "multicut-engine")).isFile());
+  assert.ok(fs.statSync(path.join(dir, "engine", "boothsync-engine")).isFile());
   assert.equal(fs.readFileSync(path.join(dir, ".complete"), "utf8").trim(), sha(buf));
   assert.ok(rt.installed(root, KEY, sha(buf)));
   const downloads = seen.filter((p) => p.phase === "download");
@@ -121,12 +121,12 @@ test("a pack that wasn't finished (no .complete, another archive's SHA-256) is m
   const buf = makePack(t);
   const root = path.join(tmp(t, "root"), "runtime");
   fs.mkdirSync(path.join(root, KEY, "engine"), { recursive: true });
-  fs.writeFileSync(path.join(root, KEY, "engine", "multicut-engine"), "old");
+  fs.writeFileSync(path.join(root, KEY, "engine", "boothsync-engine"), "old");
   fs.writeFileSync(path.join(root, KEY, ".complete"), "b".repeat(64));
   const fetchImpl = fakeFetch(buf);
   await rt.ensureRuntime(manifest(buf), { root, fetchImpl });
   assert.equal(fetchImpl.calls.length, 1);
-  assert.match(fs.readFileSync(path.join(root, KEY, "engine", "multicut-engine"), "utf8"), /echo engine/);
+  assert.match(fs.readFileSync(path.join(root, KEY, "engine", "boothsync-engine"), "utf8"), /echo engine/);
 });
 
 test("a new key downloads its own pack; older packs and leftovers are removed, nothing else", async (t) => {
@@ -162,7 +162,7 @@ test("the key: build-engine.sh's engine key plus the models and ffmpeg scripts, 
 
 function fakeBuild(t) {
   const build = tmp(t, "build");
-  for (const [f, body] of [["engine/multicut-engine", "#!/bin/sh\n"], ["models/.complete", ""], ["bin/ffmpeg", "ff"]]) {
+  for (const [f, body] of [["engine/boothsync-engine", "#!/bin/sh\n"], ["models/.complete", ""], ["bin/ffmpeg", "ff"]]) {
     fs.mkdirSync(path.dirname(path.join(build, f)), { recursive: true });
     fs.writeFileSync(path.join(build, f), body);
   }
@@ -195,6 +195,6 @@ test("pack: a published manifest is used as it is, with no archive made; missing
   const r = packer.pack({ build, key: KEY });
   assert.deepEqual(r, { manifest: published, archive: null, reused: true });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(build, "engine.json"), "utf8")).runtime, published);
-  assert.throws(() => packer.pack({ build: tmp(t, "empty"), key: KEY }), /build\/engine\/multicut-engine is missing/);
+  assert.throws(() => packer.pack({ build: tmp(t, "empty"), key: KEY }), /build\/engine\/boothsync-engine is missing/);
   assert.throws(() => packer.pack({ build, key: "nope" }), /not a runtime key/);
 });

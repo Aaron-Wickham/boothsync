@@ -1,4 +1,4 @@
-"""The stem model's one-time download (setcut.analysis.stem_model), with the network replaced: success,
+"""The stem model's one-time download (boothsync.analysis.stem_model), with the network replaced: success,
 a damaged download, offline, resume and atomic writes, cancel, and copies already on the Mac."""
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import urllib.error
 
 import pytest
 
-from setcut.analysis import models
-from setcut.analysis import stem_model as SM
-from setcut.jobs.queue import JobCancelled
+from boothsync.analysis import models
+from boothsync.analysis import stem_model as SM
+from boothsync.jobs.queue import JobCancelled
 
 BAG = b"models: ['955717e8']\n"
 WEIGHTS = bytes(range(256)) * 40  # 10 KB of "weights"

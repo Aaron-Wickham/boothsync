@@ -8,8 +8,8 @@
  * page is hidden or closed, so a drag that ends with the window closing is still remembered. Storage
  * can be missing or throw (private window, cleared data): every write is guarded.
  *
- * Keys: `multicut:` for what the app remembers on this Mac (layouts, lane sizes, dismissed jobs);
- * `setcut:` is the older prefix, kept so existing choices carry on (tours, a project's last step).
+ * Keys: `boothsync:` for what the app remembers on this Mac (layouts, lane sizes, dismissed jobs, tours,
+ * a project's last step); the older `setcut:` and `multicut:` keys are renamed once (renameKeys.ts).
  * Per-project keys end in the project id and are listed in `PROJECT_KEYS` so removing a project
  * removes them.
  */
@@ -68,7 +68,7 @@ if (typeof window !== "undefined") {
 }
 
 /** Every key kept per project, by its prefix (the project id follows). */
-export const PROJECT_KEYS = ["setcut:view:", "setcut:new-cameras:", "setcut:roles-chosen:", "setcut:drops-walk:"];
+export const PROJECT_KEYS = ["boothsync:view:", "boothsync:new-cameras:", "boothsync:roles-chosen:", "boothsync:drops-walk:"];
 
 /** Drop what this Mac remembers about a project (it was removed from BoothSync). */
 export function forgetProject(projectId: string): void {

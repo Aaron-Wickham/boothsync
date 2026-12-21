@@ -5,10 +5,10 @@ import pytest
 from scipy.signal import resample_poly
 
 from conftest import make_camera, make_short_audio_chapters, make_wav, noise_bursts, onsets
-from setcut.media.probe import probe_file
-from setcut.sync.audio import envelope, load_audio
-from setcut.sync.correlate import coarse_offset, fine_offset
-from setcut.sync.drift import fit_drift
+from boothsync.media.probe import probe_file
+from boothsync.sync.audio import envelope, load_audio
+from boothsync.sync.correlate import coarse_offset, fine_offset
+from boothsync.sync.drift import fit_drift
 
 SR = 16000
 MASTER_S = 600.0
@@ -83,8 +83,8 @@ def test_load_audio_single_file_keeps_its_audio_start_offset(tmp_path):
 
 
 def test_load_audio_stops_when_the_job_is_cancelled(tmp_path):
-    from setcut.jobs.queue import JobCancelled
-    from setcut.sync.audio import cancel_with
+    from boothsync.jobs.queue import JobCancelled
+    from boothsync.sync.audio import cancel_with
 
     wav = make_wav(tmp_path, "long.wav", noise_bursts(120.0, 48000, seed=5))
     calls = []

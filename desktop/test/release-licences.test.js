@@ -16,7 +16,7 @@ const what = (name) => `<span class="what">${name}</span>`;
 const LOCK = `version = 1
 
 [[package]]
-name = "setcut"
+name = "boothsync"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -151,7 +151,7 @@ test("what no lock file names is there too: the LGPL parts with a source offer, 
 });
 
 test("the libraries the pages call left out are the ones the frozen engine leaves out", () => {
-  const spec = read("engine", "packaging", "multicut-engine.spec");
+  const spec = read("engine", "packaging", "boothsync-engine.spec");
   const names = /^OTHER_UNUSED = \[([^\]]*)\]/m.exec(spec)[1].match(/"([^"]+)"/g).map((s) => s.slice(1, -1)).sort();
   assert.deepEqual(collect().native.leftOut.map((x) => x.name).sort(), names);
 });
@@ -174,7 +174,7 @@ test("the installer ships the beat tracker's weights only: the stem model is dow
   assert.doesNotMatch(weights, /HTDemucs|safetensors/);
   assert.doesNotMatch(script, /ensure_demucs_model/);
   assert.match(script, /"\$dir\/hf" \|\| -e "\$dir\/htdemucs"/, "verify() refuses a build/models with the stem model in it");
-  const engine = read("engine", "src", "setcut", "analysis", "stem_model.py");
+  const engine = read("engine", "src", "boothsync", "analysis", "stem_model.py");
   assert.match(engine, /^REVISION = "[0-9a-f]{40}"/m);
   assert.match(engine, /^BASE_URL = f"\{PAGE\}\/resolve\/\{REVISION\}\/"/m);
 });

@@ -130,8 +130,8 @@ export const defaultTab = (p: DropsProgress): DropsTab => (p.confirmed < p.found
 
 import { readStored, writeNow } from "./storage";
 
-/** `setcut:drops-walk:{projectId}`; removing the project removes it (storage.ts PROJECT_KEYS). */
-export const WALK_KEY = "setcut:drops-walk:";
+/** `boothsync:drops-walk:{projectId}`; removing the project removes it (storage.ts PROJECT_KEYS). */
+export const WALK_KEY = "boothsync:drops-walk:";
 
 /** The Drops panel's place: the open card, the open suggestion, what was answered there, and the folds. */
 export interface WalkPlace {

@@ -9,9 +9,9 @@ import pytest
 import soundfile as sf
 from scipy.signal import butter, fftconvolve, sosfilt
 
-from setcut.export.crowd_clean import Cleaner, find_lag, high_pass_gain, music_drop_db
-from setcut.export.crowd_stem import Bed, render_stem, stem_key
-from setcut.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
+from boothsync.export.crowd_clean import Cleaner, find_lag, high_pass_gain, music_drop_db
+from boothsync.export.crowd_stem import Bed, render_stem, stem_key
+from boothsync.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
 
 SR = 48000
 T = 30

@@ -23,7 +23,7 @@ const { releasesUrl } = require("./rules");
 const KEY = /^[0-9a-f]{16,64}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const COMPLETE = ".complete";
-const ENGINE = path.join("engine", "multicut-engine");
+const ENGINE = path.join("engine", "boothsync-engine");
 
 class RuntimeError extends Error {
   /** @param {"manifest"|"network"|"http"|"damaged"|"space"|"unpack"} code */

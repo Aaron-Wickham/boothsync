@@ -4,10 +4,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from setcut.analysis.effective import EffectiveDrop, EffectivePart, EffectiveSong
-from setcut.export.crowd_ride import DENSE_DB, GAP_DB, LIFT_DB, SWELL_DB, crowd_ride
-from setcut.export.full_set import full_set_sequence
-from setcut.project.models import ExportSettings
+from boothsync.analysis.effective import EffectiveDrop, EffectivePart, EffectiveSong
+from boothsync.export.crowd_ride import DENSE_DB, GAP_DB, LIFT_DB, SWELL_DB, crowd_ride
+from boothsync.export.full_set import full_set_sequence
+from boothsync.project.models import ExportSettings
 
 from test_export_full_set import _analysis, _basic, _shot
 

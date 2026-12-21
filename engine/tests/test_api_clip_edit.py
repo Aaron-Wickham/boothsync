@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from setcut.edit.store import clip_edit_path, edit_path, read_edit
+from boothsync.edit.store import clip_edit_path, edit_path, read_edit
 
 from test_analysis_effective import bar_t
 from test_api_edit import add_recording, rig  # noqa: F401  (fixture)
@@ -281,7 +281,7 @@ def test_removing_an_earlier_drop_leaves_a_later_clip_current(client, clip):
 
 def test_an_edit_saved_with_the_legacy_hash_reads_current_and_is_upgraded(client, clip):
     """An edit saved before ids left the hash is not stale; viewing it saves it with the new hash."""
-    from setcut.edit.store import save_edit
+    from boothsync.edit.store import save_edit
 
     pid, _, cid = clip
     gen(client, pid, cid)
@@ -315,7 +315,7 @@ def test_copy_is_only_for_a_clip(client, clip):
 def test_a_stretched_shot_is_refitted_and_flagged_when_it_loses_picture(client, clip):
     """A copied or trimmed shot that now runs past its recording (a sliver merged into it) is
     flagged no_footage with no alive, never left looking covered; a moved start takes its part."""
-    from setcut.api import clip_edit_ops
+    from boothsync.api import clip_edit_ops
 
     pid, _, cid = clip
     gen(client, pid, cid)
@@ -433,7 +433,7 @@ def test_clip_list_states_ready_stale_and_unreadable(client, clip):
 def test_fresh_clip_cuts_and_lengthened_clips_use_the_bar_energy(client, clip, monkeypatch):
     """Both of a clip's own generate calls (fresh cuts, and the time a set_span adds without a set
     edit) are handed the analysis' bars, as the set's are, so the pace follows the energy."""
-    from setcut.api import clip_edit_ops
+    from boothsync.api import clip_edit_ops
 
     seen: list[int] = []
     real = clip_edit_ops.generate

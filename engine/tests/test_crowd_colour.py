@@ -4,15 +4,15 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
-from setcut.colour_match import (
+from boothsync.colour_match import (
     MODEL, Sample, apply, default_reference, describe, frame_stats, is_small, match_cameras, solve, to_display,
     to_linear, CameraMatch,
 )
-from setcut.export.clip import ClipExtras, _crowd_items
-from setcut.export.fades import fade_plan, master_gain, room_gain, room_level
-from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Lumetri, Media, Param, Rate
-from setcut.export.xmeml import write_xmeml
-from setcut.project.models import Camera, ClipCrowd, ColourMatch, ExportSettings, Project
+from boothsync.export.clip import ClipExtras, _crowd_items
+from boothsync.export.fades import fade_plan, master_gain, room_gain, room_level
+from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Lumetri, Media, Param, Rate
+from boothsync.export.xmeml import write_xmeml
+from boothsync.project.models import Camera, ClipCrowd, ColourMatch, ExportSettings, Project
 
 from test_export_full_set import FPS, S, E, SPAN, _basic, _media, _project, _rec, _seq, _shot, _sync, f
 
@@ -51,7 +51,7 @@ def test_crowd_off_keeps_two_room_items():
 
 
 def test_crowd_on_runs_the_room_camera_through_the_set_at_the_crowd_gain():
-    from setcut.export.full_set import full_set_sequence
+    from boothsync.export.full_set import full_set_sequence
     from test_export_full_set import _analysis
     p = _basic()
     seq = full_set_sequence(p, [_shot(100.0, 400.0)], _analysis(), ExportSettings(), (0.0, 0.0), crowd_db=-12.0)
@@ -71,8 +71,8 @@ def test_crowd_on_runs_the_room_camera_through_the_set_at_the_crowd_gain():
 def test_the_crowd_is_one_rendered_stem_from_frame_zero_not_the_cameras_files():
     """The camera's own files drift against the master and can sit half a frame off: the bed is a stem
     rendered on the master's clock, one item from the sequence's first frame to its last."""
-    from setcut.export.crowd_stem import Stem
-    from setcut.export.full_set import full_set_sequence
+    from boothsync.export.crowd_stem import Stem
+    from boothsync.export.full_set import full_set_sequence
     from test_export_full_set import _analysis
     cam = Camera(id="c1", label="GOPRO 1", recordings=[_rec("r1", [("a.mp4", 150.0), ("b.mp4", 1850.0)])])
     p = _project([cam], {"r1": _sync(0.0, drift=25.0)})
@@ -90,7 +90,7 @@ def test_the_crowd_is_one_rendered_stem_from_frame_zero_not_the_cameras_files():
 
 
 def test_the_stem_item_ramps_at_a_gap_in_the_cameras_sound():
-    from setcut.export.full_set import full_set_sequence
+    from boothsync.export.full_set import full_set_sequence
     from test_export_full_set import _analysis
     cam = Camera(id="c1", label="GOPRO 1", recordings=[_rec("r1", [("a.mp4", 200.0)]), _rec("r2", [("b.mp4", 1000.0)])])
     p = _project([cam], {"r1": _sync(0.0), "r2": _sync(260.0)})  # no sound over master [200, 260]
@@ -105,14 +105,14 @@ def test_the_stem_item_ramps_at_a_gap_in_the_cameras_sound():
 
 
 def test_crowd_gain_is_capped_at_premieres_ceiling():
-    from setcut.export.full_set import full_set_sequence
+    from boothsync.export.full_set import full_set_sequence
     from test_export_full_set import _analysis
     seq = full_set_sequence(_basic(), [_shot(100.0, 400.0)], _analysis(), ExportSettings(), (0.0, 0.0), crowd_db=20.0)
     assert all(k.value <= LEVEL_MAX + 1e-9 for k in seq.audio[1][0].params[0].keys)
 
 
 def test_colour_puts_a_lumetri_on_the_cameras_cuts_only():
-    from setcut.export.full_set import full_set_sequence
+    from boothsync.export.full_set import full_set_sequence
     from test_export_full_set import _analysis
     cams = [Camera(id="c1", label="GOPRO 1", recordings=[_rec("r1", [("a.mp4", 2000.0)])]),
             Camera(id="c2", label="GOPRO 2", recordings=[_rec("r2", [("b.mp4", 2000.0)])])]
@@ -158,10 +158,10 @@ def test_writer_has_no_lumetri_without_one():
 
 
 def test_clip_crowd_follows_the_masters_fades():
-    from setcut.export.common import Builder, MediaTable
-    from setcut.project.models import Clip, Fps
+    from boothsync.export.common import Builder, MediaTable
+    from boothsync.project.models import Clip, Fps
     from datetime import datetime
-    from setcut.export.timeline import Keyframe
+    from boothsync.export.timeline import Keyframe
     p = _basic()
     clip = Clip(id="a" * 12, start=200.0, end=230.0, source="span", created_at=datetime(2026, 1, 1))
     b = Builder(p, Fps(num=FPS, den=1), clip.start)
@@ -181,10 +181,10 @@ def test_clip_crowd_follows_the_masters_fades():
 def test_clip_crowd_ramps_where_the_cameras_sound_starts_or_stops_inside_the_clip():
     """The room camera stops 12 s into the clip: the bed sinks over the room fade to that moment instead
     of cutting out (and comes up the same way where it starts)."""
-    from setcut.export.common import Builder, MediaTable
-    from setcut.project.models import Clip, Fps
+    from boothsync.export.common import Builder, MediaTable
+    from boothsync.project.models import Clip, Fps
     from datetime import datetime
-    from setcut.export.timeline import Keyframe
+    from boothsync.export.timeline import Keyframe
     cam = Camera(id="c1", label="GOPRO 1", recordings=[_rec("r1", [("a.mp4", 212.0)]), _rec("r2", [("b.mp4", 500.0)])])
     p = _project([cam], {"r1": _sync(0.0), "r2": _sync(220.0)})  # sound stops at 212 s, back at 220 s
     clip = Clip(id="a" * 12, start=200.0, end=230.0, source="span", created_at=datetime(2026, 1, 1))

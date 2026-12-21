@@ -191,7 +191,7 @@ export function useJobStats(allJobs: Job[], project: Project | null = null): Job
 // The engine keeps a failed job (its Try again, its Details); the app bar's "1 failed" would then stay
 // on every screen. Dismissing hides it from the counts and the Failed group, on this Mac only.
 
-const DISMISSED_KEY = "multicut:jobs:dismissed";
+const DISMISSED_KEY = "boothsync:jobs:dismissed";
 const DISMISSED_MAX = 200;
 const NO_DISMISSED: ReadonlySet<string> = new Set();
 let dismissedIds: ReadonlySet<string> = readDismissed();

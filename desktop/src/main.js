@@ -132,7 +132,7 @@ const TOKEN = crypto.randomBytes(32).toString("hex");
 /** The key as a cookie for the engine's pages, before a window loads them (gone when BoothSync quits). */
 function keyFor(origin) {
   return session.defaultSession.cookies
-    .set({ url: origin, name: "multicut_token", value: TOKEN, httpOnly: true, sameSite: "strict" })
+    .set({ url: origin, name: "boothsync_token", value: TOKEN, httpOnly: true, sameSite: "strict" })
     .catch(() => {});
 }
 
@@ -140,7 +140,7 @@ function keyFor(origin) {
 function api(pathname, timeoutMs = 3000) {
   return new Promise((resolve) => {
     if (!engine?.port) return resolve(null);
-    const req = http.get({ host: "127.0.0.1", port: engine.port, path: pathname, timeout: timeoutMs, headers: { "x-multicut-token": TOKEN } }, (res) => {
+    const req = http.get({ host: "127.0.0.1", port: engine.port, path: pathname, timeout: timeoutMs, headers: { "x-boothsync-token": TOKEN } }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (c) => (body += c));
@@ -169,7 +169,7 @@ function apiPost(pathname, payload, timeoutMs = 10000) {
     const data = JSON.stringify(payload);
     const req = http.request({
       host: "127.0.0.1", port: engine.port, path: pathname, method: "POST", timeout: timeoutMs,
-      headers: { "x-multicut-token": TOKEN, "content-type": "application/json", "content-length": Buffer.byteLength(data) },
+      headers: { "x-boothsync-token": TOKEN, "content-type": "application/json", "content-length": Buffer.byteLength(data) },
     }, (res) => {
       let body = "";
       res.setEncoding("utf8");

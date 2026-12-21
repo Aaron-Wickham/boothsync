@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("about", {
-  /** {version, engine, folder}: "0.1.0", "Running · Apple GPU", "~/.setcut/projects" */
+  /** {version, engine, folder}: "0.1.0", "Running · Apple GPU", "~/.boothsync/projects" */
   info: () => ipcRenderer.invoke("about:info"),
   checkForUpdates: () => ipcRenderer.invoke("about:updates"),
   whatsNew: () => ipcRenderer.invoke("about:whatsnew"),

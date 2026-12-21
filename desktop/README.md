@@ -8,9 +8,9 @@ BoothSync, the Mac app for editing multicam DJ sets: the same screens as the bro
 BoothSync.app
 ├─ Electron main (desktop/src/main.js)   window, menu, native pickers, notifications
 │   └─ engine manager (engine.js)         free port → engine → /api/health → window; stopped on quit
-├─ preload (preload.js)                   window.multicut: pick, pathForFile, notify, version (nothing else)
+├─ preload (preload.js)                   window.boothsync: pick, pathForFile, notify, version (nothing else)
 ├─ About BoothSync (about.js, about/)      its own small window: version, engine, projects folder, licences
-└─ engine (Python, FastAPI)               analysis, edit, export; serves ui/dist; data in ~/.setcut
+└─ engine (Python, FastAPI)               analysis, edit, export; serves ui/dist; data in ~/.boothsync
 ```
 
 ## For now: this Mac
@@ -47,11 +47,11 @@ Logs: Help › Show BoothSync's logs (`~/Library/Logs/BoothSync/engine.log`).
   Nothing running, no engine answering, or an engine that isn't the app's (BoothSync.command's): it just
   quits.
 - **Repo mode's entry point** (`engine.json` mode `repo`, this Mac's copy): the engine runs from this
-  folder's `engine/.venv` Python as `engine/packaging/multicut_engine.py --source` with `engine/src` on
+  folder's `engine/.venv` Python as `engine/packaging/boothsync_engine.py --source` with `engine/src` on
   `PYTHONPATH` (`engineCommand` in `src/config.js`): the same entry point the frozen engine is built from, so
   it leaves with the app when the app is force-quit or crashes instead of keeping the port. `--source` keeps
   Python's own certificates (the frozen engine uses the Mac's keychain). Without that file (an older
-  checkout) it falls back to `python -m uvicorn setcut.app:create_app --factory`.
+  checkout) it falls back to `python -m uvicorn boothsync.app:create_app --factory`.
 
 ## The menu bar
 
@@ -83,13 +83,13 @@ npm run dist            # → dist/BoothSync-<version>-arm64.dmg
 The .dmg's BoothSync.app needs nothing installed on the Mac (no Homebrew, Python or BoothSync folder):
 
 - **Engine**: frozen with its Python and libraries by PyInstaller (`engine/packaging/`,
-  `scripts/build-engine.sh`) into `resources/engine/multicut-engine`, run in `engine.json` mode `bundled`.
+  `scripts/build-engine.sh`) into `resources/engine/boothsync-engine`, run in `engine.json` mode `bundled`.
   The spec leaves out parts nothing runs (PyTorch's compiler, test helpers and most of its distributed
   code, two copies of protobuf's compiler, Demucs's own audio reader and MP3 writer): the list, and what
-  must stay, is in `multicut-engine.spec`. Right after the freeze `scripts/smoke-engine.sh`
+  must stay, is in `boothsync-engine.spec`. Right after the freeze `scripts/smoke-engine.sh`
   (`npm run smoke`) starts the frozen engine on a spare port with a scratch data folder, asks
   `/api/health` and stops it: an engine that doesn't start, can't find ffmpeg or can't import PyTorch
-  stops the build. Before that it runs `multicut-engine --self-test` (`engine/packaging/multicut_engine.py`):
+  stops the build. Before that it runs `boothsync-engine --self-test` (`engine/packaging/boothsync_engine.py`):
   PyTorch, Demucs, beat_this, librosa and NumPy import, the stem model's first-use download is pinned (a
   revision and a SHA-256 per file), and `build/models` holds the beat tracker's checkpoint with a readable
   zip index and nothing of the stem model; it prints OK or the first failure. The models are fetched
@@ -100,15 +100,15 @@ The .dmg's BoothSync.app needs nothing installed on the Mac (no Homebrew, Python
 - **UI**: `ui/dist` as `resources/ui`.
 - **Models**: the beat tracker's weights (beat_this `final0`, ~80 MB, MIT like its code) are fetched by
   `scripts/build-models.sh` into `resources/models`; the first analysis copies them into
-  `~/.setcut/models` (the beat tracker's own server is slow: ~15 min). Each weight file must match the
+  `~/.boothsync/models` (the beat tracker's own server is slow: ~15 min). Each weight file must match the
   SHA-256 written in the script, wherever it came from, on every build: new weights mean updating the
   checksum there on purpose.
 - **The stem model is not shipped.** Demucs' `htdemucs` weights have no licence stated by their author,
   so they stay out of the installer (`build-models.sh` and the self-test refuse them). The engine
   downloads them once, the first time an analysis needs them (84 MB, shown on the analysis job), from
   https://huggingface.co/adefossez/HTDemucs at a pinned revision, each file checked against its SHA-256
-  (`engine/src/setcut/analysis/stem_model.py`). Offline, the analysis fails with
-  `model_download_failed` and a Try again. A Mac that already has them in `~/.setcut/models` keeps them.
+  (`engine/src/boothsync/analysis/stem_model.py`). Offline, the analysis fails with
+  `model_download_failed` and a Try again. A Mac that already has them in `~/.boothsync/models` keeps them.
 - **Licences**: `npm run licences` (first step of `npm run dist` and `npm run pack`) writes the app's
   About › Licences page and the website's from the lock files; see [Licences](#licences).
 
@@ -124,7 +124,7 @@ engine version, downloaded by the app on first launch and kept, so most updates 
   pyproject and lock file) plus `build-models.sh` and `build-ffmpeg.sh` as committed, 16 hex characters
   (`node scripts/runtime-pack.js key`; it refuses uncommitted inputs).
 - **The build** (`scripts/runtime-pack.js pack`): `build/{engine,models,bin}` into
-  `build/runtime/<key>/multicut-runtime-<key>.tar.gz` with `runtime.json` (key, url, SHA-256, size), and
+  `build/runtime/<key>/boothsync-runtime-<key>.tar.gz` with `runtime.json` (key, url, SHA-256, size), and
   `build/engine.json` `{mode: "runtime", runtime: …}`, so the installer knows exactly which pack it runs
   on and its checksum. The same key on the same Mac reuses the archive (same bytes, same hash).
 - **Publishing** (`MULTICUT_RUNTIME_PACK=1` for the auto-release): the pack is its own release of the
@@ -157,8 +157,8 @@ App Store Connect API key). Then it opens like any other app.
 
 ## Only BoothSync talks to its engine
 
-Each launch the app makes a random key, starts the engine with it (`SETCUT_TOKEN`) and gives it to its own
-windows as a cookie (`src/main.js`, `engine/src/setcut/local_guard.py`). The engine answers nothing without
+Each launch the app makes a random key, starts the engine with it (`BOOTHSYNC_TOKEN`) and gives it to its own
+windows as a cookie (`src/main.js`, `engine/src/boothsync/local_guard.py`). The engine answers nothing without
 it but `/api/health`, so no other program or website on the Mac can drive or read it. The browser version
 (`BoothSync.command`) runs without a key, as before.
 
@@ -270,7 +270,7 @@ trackers from other sites, and a strict content security policy).
   the last images, and the images are tried again on the next release. The demo engine runs on port 8798
   (`MULTICUT_CAPTURE_PORT`, set the same way, to change it) and is stopped however the run ends.
   `npm run setup-auto-release -- --demo "#013 (Jaycon)"` copies that project to `~/.multicut/demo`
-  (its proxies linked, read-only; `~/.setcut` is never touched) and run it again to refresh the copy.
+  (its proxies linked, read-only; `~/.boothsync` is never touched) and run it again to refresh the copy.
   On the copy only, drops still to check are confirmed and a stale edit is made again before the shots.
 
 By hand, against any engine serving a copy of a project:

@@ -1,6 +1,6 @@
 /**
  * Playback with a clip open (spec §5.4): it stays inside the clip, looping from its start, and the master
- * plays at the level the clip's export gives it (engine/src/setcut/export/clip.py `_master_item`): up from
+ * plays at the level the clip's export gives it (engine/src/boothsync/export/clip.py `_master_item`): up from
  * silence over the first 2 frames, then down to silence over the clip's fade out on the equal-power curve,
  * ending (silent) on the clip's last frame, one frame before its end.
  */

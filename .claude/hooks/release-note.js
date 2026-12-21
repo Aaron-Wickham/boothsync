@@ -22,7 +22,7 @@ function problem({ tool_name: tool, tool_input: input = {}, cwd = process.cwd() 
   const missing =
     'This pull request has no "Release note:" line. Start its description with one or more, in plain words for the people using BoothSync, or "Release note: none" if nobody using the app would notice the change.';
   if (tool !== "Bash") {
-    if (input.repo && input.repo.toLowerCase() !== "multicut") return null;
+    if (input.repo && !["multicut", "boothsync"].includes(input.repo.toLowerCase())) return null;
     return hasNote(input.body) ? null : missing;
   }
 
@@ -32,7 +32,7 @@ function problem({ tool_name: tool, tool_input: input = {}, cwd = process.cwd() 
   const call = command.slice(found.index);
   if (/\s--help\b/.test(call)) return null;
   const repo = /\s(?:-R|--repo)[\s=]+["']?([^\s"']+)/.exec(call);
-  if (repo && !/\/multicut$/i.test(repo[1])) return null;
+  if (repo && !/\/(multicut|boothsync)$/i.test(repo[1])) return null;
   if (hasNote(lines(call))) return null;
 
   const file = /\s(?:-F|--body-file)(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(call);

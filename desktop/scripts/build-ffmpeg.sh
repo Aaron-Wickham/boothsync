@@ -9,7 +9,7 @@ VERSION=9.0.2
 SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$HERE/build/bin"
-WORK="${TMPDIR:-/tmp}/multicut-ffmpeg-$VERSION"
+WORK="${TMPDIR:-/tmp}/boothsync-ffmpeg-$VERSION"
 
 if [[ -x "$OUT/ffmpeg" && -x "$OUT/ffprobe" ]] && "$OUT/ffmpeg" -version | grep -q "version $VERSION"; then
   echo "ffmpeg $VERSION already built in $OUT"

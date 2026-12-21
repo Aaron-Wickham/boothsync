@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from setcut.analysis.effective import InvalidOp, effective_analysis
-from setcut.project.models import AnalysisOverrides, NameOverride, PartEdit
+from boothsync.analysis.effective import InvalidOp, effective_analysis
+from boothsync.project.models import AnalysisOverrides, NameOverride, PartEdit
 
 from test_analysis_effective import BAR, P, apply, bar_t, make_stored
 from test_api import client, media, new_project, wait_for  # noqa: F401  (fixtures + helpers)

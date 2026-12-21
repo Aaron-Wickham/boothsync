@@ -6,11 +6,11 @@ import json
 import numpy as np
 
 from conftest import make_drum_loop
-from setcut.analysis import grid as G
-from setcut.analysis.effective import effective_analysis
-from setcut.analysis.kicks import kick_cuts
-from setcut.analysis.store import ANALYSIS_VERSION, AnalysisStamp, GridStats, StoredAnalysis, is_current
-from setcut.project.models import AnalysisOverrides
+from boothsync.analysis import grid as G
+from boothsync.analysis.effective import effective_analysis
+from boothsync.analysis.kicks import kick_cuts
+from boothsync.analysis.store import ANALYSIS_VERSION, AnalysisStamp, GridStats, StoredAnalysis, is_current
+from boothsync.project.models import AnalysisOverrides
 
 SR = 44100
 BPM = 128.0

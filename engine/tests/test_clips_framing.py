@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from setcut.clips_framing import ACCEL, MAX_SPEED, clamp_x, fit, follow_path, head_x, offset_px
-from setcut.edit.people import Box
+from boothsync.clips_framing import ACCEL, MAX_SPEED, clamp_x, fit, follow_path, head_x, offset_px
+from boothsync.edit.people import Box
 
 W, H = 5312, 2988  # GoPro 5.3K 16:9
 RATE = 4.0
@@ -144,7 +144,7 @@ def _interp(path, t):
 
 
 def test_follow_points_reproduce_the_simulated_path():
-    from setcut.clips_framing import _simulate
+    from boothsync.clips_framing import _simulate
 
     def person(t):
         if t < 1:
@@ -256,12 +256,12 @@ def test_the_window_follows_the_face_when_the_people_check_found_one():
 
 
 def _sim(samples, t0, t1, start):
-    from setcut.clips_framing import _simulate
+    from boothsync.clips_framing import _simulate
     return _simulate(samples, RATE, t0, t1, start, W, H, zoom1)
 
 
 def test_faces_and_pose_heads_go_to_the_box_they_sit_in():
-    from setcut.edit.people import attach_heads
+    from boothsync.edit.people import attach_heads
 
     dj_box = Box(x=0.5, w=0.3, h=0.6, conf=0.9, y=0.5)  # top at 0.2
     side = Box(x=0.85, w=0.1, h=0.3, conf=0.9, y=0.6)

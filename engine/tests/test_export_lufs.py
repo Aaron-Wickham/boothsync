@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from setcut.export.lufs import Loudness, measure, plan_trim, target_lufs
-from setcut.export.mixdown import apply_trim, level_at, measure_sequence, mix_blocks, write_mix
-from setcut.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
+from boothsync.export.lufs import Loudness, measure, plan_trim, target_lufs
+from boothsync.export.mixdown import apply_trim, level_at, measure_sequence, mix_blocks, write_mix
+from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Media, Param, Rate
 
 SR = 48000
 

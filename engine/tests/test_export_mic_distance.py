@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from setcut.export.mic_delay import estimate_delay
-from setcut.project.models import Camera, ExportSettings, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
+from boothsync.export.mic_delay import estimate_delay
+from boothsync.project.models import Camera, ExportSettings, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
 
 from test_api import client, media, new_camera  # noqa: F401
 from test_api_analysis import fake, with_master  # noqa: F401

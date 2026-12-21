@@ -6,15 +6,15 @@ from datetime import datetime, timezone
 
 import pytest
 
-from setcut.analysis.effective import (
+from boothsync.analysis.effective import (
     AddDrop, InvalidOp, MergeSongs, MoveDrop, OpsBody, PromoteDrop, RemoveDrop, RenamePart, RenameSong,
     Reset, ShiftBars, SplitSong, apply_ops, effective_analysis,
 )
-from setcut.analysis.features import BarFeatures
-from setcut.analysis.grid import Grid, GridBeat
-from setcut.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
-from setcut.analysis.structure import Drop, Song, parts
-from setcut.project.models import AnalysisOverrides, BarShift, DropMove, DropRef, NameOverride, SongCut
+from boothsync.analysis.features import BarFeatures
+from boothsync.analysis.grid import Grid, GridBeat
+from boothsync.analysis.store import AnalysisStamp, StoredAnalysis, grid_stats
+from boothsync.analysis.structure import Drop, Song, parts
+from boothsync.project.models import AnalysisOverrides, BarShift, DropMove, DropRef, NameOverride, SongCut
 
 P = 60 / 128  # beat period, s
 BAR = 4 * P
@@ -697,7 +697,7 @@ def test_a_song_boundary_near_a_shown_drop_moves_to_its_build_and_a_merge_follow
 
 
 def _three_parts(shift: float = 0.0):
-    from setcut.analysis.effective import EffectivePart
+    from boothsync.analysis.effective import EffectivePart
     a, b = bar_t(17) + shift, bar_t(33) + shift
     return [EffectivePart(id="p1", kind="groove", start=0.0, end=a), EffectivePart(id="p2", kind="build", start=a, end=b),
             EffectivePart(id="p3", kind="drop", start=b, end=bar_t(49))]
@@ -705,8 +705,8 @@ def _three_parts(shift: float = 0.0):
 
 def test_a_moved_section_edge_still_applies_when_the_parts_regenerate_a_beat_or_two_off():
     """A drop edit elsewhere can regenerate the parts and shift the analysed edge; the user's move stays."""
-    from setcut.analysis.effective import apply_part_edits
-    from setcut.project.models import PartEdit
+    from boothsync.analysis.effective import apply_part_edits
+    from boothsync.project.models import PartEdit
     g = make_stored().grid
     edit = PartEdit(op="move_edge", t=bar_t(17), to=bar_t(15))
     flags = [False]
@@ -716,8 +716,8 @@ def test_a_moved_section_edge_still_applies_when_the_parts_regenerate_a_beat_or_
 
 def test_a_section_split_next_to_an_edge_already_there_is_done_not_orphaned():
     """A song split a beat from a section split puts an edge there: the section split is already done."""
-    from setcut.analysis.effective import apply_part_edits
-    from setcut.project.models import PartEdit
+    from boothsync.analysis.effective import apply_part_edits
+    from boothsync.project.models import PartEdit
     g = make_stored().grid
     flags = [False]
     out = apply_part_edits(_three_parts(), [PartEdit(op="split", t=bar_t(17) - P, kind="drop")], g, [], flags)
@@ -725,7 +725,7 @@ def test_a_section_split_next_to_an_edge_already_there_is_done_not_orphaned():
 
 
 def test_saying_no_to_a_bass_jump_keeps_it_off_the_suggestions_and_undo_brings_it_back():
-    from setcut.analysis.effective import DismissMissed
+    from boothsync.analysis.effective import DismissMissed
     s = _bass_jump(105)
     ov = apply_ops(s, EMPTY, [DismissMissed(op="dismiss_missed", t=bar_t(105) + 0.3)])
     eff = effective_analysis(s, ov)
@@ -738,8 +738,8 @@ def test_saying_no_to_a_bass_jump_keeps_it_off_the_suggestions_and_undo_brings_i
 def test_no_on_a_possible_drop_a_track_file_passed_over_is_kept():
     """A file-dismissed possible drop reads dismissed already: the user's own no still has to be stored,
     or it keeps coming back as a suggestion."""
-    from setcut.analysis.effective import DismissPossible
-    from setcut.project.models import Track, Tracklist
+    from boothsync.analysis.effective import DismissPossible
+    from boothsync.project.models import Track, Tracklist
     s = make_stored(song_bounds=())  # a possible drop at bar 81
     tl = Tracklist(tracks=[Track(title="Only", found_t=0.0, found_end=bar_t(120), found_by="file", drops=[bar_t(34)])])
     passed = next(d for d in effective_analysis(s, EMPTY, tl).drops if not d.visible)

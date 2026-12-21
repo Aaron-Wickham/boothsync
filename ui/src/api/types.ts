@@ -1,4 +1,4 @@
-// Mirrors engine/src/setcut/project/models.py and engine/src/setcut/jobs/queue.py.
+// Mirrors engine/src/boothsync/project/models.py and engine/src/boothsync/jobs/queue.py.
 // Field names stay snake_case. Datetimes arrive as ISO-8601 strings.
 
 export interface Fps {
@@ -122,7 +122,7 @@ export interface ProjectSummary {
   offline: boolean;
   /** null when the project folder is offline and could not be read. */
   sync_summary: SyncSummary | null;
-  /** What the Projects home shows (engine setcut.home); null for an offline project. */
+  /** What the Projects home shows (engine boothsync.home); null for an offline project. */
   home?: ProjectHome | null;
 }
 
@@ -164,7 +164,7 @@ export interface Project {
   settings: ProjectSettings;
   /** The song map edits on the current master (engine AnalysisOverrides; absent in older payloads). */
   analysis_overrides?: OverridesSnapshot;
-  /** What was played, in order: sets the song count and names the songs (engine setcut/tracklist.py). */
+  /** What was played, in order: sets the song count and names the songs (engine boothsync/tracklist.py). */
   tracklist?: Tracklist | null;
 }
 
@@ -271,8 +271,8 @@ export type EngineEvent =
   /** Synthetic, emitted by subscribe() whenever the socket closes without being unsubscribed. */
   | { type: "disconnected" };
 
-// ---- Music analysis (mirrors engine/src/setcut/analysis/{store,grid,effective}.py and
-// Services.analysis_view in engine/src/setcut/api/services.py) ----
+// ---- Music analysis (mirrors engine/src/boothsync/analysis/{store,grid,effective}.py and
+// Services.analysis_view in engine/src/boothsync/api/services.py) ----
 
 export interface GridBeat {
   t: number;
@@ -475,8 +475,8 @@ export type AnalysisView = AnalysisJobState & {
   stale_reason?: "version" | "master" | null;
 } & Partial<AnalysisData>;
 
-// ---- The generated edit (mirrors engine/src/setcut/edit/models.py, project EditSettings and
-// the view of engine/src/setcut/api/edit_service.py) ----
+// ---- The generated edit (mirrors engine/src/boothsync/edit/models.py, project EditSettings and
+// the view of engine/src/boothsync/api/edit_service.py) ----
 
 /**
  * hand: an edge the user placed (set length, move edge, split); song: a song's start; continue: not a cut,
@@ -489,7 +489,7 @@ export type ShotFlag = "no_footage" | "only_footage" | "held_ratio" | "held_unsu
 
 export type EffectKind = "motion";
 
-/** One effect event on a shot (engine/src/setcut/edit/models.py ShotEffect). */
+/** One effect event on a shot (engine/src/boothsync/edit/models.py ShotEffect). */
 export interface ShotEffect {
   kind: EffectKind;
   start: number;
@@ -521,7 +521,7 @@ export interface SongEffects {
 
 /** Motion's ladder, most specific first: a cut's own (Shot.motion), the section's (`parts`), the
  *  part kind's (`kinds`), the song's (`songs`), the whole set's (`motion`). Cut, section and kind
- *  are absolute; song and whole set are scaled by the part's factor (engine/src/setcut/edit/effects.py). */
+ *  are absolute; song and whole set are scaled by the part's factor (engine/src/boothsync/edit/effects.py). */
 export interface EffectSettings {
   motion: EffectSetting;
   parts: PartEffects[];
@@ -532,7 +532,7 @@ export interface EffectSettings {
 /** PATCH /edit/effects: any kinds; `parts` and `songs` replace the whole list, `kinds` the whole dict */
 export type EffectSettingsPatch = Partial<EffectSettings>;
 
-/** engine/src/setcut/defaults.py ProjectDefaults (parts is always empty) */
+/** engine/src/boothsync/defaults.py ProjectDefaults (parts is always empty) */
 export interface ProjectDefaults {
   energy: 0.5 | 1 | 2;
   /** the shot plan new projects start on (older engines: absent) */
@@ -540,7 +540,7 @@ export interface ProjectDefaults {
   effects: EffectSettings;
 }
 
-/** engine/src/setcut/clips.py ClipView */
+/** engine/src/boothsync/clips.py ClipView */
 export interface Clip {
   id: string;
   start: number;
@@ -603,7 +603,7 @@ export interface ClipRecord {
   last_export: LastExport | null;
 }
 
-/** engine/src/setcut/project/models.py LastExport */
+/** engine/src/boothsync/project/models.py LastExport */
 export interface LastExport {
   path: string;
   at: string;
@@ -739,7 +739,7 @@ export interface EditView {
   clip?: ClipSpan;
 }
 
-/** engine/src/setcut/api/clip_edit_ops.py clip_json */
+/** engine/src/boothsync/api/clip_edit_ops.py clip_json */
 export interface ClipSpan {
   id: string;
   start: number;
@@ -785,7 +785,7 @@ export type ShotOp =
 
 // ---- Vertical framing (GET/PATCH /api/projects/:id/framing, people) ----
 
-/** engine/src/setcut/project/models.py Framing: where the 9:16 window sits across a landscape picture */
+/** engine/src/boothsync/project/models.py Framing: where the 9:16 window sits across a landscape picture */
 export interface Framing {
   mode: "fixed" | "follow";
   /** the window's centre across the picture, 0 = left edge, 1 = right edge */
@@ -804,7 +804,7 @@ export interface FramingState {
 /** PATCH /framing: per camera, the fields to replace */
 export type FramingPatch = Record<string, Partial<Framing>>;
 
-/** engine/src/setcut/edit/people.py Box: one person seen in a frame, as picture fractions */
+/** engine/src/boothsync/edit/people.py Box: one person seen in a frame, as picture fractions */
 export interface PeopleBox {
   /** centre across the picture, 0..1 */
   x: number;
@@ -974,7 +974,7 @@ export interface ClipsExportResult {
   warnings: string[];
 }
 
-/** A dropped set folder, sorted by the engine (setcut.setfolder): Import shows it, then adds it. */
+/** A dropped set folder, sorted by the engine (boothsync.setfolder): Import shows it, then adds it. */
 export interface FolderPlan {
   folder: string;
   master: { path: string; duration_s: number } | null;
@@ -1179,7 +1179,7 @@ export interface RenderResult {
   notes: string[];
 }
 
-// ---- Music features (engine setcut/api/music_features.py) ----
+// ---- Music features (engine boothsync/api/music_features.py) ----
 // The analysis view's drops, songs and the tracklist carry more since the music features: merged into the
 // interfaces above so their own blocks stay as they were.
 

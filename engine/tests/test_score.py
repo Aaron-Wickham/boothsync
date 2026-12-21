@@ -1,4 +1,4 @@
-from setcut.score import match
+from boothsync.score import match
 
 
 def test_match_pairs_each_truth_time_with_one_found_time():
@@ -22,8 +22,8 @@ def test_match_with_nothing_to_find_or_nothing_found():
 def _finished(folder, stored, tracklist, overrides=None):
     from datetime import datetime, timezone
 
-    from setcut.analysis.store import save_analysis
-    from setcut.project.models import AnalysisOverrides, Project
+    from boothsync.analysis.store import save_analysis
+    from boothsync.project.models import AnalysisOverrides, Project
     folder.mkdir(parents=True, exist_ok=True)
     save_analysis(folder, stored)
     p = Project(id="p1", name="Set", created_at=datetime.now(timezone.utc), tracklist=tracklist,
@@ -38,8 +38,8 @@ def test_track_files_placed_on_a_copy_are_scored_against_the_project_as_the_user
     from test_analysis_effective import make_stored
     from test_tracklist import _placed, toned
 
-    from setcut.project.models import Track, Tracklist
-    from setcut.score import main, score_project
+    from boothsync.project.models import Track, Tracklist
+    from boothsync.score import main, score_project
     st = toned(make_stored(song_bounds=(), drops=[]), split_bar=73)
     told = _finished(tmp_path / "finished", st, Tracklist(tracks=[Track(title="A"), Track(title="B")]))
     copy = _finished(tmp_path / "copy", st, _placed(76, 62))

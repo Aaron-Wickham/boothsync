@@ -9,11 +9,11 @@ from test_edit_effects import bars_for, fx, mshots, shots_for
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.app import create_app
-from setcut.edit.effects import DROP_SNAP, effects_hash, place_effects
-from setcut.edit.models import Shot
-from setcut.export.common import motion_frames, motion_of, zoom_at
-from setcut.project.models import Camera, EffectSetting, EffectSettings, PartEffects, camera_zoom
+from boothsync.app import create_app
+from boothsync.edit.effects import DROP_SNAP, effects_hash, place_effects
+from boothsync.edit.models import Shot
+from boothsync.export.common import motion_frames, motion_of, zoom_at
+from boothsync.project.models import Camera, EffectSetting, EffectSettings, PartEffects, camera_zoom
 
 ON = EffectSetting(on=True)  # Medium (50)
 
@@ -102,7 +102,7 @@ def test_camera_zoom_follows_the_mount_until_the_user_sets_it():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 

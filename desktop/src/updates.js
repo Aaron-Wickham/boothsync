@@ -3,7 +3,7 @@
 // installs anything itself: replacing the app is the user's (drag the new one to Applications).
 //
 // The feed is a public JSON file: {"version": "0.2.0", "url": "https://…/BoothSync-0.2.0-arm64.dmg", "notes": "…"}.
-// Its address is package.json "updateFeed" (or MULTICUT_UPDATE_FEED); empty: no checking at all. Both the
+// Its address is package.json "updateFeed" (or BOOTHSYNC_UPDATE_FEED); empty: no checking at all. Both the
 // feed and the download it names must be https addresses in BoothSync's releases repo on GitHub.
 "use strict";
 const fs = require("node:fs");
@@ -11,7 +11,7 @@ const path = require("node:path");
 const { app, dialog, net, shell } = require("electron");
 const { releasesUrl } = require("./rules");
 
-const FEED = process.env.MULTICUT_UPDATE_FEED || require("../package.json").updateFeed || "";
+const FEED = process.env.BOOTHSYNC_UPDATE_FEED || process.env.MULTICUT_UPDATE_FEED || require("../package.json").updateFeed || "";
 const TIMEOUT_MS = 8000;
 
 /** This Mac's own copy, run from the source folder: it never needs the download prompt. */

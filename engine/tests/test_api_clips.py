@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from setcut.analysis.store import save_analysis
-from setcut.analysis.structure import Drop, Song
-from setcut.edit.store import edit_path
+from boothsync.analysis.store import save_analysis
+from boothsync.analysis.structure import Drop, Song
+from boothsync.edit.store import edit_path
 
 from test_analysis_effective import bar_t, make_stored
 from test_api import client, media, new_project, project  # noqa: F401
@@ -229,7 +229,7 @@ def test_a_foreign_origin_is_refused(client, pid):
 
 
 def test_remove_moves_the_clips_edit_aside_and_restore_brings_it_back(client, pid, tmp_path):
-    from setcut.edit.store import clip_edit_path
+    from boothsync.edit.store import clip_edit_path
     t = drop_t(client, pid)
     cid = patch(client, pid, {"op": "add_drop", "t": t}).json()["added"]
     snap = client.get(url(pid)).json()["clips"][0]
@@ -257,7 +257,7 @@ def test_add_every_drop_and_fade_out_over_the_api(client, pid):
 
 
 def test_failed_save_leaves_the_edit_files_untouched(client, pid, monkeypatch):
-    from setcut.edit.store import clip_edit_path
+    from boothsync.edit.store import clip_edit_path
     cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
     pdir = client.app.state.services.store.project_dir(pid)
     path = clip_edit_path(pdir, cid)
@@ -279,8 +279,8 @@ def test_concurrent_remove_and_undo_cannot_interleave_the_edit_moves(client, pid
     first (nothing aside yet) and the remove then hides the restored clip's edit."""
     import threading
 
-    from setcut.edit import store as edit_store
-    from setcut.edit.store import clip_edit_path
+    from boothsync.edit import store as edit_store
+    from boothsync.edit.store import clip_edit_path
     t = drop_t(client, pid)
     cid = patch(client, pid, {"op": "add_drop", "t": t}).json()["added"]
     snap = client.get(url(pid)).json()["clips"][0]

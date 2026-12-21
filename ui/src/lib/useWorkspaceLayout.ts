@@ -40,8 +40,8 @@ export const TIMELINE_PRESET_H = 180;
 
 export const DEFAULT_LAYOUT: WorkspaceLayout = { sideW: SIDE_W.def, videoH: null, sideCollapsed: false, videoCollapsed: false, side: "right", preset: "edit" };
 
-const key = (step: string) => `multicut:layout:${step}`;
-const myKey = (step: string) => `multicut:layout:${step}:mine`;
+const key = (step: string) => `boothsync:layout:${step}`;
+const myKey = (step: string) => `boothsync:layout:${step}:mine`;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 export const clampSideW = (w: number) => Math.round(clamp(w, SIDE_W.min, SIDE_W.max));

@@ -7,17 +7,17 @@ import math
 
 import pytest
 
-from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
-from setcut.analysis.grid import Grid
-from setcut.clips_framing import clamp_x, fit, offset_px
-from setcut.edit.models import Edit, EditStats, Shot, ShotEffect
-from setcut.edit.people import Box, PeopleAnalysis
-from setcut.export.clip import clip_fingerprint, clip_sequence, sequence_fingerprint
-from setcut.export.fades import rise
-from setcut.export.full_set import full_set_sequence
-from setcut.export.xmeml import write_xmeml
-from setcut.project.models import Camera, Clip, EditSettings, ExportSettings, Framing
-from setcut.sync.service import to_master, to_recording
+from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
+from boothsync.analysis.grid import Grid
+from boothsync.clips_framing import clamp_x, fit, offset_px
+from boothsync.edit.models import Edit, EditStats, Shot, ShotEffect
+from boothsync.edit.people import Box, PeopleAnalysis
+from boothsync.export.clip import clip_fingerprint, clip_sequence, sequence_fingerprint
+from boothsync.export.fades import rise
+from boothsync.export.full_set import full_set_sequence
+from boothsync.export.xmeml import write_xmeml
+from boothsync.project.models import Camera, Clip, EditSettings, ExportSettings, Framing
+from boothsync.sync.service import to_master, to_recording
 
 from test_export_full_set import FPS, _analysis, _project, _rec, _shot, _sync
 

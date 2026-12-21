@@ -56,8 +56,8 @@ function renderAt(path = "/p/p1/import") {
 
 beforeEach(() => {
   // the Import tour opens on a first visit; these tests are about the frame around it
-  localStorage.setItem("setcut:tour:import", "1");
-  localStorage.setItem("setcut:tour:sync", "1");
+  localStorage.setItem("boothsync:tour:import", "1");
+  localStorage.setItem("boothsync:tour:sync", "1");
   seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
   vi.resetAllMocks();
   vi.mocked(api.waveform).mockResolvedValue({ peaks: [] });
@@ -288,7 +288,7 @@ describe("project menu", () => {
   });
 
   it("＋ New project opens the new project dialog on the projects home", async () => {
-    vi.mocked(api.health).mockResolvedValue({ default_project_dir: "/Users/dj/.setcut/projects" } as unknown as Awaited<ReturnType<typeof api.health>>);
+    vi.mocked(api.health).mockResolvedValue({ default_project_dir: "/Users/dj/.boothsync/projects" } as unknown as Awaited<ReturnType<typeof api.health>>);
     const user = userEvent.setup();
     renderAt();
     await user.click(await projectButton());
