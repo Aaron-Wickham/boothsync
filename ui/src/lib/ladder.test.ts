@@ -332,7 +332,7 @@ describe("whyText: why a cut is here", () => {
   });
 });
 
-describe("customMarks: where the amber dots go", () => {
+describe("customMarks: where the accent dots go", () => {
   it("marks sections and songs with a custom setting and cuts set by hand", () => {
     const s = settings({
       part_overrides: [{ t: 125, rate: 2 }, { t: 130, ratios: { a: 1 } }, { t: 60, ratios: {} }, { t: 999, rate: 4 }],
@@ -587,7 +587,7 @@ describe("motionBeneath: what a Motion change at a level would leave in place", 
   });
 });
 
-describe("motionMarks: amber dots on the Motion step", () => {
+describe("motionMarks: accent dots on the Motion step", () => {
   it("songs, sections and cuts with their own Motion (a locked cut without one has none)", () => {
     const fx = fxs({ kinds: { drop: ON(40) }, songs: [{ t: 10, motion: ON(80) }], parts: [{ t: 125, effects: { motion: ON(30) } }, { t: 60, effects: {} }, { t: 999, effects: { motion: ON(5) } }] });
     const edit = { shots: [shot(0, 10, { locked: true }), shot(10, 20, { motion: OFF() }), shot(20, 30, { motion: null })] };

@@ -21,7 +21,7 @@ const EDGES: Edge[] = ["start", "end"];
 
 /**
  * The Export step's Start and End handles over the whole timeline: greyed outside them, the fades as
- * soft ramps inside, a line where the music starts and ends. Text-coloured, never amber (the playhead
+ * soft ramps inside, a line where the music starts and ends. Text-coloured, never accent (the playhead
  * and the Export button are). A handle drags in whole seconds from the music, within the limits;
  * focused, ← → move it a second and ⇧ five.
  */

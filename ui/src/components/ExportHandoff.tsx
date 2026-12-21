@@ -1,9 +1,9 @@
 /**
  * What the Export step shows once a file is written: "✓ Exported", the file's name (wraps, never cut), then the
- * hand-off to Premiere. With Premiere on this Mac, Open in Premiere is the amber button, Show in Finder plain, and a
+ * hand-off to Premiere. With Premiere on this Mac, Open in Premiere is the accent button, Show in Finder plain, and a
  * short list of what the file holds (the sequence, its markers, the YouTube chapters to copy; "each export is a new
  * file" is the Export again button's tip, not a line here). Without it, Show in
- * Finder is the amber button and one line says how to bring the file in on the editing Mac.
+ * Finder is the accent button and one line says how to bring the file in on the editing Mac.
  */
 import type { ExportResult, PremiereInfo } from "../api/types";
 import { fileName, markersText, sequenceText } from "../lib/exportPanel";

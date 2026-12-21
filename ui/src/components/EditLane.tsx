@@ -90,7 +90,7 @@ interface Props {
   onDragActive: (on: boolean) => void;
   /** auto-pan during a drag, seconds */
   onPan: (dt: number) => void;
-  /** Cuts: the starts of cuts with their own setting (lib/ladder customMarks): an amber dot and ", has its own setting" */
+  /** Cuts: the starts of cuts with their own setting (lib/ladder customMarks): an accent dot and ", has its own setting" */
   marks?: number[];
   /** Cuts: why each cut is there (lib/ladder whyText): its hover title and description, and a tip while it has focus */
   why?: (shot: Shot) => string;

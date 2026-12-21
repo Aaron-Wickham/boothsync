@@ -188,7 +188,7 @@ export default function ImportScreen() {
   const [planShown, setPlanShown] = useState(false);
   // the folder's list stays up after a part of it failed (the project is no longer empty then), so Try again has it
   const [planOpen, setPlanOpen] = useState(false);
-  // a new set: the folder drop is the way in (its button is the amber one)
+  // a new set: the folder drop is the way in (its button is the accent one)
   const fresh = noCameras && !project.master_audio;
   // the set folder picked in New project (router state): sorted straight away by SetFolderDrop
   const setFolder = (useLocation().state as { setFolder?: string } | null)?.setFolder ?? null;

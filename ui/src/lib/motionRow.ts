@@ -28,7 +28,7 @@ export interface MotionWedge {
   dir: "in" | "out";
   /** more than one stretch when a drop falls inside the cut (each its own wedge); else empty */
   pieces: MotionPiece[];
-  /** the cut has its own Motion (the amber dot) */
+  /** the cut has its own Motion (the accent dot) */
   own: boolean;
   /** "Cut 7" */
   label: string;

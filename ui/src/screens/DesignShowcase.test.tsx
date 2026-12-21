@@ -68,8 +68,8 @@ describe("/_design showcase", () => {
   it("lists tokens read from tokens.css", async () => {
     open();
     const table = await screen.findByRole("table", { name: "Tokens" });
-    expect(within(table).getByRole("cell", { name: "--accent" })).toBeInTheDocument();
-    expect(within(table).getByRole("cell", { name: "#FFB23E" })).toBeInTheDocument();
+    const accent = within(table).getByRole("cell", { name: "--accent" }).closest("tr")!;
+    expect(within(accent).getByRole("cell", { name: "#F2F2F0" })).toBeInTheDocument();
   });
 
   it("does not open the tour on its own; Replay opens it", async () => {

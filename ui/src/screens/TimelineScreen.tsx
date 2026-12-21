@@ -820,7 +820,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const stepRef = useRef(step);
   stepRef.current = step;
   // a drop picked on Drops stays there: leaving the step clears it, so the next step's panel stands alone
-  // (a fresh click on the Song map lane still opens its details, without an amber of its own)
+  // (a fresh click on the Song map lane still opens its details, without an accent of its own)
   const leftStep = useRef(step);
   useEffect(() => {
     const from = leftStep.current;
@@ -1373,7 +1373,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const inSelect = useCallback((x: number) => !!editSel && editSel.kind === "shot" && x >= editSel.start && x < editSel.end, [editSel]);
   const playheadIn = usePlayheadSelect(playhead, inSelect);
   const fxOffNow = !fxPreview.on;
-  // the amber custom dots: sections, songs and cuts with their own setting (Cuts: cut rate and mix; Motion: Motion)
+  // the accent custom dots: sections, songs and cuts with their own setting (Cuts: cut rate and mix; Motion: Motion)
   const marks = useMemo(
     () =>
       editView?.edit && mapData
@@ -1612,8 +1612,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       <NextStepStrip
         title={dropsStripTitle(progress)}
         action={
-          // steps never block: plain while anything is left, the amber once every drop is set
-          // (no drops and no maybes at all: nothing was set, so it stays "Continue to Cuts", in amber)
+          // steps never block: plain while anything is left, the accent once every drop is set
+          // (no drops and no maybes at all: nothing was set, so it stays "Continue to Cuts", in accent)
           <Button variant={progress?.done ? "primary" : "secondary"} onClick={() => navigate(`/p/${project.id}/cuts`)}>
             Continue to Cuts
           </Button>
@@ -1623,7 +1623,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </NextStepStrip>
     </div>
   ) : null;
-  // ---- the Cuts, Motion and Clips strips (one amber per state: none while the panel shows its own) ----
+  // ---- the Cuts, Motion and Clips strips (one accent per state: none while the panel shows its own) ----
   // Watch Drop {k}: the next found drop at or after the playhead, else Drop 1 again (re-rendered only when k changes)
   const found = useMemo(() => (walkable && mapData ? foundList(mapData) : []), [walkable, mapData]);
   const watchSelect = useCallback(
@@ -1636,11 +1636,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   const watchK = usePlayheadSelect(playhead, watchSelect);
   const watchDrop = watchK >= 0 ? found[watchK] : null;
-  // the side panel below shows its own amber (Re-run analysis, Make it a drop): the strip then has none
+  // the side panel below shows its own accent (Re-run analysis, Make it a drop): the strip then has none
   // the shot inspector beside the timeline (not on Cuts or Motion: a cut is a level of the panel there)
   const shotSide = !!editSel && hasEdit && step !== "cuts" && step !== "motion";
-  // off Drops the panel's Make it a drop is a plain button: only its Re-run analysis can be amber there
-  // the step panel's own amber (Generate / Update edit on Cuts, Export to Premiere on Export) wins: the song map
+  // off Drops the panel's Make it a drop is a plain button: only its Re-run analysis can be accent there
+  // the step panel's own accent (Generate / Update edit on Cuts, Export to Premiere on Export) wins: the song map
   // panel's Re-run analysis then shows as a plain button, so a screen never has two
   const stepPanelShown = master !== "unset" && lanes.length > 0;
   const stepOwnsAmber = stepPanelShown && ((step === "cuts" && !!editView && (!editView.edit || editView.status === "stale")) || step === "export");
@@ -1666,11 +1666,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       </NextStepStrip>
     </div>
   );
-  // the panel's own amber: Generate edit with no edit, Update edit on a stale one
+  // the panel's own accent: Generate edit with no edit, Update edit on a stale one
   const panelAmber = !!editView && (!editView.edit || editView.status === "stale");
   // one count everywhere: the Cuts row and its tour call each block a cut
   const cutsN = cutCount(shots);
-  // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the amber
+  // while the edit loads (or fails to) the panel stands alone; with no edit the panel's Generate edit is the accent
   const cutsStrip =
     step === "cuts" && master !== "unset" && lanes.length > 0 && editView
       ? stepLine(
@@ -1704,7 +1704,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           ) : null,
         )
       : null;
-  // the Clips strip never has an amber: the panel's Export all clips (or Add a clip for every drop) is the one
+  // the Clips strip never has an accent: the panel's Export all clips (or Add a clip for every drop) is the one
   const clipsOn = onClips && master !== "unset" && lanes.length > 0;
   // after an export: the open clip is exported, or (no clip open) every clip that can go is
   const openClipNow = openClipId ? clipsHook.clips.find((x) => x.id === openClipId) : undefined;
@@ -1819,7 +1819,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       {clipList}
     </ClipsListPanel>
   );
-  // ---- the Export step: the panel has the one amber (Export to Premiere); the strip says what to do, plainly ----
+  // ---- the Export step: the panel has the one accent (Export to Premiere); the strip says what to do, plainly ----
   const onExport = step === "export";
   const exportView = exportHook.view;
   const exportOn = onExport && master !== "unset" && lanes.length > 0;
@@ -1926,7 +1926,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       )}
     </div>
   ) : null;
-  // the panel beside the video: on Drops the video stands alone (one amber per state)
+  // the panel beside the video: on Drops the video stands alone (one accent per state)
   const topPanel = onDrops ? null : onClips ? clipsPanel : onExport ? exportPanel : editPanel;
 
 

@@ -66,7 +66,7 @@ export function useTour(id: string, auto = true): { open: boolean; start: () => 
   return { open, start, close, focusOnOpen };
 }
 
-/** A card next to each step's target, with an amber ring round the target so it's plain what the card is about. No scrim: the page stays clickable. */
+/** A card next to each step's target, with an accent ring round the target so it's plain what the card is about. No scrim: the page stays clickable. */
 export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: { id: string; steps: TourStep[]; open?: boolean; onClose: () => void; focusOnOpen?: boolean }) {
   const [i, setI] = useState(0);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);

@@ -105,7 +105,7 @@ interface StripProps {
   hidePossible?: boolean;
   /** "Show beat warnings" is off: no Beat unsure / Bar start unsure marks */
   hideWarnings?: boolean;
-  /** Cuts: songs and sections with their own setting (lib/ladder customMarks): an amber dot and ", has its own setting" */
+  /** Cuts: songs and sections with their own setting (lib/ladder customMarks): an accent dot and ", has its own setting" */
   marks?: CustomMark[];
   /** a possible new song's mark was clicked: play from 2 bars before it */
   onSongMaybe?: (t: number) => void;

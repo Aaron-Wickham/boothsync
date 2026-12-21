@@ -858,7 +858,7 @@ describe("Sync: header and next-step strip", () => {
     expect(strip()).toHaveTextContent("1 recording can't sync");
     const cont = within(strip()).getByRole("button", { name: "Continue to Drops" });
     expect(cont).toBeEnabled();
-    // nothing left to listen to: the strip's Continue is the one amber, and still goes through the soft gate
+    // nothing left to listen to: the strip's Continue is the one accent, and still goes through the soft gate
     expect(cont).toHaveClass("primary");
     onePrimary();
     await userEvent.click(cont);
@@ -1575,7 +1575,7 @@ describe("Sync: tour", () => {
     expect(localStorage.getItem("boothsync:tour:sync")).not.toBeNull();
   });
 
-  it("walks the list, Listen and Drag to nudge (Accept is the amber button: no step)", async () => {
+  it("walks the list, Listen and Drag to nudge (Accept is the accent button: no step)", async () => {
     expect(SYNC_TOUR.map((s) => [s.target, s.title, s.body])).toEqual([
       [".sync-list", "The list", "What needs you is at the top."],
       [".sync-listen", "Listen", "Play: master in your left ear, camera in your right."],
@@ -1796,7 +1796,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(screen.getByLabelText("Offset (master time at recording start)")).toHaveFocus();
   });
 
-  it("after an accept: Undo and the amber 'Next to review' that selects it; Undo puts it back and keeps the move", async () => {
+  it("after an accept: Undo and the accent 'Next to review' that selects it; Undo puts it back and keeps the move", async () => {
     const accepted = { ...cam2Sync, nudge_s: FRAME, status: "ok" as const, pre_accept: { status: "needs_review" as const, accepted_overlaps: [] } };
     a.getProject.mockResolvedValue(set012({ sync: { ...set012().sync, r2: { ...cam2Sync, nudge_s: FRAME } } }));
     a.acceptSync.mockImplementation(async () => {

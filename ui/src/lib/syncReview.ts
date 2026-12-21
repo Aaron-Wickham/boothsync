@@ -421,7 +421,7 @@ export interface StripState {
 
 /**
  * The Sync strip. No master first; then running or reachable-but-never-synced block Continue whatever
- * else needs attention; attention (the inspector owns the amber), running, never-synced, out of reach, all checked.
+ * else needs attention; attention (the inspector owns the accent), running, never-synced, out of reach, all checked.
  */
 export function syncStrip(c: StripInput): StripState {
   const rec = (n: number) => plural(n, "recording", "recordings");
@@ -453,7 +453,7 @@ export function syncStrip(c: StripInput): StripState {
     return {
       title: `${rec(c.unreachable)} can't sync`,
       body: `${c.unreachable === 1 ? "Its drive is offline or it has no files." : "Their drives are offline or they have no files."} Reconnect ${c.unreachable === 1 ? "it" : "them"} on Import, or continue without ${c.unreachable === 1 ? "it" : "them"}.`,
-      // nothing left to listen to or sync: Continue (through the soft gate) is the one amber
+      // nothing left to listen to or sync: Continue (through the soft gate) is the one accent
       action: "continue",
       enabled: true,
       reason: "",

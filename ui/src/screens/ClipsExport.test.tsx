@@ -136,7 +136,7 @@ afterEach(() => {
 });
 
 describe("Export this clip", () => {
-  it("is the one amber; it exports the clip alone, says what it saved, and the row then says Exported", async () => {
+  it("is the one accent; it exports the clip alone, says what it saved, and the row then says Exported", async () => {
     a.exportClips.mockResolvedValue(answer());
     renderAt();
     const p = await clipPanel();

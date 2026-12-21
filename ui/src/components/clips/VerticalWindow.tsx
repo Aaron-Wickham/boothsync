@@ -2,7 +2,7 @@
  * The vertical monitor over the on-air tile with a clip open (spec §5.2–5.3, mockups P6ClipFraming and
  * P6ClipFollow): the 16:9 picture dimmed around the lit 9:16 window that Premiere gets, the person being
  * followed, the phone-buttons guide, and a left / right drag that moves the window (sent on release).
- * Positions come from lib/useVerticalMonitor; nothing here is amber.
+ * Positions come from lib/useVerticalMonitor; nothing here is accent.
  */
 import { useRef, useState } from "react";
 import type { MonitorView } from "../../lib/useVerticalMonitor";

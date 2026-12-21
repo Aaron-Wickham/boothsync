@@ -34,7 +34,7 @@ interface Props {
   onChanged: () => Promise<unknown>;
   /** Lets the screen's next-step strip open the picker (it does nothing while the card is busy). */
   handle?: RefObject<{ choose(): void } | null>;
-  /** The card's own Choose button is amber only when true; on Import the strip owns the one primary. */
+  /** The card's own Choose button is accent only when true; on Import the strip owns the one primary. */
   primary: boolean;
 }
 

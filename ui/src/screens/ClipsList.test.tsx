@@ -178,7 +178,7 @@ describe("the Clips list", () => {
     const go = await p.findByRole("button", { name: "Export all 3" });
     expect(go).toHaveAttribute("title", "One Premiere file, one 1080×1920 sequence per clip");
     expect(go).toHaveClass("primary");
-    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(1); // one amber
+    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(1); // one accent
     expect(p.getByText("“Song 1 · 0:12–1:36” is left out: it's longer than 60 s.")).toBeInTheDocument();
     expect(p.getByText("“Clip e” is left out: it's shorter than 15 s.")).toBeInTheDocument();
     expect(p.getByText("“Clip d” is left out: it needs a fresh cut first.")).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe("the Clips list", () => {
     const p = await panel();
     await p.findByRole("listitem", { name: "Clip c" }); // loaded: the panel itself is on screen before its clips
     expect(p.getByText("1")).toBeInTheDocument(); // the head counts the clips
-    // one rare action: a plain quiet button in the head, not a ⋯ menu of one (and not the amber one)
+    // one rare action: a plain quiet button in the head, not a ⋯ menu of one (and not the accent one)
     expect(p.queryByRole("button", { name: "Clips actions" })).toBeNull();
     expect(await p.findByRole("button", { name: "Add a clip for every drop" })).not.toHaveClass("primary");
     fireEvent.click(await p.findByRole("button", { name: "Add a clip for every drop" }));
@@ -224,7 +224,7 @@ describe("the Clips list", () => {
     expect(await p.findByText("Clip n2")).toBeInTheDocument();
   });
 
-  it("with no clips, adding one for every drop is the amber button", async () => {
+  it("with no clips, adding one for every drop is the accent button", async () => {
     renderAt("/p/p1/clips");
     const p = await panel();
     expect(await p.findByRole("button", { name: "Add a clip for every drop" })).toHaveClass("primary");

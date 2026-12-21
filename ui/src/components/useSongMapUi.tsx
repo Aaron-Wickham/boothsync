@@ -20,7 +20,7 @@ interface Screen {
   clip?: ClipUi;
   /** the one undo history (song map, edit and clips): replaces the song map's own Undo / Redo in the ⋯ menu */
   history?: { undoLabel: string | null; redoLabel: string | null; undo: () => void; redo: () => void };
-  /** off the Drops step: the panel's Make it a drop is not amber (the step has its own) */
+  /** off the Drops step: the panel's Make it a drop is not accent (the step has its own) */
   quiet?: boolean;
 }
 

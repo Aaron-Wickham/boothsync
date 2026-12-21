@@ -1223,7 +1223,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   const strip = () => screen.getByRole("region", { name: "Next step" });
   const primaries = () => document.querySelectorAll(".btn.primary");
 
-  it("Export: the panel beside the video with Export to Premiere as the one amber; the strip says what to do", async () => {
+  it("Export: the panel beside the video with Export to Premiere as the one accent; the strip says what to do", async () => {
     withEdit();
     renderScreen("/p/p1/export");
     const panel = await screen.findByRole("region", { name: "Export" });
@@ -1231,13 +1231,13 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(go).toHaveClass("primary");
     expect(strip()).toHaveTextContent("Set the start, end and room sound, then export");
     expect(strip()).toHaveTextContent("The picture fades up from black and the room sound rises, then hands over to your master as the music starts.");
-    // the next step, plain (audit U20): the panel's Export to Premiere stays the one amber
+    // the next step, plain (audit U20): the panel's Export to Premiere stays the one accent
     expect(within(strip()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue to Clips"]);
     expect(within(strip()).getByRole("button", { name: "Continue to Clips" })).not.toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
   });
 
-  it("Export: with the song map out of date beside it, Export to Premiere stays the one amber; Re-run analysis is plain", async () => {
+  it("Export: with the song map out of date beside it, Export to Premiere stays the one accent; Re-run analysis is plain", async () => {
     withEdit();
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
     renderScreen("/p/p1/export");
@@ -1258,7 +1258,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(1);
   });
 
-  it("Export before a cut exists: Make your cut first, in the strip and the panel, with no amber", async () => {
+  it("Export before a cut exists: Make your cut first, in the strip and the panel, with no accent", async () => {
     getExport.mockResolvedValue(exportView({ status: "blocked", blocked_reason: "no_edit", effective: null, limits: null }));
     noEdit();
     renderScreen("/p/p1/export");
@@ -1532,7 +1532,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBeCloseTo(406, 0); // 2 bars of 2 s before 410
   });
 
-  it("Cuts with no edit: Generate edit is the one amber and the strip points to it, with no button of its own", async () => {
+  it("Cuts with no edit: Generate edit is the one accent and the strip points to it, with no button of its own", async () => {
     noEdit();
     renderScreen("/p/p1/cuts");
     const panel = await screen.findByRole("region", { name: "Edit controls" });
@@ -1573,7 +1573,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(within(strip()).queryByRole("link", { name: "Go to Drops" })).toBeNull();
   });
 
-  it("Motion: the Motion section and no cut controls; the strip says what Motion does, with no amber", async () => {
+  it("Motion: the Motion section and no cut controls; the strip says what Motion does, with no accent", async () => {
     withEdit();
     renderScreen("/p/p1/motion");
     const panel = await screen.findByRole("region", { name: "Motion controls" });
@@ -1605,9 +1605,9 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(primaries()).toHaveLength(0);
   });
 
-  // Clips spec §5: the strip only says what to do; the panel holds the one amber (Add a clip for every drop with no clips,
+  // Clips spec §5: the strip only says what to do; the panel holds the one accent (Add a clip for every drop with no clips,
   // Export all clips once there are some). Add as clip stays in the song map panel and on C.
-  it("Clips: the clip list, no tabs; the strip has no button and the panel's Add a clip for every drop is the amber", async () => {
+  it("Clips: the clip list, no tabs; the strip has no button and the panel's Add a clip for every drop is the accent", async () => {
     noEdit();
     vi.spyOn(api, "patchClips").mockResolvedValue({ clips: [], added: [], existing: null });
     renderScreen("/p/p1/clips");
@@ -1626,7 +1626,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     await waitFor(() => expect(api.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]));
   });
 
-  it("Clips with a stale analysis: the side panel's Re-run analysis is the one amber, so the Clips panel's goes plain", async () => {
+  it("Clips with a stale analysis: the side panel's Re-run analysis is the one accent, so the Clips panel's goes plain", async () => {
     noEdit();
     a.getAnalysis.mockResolvedValue({ ...ready(), status: "stale" });
     renderScreen("/p/p1/clips");

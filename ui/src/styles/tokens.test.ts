@@ -60,7 +60,7 @@ describe("Booth tokens", () => {
     const expected: Record<string, string> = {
       "--bg": "#070708", "--surface": "#111113", "--surface-2": "#18181B", "--surface-3": "#232327",
       "--border": "#26262B", "--border-strong": "#3A3A41", "--control-edge": "#6E6E77", "--text": "#F2F2F0", "--text-muted": "#A1A1A8",
-      "--accent": "#FFB23E", "--accent-ink": "#1A1000", "--danger": "#FF6B6B",
+      "--accent": "#F2F2F0", "--accent-ink": "#070708", "--danger": "#FF6B6B",
       "--st-ok": "#5FD38D", "--st-review": "#E9E46A", "--st-failed": "#FF6B6B", "--st-running": "var(--text)",
       "--wave-low": "#2F6BFF", "--wave-mid": "#FF9A3C", "--wave-high": "#F2F2F0",
       "--r-sm": "6px", "--r-md": "10px", "--r-pill": "999px",
@@ -92,10 +92,10 @@ describe("Booth tokens", () => {
     for (let i = 1; i <= 6; i++) expect(ratio(get(`--cam-${i}`), get("--surface")), `cam-${i}`).toBeGreaterThanOrEqual(3);
   });
 
-  test("review and manual are told apart from accent", () => {
-    // The mandated --st-review (#E9E46A) and --accent (#FFB23E) are 21.6 degrees apart, so review gets a 20 degree floor.
-    expect(hueDiff(get("--st-review"), get("--accent"))).toBeGreaterThanOrEqual(20);
-    expect(hueDiff(get("--st-manual"), get("--accent"))).toBeGreaterThanOrEqual(25);
+  test("the accent is black and white, so no status colour can be taken for it", () => {
+    // Synced Up's brand: the accent is the text colour, with no hue; every status keeps one
+    expect(get("--accent")).toEqual(get("--text"));
+    for (const s of ["ok", "review", "manual", "failed"]) expect(get(`--st-${s}`), s).not.toEqual(get("--accent"));
   });
 
   test("manual and failed are told apart", () => {
@@ -183,7 +183,7 @@ describe("Booth tokens", () => {
 
   test("accent only in allowed places", () => {
     // .shot-range is a selection outline, so match range sliders (type=range / slider-range), not the bare word
-    // a panel divider or lane edge turns amber on hover: the handle you are about to drag (the timeline refresh mockup)
+    // a panel divider or lane edge turns accent on hover: the handle you are about to drag (the timeline refresh mockup)
     const banned = /progress|\[type="?range"?\]|slider/;
     for (const [f, text] of Object.entries({ app: appCss, ui: uiCss })) {
       const flat = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/,\s*\n\s*/g, ", ");

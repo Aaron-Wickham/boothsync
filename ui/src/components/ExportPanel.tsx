@@ -1,6 +1,6 @@
 /**
  * The Export step's panel (spec §5): Start and end, Room sound (with Hear it), Check the fades (Play the intro /
- * outro and the Fade lengths fold), then the one amber Export to Premiere button and what it saved. It sits beside
+ * outro and the Fade lengths fold), then the one accent Export to Premiere button and what it saved. It sits beside
  * the video like the Cuts and Motion panels. Once a file is written its foot is the hand-off to Premiere (ExportHandoff). Every change goes through `useExport`, which waits for the engine's
  * answer (it clamps the numbers) and records the undo step.
  */
@@ -653,7 +653,7 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
             {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
             {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
             <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} />
-            {/* after an export the hand-off has the amber button: Export again goes plain until something changes */}
+            {/* after an export the hand-off has the accent button: Export again goes plain until something changes */}
             {exporting && progress && <Progress label="Export" value={progress.progress} />}
           </div>
           <Button

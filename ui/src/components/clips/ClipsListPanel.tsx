@@ -1,6 +1,6 @@
 /**
  * The Clips step's side panel with no clip open (spec §5.1): the list, "+ Add a clip for every drop", which clips
- * Export all leaves out and why, and the one amber button. With a clip open, `ClipPanel` stands in.
+ * Export all leaves out and why, and the one accent button. With a clip open, `ClipPanel` stands in.
  */
 import { Icon } from "../../ui/Icon";
 import { useId, useState, type ReactNode } from "react";
@@ -20,7 +20,7 @@ interface Props {
   /** engine lost: adds and exports wait, with this reason */
   blocked: string | null;
   say: (text: string) => void;
-  /** another panel on screen holds the amber (Re-run analysis): this one's primary goes plain */
+  /** another panel on screen holds the accent (Re-run analysis): this one's primary goes plain */
   quiet?: boolean;
   /** the clip list (`ClipList`) */
   children: ReactNode;

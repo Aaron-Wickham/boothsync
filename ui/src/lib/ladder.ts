@@ -486,7 +486,7 @@ export function whyText(shot: Shot, a: Data): string {
 
 // ---- custom dots --------------------------------------------------------------------------------------
 
-/** Where the timeline draws the amber custom dot: sections and songs with their own setting, cuts set by hand (locked). */
+/** Where the timeline draws the accent custom dot: sections and songs with their own setting, cuts set by hand (locked). */
 export function customMarks(s: EditSettings, edit: Shots | null, a: Data): CustomMark[] {
   const out = new Map<string, CustomMark>();
   const add = (m: CustomMark) => out.set(`${m.level}:${m.t}`, m);
@@ -790,7 +790,7 @@ export function motionBeneath(level: Level, fx: EffectSettings, a: Data, edit: S
   }
 }
 
-/** Where the Motion step draws the amber custom dot: songs, sections and cuts with their own Motion. */
+/** Where the Motion step draws the accent custom dot: songs, sections and cuts with their own Motion. */
 export function motionMarks(fx: EffectSettings, edit: Shots | null, a: Data): CustomMark[] {
   const out = new Map<string, CustomMark>();
   const add = (m: CustomMark) => out.set(`${m.level}:${m.t}`, m);

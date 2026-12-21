@@ -110,7 +110,7 @@ const actions = async () => {
 };
 
 describe("Drops panel: is it a drop?", () => {
-  it("one card per found drop, in time order, with its frame; the first not checked is open; Yes is the one amber", async () => {
+  it("one card per found drop, in time order, with its frame; the first not checked is open; Yes is the one accent", async () => {
     renderScreen();
     await loaded();
     expect(within(panel()).getByRole("heading", { name: "Drops" })).toBeInTheDocument();
@@ -310,7 +310,7 @@ describe("Drops panel: suggestions, once every drop is checked", () => {
     expect(sugAnswers()).toHaveAccessibleName("Is 0:20:00 a drop?");
     expect(sugAnswers()).toHaveTextContent("Is this a drop?");
     expect(panel().querySelector(".drop-card.on .drops-dots")?.querySelectorAll(".on")).toHaveLength(3);
-    // Continue to Cuts keeps the one amber: Add it is plain
+    // Continue to Cuts keeps the one accent: Add it is plain
     expect(primaries()).toHaveLength(1);
     expect(primaries()[0]).toBe(within(strip()).getByRole("button", { name: "Continue to Cuts" }));
   });
@@ -578,7 +578,7 @@ describe("Drops strip and tour", () => {
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/cuts"));
   });
 
-  it("done: every drop answered (the suggestions are optional); the strip's button is the one amber", async () => {
+  it("done: every drop answered (the suggestions are optional); the strip's button is the one accent", async () => {
     a.getAnalysis.mockResolvedValue(answer(allConfirmed)); // the maybe at 0:10:00 is left as a suggestion
     renderScreen();
     await loaded();
@@ -590,7 +590,7 @@ describe("Drops strip and tour", () => {
     expect(suggestions()).not.toBeNull();
   });
 
-  it("no drops: the strip says No drops found and Continue to Cuts is the amber", async () => {
+  it("no drops: the strip says No drops found and Continue to Cuts is the accent", async () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [] }));
     renderScreen();
     await loaded();
