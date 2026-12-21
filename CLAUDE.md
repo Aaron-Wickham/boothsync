@@ -2,7 +2,7 @@
 
 A Mac app that syncs, cuts and exports multicam DJ sets. `engine/` (Python, FastAPI) does the work, `ui/` (React, TypeScript) is the screens, `desktop/` (Electron) is the app and its releases, `site/` is the public download page. [README.md](README.md) has the full layout.
 
-It was called SetCut, then MultiCut. Inside it is `boothsync` now (the Python package, `BOOTHSYNC_*` variables, `~/.boothsync`, `boothsync:` storage keys). The old `SETCUT_*` variable names still work, and the app copies `~/.setcut` into `~/.boothsync` once on its first run. Release tooling on the Mac (`~/.multicut`, `MULTICUT_*` in `desktop/scripts`) keeps its old name for now.
+It was called SetCut, then MultiCut. Inside it is `boothsync` now (the Python package, `BOOTHSYNC_*` variables, `~/.boothsync`, `boothsync:` storage keys). The old `SETCUT_*` variable names still work, and the app copies `~/.setcut` into `~/.boothsync` once on its first run. The auto-release on the Mac lives in ~/.boothsync-release (agent app.boothsync.auto-release, BOOTHSYNC_* settings). The repos were renamed multicut → boothsync and multicut-releases → boothsync-releases. Never create a repo under either old name: GitHub's redirect would end, and copies of the app from before 0.1.510 would stop getting updates.
 
 ## Never touch the real projects
 
