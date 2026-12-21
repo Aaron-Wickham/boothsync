@@ -8,11 +8,11 @@ from test_api_analysis import fake  # noqa: F401
 from test_api_edit import add_recording, gen, ops, rig, shots, url  # noqa: F401
 from test_continuity import A, media as minfo
 
-from setcut.api.services import rate_lines
-from setcut.clips import clean_edges
-from setcut.edit.models import Shot
-from setcut.export.crowd_stem import bed_stretches
-from setcut.project.models import Fps
+from boothsync.api.services import rate_lines
+from boothsync.clips import clean_edges
+from boothsync.edit.models import Shot
+from boothsync.export.crowd_stem import bed_stretches
+from boothsync.project.models import Fps
 
 
 def test_view_carries_issues_and_the_recordings_waiting_for_sync(client, rig):
@@ -57,7 +57,7 @@ def test_export_view_lists_issues_and_the_colour_hint(client, rig):
 def test_frame_rate_line_on_the_recording():
     from datetime import datetime
 
-    from setcut.project.models import Camera, Project, ProjectSettings, Recording
+    from boothsync.project.models import Camera, Project, ProjectSettings, Recording
 
     p = Project(id="p", name="p", created_at=datetime(2026, 1, 1), settings=ProjectSettings(fps=Fps(num=30000, den=1001)),
                 cameras=[Camera(id="a", label="A", recordings=[Recording(id="r", files=[], media=[minfo(fps=(25, 1))],

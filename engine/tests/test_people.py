@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 from conftest import make_video
-from setcut.edit import people
-from setcut.edit.people import Box, PeopleAnalysis, analyze_people, load_people, people_path, save_people
+from boothsync.edit import people
+from boothsync.edit.people import Box, PeopleAnalysis, analyze_people, load_people, people_path, save_people
 
 
 def _noop(frac, msg):

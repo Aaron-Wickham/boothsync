@@ -1,4 +1,4 @@
-"""Sorting a dropped set folder (setcut.setfolder) and Import's camera picture route."""
+"""Sorting a dropped set folder (boothsync.setfolder) and Import's camera picture route."""
 from __future__ import annotations
 
 import shutil
@@ -6,8 +6,8 @@ import shutil
 import numpy as np
 import pytest
 
-from setcut import setfolder
-from setcut.setfolder import FolderError, sort_folder
+from boothsync import setfolder
+from boothsync.setfolder import FolderError, sort_folder
 
 from conftest import make_video, make_wav
 from test_api import client, new_camera, new_project  # noqa: F401
@@ -158,7 +158,7 @@ def test_camera_picture_route(client, tmp_path):
     src = make_video(tmp_path, "p.mp4", w=320, h=180, seconds=3.0, no_audio=True)
     proxy = pdir / "proxies" / "r1.mp4"
     shutil.copy(src, proxy)
-    from setcut.project.models import Recording
+    from boothsync.project.models import Recording
 
     def add(p):
         c = next(c for c in p.cameras if c.id == cam)

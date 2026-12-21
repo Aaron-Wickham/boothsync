@@ -1,15 +1,15 @@
 #!/bin/bash
 # Fetches the beat tracker's weights (beat_this final0, MIT like its code) into build/models, laid out like
-# ~/.setcut/models, for the shared app to ship as resources/models: its first analysis copies them in (no
+# ~/.boothsync/models, for the shared app to ship as resources/models: its first analysis copies them in (no
 # download for the beat tracker). Starts from this Mac's own copy when it has one; the engine's
 # ensure_beat_model checks and completes it.
 #
 # The stem model (Demucs htdemucs) is NOT shipped: its author states no licence for its weights. The
 # engine downloads it once, on first need, from its author's Hugging Face page, pinned and checked
-# (engine/src/setcut/analysis/stem_model.py). Nothing of it may be in build/models; verify() refuses it.
+# (engine/src/boothsync/analysis/stem_model.py). Nothing of it may be in build/models; verify() refuses it.
 #
 # What ships is checked, not trusted: each weight file must have the SHA-256 written below, wherever it
-# came from (a download, this Mac's ~/.setcut/models, an earlier build). build/models is reused only
+# came from (a download, this Mac's ~/.boothsync/models, an earlier build). build/models is reused only
 # while it still passes that check. When the engine moves to new weights, the check fails and names the
 # file: read its new checksum with `shasum -a 256 <file>`, make sure it is the file you meant, and
 # update WEIGHTS.
@@ -52,12 +52,14 @@ if [[ -f "$HERE/build/models/.complete" ]] && verify "$HERE/build/models" quiet;
 fi
 
 mkdir -p "$OUT/models/torch"
-if [[ -d "$HOME/.setcut/models/torch" && ! -f "$OUT/models/.beat_this.ready" ]]; then
-  cp -R "$HOME/.setcut/models/torch/." "$OUT/models/torch/"   # read only: the beat tracker's copy
+# this Mac's app folder (~/.boothsync; ~/.setcut on a Mac whose app hasn't run since the rename)
+MINE="$HOME/.boothsync"; [[ -d "$MINE" ]] || MINE="$HOME/.setcut"
+if [[ -d "$MINE/models/torch" && ! -f "$OUT/models/.beat_this.ready" ]]; then
+  cp -R "$MINE/models/torch/." "$OUT/models/torch/"   # read only: the beat tracker's copy
 fi
 cd "$HERE/../engine"
-SETCUT_HOME="$OUT" uv run --frozen python -c \
-  "from setcut.analysis import models; models.ensure_beat_model()"
+BOOTHSYNC_HOME="$OUT" uv run --frozen python -c \
+  "from boothsync.analysis import models; models.ensure_beat_model()"
 rm -rf "$HERE/build/models"
 mkdir -p "$HERE/build/models"
 cp -RL "$OUT/models/torch" "$HERE/build/models/torch"   # the beat tracker only: never hf/ (the stem model)

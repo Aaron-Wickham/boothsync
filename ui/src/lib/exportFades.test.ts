@@ -37,7 +37,7 @@ const view = (o: Partial<ExportView> = {}): ExportView => ({
   ...o,
 });
 
-describe("the fade curves (engine/src/setcut/export/fades.py)", () => {
+describe("the fade curves (engine/src/boothsync/export/fades.py)", () => {
   it("rise runs 0 -> 1, clamped, rising; equal power keeps the power, equal gain the gain", () => {
     expect(CROSSFADE_CURVE).toBe("equal_power");
     for (const c of ["equal_power", "equal_gain"] as const) {

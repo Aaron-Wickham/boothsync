@@ -1,10 +1,10 @@
 from datetime import datetime
 
-from setcut.analysis.effective import EffectiveAnalysis, EffectiveSong
-from setcut.export.chapters import chapter_list, fmt_time
-from setcut.export.common import Builder, music_markers
-from setcut.export.full_set import effective, limits
-from setcut.project.models import Camera, ExportSettings, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
+from boothsync.analysis.effective import EffectiveAnalysis, EffectiveSong
+from boothsync.export.chapters import chapter_list, fmt_time
+from boothsync.export.common import Builder, music_markers
+from boothsync.export.full_set import effective, limits
+from boothsync.project.models import Camera, ExportSettings, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
 
 FEW = "YouTube needs at least 3 chapters to show them. Split the set into songs on the song map (Drops step) first."
 

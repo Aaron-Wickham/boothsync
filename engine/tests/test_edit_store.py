@@ -7,10 +7,10 @@ from datetime import UTC, datetime
 import numpy as np
 from test_edit_cadence import make
 
-from setcut.edit import store
-from setcut.edit.models import CameraShare, Edit, EditStats, Shot
-from setcut.edit.video import VideoAnalysis
-from setcut.project.models import (
+from boothsync.edit import store
+from boothsync.edit.models import CameraShare, Edit, EditStats, Shot
+from boothsync.edit.video import VideoAnalysis
+from boothsync.project.models import (
     Camera,
     EditSettings,
     KindOverride,

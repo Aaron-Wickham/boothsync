@@ -89,7 +89,7 @@ beforeEach(() => {
   a.getEnvelope.mockResolvedValue({ values: [0, 1, 0.5, 0], peak_abs: 0.1, full_peak_abs: 0.5 });
   resetWaveMode();
   // the Sync tour opens on a first visit; these tests are about the screen behind it (its own tests clear this)
-  localStorage.setItem("setcut:tour:sync", "1");
+  localStorage.setItem("boothsync:tour:sync", "1");
 });
 afterEach(() => {
   document.title = "";
@@ -1515,7 +1515,7 @@ describe("Sync review: beats view", () => {
 });
 
 describe("Sync: the recordings list folds and remembers", () => {
-  beforeEach(() => localStorage.removeItem("multicut:layout:sync"));
+  beforeEach(() => localStorage.removeItem("boothsync:layout:sync"));
 
   it("hides to a rail with the count, comes back, and is remembered on the next visit", async () => {
     const first = renderScreen();
@@ -1532,18 +1532,18 @@ describe("Sync: the recordings list folds and remembers", () => {
     expect(await screen.findByRole("button", { name: "Show the recordings" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show the recordings" }));
     expect(await screen.findByRole("grid", { name: "Recordings" })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("multicut:layout:sync")!)).toMatchObject({ collapsed: false });
+    expect(JSON.parse(localStorage.getItem("boothsync:layout:sync")!)).toMatchObject({ collapsed: false });
   });
 
   it("keeps a dragged width, and a double-click on the divider puts it back", async () => {
-    localStorage.setItem("multicut:layout:sync", JSON.stringify({ paneW: 420, collapsed: false }));
+    localStorage.setItem("boothsync:layout:sync", JSON.stringify({ paneW: 420, collapsed: false }));
     renderScreen();
     await screen.findByRole("grid", { name: "Recordings" });
     const split = document.querySelector(".sync-split") as HTMLElement;
     expect(split.style.gridTemplateColumns).toMatch(/^420px auto/);
     fireEvent.doubleClick(screen.getByRole("separator", { name: "Resize the recordings list" }));
     expect(split.style.gridTemplateColumns).toBe("");
-    expect(JSON.parse(localStorage.getItem("multicut:layout:sync")!)).toMatchObject({ paneW: null });
+    expect(JSON.parse(localStorage.getItem("boothsync:layout:sync")!)).toMatchObject({ paneW: null });
   });
 
   it("works with storage switched off", async () => {
@@ -1563,7 +1563,7 @@ describe("Sync: the recordings list folds and remembers", () => {
 });
 
 describe("Sync: tour", () => {
-  beforeEach(() => localStorage.removeItem("setcut:tour:sync"));
+  beforeEach(() => localStorage.removeItem("boothsync:tour:sync"));
 
   it("opens on a first visit when the selected row needs a listen; Skip tour remembers it", async () => {
     renderScreen("/p/p1/sync?rec=r2");
@@ -1572,7 +1572,7 @@ describe("Sync: tour", () => {
     expect(card).toHaveTextContent("What needs you is at the top.");
     await userEvent.click(within(card).getByRole("button", { name: "Skip tour" }));
     expect(screen.queryByRole("dialog", { name: "The list" })).not.toBeInTheDocument();
-    expect(localStorage.getItem("setcut:tour:sync")).not.toBeNull();
+    expect(localStorage.getItem("boothsync:tour:sync")).not.toBeNull();
   });
 
   it("walks the list, Listen and Drag to nudge (Accept is the amber button: no step)", async () => {
@@ -1581,7 +1581,7 @@ describe("Sync: tour", () => {
       [".sync-listen", "Listen", "Play: master in your left ear, camera in your right."],
       [".sync-nudge", "Drag to nudge", "Drag the camera's line, or ⌥← ⌥→, until it sounds like one."],
     ]);
-    localStorage.setItem("setcut:tour:sync", "1");
+    localStorage.setItem("boothsync:tour:sync", "1");
     renderScreen("/p/p1/sync?rec=r2");
     await screen.findByRole("button", { name: "Play" });
     for (const step of SYNC_TOUR) expect(document.querySelector(step.target)).not.toBeNull();
@@ -1593,7 +1593,7 @@ describe("Sync: tour", () => {
     // r3 needs lining up by hand: the tour's Listen, Nudge and Accept targets aren't there
     expect(rowOf("Cam 3")).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("dialog", { name: "The list" })).not.toBeInTheDocument();
-    expect(localStorage.getItem("setcut:tour:sync")).toBeNull();
+    expect(localStorage.getItem("boothsync:tour:sync")).toBeNull();
     await userEvent.click(within(rowOf("Cam 2")).getByText("Cam 2"));
     expect(await screen.findByRole("dialog", { name: "The list" })).toBeInTheDocument();
   });
@@ -1608,7 +1608,7 @@ describe("Sync: tour", () => {
   });
 
   it("Help → Show the Sync tour reopens it", async () => {
-    localStorage.setItem("setcut:tour:sync", "1");
+    localStorage.setItem("boothsync:tour:sync", "1");
     renderScreen();
     await screen.findByRole("grid", { name: "Recordings" });
     expect(screen.queryByRole("dialog", { name: "The list" })).not.toBeInTheDocument();

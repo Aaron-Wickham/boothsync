@@ -11,15 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS, make_video, make_wav, noise_bursts
-from setcut.app import create_app
-from setcut.media.waveform import peaks, peaks_with_bands
+from boothsync.app import create_app
+from boothsync.media.waveform import peaks, peaks_with_bands
 
 TIMEOUT_S = 90.0
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 
@@ -204,8 +204,8 @@ def test_sync_and_a_second_import_do_not_wait_for_proxies(client, media, tmp_pat
     # Sync reads only the originals' audio: its result is there while the recording's proxy is
     # still encoding, and a second camera's import (and its sync) is not held up by the first
     # camera's proxy jobs filling the default lane (audit S1: 16 of 18 minutes without a result).
-    from setcut.api import services as services_mod
-    from setcut.sync import service as sync_service
+    from boothsync.api import services as services_mod
+    from boothsync.sync import service as sync_service
 
     master, clip = media
     audio = noise_bursts(12, 48000, seed=3)
@@ -259,7 +259,7 @@ def test_process_recording_queues_proxy_and_sync_together(client, media, monkeyp
     (rec,) = all_recs(project(client, pid))
     svc = client.app.state.services
     svc.mutate(pid, lambda p: setattr(p.cameras[0].recordings[0], "proxy_path", None))
-    svc.mutate(pid, lambda p: setattr(p, "master_audio", __import__("setcut.media.probe", fromlist=["x"]).probe_file(master)))
+    svc.mutate(pid, lambda p: setattr(p, "master_audio", __import__("boothsync.media.probe", fromlist=["x"]).probe_file(master)))
     out = client.post(f"/api/projects/{pid}/recordings/{rec['id']}/process").json()
     assert sorted(j["kind"] for j in out) == ["proxy", "sync"]  # neither waits for the other
     wait_for(lambda: project(client, pid)["sync"].get(rec["id"]), "sync result")
@@ -381,7 +381,7 @@ def test_waveform_decode_never_pipes_stderr(tmp_path, monkeypatch):
     # damaged file) and ffmpeg and the reader wait on each other for ever (audit S4)
     import subprocess
 
-    from setcut.media import waveform
+    from boothsync.media import waveform
 
     seen = {}
     real = subprocess.Popen
@@ -394,7 +394,7 @@ def test_waveform_decode_never_pipes_stderr(tmp_path, monkeypatch):
     wav = make_wav(tmp_path, "w.wav", noise_bursts(2, 48000, seed=1))
     assert len(peaks(wav, 0.0, 2.0, 10)) == 20
     assert seen["stderr"] is not subprocess.PIPE and hasattr(seen["stderr"], "fileno")
-    from setcut.media.ffmpeg import FFmpegError
+    from boothsync.media.ffmpeg import FFmpegError
 
     with pytest.raises(FFmpegError) as exc:
         peaks(tmp_path / "missing.wav", 0.0, 1.0, 10)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BoothSync setup: checks tools, installs engine and UI dependencies, creates ~/.setcut/luts.
+# BoothSync setup: checks tools, installs engine and UI dependencies, creates ~/.boothsync/luts.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,9 +26,10 @@ if [ -f "$ROOT/ui/package.json" ]; then
 fi
 
 echo "Downloading analysis models (beat_this, Demucs; ~170 MB, one time)..."
-if ! (cd "$ROOT/engine" && uv run python -m setcut.analysis.models --download); then
-  echo "Model download failed; analysis will retry on first use. Re-run: cd engine && uv run python -m setcut.analysis.models --download" >&2
+if ! (cd "$ROOT/engine" && uv run python -m boothsync.analysis.models --download); then
+  echo "Model download failed; analysis will retry on first use. Re-run: cd engine && uv run python -m boothsync.analysis.models --download" >&2
 fi
 
-mkdir -p "${SETCUT_HOME:-$HOME/.setcut}/luts"
+# the app folder (~/.boothsync, or BOOTHSYNC_HOME): ~/.setcut from before the rename is copied there first
+mkdir -p "$(cd "$ROOT/engine" && uv run python -m boothsync.paths | tail -n 1)/luts"
 echo "Setup complete."

@@ -4,15 +4,15 @@ import numpy as np
 import pytest
 
 from conftest import make_drum_loop, make_wav
-from setcut.analysis import beats as B
-from setcut.analysis import models
+from boothsync.analysis import beats as B
+from boothsync.analysis import models
 
 
 @pytest.fixture(autouse=True)
 def home(request, tmp_path, monkeypatch):
     if request.node.get_closest_marker("slow"):
-        return  # real models, real device, real SETCUT_HOME
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+        return  # real models, real device, real BOOTHSYNC_HOME
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(models, "ensure_beat_model", lambda: None)
     monkeypatch.setattr(models, "device", lambda: "cpu")
 
@@ -115,7 +115,7 @@ def test_decodes_24bit_48k_to_22050_mono(tmp_path):
 
 
 def test_decode_failure_is_error(tmp_path):
-    from setcut.media.ffmpeg import FFmpegError
+    from boothsync.media.ffmpeg import FFmpegError
 
     bad = tmp_path / "bad.wav"
     bad.write_bytes(b"nope")

@@ -1,5 +1,5 @@
 /**
- * The Tracklist card's music features (engine setcut/api/music_features.py): how sure each track's place is
+ * The Tracklist card's music features (engine boothsync/api/music_features.py): how sure each track's place is
  * and where it is heard, and the card's three ways to fill the list in: Import DJ history…, Find in my music
  * folder, Look up online. Each is a job the card follows like Find tracks. A lookup's names are suggestions, one a
  * song, each with "Use this name" (the song's name on the song map, as a rename there).

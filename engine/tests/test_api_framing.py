@@ -6,8 +6,8 @@ import os
 import pytest
 
 from conftest import make_video
-from setcut.edit import people
-from setcut.edit.people import Box, load_people
+from boothsync.edit import people
+from boothsync.edit.people import Box, load_people
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
     all_recs, client, import_and_wait_proxies, new_camera, new_project, project, wait_for,
@@ -189,7 +189,7 @@ def test_people_samples_missing(client, tmp_path):
 
 
 def test_people_status_parses_each_file_once(client, tmp_path, fake_vision, monkeypatch):
-    from setcut.api import services
+    from boothsync.api import services
 
     pid = new_project(client)
     cam = new_camera(client, pid)

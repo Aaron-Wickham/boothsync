@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 from conftest import make_video, make_wav, noise_bursts
-from setcut.api import export as export_api
-from setcut.media.probe import probe_file
-from setcut.project.models import Recording, SyncResult
+from boothsync.api import export as export_api
+from boothsync.media.probe import probe_file
+from boothsync.project.models import Recording, SyncResult
 
 from test_analysis_effective import bar_t, make_stored
 from test_api import client  # noqa: F401

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushStorage, SETTLE_MS } from "./storage";
 import { DEFAULT_LAYOUT, SIDE_W, TIMELINE_PRESET_H, loadLayout, sanitize, useWorkspaceLayout, videoMax } from "./useWorkspaceLayout";
 
-const clear = () => Object.keys(localStorage).filter((k) => k.startsWith("multicut:layout:")).forEach((k) => localStorage.removeItem(k));
+const clear = () => Object.keys(localStorage).filter((k) => k.startsWith("boothsync:layout:")).forEach((k) => localStorage.removeItem(k));
 beforeEach(clear);
 afterEach(() => {
   clear();
@@ -32,7 +32,7 @@ describe("useWorkspaceLayout", () => {
   it("remembers each step on its own, and reads it back on the first render", () => {
     const cuts = renderHook(() => useWorkspaceLayout("cuts"));
     act(() => cuts.result.current.toggleSide());
-    expect(JSON.parse(localStorage.getItem("multicut:layout:cuts")!).sideCollapsed).toBe(true);
+    expect(JSON.parse(localStorage.getItem("boothsync:layout:cuts")!).sideCollapsed).toBe(true);
     expect(loadLayout("drops").sideCollapsed).toBe(false);
     const again = renderHook(() => useWorkspaceLayout("cuts"));
     expect(again.result.current.layout.sideCollapsed).toBe(true);
@@ -113,7 +113,7 @@ describe("useWorkspaceLayout: storage and small windows (U5, U13)", () => {
     expect(set).not.toHaveBeenCalled();
     act(() => void vi.advanceTimersByTime(SETTLE_MS));
     expect(set).toHaveBeenCalledTimes(2); // the layout and My layout, once each
-    expect(JSON.parse(localStorage.getItem("multicut:layout:cuts")!).sideW).toBe(360);
+    expect(JSON.parse(localStorage.getItem("boothsync:layout:cuts")!).sideW).toBe(360);
     // a hook mounted before the write still reads the dragged value
     act(() => result.current.setSideW(400));
     expect(renderHook(() => useWorkspaceLayout("cuts")).result.current.layout.sideW).toBe(400);
@@ -122,11 +122,11 @@ describe("useWorkspaceLayout: storage and small windows (U5, U13)", () => {
   it("a click (fold, preset) is stored at once", () => {
     const { result } = renderHook(() => useWorkspaceLayout("cuts"));
     act(() => result.current.toggleVideo());
-    expect(JSON.parse(localStorage.getItem("multicut:layout:cuts")!).videoCollapsed).toBe(true);
+    expect(JSON.parse(localStorage.getItem("boothsync:layout:cuts")!).videoCollapsed).toBe(true);
   });
 
   it("a picture height stored on a big screen is held to what a small window allows, on load", () => {
-    localStorage.setItem("multicut:layout:cuts", JSON.stringify({ videoH: 900, preset: "custom" }));
+    localStorage.setItem("boothsync:layout:cuts", JSON.stringify({ videoH: 900, preset: "custom" }));
     setHeight(700);
     const { result } = renderHook(() => useWorkspaceLayout("cuts"));
     expect(result.current.layout.videoH).toBe(videoMax(700));

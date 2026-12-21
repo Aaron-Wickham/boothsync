@@ -8,9 +8,9 @@ import shutil
 import threading
 import time
 
-import setcut.api.services as services_mod
+import boothsync.api.services as services_mod
 from conftest import make_wav, noise_bursts
-from setcut.project.models import Project, SyncResult
+from boothsync.project.models import Project, SyncResult
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
     all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project, wait_for,

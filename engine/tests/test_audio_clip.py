@@ -9,7 +9,7 @@ import pytest
 import soundfile as sf
 
 from conftest import make_wav, noise_bursts
-from setcut.media.audio_clip import clip_samples
+from boothsync.media.audio_clip import clip_samples
 from test_api import all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project  # noqa: F401
 
 SR = 48000

@@ -1,4 +1,4 @@
-"""multicut-engine --self-test (engine/packaging/multicut_engine.py): the libraries import, the stem model's
+"""boothsync-engine --self-test (engine/packaging/boothsync_engine.py): the libraries import, the stem model's
 download is pinned, the bundled beat tracker's checkpoint reads and the stem model is not bundled; OK, else
 exit 1 (desktop/scripts/smoke-engine.sh runs it on the frozen engine)."""
 from __future__ import annotations
@@ -11,16 +11,16 @@ from pathlib import Path
 
 import pytest
 
-ENTRY = Path(__file__).resolve().parents[1] / "packaging" / "multicut_engine.py"
+ENTRY = Path(__file__).resolve().parents[1] / "packaging" / "boothsync_engine.py"
 
 
 @pytest.fixture
 def entry(monkeypatch):
-    spec = importlib.util.spec_from_file_location("multicut_engine_under_test", ENTRY)
+    spec = importlib.util.spec_from_file_location("boothsync_engine_under_test", ENTRY)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     monkeypatch.setattr(mod, "SELF_TEST_IMPORTS", ("json", "numpy"))  # the real list imports PyTorch: slow
-    monkeypatch.delenv("SETCUT_BUNDLED_MODELS", raising=False)
+    monkeypatch.delenv("BOOTHSYNC_BUNDLED_MODELS", raising=False)
     return mod
 
 
@@ -52,7 +52,7 @@ def test_ok_with_good_weights(entry, tmp_path, capsys):
 
 
 def test_models_from_the_apps_variable(entry, tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(_models(tmp_path / "m")))
+    monkeypatch.setenv("BOOTHSYNC_BUNDLED_MODELS", str(_models(tmp_path / "m")))
     assert entry.self_test() == 0
 
 
@@ -70,7 +70,7 @@ def test_the_stem_model_in_the_bundle_fails(entry, tmp_path, capsys):
 
 
 def test_an_unpinned_stem_download_fails(entry, tmp_path, monkeypatch, capsys):
-    from setcut.analysis import stem_model
+    from boothsync.analysis import stem_model
 
     monkeypatch.setattr(stem_model, "REVISION", "main")
     assert entry.self_test(str(_models(tmp_path / "models"))) == 1

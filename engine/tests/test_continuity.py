@@ -1,4 +1,4 @@
-"""The continuity check (setcut.edit.continuity) and the rules it checks: slivers, start-up and stop frames,
+"""The continuity check (boothsync.edit.continuity) and the rules it checks: slivers, start-up and stop frames,
 bad picture, held frames, sync confidence, zoom caps, odd-shaped cameras, frame rates, the opening shot.
 
 The property test makes the edit over hundreds of seeds x settings x coverage patterns (gaps, one-camera
@@ -13,15 +13,15 @@ import numpy as np
 import pytest
 from test_edit_cadence import make
 
-from setcut.edit import guard
-from setcut.edit.continuity import check_edit
-from setcut.edit.effects import place_effects
-from setcut.edit.footage import footage_tracks, recording_owner, recording_spans
-from setcut.edit.generate import generate
-from setcut.edit.models import Edit, EditStats, Shot, ShotEffect
-from setcut.edit.picture import ensure_picture, is_sliver, whole_shots
-from setcut.edit.video import VideoAnalysis
-from setcut.project.models import (
+from boothsync.edit import guard
+from boothsync.edit.continuity import check_edit
+from boothsync.edit.effects import place_effects
+from boothsync.edit.footage import footage_tracks, recording_owner, recording_spans
+from boothsync.edit.generate import generate
+from boothsync.edit.models import Edit, EditStats, Shot, ShotEffect
+from boothsync.edit.picture import ensure_picture, is_sliver, whole_shots
+from boothsync.edit.video import VideoAnalysis
+from boothsync.project.models import (
     Camera,
     EditSettings,
     EffectSettings,

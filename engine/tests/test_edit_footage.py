@@ -3,9 +3,9 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from setcut.edit.footage import CamTrack, covers, footage_tracks, recording_spans
-from setcut.edit.video import VideoAnalysis
-from setcut.project.models import Camera, Project, Recording, SyncResult
+from boothsync.edit.footage import CamTrack, covers, footage_tracks, recording_spans
+from boothsync.edit.video import VideoAnalysis
+from boothsync.project.models import Camera, Project, Recording, SyncResult
 
 
 def _rec(rid: str, dur: float) -> Recording:
@@ -205,7 +205,7 @@ def test_usable_samples_follow_drifted_position():
 
 
 def test_gimbal_shake_weight():
-    from setcut.edit import footage
+    from boothsync.edit import footage
     assert footage.GIMBAL_SHAKE_W == 0.7
     n = 120
     motion, shake = np.linspace(0.0, 1.0, n), np.linspace(0.0, 1.0, n)

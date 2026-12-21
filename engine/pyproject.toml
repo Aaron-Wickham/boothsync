@@ -1,5 +1,5 @@
 [project]
-name = "setcut"
+name = "boothsync"
 version = "0.1.0"
 description = "BoothSync engine: sync and auto-edit multi-cam DJ set footage"
 requires-python = "==3.12.*"
@@ -32,7 +32,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/setcut"]
+packages = ["src/boothsync"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -41,7 +41,7 @@ testpaths = ["tests"]
 # when the hang is inside C code a signal can't reach. The slowest test takes well under a minute.
 timeout = 300
 timeout_method = "thread"
-markers = ["slow: real-model tests, run only with SETCUT_SLOW_TESTS=1"]
+markers = ["slow: real-model tests, run only with BOOTHSYNC_SLOW_TESTS=1"]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]

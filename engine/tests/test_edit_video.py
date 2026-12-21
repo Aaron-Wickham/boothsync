@@ -7,8 +7,8 @@ import time
 import pytest
 
 from conftest import make_video
-from setcut.edit import video
-from setcut.edit.video import analyze_video, load_video, video_path
+from boothsync.edit import video
+from boothsync.edit.video import analyze_video, load_video, video_path
 
 from test_api import (  # noqa: F401  (fixtures + helpers)
     all_recs, client, import_and_wait_proxies, new_camera, new_project, project, wait_for,
@@ -133,7 +133,7 @@ def test_video_if_needed_requeues_when_proxy_replaced(client, tmp_path):
 
 
 def test_failed_video_job_leaves_no_file(client, tmp_path, monkeypatch):
-    from setcut.api import services
+    from boothsync.api import services
 
     def boom(proxy, rec_id, on_progress):
         on_progress(0.5, "x")
@@ -151,7 +151,7 @@ def _jobs_settled(client, pid):
 
 
 def test_real_error_is_not_swallowed_as_stale(client, tmp_path, monkeypatch):
-    from setcut.api import services
+    from boothsync.api import services
 
     def boom(proxy, rec_id, on_progress):
         raise FileNotFoundError("ffmpeg")
@@ -165,7 +165,7 @@ def test_real_error_is_not_swallowed_as_stale(client, tmp_path, monkeypatch):
 
 
 def test_proxy_replaced_during_run_is_reanalysed(client, tmp_path, monkeypatch):
-    from setcut.api import services
+    from boothsync.api import services
 
     pid, rec = _setup(client, tmp_path)
     svc = client.app.state.services
@@ -192,7 +192,7 @@ def test_proxy_replaced_during_run_is_reanalysed(client, tmp_path, monkeypatch):
 
 
 def test_proxy_removed_during_run_ends_quietly(client, tmp_path, monkeypatch):
-    from setcut.api import services
+    from boothsync.api import services
 
     pid, rec = _setup(client, tmp_path)
     wait_for(lambda: _jobs_settled(client, pid), "idle")

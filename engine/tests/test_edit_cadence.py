@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from setcut.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
-from setcut.analysis.grid import Grid, GridBeat
-from setcut.analysis.store import AnalysisStamp, GridStats
+from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectivePart, EffectiveSong
+from boothsync.analysis.grid import Grid, GridBeat
+from boothsync.analysis.store import AnalysisStamp, GridStats
 import pytest
 
-from setcut.edit.cadence import BUILD_STEPS, candidates, ramp_steps, rate_per_beat
-from setcut.project.models import EditSettings, KindOverride, PartOverride, SongOverride
+from boothsync.edit.cadence import BUILD_STEPS, candidates, ramp_steps, rate_per_beat
+from boothsync.project.models import EditSettings, KindOverride, PartOverride, SongOverride
 
 P = 60 / 140  # 140 BPM
 

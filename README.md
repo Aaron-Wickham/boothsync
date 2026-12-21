@@ -54,7 +54,7 @@ BoothSync.app (Electron, desktop/)
  ├─ window: the React UI (ui/, built to ui/dist)
  └─ engine: Python + FastAPI (engine/), on 127.0.0.1
       ingest · proxies · sync · music analysis (beat_this, Demucs) · edit · Premiere export
-      data in ~/.setcut; each project in its own folder
+      data in ~/.boothsync; each project in its own folder
 ```
 
 ## Develop
@@ -73,7 +73,7 @@ scripts/setup.sh     # checks the tools, installs engine and UI dependencies, do
 scripts/start.sh     # rebuilds the UI if needed, starts the engine, opens http://127.0.0.1:8765
 ```
 
-Double-clicking `BoothSync.command` in Finder does the same as `start.sh`. Engine log: `~/.setcut/engine.log`. Press `?` in the app for keyboard shortcuts.
+Double-clicking `BoothSync.command` in Finder does the same as `start.sh`. Engine log: `~/.boothsync/engine.log`. Press `?` in the app for keyboard shortcuts.
 
 The Mac app: `cd desktop && npm install && npm run install-local` puts **BoothSync.app** in `~/Applications`, running this folder's engine. See [desktop/README.md](desktop/README.md) for the app, the installer and releases.
 
@@ -85,24 +85,25 @@ cd ui && npx vitest run             # UI (and npx tsc --noEmit for types)
 cd desktop && npm test              # desktop shell
 ```
 
-Test against copies, never your real projects: set `SETCUT_HOME` to a scratch folder and `SETCUT_PORT` to a port other than 8765.
+Test against copies, never your real projects: set `BOOTHSYNC_HOME` to a scratch folder and `BOOTHSYNC_PORT` to a port other than 8765.
 
 ### Environment
 
 | Variable | Default | What |
 |---|---|---|
-| `SETCUT_HOME` | `~/.setcut` | App data: settings, the project registry, models, logs, LUTs |
-| `SETCUT_PORT` | `8765` | The engine's port |
-| `SETCUT_NO_OPEN` | | `1`: `start.sh` doesn't open the browser |
-| `SETCUT_UI_DIST` | `ui/dist` | The built UI the engine serves |
+| `BOOTHSYNC_HOME` | `~/.boothsync` | App data: settings, the project registry, models, logs, LUTs |
+| `BOOTHSYNC_PORT` | `8765` | The engine's port |
+| `BOOTHSYNC_NO_OPEN` | | `1`: `start.sh` doesn't open the browser |
+| `BOOTHSYNC_UI_DIST` | `ui/dist` | The built UI the engine serves |
+| `BOOTHSYNC_ENGINE` | `127.0.0.1:8765` | The engine the UI's dev server (Vite) talks to |
 
-BoothSync was called SetCut. Inside, it keeps that name so existing projects and settings carry on working: the data folder `~/.setcut`, the `SETCUT_*` variables, the Python package `setcut` and the UI's `setcut:` browser-storage keys.
+BoothSync was called SetCut. The older `SETCUT_*` names of these variables still work. On its first run, the engine copies the old data folder `~/.setcut` into `~/.boothsync` (settings, the project registry, models, LUTs) and never changes `~/.setcut`; project folders aren't copied, so projects made before the rename stay in `~/.setcut/projects/`, where the registry points. Browser-storage keys move from `setcut:` and `multicut:` to `boothsync:` the same way.
 
 ### Where data lives
 
-- **App data** (`~/.setcut/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.
-- **Each project** has its own folder, named after it, wherever you chose (an external drive is fine; default `~/.setcut/projects/`): `project.json` (cameras, recordings, sync, settings), `analysis/`, `proxies/`, the edit, and `exports/`. Your original recordings are never changed.
-- **GP-Log footage**: to preview GoPro GP-Log in Rec.709, put a `.cube` LUT at `~/.setcut/luts/gplog_to_rec709.cube`.
+- **App data** (`~/.boothsync/`): `projects.json` (the registry: each project's folder), the analysis models, logs and LUTs.
+- **Each project** has its own folder, named after it, wherever you chose (an external drive is fine; default `~/.boothsync/projects/`): `project.json` (cameras, recordings, sync, settings), `analysis/`, `proxies/`, the edit, and `exports/`. Your original recordings are never changed.
+- **GP-Log footage**: to preview GoPro GP-Log in Rec.709, put a `.cube` LUT at `~/.boothsync/luts/gplog_to_rec709.cube`.
 
 ## Releases
 
@@ -112,7 +113,7 @@ BoothSync was called SetCut. Inside, it keeps that name so existing projects and
 
 | Path | What |
 |---|---|
-| `engine/` | Python engine (FastAPI) and its tests; package `setcut` |
+| `engine/` | Python engine (FastAPI) and its tests; package `boothsync` |
 | `ui/` | React UI (Vite, TypeScript), built to `ui/dist` and served by the engine |
 | `desktop/` | Electron app, installer build and the auto-release ([README](desktop/README.md)) |
 | `site/` | The public download page (https://aaron-wickham.github.io/multicut-releases/), published by each release |

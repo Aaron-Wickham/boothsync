@@ -7,15 +7,15 @@ from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 
 from conftest import TEST_HOSTS
-from setcut.app import create_app
+from boothsync.app import create_app
 
 EVIL = "https://evil.example"
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("SETCUT_PORT", raising=False)
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("BOOTHSYNC_PORT", raising=False)
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 
@@ -38,8 +38,8 @@ def test_app_and_dev_origins_can_post(client, origin):
 
 
 def test_origin_allowlist_follows_the_port(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("SETCUT_PORT", "9001")
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_PORT", "9001")
     with TestClient(create_app(data_dir=tmp_path / "p", allowed_hosts=TEST_HOSTS)) as c:
         ok = c.post("/api/projects", json={"name": "x"}, headers={"Origin": "http://127.0.0.1:9001"})
         bad = c.post("/api/projects", json={"name": "y"}, headers={"Origin": "http://127.0.0.1:8765"})
@@ -68,7 +68,7 @@ def test_bad_host_is_400(client):
 
 
 def test_default_hosts_are_loopback_only(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     c = TestClient(create_app(data_dir=tmp_path / "p"))
     assert c.get("/api/projects").status_code == 400  # Host: testserver
     assert c.get("/api/projects", headers={"Host": "127.0.0.1:8765"}).status_code == 200
@@ -77,9 +77,9 @@ def test_default_hosts_are_loopback_only(tmp_path, monkeypatch):
 @pytest.fixture
 def keyed(tmp_path, monkeypatch):
     """The engine as the Mac app starts it: with a per-launch key."""
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("SETCUT_PORT", raising=False)
-    monkeypatch.setenv("SETCUT_TOKEN", "k3y")
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("BOOTHSYNC_PORT", raising=False)
+    monkeypatch.setenv("BOOTHSYNC_TOKEN", "k3y")
     with TestClient(create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)) as c:
         yield c
 
@@ -87,7 +87,7 @@ def keyed(tmp_path, monkeypatch):
 def test_with_a_key_nothing_answers_without_it_but_the_health_check(keyed):
     assert keyed.get("/api/health").status_code == 200
     for r in (keyed.get("/api/projects"), keyed.get("/"), keyed.post("/api/projects", json={"name": "x"}),
-              keyed.get("/api/projects", headers={"x-multicut-token": "wrong"})):
+              keyed.get("/api/projects", headers={"x-boothsync-token": "wrong"})):
         assert r.status_code == 403 and r.json()["error"] == "forbidden_token"
     with pytest.raises(WebSocketDenialResponse):
         with keyed.websocket_connect("/ws"):
@@ -95,8 +95,8 @@ def test_with_a_key_nothing_answers_without_it_but_the_health_check(keyed):
 
 
 def test_the_windows_cookie_or_the_apps_header_opens_it(keyed):
-    assert keyed.get("/api/projects", headers={"x-multicut-token": "k3y"}).json() == []
-    keyed.cookies.set("multicut_token", "k3y")
+    assert keyed.get("/api/projects", headers={"x-boothsync-token": "k3y"}).json() == []
+    keyed.cookies.set("boothsync_token", "k3y")
     assert keyed.post("/api/projects", json={"name": "x"}).status_code == 200
     with keyed.websocket_connect("/ws"):
         pass

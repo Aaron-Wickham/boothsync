@@ -1,10 +1,10 @@
-"""The music library index and finding its tracks in a set (setcut.library)."""
+"""The music library index and finding its tracks in a set (boothsync.library)."""
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from setcut import library, trackfiles
+from boothsync import library, trackfiles
 
 
 def fake_describe(calls):

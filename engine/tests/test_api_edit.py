@@ -6,11 +6,11 @@ import time
 
 import pytest
 
-from setcut.edit.models import Edit, ShotEffect
-from setcut.edit.store import edit_path
-from setcut.edit.store import read_edit as store_read
-from setcut.edit.store import save_edit as store_save
-from setcut.project.models import EffectSetting, Recording, SyncResult
+from boothsync.edit.models import Edit, ShotEffect
+from boothsync.edit.store import edit_path
+from boothsync.edit.store import read_edit as store_read
+from boothsync.edit.store import save_edit as store_save
+from boothsync.project.models import EffectSetting, Recording, SyncResult
 
 from test_api import new_camera, new_project, wait_for
 from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
@@ -124,7 +124,7 @@ def test_a_rerolled_range_survives_update_settings_and_an_automatic_update(clien
     # the possible drop at bar 81 (150 s) is not one: the song map changes after the re-rolled ranges
     r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": 80 * 4 * 60 / 128}]})
     assert r.status_code == 200, r.text
-    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "1")
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
     v = client.get(url(pid)).json()
     assert v["status"] == "ready" and v["edit"]["rerolls"] == rolled["edit"]["rerolls"]
     assert cut(v) == cut(rolled)  # nothing before the change moved, the re-rolled ranges included
@@ -254,7 +254,7 @@ def test_with_auto_update_a_changed_song_map_brings_the_edit_up_to_date_keeping_
     r = client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "remove_drop", "t": 33 * 4 * 60 / 128 - 4 * 60 / 128}]})
     assert r.status_code == 200
     assert client.get(url(pid)).json()["status"] == "stale"  # off: as before
-    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "1")
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "1")
     v = client.get(url(pid)).json()
     assert v["status"] == "ready" and v["edit"]["seed"] == seed
     kept = [s for s in shots(v) if s["locked"]]
@@ -517,8 +517,8 @@ def test_unknown_project_is_404(client):
 
 
 def test_no_cut_point_notes_name_the_camera_by_label(client, rig):
-    from setcut.api.edit_service import EditService
-    from setcut.edit.models import EditNote
+    from boothsync.api.edit_service import EditService
+    from boothsync.edit.models import EditNote
 
     pid, cams = rig
     v = gen(client, pid)
@@ -1200,7 +1200,7 @@ def test_restore_after_an_edge_op_brings_back_the_shots_and_their_reasons(client
 def test_a_saved_non_build_ramp_loads_and_is_ignored(client, rig):
     pid, _ = rig
     gen(client, pid)
-    from setcut.project.models import KindOverride
+    from boothsync.project.models import KindOverride
     client.app.state.services.mutate(pid, lambda p: p.edit_settings.kind_overrides.__setitem__(
         "drop", KindOverride(ramp=(8, 2))))
     v = client.get(url(pid))

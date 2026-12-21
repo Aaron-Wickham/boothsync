@@ -47,7 +47,7 @@ const EDIT: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed
 beforeEach(() => {
   vi.resetAllMocks();
   renders.n = 0;
-  localStorage.setItem("setcut:tour:drops", "1");
+  localStorage.setItem("boothsync:tour:drops", "1");
   seeStepTours();
   a.getProject.mockResolvedValue(
     project({

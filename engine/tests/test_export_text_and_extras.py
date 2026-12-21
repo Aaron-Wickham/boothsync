@@ -7,13 +7,13 @@ import io
 
 import pytest
 
-from setcut.analysis.effective import EffectiveDrop, EffectiveSong
-from setcut.export.extras import slice_sequence, song_sequences, stacked_sequence
-from setcut.export.full_set import full_set_sequence
-from setcut.export.text_outputs import markers_csv, song_cues, srt_text, text_outputs, timecode, tracklist_text, vtt_text
-from setcut.export.timeline import ClipItem, ExportSequence, Keyframe, Media, Param, Rate
-from setcut.export.xmeml import write_xmeml
-from setcut.project.models import Camera, ExportSettings, Fps
+from boothsync.analysis.effective import EffectiveDrop, EffectiveSong
+from boothsync.export.extras import slice_sequence, song_sequences, stacked_sequence
+from boothsync.export.full_set import full_set_sequence
+from boothsync.export.text_outputs import markers_csv, song_cues, srt_text, text_outputs, timecode, tracklist_text, vtt_text
+from boothsync.export.timeline import ClipItem, ExportSequence, Keyframe, Media, Param, Rate
+from boothsync.export.xmeml import write_xmeml
+from boothsync.project.models import Camera, ExportSettings, Fps
 
 from test_export_full_set import _analysis, _basic, _project, _rec, _shot, _sync
 

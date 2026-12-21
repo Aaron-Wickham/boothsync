@@ -1,6 +1,6 @@
 /**
  * The picture the Premiere export holds before the first cut and after the last, so the Export
- * step's monitor shows what Premiere will get there. Mirrors engine/src/setcut/export/full_set.py:
+ * step's monitor shows what Premiere will get there. Mirrors engine/src/boothsync/export/full_set.py:
  * the first cut runs back to the start handle and the last on to the end handle on their own
  * recordings where those have footage (`_video_items`); where they don't, `_fill` chains stand-ins
  * from the same camera's other recordings first, then any camera, each time taking the recording

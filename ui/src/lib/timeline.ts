@@ -388,4 +388,4 @@ export function wheelPixels(delta: number, deltaMode: number, pagePx: number): n
 }
 
 /** sessionStorage key: the Timeline's camera count, so the next load's skeleton has the right shape. */
-export const cameraCountKey = (projectId: string) => `setcut.timeline.cameras.${projectId}`;
+export const cameraCountKey = (projectId: string) => `boothsync.timeline.cameras.${projectId}`;

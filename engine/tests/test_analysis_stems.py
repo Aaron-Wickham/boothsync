@@ -9,10 +9,10 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from conftest import make_drum_loop, make_wav
-from setcut.analysis import grid as G
-from setcut.analysis import models
-from setcut.analysis import stems as S
-from setcut.media.ffmpeg import FFmpegError
+from boothsync.analysis import grid as G
+from boothsync.analysis import models
+from boothsync.analysis import stems as S
+from boothsync.media.ffmpeg import FFmpegError
 
 GAINS = {"drums": 0.1, "bass": 0.2, "other": 0.3, "vocals": 0.4}
 
@@ -24,8 +24,8 @@ class FakeModel:
 @pytest.fixture(autouse=True)
 def home(request, tmp_path, monkeypatch):
     if request.node.get_closest_marker("slow"):
-        return  # real model, real device, real SETCUT_HOME
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+        return  # real model, real device, real BOOTHSYNC_HOME
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(models, "ensure_demucs_model", lambda *a: None)
     monkeypatch.setattr(models, "device", lambda: "cpu")
     # short pieces so a few seconds of audio exercise the chunking and crossfades
@@ -175,7 +175,7 @@ def test_model_unavailable_is_reported(tmp_path, master, monkeypatch):
 
 
 def test_the_first_time_the_stem_model_download_shows_on_the_job(tmp_path, master, fake_demucs, monkeypatch):
-    from setcut.analysis import stem_model
+    from boothsync.analysis import stem_model
 
     def download(on_progress):
         on_progress(0.5, stem_model.MESSAGE)
@@ -189,7 +189,7 @@ def test_the_first_time_the_stem_model_download_shows_on_the_job(tmp_path, maste
 
 
 def test_a_cancel_during_the_download_stops_the_separation(tmp_path, master, monkeypatch):
-    from setcut.jobs.queue import JobCancelled
+    from boothsync.jobs.queue import JobCancelled
 
     monkeypatch.setattr(models, "ensure_demucs_model", lambda on_progress: on_progress(0.1, "Downloading"))
 

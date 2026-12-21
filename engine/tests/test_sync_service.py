@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from conftest import make_camera, make_wav, noise_bursts
-from setcut.media.probe import probe_file
-from setcut.project.models import (
+from boothsync.media.probe import probe_file
+from boothsync.project.models import (
     Camera,
     Fps,
     MediaInfo,
@@ -17,8 +17,8 @@ from setcut.project.models import (
     Recording,
     SyncResult,
 )
-from setcut.sync import service
-from setcut.sync.service import (
+from boothsync.sync import service
+from boothsync.sync.service import (
     apply_nudge,
     default_project_fps,
     set_manual_offset,

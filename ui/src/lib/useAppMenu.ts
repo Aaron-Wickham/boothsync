@@ -101,7 +101,7 @@ export function useAppMenu({ projectId, project, pathname, tour }: { projectId?:
         case "help.tourStep": {
           if (!arg) return;
           try {
-            localStorage.removeItem(`setcut:tour:${arg}`); // unseen again: it opens on that step
+            localStorage.removeItem(`boothsync:tour:${arg}`); // unseen again: it opens on that step
           } catch {
             /* storage off: the step's Help menu still has it */
           }

@@ -14,8 +14,8 @@ import pytest
 import soundfile as sf
 
 from conftest import make_wav
-from setcut.api import export as export_api
-from setcut.project.models import Recording, SyncResult
+from boothsync.api import export as export_api
+from boothsync.project.models import Recording, SyncResult
 
 from test_analysis_effective import bar_t
 from test_api import client, media, new_camera  # noqa: F401
@@ -234,7 +234,7 @@ def test_a_full_set_export_reports_its_steps_while_it_runs(client, live, clock, 
 
 
 def test_the_steps_follow_the_settings():
-    from setcut.project.models import ExportSettings
+    from boothsync.project.models import ExportSettings
 
     assert export_api.export_steps(ExportSettings()) == ["Writing files", "Posters"]
     on = ExportSettings(crowd_level="high", loudness="youtube", posters=False)

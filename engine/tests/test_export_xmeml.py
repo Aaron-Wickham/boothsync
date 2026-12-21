@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from setcut.export.timeline import (
+from boothsync.export.timeline import (
     ClipItem,
     ExportSequence,
     Keyframe,
@@ -13,8 +13,8 @@ from setcut.export.timeline import (
     Rate,
     rate_of,
 )
-from setcut.export.xmeml import write_xmeml
-from setcut.project.models import Fps
+from boothsync.export.xmeml import write_xmeml
+from boothsync.project.models import Fps
 
 GOLDEN = Path(__file__).parent / "data" / "export" / "two_cuts.xml"
 
@@ -278,7 +278,7 @@ def test_timecode_sits_between_media_and_markers():
 
 
 def _flash(seq: ExportSequence, frames: int) -> ET.Element:
-    from setcut.export.timeline import Transition
+    from boothsync.export.timeline import Transition
 
     seq.transitions = [Transition(frame=60, frames=frames)]
     return ET.fromstring(write_xmeml([seq]))
@@ -313,8 +313,8 @@ def test_a_flash_shortens_to_the_handles_there_are_and_is_left_out_without_any()
 
 
 def test_song_slices_keep_their_flashes_and_the_all_cameras_sequence_has_none():
-    from setcut.export.extras import slice_sequence
-    from setcut.export.timeline import Transition
+    from boothsync.export.extras import slice_sequence
+    from boothsync.export.timeline import Transition
 
     seq = _sequence()
     seq.transitions = [Transition(frame=60, frames=5)]

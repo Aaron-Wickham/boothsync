@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.app import create_app
+from boothsync.app import create_app
 
 
 def test_health_reports_tools():

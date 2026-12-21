@@ -1,5 +1,5 @@
 #!/bin/bash
-# Freezes the engine (its Python, libraries and code) into build/engine/multicut-engine, the folder the
+# Freezes the engine (its Python, libraries and code) into build/engine/boothsync-engine, the folder the
 # shared app ships as resources/engine. Needs the engine's uv environment (scripts/setup.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +16,7 @@ KEY=""
 if [[ -z "$(git status --porcelain -- . 2>/dev/null)" ]]; then
   KEY=$(git rev-parse HEAD:engine/src HEAD:engine/packaging HEAD:engine/pyproject.toml HEAD:engine/uv.lock 2>/dev/null | shasum | cut -d' ' -f1) || KEY=""
 fi
-if [[ -n "$KEY" && -x "$HERE/build/engine/multicut-engine" && "$(cat "$STAMP" 2>/dev/null)" == "$KEY" ]]; then
+if [[ -n "$KEY" && -x "$HERE/build/engine/boothsync-engine" && "$(cat "$STAMP" 2>/dev/null)" == "$KEY" ]]; then
   echo "Engine unchanged since its last freeze: reusing $HERE/build/engine"
   exit 0
 fi
@@ -24,9 +24,9 @@ fi
 uv sync --group bundle --frozen
 # no --clean: PyInstaller's cache of the libraries' analysis (the slow part) carries over between builds
 uv run --group bundle --frozen pyinstaller --noconfirm \
-  --distpath "$WORK/dist" --workpath "$WORK/work" packaging/multicut-engine.spec
+  --distpath "$WORK/dist" --workpath "$WORK/work" packaging/boothsync-engine.spec
 rm -rf "$HERE/build/engine"
 mkdir -p "$HERE/build/engine"
-cp -R "$WORK/dist/multicut-engine/." "$HERE/build/engine/"
+cp -R "$WORK/dist/boothsync-engine/." "$HERE/build/engine/"
 [[ -n "$KEY" ]] && echo "$KEY" >"$STAMP"
 echo "Engine frozen into $HERE/build/engine ($(du -sh "$HERE/build/engine" | cut -f1))"

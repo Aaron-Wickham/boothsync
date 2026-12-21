@@ -8,11 +8,11 @@ import threading
 
 import pytest
 
-from setcut.analysis import pipeline
-from setcut.analysis.models import ModelUnavailable
-from setcut.analysis.stem_model import ModelDownloadFailed
-from setcut.analysis.stems import stems_dir
-from setcut.analysis.structure import Drop
+from boothsync.analysis import pipeline
+from boothsync.analysis.models import ModelUnavailable
+from boothsync.analysis.stem_model import ModelDownloadFailed
+from boothsync.analysis.stems import stems_dir
+from boothsync.analysis.structure import Drop
 
 from test_analysis_effective import bar_t, make_stored
 from test_api import (  # noqa: F401  (fixtures + helpers)
@@ -181,10 +181,10 @@ def test_a_refused_song_map_edit_is_logged_with_its_index_and_reason(client, med
     pid = with_master(client, master)
     wait_status(client, pid, "ready")
     body = {"ops": [{"op": "add_drop", "t": bar_t(97)}, {"op": "remove_drop", "t": bar_t(120)}]}
-    with caplog.at_level("WARNING", logger="setcut.api.analysis"):
+    with caplog.at_level("WARNING", logger="boothsync.api.analysis"):
         assert client.patch(f"/api/projects/{pid}/analysis/overrides", json=body).status_code == 400
         assert client.patch(f"/api/projects/{pid}/analysis/overrides", json={"ops": [{"op": "explode"}]}).status_code == 400
-    lines = [r.getMessage() for r in caplog.records if r.name == "setcut.api.analysis" and r.levelname == "WARNING"]
+    lines = [r.getMessage() for r in caplog.records if r.name == "boothsync.api.analysis" and r.levelname == "WARNING"]
     assert len(lines) == 2
     assert "op 1 (remove_drop)" in lines[0] and "no drop" in lines[0]
     assert "op 0" in lines[1] and "ops.0" in lines[1]
@@ -315,7 +315,7 @@ def test_analysis_runs_beside_sync_without_blocking_it(client, media, fake):
 
 
 def test_transient_read_error_is_a_retryable_load_error_never_cached(client, media, fake, monkeypatch):
-    from setcut.api import services as services_mod
+    from boothsync.api import services as services_mod
 
     master, _ = media
     pid = with_master(client, master)
@@ -374,7 +374,7 @@ def test_unreadable_analysis_reports_failed_without_requeueing(client, media, fa
 
 
 def test_version_bump_shows_previous_analysis_as_stale(client, media, fake, monkeypatch):
-    from setcut.analysis import store
+    from boothsync.analysis import store
 
     master, _ = media
     pid = with_master(client, master)
@@ -433,14 +433,14 @@ def test_empty_overrides_are_not_stashed(client, media, fake, tmp_path):
 
 
 def test_old_project_json_without_stash_loads(tmp_path):
-    from setcut.project.models import Project
+    from boothsync.project.models import Project
 
     p = Project.model_validate({"id": "x", "name": "n", "created_at": "2026-01-01T00:00:00Z"})
     assert p.analysis_overrides_by_master == {}
 
 
 def test_analysis_running_sees_any_live_analyze_job(client, media, fake, monkeypatch):
-    from setcut.jobs.queue import Job
+    from boothsync.jobs.queue import Job
 
     pid = new_project(client)
     svc = client.app.state.services
@@ -488,7 +488,7 @@ def test_stored_analysis_is_cached_until_the_file_changes(client, media, fake):
     a = svc.stored_analysis(pid)
     assert svc.stored_analysis(pid) is a
     path = client.app.state.store.project_dir(pid) / "analysis" / "analysis.json"
-    from setcut.analysis.store import save_analysis
+    from boothsync.analysis.store import save_analysis
 
     save_analysis(path.parent.parent, a.model_copy(update={"duration_s": a.duration_s + 1}))
     b = svc.stored_analysis(pid)
@@ -572,7 +572,7 @@ def test_patch_dismiss_possible_and_undo(client, media, fake):
 def test_a_song_map_edit_builds_the_sections_once_in_the_service(client, media, fake, monkeypatch):
     # one op used to work the effective analysis out four times here (before, after, the result,
     # the view the route returns) on top of the op's own: now once, the rest are reused (audit N7)
-    from setcut.api import services as services_mod
+    from boothsync.api import services as services_mod
 
     master, _ = media
     pid = with_master(client, master)

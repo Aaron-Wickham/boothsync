@@ -506,7 +506,7 @@ export function customMarks(s: EditSettings, edit: Shots | null, a: Data): Custo
 // ---- motion -------------------------------------------------------------------------------------------
 
 /**
- * Mirrors engine/src/setcut/edit/effects.py: the zoom at strength 100 on a drop, each part kind's factor
+ * Mirrors engine/src/boothsync/edit/effects.py: the zoom at strength 100 on a drop, each part kind's factor
  * and the factor outside every part. Every level's strength is scaled by the factor of the part it lands
  * in, so a preset (Low / Medium / High) means the same zoom wherever it is set; the camera's zoom (Full /
  * Half / Off, lib/cameraZoom) multiplies it on that camera's cuts.

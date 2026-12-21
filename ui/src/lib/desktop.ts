@@ -27,8 +27,8 @@ export interface DesktopBridge {
 
 declare global {
   interface Window {
-    multicut?: DesktopBridge;
+    boothsync?: DesktopBridge;
   }
 }
 
-export const desktop = (): DesktopBridge | null => (typeof window !== "undefined" && window.multicut?.isApp ? window.multicut : null);
+export const desktop = (): DesktopBridge | null => (typeof window !== "undefined" && window.boothsync?.isApp ? window.boothsync : null);

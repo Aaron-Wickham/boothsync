@@ -1,0 +1,437 @@
+"""The clip bank: saved drops, parts and ranges, as pure functions over the effective analysis.
+
+A clip is stored by master time (boothsync.project.models.Clip). Everything about its song and drop is
+resolved here at read time, so renaming a song renames its automatic clip names and a re-analysis
+keeps every clip. A clip is never deleted automatically.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+import re
+import secrets
+from datetime import datetime, timezone
+from typing import Annotated, Literal, Union
+
+import numpy as np
+from pydantic import BaseModel, Field
+
+from boothsync.analysis.effective import EffectiveAnalysis, EffectiveDrop, EffectiveSong
+from boothsync.project.models import Clip, EditSettings, EffectSettings, LastExport
+
+NAME_MAX = 80
+MAX_OPS = 100
+MAX_CLIPS = 1000
+DROP_MATCH_S = 0.05  # a clip's drop_t names a drop within this many seconds of its anchor
+BEFORE_BEATS = 8  # a drop clip runs 2 bars before the drop ...
+AFTER_BEATS = 64  # ... to 16 bars after it
+CLIP_MIN_S = 15.0  # a clip's edit is 15 to 60 seconds long
+CLIP_MAX_S = 60.0
+SNAP_BEATS = 4  # a span end snaps to a downbeat at most this many beats away
+SNAP_CONFIDENCE = 0.5
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")  # not allowed in XML 1.0: kept out of saved names
+MIN_BEATS = 4  # a clip is at least one bar
+_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+class TooShort(ValueError):
+    """The range is shorter than one bar."""
+
+
+class InvalidOp(ValueError):
+    def __init__(self, index: int, detail: str):
+        super().__init__(detail)
+        self.index = index
+        self.detail = detail
+
+
+class ClipView(BaseModel):
+    id: str
+    start: float
+    end: float
+    name: str
+    auto_name: bool
+    source: Literal["drop", "span"]
+    song_id: str | None
+    song_label: str
+    drop_n: int | None
+    bars: float | None
+    drop_missing: bool
+    seconds: float
+    in_range: bool  # 15 to 60 seconds: a clip's edit can be made and exported
+    stale: bool  # it has an edit and the set moved under it
+    has_edit: bool
+    export_state: Literal["never", "current", "changed"]
+    fade_out_s: float
+    drop_t: float | None  # the drop's anchor time (a drop clip), so the UI can send `restore` for undo / redo
+    created_at: datetime
+    # as stored on the clip (None when unset), so a `restore` from the UI's undo puts them back unchanged
+    edit_settings: EditSettings | None
+    effect_settings: EffectSettings | None
+    last_export: LastExport | None
+    # the picture thumbnail's cache key (GET .../clips/{id}/thumb?k=...); None: no picture (boothsync.clips_thumb)
+    thumb_key: str | None = None
+
+
+# ------------------------------------------------------------------ helpers
+
+def mmss(t: float) -> str:
+    t = max(0.0, t)
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def _anchor(d: EffectiveDrop) -> float:
+    return d.anchor_t if d.anchor_t is not None else d.t
+
+
+def _period(a: EffectiveAnalysis) -> float:
+    b = a.grid.beats
+    return (b[-1].t - b[0].t) / (len(b) - 1) if len(b) > 1 else 0.5
+
+
+def _nearest_beat(a: EffectiveAnalysis, t: float) -> int:
+    ts = [b.t for b in a.grid.beats]
+    i = bisect.bisect_left(ts, t)
+    if i == 0:
+        return 0
+    if i == len(ts):
+        return len(ts) - 1
+    return i if ts[i] - t < t - ts[i - 1] else i - 1
+
+
+def _beat_pos(a: EffectiveAnalysis, t: float) -> float | None:
+    """Fractional grid-beat index of `t`; None outside the grid."""
+    beats = a.grid.beats
+    if len(beats) < 2 or t < beats[0].t - 1e-6 or t > beats[-1].t + 1e-6:
+        return None
+    ts = [b.t for b in beats]
+    i = min(max(bisect.bisect_right(ts, t) - 1, 0), len(ts) - 2)
+    return i + (t - ts[i]) / (ts[i + 1] - ts[i])
+
+
+def _song_of(a: EffectiveAnalysis | None, t: float) -> tuple[EffectiveSong | None, str]:
+    """The song containing `t` and its label, or (None, "")."""
+    if a is None:
+        return None, ""
+    for i, s in enumerate(a.songs):
+        if s.start <= t < s.end or (i == len(a.songs) - 1 and t == s.end):
+            return s, s.name or f"Song {i + 1}"  # the UI's label rule (ui/src/lib/songMap.ts)
+    return None, ""
+
+
+def range_name(a: EffectiveAnalysis | None, start: float, end: float, limit: int | None = None) -> str:
+    """"<song label> · m:ss–m:ss", without control characters. With a `limit` (characters) the song
+    label is shortened to fit, never the times."""
+    _, label = _song_of(a, start)
+    label = _CONTROL.sub("", label).strip()
+    span = f"{mmss(start)}–{mmss(end)}"
+    room = len(label) if limit is None else limit - len(span) - len(" · ")
+    if not label or room <= 0:
+        return span
+    if len(label) > room:
+        label = label[:room - 1].rstrip() + "…"
+    return f"{label} · {span}"
+
+
+# ------------------------------------------------------------------ spans
+
+def drop_clip_span(a: EffectiveAnalysis, drop: EffectiveDrop) -> tuple[float, float]:
+    """2 bars before to 16 bars after the drop's grid beat, clamped to the grid ends and [0, duration]."""
+    beats = a.grid.beats
+    if not beats:
+        return max(0.0, drop.t), min(a.duration_s, drop.t)
+    k = _nearest_beat(a, drop.t)
+    lo = beats[max(k - BEFORE_BEATS, 0)].t
+    hi = beats[min(k + AFTER_BEATS, len(beats) - 1)].t
+    return max(0.0, lo), min(a.duration_s, hi)
+
+
+def _snap_end(a: EffectiveAnalysis, t: float) -> float:
+    reach = SNAP_BEATS * _period(a) + 1e-6
+    best = None
+    for b in a.grid.beats:
+        if b.beat_in_bar == 1 and b.bar >= 1 and b.confidence >= SNAP_CONFIDENCE and abs(b.t - t) <= reach:
+            if best is None or abs(b.t - t) < abs(best - t):
+                best = b.t
+    return t if best is None else best
+
+
+def snap_span(a: EffectiveAnalysis, start: float, end: float) -> tuple[float, float]:
+    """Each end goes to the nearest confident downbeat within 4 beats, else stays. TooShort below 4 beats."""
+    s, e = _snap_end(a, start), _snap_end(a, end)
+    if e <= s or (e - s) < MIN_BEATS * _period(a) - 1e-6:
+        raise TooShort("Pick a longer range: a clip is at least one bar.")
+    return s, e
+
+
+EDGE_REACH_BEATS = 4  # a clip's edge moves at most this far to a clean cut of the full set
+
+
+def clean_edges(a: EffectiveAnalysis, start: float, end: float, shots) -> tuple[float, float]:
+    """`start` and `end` moved to the nearest cut of the full set's edit (`shots`) within EDGE_REACH_BEATS
+    beats where the shot inside the clip is clean: a camera's moving picture (no held frame, no stretch
+    without picture) and no sliver. An edge with no such cut near stays; the clip stays 15 to 60 s."""
+    from boothsync.edit.picture import is_sliver, whole_shots
+
+    if not shots:
+        return start, end
+    bt = np.array([b.t for b in a.grid.beats], float)
+    reach = EDGE_REACH_BEATS * _period(a) + 1e-6
+    runs = whole_shots(shots)
+    heads = {round(s.start, 6): s for s in shots if s.cut != "continue"}
+
+    def clean(t0: float, t1: float) -> bool:
+        s = heads.get(round(t0, 6))
+        return (s is not None and s.camera_id is not None and s.recording_id is not None and s.hold is None
+                and "no_footage" not in s.flags and not is_sliver(bt, t0, t1))
+
+    starts = [r0 for r0, r1 in runs if clean(r0, r1)]
+    ends = [r1 for r0, r1 in runs if clean(r0, r1)]
+
+    def near(t: float, opts: list[float], ok) -> float:
+        best = [x for x in opts if abs(x - t) <= reach and ok(x)]
+        return min(best, key=lambda x: abs(x - t)) if best else t
+
+    def fits(s0: float, e0: float) -> bool:
+        return CLIP_MIN_S - 1e-6 <= e0 - s0 <= CLIP_MAX_S + 1e-6 or abs((e0 - s0) - (end - start)) < 1e-6
+
+    s = near(start, starts, lambda x: fits(x, end))
+    e = near(end, ends, lambda x: x > s and fits(s, x))
+    return s, e
+
+
+# ------------------------------------------------------------------ views
+
+def export_state_of(clip: Clip, fingerprint: str | None) -> Literal["never", "current", "changed"]:
+    """never without a last export; current when it matches `fingerprint`; else changed (also when
+    the fingerprint is not known)."""
+    if clip.last_export is None:
+        return "never"
+    return "current" if fingerprint is not None and fingerprint == clip.last_export.fingerprint else "changed"
+
+
+def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
+               edit_states: dict[str, tuple[bool, bool]] | None = None,
+               fingerprints: dict[str, str] | None = None,
+               thumb_keys: dict[str, str] | None = None) -> list[ClipView]:
+    """`edit_states` {clip id: (has_edit, stale)}, `fingerprints` {clip id: export fingerprint} and
+    `thumb_keys` {clip id: thumbnail key} are facts the caller computed; a clip missing from them has no
+    edit / no known fingerprint / no picture."""
+    edit_states = edit_states or {}
+    thumb_keys = thumb_keys or {}
+    fingerprints = fingerprints or {}
+    out: list[ClipView] = []
+    for c in sorted(clips, key=lambda c: (c.start, c.id)):
+        is_drop = c.source == "drop" and c.drop_t is not None
+        song, label = _song_of(a, c.drop_t if is_drop else c.start)
+        drop_n: int | None = None
+        missing = False
+        if c.source == "drop":
+            match = None
+            if a is not None and is_drop:
+                match = next((d for d in a.drops if d.visible and abs(_anchor(d) - c.drop_t) <= DROP_MATCH_S), None)
+            missing = match is None
+            if match is not None and song is not None:
+                inside = sorted((d for d in a.drops if d.visible and song.start <= d.t < song.end), key=lambda d: d.t)
+                drop_n = next((i + 1 for i, d in enumerate(inside) if d is match), None)
+        if c.name is not None:
+            name, auto = c.name, False
+        elif c.source == "drop":
+            name = (f"{label} · Drop {drop_n}" if label and drop_n is not None
+                    else f"Drop at {mmss(c.drop_t if c.drop_t is not None else c.start)}")
+            auto = True
+        else:
+            name, auto = range_name(a, c.start, c.end), False
+        pa, pb = (_beat_pos(a, c.start), _beat_pos(a, c.end)) if a is not None else (None, None)
+        bars = round((pb - pa) / 4, 2) if pa is not None and pb is not None else None
+        seconds = c.end - c.start
+        has_edit, stale = edit_states.get(c.id, (False, False))
+        out.append(ClipView(id=c.id, start=c.start, end=c.end, name=name, auto_name=auto, source=c.source,
+                            song_id=song.id if song else None, song_label=label, drop_n=drop_n,
+                            bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at,
+                            seconds=seconds, in_range=CLIP_MIN_S - 1e-6 <= seconds <= CLIP_MAX_S + 1e-6,
+                            stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s,
+                            edit_settings=c.edit_settings, effect_settings=c.effect_settings, last_export=c.last_export,
+                            export_state=export_state_of(c, fingerprints.get(c.id)),
+                            thumb_key=thumb_keys.get(c.id)))
+    return out
+
+
+# ------------------------------------------------------------------ PATCH ops
+
+class _Op(BaseModel):
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
+
+
+class AddDrop(_Op):
+    op: Literal["add_drop"]
+    t: float
+
+
+class AddSpan(_Op):
+    op: Literal["add_span"]
+    start: float
+    end: float
+    name: str | None = None
+
+
+class Rename(_Op):
+    op: Literal["rename"]
+    id: str
+    name: str | None
+
+
+class Remove(_Op):
+    op: Literal["remove"]
+    id: str
+
+
+class Restore(_Op):
+    op: Literal["restore"]
+    clips: list[Clip]
+
+
+class SetFadeOut(_Op):
+    op: Literal["set_fade_out"]
+    id: str
+    seconds: float
+
+
+class AddEveryDrop(_Op):
+    op: Literal["add_every_drop"]
+
+
+Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, AddEveryDrop], Field(discriminator="op")]
+
+
+class OpsBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    ops: list[Op] = Field(min_length=1, max_length=MAX_OPS)
+
+
+def needs_analysis(ops: list) -> bool:
+    return any(isinstance(o, (AddDrop, AddSpan, AddEveryDrop)) for o in ops)
+
+
+def _clean_name(i: int, name: str | None) -> str | None:
+    if name is None:
+        return None
+    name = _CONTROL.sub("", name).strip()
+    if len(name) > NAME_MAX:
+        raise InvalidOp(i, f"Use a name of {NAME_MAX} characters or fewer.")
+    return name or None
+
+
+def _check_restore(i: int, clips: list[Clip], duration: float | None) -> None:
+    if len(clips) > MAX_CLIPS:
+        raise InvalidOp(i, f"Restore at most {MAX_CLIPS} clips.")
+    seen: set[str] = set()
+    for c in clips:
+        if not _ID.match(c.id) or c.id in seen:
+            raise InvalidOp(i, f"clip {c.id!r}: ids must be unique 12-character hex strings")
+        seen.add(c.id)
+        if not (math.isfinite(c.start) and math.isfinite(c.end)) or not 0 <= c.start < c.end:
+            raise InvalidOp(i, f"clip {c.id}: a clip must start before it ends, inside the set")
+        if duration is not None and c.end > duration + 1e-6:
+            raise InvalidOp(i, f"clip {c.id}: a clip must end inside the set")
+        if c.source == "drop" and (c.drop_t is None or not math.isfinite(c.drop_t)):
+            raise InvalidOp(i, f"clip {c.id}: a drop clip needs its drop time")
+        if c.source == "span" and c.name is None:
+            raise InvalidOp(i, f"clip {c.id}: a range clip needs a name")
+        if c.name is not None and (not c.name.strip() or len(c.name) > NAME_MAX):
+            raise InvalidOp(i, f"clip {c.id}: use a name of 1 to {NAME_MAX} characters")
+
+
+def _check_room(i: int, cur: list[Clip], adding: int) -> None:
+    if len(cur) + adding > MAX_CLIPS:
+        raise InvalidOp(i, f"A set holds at most {MAX_CLIPS} clips. Remove some first.")
+
+
+def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duration: float | None,
+              *, now: datetime | None = None) -> tuple[list[Clip], str | list[str] | None, str | None]:
+    """(new clips, added id (a list of ids after add_every_drop), existing id). All or nothing: InvalidOp on the first op that cannot apply;
+    `clips` is never mutated. `a` may be None only when `ops` has no add_drop / add_span."""
+    cur = list(clips)
+    added: str | list[str] | None = None
+    existing = None
+    now = now or datetime.now(timezone.utc)
+    for i, op in enumerate(ops):
+        if isinstance(op, AddDrop):
+            assert a is not None
+            if not a.grid.beats:
+                raise InvalidOp(i, "No beat grid here")
+            drop = next((d for d in a.drops if d.visible and (abs(d.t - op.t) <= DROP_MATCH_S
+                                                               or abs(_anchor(d) - op.t) <= DROP_MATCH_S)), None)
+            if drop is None:
+                raise InvalidOp(i, f"There is no drop at {mmss(op.t)}.")
+            at = _anchor(drop)
+            dup = next((c for c in cur if c.source == "drop" and c.drop_t is not None
+                        and abs(c.drop_t - at) <= DROP_MATCH_S), None)
+            if dup is not None:
+                existing, added = dup.id, None
+                continue
+            _check_room(i, cur, 1)
+            s, e = drop_clip_span(a, drop)
+            c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
+            cur.append(c)
+            added, existing = c.id, None
+        elif isinstance(op, AddSpan):
+            assert a is not None
+            if not 0 <= op.start < op.end <= (duration if duration is not None else a.duration_s) + 1e-6:
+                raise InvalidOp(i, "Pick a range inside the set.")
+            try:
+                s, e = snap_span(a, op.start, op.end)
+            except TooShort as exc:
+                raise InvalidOp(i, str(exc)) from None
+            s, e = max(0.0, s), min(a.duration_s, e)
+            dup = next((c for c in cur if c.source == "span" and abs(c.start - s) <= 1e-6 and abs(c.end - e) <= 1e-6), None)
+            if dup is not None:  # the same snapped ends are already in the bank
+                existing, added = dup.id, None
+                continue
+            _check_room(i, cur, 1)
+            name = _clean_name(i, op.name) or range_name(a, s, e, NAME_MAX)
+            c = Clip(id=secrets.token_hex(6), start=s, end=e, name=name, source="span", created_at=now)
+            cur.append(c)
+            added, existing = c.id, None
+        elif isinstance(op, Rename):
+            idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
+            if idx is None:
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            name = _clean_name(i, op.name)
+            if name is None and cur[idx].source == "span":
+                name = range_name(a, cur[idx].start, cur[idx].end, NAME_MAX)
+            cur[idx] = cur[idx].model_copy(update={"name": name})
+        elif isinstance(op, SetFadeOut):
+            idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
+            if idx is None:
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            if not 0 <= op.seconds <= 4 or abs(op.seconds * 2 - round(op.seconds * 2)) > 1e-9:
+                raise InvalidOp(i, "Use a fade out of 0 to 4 seconds, in steps of 0.5.")
+            cur[idx] = cur[idx].model_copy(update={"fade_out_s": op.seconds})
+        elif isinstance(op, AddEveryDrop):
+            assert a is not None
+            if not a.grid.beats:
+                raise InvalidOp(i, "No beat grid here")
+            new_ids: list[str] = []
+            for drop in sorted((d for d in a.drops if d.visible), key=lambda d: d.t):
+                at = _anchor(drop)
+                if any(c.source == "drop" and c.drop_t is not None and abs(c.drop_t - at) <= DROP_MATCH_S for c in cur):
+                    continue
+                _check_room(i, cur, 1)
+                s, e = drop_clip_span(a, drop)
+                c = Clip(id=secrets.token_hex(6), start=s, end=e, name=None, source="drop", drop_t=at, created_at=now)
+                cur.append(c)
+                new_ids.append(c.id)
+            added, existing = new_ids, None
+        elif isinstance(op, Remove):
+            if not any(c.id == op.id for c in cur):
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            cur = [c for c in cur if c.id != op.id]
+        else:
+            _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
+            now_by_id = {c.id: c for c in cur}
+            # the bank owns only a clip's name and fade out; a clip still in the bank keeps its span, settings
+            # and export state as its own edit left them. A clip coming back takes its snapshot whole.
+            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s})
+                   if c.id in now_by_id else c.model_copy() for c in op.clips]
+    return cur, added, existing

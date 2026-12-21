@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from setcut.export.fades import (
+from boothsync.export.fades import (
     CROSSFADE_CURVE,
     fade_keys,
     fade_plan,
@@ -10,7 +10,7 @@ from setcut.export.fades import (
     rise,
     room_gain,
 )
-from setcut.project.models import ExportSettings, Project
+from boothsync.project.models import ExportSettings, Project
 
 CURVES = ["equal_power", "equal_gain"]
 

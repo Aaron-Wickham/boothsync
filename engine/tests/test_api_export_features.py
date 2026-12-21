@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from setcut.api import export as export_api
+from boothsync.api import export as export_api
 
 from test_api import client, media, new_camera  # noqa: F401
 from test_api_analysis import fake, wait_status, with_master  # noqa: F401
@@ -155,7 +155,7 @@ def test_a_clip_renders_to_an_mp4_beside_the_xmls(client, live, clock, monkeypat
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0",
                             str(out)], capture_output=True, text=True).stdout.split()
     assert "video,1080,1920" in probe and "audio" in probe
-    assert not list(out.parent.glob("multicut-render-*"))
+    assert not list(out.parent.glob("boothsync-render-*"))
 
 
 def test_a_finished_render_plays_from_the_exports_folder_and_nothing_else_does(client, tmp_path):

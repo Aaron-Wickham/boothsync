@@ -89,7 +89,7 @@ export function sanitizeSizes(v: unknown): LaneSizes {
   };
 }
 
-const KEY = "multicut:lanes";
+const KEY = "boothsync:lanes";
 function load(): LaneSizes {
   const raw = readStored(KEY);
   return raw ? sanitizeSizes(raw) : DEFAULT_SIZES;

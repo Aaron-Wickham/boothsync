@@ -7,13 +7,13 @@ import threading
 
 import pytest
 
-from setcut.clips_framing import clamp_x
-from setcut.clips_thumb import THUMB_H, THUMB_W, first_cut, render_thumb, thumb_keys, thumb_path, thumb_source, thumbs_dir
-from setcut.edit.models import Shot
-from setcut.edit.store import edit_path, read_edit, save_edit
-from setcut.media import ffmpeg as ffmpeg_mod
-from setcut.media.ffmpeg import run_ffprobe
-from setcut.project.models import Framing
+from boothsync.clips_framing import clamp_x
+from boothsync.clips_thumb import THUMB_H, THUMB_W, first_cut, render_thumb, thumb_keys, thumb_path, thumb_source, thumbs_dir
+from boothsync.edit.models import Shot
+from boothsync.edit.store import edit_path, read_edit, save_edit
+from boothsync.media import ffmpeg as ffmpeg_mod
+from boothsync.media.ffmpeg import run_ffprobe
+from boothsync.project.models import Framing
 
 from conftest import make_video
 from test_analysis_effective import bar_t
@@ -94,7 +94,7 @@ def test_renders_a_9_16_jpeg_and_serves_it_from_the_cache(client, thumbs, monkey
         raise AssertionError("ffmpeg ran on a cache hit")
 
     monkeypatch.setattr(ffmpeg_mod, "run_ffmpeg", boom)
-    monkeypatch.setattr("setcut.clips_thumb.run_ffmpeg", boom)
+    monkeypatch.setattr("boothsync.clips_thumb.run_ffmpeg", boom)
     again = client.get(thumb_url(pid, cid, key))
     assert again.status_code == 200 and again.content == r.content
 
@@ -246,7 +246,7 @@ def test_missing_ffmpeg_is_422(client, thumbs, monkeypatch):
     def missing(*_a, **_k):
         raise FileNotFoundError("ffmpeg")
 
-    monkeypatch.setattr("setcut.clips_thumb.run_ffmpeg", missing)
+    monkeypatch.setattr("boothsync.clips_thumb.run_ffmpeg", missing)
     r = client.get(thumb_url(pid, cid))
     assert r.status_code == 422 and r.json()["error"] == "thumb_failed"
 
@@ -257,7 +257,7 @@ def test_ffmpeg_failure_is_422(client, thumbs, monkeypatch):
     def fail(*_a, **_k):
         raise ffmpeg_mod.FFmpegError("broken")
 
-    monkeypatch.setattr("setcut.clips_thumb.run_ffmpeg", fail)
+    monkeypatch.setattr("boothsync.clips_thumb.run_ffmpeg", fail)
     r = client.get(thumb_url(pid, cid))
     assert r.status_code == 422 and r.json()["error"] == "thumb_failed"
     assert not list(thumbs_dir(pdir(client, pid)).glob("*"))

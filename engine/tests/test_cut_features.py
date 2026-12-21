@@ -1,5 +1,5 @@
 """Cut features: half-rate phrase rhythm, hero drop openers, strobe, pace from energy,
-content-aware picks and role rules (setcut.edit.generate), behaviour on the synthetic set."""
+content-aware picks and role rules (boothsync.edit.generate), behaviour on the synthetic set."""
 from __future__ import annotations
 
 import collections
@@ -10,12 +10,12 @@ from test_edit_cadence import P
 from test_edit_cut_variety import A, KIND, SPAN, THREE, TWO, beats, free_drop_shots, run, start_beat
 from test_edit_generate import FULL, check_valid, no_repeats, rig
 
-from setcut.analysis.features import BarFeatures
-from setcut.edit import video as video_mod
-from setcut.edit.cadence import candidates
-from setcut.edit.generate import CROWD_MOVE, WIDE_AFTER, generate
-from setcut.edit.video import VideoAnalysis
-from setcut.project.models import EditSettings
+from boothsync.analysis.features import BarFeatures
+from boothsync.edit import video as video_mod
+from boothsync.edit.cadence import candidates
+from boothsync.edit.generate import CROWD_MOVE, WIDE_AFTER, generate
+from boothsync.edit.video import VideoAnalysis
+from boothsync.project.models import EditSettings
 
 DROPS = [d.t for d in A.drops]
 

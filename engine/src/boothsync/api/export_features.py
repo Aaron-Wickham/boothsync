@@ -1,0 +1,321 @@
+"""Export extras beyond the Premiere XML: the room-mic scores, each camera's mic distance (and its
+measured estimate), the clips' sound settings, an FCPXML for DaVinci Resolve / Final Cut, the full set's
+loudness, and the direct MP4 render as a job.
+
+Routes under /api/projects/{project_id}/export:
+- GET  /room-mics                       -> [{camera_id, label, measured, score, coverage, clipped, rumble,
+                                             level_swing_db, parts, why, auto}] best first
+- PATCH /cameras/{camera_id}            {mic_distance_m} -> the camera
+- GET  /cameras/{camera_id}/mic-delay   -> {camera_id, delay_ms, distance_m, windows, reason}
+- PATCH /clip-audio                     {remove_pa, ride, loudness, loudness_custom_lufs} -> the clips' sound
+- GET  /loudness                        -> the full set's mix: {measured_lufs, measured_true_peak_db, target,
+                                             trim_db, lufs, true_peak_db, peak_limited}
+- POST /fcpxml                          {} (full set) or {ids: [clip id] | "all"} -> {path, warnings}
+- POST /render                          {clip_id} or {full_set: true} -> the job (kind "render")
+- GET  /render/{job_id}                 -> {path, seconds, encoder, frames, notes} once done (404 before)
+- GET  /renders/{name}                  -> a finished MP4 in the project's exports/ folder (Range requests), to play
+"""
+from __future__ import annotations
+
+import dataclasses
+import logging
+import threading
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends
+from fastapi.responses import FileResponse
+from pydantic import ValidationError
+
+from boothsync.api import export as ex
+from boothsync.api.edit_service import EditService, GenerateBody
+from boothsync.api.services import ApiError, Services, find_camera, get_services
+from boothsync.clips import clip_views
+from boothsync.export.clip import clip_sequence, clip_window
+from boothsync.export.crowd_stem import bed_stretches, ensure_stem
+from boothsync.export.fcpxml import write_fcpxml
+from boothsync.export.lufs import plan_trim, target_lufs
+from boothsync.export.mic_delay import estimate_delay
+from boothsync.export.render import RenderCancelled, project_looks, render_mp4
+from boothsync.jobs.queue import JobCancelled, cancel_check
+from boothsync.media.probe import audio_channels
+from boothsync.project.models import Camera, ClipCrowd, Project
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/projects/{project_id}/export")
+
+
+def get_edit(es: EditService = Depends(ex.get_edit_service)) -> EditService:
+    return es
+
+
+# ------------------------------------------------------------------ room mic and mic distance
+
+
+@router.get("/room-mics")
+def room_mics(project_id: str, es: EditService = Depends(get_edit)) -> list[dict]:
+    c = es.context(project_id)
+    if c.a is None:
+        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+    return ex.room_mic_view(c.project, c.a.music_span)
+
+
+@router.patch("/cameras/{camera_id}")
+def patch_camera_mic(project_id: str, camera_id: str, body: Any = Body(None),
+                     svc: Services = Depends(get_services)) -> Camera:
+    """Body {mic_distance_m}: metres from the speakers (0-200). 400 invalid_body."""
+    if not isinstance(body, dict) or set(body) != {"mic_distance_m"}:
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {mic_distance_m}."})
+
+    def apply(p: Project) -> Camera:
+        cam = find_camera(p, camera_id)
+        try:
+            new = Camera.model_validate(cam.model_dump(mode="json") | body)
+        except ValidationError as exc:
+            raise ApiError(400, {"error": "invalid_body", "detail": str(exc.errors()[0].get("msg"))}) from None
+        cam.mic_distance_m = new.mic_distance_m
+        return cam.model_copy(deep=True)
+
+    return svc.mutate(project_id, apply)
+
+
+@router.get("/cameras/{camera_id}/mic-delay")
+def mic_delay(project_id: str, camera_id: str, es: EditService = Depends(get_edit)) -> dict:
+    """The measured estimate (export/mic_delay.py); `delay_ms` null with a `reason` when it can't be told."""
+    c = es.context(project_id)
+    if c.a is None:
+        raise ApiError(409, {"error": "no_analysis", "detail": "Wait for the music analysis to finish, then try again."})
+    find_camera(c.project, camera_id)
+    return estimate_delay(c.project, camera_id, c.a.music_span).model_dump(mode="json")
+
+
+# ------------------------------------------------------------------ clips' sound
+
+CLIP_AUDIO_KEYS = {"remove_pa", "ride", "loudness", "loudness_custom_lufs"}
+
+
+@router.patch("/clip-audio")
+def patch_clip_audio(project_id: str, body: Any = Body(None), svc: Services = Depends(get_services)) -> dict:
+    if not isinstance(body, dict) or not body or set(body) - CLIP_AUDIO_KEYS:
+        raise ApiError(400, {"error": "invalid_body", "detail": f"Send any of: {', '.join(sorted(CLIP_AUDIO_KEYS))}."})
+
+    def apply(p: Project) -> dict:
+        try:
+            p.clip_crowd = ClipCrowd.model_validate(p.clip_crowd.model_dump(mode="json") | body)
+        except ValidationError as exc:
+            err = exc.errors()[0]
+            raise ApiError(400, {"error": "invalid_body",
+                                 "detail": f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"}) from None
+        return p.clip_crowd.model_dump(mode="json")
+
+    return svc.mutate(project_id, apply)
+
+
+# ------------------------------------------------------------------ loudness
+
+
+@router.get("/loudness")
+def loudness(project_id: str, es: EditService = Depends(get_edit)) -> dict:
+    """The full set's mix as it would export now (the crowd stem is made if it isn't yet), measured, and
+    the trim its loudness setting would write (YouTube's -14 when the setting is off)."""
+    built = ex._sequence(es, project_id, render=True)
+    seq = built.seq
+    s = built.ctx.project.export_settings
+    target = target_lufs(s.loudness, s.loudness_custom_lufs) or -14.0
+    info = built.loud
+    if info is not None:  # already trimmed: the measure before the trim is in it
+        return info
+    m = ex.loudness_of(seq)
+    t = plan_trim(m, target)
+    return {"target": target, "measured_lufs": m.lufs, "measured_true_peak_db": m.true_peak_db, "trim_db": t.db,
+            "lufs": t.lufs, "true_peak_db": t.true_peak_db, "peak_limited": t.peak_limited}
+
+
+# ------------------------------------------------------------------ FCPXML
+
+
+def _unique(exports: Path, base: str, suffix: str) -> Path:
+    exports.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        p = exports / (f"{base}{suffix}" if n == 1 else f"{base} ({n}){suffix}")
+        if not p.exists():
+            return p
+        n += 1
+
+
+def _clip_seqs(es: EditService, project_id: str, ids) -> tuple[list, list[str], Any]:
+    """The vertical sequences of the clips `ids` ("all") as the XML export makes them (crowd stem, colour,
+    PA, ride, loudness), skipping what it skips. (sequences, warnings, context)."""
+    c = es.context(project_id)
+    es.require_ready(c)
+    master = ex._master_path(c.project)
+    names = {v.id: v.name for v in clip_views(c.project.clips, c.a)}
+    order = [i for i in names if ids == "all" or i in ids]
+    try:
+        set_shots = es.current(project_id)[0].shots
+    except ApiError:
+        set_shots = []
+    extras = ex.clip_extras(c.project, set_shots, c.a.music_span, master, c.a)
+    clean = ex.pa_clean(c.project.clip_crowd.remove_pa, c.project.export_settings.crowd_pa_method)
+    people = ex.people_of(c.project, c.project_dir)
+    seqs, notes = [], []
+    for cid in order:
+        cl = next(x for x in c.project.clips if x.id == cid)
+        if ex._length_reason(cl.end - cl.start) is not None:
+            continue
+        try:
+            edit, cc = es.current(project_id, cid)
+        except ApiError as exc:
+            if exc.body["error"] != "no_edit":
+                continue
+            es.generate(project_id, GenerateBody.model_validate({"copy": True}), cid)
+            edit, cc = es.current(project_id, cid)
+        project = cc.project
+        clip = next(x for x in project.clips if x.id == cid)
+        mine = extras
+        if extras.crowd_db is not None and extras.crowd_camera_id:
+            start, seconds = clip_window(project, clip)
+            if any(st.b > start and st.a < start + seconds for st in bed_stretches(project, extras.crowd_camera_id)):
+                stem = ensure_stem(project, extras.crowd_camera_id, start, seconds, ex._crowd_folder(c.project_dir),
+                                   f"{ex._fit(ex._safe_name(project.name), 60)} {ex._fit(ex._safe_name(names[cid]), 60)}",
+                                   clean=clean, master=master)
+                mine = dataclasses.replace(extras, crowd_stem=stem, crowd_db=extras.crowd_db if stem else None)
+        seq = clip_sequence(project, clip, edit, cc.a, people, channels=audio_channels, extras=mine,
+                            stills=c.project_dir / "exports" / "stills", problems=notes)
+        _, said = ex.land_loudness(seq, project.clip_crowd.loudness, project.clip_crowd.loudness_custom_lufs)
+        notes += said
+        seqs.append(seq)
+    return seqs, list(dict.fromkeys(notes)), c
+
+
+@router.post("/fcpxml")
+def write_fcp(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
+              svc: Services = Depends(get_services)) -> dict:
+    """The full set (body {} or none), or clips ({ids}), as FCPXML 1.10 in `exports/` beside the XMLs:
+    `<name> full set <stamp>.fcpxml`. Same sequences as the Premiere export (with song and all-camera
+    sequences when those are on). 409 as the Premiere export; nothing_to_export for clips."""
+    svc.store.project_dir(project_id)
+    ids = body.get("ids") if isinstance(body, dict) else None
+    stamp = ex.now()
+    if ids is None:
+        built = ex._sequence(es, project_id, render=True)
+        seq, c, eff = built.seq, built.ctx, built.eff
+        unread, capped, notes = built.unread, built.capped, built.notes
+        seqs = [seq]
+        settings = c.project.export_settings
+        start, _ = ex.sequence_window(c.project, settings, c.a.music_span)
+        fps = c.project.settings.fps or ex.default_project_fps(c.project)
+        if settings.song_sequences:
+            seqs += ex.song_sequences(seq, c.a, start, fps)
+        if settings.multicam_sequence:
+            edit, _ = es.current(project_id)
+            seqs.append(ex.stacked_sequence(c.project, seq, c.a, start, fps,
+                                            ex.colour_lumetri(c.project, edit.shots, c.a.music_span), audio_channels))
+        warnings = ex._warnings(c, seq, eff, settings, unread, capped, notes)
+        what = "full set"
+    else:
+        if not (ids == "all" or (isinstance(ids, list) and all(isinstance(i, str) for i in ids))):
+            raise ApiError(400, {"error": "invalid_body", "detail": 'Send {} for the full set, or {ids: [...] | "all"}.'})
+        seqs, warnings, c = _clip_seqs(es, project_id, ids)
+        if not seqs:
+            raise ApiError(409, {"error": "nothing_to_export", "detail": "None of these clips can be exported yet."})
+        what = "clips" if len(seqs) > 1 else f"· {ex._safe_name(seqs[0].name)}"
+    base = f"{ex._fit(ex._safe_name(c.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}"
+    path = _unique(c.project_dir / "exports", base, ".fcpxml")
+    try:
+        with open(path, "x", encoding="utf-8") as fh:
+            fh.write(write_fcpxml(seqs, event=c.project.name))
+    except OSError as exc:
+        path.unlink(missing_ok=True)
+        raise ApiError(409, {"error": "cannot_write", "detail": f"Couldn't save the export: {exc.strerror or exc}."}) from None
+    return {"path": str(path), "sequences": [s.name for s in seqs], "warnings": warnings}
+
+
+# ------------------------------------------------------------------ the MP4 render
+
+_RENDERS: dict[str, dict] = {}
+
+
+@router.post("/render")
+def start_render(project_id: str, body: Any = Body(None), es: EditService = Depends(get_edit),
+                 svc: Services = Depends(get_services)) -> dict:
+    """Body {clip_id} (a vertical clip) or {full_set: true}: an MP4 rendered from the original files,
+    written to `exports/` beside the XMLs as `<name> · <clip> <stamp>.mp4`. Answers the job (kind
+    "render": progress, cancel through /api/jobs). Checks what the XML export checks before it starts."""
+    svc.store.project_dir(project_id)
+    if not isinstance(body, dict) or not (set(body) == {"clip_id"} and isinstance(body["clip_id"], str)
+                                          or body == {"full_set": True}):
+        raise ApiError(400, {"error": "invalid_body", "detail": "Send {clip_id} or {full_set: true}."})
+    clip_id = body.get("clip_id")
+    c = es.context(project_id)
+    es.require_ready(c)
+    ex._master_path(c.project)
+    if clip_id is not None and not any(x.id == clip_id for x in c.project.clips):
+        raise ApiError(404, {"error": "unknown_clip", "detail": "That clip is no longer in the bank."})
+    if clip_id is None:
+        es.current(project_id)  # 409 no_edit / edit_stale before a job is queued
+
+    def run(progress) -> None:
+        check = cancel_check(progress)
+
+        def cancelled() -> bool:
+            try:
+                check()
+                return False
+            except JobCancelled:
+                return True
+
+        progress(0.0, "Getting ready")
+        if clip_id is None:
+            built = ex._sequence(es, project_id, render=True)
+            seq, ctx = built.seq, built.ctx
+            what = "full set"
+        else:
+            seqs, _notes, ctx = _clip_seqs(es, project_id, [clip_id])
+            if not seqs:
+                raise ValueError("This clip can't be rendered yet: it is too short or too long, or its cuts are out of date.")
+            seq = seqs[0]
+            what = f"· {ex._safe_name(seq.name)}"
+        stamp = ex.now()
+        base = f"{ex._fit(ex._safe_name(ctx.project.name))} {ex._fit(what)} {stamp:%Y-%m-%d %H%M}"
+        dest = _unique(ctx.project_dir / "exports", base, ".mp4")
+        try:
+            res = render_mp4(seq, dest, project_looks(ctx.project), codec=ctx.project.export_settings.render_codec,
+                             cancel=cancelled, progress=progress, lut_folder=ctx.project_dir / "exports" / "looks")
+        except RenderCancelled:
+            raise JobCancelled() from None
+        ready.wait(5)
+        _RENDERS[job_id[0]] = {"path": str(res.path), "seconds": res.seconds, "encoder": res.encoder,
+                               "frames": res.frames, "notes": res.notes}
+
+    job_id: list[str] = [""]
+    ready = threading.Event()
+    job = svc.jobs.submit("render", project_id, clip_id or "full_set", run)
+    job_id[0] = job.id
+    ready.set()
+    return job.model_dump(mode="json")
+
+
+@router.get("/render/{job_id}")
+def render_result(project_id: str, job_id: str) -> dict:
+    if job_id not in _RENDERS:
+        raise ApiError(404, {"error": "not_ready", "detail": "That render hasn't finished."})
+    return _RENDERS[job_id]
+
+
+@router.get("/renders/{name}")
+def play_render(project_id: str, name: str, svc: Services = Depends(get_services)) -> FileResponse:
+    """A rendered MP4 (`name`: its file name, as /render/{job_id} gave its path), streamed for playing:
+    only an .mp4 directly in the project's exports/ folder (nothing a link leads out of it to). FileResponse
+    answers Range requests (206) itself, so the player can seek. 404 when it isn't there."""
+    exports = (svc.store.project_dir(project_id) / "exports").resolve()
+    if name != Path(name).name or name.startswith(".") or Path(name).suffix.lower() != ".mp4":
+        raise ApiError(404, {"error": "not_found", "detail": "That render isn't there."})
+    path = (exports / name).resolve()
+    if path.parent != exports:
+        raise ApiError(403, {"error": "forbidden", "detail": "outside the project's exports folder"})
+    if not path.is_file():
+        raise ApiError(404, {"error": "not_found", "detail": "That render isn't there. It may have been moved or deleted."})
+    return FileResponse(path, media_type="video/mp4")

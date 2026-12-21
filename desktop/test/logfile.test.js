@@ -8,7 +8,7 @@ const path = require("node:path");
 const { rotateLog, tailLog } = require("../src/logfile.js");
 
 function tmp(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-log-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-log-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return path.join(dir, "engine.log");
 }

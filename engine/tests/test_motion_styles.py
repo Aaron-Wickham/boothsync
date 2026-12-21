@@ -1,15 +1,15 @@
-"""Motion styles (setcut.edit.effects) and their Basic Motion keys in the export (setcut.export.common):
+"""Motion styles (boothsync.edit.effects) and their Basic Motion keys in the export (boothsync.export.common):
 the aim at the DJ, pans on wides, the snap on a drop, the beat pulse, whip and flash."""
 from __future__ import annotations
 
 import pytest
 from test_edit_cadence import P, make
 
-from setcut.edit.effects import PULSE, anchors_of, effects_hash, place_effects
-from setcut.edit.models import Shot
-from setcut.edit.people import Box, PeopleAnalysis
-from setcut.export.common import centre_at, motion_of, video_item, zoom_at
-from setcut.project.models import EffectSetting, EffectSettings
+from boothsync.edit.effects import PULSE, anchors_of, effects_hash, place_effects
+from boothsync.edit.models import Shot
+from boothsync.edit.people import Box, PeopleAnalysis
+from boothsync.export.common import centre_at, motion_of, video_item, zoom_at
+from boothsync.project.models import EffectSetting, EffectSettings
 
 A = make(160, parts=[("build", 0, 64), ("drop", 64, 160)], drops=[dict(beat=64)])
 

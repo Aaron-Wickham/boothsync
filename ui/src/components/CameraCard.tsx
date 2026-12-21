@@ -68,7 +68,7 @@ const ROLE_ICONS: Record<string, IconName> = {
 };
 
 /** Cameras whose role was picked by hand, per project, kept on this Mac: "Other" is only a role once chosen. */
-const roleKey = (projectId: string) => `setcut:roles-chosen:${projectId}`;
+const roleKey = (projectId: string) => `boothsync:roles-chosen:${projectId}`;
 function chosenRoles(projectId: string): string[] {
   try {
     const v: unknown = JSON.parse(window.localStorage.getItem(roleKey(projectId)) ?? "[]");

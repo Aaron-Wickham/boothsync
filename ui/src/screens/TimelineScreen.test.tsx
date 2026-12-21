@@ -95,7 +95,7 @@ let pause: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  localStorage.setItem("setcut:tour:drops", "1"); // the Drops tour (it holds the keys while open) has its own tests in DropsPanel.test
+  localStorage.setItem("boothsync:tour:drops", "1"); // the Drops tour (it holds the keys while open) has its own tests in DropsPanel.test
   seeStepTours(); // so do the Cuts, Motion and Clips tours: their tests are at the end of this file (Clips: ClipsExport.test)
   vi.mocked(subscribe).mockImplementation((cb) => {
     emit = cb;
@@ -601,7 +601,7 @@ describe("Timeline: transport and seeking", () => {
   });
 
   it("lanes: S M L sizes every lane, a lane's bottom edge sizes just it, ⌥ + wheel scales them all", async () => {
-    window.localStorage.removeItem("multicut:lanes");
+    window.localStorage.removeItem("boothsync:lanes");
     renderScreen();
     const tl = await screen.findByRole("region", { name: "Timeline" });
     const group = screen.getByRole("radiogroup", { name: "Lane height" });
@@ -615,7 +615,7 @@ describe("Timeline: transport and seeking", () => {
     expect(tl.style.getPropertyValue("--master-lane-h")).toBe("90px");
     fireEvent.wheel(tl, { deltaY: 500, altKey: true });
     expect(within(group).getByRole("radio", { name: "L" })).toHaveAttribute("aria-checked", "false");
-    window.localStorage.removeItem("multicut:lanes");
+    window.localStorage.removeItem("boothsync:lanes");
   });
 
   it("pinch or ⌘ + wheel zooms around the pointer; shift + wheel pans; a plain wheel scrolls the page", async () => {
@@ -1687,7 +1687,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     ["export", "export", "Export", "Start and end", ["Room sound", "Export to Premiere"]],
   ] as const) {
     it(`the ${name} tour opens once on a first visit and is in Help as Show the ${name} tour`, async () => {
-      localStorage.removeItem(`setcut:tour:${id}`);
+      localStorage.removeItem(`boothsync:tour:${id}`);
       withEdit();
       renderScreen(`/p/p1/${path}`);
       expect(await screen.findByRole("dialog", { name: first })).toBeInTheDocument();
@@ -1696,7 +1696,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
         expect(await screen.findByRole("dialog", { name: n })).toBeInTheDocument();
       }
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
-      expect(localStorage.getItem(`setcut:tour:${id}`)).not.toBeNull();
+      expect(localStorage.getItem(`boothsync:tour:${id}`)).not.toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Help" }));
       await userEvent.click(screen.getByRole("menuitem", { name: `Show the ${name} tour` }));
       expect(await screen.findByRole("dialog", { name: first })).toBeInTheDocument();
@@ -1711,7 +1711,7 @@ describe("Timeline: the workspace (resize, fold, move, layouts)", () => {
   });
   const SHOTS = [shot(100, 300, "c1"), shot(300, 410, "c2"), shot(410, 500, "c1")];
   const edit: Edit = { schema_version: 1, created_at: "2026-01-01T00:00:00Z", seed: 1, inputs_hash: "h", settings, shots: SHOTS, stats: { alive: 50, shots: 3, median_shot_beats: 8, shares: [] }, notes: [] };
-  const clearLayouts = () => Object.keys(localStorage).filter((k) => k.startsWith("multicut:layout:")).forEach((k) => localStorage.removeItem(k));
+  const clearLayouts = () => Object.keys(localStorage).filter((k) => k.startsWith("boothsync:layout:")).forEach((k) => localStorage.removeItem(k));
   beforeEach(() => {
     clearLayouts();
     a.getAnalysis.mockResolvedValue(ready());

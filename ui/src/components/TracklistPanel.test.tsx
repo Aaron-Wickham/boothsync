@@ -222,7 +222,7 @@ describe("Tracklist", () => {
 
   it("in the desktop app, dropped files are found where they are (nothing copied); the drop hint shows only while dragging", async () => {
     a.addTrackFiles.mockResolvedValue({ id: "j" } as never);
-    window.multicut = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: (f: File) => `/Users/me/Music/${f.name}`, notify: vi.fn() };
+    window.boothsync = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: (f: File) => `/Users/me/Music/${f.name}`, notify: vi.fn() };
     try {
       render(<TracklistPanel project={project({ master_audio: { path: "/m.wav" } as never })} readOnly={false} onChanged={vi.fn()} />);
       const zone = screen.getByRole("region", { name: /Tracklist/ });
@@ -235,7 +235,7 @@ describe("Tracklist", () => {
       expect(a.uploadTrackFile).not.toHaveBeenCalled();
       expect(screen.queryByText(hint)).toBeNull();
     } finally {
-      delete window.multicut;
+      delete window.boothsync;
     }
   });
 });
@@ -311,7 +311,7 @@ describe("Tracklist: music sources and match confidence", () => {
   it("Choose… opens the app's DJ-history picker (rekordbox, Serato, Traktor, CUE), not a plain file picker", async () => {
     mu.importHistory.mockResolvedValue({} as never);
     a.pick.mockResolvedValue({ paths: ["/Users/me/Music/rekordbox.xml"] });
-    window.multicut = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: () => "", notify: vi.fn() };
+    window.boothsync = { isApp: true, version: async () => "0.1.0", pick: vi.fn(), pathForFile: () => "", notify: vi.fn() };
     try {
       show(withMaster());
       fireEvent.click(await screen.findByRole("button", { name: "Import DJ history…" }));
@@ -319,7 +319,7 @@ describe("Tracklist: music sources and match confidence", () => {
       await waitFor(() => expect(mu.importHistory).toHaveBeenCalledWith("p1", { path: "/Users/me/Music/rekordbox.xml" }));
       expect(a.pick).toHaveBeenCalledWith("history");
     } finally {
-      delete window.multicut;
+      delete window.boothsync;
     }
   });
 

@@ -3,7 +3,7 @@
 //
 //   node scripts/runtime-pack.js pack
 //
-// which puts them in one archive, build/runtime/<key>/multicut-runtime-<key>.tar.gz, with its manifest
+// which puts them in one archive, build/runtime/<key>/boothsync-runtime-<key>.tar.gz, with its manifest
 // (runtime.json: key, url, sha256, size), and writes build/engine.json {mode: "runtime", runtime: manifest}
 // for the small installer. The pack is published once per key as its own release of the releases repo
 // (tag runtime-<key>, never "latest"; scripts/auto-release.sh). A key that is already published is not
@@ -33,11 +33,11 @@ const engineKey = (revs) => crypto.createHash("sha1").update(revs).digest("hex")
 
 /** The pack's key from the two rev-parse outputs: 16 hex characters. */
 function packKey(engineRevs, extraRevs) {
-  return crypto.createHash("sha256").update(`multicut-runtime-v1\n${engineKey(engineRevs)}\n${extraRevs}`).digest("hex").slice(0, 16);
+  return crypto.createHash("sha256").update(`boothsync-runtime-v1\n${engineKey(engineRevs)}\n${extraRevs}`).digest("hex").slice(0, 16);
 }
 
 const releaseTag = (key) => `runtime-${key}`;
-const assetName = (key) => `multicut-runtime-${key}.tar.gz`;
+const assetName = (key) => `boothsync-runtime-${key}.tar.gz`;
 const assetUrl = (key) => `${RELEASES}${releaseTag(key)}/${assetName(key)}`;
 const manifestFor = ({ key, sha256, size }) => ({ key, url: assetUrl(key), sha256, size });
 const engineJson = (manifest) => ({ mode: "runtime", runtime: manifest });
@@ -69,7 +69,7 @@ function pack({ build = path.join(DESKTOP, "build"), key, tar = "/usr/bin/tar" }
     }
   }
   if (!manifest) {
-    for (const need of [path.join("engine", "multicut-engine"), path.join("models", ".complete"), path.join("bin", "ffmpeg")]) {
+    for (const need of [path.join("engine", "boothsync-engine"), path.join("models", ".complete"), path.join("bin", "ffmpeg")]) {
       if (!fs.existsSync(path.join(build, need))) throw new Error(`build/${need} is missing: build the engine, models and ffmpeg first`);
     }
     fs.mkdirSync(dir, { recursive: true });

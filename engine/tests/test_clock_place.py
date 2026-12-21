@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import make_camera, noise_bursts
-from setcut.project.models import (
+from boothsync.project.models import (
     Camera,
     Fps,
     MediaInfo,
@@ -18,7 +18,7 @@ from setcut.project.models import (
     SyncResult,
     SyncWindow,
 )
-from setcut.sync.clock_place import (
+from boothsync.sync.clock_place import (
     SEARCH_S,
     ClockModel,
     _fit,
@@ -27,7 +27,7 @@ from setcut.sync.clock_place import (
     clock_starts,
     place_camera,
 )
-from setcut.sync.service import sync_arrays
+from boothsync.sync.service import sync_arrays
 
 SR = 16000
 FPS = 30.0
@@ -420,14 +420,14 @@ def test_agree_path_does_not_promote_a_wrong_repeat(err):
 
 
 def test_signed_has_no_negative_zero():
-    from setcut.sync.clock_place import _signed
+    from boothsync.sync.clock_place import _signed
 
     assert _signed(-0.01) == "+0.0" or _signed(-0.01) == "0.0"
     assert _signed(-1.84) == "\u22121.8" and _signed(1.84) == "+1.8"
 
 
 def test_placed_by_clock_reason_copy_when_barely_moved():
-    from setcut.sync.clock_place import _placed_by_clock_reason
+    from boothsync.sync.clock_place import _placed_by_clock_reason
 
     near = _placed_by_clock_reason(0.02)
     assert near.short == "Matches camera clock"
@@ -509,7 +509,7 @@ def _strong_dissenter(dur: float, start: float, drift_ppm: float = 0.0):
 def _place_with_fresh(monkeypatch, old, ts, fresh_offset, fresh_ppm, dur, start):
     from types import SimpleNamespace
 
-    from setcut.sync import clock_place as cp
+    from boothsync.sync import clock_place as cp
 
     model = SimpleNamespace(predict=lambda r: start + 0.1, anchors=("a", "b"), drift_ppm=0.0)
     monkeypatch.setattr(

@@ -1,6 +1,6 @@
 // The website's product images, taken from the real app: each step of a real project, as the app shows it
-// now. Run against an engine serving a copy of a project (never the real ~/.setcut):
-//   SETCUT_HOME=<a copy> SETCUT_PORT=8799 … uvicorn …            (see scripts/auto-release.sh, demo_engine)
+// now. Run against an engine serving a copy of a project (never the real ~/.boothsync):
+//   BOOTHSYNC_HOME=<a copy> BOOTHSYNC_PORT=8799 … uvicorn …            (see scripts/auto-release.sh, demo_engine)
 //   npx electron scripts/capture-site.js http://127.0.0.1:8799 <project id> <out folder>
 // Writes <out>/<name>.jpg at 2× (sharp on a Retina screen) with the smaller and WebP copies the page's
 // srcset asks for (scripts/site-variants.js), <out>/shots.json (each image's size, files and alt text)
@@ -182,7 +182,7 @@ app.whenReady().then(async () => {
   try {
     const encoder = await variantWindow(BrowserWindow);
     await win.loadURL(base + "/");
-    await win.webContents.executeJavaScript(`(${JSON.stringify(TOURS)}).forEach((t) => localStorage.setItem("setcut:tour:" + t, "1")); true`);
+    await win.webContents.executeJavaScript(`(${JSON.stringify(TOURS)}).forEach((t) => localStorage.setItem("boothsync:tour:" + t, "1")); true`);
     const ready = () => waitForAnalysis(() => fetchJson(`/api/projects/${pid}/analysis`), { timeoutMs: ANALYSIS_WAIT_MS });
     await ready();
     const prepared = await retryOn409(() => win.webContents.executeJavaScript(PREPARE(pid)), ready);

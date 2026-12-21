@@ -26,7 +26,7 @@ export interface TourStep {
   body: string;
 }
 
-const key = (id: string) => `setcut:tour:${id}`;
+const key = (id: string) => `boothsync:tour:${id}`;
 function seen(id: string): boolean {
   try {
     return localStorage.getItem(key(id)) != null;

@@ -56,7 +56,7 @@ function healthy(port, timeoutMs = 1500) {
  */
 function probe(port, token, timeoutMs = 3000) {
   return new Promise((resolve) => {
-    const req = http.get({ host: "127.0.0.1", port, path: "/api/defaults", timeout: timeoutMs, headers: { "x-multicut-token": token || "" } }, (res) => {
+    const req = http.get({ host: "127.0.0.1", port, path: "/api/defaults", timeout: timeoutMs, headers: { "x-boothsync-token": token || "" } }, (res) => {
       res.resume();
       resolve(res.statusCode ?? null);
     });

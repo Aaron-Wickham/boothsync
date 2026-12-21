@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.app import create_app
-from setcut.jobs.queue import JobCancelled, JobQueue
+from boothsync.app import create_app
+from boothsync.jobs.queue import JobCancelled, JobQueue
 
 
 @pytest.fixture
@@ -197,7 +197,7 @@ def test_on_done_immediate_when_already_terminal_and_for_failed_and_cancelled(qu
 
 
 def test_event_log_is_a_ring_buffer_with_absolute_indices(queue, monkeypatch):
-    import setcut.jobs.queue as qmod
+    import boothsync.jobs.queue as qmod
 
     monkeypatch.setattr(qmod, "MAX_EVENTS", 10)
     for _ in range(30):
@@ -234,7 +234,7 @@ def test_a_job_submitted_while_shutting_down_is_cancelled_not_raised():
     """A proxy finishing during shutdown queues its sync from a done callback: that must not raise."""
     import threading
 
-    from setcut.jobs.queue import JobQueue
+    from boothsync.jobs.queue import JobQueue
 
     q = JobQueue(max_workers=1)
     started, release = threading.Event(), threading.Event()
@@ -260,7 +260,7 @@ def test_a_job_submitted_while_shutting_down_is_cancelled_not_raised():
 
 
 def test_submit_after_shutdown_returns_a_cancelled_job():
-    from setcut.jobs.queue import JobQueue
+    from boothsync.jobs.queue import JobQueue
 
     q = JobQueue(max_workers=1)
     q.shutdown()
@@ -274,7 +274,7 @@ def test_submit_after_shutdown_returns_a_cancelled_job():
 def test_cancel_check_raises_once_cancelled_without_reporting_progress(queue):
     import threading
 
-    from setcut.jobs.queue import JobCancelled, cancel_check
+    from boothsync.jobs.queue import JobCancelled, cancel_check
 
     started, go = threading.Event(), threading.Event()
     seen = []
@@ -322,7 +322,7 @@ def test_settled_waits_for_a_done_jobs_callbacks_and_what_they_queue():
     `settled` is False through that gap, so a test (or a caller) waiting for quiet doesn't read it early."""
     import threading
 
-    from setcut.jobs.queue import JobQueue
+    from boothsync.jobs.queue import JobQueue
 
     q = JobQueue()
     in_cb, release, go = threading.Event(), threading.Event(), threading.Event()

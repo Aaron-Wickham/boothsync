@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 from test_edit_cadence import P, make
 
-from setcut.edit.cadence import MIN_BEATS, candidates, rate_per_beat
-from setcut.edit.footage import covers, footage_tracks, recording_spans
-from setcut.edit.generate import ROLE_ORDER, MixTargets, generate, reroll_range, role_rank
-from setcut.edit.models import Edit, Shot
-from setcut.edit.video import VideoAnalysis
-from setcut.project.models import (
+from boothsync.edit.cadence import MIN_BEATS, candidates, rate_per_beat
+from boothsync.edit.footage import covers, footage_tracks, recording_spans
+from boothsync.edit.generate import ROLE_ORDER, MixTargets, generate, reroll_range, role_rank
+from boothsync.edit.models import Edit, Shot
+from boothsync.edit.video import VideoAnalysis
+from boothsync.project.models import (
     Camera,
     EditSettings,
     KindOverride,

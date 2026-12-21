@@ -1,16 +1,16 @@
-"""Builds into drops, drop intensity and songs' keys (setcut.analysis.builds / key), read from the
+"""Builds into drops, drop intensity and songs' keys (boothsync.analysis.builds / key), read from the
 stored features and shown on the effective analysis."""
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from setcut.analysis import features as F
-from setcut.analysis.builds import SetLevels, bar_index, build_at, intensity_at
-from setcut.analysis.effective import effective_analysis
-from setcut.analysis.key import camelot_distance, key_of_chroma, song_key
-from setcut.analysis.structure import Drop, parts
-from setcut.project.models import AnalysisOverrides
+from boothsync.analysis import features as F
+from boothsync.analysis.builds import SetLevels, bar_index, build_at, intensity_at
+from boothsync.analysis.effective import effective_analysis
+from boothsync.analysis.key import camelot_distance, key_of_chroma, song_key
+from boothsync.analysis.structure import Drop, parts
+from boothsync.project.models import AnalysisOverrides
 
 from test_analysis_effective import BAR, bar_t, make_stored
 
@@ -99,7 +99,7 @@ def test_parts_take_a_drops_build_bars_over_its_absence():
 
 
 def test_a_user_drop_gets_intensity_but_keeps_its_score():
-    from setcut.project.models import DropRef
+    from boothsync.project.models import DropRef
 
     st = with_extras(make_stored())
     eff = effective_analysis(st, AnalysisOverrides(drops_added=[DropRef(t=bar_t(100))]))
@@ -138,7 +138,7 @@ def test_features_from_levels_stores_the_raw_levels_tilt_and_snare_rate():
 # ------------------------------------------------------------------ keys
 
 def _key_chroma(tonic: int, minor: bool) -> np.ndarray:
-    from setcut.analysis.key import MAJOR, MINOR
+    from boothsync.analysis.key import MAJOR, MINOR
 
     return np.roll(MINOR if minor else MAJOR, tonic)
 

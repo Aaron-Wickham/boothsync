@@ -1,12 +1,12 @@
-"""Shuffle with choices (setcut.api.cut_features), the cut-feature settings through the edit routes and
-finding people queued after a proxy (setcut.api.services)."""
+"""Shuffle with choices (boothsync.api.cut_features), the cut-feature settings through the edit routes and
+finding people queued after a proxy (boothsync.api.services)."""
 from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
 
-from setcut.edit.store import read_edit
-from setcut.project.models import Recording, SyncResult
+from boothsync.edit.store import read_edit
+from boothsync.project.models import Recording, SyncResult
 
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
@@ -84,13 +84,13 @@ def test_people_are_found_after_the_proxy_and_footage_check(client, tmp_path, mo
     proxy.write_bytes(b"x")
 
     def apply(p):
-        from setcut.project.models import Camera
+        from boothsync.project.models import Camera
         p.cameras.append(Camera(id="c1", label="Cam", recordings=[
             Recording(id="r1", files=[], media=[], duration_s=10.0, proxy_path=str(proxy))]))
         p.sync["r1"] = SyncResult(offset_s=0.0, drift_ppm=0.0, confidence=0.9, status="ok")
 
     svc.mutate(pid, apply)
-    monkeypatch.setenv("SETCUT_AUTO_PEOPLE", "1")
+    monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "1")
     asked: list[str] = []
     monkeypatch.setattr(svc, "submit_people", lambda project_id, rec_id: asked.append(rec_id) or SimpleNamespace(id="j"))
     later = []
@@ -101,12 +101,12 @@ def test_people_are_found_after_the_proxy_and_footage_check(client, tmp_path, mo
     assert asked == [] and len(later) == 1  # behind the footage check
     later[0](SimpleNamespace(status="done"))
     assert asked == ["r1"]
-    # no footage check to wait for: at once; a failed proxy queues nothing; off with SETCUT_AUTO_PEOPLE=0
+    # no footage check to wait for: at once; a failed proxy queues nothing; off with BOOTHSYNC_AUTO_PEOPLE=0
     monkeypatch.setattr(svc, "_video_if_needed_rec", lambda project_id, rec_id: None)
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="done"))
     assert asked == ["r1", "r1"]
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="failed"))
-    monkeypatch.setenv("SETCUT_AUTO_PEOPLE", "0")
+    monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "0")
     svc._video_after_proxy(pid, "r1")(SimpleNamespace(status="done"))
     assert asked == ["r1", "r1"]
     assert Path(proxy).exists()

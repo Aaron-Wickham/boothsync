@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from conftest import make_wav
-from setcut.media.envelope import window_envelope as _we
+from boothsync.media.envelope import window_envelope as _we
 from test_api import all_recs, client, import_and_wait_proxies, media, new_camera, new_project, project  # noqa: F401
 
 

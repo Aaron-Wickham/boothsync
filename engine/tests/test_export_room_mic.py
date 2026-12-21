@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from setcut.export.full_set import default_room_camera
-from setcut.export.room_mic import _CACHE, best_mic, mic_scores
-from setcut.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
+from boothsync.export.full_set import default_room_camera
+from boothsync.export.room_mic import _CACHE, best_mic, mic_scores
+from boothsync.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
 
 SR = 16000
 T = 120.0

@@ -370,7 +370,7 @@ describe("the list's export (carried review fixes)", () => {
 
 describe("the Clips tour", () => {
   it("opens once with a clip open: the clips, the length and framing", async () => {
-    localStorage.removeItem("setcut:tour:clips");
+    localStorage.removeItem("boothsync:tour:clips");
     renderAt();
     expect(await screen.findByRole("dialog", { name: "Your clips" })).toBeInTheDocument();
     for (const n of ["Length", "Framing"]) {
@@ -378,14 +378,14 @@ describe("the Clips tour", () => {
       expect(await screen.findByRole("dialog", { name: n })).toBeInTheDocument();
     }
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
-    expect(localStorage.getItem("setcut:tour:clips")).not.toBeNull();
+    expect(localStorage.getItem("boothsync:tour:clips")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Help" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Show the Clips tour" }));
     expect(await screen.findByRole("dialog", { name: "Your clips" })).toBeInTheDocument();
   });
 
   it("does not open on the list: its marks are on an open clip", async () => {
-    localStorage.removeItem("setcut:tour:clips");
+    localStorage.removeItem("boothsync:tour:clips");
     renderAt("/p/p1/clips");
     await listPanel();
     await screen.findByRole("listitem", { name: "Song 1 · Drop 1" });

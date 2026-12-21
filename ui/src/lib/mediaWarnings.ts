@@ -15,7 +15,7 @@ export interface WarningEnv {
   gplogLut: boolean;
 }
 
-export const LUT_PATH = "~/.setcut/luts/gplog_to_rec709.cube";
+export const LUT_PATH = "~/.boothsync/luts/gplog_to_rec709.cube";
 
 /** 29.97, 59.94, 23.976, 24: up to 3 decimals, no trailing zeros. */
 export function fpsLabel(fps: Fps): string {

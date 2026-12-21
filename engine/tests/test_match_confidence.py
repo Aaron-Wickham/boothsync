@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from setcut import trackfiles
-from setcut.project.models import Track, Tracklist
-from setcut.tracklist import keep_waveforms, locate
+from boothsync import trackfiles
+from boothsync.project.models import Track, Tracklist
+from boothsync.tracklist import keep_waveforms, locate
 
 from test_tracklist import shape
 

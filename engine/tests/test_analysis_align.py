@@ -4,8 +4,8 @@ import pytest
 from scipy.signal import butter, sosfilt
 
 from conftest import make_wav
-from setcut.analysis import grid as G
-from setcut.analysis.beats import RawBeats
+from boothsync.analysis import grid as G
+from boothsync.analysis.beats import RawBeats
 
 SR = 22050
 RATE = G.ALIGN_RATE

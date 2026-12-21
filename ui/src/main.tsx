@@ -1,3 +1,5 @@
+// first: what this Mac remembers moves to its boothsync: names before anything reads it
+import "./lib/renameKeys";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";

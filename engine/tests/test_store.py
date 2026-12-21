@@ -3,13 +3,13 @@ from datetime import datetime, timezone
 
 import pytest
 
-from setcut.project.models import Camera, Fps, MediaInfo, Project, Recording
-from setcut.project.store import ProjectExistsError, ProjectStore, folder_name
+from boothsync.project.models import Camera, Fps, MediaInfo, Project, Recording
+from boothsync.project.store import ProjectExistsError, ProjectStore, folder_name
 
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     return tmp_path / "home"
 
 
@@ -193,7 +193,7 @@ def test_old_project_json_loads_with_clip_defaults(store):
 
 def test_list_counts_only_cameras_with_footage(store):
     """A camera whose only import failed has no recordings: the home card doesn't count it."""
-    from setcut.project.models import Camera, Recording
+    from boothsync.project.models import Camera, Recording
 
     p = store.create("Gig")
     p.cameras = [
@@ -216,7 +216,7 @@ def test_concurrent_creates_all_reach_the_registry(store):
 
 
 def test_a_damaged_registry_falls_back_to_its_backup(store):
-    from setcut.project import store as store_mod
+    from boothsync.project import store as store_mod
 
     p = store.create("Set")
     store_mod._registry_path().write_text("", encoding="utf-8")  # a crash mid-write, or a hand edit
@@ -227,7 +227,7 @@ def test_a_damaged_registry_falls_back_to_its_backup(store):
 def test_a_damaged_registry_with_no_backup_says_so(store):
     import pytest as _pytest
 
-    from setcut.project import store as store_mod
+    from boothsync.project import store as store_mod
 
     store.create("Set")
     store_mod._registry_path().write_text("{bad", encoding="utf-8")

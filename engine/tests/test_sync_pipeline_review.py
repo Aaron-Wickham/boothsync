@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import threading
 
-from setcut.api import services as services_mod
-from setcut.api.services import Services
-from setcut.jobs.queue import JobQueue
-from setcut.project.models import Camera, SyncResult, SyncWindow
-from setcut.project.store import ProjectStore
-from setcut.project.sync_state import master_stamp
+from boothsync.api import services as services_mod
+from boothsync.api.services import Services
+from boothsync.jobs.queue import JobQueue
+from boothsync.project.models import Camera, SyncResult, SyncWindow
+from boothsync.project.store import ProjectStore
+from boothsync.project.sync_state import master_stamp
 
 from test_sync_service import _media, _rec
 

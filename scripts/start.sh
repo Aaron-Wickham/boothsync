@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # BoothSync launcher: rebuilds the UI if stale, starts the engine, opens the browser.
-# Env: SETCUT_PORT (default 8765), SETCUT_HOME (default ~/.setcut), SETCUT_NO_OPEN=1 (skip opening the browser).
+# Env: BOOTHSYNC_PORT (default 8765), BOOTHSYNC_HOME (default ~/.boothsync; ~/.setcut from before the rename is copied there once), BOOTHSYNC_NO_OPEN=1 (skip opening the browser).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${SETCUT_PORT:-8765}"
+PORT="${BOOTHSYNC_PORT:-8765}"
 URL="http://127.0.0.1:$PORT"
-HOME_DIR="${SETCUT_HOME:-$HOME/.setcut}"
+HOME_DIR="$(cd "$ROOT/engine" && uv run python -m boothsync.paths)"
 LOG="$HOME_DIR/engine.log"
 
 open_browser() {
-  if [ "${SETCUT_NO_OPEN:-}" = "1" ]; then
-    echo "(SETCUT_NO_OPEN=1: not opening $URL)"
+  if [ "${BOOTHSYNC_NO_OPEN:-}" = "1" ]; then
+    echo "(BOOTHSYNC_NO_OPEN=1: not opening $URL)"
   else
     open "$URL"
   fi
@@ -63,6 +63,6 @@ trap 'exit 130' INT TERM
 echo "Starting BoothSync engine on $URL (log: $LOG). Press Ctrl-C to stop."
 cd "$ROOT/engine"
 set +e
-uv run uvicorn setcut.app:create_app --factory --host 127.0.0.1 --port "$PORT" 2>&1 | tee -a "$LOG"
+uv run uvicorn boothsync.app:create_app --factory --host 127.0.0.1 --port "$PORT" 2>&1 | tee -a "$LOG"
 status=${PIPESTATUS[0]}
 exit "$status"

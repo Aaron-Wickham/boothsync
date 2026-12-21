@@ -28,7 +28,7 @@ const PANE_STEP = 16;
 /** A px length token from DESIGN.md (`--sync-pane-min`, `--inspector-min`); 0 when the stylesheet isn't loaded. */
 const pxToken = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
 
-const SYNC_LAYOUT_KEY = "multicut:layout:sync";
+const SYNC_LAYOUT_KEY = "boothsync:layout:sync";
 type SyncLayout = { paneW: number | null; collapsed: boolean };
 function readSyncLayout(): SyncLayout {
   try {

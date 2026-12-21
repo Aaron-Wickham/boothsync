@@ -29,7 +29,7 @@ const openJobs = () => {
 export function abandoned(projectId: string, c: Camera, madeLabel: string, jobs: Job[]): boolean {
   return c.recordings.length === 0 && c.label === madeLabel && roleUnset(projectId, c) && !jobs.some((j) => j.target === c.id);
 }
-const pendingKey = (projectId: string) => `setcut:new-cameras:${projectId}`;
+const pendingKey = (projectId: string) => `boothsync:new-cameras:${projectId}`;
 function readPending(projectId: string): Map<string, string> {
   try {
     const v: unknown = JSON.parse(window.localStorage.getItem(pendingKey(projectId)) ?? "[]");

@@ -16,13 +16,13 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.api.export_watch import ExportRegistry, ExportWatch
-from setcut.api.services import find_camera, find_recording
-from setcut.app import create_app
-from setcut.crowd_prune import GRACE_S, PART_AGE_S, prune_crowd_stems, referenced_stems
-from setcut.housekeeping import sweep_projects
-from setcut.project.models import Project
-from setcut.project.store import NotFound, ProjectStore
+from boothsync.api.export_watch import ExportRegistry, ExportWatch
+from boothsync.api.services import find_camera, find_recording
+from boothsync.app import create_app
+from boothsync.crowd_prune import GRACE_S, PART_AGE_S, prune_crowd_stems, referenced_stems
+from boothsync.housekeeping import sweep_projects
+from boothsync.project.models import Project
+from boothsync.project.store import NotFound, ProjectStore
 
 OLD = time.time() - 2 * GRACE_S
 
@@ -95,7 +95,7 @@ def _project(store: ProjectStore, name: str) -> Path:
 
 
 def test_the_startup_sweep_tidies_every_project_there_and_skips_offline_ones(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     store = ProjectStore(tmp_path / "projects")
     a = _project(store, "A")
     b = _project(store, "B")
@@ -111,7 +111,7 @@ def test_the_startup_sweep_tidies_every_project_there_and_skips_offline_ones(tmp
 
 
 def test_the_engine_sweeps_in_the_background_when_it_starts(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     store = ProjectStore(tmp_path / "projects")
     part = _project(store, "A") / "proxies" / "r1.abcd1234.mp4.part"
     part.write_bytes(b"x")
@@ -181,7 +181,7 @@ def test_a_failed_export_prunes_nothing(tmp_path):
 
 @pytest.fixture
 def app_client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
     app = create_app(data_dir=tmp_path / "projects", allowed_hosts=TEST_HOSTS)
     with TestClient(app) as c:
         yield app, c
@@ -219,8 +219,8 @@ def test_active_jobs_across_projects_with_names_and_titles(app_client):
 def test_every_job_kind_has_a_title_in_plain_words():
     from typing import get_args
 
-    from setcut.api.jobs import TITLES
-    from setcut.jobs.queue import Job
+    from boothsync.api.jobs import TITLES
+    from boothsync.jobs.queue import Job
 
     kinds = get_args(Job.model_fields["kind"].annotation)
     assert set(kinds) <= set(TITLES), set(kinds) - set(TITLES)
@@ -241,7 +241,7 @@ def test_camera_recording_and_job_lookups_raise_not_found(app_client, caplog):
         find_recording(p, "nope")
     with pytest.raises(NotFound):
         app.state.services.job("nope")
-    with caplog.at_level(logging.WARNING, logger="setcut.app"):
+    with caplog.at_level(logging.WARNING, logger="boothsync.app"):
         r = c.post("/api/jobs/nope/cancel")
         assert r.status_code == 404 and r.json()["error"] == "not_found"
         assert c.post("/api/jobs/nope/retry").status_code == 404

@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import soundfile as sf
 
-from setcut.media.audio_health import (
+from boothsync.media.audio_health import (
     CLIP_PREFIX, SILENT_PREFIX, AudioHealth, health_warnings, measure_file, measure_recording, submit_audio_check,
 )
 
@@ -50,7 +50,7 @@ def test_the_check_puts_its_words_on_the_recording(tmp_path):
     path = _wav(tmp_path, "hot.wav", np.clip(rng.standard_normal(SR * 4) * 0.8, -1, 1))
     from types import SimpleNamespace
 
-    from setcut.project.models import Recording
+    from boothsync.project.models import Recording
 
     rec = Recording(id="r1", files=[str(path)], media=[], duration_s=4.0, warnings=["Its sound clips (old)", "other"])
     project = SimpleNamespace(cameras=[SimpleNamespace(recordings=[rec])])
@@ -61,7 +61,7 @@ def test_the_check_puts_its_words_on_the_recording(tmp_path):
         def mutate(self, pid, fn):
             return fn(project)
 
-    import setcut.api.services as services
+    import boothsync.api.services as services
 
     orig = services.find_recording
     services.find_recording = lambda p, rid: rec

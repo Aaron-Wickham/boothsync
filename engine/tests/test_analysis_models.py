@@ -2,15 +2,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import TEST_HOSTS
-from setcut.analysis import models
-from setcut.app import create_app
+from boothsync.analysis import models
+from boothsync.app import create_app
 
 _real_warm_device = models.warm_device  # conftest stubs it per test
 
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path))
     monkeypatch.setattr(models, "configure_cache", lambda: models.models_dir())
     return tmp_path
 
@@ -40,8 +40,8 @@ def restore_cache_state(monkeypatch):
 
 
 def test_configure_cache_points_libs_at_models_dir(home, monkeypatch, restore_cache_state):
-    monkeypatch.undo()  # drop the autouse stub; keep SETCUT_HOME
-    monkeypatch.setenv("SETCUT_HOME", str(home))
+    monkeypatch.undo()  # drop the autouse stub; keep BOOTHSYNC_HOME
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(home))
     monkeypatch.setenv("TORCH_HOME", "/elsewhere")
     monkeypatch.setenv("HF_HUB_CACHE", "/elsewhere")
     models.configure_cache()
@@ -52,7 +52,7 @@ def test_configure_cache_points_libs_at_models_dir(home, monkeypatch, restore_ca
 
 
 def test_ensure_downloads_once(monkeypatch):
-    from setcut.analysis import stem_model
+    from boothsync.analysis import stem_model
 
     monkeypatch.setattr(models, "_marker_valid", lambda n: models._marker(n).is_file())
     calls = []
@@ -69,7 +69,7 @@ def test_ensure_copies_the_apps_own_weights_instead_of_downloading(home, tmp_pat
     (shipped / "torch" / "hub" / "checkpoints").mkdir(parents=True)
     (shipped / "torch" / "hub" / "checkpoints" / "beat.ckpt").write_bytes(b"w")
     (shipped / ".beat_this.ready").write_text("ok")
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(shipped))
+    monkeypatch.setenv("BOOTHSYNC_BUNDLED_MODELS", str(shipped))
     monkeypatch.setattr(models, "_download_beat_model", lambda: pytest.fail("downloaded"))
     models.ensure_beat_model()
     assert (models.models_dir() / "torch" / "hub" / "checkpoints" / "beat.ckpt").read_bytes() == b"w"
@@ -79,13 +79,13 @@ def test_ensure_copies_the_apps_own_weights_instead_of_downloading(home, tmp_pat
 def test_the_stem_model_is_never_taken_from_the_app(home, tmp_path_factory, monkeypatch):
     """Even an older app's bundle with Demucs weights and a .demucs.ready marker in it: the stem model
     comes from stem_model (its own checked download), not from the bundle."""
-    from setcut.analysis import stem_model
+    from boothsync.analysis import stem_model
 
     shipped = tmp_path_factory.mktemp("shipped")
     (shipped / "hf").mkdir()
     (shipped / "hf" / "w.bin").write_text("x")
     (shipped / ".demucs.ready").write_text("ok")
-    monkeypatch.setenv("SETCUT_BUNDLED_MODELS", str(shipped))
+    monkeypatch.setenv("BOOTHSYNC_BUNDLED_MODELS", str(shipped))
     calls = []
     monkeypatch.setattr(stem_model, "ensure", lambda on_progress=None: calls.append(on_progress))
     progress = lambda f, m: None  # noqa: E731

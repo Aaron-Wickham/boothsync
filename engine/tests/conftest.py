@@ -185,62 +185,65 @@ def video_factory(tmp_path):
     return _make
 
 
-# The user's real app dir. Tests must never write here (the project registry
-# lives at app_dir()/projects.json); see _isolated_home and the session guard.
-_REAL_HOME = Path.home() / ".setcut"
-_REAL_REGISTRY = _REAL_HOME / "projects.json"
+# The user's real app dirs (~/.setcut before the rename). Tests must never write there (the project
+# registry lives at app_dir()/projects.json); see _isolated_home and the session guard.
+_REAL_HOME = Path.home() / ".boothsync"
+_REAL_HOMES = (_REAL_HOME, Path.home() / ".setcut")
 
 
 def _registry_stamp():
-    try:
-        st = _REAL_REGISTRY.stat()
-    except FileNotFoundError:
-        return None
-    return (st.st_mtime_ns, st.st_size)
+    stamps = []
+    for home in _REAL_HOMES:
+        try:
+            st = (home / "projects.json").stat()
+            stamps.append((st.st_mtime_ns, st.st_size))
+        except FileNotFoundError:
+            stamps.append(None)
+    return stamps
 
 
 def pytest_sessionstart(session):
-    session.config._setcut_registry_stamp = _registry_stamp()
+    session.config._boothsync_registry_stamp = _registry_stamp()
 
 
 def pytest_sessionfinish(session, exitstatus):
-    before = getattr(session.config, "_setcut_registry_stamp", None)
+    before = getattr(session.config, "_boothsync_registry_stamp", None)
     if _registry_stamp() != before:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
         tr = session.config.pluginmanager.get_plugin("terminalreporter")
         if tr is not None:
-            tr.write_line(f"FAILED: the test run changed the real {_REAL_REGISTRY}", red=True)
+            tr.write_line(f"FAILED: the test run changed a real projects.json in {' or '.join(map(str, _REAL_HOMES))}", red=True)
 
 
 @pytest.fixture(autouse=True)
 def _isolated_home(request, tmp_path, monkeypatch):
-    """Every test gets its own SETCUT_HOME, so nothing reaches the real ~/.setcut.
+    """Every test gets its own BOOTHSYNC_HOME, so nothing reaches the real ~/.boothsync.
 
     Slow (real-model) tests keep the real home: they need the cached model weights.
     """
     if request.node.get_closest_marker("slow"):
         return
-    monkeypatch.setenv("SETCUT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("BOOTHSYNC_HOME", str(tmp_path / "home"))
 
 
 @pytest.fixture(autouse=True)
 def _no_auto_update(monkeypatch):
     """Edits are brought up to date on read in the app (edit_service._keep_current); tests of the
-    stale state keep it off. Tests of the auto-update set SETCUT_AUTO_UPDATE=1 themselves."""
-    monkeypatch.setenv("SETCUT_AUTO_UPDATE", "0")
+    stale state keep it off. Tests of the auto-update set BOOTHSYNC_AUTO_UPDATE=1 themselves."""
+    monkeypatch.setenv("BOOTHSYNC_AUTO_UPDATE", "0")
 
 
 @pytest.fixture(autouse=True)
 def _no_auto_people(monkeypatch):
     """Finding people is queued after every proxy in the app (services._video_after_proxy); tests that
-    count or wait on jobs keep it off. Tests of it set SETCUT_AUTO_PEOPLE=1 themselves."""
-    monkeypatch.setenv("SETCUT_AUTO_PEOPLE", "0")
+    count or wait on jobs keep it off. Tests of it set BOOTHSYNC_AUTO_PEOPLE=1 themselves."""
+    monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "0")
 
 
 def pytest_collection_modifyitems(config, items):
-    if os.environ.get("SETCUT_SLOW_TESTS") == "1":
+    if os.environ.get("BOOTHSYNC_SLOW_TESTS") == "1":
         return
-    skip = pytest.mark.skip(reason="slow: set SETCUT_SLOW_TESTS=1")
+    skip = pytest.mark.skip(reason="slow: set BOOTHSYNC_SLOW_TESTS=1")
     for item in items:
         if "slow" in item.keywords:
             item.add_marker(skip)
@@ -326,9 +329,9 @@ def make_drum_loop(
 
 def empty_analysis_steps():
     """Analysis steps that load no model and read no audio: an empty analysis, instantly."""
-    from setcut.analysis import pipeline, stems
-    from setcut.analysis.beats import RawBeats
-    from setcut.analysis.grid import ENV_SR
+    from boothsync.analysis import pipeline, stems
+    from boothsync.analysis.beats import RawBeats
+    from boothsync.analysis.grid import ENV_SR
 
     return pipeline.Steps(
         track_beats=lambda master, project_dir, progress: RawBeats(beats=[], downbeats=[]),
@@ -344,7 +347,7 @@ def empty_analysis_steps():
 @pytest.fixture(autouse=True)
 def _no_real_analysis_models(monkeypatch):
     """Setting a master queues an analyze job; in tests it never runs beat_this / Demucs."""
-    from setcut.analysis import pipeline
+    from boothsync.analysis import pipeline
 
     monkeypatch.setattr(pipeline, "DEFAULT_STEPS", empty_analysis_steps())
 
@@ -354,6 +357,6 @@ def _no_device_warmup(request, monkeypatch):
     """App start warms the torch device in a thread; tests skip that torch import."""
     if request.node.get_closest_marker("slow"):
         return
-    from setcut.analysis import models
+    from boothsync.analysis import models
 
     monkeypatch.setattr(models, "warm_device", lambda: None)

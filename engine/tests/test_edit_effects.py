@@ -8,10 +8,10 @@ import time
 import pytest
 from test_edit_cadence import P, make
 
-from setcut.analysis.features import BarFeatures
-from setcut.edit.effects import effects_hash, place_effects, setting_at
-from setcut.edit.models import Edit, Shot
-from setcut.project.models import EffectSetting, EffectSettings, PartEffects
+from boothsync.analysis.features import BarFeatures
+from boothsync.edit.effects import effects_hash, place_effects, setting_at
+from boothsync.edit.models import Edit, Shot
+from boothsync.project.models import EffectSetting, EffectSettings, PartEffects
 
 
 def bars_for(nbeats, kick=0.9, low=()):
@@ -384,7 +384,7 @@ def test_placement_yields_motion_only_and_the_hash_is_v5():
 
 
 def _hash_with_salt(salt, a, bars, f, shots):
-    import setcut.edit.effects as m
+    import boothsync.edit.effects as m
     src = hashlib.sha256
     class H:
         def __init__(self): self.h = src(); self.first = True
@@ -410,8 +410,8 @@ def test_motion_events_for_a_whole_set_fixture_are_unchanged():
 
 # ---------------------------------------------------------------- Phase 4c: the Motion ladder
 
-from setcut.edit.effects import LONG_MAX, REF_BEATS, motion_at  # noqa: E402
-from setcut.project.models import SongEffects  # noqa: E402
+from boothsync.edit.effects import LONG_MAX, REF_BEATS, motion_at  # noqa: E402
+from boothsync.project.models import SongEffects  # noqa: E402
 
 
 def z_by_start(out):

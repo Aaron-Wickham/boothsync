@@ -1,8 +1,8 @@
-"""Never a black screen: setcut.edit.picture hands dark stretches over, or holds a frame."""
+"""Never a black screen: boothsync.edit.picture hands dark stretches over, or holds a frame."""
 import pytest
 
-from setcut.edit.models import Shot
-from setcut.edit.picture import HOLD_BACK, ensure_picture
+from boothsync.edit.models import Shot
+from boothsync.edit.picture import HOLD_BACK, ensure_picture
 
 OWNER = {"a1": "a", "a2": "a", "b1": "b", "c1": "c"}
 

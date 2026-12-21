@@ -3,7 +3,7 @@
  * action id here; most press the key the screens already answer (one way to do each thing), the
  * rest are done here or by the screen that registered them (useMenuHandler). The page reports what
  * is open and selected (useMenuState), and the menu greys out what doesn't apply and names Undo.
- * In a browser (no window.multicut) all of this is inert.
+ * In a browser (no window.boothsync) all of this is inert.
  */
 import { useEffect, useRef } from "react";
 import { desktop } from "./desktop";

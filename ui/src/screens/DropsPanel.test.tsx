@@ -60,7 +60,7 @@ let emit: (e: EngineEvent) => void = () => {};
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
-  localStorage.setItem("setcut:tour:drops", "1"); // the tour has its own tests below
+  localStorage.setItem("boothsync:tour:drops", "1"); // the tour has its own tests below
   seeStepTours(); // the Cuts, Motion and Clips tours too (TimelineScreen.test)
   vi.mocked(subscribe).mockImplementation((cb: (e: EngineEvent) => void) => {
     emit = cb;
@@ -601,7 +601,7 @@ describe("Drops strip and tour", () => {
   });
 
   it("the tour opens once on a first visit (the question, Play through, Missed one?, the strip) and is in Help", async () => {
-    localStorage.removeItem("setcut:tour:drops");
+    localStorage.removeItem("boothsync:tour:drops");
     renderScreen();
     const first = await screen.findByRole("dialog", { name: "Is it a drop?" });
     expect(first).toHaveTextContent("1 of 4");
@@ -610,7 +610,7 @@ describe("Drops strip and tour", () => {
       expect(await screen.findByRole("dialog", { name })).toBeInTheDocument();
     }
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
-    expect(localStorage.getItem("setcut:tour:drops")).not.toBeNull();
+    expect(localStorage.getItem("boothsync:tour:drops")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Show the Drops tour" }));
     expect(await screen.findByRole("dialog", { name: "Is it a drop?" })).toBeInTheDocument();
@@ -641,7 +641,7 @@ describe("Drops panel: how big, how it was found, and the place kept", () => {
     await loaded();
     fireEvent.click(card("0:13:30"));
     await waitFor(() => expect(openAt()).toBe("Is the drop at 0:13:30 a drop?"));
-    expect(JSON.parse(localStorage.getItem("setcut:drops-walk:p1")!)).toMatchObject({ at: 810 });
+    expect(JSON.parse(localStorage.getItem("boothsync:drops-walk:p1")!)).toMatchObject({ at: 810 });
     v.unmount();
     // a reload (or coming back from Cuts): the panel opens where it was, not on the first unchecked drop
     renderScreen();
@@ -649,6 +649,6 @@ describe("Drops panel: how big, how it was found, and the place kept", () => {
     await waitFor(() => expect(openAt()).toBe("Is the drop at 0:13:30 a drop?"));
     const { forgetProject } = await import("../lib/storage");
     forgetProject("p1");
-    expect(localStorage.getItem("setcut:drops-walk:p1")).toBeNull();
+    expect(localStorage.getItem("boothsync:drops-walk:p1")).toBeNull();
   });
 });

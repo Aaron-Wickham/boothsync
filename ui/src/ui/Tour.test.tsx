@@ -48,7 +48,7 @@ describe("Tour", () => {
     expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Skip tour" }));
     expect(screen.queryByText("Step 2 of 2")).toBeNull();
-    expect(localStorage.getItem("setcut:tour:t1")).not.toBeNull();
+    expect(localStorage.getItem("boothsync:tour:t1")).not.toBeNull();
     unmount();
     render(<Host />);
     expect(screen.queryByText("Step 1 of 2")).toBeNull();
@@ -58,7 +58,7 @@ describe("Tour", () => {
     expect(screen.getByRole("button", { name: "Next" })).not.toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByText("Step 1 of 2")).toBeNull();
-    expect(localStorage.getItem("setcut:tour:t1")).not.toBeNull();
+    expect(localStorage.getItem("boothsync:tour:t1")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Replay" }));
     expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
   });

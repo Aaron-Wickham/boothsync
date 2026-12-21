@@ -144,7 +144,7 @@ export function useProgramEffects(fx: ProgramFx, enabled: boolean, program: Prog
 
 // ---- the Effects in preview switch: app-wide, stored in this browser, not undoable (Task 0 spec) ----
 
-export const FX_PREVIEW_KEY = "setcut:fx-preview";
+export const FX_PREVIEW_KEY = "boothsync:fx-preview";
 
 const listeners = new Set<() => void>();
 let memory: "on" | "off" | null = null; // when localStorage is blocked

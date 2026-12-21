@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import pytest
 
-from setcut.api import export as export_api
-from setcut.colour_match import CameraMatch
-from setcut.export.timeline import Lumetri
+from boothsync.api import export as export_api
+from boothsync.colour_match import CameraMatch
+from boothsync.export.timeline import Lumetri
 
 from test_api import client, media  # noqa: F401
 from test_api_analysis import fake  # noqa: F401
@@ -93,7 +93,7 @@ def test_custom_crowd_uses_the_sliders_db(client, rig, monkeypatch):
 def test_crowd_level_ignores_stretches_that_cant_be_measured(monkeypatch):
     """The crowd's gain was the median of three stretches with 0 dB standing in wherever the room
     camera wasn't recording: a camera that died early read (-8, 0, 0) and came out 8 dB too loud."""
-    from setcut.project.models import Project
+    from boothsync.project.models import Project
     from datetime import datetime, timezone
 
     seen = iter([-8.0, -8.5, -7.5, None, None, None, None, None, None])

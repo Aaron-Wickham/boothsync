@@ -11,7 +11,7 @@ const { spawnSync } = require("node:child_process");
 const { feedFor, checksumLine, sha256File } = require("../scripts/write-feed.js");
 
 function fakeDmg(t, bytes = crypto.randomBytes(3 * 1024 * 1024 + 17)) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "multicut-feed-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boothsync-feed-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "BoothSync-0.1.70-arm64.dmg");
   fs.writeFileSync(file, bytes);

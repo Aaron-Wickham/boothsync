@@ -14,18 +14,18 @@ afterEach(() => {
 describe("storage that a drag writes (U5)", () => {
   it("a drag's sixty writes a second are one write, of the last value, once it settles", () => {
     const set = vi.spyOn(Storage.prototype, "setItem");
-    for (let w = 300; w < 360; w++) writeSoon("multicut:layout:cuts", { sideW: w });
+    for (let w = 300; w < 360; w++) writeSoon("boothsync:layout:cuts", { sideW: w });
     expect(set).not.toHaveBeenCalled();
-    expect(readStored("multicut:layout:cuts")).toEqual({ sideW: 359 }); // read back at once all the same
+    expect(readStored("boothsync:layout:cuts")).toEqual({ sideW: 359 }); // read back at once all the same
     vi.advanceTimersByTime(SETTLE_MS);
     expect(set).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(localStorage.getItem("multicut:layout:cuts")!)).toEqual({ sideW: 359 });
+    expect(JSON.parse(localStorage.getItem("boothsync:layout:cuts")!)).toEqual({ sideW: 359 });
   });
 
   it("a value still waiting is written when the page is hidden or closed", () => {
-    writeSoon("multicut:lanes", { scale: 1.2 });
+    writeSoon("boothsync:lanes", { scale: 1.2 });
     window.dispatchEvent(new Event("pagehide"));
-    expect(JSON.parse(localStorage.getItem("multicut:lanes")!)).toEqual({ scale: 1.2 });
+    expect(JSON.parse(localStorage.getItem("boothsync:lanes")!)).toEqual({ scale: 1.2 });
   });
 
   it("a click writes at once and wins over a waiting value", () => {
@@ -53,13 +53,13 @@ describe("forgetProject", () => {
       localStorage.setItem(`${p}p1`, "1");
       localStorage.setItem(`${p}p2`, "1");
     }
-    localStorage.setItem("multicut:lanes", "{}");
+    localStorage.setItem("boothsync:lanes", "{}");
     forgetProject("p1");
     for (const p of PROJECT_KEYS) {
       expect(localStorage.getItem(`${p}p1`)).toBeNull();
       expect(localStorage.getItem(`${p}p2`)).toBe("1");
     }
-    expect(localStorage.getItem("multicut:lanes")).toBe("{}");
+    expect(localStorage.getItem("boothsync:lanes")).toBe("{}");
   });
 
   it("covers the keys the screens write per project", async () => {
@@ -67,7 +67,7 @@ describe("forgetProject", () => {
     const fs = await import("node:fs");
     const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), "utf8");
     const sources = ["../screens/TimelineScreen.tsx", "../screens/ImportScreen.tsx", "../components/CameraCard.tsx"].map(read).join("\n");
-    const found = [...sources.matchAll(/`((?:setcut|multicut):[a-z-]+:)\$\{projectId\}`/g)].map((m) => m[1]);
+    const found = [...sources.matchAll(/`(boothsync:[a-z-]+:)\$\{projectId\}`/g)].map((m) => m[1]);
     expect(found.length).toBeGreaterThan(0);
     for (const k of found) expect(PROJECT_KEYS).toContain(k);
   });

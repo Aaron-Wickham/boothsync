@@ -514,10 +514,10 @@ describe("remove, locate and open a project folder", () => {
     );
   }
   const asApp = () => {
-    window.multicut = { isApp: true, version: () => Promise.resolve("1.0.0"), pick: vi.fn(), pathForFile: () => "", notify: () => Promise.resolve() };
+    window.boothsync = { isApp: true, version: () => Promise.resolve("1.0.0"), pick: vi.fn(), pathForFile: () => "", notify: () => Promise.resolve() };
   };
   afterEach(() => {
-    delete window.multicut;
+    delete window.boothsync;
   });
   const menuOf = async (name: string) => {
     const card = (await screen.findByText(name, { selector: ".card-name" })).closest(".card") as HTMLElement;

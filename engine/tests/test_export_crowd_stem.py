@@ -8,11 +8,11 @@ import pytest
 import soundfile as sf
 
 from conftest import make_wav
-from setcut.export import crowd_stem
-from setcut.export.crowd_stem import Bed, bed_stretches, edge_gain, ensure_stem, render_stem
-from setcut.media.audio_clip import soft_limit
-from setcut.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
-from setcut.sync.service import to_recording
+from boothsync.export import crowd_stem
+from boothsync.export.crowd_stem import Bed, bed_stretches, edge_gain, ensure_stem, render_stem
+from boothsync.media.audio_clip import soft_limit
+from boothsync.project.models import Camera, Fps, MediaInfo, Project, ProjectSettings, Recording, SyncResult
+from boothsync.sync.service import to_recording
 
 SR = 48000
 
@@ -32,7 +32,7 @@ def _rec(rid, files):
 
 
 def _sync(offset, drift=0.0):
-    # confirmed (decision_rev): a recording under 5 s is in the crowd sound only once confirmed (setcut.edit.guard)
+    # confirmed (decision_rev): a recording under 5 s is in the crowd sound only once confirmed (boothsync.edit.guard)
     return SyncResult(offset_s=offset, drift_ppm=drift, confidence=0.9, status="ok", decision_rev=1)
 
 

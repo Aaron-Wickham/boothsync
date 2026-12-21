@@ -514,7 +514,7 @@ describe("review fixes", () => {
   });
 
   it("turns the monitor vertical (Program) while a clip is open, and gives the cameras back after", async () => {
-    localStorage.setItem("setcut:view:p1", "cameras");
+    localStorage.setItem("boothsync:view:p1", "cameras");
     renderAt();
     await panel();
     expect(await screen.findByRole("region", { name: "Program" })).toBeInTheDocument();
@@ -524,6 +524,6 @@ describe("review fixes", () => {
     key("Escape");
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips"));
     expect(await screen.findByRole("region", { name: "Cameras" })).toBeInTheDocument();
-    expect(localStorage.getItem("setcut:view:p1")).toBe("cameras");
+    expect(localStorage.getItem("boothsync:view:p1")).toBe("cameras");
   });
 });
