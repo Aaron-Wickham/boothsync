@@ -431,7 +431,7 @@ describe("plain words", () => {
     // never synced and nothing running: Sync all is the strip's action
     expect(syncStrip({ ...z, notSynced: 2 })).toEqual({ title: "2 recordings not synced yet", body: "Sync all to start.", action: "sync", enabled: false, reason: "2 recordings not synced yet." });
     // never synced but out of reach: no block, the soft gate
-    // with nothing left to listen to, the strip's Continue is the amber (still through the soft gate)
+    // with nothing left to listen to, the strip's Continue is the accent (still through the soft gate)
     expect(syncStrip({ ...z, unreachable: 1 })).toEqual({
       title: "1 recording can't sync",
       body: "Its drive is offline or it has no files. Reconnect it on Import, or continue without it.",

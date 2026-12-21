@@ -117,7 +117,7 @@ const part = (name: RegExp) => within(screen.getByTestId("parts-row")).getByRole
 const radio = (p: ReturnType<typeof within>, group: string, name: string) => within(p.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
 
 describe("Cuts panel: whole set", () => {
-  it("opens on the whole set: Energy, the mix, Section types and Re-roll all; the strip keeps the one amber", async () => {
+  it("opens on the whole set: Energy, the mix, Section types and Re-roll all; the strip keeps the one accent", async () => {
     renderScreen();
     const p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set"]);
@@ -129,7 +129,7 @@ describe("Cuts panel: whole set", () => {
     // the section types are tiles: a short name and value, the full line as each one's name
     const tiles = within(p.getByRole("list", { name: "Cut about every (beats)" })).getAllByRole("button");
     expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 8 beats", "All mixes · every 16 beats"]);
-    // on Auto a row says so; a row with its own setting gets the amber dot and a reset beside it
+    // on Auto a row says so; a row with its own setting gets the accent dot and a reset beside it
     expect(tiles.map((b) => b.textContent)).toEqual(["Intro16 · Auto", "Groove8 · Auto", "Build16→2 · Auto", "Drop8 · Auto", "Mix16 · Auto"]);
     // one quiet footer: cuts and median length; the liveliness score is its tooltip and for screen readers, never a bare number on screen
     const foot = p.getByText(/^\d+ cuts? · median \d+ beats/);
@@ -137,7 +137,7 @@ describe("Cuts panel: whole set", () => {
     expect(within(foot).getByText(/liveliness \d+ of 100/)).toHaveClass("sr-only");
     expect(p.queryByText(/How much moves on screen/)).toBeNull();
     expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
-    // the panel has no amber of its own while an edit is ready: the strip's ▶ Watch Drop is it
+    // the panel has no accent of its own while an edit is ready: the strip's ▶ Watch Drop is it
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
@@ -350,7 +350,7 @@ describe("Cuts panel: a song and a section", () => {
     expect(current(p)).toHaveTextContent("All drops");
   });
 
-  it("a section with its own setting carries the amber dot", async () => {
+  it("a section with its own setting carries the accent dot", async () => {
     a.getEdit.mockResolvedValue(mkView({ ...base, part_overrides: [{ t: 410, rate: 4 }] }));
     renderScreen();
     await shotButtons();

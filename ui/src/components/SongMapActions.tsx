@@ -35,7 +35,7 @@ export interface EditCtx {
   clip?: ClipUi;
   /** the playhead now */
   now: () => number;
-  /** off the Drops step: the screen has its own amber, so Make it a drop is a plain button */
+  /** off the Drops step: the screen has its own accent, so Make it a drop is a plain button */
   quiet?: boolean;
 }
 

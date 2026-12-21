@@ -90,7 +90,7 @@ export type ClipsStripState = { kind: "no-analysis" } | { kind: "empty" } | { ki
 
 const LIST_BODY = "Each clip is its own vertical edit: changing a clip never changes your full set.";
 
-/** The strip's title and line; `link` is a step to offer. Never an amber button: the panel holds the one. */
+/** The strip's title and line; `link` is a step to offer. Never an accent button: the panel holds the one. */
 export function clipsStrip(s: ClipsStripState): { title: string; body: string; link?: "drops" } {
   switch (s.kind) {
     case "no-analysis":

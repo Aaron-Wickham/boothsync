@@ -64,7 +64,7 @@ interface Props {
   onBack?: () => void;
   /** possible song changes in the summary: hear one, start a song there, or say it isn't one (null: read-only) */
   songMaybe?: SongMaybeActions | null;
-  /** the step panel beside it holds the screen's one amber: Re-run analysis is a plain button then */
+  /** the step panel beside it holds the screen's one accent: Re-run analysis is a plain button then */
   quiet?: boolean;
 }
 
@@ -428,8 +428,8 @@ function Footer({ a }: { a: AnalysisData }) {
 }
 
 /**
- * The panel shows an amber of its own: Re-run analysis (cancelled, or stale with no job running) or Make it a drop
- * (a possible drop selected). The strip above then holds its amber back (one per state).
+ * The panel shows an accent of its own: Re-run analysis (cancelled, or stale with no job running) or Make it a drop
+ * (a possible drop selected). The strip above then holds its accent back (one per state).
  */
 export function sidePrimary(state: MapState, job: Job | null, selection: Resolved | null): boolean {
   if (state.loadFailed) return false;

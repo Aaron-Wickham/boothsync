@@ -42,7 +42,7 @@ interface Props {
 /**
  * The Motion row, under the Cuts row (spec §5.3): each cut's Motion as a wedge (zooming in grows across
  * the cut, zooming out shrinks), its height the zoom size. Hover or focus says what it zooms and where
- * that comes from; a click selects the cut; a cut with its own Motion carries the amber dot.
+ * that comes from; a click selects the cut; a cut with its own Motion carries the accent dot.
  */
 function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek, overlay }: Props) {
   const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit, cams), [shots, view, widthPx, fx, data, edit, cams]);

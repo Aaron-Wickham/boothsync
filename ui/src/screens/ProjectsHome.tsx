@@ -274,7 +274,7 @@ export default function ProjectsHome() {
       <nav className="home-rail" aria-label="Projects home">
         <button
           ref={newBtn}
-          // plain: with no projects the empty card holds the one amber New project
+          // plain: with no projects the empty card holds the one accent New project
           className="btn lg rail-new"
           disabled={lost}
           aria-describedby={lost ? reasonId : undefined}

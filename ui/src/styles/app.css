@@ -309,7 +309,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .waveform { position: relative; height: var(--wave-h); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; transition: opacity var(--t-fast); }
 .waveform.dim { opacity: var(--disabled-opacity); }
 .waveform canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.waveform .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); }
+.waveform .playhead { position: absolute; top: 0; bottom: 0; width: var(--playhead-w); transform: translateX(-50%); background: var(--accent); box-shadow: 0 0 0 var(--playhead-ring) var(--bg); }
 .legend { font-size: var(--fs-sm); margin-top: var(--sp-1); flex-wrap: wrap; }
 .audition, .nudge, .actions { flex-wrap: wrap; }
 .offset-input { width: var(--offset-input-w); }
@@ -462,10 +462,11 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   font-size: var(--fs-xs); line-height: 1.4; white-space: nowrap;
 }
 .tl-drag-guide.to-left .tl-drag-guide-time { left: auto; right: 6px; }
-.tl-playhead { position: absolute; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); background: var(--accent); pointer-events: none; z-index: var(--z-5); }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: var(--playhead-w); transform: translateX(-50%); background: var(--accent); box-shadow: 0 0 0 var(--playhead-ring) var(--bg); pointer-events: none; z-index: var(--z-5); }
 .tl-playhead::before {
   content: ""; position: absolute; top: 0; left: 50%; width: var(--playhead-head); height: var(--playhead-head);
   transform: translateX(-50%); background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%);
+  filter: drop-shadow(0 0 var(--playhead-ring) var(--bg));
 }
 .sk-tile { aspect-ratio: 16 / 9; }
 .sk-tc { width: var(--time-input-w); height: var(--sp-4); }
@@ -797,10 +798,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .clips-note, .clips-left-out { font-size: var(--fs-xs); margin: 0; }
 .clips-left-out { padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .clips-foot .export-go { width: 100%; }
-/* one clip open: the Length rows and the Cuts › / Motion › lines (no amber here: Export this clip holds it) */
+/* one clip open: the Length rows and the Cuts › / Motion › lines (no accent here: Export this clip holds it) */
 .clip-section { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .clip-ladder-toggle { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); padding-left: 0; height: auto; min-height: var(--ctl-h); flex-wrap: wrap; text-align: left; }
-/* the vertical monitor: the 16:9 picture dimmed around the lit 9:16 window (text-coloured, never amber); it never zooms */
+/* the vertical monitor: the 16:9 picture dimmed around the lit 9:16 window (text-coloured, never accent); it never zooms */
 .vertical-window { grid-area: 1 / 1; position: relative; aspect-ratio: 16 / 9; min-width: 0; overflow: hidden; border-radius: var(--r-sm); cursor: ew-resize; touch-action: none; user-select: none; }
 .vertical-window.off { cursor: default; }
 .vw-dim { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--bg) 72%, transparent); pointer-events: none; }
@@ -902,7 +903,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .drops-summary { margin-top: var(--sp-1); padding-left: 0; }
 
 /* ---- Cuts panel: the editing ladder (Phase 4b) ---- */
-/* the current crumb is outlined, not filled: the strip's ▶ Watch Drop (or Generate / Update edit) stays the one amber */
+/* the current crumb is outlined, not filled: the strip's ▶ Watch Drop (or Generate / Update edit) stays the one accent */
 .cuts-ladder .ladder-pill[aria-current="true"] { background: transparent; border-color: var(--accent); color: var(--text); font-weight: 600; }
 .cuts-head .term { font-size: var(--fs-sm); }
 .cuts-level { border-top: 1px solid var(--border); padding-top: var(--sp-3); }
@@ -952,8 +953,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .export-error p { margin: 0; }
 .export-error pre { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); color: var(--text-muted); }
 
-/* Export step: the Start and End handles over every row under the ruler. Text-coloured, never amber
-   (the playhead and the Export button are the amber); greyed outside them; the fades as soft ramps. */
+/* Export step: the Start and End handles over every row under the ruler. Text-coloured, never accent
+   (the playhead and the Export button are the accent); greyed outside them; the fades as soft ramps. */
 .export-handles { position: absolute; top: var(--ruler-h); right: 0; bottom: 0; left: 0; z-index: var(--z-5); pointer-events: none; }
 .export-outside { position: absolute; top: 0; bottom: 0; background: var(--outside-export); }
 .export-ramp { position: absolute; top: 0; bottom: 0; }
@@ -1005,7 +1006,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .colour-cam { gap: var(--sp-2); min-height: var(--ctl-h); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .colour-cam + .colour-cam { border-top: 1px solid var(--border); }
 .colour-cam-name { width: 72px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Compare cameras: the 16 measured moments as a strip of small pictures; the lit one has the selection's amber edge */
+/* Compare cameras: the 16 measured moments as a strip of small pictures; the lit one has the selection's accent edge */
 .colour-moments { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-1); }
 .colour-moment { aspect-ratio: 16 / 9; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--text-muted); border: 1px solid var(--control-edge); border-radius: var(--r-sm); font-size: var(--fs-xs); cursor: pointer; }
 .colour-moment img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1026,7 +1027,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .home-rail { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--sp-4); border-right: 1px solid var(--border); background: var(--surface); position: sticky; top: var(--appbar-h); height: calc(100dvh - var(--appbar-h)); }
 .rail-new { display: flex; align-items: center; width: 100%; justify-content: flex-start; gap: var(--sp-2); }
 .rail-new kbd { margin-left: auto; }
-/* a keycap on an amber button reads in the button's own ink (the default dark cap vanished on amber) */
+/* a keycap on an accent button reads in the button's own ink (the default dark cap vanished on accent) */
 .btn.primary kbd, .rail-new.primary kbd { background: color-mix(in oklab, var(--accent-ink) 12%, transparent); border-color: color-mix(in oklab, var(--accent-ink) 30%, transparent); color: var(--accent-ink); }
 /* on a plain or ghost button the cap keeps the button's text colour, so it stays readable (and dims with it when disabled) */
 .btn:not(.primary) kbd { color: inherit; }
@@ -1060,7 +1061,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .thumb.none { background: radial-gradient(120% 90% at 50% 110%, color-mix(in oklab, var(--accent) 16%, var(--surface-2)), var(--surface-2) 60%); }
 .thumb-time { position: absolute; right: var(--sp-2); bottom: var(--sp-2); padding: 1px var(--sp-2); border-radius: var(--r-sm); background: color-mix(in srgb, var(--bg) 72%, transparent); font-size: var(--fs-xs); color: var(--text); }
 
-/* the set at a glance: songs along the music, drops as amber ticks */
+/* the set at a glance: songs along the music, drops as accent ticks */
 .set-strip { position: relative; height: 10px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
 .set-strip .song { position: absolute; top: 0; bottom: 0; background: color-mix(in oklab, var(--text-muted) 34%, var(--surface-3)); }
 .set-strip .song.alt { background: color-mix(in oklab, var(--text-muted) 20%, var(--surface-3)); }
@@ -1454,7 +1455,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .ws-divider { position: relative; flex: none; touch-action: none; border-radius: var(--r-sm); outline: none; }
 .ws-divider-v { width: var(--sp-3); align-self: stretch; cursor: col-resize; }
 .ws-divider-h { flex: 1; height: var(--sp-3); cursor: row-resize; }
-/* the line: a hairline at rest, amber on hover, solid amber while dragged */
+/* the line: a hairline at rest, accent on hover, solid accent while dragged */
 .ws-divider::after { content: ""; position: absolute; background: var(--border); transition: background var(--t-fast), opacity var(--t-fast); }
 .ws-divider-v::after { inset: 0 calc(50% - 0.5px); }
 .ws-divider-h::after { inset: calc(50% - 0.5px) 0; }
@@ -1464,7 +1465,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .ws-divider-v:hover::after, .ws-divider-v:focus-visible::after { inset: 0 calc(50% - 1px); }
 .ws-divider-h:hover::after, .ws-divider-h:focus-visible::after { inset: calc(50% - 1px) 0; }
 .ws-divider[data-dragging]::after { background: var(--accent); }
-/* the grip: a small pill in the middle, dotted; quiet at rest, ringed in amber on hover, filled while dragged */
+/* the grip: a small pill in the middle, dotted; quiet at rest, ringed in accent on hover, filled while dragged */
 .ws-grip {
   position: absolute; z-index: var(--z-1); left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: var(--r-pill);
   background-color: var(--surface-3); border: 1px solid var(--border-strong);

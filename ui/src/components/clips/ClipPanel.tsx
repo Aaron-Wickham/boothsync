@@ -1,7 +1,7 @@
 /**
  * One clip open (/p/:id/clips/:clipId, spec §5.2, mockup P6ClipOpen): ‹ All clips, the clip's name and
  * "0:42 · 24 bars · drop at 0:03", its Length on the beat, and its own Cuts and Motion (the ladder, trimmed
- * for clips), and Framing; then the fade out, the amber Export this clip (off with its reason shown while the clip
+ * for clips), and Framing; then the fade out, the accent Export this clip (off with its reason shown while the clip
  * can't go) and a plain Export all clips (N), and what the export saved.
  */
 import { presetName } from "../../lib/motionPresets";
@@ -40,7 +40,7 @@ interface Props {
   projectId: string;
   /** the clip bank: the fade out, and which clips Export all takes */
   hook: ClipsHook;
-  /** another panel on screen holds the amber: Export this clip goes plain */
+  /** another panel on screen holds the accent: Export this clip goes plain */
   quiet?: boolean;
   clip: Clip | null;
   /** the clip bank's state: a failed read shows the list's notice, never "gone" */

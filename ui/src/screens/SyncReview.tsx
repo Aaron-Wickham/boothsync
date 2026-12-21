@@ -156,7 +156,7 @@ export default function SyncReview() {
     return st === "manual_required" ? "offset" : st === "failed" ? "failed" : "listen";
   };
   // blocked (running or reachable never-synced) > soft gate > go. While attention > 0 the strip has no primary:
-  // the inspector's Accept (or, after an accept, its "Next to review") is the amber one.
+  // the inspector's Accept (or, after an accept, its "Next to review") is the accent one.
   const continueMode: "gate" | "blocked" | "go" = !step.enabled ? "blocked" : gateRows.length > 0 ? "gate" : "go";
   const anyResult = rows.some((r) => project.sync[r.recording.id]);
 

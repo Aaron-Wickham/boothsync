@@ -1,7 +1,7 @@
 /**
  * One clip open (spec §5.2): its Start and End handles over every row under the ruler, greyed outside
  * them, and each drop inside labelled with where it lands ("Drop at 0:03"). The Export step's handles
- * are the pattern (ExportHandles): text-coloured, never amber. A drag snaps to beats (⇧: whole bars);
+ * are the pattern (ExportHandles): text-coloured, never accent. A drag snaps to beats (⇧: whole bars);
  * focused, ← → move a handle one beat and ⇧ one bar. Each move is one `set_span` (one undo step).
  */
 import { useEdgeDrag } from "../../lib/edgeDrag";

@@ -130,7 +130,7 @@ describe("one clip open", () => {
     expect(screen.getByText("This clip’s Motion")).toBeInTheDocument();
     expect(within(await screen.findByTestId("clip-handles")).getByText("Drop at 0:04")).toBeInTheDocument();
     expect(await screen.findByText("End · 0:42 · 21 bars")).toBeInTheDocument();
-    // the clip panel's one amber is Export this clip
+    // the clip panel's one accent is Export this clip
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["Export this clip"]);
   });
 

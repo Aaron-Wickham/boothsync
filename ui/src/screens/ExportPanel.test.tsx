@@ -1,6 +1,6 @@
 /**
  * The Export step's panel (Premiere export, Task 7): Start and end, Room sound with Hear it, Check the fades,
- * Fade lengths, and the one amber Export button with its result. The engine is a small fake: the settings live
+ * Fade lengths, and the one accent Export button with its result. The engine is a small fake: the settings live
  * in `state`, and each answer clamps them the way the engine does (limits from the picture and the room camera).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -268,11 +268,11 @@ describe("Export panel: check the fades", () => {
 });
 
 describe("Export panel: export", () => {
-  it("Export to Premiere is the panel's one amber button", async () => {
+  it("Export to Premiere is the panel's one accent button", async () => {
     await mount();
-    const amber = panel().querySelectorAll(".btn.primary");
-    expect(amber).toHaveLength(1);
-    expect(amber[0]).toHaveTextContent("Export to Premiere");
+    const accent = panel().querySelectorAll(".btn.primary");
+    expect(accent).toHaveLength(1);
+    expect(accent[0]).toHaveTextContent("Export to Premiere");
   });
 
   const ANSWER = {
@@ -293,7 +293,7 @@ describe("Export panel: export", () => {
   /** the facts list as "label: value" lines */
   const facts = (box: HTMLElement) => [...box.querySelectorAll(".fact")].map((f) => `${f.querySelector("dt")!.textContent}: ${[...f.querySelectorAll("dd")].map((d) => d.textContent).join(" ")}`);
 
-  it("with Premiere on this Mac: ✓ Exported, the file, Open in Premiere (the one amber), Show in Finder, the facts and a toast", async () => {
+  it("with Premiere on this Mac: ✓ Exported, the file, Open in Premiere (the one accent), Show in Finder, the facts and a toast", async () => {
     const box = await exportNow();
     expect(within(box).getByRole("status")).toHaveTextContent("✓ Exported");
     expect(within(box).getByRole("status")).toHaveClass("ok-text");
@@ -308,11 +308,11 @@ describe("Export panel: export", () => {
     expect(box).not.toHaveTextContent("File › Import");
     expect(within(panel()).getByText("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBeInTheDocument();
     expect(await screen.findByText("Exported: SET 012 full set 2026-11-18 2140.xml")).toBeInTheDocument();
-    // Export again goes plain: the panel's one amber is Open in Premiere
+    // Export again goes plain: the panel's one accent is Open in Premiere
     expect(within(panel()).getByRole("button", { name: "Export again" })).not.toHaveClass("primary");
-    const amber = panel().querySelectorAll(".btn.primary");
-    expect(amber).toHaveLength(1);
-    expect(amber[0]).toBe(open);
+    const accent = panel().querySelectorAll(".btn.primary");
+    expect(accent).toHaveLength(1);
+    expect(accent[0]).toBe(open);
   });
 
   it("Open in Premiere asks the engine to open the file; Show in Finder reveals it", async () => {
@@ -332,7 +332,7 @@ describe("Export panel: export", () => {
     expect(within(box).getByRole("button", { name: "Show in Finder" })).toHaveClass("primary");
   });
 
-  it("without Premiere: ✓ Exported, the file, Show in Finder is the one amber, and how to import it on the editing Mac", async () => {
+  it("without Premiere: ✓ Exported, the file, Show in Finder is the one accent, and how to import it on the editing Mac", async () => {
     a.getPremiere.mockResolvedValue({ installed: false, name: null });
     const box = await exportNow();
     expect(within(box).getByRole("status")).toHaveTextContent("✓ Exported");
@@ -342,9 +342,9 @@ describe("Export panel: export", () => {
     expect(finder).toHaveClass("primary");
     expect(box).toHaveTextContent("On the editing Mac: Premiere › File › Import, then pick this file.");
     expect(box.querySelector(".facts")).toBeNull();
-    const amber = panel().querySelectorAll(".btn.primary");
-    expect(amber).toHaveLength(1);
-    expect(amber[0]).toBe(finder);
+    const accent = panel().querySelectorAll(".btn.primary");
+    expect(accent).toHaveLength(1);
+    expect(accent[0]).toBe(finder);
     fireEvent.click(finder);
     expect(a.revealExport).toHaveBeenCalledWith("p1", FILE);
   });
@@ -626,12 +626,12 @@ describe("Export panel: YouTube chapters", () => {
     expect(within(box).queryByRole("button", { name: "Copy YouTube chapters" })).toBeNull();
   });
 
-  it("Copy is not amber: the panel still has one primary", async () => {
+  it("Copy is not accent: the panel still has one primary", async () => {
     await mountChapters();
     expect(within(section()).getByRole("button", { name: "Copy" })).not.toHaveClass("primary");
-    const amber = panel().querySelectorAll(".btn.primary");
-    expect(amber).toHaveLength(1);
-    expect(amber[0]).toHaveTextContent("Export to Premiere");
+    const accent = panel().querySelectorAll(".btn.primary");
+    expect(accent).toHaveLength(1);
+    expect(accent[0]).toHaveTextContent("Export to Premiere");
   });
 });
 

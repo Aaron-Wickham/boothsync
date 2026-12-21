@@ -144,7 +144,7 @@ export function MixChoice({
  */
 /**
  * "Cut every" as rows, one per section type: a row on Auto reads plainly ("16 · Auto"); a row with its own setting
- * gets the amber dot and a reset button beside it. The row opens that section type's level.
+ * gets the accent dot and a reset button beside it. The row opens that section type's level.
  */
 export function KindTiles({ id, title, tiles, onOpen, onReset, disabled }: { id: string; title: string; tiles: { kind: PartKind; name: string; value: string; label: string; own: boolean }[]; onOpen: (k: PartKind) => void; onReset?: (k: PartKind) => void; disabled?: boolean }) {
   return (

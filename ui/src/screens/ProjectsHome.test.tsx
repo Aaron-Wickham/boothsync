@@ -97,7 +97,7 @@ describe("ago and clock", () => {
 });
 
 describe("ProjectsHome", () => {
-  it("puts the newest-edited project in Continue, with one amber button to its next step", async () => {
+  it("puts the newest-edited project in Continue, with one accent button to its next step", async () => {
     listProjects.mockResolvedValue([
       summary({ id: "old", name: "Basement", created_at: "2026-11-18T09:00:00", home: home({ modified_at: "2026-11-01T09:00:00Z" }) }),
       summary({ id: "new", name: "Warehouse set", created_at: "2026-10-01T09:00:00", camera_count: 2, home: home() }),
@@ -188,7 +188,7 @@ describe("ProjectsHome", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
   });
 
-  it("a first launch (no projects): the welcome, with Choose set folder as the one amber", async () => {
+  it("a first launch (no projects): the welcome, with Choose set folder as the one accent", async () => {
     listProjects.mockResolvedValue([]);
     renderHome();
     expect(await screen.findByRole("heading", { name: "Make your first edit" })).toBeInTheDocument();

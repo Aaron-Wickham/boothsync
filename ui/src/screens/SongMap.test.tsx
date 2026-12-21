@@ -188,12 +188,12 @@ describe("Song map: selection", () => {
     expect(side()).toHaveTextContent("Only the kick comes back.");
     expect(side()).toHaveTextContent("Confidence: medium.");
     expect(side()).toHaveTextContent("Not used for cuts until you make it a drop.");
-    // on Cuts the step has its own amber: Make it a drop is a plain button here (amber only on Drops)
+    // on Cuts the step has its own accent: Make it a drop is a plain button here (accent only on Drops)
     expect(within(side()).getByRole("button", { name: "Make it a drop" })).not.toHaveClass("primary");
     expect(a.getAnalysis).toHaveBeenCalledTimes(1);
   });
 
-  it("a possible drop picked on Drops stays there: going to Cuts clears it, so Cuts keeps one amber", async () => {
+  it("a possible drop picked on Drops stays there: going to Cuts clears it, so Cuts keeps one accent", async () => {
     render(
       <MemoryRouter initialEntries={["/p/p1/drops"]}>
         <App />
@@ -460,7 +460,7 @@ describe("Song map: analysis states", () => {
     await waitFor(() => expect(a.reanalyze).toHaveBeenCalledWith("p1"));
   });
 
-  it("one amber per screen: on Cuts with no edit yet, Generate edit is the amber and Re-run analysis is plain", async () => {
+  it("one accent per screen: on Cuts with no edit yet, Generate edit is the accent and Re-run analysis is plain", async () => {
     a.getProject.mockResolvedValue(withMaster({ cameras: [cam("Cam 1", [rec("r1", { duration_s: 300 })], "c1")], sync: { r1: { ...sync("ok"), offset_s: -100 } } }));
     a.getEdit.mockResolvedValue({ status: "none", edit: null, settings: { energy: 1, ratios: {}, part_overrides: [], kind_overrides: {}, song_overrides: [] }, effects: { motion: { on: true, intensity: 50 }, parts: [], kinds: {}, songs: [] }, footage: {}, blocked_reason: null, warning: null } as never);
     view({ ...ready(), status: "stale" });

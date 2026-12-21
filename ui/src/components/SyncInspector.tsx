@@ -570,7 +570,7 @@ export default function SyncInspector(props: Props) {
   const warnReason = openWarn(sync);
   const acceptedView = stored === "ok" && !!sync?.pre_accept;
   const canUndo = acceptedView && !busyQueue && !locked;
-  // a synced row points on: amber "Next to review", or Continue when it would go straight on
+  // a synced row points on: accent "Next to review", or Continue when it would go straight on
   const showNext = (stored === "ok" || stored === "manual") && !failedJob && !lineUpShown;
   const details: [string, string][] = [
     ...(fitted && sync ? detailsRows(sync, rec.duration_s, fps) : stored === "manual" ? [["In numbers", `offset ${offsetText(effective)}`] as [string, string]] : []),
@@ -699,7 +699,7 @@ export default function SyncInspector(props: Props) {
                 {failedJob.error && <pre className="mono">{failedJob.error}</pre>}
               </details>
             </div>
-            {/* the row's one amber action, unless its old result can still be accepted */}
+            {/* the row's one accent action, unless its old result can still be accepted */}
             <button type="button" className={stored === "needs_review" || lineUpShown ? "btn" : "btn primary"} disabled={readOnly || rerunning || !!rerunOffline} onClick={() => void rerun()}>
               {rerunning ? "Starting…" : "Try again"}
             </button>

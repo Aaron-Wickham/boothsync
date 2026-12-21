@@ -620,7 +620,7 @@ function DropsPanel(props: Props) {
                       <div className="drop-card-acts" role="group" aria-label={`Is ${fmtShort(sg.t)} a drop?`}>
                         <span className="drop-card-q">Is this a drop?</span>
                         <span className="drop-card-answer">
-                          {/* plain: once every drop is checked, the strip's Continue to Cuts is the one amber */}
+                          {/* plain: once every drop is checked, the strip's Continue to Cuts is the one accent */}
                           <Button size="sm" disabled={locked} onClick={() => add(sg)}>
                             Add it <KeyHint keys="Y" />
                           </Button>

@@ -3,7 +3,7 @@
  * camera on screen "· for every clip", Fixed | Follow the DJ, and ◀ ▶ around a strip of the whole 16:9
  * picture with the window marked. At a cut, "This cut" with its own framing and "↺ Back to GOPRO 1's".
  * Follow before the camera's footage has been looked through offers the people job, and says the clip is
- * framed Fixed until then. Nothing here is amber.
+ * framed Fixed until then. Nothing here is accent.
  */
 import { useId } from "react";
 import type { Framing } from "../../api/types";

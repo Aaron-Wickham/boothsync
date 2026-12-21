@@ -161,7 +161,7 @@ const openKind = async (name: RegExp) => {
 };
 
 describe("Motion panel: whole set", () => {
-  it("opens on the whole set: Motion presets, the zoom line, section type tiles, the eye; no new-project button and no amber of its own", async () => {
+  it("opens on the whole set: Motion presets, the zoom line, section type tiles, the eye; no new-project button and no accent of its own", async () => {
     renderScreen();
     const p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set"]);
@@ -416,7 +416,7 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     expect(a.patchEffects).not.toHaveBeenCalled();
     expect(await p.findByText("Custom for Cut 3 · Whole set: Medium")).toBeInTheDocument();
     expect(state.shots[2]).toMatchObject({ locked: true, motion: ON(25) });
-    // the amber dot on the cut
+    // the accent dot on the cut
     const lane = await editLane();
     await waitFor(() => expect(within(lane).getByRole("button", { name: /^Cut 3,.*has its own setting/ })).toBeInTheDocument());
 

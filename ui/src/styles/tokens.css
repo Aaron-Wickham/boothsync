@@ -14,8 +14,9 @@
   --text: #F2F2F0;
   --text-muted: #A1A1A8;
 
-  --accent: #FFB23E;
-  --accent-ink: #1A1000;
+  /* black and white (Synced Up's brand): the accent is the light text colour, and what is on it is the background */
+  --accent: #F2F2F0;
+  --accent-ink: #070708;
   --danger: #ff6b6b;
 
   --st-ok: #5fd38d;
@@ -115,7 +116,10 @@
   /* a dimmed row's content graphics (never its text: dimmed head text turns --text-muted instead) */
   --row-dim-opacity: 0.6;
   --status-edge: 3px;
-  --playhead-head: 9px;
+  --playhead-head: 13px;
+  /* the playhead is as white as the drop lines: wider, with a ring of background round it, so it reads on top of them */
+  --playhead-w: 2px;
+  --playhead-ring: 1px;
   --song-row-h: 24px;
   --part-row-h: 32px;
   --drop-line: 2px;
