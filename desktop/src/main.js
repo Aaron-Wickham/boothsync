@@ -243,7 +243,7 @@ async function reveal(what) {
   else shell.showItemInFolder(p.folder);
 }
 
-const RELEASES_PAGE = "https://github.com/Aaron-Wickham/multicut-releases/releases";
+const RELEASES_PAGE = "https://github.com/Aaron-Wickham/boothsync-releases/releases";
 
 /** This version's notes: the same ones as its release on GitHub (the auto-release writes whatsnew.json into each build). */
 async function whatsNew(parent = win) {

@@ -21,7 +21,7 @@ const DESKTOP = path.join(__dirname, "..");
 const REPO = path.join(DESKTOP, "..");
 const DATA = path.join(__dirname, "licences");
 const PAGES = { site: path.join(REPO, "site", "licences.html"), app: path.join(DESKTOP, "src", "about", "licences.html") };
-const ISSUES = "https://github.com/Aaron-Wickham/multicut-releases/issues";
+const ISSUES = "https://github.com/Aaron-Wickham/boothsync-releases/issues";
 
 const read = (...p) => fs.readFileSync(path.join(...p), "utf8");
 const readJson = (...p) => JSON.parse(read(...p));
@@ -210,7 +210,7 @@ function render(model, page) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Licences · BoothSync</title>
-<link rel="canonical" href="https://aaron-wickham.github.io/multicut-releases/licences.html">
+<link rel="canonical" href="https://aaron-wickham.github.io/boothsync-releases/licences.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 ${GENERATED}

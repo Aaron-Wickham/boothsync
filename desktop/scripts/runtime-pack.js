@@ -21,7 +21,7 @@ const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
 const { sha256File } = require("./write-feed");
 
-const RELEASES = "https://github.com/Aaron-Wickham/multicut-releases/releases/download/";
+const RELEASES = "https://github.com/Aaron-Wickham/boothsync-releases/releases/download/";
 const DESKTOP = path.join(__dirname, "..");
 const REPO = path.join(DESKTOP, "..");
 const ENGINE_INPUTS = ["engine/src", "engine/packaging", "engine/pyproject.toml", "engine/uv.lock"];

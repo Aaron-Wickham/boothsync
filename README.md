@@ -8,7 +8,7 @@
 <p align="center"><b>Multicam DJ sets, cut on every drop.</b></p>
 
 <p align="center">
-  <a href="https://github.com/Aaron-Wickham/multicut-releases/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Aaron-Wickham/multicut-releases?label=download&color=FFB23E&labelColor=070708"></a>
+  <a href="https://github.com/Aaron-Wickham/boothsync-releases/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Aaron-Wickham/boothsync-releases?label=download&color=FFB23E&labelColor=070708"></a>
   <img alt="macOS 13+ on Apple silicon" src="https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20silicon-070708">
 </p>
 
@@ -16,7 +16,7 @@ BoothSync is a Mac app for one job: editing a DJ set filmed on several cameras. 
 
 <p align="center"><img src="site/shots/cameras.jpg" alt="BoothSync on a real set: both cameras side by side on the same moment, the song map with every drop, and the cut on one timeline." width="880"></p>
 
-**Website:** https://aaron-wickham.github.io/multicut-releases/
+**Website:** https://aaron-wickham.github.io/boothsync-releases/
 
 ## Built for multicam DJ sets
 
@@ -29,7 +29,7 @@ General video editors treat a DJ set like any long recording. BoothSync is built
 
 ## Download
 
-**[Download the latest BoothSync](https://aaron-wickham.github.io/multicut-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/multicut-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
+**[Download the latest BoothSync](https://aaron-wickham.github.io/boothsync-releases/)** (a `.dmg`, about 520 MB; [every release](https://github.com/Aaron-Wickham/boothsync-releases/releases)). Drag BoothSync to Applications and open it. The first time you open each version, macOS says it can't check the app (it isn't signed with Apple yet): System Settings › Privacy & Security › Open Anyway. BoothSync tells you when a newer version is out. The first analysis downloads the stem model (84 MB) once, so it needs the internet that one time; your footage never leaves the Mac.
 
 Needs a Mac with Apple silicon (M1 or newer) on macOS 13 or later, and Premiere Pro to finish the edit.
 
@@ -107,7 +107,7 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 
 ## Releases
 
-`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [multicut-releases](https://github.com/Aaron-Wickham/multicut-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
+`main` is released by itself, at most once a day: a Mac set up with `npm run setup-auto-release` runs the engine, UI and desktop tests on a clean copy of `main`, builds the installer, numbered `0.1.<commits on main>`, starts its frozen engine once to check it, and publishes it to [boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases/releases), where the app's update check looks. Merges within a day of the last release go out together (the app isn't signed yet, so every update asks its users to allow it once). That Mac's own BoothSync runs from a clean copy of `main` and updates itself once it's closed. Details: [desktop/README.md](desktop/README.md#main-released-once-a-day-the-auto-release).
 
 ## Project layout
 
@@ -116,7 +116,7 @@ BoothSync was called SetCut. The older `SETCUT_*` names of these variables still
 | `engine/` | Python engine (FastAPI) and its tests; package `boothsync` |
 | `ui/` | React UI (Vite, TypeScript), built to `ui/dist` and served by the engine |
 | `desktop/` | Electron app, installer build and the auto-release ([README](desktop/README.md)) |
-| `site/` | The public download page (https://aaron-wickham.github.io/multicut-releases/), published by each release |
+| `site/` | The public download page (https://aaron-wickham.github.io/boothsync-releases/), published by each release |
 | `scripts/` | `setup.sh`, `start.sh` |
 | `docs/` | Brand kit, verification log, design specs and plans ([index](docs/README.md)) |
 | `DESIGN.md` | The design system: tokens, components, copy rules |

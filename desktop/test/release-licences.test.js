@@ -134,7 +134,7 @@ test("what no lock file names is there too: the LGPL parts with a source offer, 
     assert.match(html, /<span class="what">Python 3\.\d+<\/span>/, page);
     assert.match(html, /id="source-offer"/, page);
     assert.match(html, /we will send the source code of the exact versions in your copy/, page);
-    assert.match(html, /multicut-releases\/issues/, page);
+    assert.match(html, /boothsync-releases\/issues/, page);
     assert.match(html, /--disable-autodetect/, `${page}: FFmpeg's configure flags`);
     assert.match(html, /beat_this, checkpoint final0/, page);
     assert.match(html, /beat_this, checkpoint final0[\s\S]{0,200}included in BoothSync[\s\S]{0,200}weights under the MIT licence/, page);
@@ -163,7 +163,7 @@ test("both pages are what the generator writes now (run `npm run licences` after
 
 test("the app's page links nowhere (its window can't open addresses); the website's does", () => {
   assert.ok(!pages.app.includes("<a "), "no links in the app's page");
-  assert.match(pages.site, /<a href="https:\/\/github\.com\/Aaron-Wickham\/multicut-releases\/issues">/);
+  assert.match(pages.site, /<a href="https:\/\/github\.com\/Aaron-Wickham\/boothsync-releases\/issues">/);
   assert.match(pages.app, /default-src 'none'/);
 });
 

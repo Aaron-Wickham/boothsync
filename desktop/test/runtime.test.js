@@ -14,7 +14,7 @@ const rt = require("../src/runtime.js");
 const packer = require("../scripts/runtime-pack.js");
 
 const KEY = "0123456789abcdef";
-const URL_OF = (key) => `https://github.com/Aaron-Wickham/multicut-releases/releases/download/runtime-${key}/boothsync-runtime-${key}.tar.gz`;
+const URL_OF = (key) => `https://github.com/Aaron-Wickham/boothsync-releases/releases/download/runtime-${key}/boothsync-runtime-${key}.tar.gz`;
 const tmp = (t, name) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), `boothsync-${name}-`));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));

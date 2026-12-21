@@ -169,7 +169,7 @@ it but `/api/health`, so no other program or website on the Mac can drive or rea
 
 1. **The installer**, at most once a day: a clean copy of main (`~/.multicut/build`) is tested, builds
    the `.dmg`, numbered `0.1.<commits on main>`, and publishes it with `latest.json` as a release of the
-   public repo [Aaron-Wickham/multicut-releases](https://github.com/Aaron-Wickham/multicut-releases)
+   public repo [Aaron-Wickham/boothsync-releases](https://github.com/Aaron-Wickham/boothsync-releases)
    (installers only; the source stays private). Every shared copy's update check reads
    `releases/latest/download/latest.json` there (package.json `"updateFeed"`).
 2. **This Mac's BoothSync**, on every merge: `~/Applications/BoothSync.app` runs from `~/.multicut/app`,
@@ -205,7 +205,7 @@ lines, written for the people using BoothSync, else its title. For a commit push
 message's `Release note:` lines, else its first line. `**Release note:** …` and `- Release note: …` read
 the same. `Release note: none` leaves out a change nobody using the app would notice (docs, tooling).
 When GitHub can't be asked for a pull request's description, its title is not used (it could be a
-"none" change). The same notes go on the release in multicut-releases, in `latest.json` (the update
+"none" change). The same notes go on the release in boothsync-releases, in `latest.json` (the update
 prompt), on a matching release in this repo (same version, tagged on the commit it was built from,
 linking the download) and into the build as `src/whatsnew.json`, the app's Help › What's New. The
 committed `whatsnew.json` is only what a copy run from source shows.
@@ -234,14 +234,18 @@ Releases are made by the auto-release (above). By hand, the same steps:
 ```bash
 MULTICUT_VERSION=0.1.60 npm run dist       # dist/BoothSync-0.1.60-arm64.dmg
 MULTICUT_VERSION=0.1.60 npm run feed -- https://github.com/Aaron-Wickham/multicut-releases/releases/download/v0.1.60/ "What's new"
-gh release create v0.1.60 --repo Aaron-Wickham/multicut-releases dist/BoothSync-0.1.60-arm64.dmg dist/latest.json
+gh release create v0.1.60 --repo Aaron-Wickham/boothsync-releases dist/BoothSync-0.1.60-arm64.dmg dist/latest.json
 ```
+
+The feed's download link keeps the old repo name, `multicut-releases`, which GitHub redirects to
+`boothsync-releases`: copies from before 0.1.510 accept only that name. Never make a repo called
+`multicut` or `multicut-releases`: it would end the redirect, and older copies would stop finding updates.
 
 Copies built before `"updateFeed"` was set (0.1.0) never check.
 
 ## The website
 
-`site/` is BoothSync's public website, **https://aaron-wickham.github.io/multicut-releases/**: what BoothSync
+`site/` is BoothSync's public website, **https://aaron-wickham.github.io/boothsync-releases/**: what BoothSync
 does for multicam DJ sets, how, the seven steps, and the download. `index.html`, `site.css`, `site.js`,
 `licences.html`, the icon and Inter's files; nothing loads from anywhere else (no fonts, scripts or
 trackers from other sites, and a strict content security policy).
