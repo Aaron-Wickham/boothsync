@@ -9,12 +9,11 @@ describe("Logo", () => {
     expect(svg).toHaveAttribute("height", "22");
   });
 
-  it("colours the mark with the accent token and the wordmark with the text token", () => {
+  it("draws the mark and the word in the text token: the brand is black and white", () => {
     const { container } = render(<Logo />);
-    const groups = container.querySelectorAll("g");
-    expect(groups).toHaveLength(2);
-    expect((groups[0] as SVGGElement).style.fill).toBe("var(--accent)");
-    expect((groups[1] as SVGGElement).style.fill).toBe("var(--text)");
+    const outer = container.querySelector("svg > g") as SVGGElement;
+    expect(outer.style.fill).toBe("var(--text)");
+    expect(outer.querySelectorAll(":scope > g")).toHaveLength(2); // the mark, then the word
   });
 
   it("renders only the mark for variant=mark", () => {
@@ -22,6 +21,6 @@ describe("Logo", () => {
     expect(screen.getByRole("img", { name: "BoothSync" })).toHaveAttribute("height", "16");
     const groups = container.querySelectorAll("g");
     expect(groups).toHaveLength(1);
-    expect((groups[0] as SVGGElement).style.fill).toBe("var(--accent)");
+    expect((groups[0] as SVGGElement).style.fill).toBe("var(--text)");
   });
 });

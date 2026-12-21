@@ -1,6 +1,6 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-horizontal-amber.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-horizontal-white.svg">
     <img src="docs/brand/lockup-horizontal-black.svg" alt="BoothSync" width="300">
   </picture>
 </p>
