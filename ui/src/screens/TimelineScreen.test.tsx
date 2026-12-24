@@ -1765,9 +1765,10 @@ describe("Timeline: the workspace (resize, fold, move, layouts)", () => {
     expect(screen.getByRole("button", { name: "Show Cuts" })).toBeInTheDocument();
     fireEvent.click(pick.getByRole("radio", { name: "Timeline" }));
     expect(await screen.findByRole("region", { name: "Edit controls" })).toBeInTheDocument();
-    expect(tlScreen().style.getPropertyValue("--program-max-h")).toBe("180px");
+    const rows = () => document.querySelector<HTMLElement>(".tl-work")!.style.gridTemplateRows;
+    expect(rows()).toContain("180px"); // the picture's row is that tall; the timeline takes the rest
     fireEvent.click(pick.getByRole("radio", { name: "Edit" }));
-    expect(tlScreen().style.getPropertyValue("--program-max-h")).toBe("");
+    expect(rows()).not.toContain("180px");
     pick = within(screen.getByRole("dialog", { name: "Layout" }));
     fireEvent.click(pick.getByRole("button", { name: "Reset layout" }));
     expect(pick.getByRole("radio", { name: "Edit" })).toHaveAttribute("aria-checked", "true");

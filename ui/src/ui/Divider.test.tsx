@@ -56,4 +56,40 @@ describe("Divider", () => {
     fireEvent.doubleClick(d);
     expect(onReset).toHaveBeenCalled();
   });
+
+  it("with onDrag, a drag is live and onChange gets the final size once, on release", () => {
+    const onChange = vi.fn();
+    const onDrag = vi.fn();
+    render(<Divider orientation="horizontal" label="Video height" value={300} min={140} max={600} onChange={onChange} onDrag={onDrag} />);
+    const d = screen.getByRole("separator");
+    fireEvent.pointerDown(d, { button: 0, clientY: 400, pointerId: 1 });
+    fireEvent.pointerMove(d, { clientY: 430, pointerId: 1 });
+    fireEvent.pointerMove(d, { clientY: 460, pointerId: 1 });
+    expect(onDrag.mock.calls.map((c) => c[0])).toEqual([330, 360]);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(d, { pointerId: 1 });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(360);
+  });
+
+  it("a press without a move changes nothing", () => {
+    const onChange = vi.fn();
+    render(<Divider orientation="vertical" label="W" value={320} min={240} max={560} onChange={onChange} onDrag={vi.fn()} />);
+    const d = screen.getByRole("separator");
+    fireEvent.pointerDown(d, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerUp(d, { pointerId: 1 });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("measure gives the real size and limit a drag starts from", () => {
+    const onChange = vi.fn();
+    // the stored value is only a default (140); on the page the area is 400 tall and may grow to 450
+    render(<Divider orientation="horizontal" label="H" value={140} min={140} max={2000} measure={() => ({ value: 400, max: 450 })} onChange={onChange} />);
+    const d = screen.getByRole("separator");
+    fireEvent.pointerDown(d, { button: 0, clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(d, { clientY: 490, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(390);
+    fireEvent.pointerMove(d, { clientY: 700, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(450);
+  });
 });

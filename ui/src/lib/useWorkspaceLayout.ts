@@ -29,12 +29,14 @@ export interface WorkspaceLayout {
 /** What My layout restores (a hand-made arrangement, without its preset name). */
 export type Arrangement = Omit<WorkspaceLayout, "preset">;
 
-export const SIDE_W = { min: 240, max: 560, def: 320 };
+export const SIDE_W = { min: 240, max: 720, def: 320 };
 export const VIDEO_H = { min: 140 };
+/** The picture and timeline column keeps at least this width beside a wide panel. */
+export const MAIN_MIN_W = 480;
 /** The timeline keeps at least this much height under a tall picture. */
-export const TIMELINE_MIN_H = 200;
+export const TIMELINE_MIN_H = 132;
 /** The chrome around the picture and timeline (app bar, strip, transport, gaps), for the picture's upper limit. */
-const CHROME_H = 300;
+const CHROME_H = 200;
 /** Timeline: a short picture so the lanes get the room. */
 export const TIMELINE_PRESET_H = 180;
 

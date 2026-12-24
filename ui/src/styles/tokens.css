@@ -125,6 +125,8 @@
   --drop-line: 2px;
   --side-w: 320px;
   --side-min-h: 360px;
+  /* the timeline steps' workspace never gets shorter than this; a smaller window scrolls */
+  --ws-min-h: 520px;
 
   --r-sm: 6px;
   --r-md: 10px;

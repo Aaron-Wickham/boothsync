@@ -62,7 +62,7 @@ import { LayoutPicker, SideRail, SideSlot, VideoRail } from "../components/Works
 import { Divider } from "../ui/Divider";
 import { EdgeDragContext } from "../lib/edgeDrag";
 import { DENSITY, densityOf, useLaneSizes } from "../lib/laneSizes";
-import { SIDE_W, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
+import { MAIN_MIN_W, SIDE_W, TIMELINE_MIN_H, VIDEO_H, useWorkspaceLayout, videoMax } from "../lib/useWorkspaceLayout";
 import { useSongMapEditing } from "../lib/useSongMapEditing";
 import VideoGrid, { type VideoEvents } from "../components/VideoGrid";
 import { failedSyncTargets } from "../lib/attention";
@@ -2108,6 +2108,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   }, [L.sideCollapsed]);
   const attention = L.sideCollapsed && foldedAs.current !== null && stackName !== "" && stackName !== foldedAs.current;
   const screenRef = useRef<HTMLDivElement>(null);
+  const workRef = useRef<HTMLDivElement>(null);
   const sideDivider = (key: string) => (
     <Divider
       key={key}
@@ -2118,44 +2119,38 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       max={SIDE_W.max}
       sign={onLeft ? 1 : -1}
       onChange={ws.setSideW}
+      onDrag={(w) => screenRef.current?.style.setProperty("--side-w", `${w}px`)}
+      measure={() => {
+        const work = workRef.current;
+        const slot = work?.querySelector<HTMLElement>(":scope > .ws-side-slot");
+        // not laid out (a test, a hidden window): the stored width and its own limits stand
+        return work && slot && slot.offsetWidth > 0 ? { value: slot.offsetWidth, max: Math.min(SIDE_W.max, work.clientWidth - MAIN_MIN_W) } : null;
+      }}
       onReset={() => ws.setSideW(SIDE_W.def)}
     />
   );
-  /** [main, divider, panel] (or [main, rail]), mirrored when the panels sit on the left */
-  // `main` carries its own key: the timeline and the picture never remount when a panel comes, goes or moves
-  const cells = (main: ReactNode, name: string, panel: ReactNode, dividerKey: string): { cols: string; gap: string | undefined; nodes: ReactNode[] } => {
-    const sideCol = L.sideCollapsed ? "var(--rail-w)" : "var(--side-w)";
+  /** the main column's parts, then the divider and the panel (or its rail): the grid's areas place them */
+  // every part carries its own key: the timeline and the picture never remount when a panel comes, goes or moves
+  const cells = (main: ReactNode, name: string, panel: ReactNode, dividerKey: string): ReactNode[] => {
     const nodes = L.sideCollapsed
       ? [main, <SideRail key={`${dividerKey}-rail`} name={name} side={L.side} attention={attention} onOpen={() => ws.setSideCollapsed(false)} />]
       : [
           main,
           sideDivider(dividerKey),
-          <SideSlot key={`${dividerKey}-slot`} name={name} side={L.side} onCollapse={() => ws.setSideCollapsed(true)} onMove={ws.setSide} screenRef={screenRef}>
+          <SideSlot key={`${dividerKey}-slot`} name={name} side={L.side} width={L.sideW} onCollapse={() => ws.setSideCollapsed(true)} onMove={ws.setSide} screenRef={workRef}>
             {panel}
           </SideSlot>,
         ];
-    if (onLeft) nodes.reverse();
-    const cols = L.sideCollapsed ? (onLeft ? `${sideCol} minmax(0, 1fr)` : `minmax(0, 1fr) ${sideCol}`) : onLeft ? `${sideCol} auto minmax(0, 1fr)` : `minmax(0, 1fr) auto ${sideCol}`;
-    return { cols, gap: L.sideCollapsed ? undefined : "0", nodes };
+    // on the left the panel also comes first in the page, so Tab reaches things in the order they are seen
+    return onLeft ? nodes.reverse() : nodes;
   };
-  // the picture's measured height, for its divider's value while it follows the step's default
   const videoBox = useRef<HTMLDivElement>(null);
-  const [videoMeasured, setVideoMeasured] = useState(360);
-  const hasLanes = lanes.length > 0;
-  useEffect(() => {
-    const el = videoBox.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      const h = el.getBoundingClientRect().height;
-      if (h > 0) setVideoMeasured(Math.round(h));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [hasLanes, L.videoCollapsed]);
-  const screenStyle = {
-    "--side-w": `${L.sideW}px`,
-    ...(L.videoH !== null ? { "--program-max-h": `${L.videoH}px`, "--grid-max-h": `${L.videoH}px` } : {}),
-  } as React.CSSProperties;
+  const screenStyle = { "--side-w": `${L.sideW}px` } as React.CSSProperties;
+  const hasPicture = lanes.length > 0;
+  /** the picture row: a set height, or (by default) whatever the timeline leaves */
+  const picRow = (h: number | null) => (h !== null ? `minmax(${VIDEO_H.min}px, ${h}px)` : `minmax(${VIDEO_H.min}px, 1fr)`);
+  const rowsFor = (h: number | null) =>
+    `auto ${!hasPicture || L.videoCollapsed ? "auto" : picRow(h)} auto auto ${!hasPicture || L.videoCollapsed || h !== null ? `minmax(${TIMELINE_MIN_H}px, 1fr)` : "auto"}`;
 
 
   // the main column: the picture, the transport and the timeline; keyed, so a panel coming, going or moving never remounts it
@@ -2188,6 +2183,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const mainCol = (
     <div className="tl-main" key="main">
       {/* the step's strip heads the main column, so the panel column beside it starts under the app bar */}
+      <div className="ws-strip">
       {dropsStrip}
       {cutsStrip}
       {motionStrip}
@@ -2203,20 +2199,33 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           </span>
         </div>
       )}
-      {lanes.length > 0 && (
-      <div className={L.videoCollapsed ? "tl-top solo ws-top-folded" : "tl-top solo"} style={L.videoCollapsed ? undefined : { marginBottom: 0 }}>
+      </div>
+      {hasPicture && (
+      <div className={L.videoCollapsed ? "ws-pic ws-top-folded" : "ws-pic"}>
         {[videoEl, ...(L.videoCollapsed ? [<VideoRail key="video-rail" onOpen={() => ws.setVideoCollapsed(false)} />] : [])]}
       </div>
       )}
-      {lanes.length > 0 && !L.videoCollapsed && (
+      {hasPicture && !L.videoCollapsed && (
         <div className="ws-hrow">
           <Divider
             orientation="horizontal"
             label="Video height"
-            value={L.videoH ?? videoMeasured}
+            value={L.videoH ?? VIDEO_H.min}
             min={VIDEO_H.min}
             max={videoMax()}
             onChange={ws.setVideoH}
+            onDrag={(h) => {
+              const work = workRef.current;
+              if (!work) return;
+              // the picture's height is the user's from the first pixel: the timeline's default cap goes
+              delete work.dataset.auto;
+              work.style.setProperty("grid-template-rows", rowsFor(h));
+            }}
+            measure={() => {
+              const pic = videoBox.current?.parentElement;
+              const tl = workRef.current?.querySelector<HTMLElement>(".ws-tl");
+              return pic && tl && pic.offsetHeight > 0 ? { value: pic.offsetHeight, max: pic.offsetHeight + tl.offsetHeight - TIMELINE_MIN_H } : null;
+            }}
             onReset={() => ws.setVideoH(null)}
           />
           <button type="button" className="ws-collapse ws-collapse-video" aria-expanded={true} aria-label="Collapse video" title="Collapse video" onClick={() => ws.setVideoCollapsed(true)}>
@@ -2224,6 +2233,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           </button>
         </div>
       )}
+      <div className="ws-trans">
       <TransportLive
         playhead={playhead}
         songAt={songLengthAt}
@@ -2249,7 +2259,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         layout={lanes.length > 0 ? <LayoutPicker ws={ws} /> : undefined}
         laneDensity={{ value: densityOf(laneSizes.sizes.scale), onChange: (d) => laneSizes.setScale(DENSITY[d]) }}
       />
-      {timelineEl}
+      </div>
+      <div className="ws-tl">{timelineEl}</div>
+      <div className="ws-extras">
       {mapUi.dialog}
       <UnlockDialog actions={actions} />
       {shotMenu && (
@@ -2267,13 +2279,16 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onClose={() => setCamPop(null)}
         />
       )}
+      </div>
     </div>
   );
   const sideCells = bodySide
     ? // always the stack, keyed by panel: the step's panel never remounts when the song map's comes or goes under it
       cells(mainCol, stackName, <div className="tl-side-stack" data-count={sideStack.length}>{sideStack.map((x) => <Fragment key={x.name}>{x.el}</Fragment>)}</div>, "side")
     : null;
-  const work = sideCells ? { nodes: sideCells.nodes, style: { gridTemplateColumns: sideCells.cols, columnGap: sideCells.gap } } : { nodes: [mainCol], style: undefined };
+  const workNodes = sideCells ?? [mainCol];
+  const panelState = !bodySide ? "none" : L.sideCollapsed ? "rail" : "open";
+  const workStyle: React.CSSProperties = { gridTemplateRows: rowsFor(L.videoH) };
 
   return (
     <EdgeDragContext.Provider value={onEdgeDrag}>
@@ -2314,8 +2329,8 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       )}
 
       {(lanes.length > 0 || master !== "unset") && (
-        <div className={bodySide ? "tl-work" : "tl-work solo"} style={work.style}>
-          {work.nodes}
+        <div ref={workRef} className={bodySide ? "tl-work" : "tl-work solo"} style={workStyle} data-side={L.side} data-panel={panelState} data-auto={hasPicture && !L.videoCollapsed && L.videoH === null ? "" : undefined}>
+          {workNodes}
         </div>
       )}
     </div>

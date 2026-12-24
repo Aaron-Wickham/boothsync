@@ -491,14 +491,37 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* The timeline steps' workspace (audit U14): the picture, the transport and the timeline in one column; the step's
    panel (stacked over the song map's or the cut's when one shows) in the other, the window's height, so its settings
    never squeeze into a box beside the picture. The panel column sticks under the app bar while the page scrolls. */
-.tl-work { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--side-w); align-items: start; }
-.tl-work.solo { grid-template-columns: minmax(0, 1fr); }
-.tl-main { min-width: 0; }
-.tl-work > .ws-side-slot, .tl-work > .ws-rail-side {
-  position: sticky; top: calc(var(--appbar-h) + var(--sp-4));
-  height: calc(100dvh - var(--appbar-h) - 2 * var(--sp-4)); min-height: var(--side-min-h);
+/* The workspace fills the window and never scrolls the page: three areas (the picture, the timeline, one panel)
+   and two dividers. The panel is the window's height on the left or the right; the picture takes what the timeline
+   leaves, or the height its divider was dragged to; the timeline scrolls inside itself when its rows don't fit. */
+.tl-screen { display: flex; flex-direction: column; height: calc(100dvh - var(--appbar-h) - 2 * var(--sp-4)); min-height: var(--ws-min-h); }
+.tl-screen > * { flex: none; }
+.tl-work {
+  flex: 1 1 0; min-height: 0; display: grid; container-type: size;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "strip" "pic" "hdiv" "trans" "tl";
 }
-.tl-work > .ws-divider-v { align-self: stretch; }
+.tl-work[data-panel="open"] { grid-template-columns: minmax(0, 1fr) var(--sp-3) min(var(--side-w), 50vw); grid-template-areas: "strip vdiv side" "pic vdiv side" "hdiv vdiv side" "trans vdiv side" "tl vdiv side"; }
+.tl-work[data-panel="open"][data-side="left"] { grid-template-columns: min(var(--side-w), 50vw) var(--sp-3) minmax(0, 1fr); grid-template-areas: "side vdiv strip" "side vdiv pic" "side vdiv hdiv" "side vdiv trans" "side vdiv tl"; }
+.tl-work[data-panel="rail"] { grid-template-columns: minmax(0, 1fr) var(--rail-w); column-gap: var(--sp-2); grid-template-areas: "strip side" "pic side" "hdiv side" "trans side" "tl side"; }
+.tl-work[data-panel="rail"][data-side="left"] { grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-areas: "side strip" "side pic" "side hdiv" "side trans" "side tl"; }
+.tl-main { display: contents; }
+.ws-strip { grid-area: strip; min-width: 0; }
+.ws-pic { grid-area: pic; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ws-hrow { grid-area: hdiv; }
+.ws-trans { grid-area: trans; min-width: 0; }
+.ws-tl { grid-area: tl; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* by default the timeline shows all its rows, up to half the workspace; the picture gets the rest */
+.tl-work[data-auto] .ws-tl { max-height: 44cqh; }
+.ws-extras { position: fixed; width: 0; height: 0; }
+/* the scrolling boxes hold their own hidden labels (.sr-only is absolute): otherwise one far down a panel makes the page taller than the window */
+.tl-work .tl-side-stack > *, .tl-work .ws-tl, .tl-work .ws-side-slot { position: relative; }
+.tl-work > .ws-side-slot, .tl-work > .ws-rail-side { grid-area: side; min-height: 0; }
+.tl-work > .ws-divider-v { grid-area: vdiv; width: auto; }
+/* the picture fills its area at its own shape: as tall as the area, or as wide, whichever comes first */
+.ws-pic > .ws-video { flex: 1 1 0; min-height: 0; container-type: size; display: grid; align-content: center; --program-max-h: 100cqh; --grid-max-h: 100cqh; }
+.ws-pic .video-grid { margin-bottom: 0; }
+.ws-trans .transport { position: static; margin-bottom: var(--sp-2); }
 /* after an export the hand-off sits under the settings, never over all of them (1100 × 700): it scrolls past 40% */
 .tl-work .export-panel .export-foot-info { max-height: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
 .tl-work .export-panel .export-foot-info + * { margin-top: var(--sp-2); }
@@ -507,10 +530,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* On Drops the picture gives way to the song map and the drop lines, which are the step's work: 576px is the
    chrome under it (app bar, strip, transport, the rows). Set per step, never per selection, so selecting a cut never
    resizes the picture. */
-.tl-screen.tight {
-  --grid-max-h: clamp(200px, calc(100dvh - 576px), 55dvh);
-  --program-max-h: clamp(200px, calc(100dvh - 576px), 45dvh);
-}
+.tl-screen.tight .tl-work[data-auto] .ws-tl { max-height: 56cqh; }
 /* sized by the timeline (never under --side-min-h), scrolls inside itself */
 .tl-side { contain: size; overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; }
 .tl-side .panel-head { flex: none; }
@@ -1456,25 +1476,14 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .ws-divider-v { width: var(--sp-3); align-self: stretch; cursor: col-resize; }
 .ws-divider-h { flex: 1; height: var(--sp-3); cursor: row-resize; }
 /* the line: a hairline at rest, accent on hover, solid accent while dragged */
-.ws-divider::after { content: ""; position: absolute; background: var(--border); transition: background var(--t-fast), opacity var(--t-fast); }
-.ws-divider-v::after { inset: 0 calc(50% - 0.5px); }
-.ws-divider-h::after { inset: calc(50% - 0.5px) 0; }
-.ws-divider:hover::after { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+/* a divider: a wide strip to grab with a short bar in its middle; the bar grows to a full line on hover, focus and drag */
+.ws-divider::after { content: ""; position: absolute; border-radius: var(--r-pill); background: var(--border-strong); transition: inset var(--t-fast), background var(--t-fast); }
+.ws-divider-v::after { inset: calc(50% - 20px) calc(50% - 1.5px); }
+.ws-divider-h::after { inset: calc(50% - 1.5px) calc(50% - 20px); }
+.ws-divider-v:hover::after, .ws-divider-v:focus-visible::after, .ws-divider-v[data-dragging]::after { inset: 0 calc(50% - 1px); background: var(--accent); }
+.ws-divider-h:hover::after, .ws-divider-h:focus-visible::after, .ws-divider-h[data-dragging]::after { inset: calc(50% - 1px) 0; background: var(--accent); }
 .ws-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ws-divider:focus-visible::after { background: var(--accent); }
-.ws-divider-v:hover::after, .ws-divider-v:focus-visible::after { inset: 0 calc(50% - 1px); }
-.ws-divider-h:hover::after, .ws-divider-h:focus-visible::after { inset: calc(50% - 1px) 0; }
-.ws-divider[data-dragging]::after { background: var(--accent); }
-/* the grip: a small pill in the middle, dotted; quiet at rest, ringed in accent on hover, filled while dragged */
-.ws-grip {
-  position: absolute; z-index: var(--z-1); left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: var(--r-pill);
-  background-color: var(--surface-3); border: 1px solid var(--border-strong);
-  background-image: radial-gradient(circle, var(--text-muted) 1px, transparent 1.4px); transition: border-color var(--t-fast), background-color var(--t-fast);
-}
-.ws-divider-v .ws-grip { width: 10px; height: 32px; background-size: 4px 6px; background-position: 1px 1px; }
-.ws-divider-h .ws-grip { width: 32px; height: 10px; background-size: 6px 4px; background-position: 1px 1px; }
-.ws-divider:hover .ws-grip, .ws-divider:focus-visible .ws-grip { border-color: var(--accent); background-image: radial-gradient(circle, var(--text) 1px, transparent 1.4px); }
-.ws-divider[data-dragging] .ws-grip { border-color: var(--accent); background-color: var(--accent); background-image: radial-gradient(circle, var(--accent-ink, #1a1000) 1px, transparent 1.4px); }
+.ws-grip { display: none; }
 .ws-size {
   position: absolute; z-index: var(--z-2); left: 50%; top: 50%; transform: translate(-50%, 28px); padding: 2px 6px; border-radius: var(--r-sm);
   background: var(--bg); border: 1px solid var(--border-strong); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none;
@@ -1482,6 +1491,9 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .ws-divider-h .ws-size { transform: translate(16px, -50%) translateX(16px); }
 body.ws-dragging-x { cursor: col-resize; user-select: none; }
 body.ws-dragging-y { cursor: row-resize; user-select: none; }
+/* while a divider or the panel moves, the pictures and the timeline don't take the pointer or animate behind it */
+body.ws-dragging-x .tl-work > :not(.ws-divider), body.ws-dragging-y .tl-work > :not(.ws-hrow) { pointer-events: none; }
+body.ws-moving { cursor: grabbing; user-select: none; }
 .ws-hrow { position: relative; display: flex; align-items: center; }
 .ws-collapse {
   position: absolute; z-index: var(--z-2); display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
@@ -1496,12 +1508,27 @@ body.ws-dragging-y { cursor: row-resize; user-select: none; }
 .ws-side-slot > .ws-collapse { flex: none; top: var(--sp-3); }
 .ws-side-slot[data-side="right"] > .ws-collapse { left: -14px; }
 .ws-side-slot[data-side="left"] > .ws-collapse { right: -14px; }
+/* the panel's title is its handle: a grip shows it can be picked up */
 .ws-side-slot .panel-head { cursor: grab; }
-.ws-drop-hint {
-  position: fixed; z-index: var(--z-popover); display: grid; place-items: center; pointer-events: none;
-  border: 2px dashed var(--accent); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 8%, transparent);
+.ws-side-slot .panel-head::before {
+  content: ""; flex: none; width: 8px; height: 14px; margin-right: var(--sp-1); opacity: 0.55;
+  background-image: radial-gradient(circle, var(--text-muted) 1px, transparent 1.4px); background-size: 4px 5px;
+  transition: opacity var(--t-fast);
 }
-.ws-drop-hint span { padding: 2px var(--sp-2); border-radius: var(--r-sm); background: var(--surface); font-size: var(--fs-sm); }
+.ws-side-slot .panel-head:hover::before { opacity: 1; }
+.ws-side-slot.ws-lifted > :not(.ws-move) { opacity: 0.45; }
+.ws-move { position: fixed; inset: 0; z-index: var(--z-popover); pointer-events: none; flex: none; }
+.ws-zone {
+  position: fixed; display: grid; place-items: center; border: 1px dashed var(--border-strong); border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text-muted);
+  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
+}
+.ws-zone.on { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.ws-zone span { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--border-strong); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+.ws-ghost {
+  position: fixed; transform: translate(12px, 12px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-sm); white-space: nowrap;
+  background: var(--surface-3); border: 1px solid var(--accent); color: var(--text); font-size: var(--fs-sm); font-weight: 600; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+}
 .ws-rail {
   display: flex; align-items: center; justify-content: center; gap: var(--sp-1); padding: 0; cursor: pointer;
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-muted);
@@ -1540,7 +1567,7 @@ body.ws-dragging-y { cursor: row-resize; user-select: none; }
 .ws-schem-watch { grid-template: "v" 2fr "t" 0.6fr / 1fr; }
 .ws-schem-watch .p { display: none; }
 .ws-schem-custom { grid-template: "p v" 1fr "t t" 1fr / 1fr 2fr; }
-@media (prefers-reduced-motion: reduce) { .ws-divider::after, .ws-grip { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ws-divider::after, .ws-zone, .ws-side-slot .panel-head::before { transition: none; } }
 /* a camera lane's status as a dot beside its name (the word is its tooltip and screen-reader text) */
 .lane-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: none; margin-left: auto; background: var(--st-offline); }
 .lane-dot.ok { background: var(--st-ok); }
