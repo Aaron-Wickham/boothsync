@@ -398,7 +398,9 @@ def test_set_camera_locks_and_assigns_the_covering_recording(client, rig):
 def test_set_camera_where_it_has_only_some_picture_hands_the_rest_over(client, rig):
     pid, cams = rig
     sh = shots(gen(client, pid))
-    s = next(x for x in sh if x["start"] > 60 and x["end"] - x["start"] > 2)
+    # long enough that the phone's part (from mid-shot + its half second of start-up frames) is over a beat:
+    # a 3-beat shot would leave it a sliver, which the engine rightly gives to another camera instead
+    s = next(x for x in sh if x["start"] > 60 and x["end"] - x["start"] > 3.5)
     mid = (s["start"] + s["end"]) / 2
     short = new_camera(client, pid, label="Phone")
     add_recording(client, pid, short, "short-r", offset=mid, duration=1000.0)  # starts mid-shot
