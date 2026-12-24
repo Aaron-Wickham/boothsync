@@ -25,6 +25,65 @@ function colourOf(el: Element, c: string, cache: Map<string, string>): string {
   return v;
 }
 
+/** Cuts narrower than this on average (px) can't be read one by one: the row draws the set's shape instead. */
+export const SKYLINE_PX = 3;
+/** One column of the skyline (px). */
+const SKY_COL = 5;
+
+export const isSkyline = (shots: { width: number }[]): boolean => {
+  if (shots.length < 2) return false;
+  let w = 0;
+  for (const s of shots) w += s.width;
+  return w / shots.length < SKYLINE_PX;
+};
+
+/**
+ * The whole set at a glance, where single cuts would be a barcode: one column every few pixels, as tall as the
+ * cutting is fast there (the fastest column fills the row) and split into the cameras' share of that stretch.
+ * So a drop stands up, a breakdown sits low, and a stretch that is all one camera is one colour.
+ */
+export function skyline(shots: { left: number; width: number; color: string }[], widthPx: number, col = SKY_COL): { x: number; pace: number; shares: [string, number][] }[] {
+  const n = Math.max(1, Math.ceil(widthPx / col));
+  const cuts = new Array<number>(n).fill(0);
+  const share = Array.from({ length: n }, () => new Map<string, number>());
+  for (const s of shots) {
+    const a = Math.max(0, s.left);
+    const b = Math.min(widthPx, s.left + s.width);
+    if (b <= a) continue;
+    cuts[Math.min(n - 1, Math.floor(a / col))] += 1;
+    for (let i = Math.floor(a / col); i < n && i * col < b; i++) {
+      const part = Math.min(b, (i + 1) * col) - Math.max(a, i * col);
+      if (part > 0) share[i].set(s.color, (share[i].get(s.color) ?? 0) + part);
+    }
+  }
+  const most = Math.max(1, ...cuts);
+  return cuts.map((c, i) => {
+    const total = [...share[i].values()].reduce((x, y) => x + y, 0);
+    // a column no cut starts in is still inside one long shot: it shows, at the lowest height
+    return { x: i * col, pace: total > 0 ? Math.max(c, 0.5) / most : 0, shares: total > 0 ? [...share[i]].map(([k, v]) => [k, v / total] as [string, number]) : [] };
+  });
+}
+
+function drawSkyline(ctx: CanvasRenderingContext2D, shots: DenseShot[], widthPx: number, h: number, colour: (c: string) => string, base: string) {
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, widthPx, h);
+  const floor = Math.min(6, h / 4);
+  for (const c of skyline(shots, widthPx)) {
+    if (!c.shares.length) continue;
+    const tall = floor + (h - floor) * Math.min(1, c.pace);
+    let y = h;
+    for (const [col, part] of c.shares.sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      const ph = tall * part;
+      ctx.fillStyle = colour(col);
+      ctx.globalAlpha = 0.9;
+      ctx.fillRect(c.x, y - ph, SKY_COL - 1, ph);
+      y -= ph;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
 export interface DenseShot {
   left: number;
   width: number;
@@ -49,6 +108,10 @@ export function DenseShots({ shots, widthPx }: { shots: DenseShot[]; widthPx: nu
     const lock = token(box, "--text-muted");
     const edge = Number.parseFloat(token(box, "--shot-edge")) || 3;
     const tint = (Number.parseFloat(token(box, "--shot-tint")) || 22) / 100;
+    if (isSkyline(shots)) {
+      drawSkyline(ctx, shots, widthPx, h, (c) => colourOf(box, c, cache), base);
+      return;
+    }
     for (const s of shots) {
       const w = Math.max(1, s.width - (s.width > 2 && !s.joined ? 1 : 0)); // a 1px seam between cuts once there is room
       const col = colourOf(box, s.color, cache);

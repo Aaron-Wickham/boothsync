@@ -1,8 +1,10 @@
 /** The Cuts panel's levels above one cut: the whole set, a section type, a song, a section, a range (spec §5.2). */
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, EditRange, EditSettings, EditView, PartKind, Project, Shot, ShotPlan } from "../../api/types";
 import { beneathQuestion, type Field } from "../../lib/cutsEdit";
+import { Looks } from "./Looks";
+import { readStored, writeNow } from "../../lib/storage";
 import { ENERGIES, PLANS, equalPercent, kindDefault, kindOverrideIsCustom, planOf, plural, type Energy } from "../../lib/editPanel";
 import { cutCount, effectiveMix, effectiveRate, kindName, kindPlural, overridesBeneath, rangeTargets, sectionName, type Level } from "../../lib/ladder";
 import { kindWord, partSong, songName } from "../../lib/songMap";
@@ -70,6 +72,20 @@ export function askResetMix(asker: Asker, settings: EditSettings, data: Data, ac
   asker.ask({ id: "mix", level: JSON.stringify(set), value: {}, preview: "Equal mix", question: beneathQuestion(beneath, settings, data, "ratios", set), send: (cover) => actions.setRatios({}, cover) });
 }
 
+/** Whether Fine-tune under the Looks is open, remembered on this Mac. */
+const FINE_KEY = "boothsync:cuts:fine-tune";
+
+/** The settings a look is made of: under the Looks they fold away until asked for; elsewhere they just show. */
+function Fold({ on, open, onOpen, children }: { on: boolean; open: boolean; onOpen: (v: boolean) => void; children: ReactNode }) {
+  if (!on) return <>{children}</>;
+  return (
+    <details className="fine-tune" open={open} onToggle={(e) => e.currentTarget.open !== open && onOpen(e.currentTarget.open)}>
+      <summary>Fine-tune</summary>
+      <div className="stack fine-tune-body">{children}</div>
+    </details>
+  );
+}
+
 export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: LevelCtx; shares?: Parameters<typeof MixEditor>[0]["shares"]; notes?: Parameters<typeof MixEditor>[0]["notes"]; coverage: Record<string, number>; energyWhyId: string }) {
   const { settings: s, actions: a, asker, blockedId } = c;
   const uid = useId();
@@ -79,6 +95,13 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   // a clip's ladder has no section type level
   const kinds = clip ? [] : KIND_ORDER.filter((k) => c.data.parts.some((p) => p.kind === k));
   const level: Level = { kind: "set" };
+  // the whole set with two cameras or more: Looks first, and what a look is made of folds under Fine-tune
+  const looks = !c.oneCamera && !clip;
+  const [fine, setFine] = useState(() => readStored(FINE_KEY) === true);
+  const openFine = (v: boolean) => {
+    setFine(v);
+    writeNow(FINE_KEY, v);
+  };
   const energy = asker.shown<number>("energy", s.energy);
   // a pending {} is the equal mix: the rows show the equal share
   const pendingMix = asker.pending?.id === "mix" ? (asker.pending.value as Ratios) : null;
@@ -88,6 +111,8 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   const sendMix = (v: Ratios) => askAt(c, "mix", level, "ratios", v, Object.keys(v).length ? mixWords(v) : "Equal mix", (cover) => a.setRatios(v, cover));
   return (
     <div className="stack cuts-level">
+      {looks && <Looks settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />}
+      <Fold on={looks} open={fine} onOpen={openFine}>
       <Asked id="energy" asker={asker}>
         <div className="row">
           <span className="muted term">Energy</span>
@@ -157,6 +182,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
         />
       )}
       <CutStyle settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />
+      </Fold>
       <div className="stack-tight" data-tour="reroll">
         <ReasonButton quiet icon="reroll" label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
         {lockedNote(c.shots)}

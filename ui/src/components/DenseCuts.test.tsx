@@ -97,3 +97,37 @@ describe("far zoom: continue pieces and Motion style marks", () => {
     vi.restoreAllMocks();
   });
 });
+
+import { isSkyline, skyline } from "./DenseCuts";
+
+describe("skyline (the whole set, where single cuts can't be read)", () => {
+  it("takes over only when cuts average under 3 px", () => {
+    expect(isSkyline(Array.from({ length: 100 }, () => ({ width: 2 })))).toBe(true);
+    expect(isSkyline(Array.from({ length: 100 }, () => ({ width: 5 })))).toBe(false);
+    expect(isSkyline([{ width: 1 }])).toBe(false);
+  });
+
+  it("a column is as tall as the cutting is fast there, split by camera share", () => {
+    // 0–10 px: one long shot on A. 10–20 px: four quick cuts, A B A B.
+    const shots = [
+      { left: 0, width: 10, color: "A" },
+      { left: 10, width: 2.5, color: "A" },
+      { left: 12.5, width: 2.5, color: "B" },
+      { left: 15, width: 2.5, color: "A" },
+      { left: 17.5, width: 2.5, color: "B" },
+    ];
+    const cols = skyline(shots, 20, 10);
+    expect(cols).toHaveLength(2);
+    expect(cols[1].pace).toBe(1); // the fastest column fills the row
+    expect(cols[0].pace).toBe(0.25);
+    expect(cols[0].shares).toEqual([["A", 1]]);
+    expect(Object.fromEntries(cols[1].shares)).toEqual({ A: 0.5, B: 0.5 });
+  });
+
+  it("a column inside one long shot still shows, low; a column past the cuts is empty", () => {
+    const cols = skyline([{ left: 0, width: 30, color: "A" }, { left: 30, width: 2, color: "B" }, { left: 32, width: 2, color: "A" }], 50, 10);
+    expect(cols[1].pace).toBeGreaterThan(0);
+    expect(cols[1].pace).toBeLessThan(cols[3].pace);
+    expect(cols[4].shares).toEqual([]);
+  });
+});
