@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import pytest
 
-from boothsync.clips_framing import ACCEL, MAX_SPEED, clamp_x, fit, follow_path, head_x, offset_px
+from boothsync.clips_framing import (
+    ACCEL, MAX_SPEED, clamp_x, default_framing, fit, follow_path, follow_x, head_x, offset_px,
+)
 from boothsync.edit.people import Box
+from boothsync.project.models import Framing
 
 W, H = 5312, 2988  # GoPro 5.3K 16:9
 RATE = 4.0
@@ -270,3 +273,29 @@ def test_faces_and_pose_heads_go_to_the_box_they_sit_in():
     assert [(b.fx, b.fy) for b in out] == [(0.9, 0.5), (0.55, 0.25)]  # each box its own, the DJ's nearest the top
     assert attach_heads(out, [(0.5, 0.3)]) == out  # a box keeps the face it has (body pose only fills in)
     assert attach_heads([Box(x=0.2, w=0.1, h=0.3, conf=0.9)], [(0.6, 0.3)])[0].fx is None  # not inside: none
+
+
+def test_default_framing_follows_a_dj_who_is_there():
+    seen = [[Box(x=0.7, w=0.2, h=0.6, conf=0.9, fx=0.66)]] * 8 + [[]] * 2
+    assert default_framing([seen], "dj_face") == Framing(mode="follow", x=0.66)
+    # over every recording of the camera
+    assert default_framing([[one(0.3)] * 10, [one(0.4)] * 11], "booth") == Framing(mode="follow", x=0.4)
+
+
+def test_default_framing_holds_where_a_dj_seen_now_and_then_usually_is():
+    assert default_framing([[one(0.7)] * 3 + [[]] * 7], "wide") == Framing(mode="fixed", x=0.7)
+
+
+def test_default_framing_is_the_middle_with_no_dj_to_frame():
+    middle = Framing(mode="fixed", x=0.5)
+    assert default_framing([[one(0.7)] + [[]] * 99], "wide") == middle  # someone walked past
+    assert default_framing([[]], "wide") == middle
+    assert default_framing([[one(0.7)] * 10], "crowd") == middle
+    assert default_framing([[one(0.7)] * 10], "decks") == middle
+
+
+def test_follow_x_is_the_djs_head_or_the_slider():
+    samples = [[Box(x=0.7, w=0.2, h=0.6, conf=0.9, fx=0.66), Box(x=0.2, w=0.05, h=0.2, conf=0.9)], []]
+    assert follow_x(samples, RATE, 0.0, 0.5) == 0.66
+    assert follow_x(samples, RATE, 0.25, 0.5) == 0.5
+    assert follow_x(samples, RATE, 99.0, 0.5) == 0.5

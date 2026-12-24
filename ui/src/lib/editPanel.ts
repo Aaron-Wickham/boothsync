@@ -24,7 +24,7 @@ export const energyWord = (e: number) => ENERGIES.find((x) => x.value === e)?.la
 const EDGE_BEATS = { min: 2, max: 32 };
 const clampBeats = (n: number) => Math.min(EDGE_BEATS.max, Math.max(EDGE_BEATS.min, Math.round(n)));
 /** The engine's rates at Normal (cadence.RATE), divided by Energy. */
-export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 8, groove: 8, build: 16, drop: 8, breakdown: 16, outro: 16, mix: 16 };
+export const KIND_RATE: Record<PartKind, number> = { intro: 16, verse: 8, hook: 8, groove: 8, build: 16, drop: 4, breakdown: 16, outro: 16, mix: 16 };
 /** Beats per shot outside any section, at Normal (cadence.RATE["outside"]). */
 export const OUTSIDE_RATE = 16;
 /** A build's default quarters, earliest first (cadence.BUILD_STEPS): the ramp 16 → 2. */
@@ -79,7 +79,7 @@ const sameRatios = (a: Record<string, number>, b: Record<string, number>) => {
   return [...keys].every((k) => (a[k] ?? 0) === (b[k] ?? 0));
 };
 
-/** "Drops cut every {n} beats.": the drop rate at that Energy (Calmer 16, Normal 8, Faster 4). */
+/** "Drops cut every {n} beats.": the drop rate at that Energy (Calmer 8, Normal 4, Faster 2). */
 export const energyHelp = (e: number) => `Drops cut every ${clampBeats(KIND_RATE.drop / e)} beats.`;
 
 /** The Auto help line under "Cut every". */

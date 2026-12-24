@@ -10,7 +10,7 @@ export const STEP_TOURS: Record<TourStepName, { name: string; steps: TourStep[] 
     name: "Cuts",
     steps: [
       { target: '.tl-heads [data-row="cuts"], .tl-tracks [data-row="cuts"]', title: "The Cuts row", body: "Each block is a cut, on the beat." },
-      { target: ".kind-tiles", title: "Section tiles", body: "Set every drop, build or intro at once." },
+      { target: ".looks", title: "Looks", body: "Pick how the cut feels. Fine-tune has the detail." },
       { target: ".cuts-ladder", title: "A cut", body: "Click a cut to change its length or camera. That locks it." },
     ],
   },

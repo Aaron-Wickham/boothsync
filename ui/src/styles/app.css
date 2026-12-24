@@ -1522,7 +1522,7 @@ body.ws-moving { cursor: grabbing; user-select: none; }
   transition: opacity var(--t-fast);
 }
 .ws-side-slot .panel-head:hover::before { opacity: 1; }
-.ws-side-slot.ws-lifted > :not(.ws-move) { opacity: 0.45; }
+.ws-side-slot.ws-lifted > :not(.ws-move) { opacity: var(--disabled-opacity); }
 .ws-move { position: fixed; inset: 0; z-index: var(--z-popover); pointer-events: none; flex: none; }
 .ws-zone {
   position: fixed; display: grid; place-items: center; border: 1px dashed var(--border-strong); border-radius: var(--r-md);
@@ -1533,7 +1533,7 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .ws-zone span { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--border-strong); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
 .ws-ghost {
   position: fixed; transform: translate(12px, 12px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-sm); white-space: nowrap;
-  background: var(--surface-3); border: 1px solid var(--accent); color: var(--text); font-size: var(--fs-sm); font-weight: 600; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  background: var(--surface-3); border: 1px solid var(--accent); color: var(--text); font-size: var(--fs-sm); font-weight: 600; box-shadow: var(--shadow-pop);
 }
 .ws-rail {
   display: flex; align-items: center; justify-content: center; gap: var(--sp-1); padding: 0; cursor: pointer;

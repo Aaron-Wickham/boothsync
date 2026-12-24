@@ -1682,7 +1682,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
   });
 
   for (const [id, path, name, first, rest] of [
-    ["cuts", "cuts", "Cuts", "The Cuts row", ["Section tiles", "A cut"]],
+    ["cuts", "cuts", "Cuts", "The Cuts row", ["Looks", "A cut"]],
     ["motion", "motion", "Motion", "The Motion row", ["Off / Low / Medium / High"]],
     ["export", "export", "Export", "Start and end", ["Room sound", "Export to Premiere"]],
   ] as const) {

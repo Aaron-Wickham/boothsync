@@ -3,6 +3,22 @@ import { useLayer } from "./layers";
 
 type Box = { top: number; left: number; right: number; bottom: number };
 
+/**
+ * Where the card goes: beside its target, never on it and, where there is room, not on what sits under it.
+ * A target in a side column (a panel) gets the card in the free space next to it; a full-width row gets it
+ * above, so the rows under it stay readable; below is the last choice.
+ */
+export function placeCard(t: Box, w: number, h: number, vw: number, vh: number, gap = 12): { top: number; left: number } {
+  const clampTop = (y: number) => Math.max(8, Math.min(y, vh - h - 8));
+  const clampLeft = (x: number) => Math.max(8, Math.min(x, vw - w - 8));
+  const narrow = t.right - t.left <= vw / 2;
+  if (narrow && t.left - gap - w >= 8 && t.left > vw - t.right) return { top: clampTop(t.top), left: t.left - gap - w };
+  if (narrow && t.right + gap + w <= vw - 8 && t.left <= vw - t.right) return { top: clampTop(t.top), left: t.right + gap };
+  if (t.top - 8 - h >= 8) return { top: t.top - 8 - h, left: clampLeft(t.left) };
+  if (t.bottom + 8 + h <= vh) return { top: t.bottom + 8, left: clampLeft(t.left) };
+  return { top: clampTop(t.top - 8 - h), left: clampLeft(t.left) };
+}
+
 /** The part of `n` that can be seen: its box cut to every ancestor that scrolls, so the ring never spills past a panel. */
 function visibleRect(n: Element): Box | null {
   const r = n.getBoundingClientRect();
@@ -103,11 +119,7 @@ export function Tour({ id, steps, open = true, onClose, focusOnOpen = false }: {
       const w = c?.width ?? 280;
       const h = c?.height ?? 120;
       if (!t) return setPos({ top: window.innerHeight - h - 16, left: window.innerWidth - w - 16 });
-      const below = t.bottom + 8 + h <= window.innerHeight;
-      setPos({
-        top: below ? t.bottom + 8 : Math.max(8, t.top - h - 8),
-        left: Math.max(8, Math.min(t.left, window.innerWidth - w - 8)),
-      });
+      setPos(placeCard(t, w, h, window.innerWidth, window.innerHeight));
     };
     place();
     window.addEventListener("resize", place);

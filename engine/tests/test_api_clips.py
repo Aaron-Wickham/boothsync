@@ -1,16 +1,20 @@
 """Clip bank routes: GET / PATCH, atomicity, names, re-analysis, the Origin guard."""
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timezone
 
 import pytest
 
 from boothsync.analysis.store import save_analysis
 from boothsync.analysis.structure import Drop, Song
+from boothsync.edit import people as people_mod
+from boothsync.edit.people import Box, PeopleAnalysis, save_people
 from boothsync.edit.store import edit_path
+from boothsync.project.models import Camera, Framing, Recording
 
 from test_analysis_effective import bar_t, make_stored
-from test_api import client, media, new_project, project  # noqa: F401
+from test_api import client, media, new_project, project, wait_for  # noqa: F401
 from test_api_analysis import EVIL, fake, wait_status, with_master  # noqa: F401  (fixtures + helpers)
 
 
@@ -57,7 +61,8 @@ def test_add_drop_is_one_click_and_saved(client, pid):
     assert body["added"] == c["id"] and body["existing"] is None
     assert (c["name"], c["auto_name"], c["source"], c["song_label"], c["drop_n"]) == (
         "Song 1 · Drop 1", True, "drop", "Song 1", 1)
-    assert c["bars"] == 18.0 and c["start"] == pytest.approx(t - 8 * 60 / 128, abs=1e-3)
+    assert c["score"] is not None and c["rank"] == 1
+    assert 15.0 <= c["seconds"] <= 45.5 and c["start"] == pytest.approx(t - 8 * 60 / 128, abs=1e-3)
     assert clips(client, pid) == body["clips"]
     assert [x["id"] for x in project(client, pid)["clips"]] == [c["id"]]
 
@@ -309,3 +314,84 @@ def test_concurrent_remove_and_undo_cannot_interleave_the_edit_moves(client, pid
     assert undo_done.wait(timeout=10.0) and undo_codes == [200]
     assert [c["id"] for c in clips(client, pid)] == [cid]
     assert path.exists() and not path.with_name(f"{cid}.removed.json").exists()
+
+
+# ---- the framing a new clip gives cameras nobody has framed ----
+
+def add_camera(client, pid, tmp_path, cam_id="c1", *, role="dj_face", x=0.7, framing=None):
+    """A camera with one recording and a proxy; the DJ found at `x` (None: not looked through yet)."""
+    svc = client.app.state.services
+    proxy = tmp_path / f"{cam_id}.mp4"
+    proxy.write_bytes(b"x")
+
+    def apply(p):
+        p.cameras.append(Camera(id=cam_id, label=cam_id, role=role, recordings=[
+            Recording(id=f"r-{cam_id}", files=[], media=[], duration_s=10.0, proxy_path=str(proxy))]))
+        if framing is not None:
+            p.vertical_framing[cam_id] = framing
+
+    svc.mutate(pid, apply)
+    if x is not None:
+        save_people(svc.store.project_dir(pid), found(f"r-{cam_id}", proxy, x))
+
+
+def found(rec_id, proxy, x):
+    return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=proxy.stat().st_mtime_ns,
+                          samples=[[Box(x=x, w=0.2, h=0.6, conf=0.9)]] * 40)
+
+
+def framings(client, pid):
+    return project(client, pid)["vertical_framing"]
+
+
+def test_a_new_clip_follows_the_dj_on_cameras_nobody_framed(client, pid, tmp_path):
+    add_camera(client, pid, tmp_path, "c1", x=0.7)
+    add_camera(client, pid, tmp_path, "c2", x=0.3, framing=Framing(mode="fixed", x=0.5))
+    add_camera(client, pid, tmp_path, "c3", x=0.3, role="crowd")
+    assert set(framings(client, pid)) == {"c2"}  # looking through footage changes nothing on its own
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    want = {"c1": {"mode": "follow", "x": 0.7}, "c2": {"mode": "fixed", "x": 0.5}}  # the user's own stays
+    assert framings(client, pid) == want
+    patch(client, pid, {"op": "rename", "id": cid, "name": "x"})
+    assert framings(client, pid) == want
+
+
+def test_renaming_or_restoring_a_clip_frames_nothing(client, pid, tmp_path):
+    cid = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)}).json()["added"]
+    bank = project(client, pid)["clips"]
+    add_camera(client, pid, tmp_path)  # an older project's camera, never framed
+    patch(client, pid, {"op": "rename", "id": cid, "name": "x"})
+    patch(client, pid, {"op": "remove", "id": cid})
+    patch(client, pid, {"op": "restore", "clips": bank})
+    assert framings(client, pid) == {}
+
+
+def test_people_not_found_yet_are_found_then_the_camera_is_framed(client, pid, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "1")
+    gate = threading.Event()
+
+    def analyze(proxy, rec_id, progress):
+        gate.wait(10)
+        return found(rec_id, proxy, 0.3)
+
+    monkeypatch.setattr(people_mod, "analyze_people", analyze)
+    add_camera(client, pid, tmp_path, x=None)
+    patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)})
+    assert framings(client, pid) == {}  # the clip doesn't wait
+    gate.set()
+    wait_for(lambda: framings(client, pid) == {"c1": {"mode": "follow", "x": 0.3}}, "the framing")
+
+
+def test_a_failed_look_for_people_leaves_the_middle(client, pid, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOTHSYNC_AUTO_PEOPLE", "1")
+
+    def analyze(proxy, rec_id, progress):
+        raise RuntimeError("no Vision here")
+
+    monkeypatch.setattr(people_mod, "analyze_people", analyze)
+    add_camera(client, pid, tmp_path, x=None)
+    r = patch(client, pid, {"op": "add_drop", "t": drop_t(client, pid)})
+    assert r.status_code == 200
+    jobs = lambda: [j["status"] for j in client.get(f"/api/projects/{pid}/jobs").json() if j["kind"] == "people"]  # noqa: E731
+    wait_for(lambda: jobs() == ["failed"], "the people job")
+    assert client.get(f"/api/projects/{pid}/framing").json()["framing"]["c1"] == {"mode": "fixed", "x": 0.5}

@@ -6,6 +6,7 @@ Phase 4; this only keeps the bank. GET .../{clip_id}/thumb serves the clip's pic
 (boothsync.clips_thumb)."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Query
@@ -15,7 +16,7 @@ from pydantic import ValidationError
 from boothsync.analysis.effective import EffectiveAnalysis, effective_analysis
 from boothsync.analysis.store import is_current
 from boothsync.api.edit import get_edit_service
-from boothsync.api.edit_service import EditService
+from boothsync.api.edit_service import EditService, cached_people
 from boothsync.api.export import clip_fingerprints
 from boothsync.api.services import ApiError, Services, get_services
 from boothsync.clips import InvalidOp, OpsBody, apply_ops, clean_edges, clip_views, needs_analysis
@@ -41,15 +42,22 @@ def _current(svc: Services, pid: str, project: Project) -> EffectiveAnalysis | N
     return effective_analysis(stored, project.analysis_overrides, project.tracklist)
 
 
+def _people(project: Project, project_dir: Path):
+    """The people found in a recording, by its id (parsed once per file); None without."""
+    proxies = {r.id: r.proxy_path for cam in project.cameras for r in cam.recordings if r.proxy_path}
+    return lambda rec_id: cached_people(project_dir, rec_id, Path(proxies[rec_id])) if rec_id in proxies else None
+
+
 @router.get("")
 def get_clips(project_id: str, svc: Services = Depends(get_services),
               es: EditService = Depends(get_edit_service)) -> dict:
     project = svc.load(project_id)
     a = _current(svc, project_id, project)
+    pdir = svc.store.project_dir(project_id)
     # no edit is generated here; a sequence is built only for a clip exported before
     views = clip_views(project.clips, a, edit_states=es.clip_edit_states(project_id),
                        fingerprints=clip_fingerprints(es, project_id, project) if a is not None else None,
-                       thumb_keys=thumb_keys(project, svc.store.project_dir(project_id)))
+                       thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
     return {"clips": [v.model_dump(mode="json") for v in views], "crowd": project.clip_crowd.model_dump(mode="json")}
 
 
@@ -101,7 +109,7 @@ def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
     project = svc.load(project_id)
     clip = find_clip(project, clip_id)
     pdir = svc.store.project_dir(project_id)
-    src = thumb_source(project, pdir, clip, first_cut(pdir, clip))
+    src = thumb_source(project, pdir, clip, first_cut(pdir, clip), _people(project, pdir))
     if src is None:
         raise ApiError(404, _NO_PICTURE)
     if k is not None and k != src.key:
@@ -125,9 +133,10 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     already has a clip adds nothing and answers `existing`), add_span {start, end, name?} (ends snap to
     downbeats), rename {id, name | null} (blank = the automatic name), remove {id}, restore {clips}
     (undo / redo), set_fade_out {id, seconds} (0 to 4 in 0.5 steps), add_every_drop (a clip for each visible
-    drop without one; `added` is then a list of ids). A removed clip's edit file is moved aside and brought
-    back by a restore. Answers {clips, added, existing}. 400 invalid_op with the failing op's index;
-    409 no_analysis for add_drop / add_span without a current analysis."""
+    drop without one; `added` is then a list of ids). A new clip also frames each camera nobody has framed yet:
+    on the DJ, once people are found in its footage (Services.frame_new_clips). A removed clip's edit file is
+    moved aside and brought back by a restore. Answers {clips, added, existing}, the clips in set order with
+    their `score` and `rank` (1 = best). 400 invalid_op with the failing op's index; 409 no_analysis for add_drop / add_span without a current analysis."""
     svc.store.project_dir(project_id)  # 404 for unknown projects
     try:
         ops = OpsBody.model_validate(body).ops
@@ -169,7 +178,9 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
             edit_store.move_clip_edit_aside(pdir, cid)
         for cid in after - before:
             edit_store.bring_back_clip_edit(pdir, cid)  # False: no edit was set aside, or it has a newer one
+    if result["added"]:
+        svc.frame_new_clips(project_id)
     project = svc.load(project_id)
     views = clip_views(project.clips, _current(svc, project_id, project),
-                       edit_states=es.clip_edit_states(project_id), thumb_keys=thumb_keys(project, pdir))
+                       edit_states=es.clip_edit_states(project_id), thumb_keys=thumb_keys(project, pdir, _people(project, pdir)))
     return {"clips": [v.model_dump(mode="json") for v in views], **result}

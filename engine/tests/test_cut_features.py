@@ -29,14 +29,14 @@ def drop_shots(e):
 
 
 @pytest.mark.parametrize("cams,plan", [(TWO, "even"), (THREE, "even"), (THREE, "club")], ids=["2-even", "3-even", "3-club"])
-def test_drop_shots_average_their_rate_with_half_one_and_two_rate_lengths(cams, plan):
+def test_drop_shots_average_their_rate_with_half_to_two_rate_lengths(cams, plan):
     means = []
     for seed in (1, 2, 3, 4):
         e = run(cams, seed, plan=plan)
         lens = [beats(s) for s in drop_shots(e)]
-        assert min(lens) >= 2 and set(lens) <= {4, 8, 16}
+        assert set(lens) == {2, 4, 6, 8}
         means.append(np.mean(lens))
-    assert np.mean(means) == pytest.approx(8, rel=0.15), means  # within 15 % of the drop's rate
+    assert np.mean(means) == pytest.approx(4, rel=0.15), means  # within 15 % of the drop's rate
 
 
 def test_every_8_bar_phrase_line_of_a_drop_is_a_cut():
@@ -76,11 +76,11 @@ def test_no_shot_follows_one_on_the_same_camera_and_an_old_punch_ins_setting_is_
 # ------------------------------------------------------------------ 2: hero drop openers
 
 
-def test_drop_openers_hold_one_or_two_bars_and_never_repeat_running():
+def test_drop_openers_hold_two_bars_and_never_repeat_running():
     for seed in (1, 2, 3, 4):
         e = run(THREE, seed, plan="even")
         opens = [s for s in e.shots if s.cut == "drop"]
-        assert opens and all(beats(s) in (4, 8) for s in opens)
+        assert opens and all(beats(s) == 8 for s in opens)
         song = lambda s: int(s.start // (640 * P))  # noqa: E731
         for x, y in zip(opens, opens[1:]):
             if song(x) == song(y):

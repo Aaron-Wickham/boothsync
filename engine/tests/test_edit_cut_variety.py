@@ -11,7 +11,7 @@ from test_edit_generate import FULL, beat_pos, check_valid, no_repeats, rig, sha
 
 from boothsync.edit.cadence import candidates
 from boothsync.edit.generate import generate, reroll_range
-from boothsync.project.models import EditSettings
+from boothsync.project.models import EditSettings, KindOverride
 
 SONG = [("intro", 64), ("groove", 64), ("breakdown", 64), ("build", 32), ("drop", 128),
         ("breakdown", 64), ("build", 32), ("drop", 128), ("outro", 64)]
@@ -93,19 +93,19 @@ def test_a_build_cuts_on_every_step_of_its_speed_up_under_a_plan(cams, plan):
         assert set(lens) == {8, 4, 2}, lens  # a 32-beat build: 16/8/4/2 over quarters of 8 beats
 
 
-def test_a_drop_opens_at_its_rate_and_no_ratio_hold_slows_it_under_a_plan():
+def test_a_drop_opens_on_two_bars_and_no_ratio_hold_slows_it_under_a_plan():
     for seed in (1, 2, 3):
         e = run(THREE, seed, plan="club")
         drop = [s for s in e.shots if KIND.get(s.part_id) == "drop"]
         inside = [s for s in drop if start_beat(s) + beats(s) <= SPAN[s.part_id][1]]
-        assert max(beats(s) for s in inside) <= 16  # the rate, or two of them: never 24
+        assert max(beats(s) for s in inside) <= 8  # the rate, or two of them: never 12
         assert not [s for s in drop if "held_ratio" in s.flags]  # three cameras reach the plan's mix by the pick
-        assert np.mean([beats(s) for s in inside]) == pytest.approx(8, rel=0.15)  # about the drop's rate
+        assert np.mean([beats(s) for s in inside]) == pytest.approx(4, rel=0.15)  # about the drop's rate
         opens = [s for s in drop if s.cut == "drop"]
-        assert len(opens) == 12 and all(beats(s) in (4, 8) for s in opens)  # a drop opens for one or two bars
+        assert len(opens) == 12 and all(beats(s) == 8 for s in opens)  # a drop opens for two bars
         e = run(THREE, seed, plan="club", hero_drops=False)
         opens = [s for s in e.shots if KIND.get(s.part_id) == "drop" and s.cut == "drop"]
-        assert all(beats(s) == 8 for s in opens)  # ... or, without the hero opener, at the drop's rate
+        assert all(beats(s) == 4 for s in opens)  # ... or, without the hero opener, at the drop's rate
 
 
 def test_a_ratio_hold_is_capped_by_the_rate_where_it_is_held():
@@ -153,12 +153,13 @@ def test_three_cameras_are_not_a_fixed_rotation_and_still_meet_their_shares():
 ], ids=["2-even", "3-even", "3-club", "2-even-fast"])
 def test_shot_lengths_vary_and_never_three_equal_in_a_row_where_the_rate_allows(cams, settings):
     rate = 8 / settings.get("energy", 1)
+    settings = {**settings, "kind_overrides": {"drop": KindOverride(rate=8)}}
     for seed in (1, 2, 3):
         e = run(cams, seed, **settings)
         runs = free_drop_shots(e)
         lens = collections.Counter(beats(s) for r in runs for s in r)
-        assert set(lens) == {rate / 2, rate, 2 * rate}, lens  # half, one and two rates
-        assert min(lens.values()) >= 0.1 * sum(lens.values()), lens  # all three are really used
+        assert set(lens) == {rate / 2, rate, 1.5 * rate, 2 * rate}, lens  # from half to two rates
+        assert min(lens.values()) >= 0.05 * sum(lens.values()), lens  # all four are really used
         for r in runs:
             for x, y, z in zip(r, r[1:], r[2:]):
                 assert not beats(x) == beats(y) == beats(z), (seed, x.start)

@@ -53,13 +53,13 @@ describe("mix numbers", () => {
 
 describe("copy", () => {
   it("Energy help names the drop cut rate the engine uses", () => {
-    expect(energyHelp(0.5)).toBe("Drops cut every 16 beats.");
-    expect(energyHelp(1)).toBe("Drops cut every 8 beats.");
-    expect(energyHelp(2)).toBe("Drops cut every 4 beats.");
+    expect(energyHelp(0.5)).toBe("Drops cut every 8 beats.");
+    expect(energyHelp(1)).toBe("Drops cut every 4 beats.");
+    expect(energyHelp(2)).toBe("Drops cut every 2 beats.");
   });
   it("Cut every: Auto help line per part kind", () => {
     expect(autoRateText("build", 1)).toBe("Auto: 16 → 2, faster toward the drop.");
-    expect(autoRateText("drop", 1)).toBe("Auto: 8 beats at Normal.");
+    expect(autoRateText("drop", 1)).toBe("Auto: 4 beats at Normal.");
     expect(autoRateText("breakdown", 2)).toBe("Auto: 8 beats at Faster.");
   });
   it("why it cut", () => {
@@ -109,7 +109,7 @@ describe("the engine's ramp_steps, kind defaults and Energy", () => {
     expect(scaleRate(32, 0.5)).toBe(32);
   });
   it("gives each kind's default, a build's as its ramp", () => {
-    expect(kindDefault("drop", 1)).toBe(8);
+    expect(kindDefault("drop", 1)).toBe(4);
     expect(kindDefault("breakdown", 2)).toBe(8);
     expect(kindDefault("build", 1)).toEqual([16, 2]);
     expect(kindDefault("build", 0.5)).toEqual([32, 4]);

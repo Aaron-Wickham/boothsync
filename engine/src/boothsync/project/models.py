@@ -363,7 +363,7 @@ class EditSettings(BaseModel):
     song_overrides: list[SongOverride] = Field(default_factory=list)
     # cut features (boothsync.edit.generate). A saved punch_ins (same-camera cuts to a tighter crop, gone: the
     # same camera never jumps) is an unknown key now, ignored on load
-    hero_drops: bool = True  # a drop opens on the DJ for one or two bars, never the same camera twice running
+    hero_drops: bool = True  # a drop opens on the DJ for two bars by default, never the same camera twice running
     strobe: bool = False  # the last bar before a drop flips between two cameras on every beat
     pace_from_energy: bool = True  # busier bars of a section get shorter shots, calmer ones longer
     role_rules: bool = True  # crowd only while it moves, crowd shots kept short, a wide shot every few close ones

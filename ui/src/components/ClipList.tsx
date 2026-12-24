@@ -33,7 +33,11 @@ interface ListProps {
   focusReq: { id: string | null; token: number };
 }
 
-const byStart = (a: Clip, b: Clip) => a.start - b.start || a.end - b.end;
+/** Best first (the engine's rank: how big the drop lands, the build into it), then the clips without a rank in set order. */
+export const bestFirst = (a: Clip, b: Clip) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) || a.start - b.start || a.end - b.end;
+/** The clip to post first: rank 1, once there is another to be better than. */
+export const bestClip = (clips: Clip[]): string | null => (clips.some((c) => c.rank === 2) ? (clips.find((c) => c.rank === 1)?.id ?? null) : null);
+
 /** A tile's name in two parts: the song, and what follows its last " · " ("Drop 2", "0:12–1:36"), which a long song must never hide. */
 export function tileName(name: string): { song: string; part: string } {
   const at = name.lastIndexOf(" · ");
@@ -118,7 +122,7 @@ export function RenameField({ clip, autoName, hook, say = () => {}, onDone }: { 
   );
 }
 
-/** The rows, newest-looking last: sorted by start. Keys on the list: ↑ ↓ move, ↵ jumps (the button), R renames, ⌫ deletes. */
+/** The rows, best first (`bestFirst`). Keys on the list: ↑ ↓ move, ↵ jumps (the button), R renames, ⌫ deletes. */
 /** A 9:16 picture of the clip's first cut; the camera's colour while there is none or it fails to load. */
 function ClipThumb({ projectId, clip, color }: { projectId: string; clip: Clip; color: string }) {
   const key = clip.thumb_key ?? null;
@@ -135,7 +139,8 @@ function ClipThumb({ projectId, clip, color }: { projectId: string; clip: Clip; 
 const GRID_COLS = 2;
 
 export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay, onOpen, thumbColor, say, focusReq }: ListProps) {
-  const rows = [...hook.clips].sort(byStart);
+  const rows = [...hook.clips].sort(bestFirst);
+  const best = bestClip(hook.clips);
   const root = useRef<HTMLDivElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -284,8 +289,9 @@ export function ClipList({ projectId, hook, ui, data, isCurrent, onJump, onPlay,
               ) : (
                 // the whole tile opens the clip (↵ too); its name is renamed with the pencil beside it (or R), never by a
                 // double-click the first click of which already opened the clip
-                <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}, ${state.text}`} onClick={() => onOpen(c)}>
+                <button type="button" className="clip-main" aria-label={`Open ${clipLabel(c, data)}${c.id === best ? ", best clip" : ""}, ${state.text}`} onClick={() => onOpen(c)}>
                   <span className="clip-cap">
+                    {c.id === best && <span className="clip-best" title="The biggest drop and build in this set">Best</span>}
                     <span className="clip-name clamp" title={c.name}>{tileName(c.name).song}</span>
                     {tileName(c.name).part && <span className="clip-part">{tileName(c.name).part}</span>}
                     <span className="clip-facts muted mono-times">

@@ -3,7 +3,8 @@
  * Export all leaves out and why, and the one accent button. With a clip open, `ClipPanel` stands in.
  */
 import { Icon } from "../../ui/Icon";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { readStored, writeNow } from "../../lib/storage";
 import { Link } from "react-router-dom";
 import { addEveryDropError, addEveryDropText, exportableClips, leftOutLine, NO_DROPS_YET, NOTHING_TO_EXPORT } from "../../lib/clipsStep";
 import type { ClipsHook } from "../../lib/useClips";
@@ -58,6 +59,18 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
     if (words === NO_DROPS_YET) setAddNote({ text: words, failed: false });
     if (words) say(words);
   };
+
+  // the first visit with no clips makes one for every drop, once per project: deleting them all later is the user's call
+  const autoKey = `boothsync:clips-auto:${projectId}`;
+  const addEveryRef = useRef(addEvery);
+  useEffect(() => {
+    addEveryRef.current = addEvery;
+  });
+  useEffect(() => {
+    if (!ready || clips.length || blocked || readStored(autoKey) === true) return;
+    writeNow(autoKey, true);
+    void addEveryRef.current();
+  }, [ready, clips.length, blocked, autoKey]);
 
   const addButton = (
     <Button variant={clips.length || quiet ? "secondary" : "primary"} busy={adding} busyLabel="Adding…" disabled={!!blocked} aria-describedby={blockedId} onClick={() => void addEvery()}>

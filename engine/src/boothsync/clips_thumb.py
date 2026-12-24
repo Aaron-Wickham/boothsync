@@ -5,7 +5,8 @@ clip's start; with neither, or a cut without picture (no_footage, no recording, 
 there is no picture. The frame is taken from the recording's proxy (proxy time = recording time) a
 short way into the cut, cropped to the cut's vertical window at zoom 1: the window is ih * 9/16 wide,
 centred at `clamp_x` of the cut's framing x (its own, else its camera's), so it sits where the export's
-window does at its first frame. Follow the DJ uses its framing x (no people path for a thumbnail).
+window does at its first frame. Follow the DJ centres on the DJ's head in that frame when the caller gives
+the people found (`people`: recording id -> PeopleAnalysis or None), else on the framing's x.
 
 Thumbnails are cached under analysis/thumbs/<clip_id>-<key>.jpg; the key hashes what the picture is
 made of, so the list can carry it (`ClipView.thumb_key`) and the browser re-fetches only when it
@@ -17,15 +18,19 @@ import hashlib
 import os
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from boothsync.clips_framing import clamp_x
+from boothsync.clips_framing import clamp_x, follow_x
 from boothsync.edit import store as edit_store
 from boothsync.edit.models import Edit, Shot
+from boothsync.edit.people import PeopleAnalysis
 from boothsync.media.ffmpeg import run_ffmpeg
 from boothsync.project.models import Clip, Project, Recording, framing_for
 from boothsync.sync.service import to_recording
+
+People = Callable[[str], PeopleAnalysis | None]
 
 THUMB_W, THUMB_H = 108, 192
 OFFSET_S = 0.5  # the frame is taken this far into the cut (not past its end)
@@ -77,7 +82,8 @@ def _proxy(project_dir: Path, rec: Recording) -> Path | None:
     return path
 
 
-def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | None) -> ThumbSource | None:
+def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | None,
+                 people: People | None = None) -> ThumbSource | None:
     """What the clip's thumbnail is made of (and its key), or None when it has no picture. No ffmpeg."""
     if shot is None or "no_footage" in shot.flags or shot.recording_id is None or shot.camera_id is None:
         return None
@@ -94,11 +100,15 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     rec_t = to_recording(sync, master_t)
     rec_t = min(max(rec_t, 0.0), max(0.0, rec.duration_s - 0.05)) if rec.duration_s > 0 else max(rec_t, 0.0)
     framing = shot.framing or framing_for(project, shot.camera_id)
+    x = framing.x
+    seen = people(rec.id) if people is not None and framing.mode == "follow" else None
+    if seen is not None:
+        x = follow_x(seen.samples, seen.rate, rec_t, x)
     if rec.media:
         m = rec.media[0]  # the proxy has the source's aspect
-        cx = clamp_x(framing.x, m.width, m.height, 1.0)
+        cx = clamp_x(x, m.width, m.height, 1.0)
     else:
-        cx = framing.x  # the crop below still keeps the window inside the picture
+        cx = x  # the crop below still keeps the window inside the picture
     proxy_t = round(rec_t, 2)
     cx = round(cx, 4)
     mtime = proxy.stat().st_mtime_ns
@@ -107,13 +117,13 @@ def thumb_source(project: Project, project_dir: Path, clip: Clip, shot: Shot | N
     return ThumbSource(rec_id=rec.id, proxy=proxy, proxy_t=proxy_t, cx=cx, key=key)
 
 
-def thumb_keys(project: Project, project_dir: Path) -> dict[str, str]:
+def thumb_keys(project: Project, project_dir: Path, people: People | None = None) -> dict[str, str]:
     """{clip id: thumb key} for every clip with a picture (the full set's edit read once)."""
     set_edit, _ = edit_store.read_edit(project_dir)
     out: dict[str, str] = {}
     for clip in project.clips:
         try:
-            src = thumb_source(project, project_dir, clip, first_cut(project_dir, clip, set_edit, set_read=True))
+            src = thumb_source(project, project_dir, clip, first_cut(project_dir, clip, set_edit, set_read=True), people)
         except (OSError, ValueError):  # an unreadable file or a bad stored id: that clip has no picture
             src = None
         if src is not None:

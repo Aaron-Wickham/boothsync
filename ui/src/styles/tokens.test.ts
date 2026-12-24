@@ -195,6 +195,18 @@ describe("Booth tokens", () => {
   });
 });
 
+describe("camera names", () => {
+  const css = read("./pickers.css");
+  test("on a cut's camera tiles are never clamped", () => {
+    expect(css).toMatch(/\.cam-tile \.clamp \{[^}]*-webkit-line-clamp: none/);
+  });
+  test("on a timeline cut show whole or drop out of sight, never an ellipsis", () => {
+    expect(css).toMatch(/\.shot > \.shot-label \{[^}]*flex-wrap: wrap/);
+    expect(css).toMatch(/\.shot > \.shot-label > \* \{ flex: none/);
+    expect(css).toMatch(/\.shot > \.shot-label > \.clamp \{[^}]*text-overflow: clip/);
+  });
+});
+
 describe("clip names on the tiles", () => {
   test("wrap to at most two lines, never cut to one line with …", () => {
     const panelsCss = read("./panels.css");

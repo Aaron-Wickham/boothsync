@@ -182,8 +182,9 @@ def test_shares_hold_with_long_held_unsure_spans(ratios):
         assert no_repeats(e.shots)
         for s in e.shots:
             if "held_ratio" in s.flags:
-                k = int(np.argmin([abs(b.t - s.start) for b in a.grid.beats]))
-                assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * rate[k] + 1e-6, s
+                # the cap is counted at the rate where it is held: a shot may run out of a drop into slower time
+                k0, k1 = (int(np.argmin([abs(b.t - x) for b in a.grid.beats])) for x in (s.start, s.end))
+                assert beat_pos(a, s.end) - beat_pos(a, s.start) <= 3 * max(rate[k0:k1 + 1]) + 1e-6, s
 
 
 def test_two_camera_target_out_of_reach_gets_a_note():
@@ -743,7 +744,7 @@ def test_a_kind_ramp_is_kind_level_and_energy_keeps_the_set_level():
     tracks, recs = rig(a, [("a", "wide", FULL), ("b", "decks", FULL)])
     e = gen(a, tracks, recs, EditSettings(energy=2, kind_overrides={"build": KindOverride(ramp=(8, 4))}))
     assert {x.level for x in e.shots if x.cut == "beat" and x.start < 64 * P} == {"kind"}
-    assert {(x.level, x.rate) for x in e.shots if x.cut == "beat" and x.start >= 64 * P} == {("set", 4)}
+    assert {(x.level, x.rate) for x in e.shots if x.cut == "beat" and x.start >= 64 * P} == {("set", 2)}
 
 
 def test_an_old_shot_has_no_rate_or_level():

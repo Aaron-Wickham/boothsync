@@ -312,10 +312,10 @@ describe("Edit panel: Energy and the camera mix", () => {
     renderScreen();
     const p = within(await panel());
     expect(p.queryByText(/How often it cuts/)).toBeNull();
-    expect(p.getByRole("button", { name: "All drops · every 8 beats" })).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "All drops · every 4 beats" })).toBeInTheDocument();
     fireEvent.click(p.getByRole("radio", { name: "Faster" }));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { energy: 2 }));
-    expect(await p.findByRole("button", { name: "All drops · every 4 beats" })).toBeInTheDocument();
+    expect(await p.findByRole("button", { name: "All drops · every 2 beats" })).toBeInTheDocument();
   });
 
   it("a divider moves share between its two cameras and commits on release; the bar shows the actual share it gives", async () => {

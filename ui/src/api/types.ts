@@ -574,6 +574,10 @@ export interface Clip {
   last_export: LastExport | null;
   /** the picture thumbnail's cache key (api.clipThumbUrl); null: its first cut has no picture yet */
   thumb_key?: string | null;
+  /** how good a clip its drop makes, 0-1 (how big it lands, the build into it); null: a range, or its drop is gone */
+  score?: number | null;
+  /** 1 = the best score of the set's clips; null without a score */
+  rank?: number | null;
 }
 
 export type ClipOp =

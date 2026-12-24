@@ -10,6 +10,7 @@ import pytest
 from boothsync.clips_framing import clamp_x
 from boothsync.clips_thumb import THUMB_H, THUMB_W, first_cut, render_thumb, thumb_keys, thumb_path, thumb_source, thumbs_dir
 from boothsync.edit.models import Shot
+from boothsync.edit.people import Box, PeopleAnalysis
 from boothsync.edit.store import edit_path, read_edit, save_edit
 from boothsync.media import ffmpeg as ffmpeg_mod
 from boothsync.media.ffmpeg import run_ffprobe
@@ -225,6 +226,26 @@ def test_concurrent_renders_of_one_thumbnail_both_succeed(client, thumbs):
     want = thumb_path(d, cid, src.key)
     assert out == [want, want] and want.is_file()
     assert sorted(f.name for f in thumbs_dir(d).iterdir()) == [want.name]  # no temporary file left
+
+
+def test_a_followed_cuts_picture_centres_on_the_dj(client, thumbs):
+    pid, cid, *_ = thumbs
+    d = pdir(client, pid)
+    project = client.app.state.services.load(pid)
+    clip = next(c for c in project.clips if c.id == cid)
+    shot = first_cut(d, clip)
+    project.vertical_framing[shot.camera_id] = Framing(mode="follow", x=0.5)
+    asked = []
+
+    def people(rec_id):
+        asked.append(rec_id)
+        return PeopleAnalysis(rec_id=rec_id, proxy_mtime_ns=1, samples=[[Box(x=0.6, w=0.2, h=0.6, conf=0.9, fx=0.62)]] * 40)
+
+    assert thumb_source(project, d, clip, shot, people).cx == 0.62
+    assert asked == [shot.recording_id]
+    assert thumb_source(project, d, clip, shot, lambda _r: None).cx == 0.5  # nobody found yet: the framing's x
+    project.vertical_framing[shot.camera_id] = Framing(mode="fixed", x=0.4)
+    assert thumb_source(project, d, clip, shot, people).cx == 0.4
 
 
 def test_a_bad_clip_id_has_no_picture_and_does_not_break_the_keys(client, thumbs):

@@ -44,3 +44,16 @@
 .colour-head .switch-label { white-space: nowrap; }
 .clip-crowd-note { margin: 0; }
 .export-crowd-row .segmented { flex: 0 1 auto; min-width: 0; }
+
+/* The clip to post first: a small tag over its name. The picture fills the tile to its edges. */
+.clip-best { align-self: flex-start; margin-bottom: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--text); color: var(--bg); font-size: var(--fs-xs); font-weight: 600; line-height: 1.5; }
+.clip-tile .clip-thumb { margin-left: 0; }
+
+/* A cut's camera name on the timeline shows whole or not at all (its number chip always says which camera): a name
+   wider than the block drops to a second line, which is out of sight. The 1px item holds the first line. */
+.shot > .shot-label { flex: 1 1 0; flex-wrap: wrap; height: 1.4em; line-height: 1.4; }
+.shot > .shot-label::before { content: ""; flex: 0 0 1px; height: 1.4em; }
+.shot > .shot-label > * { flex: none; }
+.shot > .shot-label > .clamp { overflow: visible; text-overflow: clip; }
+/* a cut's camera tiles: the whole camera name, however long (its tile grows) */
+.cam-tile .clamp { display: block; overflow: visible; -webkit-line-clamp: none; }

@@ -22,8 +22,10 @@ from boothsync.analysis.effective import EffectiveAnalysis, _containing
 from boothsync.analysis.grid import CONF_THRESHOLD
 from boothsync.project.models import EditSettings
 
-RATE = {"intro": 16, "verse": 8, "hook": 8, "groove": 8, "build": 16, "drop": 8, "breakdown": 16, "outro": 16, "mix": 16,
-        "outside": 16}  # beats per shot at Normal
+# beats per shot at Normal: calm openings, breakdowns and endings, a middle pace while a track runs, a fast drop
+# (ui/src/lib/editPanel.ts KIND_RATE shows these)
+RATE = {"intro": 16, "verse": 8, "hook": 8, "groove": 8, "build": 16, "drop": 4, "breakdown": 16, "outro": 16, "mix": 16,
+        "outside": 16}
 BUILD_STEPS = (16, 8, 4, 2)  # a build's quarters, earliest first (counted back from the drop)
 MIN_BEATS = 2
 MAX_BEATS = 32

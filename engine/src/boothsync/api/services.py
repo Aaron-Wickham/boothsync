@@ -47,13 +47,14 @@ from boothsync import home as home_mod
 from boothsync import trackfiles
 from boothsync.analysis import learning
 from boothsync.analysis import stems as stems_mod
+from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.gopro import collect_media_files, group_recordings
 from boothsync.media.probe import probe_file
 from boothsync.media.proxy import make_proxy
-from boothsync.project.models import Camera, ColorProfile, MediaInfo, PreAccept, Project, Recording, SyncResult
+from boothsync.project.models import Camera, ColorProfile, Framing, MediaInfo, PreAccept, Project, Recording, SyncResult
 from boothsync.project.store import NotFound, ProjectStore, RegistryUnreadableError
 from boothsync.project.sync_state import current_result, current_sync, master_stamp
 from boothsync.sync.audio import cancel_with, load_audio
@@ -540,6 +541,59 @@ class Services:
                     continue
             out.append(self.submit_people(project_id, rec.id))
         return out, no_proxy
+
+    # -- the framing new vertical clips start with ---------------------------------------------
+    def frame_new_clips(self, project_id: str, *, ask: bool = True) -> None:
+        """Give each camera without a framing of its own the one its footage suggests
+        (clips_framing.default_framing: Follow the DJ, mostly), now that the project has a new clip. A camera
+        someone framed keeps it. One whose people aren't found yet has them found first (`ask`; not again after
+        a failed look) and is framed when that ends; until then, or if it fails, it stays Fixed in the middle.
+        Best effort: never fails the clip."""
+        try:
+            project = self.load(project_id)
+            project_dir = self.store.project_dir(project_id)
+        except (ApiError, KeyError, OSError):
+            return
+        found: dict[str, Framing] = {}
+        for cam in project.cameras:
+            recs = [r for r in cam.recordings if self.has_proxy_file(r)]
+            if cam.id in project.vertical_framing or cam.role in NOT_THE_DJ or not recs:
+                continue
+            missing = [r for r in recs if not self._people_current(project_id, r)]
+            if missing and ask:
+                self._frame_once_found(project_id, missing)
+            if self._finding_people(project_id, missing):
+                continue  # framed when that ends
+            # a recording whose look failed doesn't hold back the ones that were looked through
+            looked = [people_mod.load_people(project_dir, r.id, Path(r.proxy_path or "")) for r in recs if r not in missing]
+            takes = [p.samples for p in looked if p is not None]
+            if takes:
+                found[cam.id] = default_framing(takes, cam.role)
+        if not found:
+            return
+
+        def put(p: Project) -> None:
+            for cam_id, framing in found.items():
+                if any(c.id == cam_id for c in p.cameras):
+                    p.vertical_framing.setdefault(cam_id, framing)  # framed by hand meanwhile: that stays
+
+        try:
+            self.mutate(project_id, put)
+        except ApiError:
+            log.info("could not save the clips' framing of %s", project_id, exc_info=True)
+
+    def _finding_people(self, project_id: str, recs: list[Recording]) -> list[Job]:
+        """The live people jobs of these recordings."""
+        ids = {r.id for r in recs}
+        return [j for j in self.jobs.list(project_id)
+                if j.kind == "people" and j.target in ids and j.status in ("queued", "running")]
+
+    def _frame_once_found(self, project_id: str, recs: list[Recording]) -> None:
+        """Find people in `recs` (joining a look already under way) and frame their camera when that ends."""
+        for rec in recs:
+            self._people_if_needed_rec(project_id, rec.id)
+        for job in self._finding_people(project_id, recs):
+            self.jobs.on_done(job.id, lambda _j: self.frame_new_clips(project_id, ask=False))
 
     def people_status(self, project: Project) -> dict[str, str]:
         """Per camera: "running" (a job is live), "done" (every recording with a proxy file has

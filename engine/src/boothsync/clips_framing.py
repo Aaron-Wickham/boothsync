@@ -34,11 +34,13 @@ simulated step, so the app and the export, which both interpolate linearly, draw
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
 from typing import Protocol
 
 from boothsync.edit.footage import DJ_SIZE, PRESENT_CONF, dj_spot
+from boothsync.project.models import Framing
 
 WINDOW_W, WINDOW_H = 1080, 1920
 MATCH = 0.15  # |dx| + |dw| (picture fractions) for a box to still be the same person
@@ -49,6 +51,10 @@ ACCEL = 0.3  # picture widths per second, per second: from rest to MAX_SPEED in 
 EASE_S = 0.5  # closing in, the window moves no faster than the distance left over this many seconds
 SETTLE = 0.002  # picture widths: this close, the window is on the target
 POINT_S = 0.5  # one path point this often while moving
+
+FOLLOW_SEEN = 0.5  # the DJ seen in this share of a camera's footage: its clips follow them ...
+FIXED_SEEN = 0.1  # ... in at least this share: a window held where they usually are; less: the middle
+NOT_THE_DJ = frozenset({"crowd", "decks"})  # cameras whose people are not the DJ to follow
 
 _EPS = 1e-9
 
@@ -101,6 +107,37 @@ def _dj(boxes: Sequence[BoxLike], spot: tuple[float, float] | None) -> BoxLike |
     if spot is None:
         return None
     return min(boxes, key=lambda b: abs(b.x - spot[0]), default=None)
+
+
+def default_framing(takes: Sequence[Sequence[Sequence[BoxLike]]], role: str) -> Framing:
+    """The framing a camera's vertical clips start with, from the people found in its recordings (`takes`:
+    each one's samples): Follow the DJ where they are seen most of the time, with `x` where their head usually
+    is (the window's place while they are out of sight); held there when they are seen less; the middle for a
+    camera that isn't on the DJ, or without anyone."""
+    total = sum(len(t) for t in takes)
+    if role in NOT_THE_DJ or not total:
+        return Framing()
+    heads: list[float] = []
+    for samples in takes:
+        spot = dj_spot(SimpleNamespace(samples=samples))
+        for boxes in samples:
+            b = _dj(_people(boxes, spot), spot)
+            if b is not None:
+                heads.append(head_x(b))
+    seen = len(heads) / total
+    if seen < FIXED_SEEN:
+        return Framing()
+    x = round(min(max(statistics.median(heads), 0.0), 1.0), 3)
+    return Framing(mode="follow" if seen >= FOLLOW_SEEN else "fixed", x=x)
+
+
+def follow_x(samples: Sequence[Sequence[BoxLike]], rate: float, t: float, start_x: float) -> float:
+    """Where a window following the DJ starts at recording time `t` (as `follow_path`): on their head, or at
+    `start_x` when they aren't there. Not clamped."""
+    spot = dj_spot(SimpleNamespace(samples=samples))
+    i = math.floor(t * rate + 0.5)
+    b = _dj(_people(samples[i], spot), spot) if 0 <= i < len(samples) else None
+    return head_x(b) if b is not None else start_x
 
 
 def follow_path(samples: Sequence[Sequence[BoxLike]], rate: float, t0: float, t1: float, start_x: float,

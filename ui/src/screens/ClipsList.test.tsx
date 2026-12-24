@@ -136,6 +136,27 @@ describe("the Clips list", () => {
     expect(within(row("Clip a")).getByTestId("clip-thumb").querySelector("img")).toBeNull();
   });
 
+  it("the best clip comes first with a Best tag, then by rank, then the clips without one in set order", async () => {
+    a.getClips.mockResolvedValue({
+      clips: [clip("a", 150, { score: 0.5, rank: 3 }), clip("b", 300), clip("c", 600, { score: 0.8, rank: 1 }), clip("d", 800, { score: 0.7, rank: 2 }), clip("e", 200)],
+    });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    await p.findByText("Clip a");
+    expect(p.getAllByRole("listitem").map((r) => r.getAttribute("data-clip-id")).filter(Boolean)).toEqual(["c", "d", "a", "e", "b"]);
+    expect(p.getAllByText("Best")).toHaveLength(1);
+    expect(within(row("Clip c")).getByText("Best")).toBeInTheDocument();
+    expect(within(row("Clip c")).getByRole("button", { name: /^Open .*, best clip, Not exported yet$/ })).toHaveClass("clip-main");
+  });
+
+  it("one ranked clip alone is not called the best", async () => {
+    a.getClips.mockResolvedValue({ clips: [clip("a", 150, { score: 0.5, rank: 1 }), clip("b", 300)] });
+    renderAt("/p/p1/clips");
+    const p = await panel();
+    await p.findByText("Clip a");
+    expect(p.queryByText("Best")).toBeNull();
+  });
+
   it("a clip with a picture shows its first cut, keyed so a new picture is fetched again", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("a", 150, { thumb_key: "k1a2b3c4d5e6" }), clip("b", 450, { thumb_key: null })] });
     renderAt("/p/p1/clips");
