@@ -1,4 +1,4 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { isValidElement, useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
 
 interface NoticeProps {
   tone: "info" | "warning" | "error";
@@ -15,8 +15,23 @@ interface NoticeProps {
 
 /** `.notice` (error adds `.error`). A warning or an error starts with its status dot. */
 export function Notice({ tone, children, action, id, role, bar }: NoticeProps) {
+  const box = useRef<HTMLDivElement>(null);
+  // the bar takes its height from the screens under it, not from the window's foot: they subtract --notice-h
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!bar || !el) return;
+    const root = document.documentElement.style;
+    const read = () => root.setProperty("--notice-h", `${el.offsetHeight}px`);
+    read();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(read) : null;
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.removeProperty("--notice-h");
+    };
+  }, [bar]);
   return (
-    <div className={["notice", tone !== "info" && tone, bar && "notice-bar"].filter(Boolean).join(" ")} role={role}>
+    <div ref={box} className={["notice", tone !== "info" && tone, bar && "notice-bar"].filter(Boolean).join(" ")} role={role}>
       <div id={id} className="grow">
         {children}
       </div>

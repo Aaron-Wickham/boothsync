@@ -6,6 +6,7 @@ import {
   ADD_EVERY_DROP_LABEL,
   applyClipOpsOptimistic,
   FADE_OUT_LABEL,
+  POSTER_LABEL,
   REMOVE_CLIP_LABEL,
   REMOVE_CLIPS_LABEL,
   RENAME_CLIP_LABEL,
@@ -37,6 +38,8 @@ export interface ClipsHook {
   addEveryDrop: () => Promise<boolean>;
   /** 0 to 4 s in steps of 0.5; drawn at once. */
   setFadeOut: (id: string, seconds: number) => Promise<boolean>;
+  /** the frame that is the clip's poster (master s); null = back to the app's own pick */
+  setPoster: (id: string, t: number | null) => Promise<boolean>;
   /** id of the clip the last add made, else null (also null after addEveryDrop: see `lastOutcome().added`) */
   lastAdded: string | null;
   /** id of the clip an add_drop found already saved (nothing was added): select it. Else null. */
@@ -54,7 +57,7 @@ export interface ClipsHook {
   /** "loading" until the first GET answers; "failed" when it failed before any clips were read */
   status: "loading" | "ready" | "failed";
   /** how the last request ended, read right after its promise resolves (state is still the old render's) */
-  lastOutcome: () => { added: ClipsResult["added"]; existing: string | null; error: ApiError | null; clips: Clip[] };
+  lastOutcome: () => { added: ClipsResult["added"]; existing: string | null; error: ApiError | null; clips: Clip[]; /** the stamp of the undo step it made */ step?: number };
   /** drop the redo steps (a change was made elsewhere: one history, one redo line) */
   clearRedo: () => void;
   /** the crowd sound every clip gets */
@@ -65,6 +68,7 @@ export interface ClipsHook {
 
 import { createEchoGate } from "./selfEcho";
 import { nextStamp } from "./stamp";
+import { projectSteps, topOf, useStepQueue } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
@@ -94,7 +98,7 @@ export function useClips(projectId: string): ClipsHook {
   const crowdRef = useRef<ClipCrowd>(NO_CROWD);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
-  const outcome = useRef<{ added: ClipsResult["added"]; existing: string | null; error: ApiError | null }>({ added: null, existing: null, error: null });
+  const outcome = useRef<{ added: ClipsResult["added"]; existing: string | null; error: ApiError | null; step?: number }>({ added: null, existing: null, error: null });
   const [pending, setPending] = useState(0);
   const [last, setLast] = useState<{ added: string | null; existing: string | null }>({ added: null, existing: null });
   const [stacks, setStacksState] = useState<{ undo: ClipHistoryEntry[]; redo: ClipHistoryEntry[] }>({ undo: [], redo: [] });
@@ -107,6 +111,8 @@ export function useClips(projectId: string): ClipsHook {
   const inFlight = useRef(0);
   const staleGet = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** the changes, undos and redos not settled yet (lib/queuedSteps.ts) */
+  const { queue, now: queuedNow, hold } = useStepQueue();
   /** tells the `project_changed` our own requests cause from other changes (audit U3) */
   const [gate] = useState(() => createEchoGate());
   /** reads end with the project they were for */
@@ -230,61 +236,76 @@ export function useClips(projectId: string): ClipsHook {
   );
 
   const record = useCallback(
-    (label: string, prev: Clip[]) => {
-      const entry: ClipHistoryEntry = { label, at: nextStamp(), snap: toRecords(prev) };
+    (label: string, prev: Clip[], at: number) => {
+      const entry: ClipHistoryEntry = { label, at, snap: toRecords(prev) };
       setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
+      outcome.current.step = at;
     },
     [setStacks],
   );
 
+  /**
+   * A change, one step from the moment it is made: it can be undone while it saves. `landed` says whether it changed
+   * anything (an add may find the clip there already): when it didn't, it is no step and an undo waiting for it does nothing.
+   */
+  const change = useCallback(
+    (ops: ClipOp[], label: string, landed: (r: ClipsResult) => boolean = () => true, optimistic = true): Promise<boolean> => {
+      const at = nextStamp();
+      return hold({ kind: "change", label, at, scope: idRef.current }, () => mutate(ops, (prev, r) => void (landed(r) && record(label, prev, at)), optimistic));
+    },
+    [mutate, record, hold],
+  );
+
   const add = useCallback(
     (op: Extract<ClipOp, { op: "add_drop" | "add_span" }>) =>
-      mutate(
+      change(
         [op],
-        (prev, r) => {
+        ADD_CLIP_LABEL,
+        (r) => {
           setLast({ added: typeof r.added === "string" ? r.added : null, existing: r.existing });
-          if (r.added) record(ADD_CLIP_LABEL, prev);
+          return !!r.added;
         },
         false,
       ),
-    [mutate, record],
+    [change],
   );
   const rename = useCallback(
-    (cid: string, name: string | null) => mutate([{ op: "rename", id: cid, name }], (prev) => record(RENAME_CLIP_LABEL, prev)),
-    [mutate, record],
+    (cid: string, name: string | null) => change([{ op: "rename", id: cid, name }], RENAME_CLIP_LABEL),
+    [change],
   );
   const remove = useCallback(
-    (cid: string) => mutate([{ op: "remove", id: cid }], (prev) => record(REMOVE_CLIP_LABEL, prev)),
-    [mutate, record],
+    (cid: string) => change([{ op: "remove", id: cid }], REMOVE_CLIP_LABEL),
+    [change],
   );
   const removeMany = useCallback(
     (ids: string[]) =>
-      ids.length ? mutate(ids.map((id) => ({ op: "remove" as const, id })), (prev) => record(ids.length === 1 ? REMOVE_CLIP_LABEL : REMOVE_CLIPS_LABEL, prev)) : Promise.resolve(true),
-    [mutate, record],
+      ids.length ? change(ids.map((id) => ({ op: "remove" as const, id })), ids.length === 1 ? REMOVE_CLIP_LABEL : REMOVE_CLIPS_LABEL) : Promise.resolve(true),
+    [change],
   );
 
   const addEveryDrop = useCallback(
-    () => mutate([{ op: "add_every_drop" }], (prev, r) => {
-      if (Array.isArray(r.added) && r.added.length) record(ADD_EVERY_DROP_LABEL, prev);
-    }, false),
-    [mutate, record],
+    () => change([{ op: "add_every_drop" }], ADD_EVERY_DROP_LABEL, (r) => Array.isArray(r.added) && r.added.length > 0, false),
+    [change],
   );
   const setFadeOut = useCallback(
-    (cid: string, seconds: number) => mutate([{ op: "set_fade_out", id: cid, seconds }], (prev) => record(FADE_OUT_LABEL, prev)),
-    [mutate, record],
+    (cid: string, seconds: number) => change([{ op: "set_fade_out", id: cid, seconds }], FADE_OUT_LABEL),
+    [change],
   );
+  const setPoster = useCallback((cid: string, t: number | null) => change([{ op: "set_poster", id: cid, t }], POSTER_LABEL), [change]);
 
   const step = useCallback(
     (dir: "undo" | "redo"): Promise<boolean> => {
       const from = dir;
       const to = dir === "undo" ? "redo" : "undo";
       const id = idRef.current;
-      // resolved in this request's turn (after earlier requests), so the entry is the top as they left it
+      const target = topOf(projectSteps(stackRef.current, queuedNow().filter((q) => q.scope === id))[from]);
+      if (!target) return Promise.resolve(false);
       inFlight.current++;
       setPending((n) => n + 1);
       const task = async (): Promise<boolean> => {
-        const entry = stackRef.current[from][stackRef.current[from].length - 1];
-        if (!entry || id !== idRef.current) return false;
+        // looked up in this request's turn: not the top when the change it was for never landed
+        const entry = topOf(stackRef.current[from]);
+        if (entry?.at !== target.at || id !== idRef.current) return false;
         const prev = clipsRef.current;
         setLast({ added: null, existing: null });
         try {
@@ -305,14 +326,16 @@ export function useClips(projectId: string): ClipsHook {
           return false;
         }
       };
-      const run = chain.current.then(task, task);
-      chain.current = run.catch(() => undefined);
-      return run.finally(() => {
-        inFlight.current--;
-        setPending((n) => n - 1);
+      return hold({ ...target, kind: dir, scope: id }, () => {
+        const run = chain.current.then(task, task);
+        chain.current = run.catch(() => undefined);
+        return run.finally(() => {
+          inFlight.current--;
+          setPending((n) => n - 1);
+        });
       });
     },
-    [load, setClips, setStacks, gate],
+    [load, setClips, setStacks, gate, hold, queuedNow],
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
@@ -364,8 +387,10 @@ export function useClips(projectId: string): ClipsHook {
     [gate],
   );
 
-  const topUndo = stacks.undo[stacks.undo.length - 1];
-  const topRedo = stacks.redo[stacks.redo.length - 1];
+  // counts what is still saving
+  const next = useMemo(() => projectSteps(stacks, queue.filter((q) => q.scope === projectId)), [stacks, queue, projectId]);
+  const topUndo = topOf(next.undo);
+  const topRedo = topOf(next.redo);
   return useMemo(
     () => ({
       clips,
@@ -377,6 +402,7 @@ export function useClips(projectId: string): ClipsHook {
       removeMany,
       addEveryDrop,
       setFadeOut,
+      setPoster,
       lastAdded: last.added,
       lastExisting: last.existing,
       undo,
@@ -394,6 +420,6 @@ export function useClips(projectId: string): ClipsHook {
       crowd,
       setCrowd,
     }),
-    [clips, error, status, lastOutcome, pending, add, rename, remove, removeMany, addEveryDrop, setFadeOut, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
+    [clips, error, status, lastOutcome, pending, add, rename, remove, removeMany, addEveryDrop, setFadeOut, setPoster, last, undo, redo, topUndo, topRedo, refetch, clearRedo, crowd, setCrowd],
   );
 }

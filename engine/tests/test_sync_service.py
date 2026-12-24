@@ -309,3 +309,19 @@ def test_default_fps_is_always_a_standard_rate():
     assert default_project_fps(p) == Fps(num=25, den=1)
     p = _project([_rec([_media("a", fps=Fps(num=287, den=10), dur=99)])])
     assert default_project_fps(p) == Fps(num=30, den=1)
+
+
+@pytest.mark.parametrize("ppm", [0.0, 30.0, 70.0, 150.0, -70.0])
+@pytest.mark.parametrize("echo_ms", [6.5, 10.0])
+def test_a_camera_locks_to_the_direct_sound_not_a_wall_whatever_its_clock(ppm, echo_ms):
+    """An echo nearly as loud as the direct sound: once the drift is taken out of each check point the direct one
+    wins at every one of them (before, 70 ppm put some on the echo and the line up to 2 ms off)."""
+    src = noise_bursts(320, 16000, seed=11)
+    cam = make_camera(src, start_s=20.0, seconds=280.0, drift_ppm=ppm)
+    late = round(echo_ms * 16)
+    x = cam.copy()
+    x[late:] += 0.95 * cam[:-late]
+    got = sync_arrays(src, x, 16000, 30.0, lambda p, m: None)
+    for t in (0.0, 140.0, 280.0):
+        assert got.offset_s + t * got.drift_ppm * 1e-6 == pytest.approx(20.0 + t * ppm * 1e-6, abs=0.0003)
+    assert all(abs(w.offset_s - (20.0 + w.rec_t * ppm * 1e-6)) < 0.001 for w in got.windows)

@@ -74,7 +74,8 @@ def test_view_without_an_edit_is_blocked(client, rig):
                              "crowd_remove_pa": True, "crowd_pa_method": "subtract", "crowd_ride": True,
                              "loudness": "off", "loudness_custom_lufs": -14.0, "song_sequences": False,
                              "multicam_sequence": False, "posters": True, "render_codec": "h264",
-                             "render_size": "project", "render_quality": "standard"}
+                             "render_size": "project", "render_quality": "standard", "folder": None, "file_name": None,
+                             "poster_t": None, "description_note": None, "fps": "source", "mp3_quality": "high", "artist": None}
     assert v["last_export"] is None
     assert {c["camera_id"]: c["has_sound"] for c in v["cameras"]} == {loud: True, rig[2]: False}
 
@@ -90,7 +91,8 @@ def test_ready_view_has_effective_and_limits(client, rig):
     gen(client, pid)
     v = client.get(url(pid)).json()
     assert v["status"] == "ready" and v["blocked_reason"] is None
-    assert v["limits"] == {"lead_min": 1, "lead_max": 20, "tail_min": 1, "tail_max": 140}
+    # GOPRO 1's own picture reaches as far as its sound: nothing ends early because of the room sound
+    assert v["limits"] == {"lead_min": 1, "lead_max": 20, "tail_min": 1, "tail_max": 140, "lead_room": None, "tail_room": None}
     assert v["effective"] == {"lead_s": 15, "tail_s": 15, "start": -15.0, "end": 255.0,
                               "lead_clamped": False, "tail_clamped": False}
 
@@ -135,7 +137,7 @@ def test_premiere_writes_a_parseable_file_and_done_tracks_the_settings(client, r
     assert r.status_code == 200, r.text
     body = r.json()
     path = Path(body["path"])
-    assert path.name == "Gig full set 2026-11-18 1405.xml"
+    assert path.name == "Gig.xml"
     assert path.parent == client.app.state.store.project_dir(pid) / "exports"
     assert ET.fromstring(path.read_text("utf-8")).tag == "xmeml"
     assert isinstance(body["warnings"], list)
@@ -149,14 +151,13 @@ def test_premiere_writes_a_parseable_file_and_done_tracks_the_settings(client, r
     assert client.patch(url(pid, "/settings"), json={"picture_fade_s": 1.0}).json()["done"] is True
 
 
-def test_second_write_in_the_same_minute_gets_a_number(client, rig, clock):
+def test_a_second_write_that_says_nothing_gets_a_number(client, rig, clock):
     pid, *_ = rig
     gen(client, pid)
     a = Path(client.post(url(pid, "/premiere")).json()["path"])
     b = Path(client.post(url(pid, "/premiere")).json()["path"])
     c = Path(client.post(url(pid, "/premiere")).json()["path"])
-    assert (a.name, b.name, c.name) == ("Gig full set 2026-11-18 1405.xml", "Gig full set 2026-11-18 1405 (2).xml",
-                                        "Gig full set 2026-11-18 1405 (3).xml")
+    assert (a.name, b.name, c.name) == ("Gig.xml", "Gig (2).xml", "Gig (3).xml")
 
 
 def test_warnings_name_offline_files_and_a_clamped_lead(client, rig, clock):
@@ -352,10 +353,10 @@ def test_an_existing_file_is_never_overwritten(client, rig, clock):
     gen(client, pid)
     exports = client.app.state.store.project_dir(pid) / "exports"
     exports.mkdir(parents=True, exist_ok=True)
-    taken = exports / "Gig full set 2026-11-18 1405.xml"
+    taken = exports / "Gig.xml"
     taken.write_text("mine")
     path = Path(client.post(url(pid, "/premiere")).json()["path"])
-    assert path.name == "Gig full set 2026-11-18 1405 (2).xml" and taken.read_text() == "mine"
+    assert path.name == "Gig (2).xml" and taken.read_text() == "mine"
 
 
 def test_create_steps_past_a_file_that_appears_between_check_and_write(tmp_path):
@@ -393,6 +394,26 @@ def test_clamp_warnings_say_which_way_the_handle_moved(client, rig, clock):
     client.patch(url(pid, "/settings"), json={"lead_s": 600, "tail_s": 15})
     warnings = client.post(url(pid, "/premiere")).json()["warnings"]
     assert "The lead was shortened from 600 s to 20 s: the cameras do not reach further back." in warnings
+
+
+def test_a_room_sound_that_stops_early_is_what_the_warning_names(client, rig, clock):
+    """The cameras film on after the music; the room recording doesn't: the end is short because of it."""
+    pid, _, quiet = rig
+
+    def longer(p):  # Quiet (picture only) films a minute before and after GOPRO 1, whose sound is the room sound
+        rec = next(r for c in p.cameras if c.id == quiet for r in c.recordings)
+        rec.duration_s += 120
+        p.sync[rec.id] = p.sync[rec.id].model_copy(update={"offset_s": p.sync[rec.id].offset_s - 60})
+
+    client.app.state.services.mutate(pid, longer)
+    gen(client, pid)
+    client.patch(url(pid, "/settings"), json={"lead_s": 600, "tail_s": 600})
+    lim = client.get(url(pid)).json()["limits"]
+    assert (lim["lead_room"], lim["tail_room"]) == ("GOPRO 1", "GOPRO 1")
+    warnings = client.post(url(pid, "/premiere")).json()["warnings"]
+    assert f"The lead was shortened from 600 s to {lim['lead_max']} s: the room sound (GOPRO 1) starts there." in warnings
+    assert f"The tail was shortened from 600 s to {lim['tail_max']} s: the room sound (GOPRO 1) stops there." in warnings
+    assert not [w for w in warnings if "do not reach further" in w]
 
 
 def test_preview_room_sound_rises_from_where_it_starts(client, media, fake, monkeypatch):
@@ -487,7 +508,7 @@ def test_chapters_txt_failure_is_a_warning(client, rig3, clock, monkeypatch):
     def boom(*a, **k):
         raise OSError("disk full")
 
-    monkeypatch.setattr(export_api, "write_chapters", boom)
+    monkeypatch.setattr(export_api.saving, "write_side", boom)
     r = client.post(url(pid, "/premiere"))
     assert r.status_code == 200, r.text
     body = r.json()

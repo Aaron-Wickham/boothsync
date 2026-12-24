@@ -1,4 +1,4 @@
-import { STEP_NAMES, stepOfPath, TIMELINE_STEPS, type TimelineStep } from "./timelineStep";
+import { clipOfPath, STEP_NAMES, stepOfPath, TIMELINE_STEPS, type TimelineStep } from "./timelineStep";
 
 export interface Shortcut {
   keys: string;
@@ -28,7 +28,7 @@ export const PROJECT_SHORTCUTS: Shortcut[] = [
 
 export const HOME_SHORTCUTS: Shortcut[] = [
   { keys: "N", action: "New project" },
-  { keys: "↑ ↓", action: "Move the selection" },
+  { keys: "← → ↑ ↓", action: "Move between projects" },
   { keys: "↵", action: "Open the selected project" },
 ];
 
@@ -36,12 +36,12 @@ export const IMPORT_SHORTCUTS: Shortcut[] = [
   { keys: "⇧A", action: "Add a camera" },
   { keys: "⇧M", action: "Choose music" },
   { keys: "⌘↵", action: "Next: Sync" },
-  { keys: "Pencil", action: "Rename a camera" },
 ];
 
 export const SYNC_SHORTCUTS: Shortcut[] = [
   { keys: "Space", action: "Play or stop" },
   { keys: "↑ ↓", action: "Previous or next recording" },
+  { keys: "↵", action: "On a camera's row: go to its panel" },
   { keys: "⇧N", action: "Next one that needs a look" },
   { keys: "⌥← ⌥→", action: "Move the picture 1 frame earlier or later" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it a little earlier or later" },
@@ -74,6 +74,7 @@ export const TIMELINE_EVERYWHERE: Shortcut[] = [
   { keys: "⌘ wheel, pinch", action: "Zoom around the pointer" },
   { keys: "⇧ wheel", action: "Pan" },
   { keys: "↵", action: "Go to a block's start; maximise a camera", hint: "Seek to the focused block's start; maximise or restore the focused camera (Esc restores too)" },
+  { keys: ", .", action: "In Songs or Sections: the one before or after", hint: "With a song, section or drop focused on the timeline: go to the one before or after it (↵ selects it)" },
   { keys: "⌘Z ⇧⌘Z", action: "Undo or redo (one history for everything)", hint: "Undo or redo the last change, song map, edit or clips (one history)" },
   { keys: "⇧C", action: "Go to Clips, or back to the step you were on" },
   { keys: "Esc", action: "Cancel a drag, or clear the selection", hint: "Cancel a drag; otherwise clear the song map selection (or the cut selection)" },
@@ -91,6 +92,7 @@ export const DROPS_SHORTCUTS: Shortcut[] = [
   { keys: "⌫ Delete", action: "Remove a drop; merge songs at a boundary", hint: "Remove the selected drop; merge songs at the selected boundary" },
   { keys: "⌥← ⌥→", action: "Move the drop or song boundary a bar", hint: "Move the selected drop or song boundary one bar" },
   { keys: "⌥⇧← ⌥⇧→", action: "Move it 8 bars (one phrase)" },
+  { keys: "← →", action: "An edge focused: move it a bar (⌥ a beat)", hint: "With a section's edge or the music's start or end focused: move it one bar (⌥ one beat)" },
   { keys: "S", action: "Split the song at the playhead", hint: "Split the song at the playhead (nearest bar line)" },
   { keys: "R", action: "Rename the selected song or section" },
   { keys: "B ⇧B", action: "Move beat 1 a beat later or earlier", hint: "Move beat 1 one beat later or earlier in the selected section, range or stretch" },
@@ -117,14 +119,33 @@ export const MOTION_SHORTCUTS: Shortcut[] = [
   { keys: "P", action: "Program or Cameras (once there are cuts)" },
 ];
 
+/** The Clips page: it has no timeline, so none of the timeline's keys act there. */
 export const CLIPS_SHORTCUTS: Shortcut[] = [
-  { keys: "C", action: "Add a clip", hint: "On the Clips page: pick a drop or a part. On other steps: a clip from what is selected" },
-  { keys: "↑ ↓ ↵ R ⌫", action: "On a card: move, open, rename, delete", hint: "On a clip's card: move, open, rename, delete" },
-  { keys: "[ ]", action: "Clip start a beat earlier, end a beat later", hint: "A clip open: its start one beat earlier, its end one beat later" },
-  { keys: "⇧[ ⇧]", action: "A clip open: the same, one bar" },
-  { keys: "← →", action: "Move a clip handle a beat (⇧ a bar)", hint: "A clip handle focused: move it one beat (⇧ one bar)" },
-  { keys: "Esc", action: "Back to your clips", hint: "A clip open, nothing selected: back to your clips" },
-  { keys: "F", action: "Show or hide the phone buttons", hint: "A clip open: show or hide the phone buttons (top 14%, bottom 20%)" },
+  { keys: "C", action: "Add a clip", hint: "Pick a drop or a part. On other steps: a clip from what is selected" },
+  { keys: "← → ↑ ↓", action: "Move between clips", hint: "On a clip's card: move to the one beside, above or below" },
+  { keys: "↵", action: "Open the clip" },
+  { keys: "R", action: "Rename the clip" },
+  { keys: "⌫ Delete", action: "Delete the clip, or the ones you chose" },
+  { keys: "⇧C", action: "Back to the step you were on" },
+  { keys: "Esc", action: "Stop choosing clips" },
+];
+
+/** A clip open: its own keys, then the ones for its cuts. */
+export const CLIP_SHORTCUTS: Shortcut[] = [
+  { keys: "[ ]", action: "Start a beat earlier, end a beat later" },
+  { keys: "⇧[ ⇧]", action: "The same, one bar" },
+  { keys: "← →", action: "On a handle: move it a beat (⇧ a bar)", hint: "The clip's start or end handle focused: move it one beat (⇧ one bar)" },
+  { keys: "← →", action: "On the frame: move it left or right", hint: "The 9:16 frame on the picture focused: move it left or right" },
+  { keys: "F", action: "Show or hide the phone buttons", hint: "Show or hide where the phone's buttons sit (top 14%, bottom 20%)" },
+  { keys: ", .", action: "Go to the previous or next cut" },
+  { keys: "⇧, ⇧.", action: "Extend the selection a cut either way" },
+  { keys: "1–6", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
+  { keys: "⌥← ⌥→", action: "Move the cut's end a beat (locks it)", hint: "Move the selected cut's end one beat (locks it)" },
+  { keys: "⇧L", action: "Lock or unlock the selected cuts" },
+  { keys: "⇧R", action: "Re-cut the selected cuts" },
+  { keys: "A", action: "Play from 2 bars before the selected cut" },
+  { keys: "⇧E", action: "Effects in preview on or off" },
+  { keys: "Esc", action: "Clear the selection, then back to your clips" },
 ];
 
 /** Every key the Timeline screen handles (each step's and the ones on every step). */
@@ -134,6 +155,7 @@ export const TIMELINE_SHORTCUTS: Shortcut[] = [
   ...CUTS_SHORTCUTS,
   ...MOTION_SHORTCUTS,
   ...CLIPS_SHORTCUTS,
+  ...CLIP_SHORTCUTS,
 ];
 
 const STEP_SHORTCUTS: Record<TimelineStep, Shortcut[]> = { drops: DROPS_SHORTCUTS, cuts: CUTS_SHORTCUTS, motion: MOTION_SHORTCUTS, export: [], clips: CLIPS_SHORTCUTS };
@@ -149,16 +171,19 @@ export interface ShortcutGroup {
 /**
  * The keys of the screen at `pathname` (left out when it has none), then the ones that work
  * everywhere; project keys only under /p/. On a Timeline step: this step's keys, then the ones on
- * every step ("Timeline"); the other steps' keys and Everywhere come after, folded (`more`).
+ * every step ("Timeline"); the other steps' keys and Everywhere come after, folded (`more`). The Clips
+ * page has no timeline, so it lists only its own; an open clip has its own list and the timeline's.
  */
 export function shortcutGroups(pathname: string): ShortcutGroup[] {
   const step = stepOfPath(pathname);
   const everywhere = pathname.startsWith("/p/") ? [...PROJECT_SHORTCUTS, ...APP_SHORTCUTS] : APP_SHORTCUTS;
   const tail = { title: "Everywhere", items: everywhere };
+  const clip = clipOfPath(pathname) !== null;
+  if (step === "clips" && !clip) return [{ title: STEP_NAMES.clips, items: CLIPS_SHORTCUTS }, tail];
   if (step) {
-    const own = STEP_SHORTCUTS[step];
+    const own = clip ? CLIP_SHORTCUTS : STEP_SHORTCUTS[step];
     return [
-      ...(own.length ? [{ title: STEP_NAMES[step], items: own }] : []),
+      ...(own.length ? [{ title: clip ? "This clip" : STEP_NAMES[step], items: own }] : []),
       { title: "Timeline", items: TIMELINE_EVERYWHERE },
       ...TIMELINE_STEPS.filter((s) => s !== step && STEP_SHORTCUTS[s].length > 0).map((s) => ({ title: STEP_NAMES[s], items: STEP_SHORTCUTS[s], more: true })),
       { ...tail, more: true },

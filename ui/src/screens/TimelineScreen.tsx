@@ -38,6 +38,7 @@ import { ClipsGallery } from "../components/clips/ClipsGallery";
 import { ClipPanel } from "../components/clips/ClipPanel";
 import ClipHandles from "../components/clips/ClipHandles";
 import { useClipStep } from "../lib/useClipStep";
+import { LookPreview } from "../components/cuts/LookPreview";
 import { useFraming } from "../lib/useFraming";
 import { FramingSection } from "../components/clips/FramingSection";
 import { VerticalWindow } from "../components/clips/VerticalWindow";
@@ -127,8 +128,11 @@ import {
 import { useMasterPeaks } from "../lib/useMasterPeaks";
 import { useProjectCore, useProjectJobs } from "../lib/useProject";
 
-/** Followers seek at most this often while he drags the playhead. */
-const SCRUB_THROTTLE_MS = 100;
+/**
+ * Followers seek at most this often while he drags the playhead. Measured on #014 with every camera showing: 50 gives
+ * 20 to 25 pictures a second (100 gave 14); under it no more are shown, only more seeks dropped half way.
+ */
+const SCRUB_THROTTLE_MS = 50;
 const J_BACK_S = 5;
 const ZOOM_STEP = 2;
 const DEFAULT_FPS = { num: 30, den: 1 };
@@ -837,8 +841,12 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const progress = useMemo(() => (walkable && mapData ? dropsProgress(mapData) : null), [walkable, mapData]);
   const dropsDone = progress?.done ?? null;
   const dropsLeft = progress ? dropsTodo(progress) : null;
+  const dropsSaid = useRef(false);
   useEffect(() => {
-    setStatus({ dropsProgress: dropsDone === null || dropsLeft === null ? undefined : { done: dropsDone, todo: dropsLeft } });
+    const known = dropsDone !== null && dropsLeft !== null;
+    if (!known && !dropsSaid.current) return; // still loading: the engine's answer stands
+    dropsSaid.current = known;
+    setStatus({ dropsProgress: known ? { done: dropsDone, todo: dropsLeft } : undefined });
   }, [dropsDone, dropsLeft, setStatus]);
   // the song map and the EDIT lane share the side panel: choosing in one clears the other
   const selectShots = useCallback(
@@ -1504,7 +1512,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
         : undefined,
     [step, editView, project, readOnly, mapData, cuts.level, cuts.setLevel, actions, coverage, blocksByCamera, asker, playheadIn, now, fxOffNow, clipUi, defaults],
   );
-  const showPanel = master !== "unset" && lanes.length > 0 && (!!editView || !!edit.error);
+  const showPanel = master !== "unset" && lanes.length > 0;
   // the panel beside the video follows the step: Cuts the generator controls, Motion the Motion ladder, an open clip its own panel (the Clips page has none)
   const editPanel = showPanel && (step === "cuts" || step === "motion") ? (
     <EditPanel
@@ -1623,6 +1631,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             selection={editSel}
             onSelect={selectShots}
             onSeek={seekTo}
+            loadFailed={!editView && !!edit.error}
           />
         ),
       }
@@ -1677,7 +1686,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   // steps only when something on the song map is picked, or the analysis needs attention, so their own panel stands alone
   const mapNeedsSide = ms.phase !== "ready" || ms.noBeats;
   // a clip's own page has no song rows to pick from, and says itself what it is waiting for
-  const showSongMapSide = onDrops ? songSelected || summaryOpen : onClips ? mapNeedsSide && ms.phase !== "loading" : map.resolved != null || mapNeedsSide;
+  const showSongMapSide = onDrops ? songSelected || summaryOpen : map.resolved != null && !onClips ? true : mapNeedsSide && ms.phase !== "loading";
   const clearSelection = useCallback(() => setSelection(null), [setSelection]);
   const openSummary = useCallback(() => {
     setSelection(null);
@@ -1776,6 +1785,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       clip={clipStep.clip}
       status={clipsHook.status}
       onRetryClips={() => void clipsHook.refetch()}
+      now={now}
       view={clipView}
       loadFailed={!!clipEdit.error && clipEdit.errorKind === "load"}
       onRetryEdit={() => void clipEdit.refetch()}
@@ -1864,7 +1874,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
       }
     : undefined;
   const exportPanel = exportOn ? (
-    <ExportPanel project={project} exp={exportHook} onJump={seekTo} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
+    <ExportPanel project={project} exp={exportHook} now={now} onJump={seekTo} onPlay={playFades} playing={preview.playing} onHear={previewStop} onRenameSong={renameSong} renameOff={renameOff} music={exportMusic} />
   ) : null;
   const exportLimits = exportView?.status === "ready" ? exportView.limits : null;
   const exportHandles =
@@ -1947,6 +1957,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   const vMonitorAt = vertical.monitorAt;
   const vTarget = vertical.target;
   const { pickDj, setPicking } = vertical;
+  // Cuts: a Look tried from its tile plays over the program (its picture must be on screen)
+  const lookStage = step === "cuts" && !clipOpen && programLive && !ws.layout.videoCollapsed && masterDuration > 0;
+  const foundDrops = useMemo(() => (mapData ? foundList(mapData) : []), [mapData]);
   const pictureOverlay = useMemo(
     () =>
       onDrops && mapData && playing ? (
@@ -1966,8 +1979,10 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
           onPick={(at) => void pickDj(playhead.get(), at)}
           onPickEnd={() => setPicking(false)}
         />
+      ) : lookStage ? (
+        <LookPreview project={project} shots={shots} drops={foundDrops} playhead={playhead} end={masterDuration} playing={playing} onPause={pause} music={master === "ok"} motion={fxPreview.on} />
       ) : null,
-    [onDrops, mapData, playing, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked],
+    [onDrops, mapData, playing, playhead, clipOpen, vMonitorAt, fxPreview.on, airShot, phoneGuide, vTarget, vertical.xAfterDrag, vertical.preview, vertical.setX, vertical.picking, pickDj, setPicking, clipActions.blocked, lookStage, project, shots, foundDrops, masterDuration, pause, master],
   );
   const peaks = useMasterPeaks(project.id, master === "ok", view, masterDuration, widthPx);
   const roomRow = useRoomRow(project, room, view, widthPx, !isFolded(laneSizes.sizes, "room"));

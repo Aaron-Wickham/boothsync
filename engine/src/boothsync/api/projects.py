@@ -83,14 +83,24 @@ class SettingsPatch(BaseModel):
 
 
 @router.get("")
-def list_projects(svc: Services = Depends(get_services)) -> list[ProjectSummary]:
-    """Every project, newest first, each with what the Projects home shows (`home`, boothsync.home)."""
+def list_projects(request: Request, svc: Services = Depends(get_services)) -> list[ProjectSummary]:
+    """Every project, newest first, each with what the Projects home shows (`home`, boothsync.home) and the
+    steps it has done (`home.steps`, as the app bar marks them: boothsync.api.steps)."""
+    from boothsync.api.steps import home_steps
+
     out = []
     for s in svc.store.list():
         home = None if s.offline else svc.home_overview(s.id)
         if home and home["stage"]["key"] == "analysing" and not svc.analysis_running(s.id):
             # out of date, not running: it runs when the project is opened
             home = {**home, "stage": {**home["stage"], "label": "Music to analyse", "tone": "muted"}}
+        if home:
+            done = home_steps(request, s.id)
+            home = {**home, "steps": done or []}
+            if done is not None and home["stage"]["key"] in ("export", "exported"):
+                # the Export step's own rule: a file newer than the edit can still be of other settings
+                label, tone = ("Exported", "muted") if "export" in done else ("Ready to export", "ok")
+                home["stage"] = {"key": "exported" if "export" in done else "export", "label": label, "tone": tone, "step": "export"}
         out.append(s.model_copy(update={"home": home}))
     return out
 

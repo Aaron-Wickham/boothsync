@@ -401,7 +401,7 @@ describe("plain words", () => {
     expect(syncStrip({ ...z, attention: 3 }).title).toBe("3 cameras need a look");
     expect(syncStrip({ ...z, attention: 3, needsOffset: 1 }).title).toBe("1 camera needs lining up, 2 need a look");
     expect(syncStrip({ ...z, attention: 1, needsOffset: 1 }).title).toBe("1 camera needs lining up");
-    // failed syncs are not "a listen"
+    // failed syncs are not "a look"
     const f = syncStrip({ ...z, attention: 2, failed: 1 });
     expect(f.title).toBe("1 camera needs a look, 1 couldn't sync");
     expect(f.body).toBe("Press Try again on the ones that couldn't sync. Play the others and check.");

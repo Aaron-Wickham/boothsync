@@ -4,10 +4,11 @@ import type { ColorProfile, Job, MediaInfo, Project, Recording } from "../api/ty
 import { openWarn, placedByClock, reasonText } from "../lib/reasons";
 import { recordingLabel, stemText } from "../lib/recordingLabel";
 import { describeError, jobErrorReason, plainJobError } from "../lib/errors";
-import { latestJob } from "../lib/jobs";
+import { latestJob, runAgain } from "../lib/jobs";
 import { baseName, colourText, fpsLabel, isUrgent, lengthLabel, recordingWarnings, soundText } from "../lib/mediaWarnings";
 import { audioWarningLine } from "../lib/exportExtras";
 import { statusLabel } from "../lib/status";
+import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
 import ConfirmDialog from "./ConfirmDialog";
 import { Button } from "../ui/Button";
@@ -92,7 +93,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
   async function retry(...failedJobs: Job[]) {
     setRetryError(null);
     try {
-      for (const job of failedJobs) upsertJob(await api.retryJob(job.id));
+      for (const job of failedJobs) (await runAgain(job)).forEach(upsertJob);
     } catch (e) {
       setRetryError(describeError(e, "Couldn't start it again. Try again."));
     }
@@ -151,7 +152,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
         : (res?.status === "ok" || res?.status === "needs_review")
           ? `${Math.round(res.confidence * 100)}% sure`
           : statusLabel(res?.status ?? "pending");
-  const failureLines = failedJobs.map((j) => ({ job: j, text: room && j.kind !== "sync" ? `Couldn't read ${room.label}.` : plainJobError(j.kind === "sync" ? "sync" : "proxy", j.error, owner?.label) }));
+  const failureLines = failedJobs.map((j) => ({ job: j, text: room && j.kind !== "sync" ? `Couldn't read ${room.label}.` : plainJobError(j.kind === "sync" ? "sync" : "proxy", owner?.label) }));
   const m = rec.media[0];
   const several = (owner?.recordings.length ?? 0) > 1;
   if (!open && warnings.length + failureLines.length === 0 && !retryError && !colorError) return null;
@@ -226,11 +227,7 @@ export default function RecordingRow({ rec, project, jobs, jobEta, readOnly, onC
               <button type="button" className="btn" disabled={readOnly} aria-label={`Try again: ${job.kind === "sync" ? "sync" : "preview"} for ${stem}`} onClick={() => void retry(job)}>
                 Try again
               </button>
-              <details className="reason-why warn-more">
-                <summary>Details</summary>
-                <p>{jobErrorReason(job.error)}</p>
-                {job.error && <pre className="mono">{job.error}</pre>}
-              </details>
+              <ErrorDetails raw={job.error} why={jobErrorReason({ ...job, retryable: true })} />
             </li>
           ))}
           {warnings.map((w, i) => (

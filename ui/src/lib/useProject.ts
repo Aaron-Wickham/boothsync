@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, ApiError, isAborted, ownChanges } from "../api/client";
 import type { Job, Project } from "../api/types";
 import { useEngineEvents } from "./engine";
-import { jobStatusKey } from "./jobs";
+import { jobStatusKey, keepLostJobs } from "./jobs";
 import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
@@ -153,11 +153,12 @@ export function useProject(id: string): ProjectState {
 
   const loadJobs = useCallback((): Promise<void> => {
     const mine = ++jobsSeq.current;
+    const before = new Set(latest.current.map((j) => j.id)); // a job started while the read is out isn't lost
     return Promise.resolve()
       .then(() => read(() => api.projectJobs(idRef.current)))
       .then(
         (j) => {
-          if (mine === jobsSeq.current) setJobs(j, true);
+          if (mine === jobsSeq.current) setJobs(keepLostJobs(latest.current.filter((x) => before.has(x.id)), j), true);
         },
         () => {}, // the project read reports what went wrong; the jobs keep arriving as events
       );

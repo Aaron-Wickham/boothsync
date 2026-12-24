@@ -9,7 +9,7 @@ const res = (status: SyncResult["status"], confidence = 0.9): SyncResult => ({
 describe("status labels and classes", () => {
   it("uses the DESIGN.md labels", () => {
     expect(statusLabel("ok")).toBe("Synced");
-    expect(statusLabel("needs_review")).toBe("Needs a listen");
+    expect(statusLabel("needs_review")).toBe("Needs a look");
     expect(statusLabel("manual_required")).toBe("Line up by hand");
     expect(statusLabel("manual")).toBe("Set by hand");
     expect(statusLabel("pending")).toBe("Not synced");
@@ -17,8 +17,8 @@ describe("status labels and classes", () => {
     expect(statusLabel("running")).toBe("Running");
     expect(statusLabel("failed")).toBe("Failed");
   });
-  it("Import says Needs a listen and Line up by hand; everything else reads as statusLabel", () => {
-    expect(statusLabel("needs_review")).toBe("Needs a listen");
+  it("Import says Needs a look and Line up by hand; everything else reads as statusLabel", () => {
+    expect(statusLabel("needs_review")).toBe("Needs a look");
     expect(statusLabel("manual_required")).toBe("Line up by hand");
     for (const st of ["ok", "manual", "pending", "offline", "running", "failed"] as const) {
       expect(statusLabel(st)).toBe(statusLabel(st));

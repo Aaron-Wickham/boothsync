@@ -14,10 +14,10 @@ import { ChoiceTiles } from "../ui/ChoiceTiles";
 import { Icon, type IconName } from "../ui/Icon";
 import { Segmented } from "../ui/Segmented";
 import { isFailedRecording } from "../lib/readiness";
+import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
 import PathInput from "./PathInput";
 import { Notice } from "../ui/Notice";
-import { Disclosure } from "../ui/Panel";
 import { StatusDot, type DotKind } from "../ui/StatusDot";
 import { CameraColourSetting } from "./CameraColour";
 import type { ColourHook } from "../lib/colour";
@@ -494,7 +494,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
           )}
           {brokenOnly && importFailed && (
             <Notice tone="error" role="alert">
-              <p>Couldn't read these files.</p>
+              <p>{importFailed.error_code && importFailed.error_code !== "unreadable" ? plainImportError(importFailed) : "Couldn't read these files."}</p>
               <div className="row wrap">
                 {lastPaths.current.length > 0 && (
                   <button type="button" className="btn" disabled={readOnly} onClick={() => void retryImport()}>
@@ -508,10 +508,7 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
                   </button>
                 )}
               </div>
-              <Disclosure title="Details">
-                <p>{plainImportError(importFailed.error, lastPaths.current.length > 0)}</p>
-                {importFailed.error && <pre className="mono">{importFailed.error}</pre>}
-              </Disclosure>
+              {importFailed.error && <ErrorDetails raw={importFailed.error} />}
             </Notice>
           )}
           {importFailed && !brokenOnly && (
@@ -521,14 +518,10 @@ export default function CameraCard({ project, camera, jobs, jobEta, colour, read
               action={lastPaths.current.length > 0 ? { label: "Try again", disabled: readOnly, onClick: () => void retryImport() } : undefined}
             >
               <p>
-                {plainImportError(importFailed.error, lastPaths.current.length > 0)}
+                {plainImportError(importFailed, lastPaths.current.length > 0)}
                 {lastPaths.current.length === 0 && " Add the files again."}
               </p>
-              {importFailed.error && (
-                <Disclosure title="Details">
-                  <pre className="mono">{importFailed.error}</pre>
-                </Disclosure>
-              )}
+              {importFailed.error && <ErrorDetails raw={importFailed.error} />}
             </Notice>
           )}
         </div>

@@ -5,12 +5,17 @@
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { api, music } from "../api/client";
-import type { Health, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
+import type { EffectSetting, EffectSettings, Health, MusicSettingsPatch, MusicSettingsView, ProjectDefaults, ShotPlan, SoundCloudStatus } from "../api/types";
 import { normalizePath } from "../lib/path";
 import { Switch } from "../ui/Switch";
+import { FolderPath, folderText, useFolderPick } from "../components/FolderPick";
+import { MotionArt } from "../components/motion/MotionArt";
+import { numbersOf } from "../components/motion/Presets";
 import { SoundCloudKey } from "../components/TracklistPanel";
 import { desktop } from "../lib/desktop";
 import { describeError } from "../lib/errors";
+import { presetOf } from "../lib/motionNumbers";
+import { useMotionCatalogue } from "../lib/useMotionCatalogue";
 import { ENERGIES, PLANS, type Energy } from "../lib/editPanel";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -20,12 +25,34 @@ import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
-import { motionChoice, motionPick } from "../lib/motionPresets";
-
-export { motionChoice };
+import { TileGrid } from "../ui/Tile";
 
 /** /Users/me/… → ~/… */
 export const shortPath = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+
+/** The Motion new projects start on: the same presets as the Motion step, the user's own after the app's. */
+function MotionDefault({ effects, onPick }: { effects: EffectSettings; onPick: (motion: EffectSetting) => Promise<unknown> }) {
+  const cat = useMotionCatalogue(true);
+  const presets = cat.data?.presets;
+  if (!presets) return cat.failed ? <CheckFailed what="the Motion presets" onRetry={cat.retry} /> : <span className="grow muted">Loading…</span>;
+  const now = presetOf({ own: effects.motion, below: [], kind: null }, effects, presets);
+  return (
+    <div className="grow">
+      <TileGrid
+        label="Motion"
+        className="motion-presets"
+        min={112}
+        value={now?.id ?? null}
+        onChange={(id) => {
+          const p = presets.find((x) => x.id === id);
+          if (p) void onPick(p.setting);
+        }}
+        options={presets.map((p) => ({ value: p.id, name: p.name, title: p.detail || undefined, picture: <MotionArt numbers={numbersOf(p)} on={p.setting.on} /> }))}
+      />
+      {!now && <p className="t-caption motion-custom">Now: Custom</p>}
+    </div>
+  );
+}
 
 export default function SettingsScreen() {
   const [d, setD] = useState<ProjectDefaults | null>(null);
@@ -35,10 +62,19 @@ export default function SettingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   // a check that failed says so on its row, with Try again (never a row left blank or "Checking…" for ever)
+  const [loadFailed, setLoadFailed] = useState(false);
   const [healthFailed, setHealthFailed] = useState(false);
   const [scFailed, setScFailed] = useState(false);
   const app = desktop();
 
+  const loadDefaults = useCallback(() => {
+    setError(null);
+    setLoadFailed(false);
+    api.getDefaults().then(setD, (e) => {
+      setError(describeError(e, "Couldn't read the settings.", { plainOnly: true }));
+      setLoadFailed(true);
+    });
+  }, []);
   const checkHealth = useCallback(() => {
     setHealthFailed(false);
     api.health().then(setHealth, () => setHealthFailed(true));
@@ -50,11 +86,11 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     document.title = "Settings · BoothSync";
-    api.getDefaults().then(setD, (e) => setError(describeError(e, "Couldn't read the settings.")));
+    loadDefaults();
     checkHealth();
     checkSc();
     void app?.version().then(setVersion);
-  }, [app, checkHealth, checkSc]);
+  }, [app, loadDefaults, checkHealth, checkSc]);
 
   async function change(patch: Parameters<typeof api.patchDefaults>[0]) {
     setError(null);
@@ -67,8 +103,6 @@ export default function SettingsScreen() {
     }
   }
 
-  const motion = d?.effects.motion ?? { on: true, intensity: 50 };
-  const mc = motionChoice(motion);
   const ready = health?.analysis.ready;
   const ffmpeg = health?.ffmpeg.match(/version (\S+)/)?.[1];
   return (
@@ -77,7 +111,7 @@ export default function SettingsScreen() {
         <h1>Settings</h1>
       </div>
       {error && (
-        <Notice tone="error" role="alert">
+        <Notice tone="error" role="alert" action={loadFailed ? { label: "Try again", onClick: loadDefaults } : undefined}>
           {error}
         </Notice>
       )}
@@ -102,8 +136,8 @@ export default function SettingsScreen() {
             <Row label="Shot plan" aligned>
               <Segmented label="Shot plan" options={PLANS.map((p) => ({ value: p.value as ShotPlan, label: p.label, title: p.help }))} value={d.plan ?? "club"} onChange={(v) => void change({ plan: v as ShotPlan })} />
             </Row>
-            <Row label="Motion" aligned>
-              <Segmented label="Motion" options={mc.options} value={mc.value} onChange={(v) => void change({ motion: motionPick(motion, v) })} />
+            <Row label="Motion" aligned className="settings-motion">
+              <MotionDefault effects={d.effects} onPick={(motion) => change({ motion })} />
             </Row>
           </>
         )}
@@ -119,6 +153,8 @@ export default function SettingsScreen() {
           {health && app?.reveal && <Button onClick={() => void app.reveal?.(health.default_project_dir)}>Show in Finder</Button>}
         </Row>
       </Section>
+
+      {d && d.export_folder !== undefined && <ExportsCard folder={d.export_folder} onChange={(export_folder) => change({ export_folder })} />}
 
       <MusicCard />
 
@@ -155,6 +191,34 @@ export default function SettingsScreen() {
         )}
       </Section>
     </main>
+  );
+}
+
+/** Settings › Exports: the folder every project saves in unless it has its own. */
+function ExportsCard({ folder, onChange }: { folder: string | null; onChange: (folder: string | null) => Promise<void> }) {
+  const pick = useFolderPick(onChange);
+  return (
+    <Section title="Exports">
+      <Row label="Saves to" aligned className="settings-row">
+        {pick.typing ? (
+          <FolderPath label="Exports folder" onPick={onChange} onCancel={() => pick.setTyping(false)} />
+        ) : (
+          <>
+            <span className="grow folder-line" title={folder ? `${folder}\nA project can pick another folder on Export.` : "A project can pick another folder on Export."}>
+              {folder ? folderText(folder) : "Each project’s own folder"}
+            </span>
+            {folder && (
+              <Button variant="ghost" title="Each project's own folder" onClick={() => void onChange(null)}>
+                Reset
+              </Button>
+            )}
+            <Button busy={pick.busy} busyLabel="Change…" aria-label="Change the exports folder" onClick={() => void pick.choose()}>
+              Change…
+            </Button>
+          </>
+        )}
+      </Row>
+    </Section>
   );
 }
 

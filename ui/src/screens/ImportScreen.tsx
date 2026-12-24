@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
@@ -221,9 +222,9 @@ export default function ImportScreen() {
   // the set folder picked in New project (router state): sorted straight away by SetFolderDrop
   const setFolder = (useLocation().state as { setFolder?: string } | null)?.setFolder ?? null;
   const addButton = (
-    <button type="button" className="btn" disabled={adding || readOnly} onClick={() => void addCamera()}>
+    <Button disabled={adding || readOnly} onClick={() => void addCamera()}>
       {adding ? "Adding…" : <><Icon name="add" />Add camera</>}
-    </button>
+    </Button>
   );
   const rooms = project.room_sounds ?? [];
   // before there is music the first sound file is the music, so its own button comes first

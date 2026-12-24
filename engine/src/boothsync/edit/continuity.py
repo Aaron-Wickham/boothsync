@@ -207,9 +207,12 @@ def check_edit(edit: Edit, project: Project, analysis, *, videos: Mapping[str, o
 
 
 def _rates(project: Project, shots: list[Shot], labels, owner) -> list[Issue]:
-    from boothsync.sync.service import default_project_fps
+    from boothsync.export.rate import export_fps
 
-    pfps = project.settings.fps or (default_project_fps(project) if project.cameras else None)
+    # a rate picked on Export is no camera's fault: the panel says what it does to the motion
+    if project.export_settings.fps != "source":
+        return []
+    pfps = export_fps(project) if project.cameras else None
     recs = {r.id: r for c in project.cameras for r in c.recordings}
     out, seen = [], set()
     for s in shots:

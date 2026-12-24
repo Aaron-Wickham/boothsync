@@ -17,11 +17,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import shutil
 import subprocess
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import numpy as np
 import soundfile as sf
@@ -47,6 +50,8 @@ PAD_S = 5.0  # context either side of a piece (> half an htdemucs segment)
 # the per-bar levels twice as far as one run differs from the next on the GPU and cost a shown drop
 # its timing. Kept at the default until that is shown harmless on more sets.
 OVERLAP = 0.25
+SHIFT_SEED = 0  # any number, always the same one (see `_fixed_random`)
+_RANDOM_LOCK = threading.Lock()
 XF_S = 1.0  # crossfade between consecutive pieces
 READ_S = 5.0  # seconds read from ffmpeg at a time
 
@@ -169,12 +174,26 @@ def _load_model(dev: str):
     return stem_model.load(dev)
 
 
+@contextmanager
+def _fixed_random() -> Iterator[None]:
+    """Demucs shifts each piece by a random part of a second before splitting it, drawn from Python's shared
+    `random`. Start that from the same place every time, so the same music always gives the same stems (and so the
+    same drops and songs), and hand the shared generator back as it was."""
+    with _RANDOM_LOCK:
+        was = random.getstate()
+        random.seed(SHIFT_SEED)
+        try:
+            yield
+        finally:
+            random.setstate(was)
+
+
 def _apply(model, mix: np.ndarray, dev: str) -> np.ndarray:
     """(2, n) normalised mix -> (len(STEM_NAMES), 2, n) stems, in STEM_NAMES order."""
     import torch
     from demucs.apply import apply_model
 
-    with torch.no_grad():
+    with _fixed_random(), torch.no_grad():
         out = apply_model(model, torch.from_numpy(mix)[None], device=dev, split=True, overlap=OVERLAP,
                           progress=False)[0]
     order = [list(model.sources).index(n) for n in STEM_NAMES]

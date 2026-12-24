@@ -37,8 +37,8 @@
 /* Slider: a thin track and a round thumb. `fill`: an amount, the track lit up to the thumb (whose middle runs from
    half a thumb in at each end) */
 .slider { appearance: none; flex: 1 1 0; width: 0; min-width: var(--zoom-slider-min-w); height: var(--hit-min); margin: 0; background: transparent; border-radius: var(--r-pill); cursor: pointer; }
-.slider::-webkit-slider-runnable-track { height: var(--sp-1); border-radius: var(--r-pill); background: var(--surface-3); }
-.slider.fill::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--text-muted) calc(var(--sp-3) / 2 + var(--at) * (100% - var(--sp-3))), var(--surface-3) 0); }
+.slider::-webkit-slider-runnable-track { height: var(--sp-1); border-radius: var(--r-pill); background: var(--control-edge); }
+.slider.fill::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--text) calc(var(--sp-3) / 2 + var(--at) * (100% - var(--sp-3))), var(--control-edge) 0); }
 .slider::-webkit-slider-thumb { appearance: none; width: var(--sp-3); height: var(--sp-3); margin-top: calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-pill); background: var(--text); }
 .slider:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 
@@ -247,6 +247,9 @@
 .ui-row-value { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
 .ui-row.aligned > .ui-row-label, .ui-row.aligned > .ui-row-hit > .ui-row-label { flex: none; width: var(--label-w); }
 .ui-row.aligned .ui-row-value { flex: 1; justify-content: flex-start; }
+/* where a side panel is too narrow for both, a row's choices go under its label, whole */
+.side-panel .ui-row.aligned { flex-wrap: wrap; row-gap: 0; }
+.side-panel .ui-row.aligned > .ui-row-value:has(> [role="radiogroup"], > .seg-unit) { flex: 1 1 max-content; }
 /* in the gap after the label, so the value beside it keeps its column */
 .ui-row.aligned .ui-row-dot { margin-left: calc(-1 * (var(--dot) + var(--sp-2))); }
 .ui-row-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: var(--r-pill); background: var(--accent); }
@@ -268,7 +271,7 @@
 /* ---- Panel: header, a body that scrolls, an optional foot ---- */
 .side-panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .side-panel > .panel-head, .side-panel > .panel-foot { flex: none; }
-.side-panel > .panel-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.side-panel > .panel-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--sp-2); }
 .panel-count { color: var(--text-muted); }
 /* the foot: the one primary button the full width, the others in equal columns under it */
 .side-panel > .panel-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-4); border-top: 1px solid var(--border); }

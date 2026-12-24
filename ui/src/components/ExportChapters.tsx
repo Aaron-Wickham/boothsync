@@ -93,7 +93,7 @@ export function ExportChapters({ chapters, videoTitle, onRename, off, copier }: 
     >
       <p className="sr-only">{HELP}</p>
       {videoTitle && (
-        <Row label="Title">
+        <Row label="Title" aligned>
           <span className="t-label chapter-video-title">{videoTitle}</span>
           <Button variant="ghost" size="sm" aria-label="Copy the title" title="Copy the title" onClick={copyTitle}>
             <Icon name="copy" />

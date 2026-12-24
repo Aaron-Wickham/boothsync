@@ -58,8 +58,7 @@ export const roomCamera = (view: ExportView) => view.cameras.find((c) => c.camer
 
 /**
  * Why each of an end's buttons stopped, or why the handle moved: `less` for −, `more` for + (null when it is free).
- * The room camera is named only when its sound is what stops the handle: another camera's sound reaches
- * further (and every camera's picture reaches at least as far as its own sound).
+ * The room camera is named only when its sound is what stops the handle: the cameras' picture reaches further.
  */
 export function endsNotes(view: ExportView, edge: "start" | "end"): { less: string | null; more: string | null } {
   const eff = view.effective;
@@ -74,7 +73,9 @@ export function endsNotes(view: ExportView, edge: "start" | "end"): { less: stri
   if (got < max || want < min) return { less, more: null };
   const room = roomCamera(view);
   const reach = (c: RoomCamera) => (start ? c.lead_max_s : c.tail_max_s);
-  const roomStops = !!room && reach(room) <= max && view.cameras.some((c) => c.has_sound && reach(c) > reach(room));
+  // the engine says it (lead_room, tail_room): a camera without sound can film on where the room sound stops
+  const held = start ? lim.lead_room : lim.tail_room;
+  const roomStops = !!room && (held !== undefined ? held !== null : reach(room) <= max && view.cameras.some((c) => c.has_sound && reach(c) > reach(room)));
   const moved = want > got;
   let more: string;
   if (!roomStops || !room) more = start ? "No camera has picture before this." : "No camera has picture after this.";
@@ -141,6 +142,10 @@ const EXPORT_WORDS: Record<string, string> = {
   edit_stale: "Your cut is out of date. Update it on Cuts, then export.",
   no_analysis: "Wait for the music analysis to finish, then export.",
   master_offline: "The music is offline. Reconnect it, then export.",
+  folder_missing: "The folder isn't there. Connect its drive, or change where it saves.",
+  is_original: "That file is one of your recordings, so it stays. Change the name.",
+  no_picture: "There's no picture at that moment. Is the camera's drive connected?",
+  outside_video: "That moment isn't in the video now. Pick another.",
   music_too_short: "The music is too short for these fades. Make the fades shorter, then export.",
 };
 
@@ -155,7 +160,7 @@ export function exportErrorText(e: unknown): ErrorWords {
 
 /** A change the engine refused (or couldn't take): no_sound is the engine's own sentence; anything else says to try again, with Details. */
 export function changeErrorText(err: ApiError): ErrorWords {
-  if (err.code === "no_sound" && err.detail) return { text: err.detail, raw: null };
+  if ((err.code === "no_sound" || err.code === "not_a_folder" || err.code === "read_only") && err.detail) return { text: err.detail, raw: null };
   const slow = timeoutText(err);
   if (slow) return { text: slow, raw: null };
   if (err.status === 0) return { text: "BoothSync isn't responding. Try again in a moment.", raw: null };

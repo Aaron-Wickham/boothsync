@@ -17,7 +17,7 @@ time away goes through "not seen", which remembers nobody.
 
 `pins` are the user's "this is the DJ" clicks: the path must go through the person clicked, and "looks
 like the DJ" then means "looks like the person clicked" (so someone smaller than a bystander can be
-followed).
+followed). They are held for a few seconds around the click, while nobody else can be mistaken for them.
 
 The path becomes the DJ's head per sample (`Seen`): the face or pose head found in the box, unless it is
 someone else's inside a big box; short gaps bridged straight; the odd stray sample smoothed away.
@@ -25,10 +25,16 @@ someone else's inside a big box; short gaps bridged straight; the odd stray samp
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Sequence
 from typing import NamedTuple, Protocol
 
 import numpy as np
+
+# A long recording takes about half a second of solid Python: it steps aside this often (samples) and this long
+# (s), so an undo or a click asked for meanwhile is answered at once instead of after it.
+ASIDE_EVERY = 32
+ASIDE_S = 0.0002
 
 SURE = 0.5  # a person box at least this sure counts (footage.PRESENT_CONF)
 SIZE_COST = 3.0  # x ln(usual area / this area), for a box smaller than the DJ
@@ -48,6 +54,9 @@ GAP_S = 2.0  # a link reaches over this long without the DJ
 DRIFT = 0.04  # picture widths per missed sample they may have moved for free
 BRIDGE_S = 1.5  # shorter gaps are bridged straight from where they were to where they are again
 PIN_REACH = 0.12  # a click this far outside a box (picture widths) is still that person
+PIN_HOLD_S = 3.0  # the person clicked is held this long before and after, while there is no mistaking them:
+HOLD_STEP = 0.1  # ... they move no further than this from one sample to the next
+HOLD_CLEAR = 2.0  # ... and the next person is this many times further off
 
 # (size, place): how much each says "this is the DJ" on a camera of this role
 ROLE_WEIGHTS = {"dj_face": (1.2, 0.8), "booth": (0.8, 2.0), "behind_dj": (0.8, 2.0)}
@@ -142,6 +151,28 @@ def _pinned(frames: list[_Boxes], rate: float, lag: float, pins: Sequence[Pin],
     return out
 
 
+def _held(frames: list[_Boxes], rate: float, pinned: dict[int, int]) -> dict[int, int]:
+    """`pinned`, and the same person in the samples around each click. Without them the path may stay with
+    someone else until the very sample clicked, and the bridge between the two is drawn over the person picked."""
+    out = dict(pinned)
+    for i, k in pinned.items():
+        for step in (-1, 1):
+            j, b = i + step, k
+            while 0 <= j < len(frames) and j not in out and abs(j - i) <= round(PIN_HOLD_S * rate):
+                f, g = frames[j - step], frames[j]
+                if not g.n:
+                    break
+                off = (np.minimum(np.abs(g.x - f.x[b]), np.abs(g.hx - f.hx[b])) + np.abs(g.y - f.y[b])
+                       + 0.25 * np.abs(np.log(np.maximum(g.h, 1e-6) / max(f.h[b], 1e-6))))
+                order = np.argsort(off)
+                b = int(order[0])
+                if off[b] > HOLD_STEP or (g.n > 1 and off[order[1]] < HOLD_CLEAR * max(off[b], 0.03)):
+                    break
+                out[j] = b
+                j += step
+    return out
+
+
 def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, float, float, float],
           pinned: dict[int, int]) -> list[int]:
     """The box taken in each sample, -1 for "not seen": the cheapest path through all of them."""
@@ -177,6 +208,8 @@ def _path(frames: list[_Boxes], rate: float, role: str, usual: tuple[float, floa
     hidden_from = np.full(n, -1, dtype=int)  # the box of the sample before it came from, -1: "not seen" there too
     last_pin = -1
     for i in range(n):
+        if i % ASIDE_EVERY == ASIDE_EVERY - 1:
+            time.sleep(ASIDE_S)
         f = frames[i]
         must = pinned.get(i)
         if i == 0:
@@ -305,7 +338,7 @@ def dj_track(samples: Sequence[Sequence[BoxLike]], rate: float, role: str = "", 
         if not pins or not frames:
             return [None] * len(frames)
         usual = (0.15, 0.5, 0.9, 0.6)  # nobody found at all: a person clicked still counts, where they were clicked
-    pinned = _pinned(frames, rate, lag, pins, usual)
+    pinned = _held(frames, rate, _pinned(frames, rate, lag, pins, usual))
     path = _path(frames, rate, role, usual, pinned)
     return [None if s is None else Seen(*(round(v, 4) for v in s))
             for s in _smooth(_bridge(_heads(frames, path, rate), rate), lag, rate)]

@@ -21,6 +21,21 @@
 .motion-cut .style-mark { position: absolute; top: 3px; left: 3px; width: 4px; height: 4px; border-radius: var(--r-pill); background: var(--text-muted); pointer-events: none; }
 
 /* ---- Looks: the tile's picture is a strip that draws the look's pace, not a 16:9 frame ---- */
-.looks .ui-tile-picture { aspect-ratio: auto; height: 10px; }
+.looks .ui-tile-picture { aspect-ratio: auto; height: var(--look-strip-h); }
 .look-strip { display: flex; gap: 1px; height: 100%; }
 .look-strip > span { flex-basis: 0; min-width: 1px; opacity: 0.85; }
+/* its play button and menu sit on the strip, there when the tile is pointed at or focused (always, without a pointer) */
+.looks .ui-tile-tools { top: calc(var(--sp-2) + (var(--look-strip-h) - var(--icon-hit)) / 2); right: var(--sp-3); }
+.looks .ui-tile-tools .btn { background: var(--tile-cap-bg); }
+.looks .ui-tile-tools { opacity: 0; transition: opacity var(--t-fast); }
+.looks .ui-tile-box:hover .ui-tile-tools, .looks .ui-tile-box:focus-within .ui-tile-tools { opacity: 1; }
+@media (hover: none) { .looks .ui-tile-tools { opacity: 1; } }
+/* the look on the picture now: a grey ring, so it is never taken for the chosen one's white */
+.looks .ui-tile.trying::after { content: ""; position: absolute; inset: 0; z-index: var(--z-1); border: 2px solid var(--text-muted); border-radius: inherit; pointer-events: none; }
+
+/* ---- a look tried on the picture: over the program and its caption, at once there and at once gone ---- */
+.look-preview { position: absolute; inset: 0; z-index: var(--z-3); overflow: hidden; border-radius: var(--r-lg); background: var(--bg); opacity: 0; pointer-events: none; }
+.look-preview.shown { opacity: 1; }
+.look-preview .tile-cap { top: var(--sp-3); bottom: auto; padding-left: var(--sp-3); }
+.clip-preview.whole { overflow: hidden; }
+.clip-preview.whole video { object-fit: contain; }

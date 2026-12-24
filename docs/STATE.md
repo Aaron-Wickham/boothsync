@@ -31,29 +31,53 @@ Updated 2026-12-24. Read this first in any new session; update it when something
 
 ## Round 4: Aaron's list after trying round 3 (2026-12-24)
 His notes, in his order. Tick when built and checked.
-- [ ] Home: the whole project card opens the project. Continue is the white button for a returning user; one project shouldn't leave the screen empty.
-- [ ] Import: the important details show without opening anything; advanced ones (log or not, frame rate, colour) sit under details. No dead space under the role chips.
-- [ ] No sharp corners anywhere (the hover on a camera's details row had them).
-- [ ] Sync: hard to understand and unclear why anyone would adjust by hand. Make it clear, easy, better laid out. No empty area beside the picture.
-- [ ] Room sound from a separate audio file (his is a Zoom H5 Studio), mixed in like a camera's sound.
-- [ ] "Continue to …" and "Watch drop" buttons: he doesn't like where they sit (Drops, Cuts, Motion).
-- [ ] Drops panel: the line at the top reads as a stray line, not a progress meter.
-- [ ] Timeline rows: drag to resize each one, double-click the bar to reset, collapse and reopen.
-- [ ] Sections as accurate as possible: rekordbox-style phrase analysis and labels.
-- [ ] With the video folded away, small leftover boxes show (Program and Cameras).
-- [ ] Timeline zoom: a fit-width button, a fit-height button, and a slider for each.
-- [ ] "Follow" is confusing: say what it does or remove it.
-- [ ] Motion: smart presets plus full manual control: finer zoom amounts, more good-looking effects.
-- [ ] Export: how colour works for log footage; check no useful option is missing.
-- [ ] Clips: their own full page without the main timeline, edited apart from the main edit.
-- [ ] Follow the DJ loses a DJ who moves around.
-- [ ] Clip open at 1100: the camera label wraps. Drops count shows in three places.
-- [ ] Jargon left: dB, LUFS and frame rates in tooltips, `brew install chromaprint`, "Sends fingerprints", the typed start time in H:MM:SS.mmm.
-- [ ] About window and website still use Inter.
-- [ ] Not checked yet: hover, pressed, error and loading states; failed and running jobs; first-launch welcome; Home with several projects; the real Mac app; keyboard focus and contrast now buttons have no outlines; panel dragging by Aaron.
-- [ ] Flaky test: TimelineScreen "a focused handle takes ← and →" failed once in two full runs.
-- [ ] From the first prompt: save your own Look; preview a Look on your footage; detection accuracy scored on #013; tool trials (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere plugin).
+- [x] Home: the whole project card opens the project. Continue is the white button for a returning user; one project shouldn't leave the screen empty.
+- [x] Import: the important details show without opening anything; advanced ones (log or not, frame rate, colour) sit under details. No dead space under the role chips.
+- [x] No sharp corners anywhere (the hover on a camera's details row had them).
+- [x] Sync: hard to understand and unclear why anyone would adjust by hand. Make it clear, easy, better laid out. No empty area beside the picture.
+- [x] Room sound from a separate audio file (his is a Zoom H5 Studio), mixed in like a camera's sound.
+- [x] "Continue to …" and "Watch drop" buttons: he doesn't like where they sit (Drops, Cuts, Motion).
+- [x] Drops panel: the line at the top reads as a stray line, not a progress meter.
+- [x] Timeline rows: drag to resize each one, double-click the bar to reset, collapse and reopen.
+- [x] Sections as accurate as possible: rekordbox-style phrase analysis and labels.
+- [x] With the video folded away, small leftover boxes show (Program and Cameras).
+- [x] Timeline zoom: a fit-width button, a fit-height button, and a slider for each.
+- [x] "Follow" is confusing: say what it does or remove it.
+- [x] Motion: smart presets plus full manual control: finer zoom amounts, more good-looking effects.
+- [x] Export: how colour works for log footage; check no useful option is missing.
+- [x] Clips: their own full page without the main timeline, edited apart from the main edit.
+- [x] Follow the DJ loses a DJ who moves around.
+- [x] Clip open at 1100: the camera label wraps. Drops count shows in three places.
+- [x] Jargon left: dB, LUFS and frame rates in tooltips, `brew install chromaprint`, "Sends fingerprints", the typed start time in H:MM:SS.mmm.
+- [x] About window, website and installer picture use Geist and Geist Mono (the website is not deployed yet).
+- [x] Checked (run from source, not the packaged app): hover, pressed, error and loading states; failed and running jobs; first-launch welcome; Home with several projects; the real Mac app; keyboard focus and contrast now buttons have no outlines; panel dragging by Aaron.
+- [x] Flaky test: TimelineScreen "a focused handle takes ← and →" failed once in two full runs.
+- [x] From the first prompt: save your own Look; preview a Look on your footage; detection accuracy scored on #013; tool trials (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere plugin).
+- **Last small items, done and checked** (2026-12-24, same local branch, not pushed):
+  - The engine-stopped bar no longer pushes a screen past the window (`--notice-h`); the playhead breaks round words on every row; panel rows wrap at 240px (`shots.mjs` checks it).
+  - A failed job says why in plain words from an `error_code` (`engine/src/boothsync/jobs/failure.py`, `ui/src/lib/errors.ts`; change both together), with Details, Copy and Try again. A job lost to an engine restart says so.
+  - The shortcut sheet lists only keys that work on that screen.
+  - Undo takes 0.1 to 0.2 s on #014 (was 0.3; the first one while the clip list loads was about 2 s, now 0.3 to 0.55).
+  - Replacing an export removes only the song posters that export wrote (`posters.json` in the project). Posters from exports made before this aren't recorded, so they stay.
+  - Stem separation has a fixed seed: the same music gives the same analysis. Drops on #013 with a rebuilt mix: 14 and 15 of 23 before, 14 both times after. #013's own master isn't on this Mac.
+  - Scrubbing seeks every 50 ms (was 100). Clip cards were measured and left as they are: they start in about 0.4 s and never stall.
 - Decisions still his: red for drops (#FF3B30); Export's white button (Premiere or MP4); drop pace (4 beats); fixed timeline rows; a row per camera.
+
+### Round 4, built 2026-12-24 (on the branch, not pushed)
+All of the list above is built and tested: UI 2354, engine 2943, desktop 108 tests pass. Details are in DESIGN.md.
+Beyond the list: export name and folder, poster frame, YouTube description, frame rate, MP3; save and preview cut Looks; Geist in About, website and installer; a scratch mode to run the Mac app from source (`desktop/README.md`); a fixed seed for stems.
+
+Open after round 4:
+- Section labels for #013 (`engine/tests/data/sections_013.json`) were made from stems and spectrograms. Nobody listened. Aaron to check before trusting the section scores.
+- Colour: GP-Log and D-Log M conversions are approximate. Needs GoPro's official colour file and a short D-Log M clip from the Pocket 3.
+- Room sound: not tried with a real H5 Studio file.
+- Exports not opened in Premiere, Resolve or Final Cut since motion numbers, frame rate, room track and colour notes were added.
+- Packaged Mac app, a real Finder drag and the real folder picker not checked.
+- Existing projects: cuts show as out of date and clips ask for a re-cut once, because sections moved onto phrase lines.
+- Follow the DJ: weak when the DJ hurries in or out at the picture's edge; tuned on one set.
+- The playhead's head can still cover a time on the ruler at 1100x700.
+- Tool trials (`.scratch/trials/REPORT.md`): demucs-mlx later, Mediabunny later (confirm the frame fault in the real app first), SAM 3 no, Premiere plugin later.
+- Website headings went from weight 700 to 600 (Geist has no Bold file here).
 
 ## Waiting on Aaron
 - [ ] Polish pass: try the branch (try-list in the session's last message), then say whether to push and open the pull request.

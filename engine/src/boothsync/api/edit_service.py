@@ -16,7 +16,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from boothsync.paths import env
-from boothsync.analysis.effective import EffectiveAnalysis, _containing, effective_analysis
+from boothsync.analysis.effective import EffectiveAnalysis, _containing
 from boothsync.analysis.features import BarFeatures
 from boothsync.analysis.store import is_current
 from boothsync.api import clip_edit_ops as clip_ops
@@ -46,6 +46,7 @@ REROLL_TRIES = 8  # seeds a range re-cut goes through until the range comes out 
 # the footage status, the view after a change) and the files are megabytes of JSON. Kept per file
 # and read again only when the file or its proxy changed.
 _parsed: dict[tuple[str, str], tuple[tuple, Any]] = {}
+_anchor_of: dict[str, tuple[Any, tuple[float, float] | None]] = {}  # recording id -> (its people check, where the DJ stands)
 _parsed_guard = threading.Lock()
 
 
@@ -79,6 +80,21 @@ def cached_video(project_dir: Path, rec_id: str, proxy: Path) -> VideoAnalysis |
     return _cached("video", video_path(project_dir, rec_id), proxy, lambda: load_video(project_dir, rec_id, proxy))
 
 
+def _anchors(c) -> dict[str, tuple[float, float]]:
+    """`anchors_of` the project's people checks, worked out once per check (a check already parsed is one object)."""
+    out = {}
+    for rid, pa in _people(c).items():
+        with _parsed_guard:
+            hit = _anchor_of.get(rid)
+        if hit is None or hit[0] is not pa:
+            hit = (pa, anchors_of({rid: pa}).get(rid))
+            with _parsed_guard:
+                _anchor_of[rid] = hit
+        if hit[1] is not None:
+            out[rid] = hit[1]
+    return out
+
+
 def cached_people(project_dir: Path, rec_id: str, proxy: Path):
     """`people.load_people`, parsed once per file."""
     return _cached("people", people_mod.people_path(project_dir, rec_id), proxy,
@@ -102,7 +118,7 @@ def _look(c) -> dict:
     """What Motion's styles read besides the settings: where the DJ stands per recording, each camera's role,
     and each camera's zoom cap (never past its own pixels in the sequence: boothsync.edit.guard; none when
     the settings ask for the zoom whatever it costs: EffectSettings.keep_sharp)."""
-    return {"dj": anchors_of(_people(c)), "roles": {cam.id: cam.role for cam in c.project.cameras},
+    return {"dj": _anchors(c), "roles": {cam.id: cam.role for cam in c.project.cameras},
             "caps": _caps(c)}
 
 
@@ -285,7 +301,7 @@ class EditService:
         master = project.master_audio
         a = None
         if stored is not None and master is not None and is_current(stored, master):
-            a = effective_analysis(stored, project.analysis_overrides, project.tracklist)
+            a = svc.effective(pid, stored, project.analysis_overrides, project.tracklist)  # kept: read-only
         videos: dict[str, VideoAnalysis | None] = {}
         if load_videos:
             for cam in project.cameras:
@@ -835,7 +851,7 @@ class EditService:
                                      "detail": "This clip's range changed since its edit was made. Update the edit first."})
             span0 = c.span
             tracks = self._tracks(c)
-            cur = edit.model_copy(deep=True)
+            cur = edit  # read from disk just now, and every op builds new shots: nothing else holds it, no copy needed
             for i, op in enumerate(ops):
                 # a cut_dropped note names a cut by its number: true only on the op that made it
                 cur = cur.model_copy(update={"notes": [n for n in cur.notes if n.code != "cut_dropped"]})
@@ -968,7 +984,7 @@ class EditService:
                 raise InvalidOp(i, f"shot {k}: unknown recording")
             if s.recording_id is not None and s.recording_id not in owned.get(s.camera_id, ()):
                 raise InvalidOp(i, f"shot {k}: recording does not belong to its camera")
-        out = e.model_copy(deep=True)
+        out = e.model_copy()  # its shots are the request's own, and are replaced, never changed
         if any(cls._lost(s, c) for s in out.shots):
             by_cam = {t.camera_id: t for t in tracks}
             out.shots = [fit_footage(s, s.start, s.end, c, by_cam) if cls._lost(s, c) else s

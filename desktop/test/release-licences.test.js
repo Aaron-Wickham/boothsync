@@ -130,7 +130,7 @@ test("every library built into the screens, and Electron and FFmpeg at their ver
 
 test("what no lock file names is there too: the LGPL parts with a source offer, the runtimes, the models", () => {
   for (const [page, html] of Object.entries(pages)) {
-    for (const part of ["libsndfile", "LAME", "mpg123", "libsoxr", "OpenSSL 3", "Chromium", "Node.js", "LLVM", "Inter"]) assert.ok(html.includes(what(part)), `${part} is missing from the ${page} page`);
+    for (const part of ["libsndfile", "LAME", "mpg123", "libsoxr", "OpenSSL 3", "Chromium", "Node.js", "LLVM", "Geist and Geist Mono"]) assert.ok(html.includes(what(part)), `${part} is missing from the ${page} page`);
     assert.match(html, /<span class="what">Python 3\.\d+<\/span>/, page);
     assert.match(html, /id="source-offer"/, page);
     assert.match(html, /we will send the source code of the exact versions in your copy/, page);

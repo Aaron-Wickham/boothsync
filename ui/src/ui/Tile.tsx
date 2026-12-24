@@ -1,4 +1,4 @@
-import { useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 
 interface TileLook {
   name: ReactNode;
@@ -76,6 +76,8 @@ export interface TileChoice<T extends string | number> extends TileLook {
   value: T;
   /** Its own icon buttons, on the top right corner (delete one of the user's own). */
   tools?: ReactNode;
+  /** On the box around the tile and its tools: what the pointer or the focus arriving there does. */
+  box?: HTMLAttributes<HTMLDivElement>;
 }
 interface GridBase {
   label: string;
@@ -161,10 +163,10 @@ function Choice<T extends string | number>({ label, describedBy, options, value,
             <TileFace id={tid} {...o} />
           </button>
         );
-        return o.tools ? (
-          <div key={String(o.value)} className="ui-tile-box">
+        return o.tools || o.box ? (
+          <div key={String(o.value)} {...o.box} className="ui-tile-box">
             {tile}
-            <span className="ui-tile-tools">{o.tools}</span>
+            {o.tools && <span className="ui-tile-tools">{o.tools}</span>}
           </div>
         ) : (
           tile

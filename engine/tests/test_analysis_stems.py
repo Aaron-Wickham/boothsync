@@ -334,6 +334,30 @@ def test_the_gpu_failure_behind_a_cpu_run_is_logged(tmp_path, master, fake_demuc
     assert "MPS backend out of memory" in caplog.text
 
 
+def test_the_same_music_always_gives_the_same_stems():
+    """Demucs draws a random shift per piece; a different one each time moved drops between two analyses of one set."""
+    import random
+
+    import torch
+
+    class Shifty(torch.nn.Module):
+        """Its output depends on where a sample sits in what it is given, so another shift is another result."""
+        sources, samplerate, audio_channels, segment = FakeModel.sources, 44100, 2, 1.0
+
+        def forward(self, x):
+            ramp = torch.linspace(0.5, 1.5, x.shape[-1])
+            return torch.stack([x * ramp * (k + 1) for k in range(4)], 1)
+
+    mix = np.random.default_rng(1).standard_normal((2, 60_000)).astype(np.float32)
+    random.seed(1)
+    first = S._apply(Shifty(), mix, "cpu")
+    random.seed(2)
+    before = random.getstate()
+    again = S._apply(Shifty(), mix, "cpu")
+    assert np.array_equal(first, again)
+    assert random.getstate() == before  # nobody else's random numbers are touched
+
+
 def test_which_errors_are_the_gpus():
     assert models.gpu_error(RuntimeError("MPS backend out of memory"))
     assert models.gpu_error(NotImplementedError("The operator 'aten::x' is not currently implemented for the MPS device"))

@@ -111,9 +111,9 @@ export const maybePosition = (p: Pick<DropsProgress, "maybe" | "maybeLeft">, ind
 /** BoothSync isn't sure of this drop (the map's unsure flags). */
 const unsure = (d: EffectiveDrop) => d.off_downbeat || !d.timed || d.beat_unsure || d.phase_contested;
 
-export type DropStatus = "Confirmed" | "Needs a listen" | "Found";
+export type DropStatus = "Confirmed" | "Needs a look" | "Found";
 
-export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Confirmed" : unsure(d) ? "Needs a listen" : "Found");
+export const dropStatus = (d: EffectiveDrop): DropStatus => (d.confirmed ? "Confirmed" : unsure(d) ? "Needs a look" : "Found");
 
 /** The first reason chip of an unconfirmed, unsure drop; null otherwise. */
 export function unsureChip(d: EffectiveDrop): string | null {

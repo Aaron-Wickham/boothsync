@@ -67,7 +67,7 @@ describe("Booth tokens", () => {
       "--fs-md": "14px", "--fs-sm": "13px", "--fs-xs": "12px", "--fs-lg": "16px", "--fs-xl": "22px",
       "--ctl-h": "32px", "--btn-h-lg": "40px",
       "--z-menu": "30", "--z-popover": "40", "--z-dialog": "50", "--z-toast": "60",
-      "--disabled-opacity": "0.45",
+      "--disabled-opacity": "0.6",
     };
     for (const [k, v] of Object.entries(expected)) expect(raw[k]?.toLowerCase(), k).toBe(v.toLowerCase());
   });
@@ -94,6 +94,13 @@ describe("Booth tokens", () => {
     // Synced Up's brand: the accent is the text colour, with no hue; every status keeps one
     expect(get("--accent")).toEqual(get("--text"));
     for (const s of ["ok", "review", "manual", "failed"]) expect(get(`--st-${s}`), s).not.toEqual(get("--accent"));
+  });
+
+  test("the Sections row reads at whole-set zoom: each kind stands off the lane and the next one, and its name reads", () => {
+    const steps = ["--bg", "--sec-breakdown", "--sec-ends", "--sec-body", "--sec-build"].map(get);
+    for (let i = 1; i < steps.length; i++) expect(ratio(steps[i], steps[i - 1]), `step ${i}`).toBeGreaterThanOrEqual(1.2);
+    for (const s of steps) expect(ratio(get("--text"), s)).toBeGreaterThanOrEqual(4.5);
+    expect(css).toMatch(/--sec-drop: color-mix\(in srgb, var\(--rec\) 48%, var\(--bg\)\)/);
   });
 
   test("manual and failed are told apart", () => {
@@ -182,6 +189,46 @@ describe("Booth tokens", () => {
 
   test("no network URLs", () => {
     for (const [f, text] of Object.entries({ tokens: css, fonts: fontsCss, app: appCss })) expect(text, f).not.toMatch(/https?:\/\//);
+  });
+
+  test("contrast: every pair the screens rely on (WCAG AA), measured from the tokens", () => {
+    const over = (fg: RGB, on: RGB, a: number): RGB => fg.map((c, i) => c * a + on[i] * (1 - a)) as RGB;
+    const surfaces = ["--bg", "--surface", "--surface-2", "--surface-3", "--surface-4"];
+    const at = (fg: string, on: string, min: number) => expect(ratio(get(fg), get(on)), `${fg} on ${on}`).toBeGreaterThanOrEqual(min);
+    for (const on of surfaces) {
+      // words, placeholders and the focus ring on every surface, floats included
+      for (const fg of ["--text", "--text-muted", "--danger"]) at(fg, on, 4.5);
+      at("--accent", on, 3);
+      // status dots
+      for (const st of ["ok", "review", "manual", "failed"]) at(`--st-${st}`, on, 3);
+      // the drop colour: a mark or a badge's fill, never small words above --surface-2
+      at("--rec", on, 3);
+    }
+    for (const on of ["--bg", "--surface", "--surface-2"]) at("--rec", on, 4.5);
+    // the white button's words, at rest
+    at("--accent-ink", "--accent", 4.5);
+    // disabled words are exempt but must still be readable
+    const off = Number(raw["--disabled-opacity"]);
+    for (const on of surfaces.slice(0, 4)) for (const fg of ["--text", "--text-muted"]) expect(ratio(over(get(fg), get(on), off), get(on)), `disabled ${fg} on ${on}`).toBeGreaterThanOrEqual(3);
+    // a name on its picture, over the brightest one there can be
+    const chip = Number(raw["--tile-cap-bg"].match(/var\(--bg\) (\d+)%/)?.[1]) / 100;
+    expect(ratio(get("--text"), over(get("--bg"), [255, 255, 255], chip))).toBeGreaterThanOrEqual(4.5);
+    // a drop section's name on its red
+    const drop = Number(raw["--sec-drop"].match(/var\(--rec\) (\d+)%/)?.[1]) / 100;
+    expect(ratio(get("--text"), over(get("--rec"), get("--bg"), drop))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("a slider's track and its filled part stand off the panel; placeholders use the muted ink", () => {
+    const flat = (appCss + uiCss).replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (sel: string) => [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === sel)?.[2] ?? "";
+    expect(rule(".slider::-webkit-slider-runnable-track")).toMatch(/background: var\(--control-edge\)/);
+    expect(rule(".slider.fill::-webkit-slider-runnable-track")).toMatch(/var\(--text\).*var\(--control-edge\)/);
+    expect(ratio(get("--text"), get("--control-edge"))).toBeGreaterThanOrEqual(3);
+    expect(rule(".input::placeholder, .tracklist-field::placeholder")).toMatch(/color: var\(--text-muted\)/);
+  });
+
+  test("Reduce Motion stops every transition and animation, the drawn ones (::before, ::after) too", () => {
+    expect(appCss).toMatch(/prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ transition: none !important; animation: none !important; \}/);
   });
 
   test("accent only in allowed places", () => {

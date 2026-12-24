@@ -107,7 +107,8 @@ const press = async (x: number, opts: { shift?: boolean } = {}) => {
   fireEvent.pointerUp(window, { clientX: x, pointerId: 1 });
 };
 const side = () => within(screen.getByRole("region", { name: "Song map details" }));
-const stepLink = (name: string) => screen.getByRole("link", { name });
+/** a step in the app bar, done or not */
+const stepLink = (name: string) => screen.getByRole("link", { name: new RegExp(`^${name}(, done)?$`) });
 const playhead = () => Number(screen.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow"));
 const selectDrop1 = async () => {
   await editLane();
@@ -544,6 +545,6 @@ describe("one history", () => {
 describe("shortcuts", () => {
   it("lists C, ⇧C and the list keys", () => {
     const keys = TIMELINE_SHORTCUTS.map((s) => s.keys);
-    expect(keys).toEqual(expect.arrayContaining(["C", "⇧C", "↑ ↓ ↵ R ⌫"]));
+    expect(keys).toEqual(expect.arrayContaining(["C", "⇧C", "← → ↑ ↓", "↵", "R", "⌫ Delete"]));
   });
 });

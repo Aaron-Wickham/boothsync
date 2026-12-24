@@ -229,6 +229,23 @@ def preset_of(fx: EffectSettings) -> str:
     return next((p.id for p in all_presets() if _look(EffectSettings(motion=p.setting)) == look), "custom")
 
 
+def nearest_builtin(fx: EffectSettings) -> MotionPreset:
+    """The app's own preset the whole set's Motion is most like: for settings saved as a strength (Off, Low, Medium,
+    High) and switches, before there were presets. The look is compared: the zooms where they show most, then what happens on a drop."""
+    if not fx.motion.on or fx.motion.intensity <= 0:
+        return BUILTIN[0]
+    n = numbers_of(fx)
+
+    def far(p: MotionPreset) -> float:
+        m = numbers_of(EffectSettings(motion=p.setting))
+        busy = ("drop", "build", "hook", "verse", "groove")
+        zooms = sum(abs(n["zoom"][k] - m["zoom"][k]) for k in busy) / len(busy)
+        return (zooms + 0.25 * abs(n["punch_pct"] - m["punch_pct"]) + abs(n["pulse_pct"] - m["pulse_pct"])
+                + 0.1 * abs(n["shake"] - m["shake"]) + 3 * (n["drop_in"] != m["drop_in"]) + 3 * (n["light"] != m["light"]))
+
+    return min(BUILTIN[1:], key=far)
+
+
 def with_motion(fx: EffectSettings, motion: EffectSetting) -> EffectSettings:
     """`fx` with `motion` for the whole set, the older switches moved to say the same as its numbers."""
     p = motion.params

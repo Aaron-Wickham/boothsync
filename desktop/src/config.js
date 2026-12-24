@@ -8,6 +8,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { app } = require("electron");
+const { scratchRun } = require("./rules");
 
 /** {mode, repo?} from the packaged app's resources/engine.json, else the source folder this runs from. */
 function engineConfig() {
@@ -33,7 +34,7 @@ function engineCommand(cfg, port) {
   }
   const engine = path.join(cfg.repo, "engine");
   const python = path.join(engine, ".venv", "bin", "python");
-  env.BOOTHSYNC_UI_DIST = path.join(cfg.repo, "ui", "dist");
+  env.BOOTHSYNC_UI_DIST = scratchRun(app.isPackaged, process.env)?.ui ?? path.join(cfg.repo, "ui", "dist");
   // the same entry point as the shared app's engine, from source: it watches for the app going away
   // (a force quit, a crash) and leaves with it instead of keeping the port
   const entry = path.join(engine, "packaging", "boothsync_engine.py");

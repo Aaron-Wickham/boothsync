@@ -84,6 +84,15 @@ def test_each_pick_holds_where_it_was_made():
     assert other[8].hx == pytest.approx(0.34, abs=0.01) and other[72].hx == pytest.approx(0.34, abs=0.01)
 
 
+def test_the_person_picked_is_the_one_followed_at_the_click_and_around_it():
+    # someone the detector is surer of stands across the room, and the one picked was away for a while before:
+    # the path came from the other one, and its bridge swept over the picture right where the click was
+    a, b = friend(0.33, conf=0.95), friend(0.88, conf=0.7)
+    samples = [[a]] * 60 + [[a, b]] * 26
+    xs = heads(dj_track(samples, RATE, pins=[(18.0, 0.88, 0.35)]))
+    assert all(x == pytest.approx(0.88, abs=0.01) for x in xs[62:84]), xs[56:88]
+
+
 def test_a_pick_where_nobody_was_found_makes_someone_there():
     track = dj_track([[dj(0.3)]] * 40 + [[]] * 40, RATE, pins=[(15.0, 0.6, 0.4)])
     assert track[60].hx == pytest.approx(0.6)

@@ -320,7 +320,7 @@ function MenuTrigger({ label, items, trigger, align = "end", triggerLabel, trigg
           className={`menu menu-placed${align === "start" ? " menu-start" : ""}`}
           role="menu"
           aria-label={label}
-          style={pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { visibility: "hidden" }}
+          style={pos ? { left: `${pos.left}px`, top: `${pos.top}px` } : { opacity: 0 }} // not `visibility`: a hidden item can't take the focus that opening gives it
           onPointerDown={(e) => e.stopPropagation()}
         >
           <MenuList items={items} rootRef={menu} onDone={close} />

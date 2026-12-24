@@ -1,4 +1,4 @@
-"""A clip's picture thumbnail for the Clips list: one 108 x 192 (9:16) JPEG of its first cut.
+"""A clip's picture thumbnail for the Clips list: one 360 x 640 (9:16) JPEG of its first cut.
 
 The first cut is the first shot of the clip's own edit inside the clip, else the full set's shot at the
 clip's start; with neither, or a cut without picture (no_footage, no recording, no sync, no proxy file),
@@ -32,7 +32,7 @@ from boothsync.sync.service import to_recording
 
 People = Callable[[str], PeopleAnalysis | None]
 
-THUMB_W, THUMB_H = 108, 192
+THUMB_W, THUMB_H = 360, 640  # sharp on a card at 2x; in the key, so a smaller one made before is replaced
 OFFSET_S = 0.5  # the frame is taken this far into the cut (not past its end)
 QUALITY = 4  # ffmpeg -q:v for the JPEG
 _CLIP_ID = re.compile(r"^[0-9a-f]{12}$")  # as boothsync.clips: safe in a file name

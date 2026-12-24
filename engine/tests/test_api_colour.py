@@ -137,8 +137,8 @@ def test_the_sound_on_its_own(client, live, clock, monkeypatch, kind, codec):
     assert job["target"] == "audio"
     assert _wait(client, pid, job["id"], 60)["status"] == "done"
     got = client.get(url(pid, f"/render/{job['id']}")).json()
-    assert got["path"].endswith(f".{kind}") and " sound " in Path(got["path"]).name
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "csv=p=0",
+    assert got["path"].endswith(f".{kind}") and Path(got["path"]).stem == "Gig"
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name:format=duration", "-of", "csv=p=0",
                           got["path"]], capture_output=True, text=True, check=True).stdout.split()
     assert out[0] == codec and float(out[1]) == pytest.approx(got["seconds"], abs=0.1)
-    assert client.post(url(pid, "/render"), json={"audio": "mp3"}).status_code == 400
+    assert client.post(url(pid, "/render"), json={"audio": "ogg"}).status_code == 400

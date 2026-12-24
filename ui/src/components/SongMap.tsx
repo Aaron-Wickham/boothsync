@@ -1,5 +1,6 @@
 import { songKey, songKeyTitle } from "../lib/musicWords";
 import { useEdgeDrag } from "../lib/edgeDrag";
+import { useRowStop } from "../lib/useRowStop";
 import { plural } from "../lib/editPanel";
 import { HeadDot, TrackHead } from "./TrackHead";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -186,6 +187,7 @@ const ownSuffix = (label: string, own: boolean) => (own ? `${label.slice(0, -1)}
 const hasMark = (marks: CustomMark[] | undefined, level: CustomMark["level"], t: number) => !!marks?.some((m) => m.level === level && Math.abs(m.t - t) < 1e-6);
 
 function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSongMaybe }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "onSelect" | "marks" | "onSongMaybe">) {
+  const stop = useRowStop();
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return; // a right-click opens the menu for what's under it: it never selects or drags
     if (e.button !== 0 || widthPx <= 0) return;
@@ -252,7 +254,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
     );
   };
   return (
-    <div className="tl-songs" data-testid="songs-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
+    <div {...stop} className="tl-songs" data-testid="songs-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
       {(edit.drag?.kind === "boundary" || edit.drag?.kind === "music") && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
       {musicGrip("start")}
       {(data.song_maybes ?? []).filter((t) => inView(t, t, view)).map((t) => (
@@ -325,6 +327,7 @@ function SongsRow({ data, view, widthPx, selection, onSelect, edit, marks, onSon
 
 /** Parts row: parts, grid spans, possible drops and drops in time order (stacked by z-index), bar numbers. */
 function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit, hidePossible, hideWarnings, marks }: { data: AnalysisData; edit: RowEdit } & Pick<StripProps, "view" | "widthPx" | "selection" | "rawSelection" | "onSelect" | "hidePossible" | "hideWarnings" | "marks">) {
+  const stop = useRowStop();
   const markers = useMemo(
     () => data.drops.filter((d) => d.visible || !hidePossible).map((d) => ({ kind: d.visible ? ("drop" as const) : ("possible" as const), t: d.t, drop: d })),
     [data.drops, hidePossible],
@@ -578,7 +581,7 @@ function PartsRow({ data, view, widthPx, selection, rawSelection, onSelect, edit
   items.sort((x, y) => x.t - y.t || x.layer - y.layer);
 
   return (
-    <div className="tl-parts" data-testid="parts-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
+    <div {...stop} className="tl-parts" data-testid="parts-row" onPointerDown={onPointerDown} onContextMenu={onContextMenu}>
       {edit.drag && downbeatTicks(data.grid, view, widthPx).map((x) => <span key={`k${x}`} className="downbeat-tick" style={{ left: `${x}px` }} aria-hidden="true" />)}
       {(edit.drag?.kind === "drop" || edit.drag?.kind === "edge") && <span className="drag-origin" style={{ left: `${timeToX(edit.drag.originT, view, widthPx)}px` }} aria-hidden="true" />}
       {barNumbers(data.grid, view, widthPx, chips).map((b) => (

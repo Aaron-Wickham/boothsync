@@ -337,7 +337,7 @@ export default function TracklistPanel({ project, readOnly, onChanged, jobs = []
             onChange={(e) => setText(e.target.value)}
           />
           <div className="row wrap">
-            <button type="button" className="btn" disabled={readOnly || busy || !text.trim()} onClick={() => void save()}>
+            <button type="button" className="btn" disabled={readOnly || busy || !text.trim()} title={text.trim() ? undefined : "Paste a tracklist first"} onClick={() => void save()}>
               {busy ? "Reading…" : "Use this tracklist"}
             </button>
             {editing && (

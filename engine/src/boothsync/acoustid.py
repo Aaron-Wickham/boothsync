@@ -31,6 +31,8 @@ MAX_SONGS = 60
 class LookupError_(RuntimeError):
     """What went wrong, said for the user."""
 
+    job_error_code = "said"  # boothsync.jobs.failure
+
 
 class FpcalcMissing(LookupError_):
     pass

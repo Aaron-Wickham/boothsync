@@ -7,7 +7,7 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "starlette>=0.39",
-    "pydantic>=2",
+    "pydantic>=2.12",
     "numpy",
     "scipy",
     "soundfile",

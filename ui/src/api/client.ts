@@ -38,6 +38,7 @@ import type {
   ShotOp,
   Recording,
   RoomSound,
+  StepsView,
   SyncResult,
   EnvelopeResult,
   WaveformResult, SoundCloudStatus, Tracklist, EffectSetting as EffectSettingT } from "./types";
@@ -48,14 +49,17 @@ export class ApiError extends Error {
   detail: string;
   /** a refusal in plain words the UI can show as it is (a shot op the engine won't do); absent otherwise */
   reason?: string;
+  /** the engine's whole answer, for the refusals that carry more (file_exists: `name`, `original`) */
+  data?: Record<string, unknown>;
 
-  constructor(status: number, code: string, detail = "", reason?: string) {
+  constructor(status: number, code: string, detail = "", reason?: string, data?: Record<string, unknown>) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.detail = detail;
     if (reason) this.reason = reason;
+    if (data) this.data = data;
   }
 }
 
@@ -214,7 +218,7 @@ async function send(method: string, url: string, body?: unknown, opts: SendOptio
     const code = typeof data?.error === "string" ? data.error : `http_${res.status}`;
     // Engine errors carry `detail`, sometimes `path`; FastAPI validation errors carry a `detail` list.
     const detail = describe(data?.detail ?? data?.path ?? res.statusText);
-    throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined);
+    throw new ApiError(res.status, code, detail, typeof data?.reason === "string" ? data.reason : undefined, data ?? undefined);
   }
   return { res, failure };
 }
@@ -283,7 +287,7 @@ export const api = {
   clearTracklist: (id: string) => request<{ ok: true }>("DELETE", `${base(id)}/tracklist`),
   /** what new projects start from (Settings) */
   getDefaults: () => request<ProjectDefaults>("GET", "/api/defaults"),
-  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan">> & { motion?: EffectSettingT }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
+  patchDefaults: (patch: Partial<Pick<ProjectDefaults, "energy" | "plan" | "export_folder">> & { motion?: EffectSettingT }) => request<ProjectDefaults>("PATCH", "/api/defaults", patch),
   /** a dropped track file's bytes, kept in the project's tracks/ folder; its path for addTrackFiles */
   uploadTrackFile: (id: string, file: File): Promise<{ path: string }> =>
     request<{ path: string }>("PUT", `${base(id)}/tracklist/upload?name=${encodeURIComponent(file.name)}`, undefined, { timeout: "long", raw: file }),
@@ -370,6 +374,9 @@ export const api = {
   patchOverrides: (id: string, ops: OverrideOp[]) => request<AnalysisView>("PATCH", `${base(id)}/analysis/overrides`, { ops }),
   deleteStems: (id: string) => request<{ deleted: boolean; freed_bytes: number }>("DELETE", `${base(id)}/analysis/stems`),
 
+  /** Which of the seven steps are done, for the step bar before the Timeline has loaded. */
+  getSteps: (id: string) => request<StepsView>("GET", `${base(id)}/steps`),
+
   /** The generated edit with its status (GET also queues the footage checks). 409s: none. */
   getEdit: (id: string) => request<EditView>("GET", `${base(id)}/edit`),
   /** Generate, re-cut (all or a range) or Update edit (keep_seed). 409 no_analysis / no_synced_camera / no_edit. */
@@ -421,7 +428,7 @@ export const api = {
   /** Partial settings. 400 invalid_body / no_sound. Answers with the new view. */
   patchExport: (id: string, patch: Partial<ExportSettings>) => request<ExportView>("PATCH", `${base(id)}/export/settings`, patch),
   /** Write the Premiere project. 409 no_edit / edit_stale / no_analysis / master_offline / music_too_short. */
-  exportPremiere: (id: string) => request<ExportResult>("POST", `${base(id)}/export/premiere`, undefined, LONG),
+  exportPremiere: (id: string, exists: Exists = "ask") => request<ExportResult>("POST", `${base(id)}/export/premiere`, { exists }, LONG),
   /**
    * One vertical sequence per clip, all in one file. Clips that can't go (length, stale edit) are
    * `skipped` with a reason. 400 invalid_body; 404 unknown_clip; 409 no_analysis / no_synced_camera /
@@ -562,14 +569,24 @@ export const getExportProgress = (id: string) => request<ExportProgress>("GET", 
 export const getLoudness = (id: string) => request<LoudnessInfo>("GET", `${base(id)}/export/loudness`, undefined, LONG);
 
 /** A Resolve / Final Cut file (FCPXML): the full set, or clips. */
-export const exportFcpxml = (id: string, ids?: string[] | "all") =>
-  request<FcpxmlResult>("POST", `${base(id)}/export/fcpxml`, ids === undefined ? {} : { ids }, LONG);
+export const exportFcpxml = (id: string, ids?: string[] | "all", exists: Exists = "ask") =>
+  request<FcpxmlResult>("POST", `${base(id)}/export/fcpxml`, ids === undefined ? { exists } : { ids }, LONG);
+
+/** The picture at master time `t` as the video (or a clip) has it, small; `v` changes when the picture may have. */
+export const posterUrl = (id: string, t: number, v: number, clipId?: string) =>
+  `${base(id)}/export/poster?${new URLSearchParams({ t: t.toFixed(3), ...(clipId && { clip_id: clipId }), v: String(v) })}`;
+/** Save the picked poster at full size. 409 no_poster / no_picture / file_exists. */
+export const savePoster = (id: string, exists: Exists, clipId?: string) => request<{ path: string }>("POST", `${base(id)}/export/poster`, { exists, ...(clipId && { clip_id: clipId }) }, LONG);
+/** Save the YouTube description as a text file. 409 file_exists. */
+export const saveDescription = (id: string, exists: Exists) => request<{ path: string }>("POST", `${base(id)}/export/description`, { exists }, LONG);
 
 /** Start a render (a job, kind "render"): one clip or the full set as MP4, or the full set's sound. */
-export const startRender = (id: string, what: { clip_id: string } | { full_set: true } | { audio: "wav" | "m4a" }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
+export const startRender = (id: string, what: { clip_id: string } | { full_set: true; exists?: Exists } | { audio: SoundFile; exists?: Exists }) => request<Job>("POST", `${base(id)}/export/render`, what, LONG);
 
 /** The finished render's file; 404 not_ready before it is done. */
 export const renderResult = (id: string, jobId: string) => request<RenderResult>("GET", `${base(id)}/export/render/${seg(jobId)}`);
+
+import type { Exists, SoundFile } from "./types";
 
 // ---- Music features: app-wide music settings, drop intensity, track matches, DJ history, music folder, online lookup ----
 // (appended; engine boothsync/api/music_features.py)
@@ -607,3 +624,25 @@ export const colourApi = {
 };
 /** One moment of the set in normal, matched colour, for the look tiles (`v` changes when the picture does). */
 export const lookFrameUrl = (id: string, v: string) => `${base(id)}/colour/frame?${new URLSearchParams({ v })}`;
+
+// ---- Cuts' Looks (engine api/looks.py) ----
+// (appended; its own import so the block above stays as it was)
+import type { LookCuts, LookSettings, SavedLook } from "./types";
+
+/** Every Look, the app's own first. 404 on older engines, which can't preview one either. */
+export const getLooks = () => request<{ looks: SavedLook[] }>("GET", "/api/looks");
+/** Save the user's own Look; one of theirs by that name is replaced. 400 invalid_name. */
+export const saveLook = (name: string, settings: LookSettings) => request<SavedLook>("POST", "/api/looks", { name, settings });
+/** 400 invalid_name (another Look has it), 404 unknown_look. */
+export const renameLook = (lookId: string, name: string) => request<SavedLook>("PATCH", `/api/looks/${seg(lookId)}`, { name });
+/** 404 unknown_look. */
+export const deleteLook = (lookId: string) => request<{ ok: true }>("DELETE", `/api/looks/${seg(lookId)}`);
+/** What a Look would cut there. Nothing is saved, so it isn't counted as a change of ours (`noteChange`). 409 no_edit. */
+export const previewLook = async (id: string, start: number, end: number, settings: LookSettings): Promise<LookCuts> =>
+  (await (await send("POST", `${base(id)}/edit/preview`, { start, end, settings }, LONG)).res.json()) as LookCuts;
+/** The preview file's picture over [start, end] of recording time as a small file of its own; `start` is its first frame's time (a key frame at or before the one asked for). */
+export const proxyPart = async (id: string, recId: string, start: number, end: number): Promise<{ src: string; start: number }> => {
+  const at = `${base(id)}/proxies/${seg(recId)}`;
+  const { t } = await request<{ t: number }>("GET", `${at}/key?${new URLSearchParams({ t: start.toFixed(3) })}`);
+  return { src: `${at}/part?${new URLSearchParams({ start: t.toFixed(6), end: end.toFixed(3) })}`, start: t };
+};

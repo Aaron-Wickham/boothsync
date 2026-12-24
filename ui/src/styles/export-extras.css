@@ -29,3 +29,16 @@
 .colour-cams .ui-row { flex-wrap: wrap; row-gap: 0; min-height: 0; }
 .colour-cams .ui-row-value { flex: 1 0 100%; justify-content: flex-start; padding-left: calc(var(--cam-chip) + var(--sp-2)); }
 .chapter-video-title { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+
+/* ---- Where it saves, the poster, the description (components/ExportFile.tsx, PosterSection.tsx, ExportDescription.tsx) ---- */
+
+/* a path wraps (its middle is cut in the text): never an ellipsis at its end, where the folder's own name is */
+.folder-line { overflow-wrap: anywhere; min-width: 0; }
+.folder-path { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; }
+.name-taken { flex: none; }
+.poster-picture { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--bg); border-radius: var(--r-md); }
+.poster-picture.upright { width: auto; height: 200px; aspect-ratio: 9 / 16; margin-inline: auto; }
+textarea.description-text, textarea.description-note { display: block; width: 100%; height: auto; padding: var(--sp-2); resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* at the panel's narrowest the foot's buttons go one above the other */
+.side-panel.export-panel > .panel-foot > .btn { min-width: max-content; }
+.sound-artist { width: 100%; min-width: 0; }

@@ -36,6 +36,8 @@ export function soundSettings(s: ExportSettings) {
     codec: s.render_codec ?? "h264",
     size: s.render_size ?? "project",
     quality: s.render_quality ?? "standard",
+    fps: s.fps ?? "source",
+    mp3: s.mp3_quality ?? "high",
   };
 }
 
@@ -83,6 +85,7 @@ const FILE_LABELS: [keyof ExportFiles, string][] = [
   ["srt", "Captions .srt"],
   ["vtt", "Captions .vtt"],
   ["markers", "Markers .csv"],
+  ["poster", "Poster"],
 ];
 
 export function savedFiles(files: ExportFiles | undefined, posters: string[] | undefined = files?.posters): SavedFile[] {

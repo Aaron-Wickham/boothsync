@@ -80,7 +80,7 @@ def test_stage_goes_in_step_order(client, live):
     assert home.stage(p, None, None, None)["key"] == "analysing"
 
     p.sync["r-quiet"] = p.sync["r-quiet"].model_copy(update={"status": "needs_review"})
-    assert home.stage(p, a, None, None)["label"] == "1 needs a listen"
+    assert home.stage(p, a, None, None)["label"] == "1 needs a look"
     p.sync["r-loud"] = p.sync["r-loud"].model_copy(update={"status": "pending"})
     assert home.stage(p, a, None, None) == {"key": "syncing", "label": "Syncing 1 of 2", "tone": "running", "step": "sync"}
     p.cameras[0].recordings[0].offline = True
@@ -110,12 +110,8 @@ def test_an_edit_then_an_export_move_the_stage_on(client, live):
     assert listed(client, pid)["home"]["stage"]["key"] == "cut"
     gen(client, pid)
     assert listed(client, pid)["home"]["stage"]["key"] == "export"
-    out = pdir(client, pid) / "exports"
-    out.mkdir(exist_ok=True)
-    x = out / "Gig.xml"
-    x.write_text("<xmeml/>")
-    later = time.time() + 5
-    os.utime(x, (later, later))
+    r = client.post(f"/api/projects/{pid}/export/premiere")
+    assert r.status_code == 200, r.text
     h = listed(client, pid)["home"]
     assert h["stage"]["key"] == "exported" and h["exported_at"] is not None
 

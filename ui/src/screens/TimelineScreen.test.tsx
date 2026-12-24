@@ -135,7 +135,7 @@ describe("Timeline: lanes", () => {
   it("names a block with camera, file, master span and status", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    expect(within(lane("Cam 2")).getByRole("button", { name: "Cam 2 GX010044, 0:50.0 to 9:10.0, Needs a listen" })).toBeInTheDocument();
+    expect(within(lane("Cam 2")).getByRole("button", { name: "Cam 2 GX010044, 0:50.0 to 9:10.0, Needs a look" })).toBeInTheDocument();
     expect(within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 1:40.0 to 18:20.0, Synced" })).toBeInTheDocument();
   });
 
@@ -194,8 +194,8 @@ describe("Timeline: lanes", () => {
     expect(head).toHaveTextContent("Cam 2");
     expect(within(head).getByTitle(/DJ face/)).toBeInTheDocument();
     // a dot beside the name, its word for screen readers and on hover
-    expect(within(head).getByText("Needs a listen").parentElement).toHaveClass("lane-dot", "review");
-    expect(within(head).getByText("Needs a listen").parentElement).toHaveAttribute("title", "Needs a listen");
+    expect(within(head).getByText("Needs a look").parentElement).toHaveClass("lane-dot", "review");
+    expect(within(head).getByText("Needs a look").parentElement).toHaveAttribute("title", "Needs a look");
     expect(within(screen.getByTestId("lane-head-c1")).queryByText(/Synced|listen|by hand/)).toBeNull();
     expect(within(screen.getByTestId("lane-head-c3")).getByText("Line up by hand")).toBeInTheDocument();
   });
@@ -210,7 +210,7 @@ describe("Timeline: lanes", () => {
     renderCuts();
     const head = await screen.findByTestId("lane-head-c2");
     expect(head).toHaveTextContent("GX010044: Weak match");
-    const block = within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs a listen: Weak match/ });
+    const block = within(lane("Cam 2")).getByRole("button", { name: /GX010044.*Needs a look: Weak match/ });
     expect(block).toHaveAttribute("title", expect.stringContaining("Weak match"));
   });
 
@@ -331,7 +331,7 @@ describe("Timeline: video grid", () => {
   it("shows the sync badge on a tile that is not ok", async () => {
     renderScreen();
     await screen.findByRole("group", { name: "Cam 1 lane" });
-    expect(within(screen.getByTestId("tile-c2")).getByText("Needs a listen")).toBeInTheDocument();
+    expect(within(screen.getByTestId("tile-c2")).getByText("Needs a look")).toBeInTheDocument();
     expect(within(screen.getByTestId("tile-c1")).queryByText("Synced")).toBeNull();
   });
 
@@ -758,7 +758,7 @@ describe("Timeline: transport and seeking", () => {
 describe("Timeline: states", () => {
   it("soft gate when recordings need attention, with a way to Sync", async () => {
     renderScreen();
-    const notice = await screen.findByText(/1 needs a listen · 1 needs lining up\./);
+    const notice = await screen.findByText(/1 needs a look · 1 needs lining up\./);
     expect(within(notice.closest(".notice") as HTMLElement).getByRole("link", { name: "Go to Sync" })).toHaveAttribute("href", "/p/p1/sync");
   });
 
@@ -1110,7 +1110,7 @@ describe("Timeline: the same rows on every step", () => {
     const block = within(lane("Cam 1")).getByRole("button", { name: "Cam 1 GX010021, 1:40.0 to 18:20.0, Synced" });
     block.focus();
     expect(block).toHaveFocus();
-    expect(within(screen.getByTestId("lane-head-c2")).getByText("Needs a listen")).toBeInTheDocument();
+    expect(within(screen.getByTestId("lane-head-c2")).getByText("Needs a look")).toBeInTheDocument();
     expect(within(screen.getByTestId("lane-head-c3")).getByRole("link", { name: "Line up GX010051 by hand" })).toHaveAttribute("href", "/p/p1/sync?rec=r4");
   });
 

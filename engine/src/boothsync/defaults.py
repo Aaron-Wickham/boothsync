@@ -22,11 +22,25 @@ class ProjectDefaults(BaseModel):
     energy: Literal[0.5, 1, 2] = 1
     plan: Literal["club", "crowd", "dj", "even"] = "club"  # roles, not cameras: it carries over
     effects: EffectSettings = Field(default_factory=EffectSettings)
+    # for every project that hasn't its own (never copied into one)
+    export_folder: str | None = None  # where exports are saved; None: each project's own exports/ folder
+    description_note: str = ""  # the end of the YouTube description, as last written
+    artist: str = ""  # in the sound files' tags, as last written
 
     @field_validator("effects")
     @classmethod
     def _no_part_overrides(cls, v: EffectSettings) -> EffectSettings:
         return v.model_copy(update={"parts": [], "kinds": {}, "songs": []}) if v.parts or v.kinds or v.songs else v
+
+
+def _on_a_preset(fx: EffectSettings) -> EffectSettings:
+    """Motion saved as a strength (Off / Low / Medium / High, before the presets) as the preset nearest to it, so
+    Settings has one to show and new projects start on it. Numbers set by hand stay as they are."""
+    from boothsync.edit.motion_presets import nearest_builtin, preset_of, with_motion  # lazy: they import the models
+
+    if fx.motion.params is not None or preset_of(fx) != "custom":
+        return fx
+    return with_motion(fx, nearest_builtin(fx).setting)
 
 
 def defaults_path():
@@ -35,7 +49,8 @@ def defaults_path():
 
 def load_defaults() -> ProjectDefaults:
     try:
-        return ProjectDefaults.model_validate_json(defaults_path().read_text(encoding="utf-8"))
+        d = ProjectDefaults.model_validate_json(defaults_path().read_text(encoding="utf-8"))
+        return d.model_copy(update={"effects": _on_a_preset(d.effects)})
     except FileNotFoundError:
         return ProjectDefaults()
     except (OSError, ValueError, ValidationError) as exc:

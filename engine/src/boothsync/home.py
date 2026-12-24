@@ -5,7 +5,7 @@ caches it per project by the files it reads (boothsync.api.services.home_overvie
 stays fast.
 
 The stage is the one next move, in the order the steps go: the drive offline, no footage yet, sync
-needing a listen or still running, music being analysed, drops to check (shown drops not confirmed,
+needing a look or still running, music being analysed, drops to check (shown drops not confirmed,
 plus possible drops not answered), no edit yet (ready to cut), an edit not exported since it was last
 made (ready to export), else exported. Each carries the step it opens and a tone the UI colours
 (ok / review / running / muted).
@@ -67,7 +67,7 @@ def stage(project: Project, a, edit_mtime: float | None, export_mtime: float | N
     if pending:
         return s("syncing", f"Syncing {len(recs) - pending} of {len(recs)}", "running", "sync")
     if listen:
-        return s("listen", f"{listen} {'needs' if listen == 1 else 'need'} a listen", "review", "sync")
+        return s("listen", f"{listen} {'needs' if listen == 1 else 'need'} a look", "review", "sync")
     if a is None:
         return s("analysing", "Analysing music", "running", "drops")
     # as the Drops screen counts: the shown drops not yet confirmed (open suggestions are optional)

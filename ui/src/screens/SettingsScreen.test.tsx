@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", async (orig) => {
   const actual = await orig<typeof import("../api/client")>();
-  return { ...actual, api: { getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
+  return { ...actual, api: { getMotion: vi.fn(), pick: vi.fn(), getDefaults: vi.fn(), patchDefaults: vi.fn(), health: vi.fn(), soundcloudStatus: vi.fn(), connectSoundcloud: vi.fn(), disconnectSoundcloud: vi.fn() }, music: { settings: vi.fn(), patchSettings: vi.fn(), forget: vi.fn(), learning: vi.fn() } };
 });
 
 import { api, music } from "../api/client";
-import type { MusicSettingsView } from "../api/types";
-import SettingsScreen, { motionChoice, shortPath } from "./SettingsScreen";
+import type { MotionPreset, MusicSettingsView } from "../api/types";
+import { resetMotionCatalogue } from "../lib/useMotionCatalogue";
+import engine from "../test/motionEngine.json";
+import SettingsScreen, { shortPath } from "./SettingsScreen";
 
+const PRESETS = engine.catalogue.presets as unknown as MotionPreset[];
 const a = vi.mocked(api);
 const m = vi.mocked(music);
 const LEARNING = { enabled: true, answers: 0, positives: 0, projects: 0, trained_at: null, trained_on: 0, needed: 20, in_use: false, updating: false, share: 0 };
@@ -21,6 +24,8 @@ const D = { energy: 1 as const, plan: "club" as const, effects: { motion: { on: 
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resetMotionCatalogue();
+  a.getMotion.mockResolvedValue({ fields: [], presets: PRESETS });
   a.getDefaults.mockResolvedValue(D);
   a.health.mockResolvedValue({ ok: true, ffmpeg: "ffmpeg version 9.0.2 Copyright", ffprobe: "", gplog_lut: false, default_project_dir: "/Users/me/.boothsync/projects", analysis: { ready: true, device: "mps", detail: "" } });
   a.soundcloudStatus.mockResolvedValue({ connected: false, key_help: "https://developers.soundcloud.com/docs/api/register-app" });
@@ -28,6 +33,19 @@ beforeEach(() => {
 });
 
 describe("Settings", () => {
+  it("a folder for every project's exports, and back to each project's own", async () => {
+    a.getDefaults.mockResolvedValue({ ...D, export_folder: null });
+    a.pick.mockResolvedValue({ paths: ["/Users/me/Movies/Sets"] });
+    a.patchDefaults.mockResolvedValue({ ...D, export_folder: "/Users/me/Movies/Sets" });
+    render(<SettingsScreen />);
+    expect(await screen.findByText("Each project’s own folder")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Change the exports folder" }));
+    await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ export_folder: "/Users/me/Movies/Sets" }));
+    expect(await screen.findByText("~/Movies/Sets")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Reset" })[0]);
+    await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ export_folder: null }));
+  });
+
   it("rekordbox phrases are off until turned on, and can't be without rekordbox", async () => {
     m.settings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: false, rekordbox_found: true });
     m.patchSettings.mockResolvedValue({ ...MUSIC, rekordbox_phrases: true, rekordbox_found: true });
@@ -49,7 +67,7 @@ describe("Settings", () => {
     const plan = await screen.findByRole("radiogroup", { name: "Shot plan" });
     expect(within(plan).getByRole("radio", { name: "Club" })).toBeChecked();
     expect(within(screen.getByRole("radiogroup", { name: "Energy" })).getByRole("radio", { name: "Normal" })).toBeChecked();
-    expect(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Medium" })).toBeChecked();
+    expect(within(await screen.findByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Subtle" })).toBeChecked();
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect SoundCloud…" })).toBeInTheDocument();
     expect(screen.getByText("~/.boothsync/projects")).toBeInTheDocument();
@@ -85,17 +103,26 @@ describe("Settings", () => {
     fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Shot plan" })).getByRole("radio", { name: "DJ" }));
     await waitFor(() => expect(a.patchDefaults).toHaveBeenCalledWith({ plan: "dj" }));
     expect(await screen.findByText("Saved")).toBeInTheDocument();
-    const motion = screen.getByRole("radiogroup", { name: "Motion" });
-    fireEvent.click(within(motion).getByRole("radio", { name: "Off" }));
-    await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ motion: { on: false, intensity: 50 } }));
-    fireEvent.click(within(motion).getByRole("radio", { name: "High" }));
-    await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ motion: { on: true, intensity: 75 } }));
+    const motion = await screen.findByRole("radiogroup", { name: "Motion" });
+    expect(within(motion).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Still", "Subtle", "Cinematic", "Club", "Bounce", "Hype", "Handheld", "Strobe"]);
+    fireEvent.click(within(motion).getByRole("radio", { name: "Hype" }));
+    await waitFor(() => expect(a.patchDefaults).toHaveBeenLastCalledWith({ motion: PRESETS.find((p) => p.id === "hype")!.setting }));
   });
 
-  it("shows a saved Motion strength that is no preset as its own option", () => {
-    expect(motionChoice({ on: true, intensity: 40 }).options.map((o) => o.label)).toEqual(["Off", "Low", "Custom", "Medium", "High"]);
-    expect(motionChoice({ on: false, intensity: 40 }).value).toBe(0);
-    expect(motionChoice({ on: true, intensity: 75 }).options).toHaveLength(4);
+  it("numbers that are no preset light no tile and say Custom", async () => {
+    a.getDefaults.mockResolvedValue({ ...D, effects: { ...D.effects, motion: { on: true, intensity: 50, params: { zoom_pct: 7 } } } });
+    render(<SettingsScreen />);
+    const motion = await screen.findByRole("radiogroup", { name: "Motion" });
+    expect(within(motion).queryByRole("radio", { checked: true })).toBeNull();
+    expect(screen.getByText("Now: Custom")).toBeInTheDocument();
+  });
+
+  it("says when the presets can't be read, and tries again", async () => {
+    a.getMotion.mockRejectedValueOnce(new Error("gone"));
+    render(<SettingsScreen />);
+    expect(await screen.findByText("Couldn't reach the Motion presets")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
   });
 
   it("shortens the home folder", () => {

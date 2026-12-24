@@ -2,6 +2,7 @@
 // pages a window may show, what a page may ask the Mac for, whether quitting needs asking, and where
 // the window goes back to.
 "use strict";
+const path = require("node:path");
 
 /** The origin of a URL ("http://127.0.0.1:8765"), or null when it isn't one. */
 function originOf(url) {
@@ -27,6 +28,18 @@ function sameOrigin(url, origin) {
  * @param {boolean} o.free        nothing is listening there
  * @returns {"adopt"|"usual"|"other"} use that engine; start ours there; start ours on another port
  */
+/**
+ * A run from source on scratch settings: BOOTHSYNC_HOME is set and the app isn't an installed one. It must not meet
+ * the real app: its own folder for what the app itself keeps, and its own engine on `port` (BOOTHSYNC_PORT, or null
+ * for any free one; never 8765, where the real app's engine may be). Null for every other run.
+ */
+function scratchRun(packaged, env) {
+  const home = env.BOOTHSYNC_HOME;
+  if (packaged || !home || !path.isAbsolute(home)) return null;
+  const port = Number(env.BOOTHSYNC_PORT);
+  return { home, userData: path.join(home, "desktop"), port: Number.isInteger(port) && port > 0 && port < 65536 && port !== 8765 ? port : null, ui: env.BOOTHSYNC_UI_DIST || null };
+}
+
 function enginePlan({ healthy, probe, free }) {
   // an engine that takes our key has no key of its own (BoothSync.command): share it, never a second
   // one on the same projects. One that refuses (403: another launch's leftover, or someone else's)
@@ -153,7 +166,7 @@ function releasesUrl(url) {
 /** Finder's picker for each kind a page may ask for (app:pick): what it shows and what it lets you choose. */
 const PICK = {
   files: { properties: ["openFile", "multiSelections"], title: "Add camera footage" },
-  folder: { properties: ["openDirectory"], title: "Add camera folder" },
+  folder: { properties: ["openDirectory"], title: "Choose a folder" },
   audio: { properties: ["openFile"], title: "Choose master audio", filters: [{ name: "Audio", extensions: ["wav", "aif", "aiff", "flac", "mp3", "m4a"] }] },
   sounds: { properties: ["openFile", "multiSelections"], title: "Choose the room sound", filters: [{ name: "Audio", extensions: ["wav", "bwf", "aif", "aiff", "flac", "mp3", "m4a", "aac"] }] },
   tracks: { properties: ["openFile", "openDirectory", "multiSelections"], title: "Choose the tracks you played (or their folder)" },
@@ -165,4 +178,4 @@ const PICK = {
   colour: { properties: ["openFile"], title: "Choose the colour file", filters: [{ name: "Colour file (.cube)", extensions: ["cube"] }] },
 };
 
-module.exports = { PICK, originOf, sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };
+module.exports = { PICK, originOf, sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl };

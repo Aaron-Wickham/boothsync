@@ -590,6 +590,8 @@ class Clip(BaseModel):
     effect_settings: EffectSettings | None = None
     fade_out_s: float = 2.0
     last_export: LastExport | None = None
+    # the poster picked for it (master seconds); None: the app picks a frame
+    poster_t: float | None = Field(default=None, allow_inf_nan=False, exclude_if=lambda v: v is None)
 
     @field_validator("fade_out_s")
     @classmethod
@@ -637,6 +639,14 @@ class ExportSettings(BaseModel):
     render_codec: Literal["h264", "hevc"] = "h264"  # the direct MP4 render's picture
     render_size: Literal["project", "1080", "2160"] = "project"  # the full set MP4's short side; "project": as cut
     render_quality: Literal["small", "standard", "best"] = "standard"
+    folder: str | None = None  # where exports are saved; None: the default folder in Settings, else the project's own
+    file_name: str | None = Field(default=None, max_length=400)  # without extension; None: the project's name
+    poster_t: float | None = Field(default=None, allow_inf_nan=False)  # the poster picked (master seconds)
+    # the end of the YouTube description (links, credits); None: what was last written in any project
+    description_note: str | None = Field(default=None, max_length=4000)
+    fps: Literal["source", "24", "25", "30", "50", "60"] = "source"  # "source": as the cameras (export/rate.py)
+    mp3_quality: Literal["standard", "high"] = "high"
+    artist: str | None = Field(default=None, max_length=200)  # in the sound files' tags; None: as last written
 
     @field_validator("picture_fade_s", "room_fade_s", "crossfade_s")
     @classmethod

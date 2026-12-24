@@ -109,7 +109,7 @@ a.btn, .brand { text-decoration: none; }
 .progress.failed .progress-msg { color: var(--danger); }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
 .overlay {
@@ -184,7 +184,10 @@ main:focus { outline: none; } /* reached by the skip link: the content itself is
 .job-row .job-line { display: flex; align-items: center; gap: var(--sp-2); }
 .job-row .job-line .progress { flex: 1; }
 .job-eta { font-size: var(--fs-sm); color: var(--text-muted); }
-.notice-bar { border-radius: 0; }
+.job-why { margin: 0; font: var(--type-label); color: var(--text-muted); }
+.error-details pre { margin: 0 0 var(--sp-2); max-height: 160px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-data); color: var(--text-muted); user-select: text; }
+/* full width, under the app bar and in view with it: every screen as tall as the window makes room (--notice-h) */
+.notice-bar { border-radius: 0; position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); }
 .notice .path { max-width: 360px; }
 .shortcut-sheet > * + * { margin-top: var(--sp-4); }
 .shortcut-sheet .disclosure .shortcut-group { margin-top: var(--sp-4); }
@@ -235,7 +238,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .menu .danger-text { color: var(--danger); }
 .strong { font-weight: 500; }
 .clamp { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.input::placeholder { color: var(--text-muted); opacity: 1; }
+.input::placeholder, .tracklist-field::placeholder { color: var(--text-muted); opacity: 1; }
 .badge.review[href] { text-decoration: none; }
 .path-input { display: flex; flex-direction: column; gap: var(--sp-1); }
 
@@ -243,7 +246,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .stack-gap { margin-bottom: var(--sp-4); }
 /* as tall as the window: the picture's panel and the cameras scroll inside themselves, the page doesn't */
 .sync-split {
-  --sync-top: calc(var(--appbar-h) + var(--sp-4) + var(--head-h) + var(--sp-3));
+  --sync-top: calc(var(--appbar-h) + var(--notice-h) + var(--sp-4) + var(--head-h) + var(--sp-3));
   display: grid; grid-template-columns: minmax(0, 1fr) var(--sync-pane-w); gap: var(--sp-3);
   height: calc(100dvh - var(--sync-top) - var(--sp-4)); min-height: 400px;
 }
@@ -378,6 +381,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .tl-head.cams-head { height: var(--row-folded-h); color: var(--text-muted); }
 /* the chevron folds its row; it stands where the icon's own gap would be, so the icon sits right after it */
 .tl-head .tl-fold { flex: none; width: var(--sp-4); min-width: calc(var(--sp-4) + var(--sp-1)); height: min(var(--hit-min), 100%); padding: 0; margin-right: calc(-1 * var(--sp-2)); color: var(--text-muted); }
+.tl-head .tl-fold::after { content: ""; position: absolute; inset: 0 -2px; } /* 24px to press */
+.tl-head .tl-fold { position: relative; }
 .tl-head .tl-fold:hover { color: var(--text); }
 /* a folded row: its name on a thin line, its content hidden (kept in the page, so nothing loads again) */
 .tl-head[data-folded] { font: var(--type-caption); color: var(--text-muted); white-space: nowrap; }
@@ -417,6 +422,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .lane-head.selected { background: var(--selected-bg); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
 .tl-tracks { position: relative; min-width: 0; cursor: default; touch-action: none; }
 .tl-ruler { position: sticky; top: 0; z-index: var(--z-5); height: var(--ruler-h); background: var(--surface); border-bottom: 1px solid var(--border); overflow: hidden; cursor: ew-resize; }
+.tl-ruler:focus-visible, .vertical-window:focus-visible { outline-offset: -2px; } /* their boxes clip: the ring goes inside */
 .tl-ruler .tick {
   position: absolute; bottom: 0; padding-left: var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted);
   border-left: 1px solid var(--border); line-height: 1; height: calc(var(--ruler-h) - var(--sp-1));
@@ -459,10 +465,12 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   font-size: var(--fs-xs); line-height: 1.4; white-space: nowrap;
 }
 .tl-drag-guide.to-left .tl-drag-guide-time { left: auto; right: 6px; }
-.tl-playhead { position: absolute; top: 0; bottom: 0; width: var(--playhead-w); transform: translateX(-50%); background: var(--accent); box-shadow: 0 0 0 var(--playhead-ring) var(--bg); pointer-events: none; z-index: var(--z-5); }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: var(--playhead-w); transform: translateX(-50%); pointer-events: none; z-index: var(--z-5); }
+/* the line and its ring; it breaks round a word it stands on (PlayheadLine's mask) */
+.tl-playhead-line { position: absolute; inset: 0 calc(-1 * var(--playhead-ring)); background: linear-gradient(var(--accent), var(--accent)) center / var(--playhead-w) 100% no-repeat var(--bg); }
 /* its head stays in the pinned ruler */
 .tl-playhead::before {
-  content: ""; position: sticky; top: 0; display: block; width: var(--playhead-head); height: var(--playhead-head);
+  content: ""; z-index: var(--z-1); position: sticky; top: 0; display: block; width: var(--playhead-head); height: var(--playhead-head);
   margin-left: calc((var(--playhead-w) - var(--playhead-head)) / 2); background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%);
   filter: drop-shadow(0 0 var(--playhead-ring) var(--bg));
 }
@@ -495,7 +503,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 /* The workspace fills the window and never scrolls the page: three areas (the picture, the timeline, one panel)
    and two dividers. The panel is the window's height on the left or the right; the picture takes what the timeline
    leaves, or the height its divider was dragged to; the timeline scrolls inside itself when its rows don't fit. */
-.tl-screen { display: flex; flex-direction: column; height: calc(100dvh - var(--appbar-h) - 2 * var(--sp-4)); min-height: var(--ws-min-h); }
+.tl-screen { display: flex; flex-direction: column; height: calc(100dvh - var(--appbar-h) - var(--notice-h) - 2 * var(--sp-4)); min-height: var(--ws-min-h); }
 .tl-screen > * { flex: none; }
 .tl-work {
   flex: 1 1 0; min-height: 0; display: grid; container-type: size;
@@ -558,20 +566,21 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .song-num { font: var(--type-data); }
 .song-bpm { font-size: var(--fs-xs); flex: none; }
 .song.clip-r, .part.clip-r { border-right-width: 0; }
-/* sections by energy: quiet (intro, breakdown, outro) on the base surface, the body (verse, groove, hook) a step up, drops
-   the top step; the label names each one. An intro fades in, an outro fades out, a hook carries a thin line on top. */
-.part.breakdown { background: var(--surface); }
-.part.intro { background: linear-gradient(to right, var(--surface), var(--surface-2)); }
-.part.outro { background: linear-gradient(to right, var(--surface-2), var(--surface)); }
-.part.verse, .part.groove { background: var(--surface-2); }
-.part.hook { background: var(--surface-2); box-shadow: inset 0 2px 0 var(--border-strong); }
-.part.hook .part-label { color: var(--text); }
-.part.build { background: linear-gradient(to right, var(--surface-2), var(--surface-3)); }
-.part.drop { background: var(--surface-3); }
-.part.drop .part-label { color: var(--text); font-weight: 600; }
-.part.mix { background: var(--surface-2); outline: 1px dashed var(--border-strong); outline-offset: -1px; }
+/* sections: a grey step per kind (--sec-*), drops in the REC red; the lane shows between two of them. An intro fades in,
+   an outro fades out, a build rises, a hook carries a thin line on top. The label names each one when it fits. */
+.part { border-right-color: var(--bg); color: var(--text); }
+.part.breakdown { background: var(--sec-breakdown); }
+.part.intro { background: linear-gradient(to right, var(--sec-breakdown), var(--sec-ends)); }
+.part.outro { background: linear-gradient(to right, var(--sec-ends), var(--sec-breakdown)); }
+.part.verse, .part.groove, .part.hook { background: var(--sec-body); }
+.part.hook { box-shadow: inset 0 2px 0 var(--text-muted); }
+.part.build { background: linear-gradient(to right, var(--sec-body), var(--sec-build)); }
+.part.drop { background: var(--sec-drop); }
+.part.drop .part-label { font-weight: 600; }
+.part.mix { background: var(--sec-breakdown); outline: 1px dashed var(--control-edge); outline-offset: -1px; }
 .part-label { overflow: hidden; }
-.song.selected, .part.selected { background: var(--selected-bg); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
+.song.selected { background: var(--selected-bg); box-shadow: inset var(--selected-bar) 0 0 var(--accent); }
+.part.selected { box-shadow: inset 0 0 0 var(--selected-bar) var(--accent); } /* a ring: the section keeps its kind's fill */
 .song-boundary {
   position: absolute; top: 0; bottom: 0; z-index: var(--z-1); width: var(--hit-min); transform: translateX(-50%); padding: 0;
   background: transparent; border: 0; border-radius: var(--r-sm); cursor: pointer;
@@ -765,7 +774,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .vertical-window.picking { cursor: pointer; }
 .vw-person { position: absolute; padding: 0; box-sizing: border-box; border: 2px solid var(--text); border-radius: var(--r-sm); background: transparent; cursor: pointer; }
 .vw-person:hover, .vw-person:focus-visible { background: color-mix(in srgb, var(--text) 24%, transparent); }
-.vw-pick-tip { top: var(--sp-3); transform: translateX(-50%); }
+.vw-pick-tip { top: auto; bottom: var(--sp-3); transform: translateX(-50%); } /* the camera's name has the top */
 /* Framing in the open clip's panel: ◀ a strip of the whole picture with the window marked ▶ */
 /* the open clip's handles reuse the Export step's look; the drop inside says where it lands */
 /* on its own plate, so the song name running under it never shows through the words */
@@ -845,7 +854,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 .handle-grip { width: 6px; height: 20px; border-radius: var(--r-pill); background: var(--text); box-shadow: 0 0 0 1px var(--bg); }
 .export-handle:hover .handle-grip { width: 8px; }
-.export-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.export-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .export-chip {
   position: absolute; top: calc(var(--song-row-h) + var(--part-row-h) + var(--sp-2)); left: 50%; transform: translateX(-50%);
   padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-xs); white-space: nowrap;
@@ -881,8 +890,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 /* ---- Home and Settings: a rail (new, the places), then one page column. Every word in the rail starts on one edge,
    everything on the page on another ---- */
-.screen.home { max-width: none; margin: 0; padding: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100dvh - var(--appbar-h)); }
-.home-rail { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--sp-4); background: var(--surface); position: sticky; top: var(--appbar-h); height: calc(100dvh - var(--appbar-h)); }
+.screen.home { max-width: none; margin: 0; padding: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100dvh - var(--appbar-h) - var(--notice-h)); }
+.home-rail { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--sp-4); background: var(--surface); position: sticky; top: calc(var(--appbar-h) + var(--notice-h)); height: calc(100dvh - var(--appbar-h) - var(--notice-h)); }
 .rail-new { justify-content: flex-start; width: 100%; padding: 0 var(--sp-3); }
 .rail-new kbd { margin-left: auto; }
 /* a keycap on an accent button reads in the button's own ink (the default dark cap vanished on accent) */
@@ -976,6 +985,10 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .settings-screen > .notice { margin-bottom: var(--sp-5); }
 .settings-screen .ui-row { --label-w: 104px; }
 .settings-screen .settings-row > .ui-row-value { flex-wrap: nowrap; }
+.settings-screen .settings-motion { align-items: flex-start; }
+.settings-screen .settings-motion > .ui-row-label { line-height: var(--row-h); }
+.settings-screen .settings-motion > .ui-row-value > .grow { min-width: 0; }
+.motion-custom { margin-top: var(--sp-1); }
 /* left ellipsis: the start of a long path gives way, its end (the folder) stays */
 .settings-row .path { min-width: 0; font: var(--type-label); color: var(--text); }
 .settings-row .soundcloud-key { flex: 1; min-width: 0; }
@@ -986,17 +999,20 @@ ul.settings-versions { margin-left: calc(104px + var(--sp-2)); }
 
 /* the desktop app: the top bar is the title bar. Room for the window buttons (hidden in full screen), and
    it drags the window like one; its controls stay clickable */
-html.is-app .app-bar { padding-left: 84px; -webkit-app-region: drag; user-select: none; }
+html.is-app .app-bar { padding-left: 92px; -webkit-app-region: drag; user-select: none; }
 html.is-app.is-fullscreen .app-bar { padding-left: var(--sp-4); }
 html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"], .menu-wrap, .popover) { -webkit-app-region: no-drag; }
 
 /* ---- Import: one header line, then the recordings (the master, a row per camera) with the tracklist beside them,
    both columns starting on one line ---- */
-.import-header { position: sticky; top: var(--appbar-h); z-index: var(--z-readiness); margin-bottom: var(--sp-3); background: var(--bg); }
+.import-header { position: sticky; top: calc(var(--appbar-h) + var(--notice-h)); z-index: var(--z-readiness); margin-bottom: var(--sp-3); background: var(--bg); }
 .import-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
 .import-layout.with-side { grid-template-columns: minmax(0, 1fr) 320px; }
-.import-side { position: sticky; top: calc(var(--appbar-h) + var(--head-h) + var(--sp-3)); }
+.import-side { position: sticky; top: calc(var(--appbar-h) + var(--notice-h) + var(--head-h) + var(--sp-3)); }
 @media (max-width: 1240px) {
+  /* the percent says what the bar did; beside a failure only the counts stay, and the list has the rest */
+  .jobs-btn .mini, .jobs-btn:has(.badge.failed) .jobs-pct, .jobs-btn:has(.badge.failed) .badge.offline, .jobs-btn:has(.jobs-pct) .badge.offline { display: none; }
+  .app-bar .trail-step { padding-inline: var(--sp-1); }
   .import-layout.with-side { grid-template-columns: minmax(0, 1fr) 280px; gap: var(--sp-4); }
   .import-layout { --cam-pic-w: 160px; }
   /* narrower: the roles are words alone, so they stay on one line */
@@ -1078,8 +1094,6 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .drop-frame { width: 72px; aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: var(--surface-2); overflow: hidden; flex: none; }
 .drop-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .drop-countdown { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: color-mix(in srgb, var(--bg) 82%, transparent); font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; z-index: var(--z-2); }
-/* the song map on Drops-first terms: drop flags a touch bigger, section names a step quieter */
-.part:not(.drop):not(.hook) .part-label { opacity: 0.7; }
 
 
 .waveform.draggable { cursor: ew-resize; touch-action: none; }
@@ -1166,6 +1180,7 @@ body.ws-moving { cursor: grabbing; user-select: none; }
   border: 0; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text-muted);
   font: 600 var(--fs-xs) var(--font-ui); line-height: 1; cursor: pointer;
 }
+.ws-collapse::after { content: ""; position: absolute; inset: -4px; } /* 28px to press */
 .ws-collapse:hover { color: var(--text); background: var(--surface-4); }
 .ws-collapse:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ws-collapse-video { right: var(--sp-2); bottom: 1px; }
@@ -1240,7 +1255,7 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 .lane-dot.running { background: var(--text); }
 
 /* First launch (no projects): Projects home's welcome */
-.welcome { min-height: calc(100dvh - var(--appbar-h)); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-5); }
+.welcome { min-height: calc(100dvh - var(--appbar-h) - var(--notice-h)); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-5); }
 .welcome-head { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; }
 .welcome-head p { margin: 0; }
 .welcome-drop { width: min(720px, 100%); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); padding: var(--sp-6) var(--sp-5); border: 1px dashed var(--border-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--text-muted); transition: border-color var(--t-fast), background var(--t-fast); }

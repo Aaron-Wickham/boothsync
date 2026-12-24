@@ -29,7 +29,7 @@ LOCKED_SEARCH_S = 0.05  # once predicting from the fit
 LOCK_MIN_WINDOWS = 3
 LOCK_MIN_SCORE = 0.3
 REFIT_EVERY = 5
-STEADY_PASSES = 2  # room sound: windows measured again with the drift taken out
+STEADY_PASSES = 2  # windows measured again with the drift taken out
 PEAK_RATIO_CAP = 1e6
 MIN_CONFIDENCE = 0.6
 MIN_PEAK_RATIO = 2.0
@@ -149,12 +149,12 @@ def _no_usable_audio(detail: str) -> SyncResult:
 
 
 def sync_arrays(
-    master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn, steady: bool = False
+    master: np.ndarray, rec: np.ndarray, sr: int, fps: float, on_progress: ProgressFn
 ) -> SyncResult:
     """Coarse + fine sync of decoded `rec` against `master` (mono, `sr`).
 
-    `steady` (room sound, whose recorder keeps its own time): once the drift is known, every window is
-    measured again with it taken out, so an echo a few ms away can't pass for the direct sound.
+    Once the drift is known, every window is measured again with it taken out: a camera's or a recorder's
+    clock 70 ppm off smears a window enough for an echo a few ms away to pass for the direct sound.
 
     Silent audio on either side has nothing to match: any offset found would be made up, so
     the result is manual_required rather than a guess the user could accept."""
@@ -204,7 +204,7 @@ def sync_arrays(
                 a, d_ppm, _, inl = fit_drift(good, fps)
                 if sum(inl) >= LOCK_MIN_WINDOWS:
                     fit = (a, d_ppm * 1e-6)
-        on_progress(0.05 + 0.95 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
+        on_progress(0.05 + 0.75 * (i + 1) / len(schedule), f"window {i + 1}/{len(schedule)}")
 
     if fit is not None and seeded:
         # The coarse offset is the recording's average: on a long recording with drift its start
@@ -221,8 +221,9 @@ def sync_arrays(
             if abs(off - pred) > LOCKED_SEARCH_S / 2:
                 windows[i] = (rec_t, *fine_offset(master, rec, sr, rec_t, pred, WINDOW_S, LOCKED_SEARCH_S))
 
-    if steady and fit is not None:
-        for _ in range(STEADY_PASSES):
+    if fit is not None:
+        for k in range(STEADY_PASSES):
+            on_progress(0.8 + 0.2 * k / STEADY_PASSES, "checking the match")  # a cancel is heard here too
             a, d_ppm, _, inl = fit_drift(windows, fps)
             if sum(inl) < LOCK_MIN_WINDOWS:
                 break
@@ -326,4 +327,4 @@ def sync_recording(
         room = any(r.id == rec.id for s in project.room_sounds for r in s.recordings)
         rec_audio = load_recording(rec, SYNC_SR, room)
     fps = project.settings.fps or default_project_fps(project)
-    return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress, steady=room)
+    return sync_arrays(master, rec_audio, SYNC_SR, fps.value, on_progress)

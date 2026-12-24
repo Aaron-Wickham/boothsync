@@ -5,9 +5,9 @@
  * started before the panel opened is picked up too.
  */
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, renderResult, startRender } from "../api/client";
+import { api, ApiError, renderResult, startRender } from "../api/client";
 import { exportErrorText, type ErrorWords } from "./exportPanel";
-import type { Job, RenderResult } from "../api/types";
+import type { Exists, Job, RenderResult, SoundFile } from "../api/types";
 import { JobsContext } from "./useProject";
 
 export const FULL_SET = "full_set";
@@ -29,8 +29,9 @@ export interface Renders {
   state: (key: string) => RenderState;
   /** queued or running */
   active: (key: string) => boolean;
-  /** `sound`: the kind of file, for SOUND */
-  start: (key: string, sound?: "wav" | "m4a") => Promise<void>;
+  /** `sound`: the kind of file, for SOUND. `exists`: what to do when the full set's file is there; resolves to the
+   * engine's refusal when it asks (file_exists), for the panel to ask with. */
+  start: (key: string, sound?: SoundFile, exists?: Exists) => Promise<ApiError | null>;
   cancel: (key: string) => void;
 }
 
@@ -72,17 +73,19 @@ export function useRenders(projectId: string): Renders {
   }, [live, started, projectId]);
 
   const start = useCallback(
-    async (key: string, sound: "wav" | "m4a" = "wav") => {
+    async (key: string, sound: SoundFile = "wav", exists: Exists = "ask") => {
       setStarting((s) => ({ ...s, [key]: true }));
       setErrors(({ [key]: _gone, ...rest }) => rest);
       try {
-        const job = await startRender(projectId, key === FULL_SET ? { full_set: true } : key === SOUND ? { audio: sound } : { clip_id: key });
+        const job = await startRender(projectId, key === FULL_SET ? { full_set: true, exists } : key === SOUND ? { audio: sound, exists } : { clip_id: key });
         setStarted((s) => ({ ...s, [key]: job }));
       } catch (e) {
+        if (e instanceof ApiError && e.code === "file_exists") return e;
         setErrors((cur) => ({ ...cur, [key]: exportErrorText(e) }));
       } finally {
         setStarting(({ [key]: _gone, ...rest }) => rest);
       }
+      return null;
     },
     [projectId],
   );

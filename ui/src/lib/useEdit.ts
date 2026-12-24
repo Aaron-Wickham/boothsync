@@ -17,6 +17,7 @@ import { useEngineEvents } from "./engine";
 import { createEchoGate } from "./selfEcho";
 import { UNDO_MAX } from "./songMapEdit";
 import { nextStamp } from "./stamp";
+import { projectSteps, topOf, useStepQueue, type QueuedStep } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
@@ -118,6 +119,8 @@ export interface ParkedTops {
   redoLabel: string | null;
 }
 
+const scopeOf = (projectId: string, clipId: string | null) => (clipId === null ? projectId : `${projectId}\u0000${clipId}`);
+
 type Stacks = { undo: HistoryEntry[]; redo: HistoryEntry[] };
 const NO_STACKS: Stacks = { undo: [], redo: [] };
 
@@ -177,7 +180,10 @@ function editCalls(projectId: string, clipId: string | null): EditCalls {
  * change (`project_changed`) is not fetched again: its answer was the whole view (audit U3).
  *
  * Undo / redo keep their own stacks of snapshots (the song map has its own; the screen merges the two
- * by `undoAt` / `redoAt`). A step is sent as a `restore` op. The first generate (no edit before) has
+ * by `undoAt` / `redoAt`). A change is a step from the moment it is made: the tops count what is still
+ * saving (`projectSteps`), so an undo pressed mid-save queues behind the change and takes that one back
+ * when it lands; if the change never lands, the undo has nothing to do and no older step is touched.
+ * A step is sent as a `restore` op. The first generate (no edit before) has
  * nothing to restore, so it is not an undo step; settings changed with no edit are not either.
  */
 export function useEdit(projectId: string, clipId: string | null = null, enabled = true): EditHook {
@@ -200,7 +206,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   const idRef = useRef(projectId);
   idRef.current = projectId;
   /** which edit this is: a request made for another one than the current lands nowhere */
-  const scope = clipId === null ? projectId : `${projectId}\u0000${clipId}`;
+  const scope = scopeOf(projectId, clipId);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const clipRef = useRef(clipId);
@@ -232,6 +238,8 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   /** GETs not yet answered */
   const gets = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** the changes, undos and redos not settled yet */
+  const { queue, now: queuedNow, hold } = useStepQueue();
   const jobStates = useRef(new Map<string, string>());
 
   const setView = useCallback((v: EditView | null) => {
@@ -458,58 +466,69 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   }, [setParked]);
 
   const record = useCallback(
-    (t: Turn, label: string, prev: EditView | null) => {
+    (t: Turn, at: number, label: string, prev: EditView | null) => {
       if (!prev?.edit) return;
-      const entry: HistoryEntry = { label, at: nextStamp(), snap: snapshotOf(prev) };
+      const entry: HistoryEntry = { label, at, snap: snapshotOf(prev) };
       t.setStacks({ undo: [...t.stacks().undo, entry].slice(-UNDO_MAX), redo: [] });
       dropParkedRedo(); // a fresh change ends every clip's redo line
     },
     [dropParkedRedo],
   );
 
+  /**
+   * A change that will be an undo step: stamped, and counted as the next step, from the moment it is made.
+   * `labelOf` names it against the edit it changes. The first generate (nothing to go back to) is no step.
+   */
+  const change = useCallback(
+    (labelOf: (prev: EditView | null) => string, plan: (t: Turn) => Omit<Plan, "onDone">): Promise<boolean> => {
+      const at = nextStamp();
+      const mine = scopeRef.current;
+      const send = () => mutate((t) => ({ ...plan(t), onDone: (prev) => record(t, at, labelOf(prev), prev) }));
+      if (!viewRef.current?.edit && !queuedNow().some((q) => q.scope === mine)) return send();
+      return hold({ kind: "change", label: labelOf(viewRef.current), at, scope: mine }, send);
+    },
+    [mutate, record, hold, queuedNow],
+  );
+
   const applyOps = useCallback(
     async (ops: ShotOp[], label?: string) => {
-      return mutate((t) => ({
+      return change((prev) => label ?? opsLabel(ops, prev?.edit?.shots ?? []), (t) => ({
         call: () => t.calls.patchShots(ops),
         optimistic: (v) => applyOpsOptimistic(v, ops),
         refusable: true,
-        onDone: (prev) => record(t, label ?? opsLabel(ops, prev?.edit?.shots ?? []), prev),
       }));
     },
-    [mutate, record],
+    [change],
   );
 
   const applyShuffle = useCallback(
     async (range: EditRange, seed: number, label: string) => {
-      return mutate((t) => ({
+      return change(() => label, (t) => ({
         call: () => gate.track(() => applyShuffleCall(t.pid, range.start, range.end, seed, t.clip)),
         optimistic: null,
-        onDone: (prev) => record(t, label, prev),
       }));
     },
-    [mutate, record, gate],
+    [change, gate],
   );
 
   const setSettings = useCallback(
     async (patch: EditSettingsPatch, label?: string) => {
-      return mutate((t) => ({
+      return change(() => label ?? settingsLabel(patch), (t) => ({
         call: () => t.calls.patchEditSettings(patch),
         optimistic: (v) => applySettingsOptimistic(v, patch),
-        onDone: (prev) => record(t, label ?? settingsLabel(patch), prev),
       }));
     },
-    [mutate, record],
+    [change],
   );
 
   const setEffects = useCallback(
     async (patch: EffectSettingsPatch, label?: string) => {
-      return mutate((t) => ({
+      return change(() => label ?? EFFECTS_LABEL, (t) => ({
         call: () => t.calls.patchEffects(patch),
         optimistic: (v) => ({ ...v, effects: { ...v.effects, ...patch } }),
-        onDone: (prev) => record(t, label ?? EFFECTS_LABEL, prev),
       }));
     },
-    [mutate, record],
+    [change],
   );
 
   /** Effect settings, then shot ops, as one undo step: `first` (null: only the ops) sends the settings, `patch` draws them. */
@@ -517,7 +536,7 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
     (first: ((c: EditCalls) => Promise<EditView>) | null, patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) => {
       const both = first !== null && ops.length > 0;
       let took = false;
-      return mutate((t) => ({
+      return change(() => label, (t) => ({
         // the settings first, then the cuts: a failure after the first leaves the engine changed (still one step back)
         call: async () => {
           let v: EditView | null = null;
@@ -540,10 +559,9 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
         quietPartial: !!onPartial,
         refusable: !both,
         optimistic: (v) => applyOpsOptimistic({ ...v, effects: { ...v.effects, ...patch } }, ops),
-        onDone: (prev) => record(t, label, prev),
       }));
     },
-    [mutate, record],
+    [change],
   );
   const setEffectsAndOps = useCallback(
     async (patch: EffectSettingsPatch, ops: ShotOp[], label: string, onPartial?: () => void) =>
@@ -570,7 +588,15 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
       if (opts.copy) body.copy = true;
       const many = opts.rerolls;
       let sent = 0;
-      return mutate((t) => ({
+      const labelOf = (prev: EditView | null) => {
+        const shots = prev?.edit?.shots ?? [];
+        if (opts.label) return opts.label;
+        if (opts.keepSeed) return UPDATE_LABEL;
+        if (opts.reroll === "all") return REROLL_ALL_LABEL;
+        if (opts.reroll) return rerollLabel(overlapping(shots, opts.reroll.start, opts.reroll.end));
+        return many ? rerollLabel(many.reduce((n, r) => n + overlapping(shots, r.start, r.end), 0)) : GENERATE_LABEL;
+      };
+      return change(labelOf, (t) => ({
         // several ranges: one request each, in order; a failure after the first leaves the engine changed
         call: many
           ? async () => {
@@ -585,35 +611,24 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
         partial: () => sent > 0,
         recordPartial: !!many,
         optimistic: null,
-        onDone: (prev) => {
-          const shots = prev?.edit?.shots ?? [];
-          const label = opts.label
-            ? opts.label
-            : opts.keepSeed
-            ? UPDATE_LABEL
-            : opts.reroll === "all"
-              ? REROLL_ALL_LABEL
-              : opts.reroll
-                ? rerollLabel(overlapping(shots, opts.reroll.start, opts.reroll.end))
-                : many
-                  ? rerollLabel(many.reduce((n, r) => n + overlapping(shots, r.start, r.end), 0))
-                  : GENERATE_LABEL;
-          record(t, label, prev);
-        },
       }));
     },
-    [mutate, record],
+    [change],
   );
 
   const step = useCallback(
     async (dir: "undo" | "redo") => {
       const from = dir;
-      return mutate((t) => {
-        // resolved in this request's turn: the top of the stack as earlier requests left it
-        const st = t.stacks();
-        const entry = st[from][st[from].length - 1];
+      // the step it is for is settled now, counting what is still saving: the one the screen names
+      const mine = scopeRef.current;
+      const target = topOf(projectSteps(stackRef.current, queuedNow().filter((q) => q.scope === mine))[from]);
+      if (!target) return false;
+      return hold({ ...target, kind: dir, scope: mine }, () => mutate((t) => {
+        // looked up in this request's turn. Not the top: the change it was for never landed (nothing to take back),
+        // or a step above it could not be taken back (an older one must not go before it)
+        const entry = topOf(t.stacks()[from]);
         const prevView = t.view;
-        if (!entry || !prevView?.edit) return null;
+        if (entry?.at !== target.at || !prevView?.edit) return null;
         const { op, effects, effectsMoved, cutMoved } = restorePlan(entry, prevView);
         let engineMoved = false;
         return {
@@ -638,19 +653,21 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
             setRestores((n) => n + 1);
           },
         };
-      }, true);
+      }, true));
     },
-    [mutate],
+    [mutate, hold, queuedNow],
   );
 
   /** A closed clip's step: its edit is read as it is now, then the step is sent through its own routes. */
   const stepParked = useCallback(
     (clip: string, dir: "undo" | "redo"): Promise<boolean> => {
       const pid = idRef.current;
-      return enqueue(async (): Promise<boolean> => {
-        const st = parkedRef.current.get(clip);
-        const entry = st?.[dir][st[dir].length - 1];
-        if (!entry || pid !== idRef.current || clip === clipRef.current) return false;
+      const mine = scopeOf(pid, clip);
+      const target = topOf(projectSteps(parkedRef.current.get(clip) ?? NO_STACKS, queuedNow().filter((q) => q.scope === mine))[dir]);
+      if (!target) return Promise.resolve(false);
+      return hold({ ...target, kind: dir, scope: mine }, () => enqueue(async (): Promise<boolean> => {
+        const entry = topOf((parkedRef.current.get(clip) ?? NO_STACKS)[dir]);
+        if (entry?.at !== target.at || pid !== idRef.current || clip === clipRef.current) return false;
         const c = boundCalls(pid, clip);
         try {
           const cur = await c.getEdit();
@@ -665,9 +682,9 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
         } catch {
           return false;
         }
-      });
+      }));
     },
-    [enqueue, setParked, boundCalls],
+    [enqueue, setParked, boundCalls, hold, queuedNow],
   );
   const clearRedo = useCallback(() => {
     if (stackRef.current.redo.length) setStack({ undo: stackRef.current.undo, redo: [] });
@@ -676,19 +693,27 @@ export function useEdit(projectId: string, clipId: string | null = null, enabled
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
 
-  const topUndo = stacks.undo[stacks.undo.length - 1];
-  const topRedo = stacks.redo[stacks.redo.length - 1];
-  const parked = useMemo<ParkedTops[]>(
-    () =>
-      [...parkedRef.current].map(([clip, st]) => {
-        const u = st.undo[st.undo.length - 1];
-        const r = st.redo[st.redo.length - 1];
-        return { clipId: clip, undoAt: u?.at ?? null, redoAt: r?.at ?? null, undoLabel: u?.label ?? null, redoLabel: r?.label ?? null };
-      }),
+  // what the screen can undo and redo counts what is still saving
+  const tops = useMemo(() => projectSteps(stacks, queue.filter((q) => q.scope === scope)), [stacks, queue, scope]);
+  const topUndo = topOf(tops.undo);
+  const topRedo = topOf(tops.redo);
+  const parked = useMemo<ParkedTops[]>(() => {
+    const waiting = new Map<string, QueuedStep[]>();
+    const prefix = scopeOf(projectId, "");
+    for (const q of queue) {
+      if (q.scope === scope || !q.scope.startsWith(prefix)) continue;
+      const clip = q.scope.slice(prefix.length);
+      waiting.set(clip, [...(waiting.get(clip) ?? []), q]);
+    }
+    return [...new Set([...parkedRef.current.keys(), ...waiting.keys()])].flatMap((clip) => {
+      const st = projectSteps(parkedRef.current.get(clip) ?? NO_STACKS, waiting.get(clip) ?? []);
+      const u = topOf(st.undo);
+      const r = topOf(st.redo);
+      return u || r ? [{ clipId: clip, undoAt: u?.at ?? null, redoAt: r?.at ?? null, undoLabel: u?.label ?? null, redoLabel: r?.label ?? null }] : [];
+    });
     // parkedVer counts every change of the parked stacks
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [parkedVer],
-  );
+  }, [parkedVer, queue, projectId, scope]);
   return useMemo(
     () => ({
       view,

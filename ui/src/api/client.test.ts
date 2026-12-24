@@ -253,11 +253,11 @@ describe("export", () => {
     await expect(api.revealExport("p1", "/x")).rejects.toMatchObject({ status: 0, code: "network" });
   });
 
-  it("POSTs the export with no body and answers its result", async () => {
+  it("POSTs the export, asking first when the file is there, and answers its result", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ path: "/e/a.xml", warnings: [] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     expect(await api.exportPremiere("p1")).toEqual({ path: "/e/a.xml", warnings: [] });
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", headers: undefined, body: undefined });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", body: JSON.stringify({ exists: "ask" }) });
   });
 });
 

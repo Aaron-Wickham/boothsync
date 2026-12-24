@@ -1,0 +1,44 @@
+import { useLayoutEffect, useRef } from "react";
+import { usePlayhead, type PlayheadStore } from "../lib/playhead";
+import { playheadGaps, playheadMask, type TextBox } from "../lib/playheadGaps";
+import { timeToX, type View } from "../lib/timeline";
+
+/** Every word a row can hold where the playhead stands: names, sections, cuts, a row's message, the export's and a clip's chips. */
+const ROW_TEXT = ".tl-tracks :is(.song-name, .song-num, .part-label, .lane-note, .cam-chip, .shot-label, .block-name, .block-off, .export-chip, .clip-chip), .tl-head-msg";
+/** While it plays, the words are measured again at most this often: they move only with the view, which measures at once. */
+const MEASURE_MS = 500;
+
+/**
+ * The playhead line, the only line through every row: the one part of the timeline that renders per frame of playback.
+ * It breaks round a word it stands on, so a row's text reads whole on the row's own colour.
+ */
+export default function PlayheadLine({ playhead, view, widthPx, playing }: { playhead: PlayheadStore; view: View; widthPx: number; playing: boolean }) {
+  const t = usePlayhead(playhead);
+  const x = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
+  const line = useRef<HTMLSpanElement>(null);
+  const measured = useRef<{ view: View; widthPx: number; at: number; boxes: TextBox[] } | null>(null);
+  useLayoutEffect(() => {
+    const el = line.current;
+    const root = el?.closest(".timeline");
+    const tracks = el?.closest(".tl-tracks");
+    if (!el || !root || !tracks) return;
+    const m = measured.current;
+    const now = performance.now();
+    if (!playing || !m || m.view !== view || m.widthPx !== widthPx || now - m.at > MEASURE_MS) {
+      const at = tracks.getBoundingClientRect();
+      const boxes: TextBox[] = [];
+      for (const w of root.querySelectorAll(ROW_TEXT)) {
+        const r = w.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) boxes.push({ left: r.left - at.left, right: r.right - at.left, top: r.top - at.top, bottom: r.bottom - at.top });
+      }
+      measured.current = { view, widthPx, at: now, boxes };
+    }
+    const mask = playheadMask(playheadGaps(x, measured.current!.boxes));
+    if (el.style.maskImage !== mask) el.style.maskImage = mask;
+  });
+  return x >= 0 && x <= widthPx ? (
+    <div className="tl-playhead" data-testid="playhead" style={{ left: `${x}px` }} aria-hidden="true">
+      <span ref={line} className="tl-playhead-line" />
+    </div>
+  ) : null;
+}

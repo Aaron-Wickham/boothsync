@@ -40,7 +40,3 @@
 /* section types: which ones pulse (any number of them), or the way to one's own Motion */
 .kind-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); flex: 1 1 0; min-width: 160px; }
 .kind-chips > .btn[aria-pressed="false"]:not(:hover) { background: var(--surface-2); color: var(--text-muted); }
-
-/* ---- save as my preset, delete one ---- */
-.preset-name { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.preset-name > .input { flex: 1 1 140px; min-width: 0; }

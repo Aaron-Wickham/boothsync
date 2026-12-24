@@ -181,8 +181,17 @@ export interface ProjectHome {
   strip: { songs: [number, number][]; drops: number[] } | null;
   /** the one next move, and the step it opens */
   stage: { key: string; label: string; tone: HomeTone; step: string };
+  /** the steps that are done, as the app bar marks them (absent from an older engine) */
+  steps?: string[];
   /** changes when the picture does; null without footage to show */
   thumb_key: string | null;
+}
+
+/** GET /steps: the done steps by the engine's own rules (boothsync.api.steps), for screens that don't load the Timeline. */
+export interface StepsView {
+  done: string[];
+  /** drops waiting for a yes or no; null without a song map */
+  drops_todo: number | null;
 }
 
 export interface ProjectSettings {
@@ -246,6 +255,11 @@ export interface Tracklist {
 export type JobKind = "probe" | "proxy" | "sync" | "import" | "place" | "analyze" | "video" | "people" | "tracks" | "render" | "history" | "library" | "lookup";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
+/** Why a job failed, when that is known. "restarted" is this window's own (lib/useProject): the engine came back without the job. */
+export type JobErrorCode =
+  | "file_missing" | "disk_full" | "no_access" | "cut_short" | "unreadable" | "ffmpeg_failed" | "no_ffmpeg" | "no_memory"
+  | "no_music" | "no_media" | "no_preview" | "download_failed" | "model_missing" | "said" | "closing" | "restarted";
+
 export interface Job {
   id: string;
   kind: JobKind;
@@ -254,7 +268,11 @@ export interface Job {
   status: JobStatus;
   progress: number;
   message: string;
+  /** The raw text of a failure, for a Details line. */
   error: string | null;
+  error_code?: JobErrorCode | null;
+  /** The engine can run it again (retryJob). */
+  retryable?: boolean;
 }
 
 export type PickKind = "files" | "folder" | "audio" | "sounds" | "tracks" | "history" | "colour";
@@ -585,6 +603,8 @@ export interface ProjectDefaults {
   /** the shot plan new projects start on (older engines: absent) */
   plan?: ShotPlan;
   effects: EffectSettings;
+  /** where every project's exports are saved; null: each project's own folder (older engines: absent) */
+  export_folder?: string | null;
 }
 
 /** engine/src/boothsync/clips.py ClipView */
@@ -614,6 +634,8 @@ export interface Clip {
   export_state: "never" | "current" | "changed";
   /** the music's fade out at the clip's end, 0 to 4 s in 0.5 steps */
   fade_out_s: number;
+  /** the frame picked as its poster (master s); absent: the app picks one */
+  poster_t?: number | null;
   /** the clip's own edit settings as stored (null until its edit is first made); undo sends them back */
   edit_settings: EditSettings | null;
   effect_settings: EffectSettings | null;
@@ -634,6 +656,8 @@ export type ClipOp =
   | { op: "remove"; id: string }
   /** 0 to 4 s in steps of 0.5 */
   | { op: "set_fade_out"; id: string; seconds: number }
+  /** master s inside the clip; null: back to the app's own pick */
+  | { op: "set_poster"; id: string; t: number | null }
   /** a clip for each visible drop without one; `added` is then the list of new ids */
   | { op: "add_every_drop" }
   /** undo / redo: put this whole bank back (the engine's stored shape; extra fields ignored by the view) */
@@ -649,6 +673,7 @@ export interface ClipRecord {
   drop_t: number | null;
   created_at: string;
   fade_out_s: number;
+  poster_t?: number | null;
   edit_settings: EditSettings | null;
   effect_settings: EffectSettings | null;
   last_export: LastExport | null;
@@ -929,6 +954,9 @@ export interface ExportLimits {
   lead_max: number;
   tail_min: number;
   tail_max: number;
+  /** what holds lead_max / tail_max: the room sound's name when it starts later (stops earlier) than the picture; null: the cameras do */
+  lead_room?: string | null;
+  tail_room?: string | null;
 }
 
 /** A room recording or a camera that can be the room sound; the room's own recordings come first. */
@@ -1361,6 +1389,8 @@ export interface RenderResult {
   encoder: string;
   frames: number;
   notes: string[];
+  /** the picked poster saved beside it */
+  poster?: string | null;
 }
 
 // ---- Music features (engine boothsync/api/music_features.py) ----
@@ -1661,4 +1691,100 @@ export interface ExportFiles {
 
 export interface FcpxmlResult {
   colour_files?: string[];
+}
+
+// ---- Cuts' Looks (engine edit/looks.py, api/looks.py) ----
+
+/** What a Look sets: the whole set's cut settings that mean the same on any project. */
+export interface LookSettings {
+  energy: EditSettings["energy"];
+  plan: ShotPlan;
+  hero_drops: boolean;
+  strobe: boolean;
+  pace_from_energy: boolean;
+  role_rules: boolean;
+}
+
+/** One Look (GET /api/looks): the app's own four first, then the user's. */
+export interface SavedLook {
+  id: string;
+  name: string;
+  builtin: boolean;
+  settings: LookSettings;
+}
+
+/** POST …/edit/preview: what a Look's settings would cut over [start, end), whole shots; nothing is saved. */
+export interface LookCuts {
+  start: number;
+  end: number;
+  shots: Shot[];
+}
+
+// ---- Export: where it saves, the poster, the description, frame rate, MP3 (engine api/export_saving.py,
+// api/export_publish.py, export/rate.py) ----
+
+/** What to do when the file's name is taken: refuse with file_exists, replace it, or add " (2)". */
+export type Exists = "ask" | "replace" | "both";
+export type SoundFile = "wav" | "m4a" | "mp3";
+/** "source": as the cameras film. 24, 30 and 60 are 23.976, 29.97 and 59.94 when the cameras are. */
+export type ExportRate = "source" | "24" | "25" | "30" | "50" | "60";
+export type Mp3Quality = "standard" | "high";
+
+export interface ExportSettings {
+  /** null: the default folder in Settings, else the project's own */
+  folder?: string | null;
+  /** without an extension; null: the project's name */
+  file_name?: string | null;
+  /** the picked poster (master s) */
+  poster_t?: number | null;
+  /** the end of the YouTube description; null: as last written in any project */
+  description_note?: string | null;
+  fps?: ExportRate;
+  mp3_quality?: Mp3Quality;
+  /** null: as last written in any project */
+  artist?: string | null;
+}
+
+export interface ExportSaves {
+  folder: string;
+  /** whose choice the folder is: this project's, the default in Settings, or nobody's (the project's own) */
+  source: "picked" | "default" | "project";
+  /** the folder isn't there (its drive is away) */
+  missing: boolean;
+  name: string;
+  default_name: string;
+}
+
+export interface ExportRates {
+  /** "29.97": what the cameras film at */
+  source: string;
+  /** what the export runs at */
+  value: string;
+  cameras: string[];
+  mixed: boolean;
+  /** `ok`: some camera films that many frames */
+  choices: { id: Exclude<ExportRate, "source">; rate: string; ok: boolean }[];
+  /** a camera's frames don't divide evenly into the export's */
+  uneven: boolean;
+}
+
+export interface ExportDescription {
+  text: string;
+  note: string;
+  length: number;
+  /** the most characters YouTube takes */
+  max: number;
+}
+
+/** Absent on older engines. */
+export interface ExportView {
+  saves?: ExportSaves;
+  rate?: ExportRates;
+  description?: ExportDescription | null;
+  artist?: string;
+}
+
+export interface ExportFiles {
+  /** the picked poster */
+  poster?: string | null;
 }

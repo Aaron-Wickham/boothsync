@@ -342,10 +342,10 @@ export function signedTimecode(t: number, fps: Fps): string {
 export const syncReadout = (sync: SyncResult): string =>
   `Starts ${startsText(sync.offset_s + sync.nudge_s).replace(/^With/, "with")} · ${Math.round(sync.confidence * 100)}% sure`;
 
-/** Soft gate: each status counted on its own ("1 needs a listen · 1 needs lining up"); "" when none. */
+/** Soft gate: each status counted on its own ("1 needs a look · 1 needs lining up"); "" when none. */
 export function gateText(c: { needs_review: number; manual_required: number; failed: number }): string {
   const parts: string[] = [];
-  if (c.needs_review) parts.push(`${c.needs_review} ${c.needs_review === 1 ? "needs" : "need"} a listen`);
+  if (c.needs_review) parts.push(`${c.needs_review} ${c.needs_review === 1 ? "needs" : "need"} a look`);
   if (c.manual_required) parts.push(`${c.manual_required} ${c.manual_required === 1 ? "needs" : "need"} lining up`);
   if (c.failed) parts.push(`${c.failed} ${c.failed === 1 ? "sync" : "syncs"} failed`);
   return parts.join(" · ");

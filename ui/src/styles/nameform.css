@@ -1,0 +1,3 @@
+/* A name typed in place (NameForm): the field, then its buttons; they go under it in a narrow panel. */
+.name-form { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.name-form > .input { flex: 1 1 140px; min-width: 0; }

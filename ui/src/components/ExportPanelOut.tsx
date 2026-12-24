@@ -7,6 +7,7 @@ import "../styles/export-extras.css";
 import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import { peakLowerDb, warningLine, type SavedFile } from "../lib/exportExtras";
+import { jobErrorReason } from "../lib/errors";
 import { fileName } from "../lib/exportPanel";
 import type { RenderState } from "../lib/useRenders";
 import { Button } from "../ui/Button";
@@ -15,6 +16,7 @@ import { Notice } from "../ui/Notice";
 import { Disclosure } from "../ui/Panel";
 import { Section } from "../ui/Section";
 import { Switch } from "../ui/Switch";
+import ErrorDetails from "./ErrorDetails";
 import JobProgress from "./JobProgress";
 
 /** Extras: more in the same file (a sequence per song, every camera stacked) and poster frames. */
@@ -106,12 +108,7 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
       <div className="notice error" role="alert">
         <div className="grow stack-tight">
           <p>{error.text}</p>
-          {error.raw && (
-            <details className="reason-why warn-more">
-              <summary>Details</summary>
-              <pre className="mono">{error.raw}</pre>
-            </details>
-          )}
+          {error.raw && <ErrorDetails raw={error.raw} />}
         </div>
       </div>
     );
@@ -163,13 +160,8 @@ export function RenderStatus({ projectId, state, onCancel, onReveal, label = "Sa
     body = (
       <div className="notice error" role="alert">
         <div className="grow stack-tight">
-          <p>{`Couldn't save the ${what}. Try again.`}</p>
-          {job.error && (
-            <details className="reason-why warn-more">
-              <summary>Details</summary>
-              <pre className="mono">{job.error}</pre>
-            </details>
-          )}
+          <p>{`Couldn't save the ${what}. ${job.error_code ? jobErrorReason(job) : "Try again."}`}</p>
+          {job.error && <ErrorDetails raw={job.error} />}
         </div>
       </div>
     );

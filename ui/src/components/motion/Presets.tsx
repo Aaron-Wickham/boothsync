@@ -3,7 +3,7 @@
  * by hand leave no tile lit ("Custom") and offer to be kept under a name.
  */
 import "../../styles/motion.css";
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { EffectSetting, MotionPreset } from "../../api/types";
 import { describeError } from "../../lib/errors";
 import { presetNumbers } from "../../lib/motionNumbers";
@@ -12,12 +12,13 @@ import { Button, IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { TileGrid } from "../../ui/Tile";
 import { showQuestion } from "../cuts/Ask";
+import { NameForm } from "../NameForm";
 import { MotionArt } from "./MotionArt";
 
 type Catalogue = ReturnType<typeof useMotionCatalogue>;
 /** each preset's numbers, worked out once: the pictures are drawn from them */
 const drawn = new WeakMap<MotionPreset, ReturnType<typeof presetNumbers>>();
-const numbersOf = (p: MotionPreset) => {
+export const numbersOf = (p: MotionPreset) => {
   const have = drawn.get(p) ?? presetNumbers(p);
   drawn.set(p, have);
   return have;
@@ -92,78 +93,23 @@ export function PresetTiles({ cat, value, onPick, say, disabled, describedBy }: 
 
 /** "Save as my preset": one button, then a name. */
 export function SavePreset({ cat, setting, say, disabled }: { cat: Catalogue; setting: () => EffectSetting; say: (t: string) => void; disabled: boolean }) {
-  const uid = useId();
-  const [name, setName] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [fail, setFail] = useState<string | null>(null);
-  if (name === null)
+  const [open, setOpen] = useState(false);
+  if (!open)
     return (
-      <Button size="sm" disabled={disabled} onClick={() => setName("")}>
+      <Button size="sm" disabled={disabled} onClick={() => setOpen(true)}>
         <Icon name="add" />
         Save as my preset
       </Button>
     );
-  const tidy = name.trim().replace(/\s+/g, " ");
-  const replaces = cat.data?.presets.find((p) => !p.builtin && p.name.toLowerCase() === tidy.toLowerCase());
-  const save = async () => {
-    if (!tidy || busy) return;
-    setBusy(true);
-    setFail(null);
-    try {
-      const p = await cat.save(tidy, setting());
-      setName(null);
-      say(`Saved as ${p.name}.`);
-    } catch (e) {
-      setFail(why(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
-    <form
-      className="group"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
+    <NameForm
+      label="Preset name"
+      note={(name) => {
+        const old = cat.data?.presets.find((p) => !p.builtin && p.name.toLowerCase() === name.toLowerCase());
+        return old ? `Replaces your ${old.name}.` : null;
       }}
-    >
-      <label className="t-label" htmlFor={`${uid}-name`}>
-        Preset name
-      </label>
-      <div className="preset-name">
-        <input
-          id={`${uid}-name`}
-          className="input"
-          autoFocus
-          maxLength={40}
-          autoComplete="off"
-          value={name}
-          aria-describedby={fail || replaces ? `${uid}-line` : undefined}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.stopPropagation();
-            setName(null);
-          }}
-        />
-        <Button type="submit" disabled={!tidy || busy}>
-          Save
-        </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => setName(null)}>
-          Cancel
-        </Button>
-      </div>
-      {fail ? (
-        <p id={`${uid}-line`} className="field-error" role="alert">
-          {fail}
-        </p>
-      ) : (
-        replaces && (
-          <p id={`${uid}-line`} className="t-caption">
-            {`Replaces your ${replaces.name}.`}
-          </p>
-        )
-      )}
-    </form>
+      onSave={async (name) => say(`Saved as ${(await cat.save(name, setting())).name}.`)}
+      onClose={() => setOpen(false)}
+    />
   );
 }

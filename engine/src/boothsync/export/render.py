@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -496,19 +497,73 @@ def render_mp4(seq: ExportSequence, dest: Path, looks: Looks, *, codec: str = "h
     return RenderResult(dest, name, round(time.monotonic() - began, 2), seq.duration, notes)
 
 
+@dataclass(frozen=True)
+class Tags:
+    """What a sound file says about itself. `chapters`: (start, end, title) in seconds."""
+
+    title: str = ""
+    artist: str = ""
+    chapters: tuple[tuple[float, float, str], ...] = ()
+
+
+def ffmetadata(tags: Tags, chapters: bool = True) -> str:
+    def esc(s: str) -> str:
+        return re.sub(r"([=;#\\])", r"\\\1", " ".join(s.split()))
+
+    out = [";FFMETADATA1"]
+    out += [f"{k}={esc(v)}" for k, v in (("title", tags.title), ("artist", tags.artist)) if v.strip()]
+    for a, b, title in tags.chapters if chapters else ():
+        out += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={round(a * 1000)}", f"END={round(b * 1000)}", f"title={esc(title)}"]
+    return "\n".join(out) + "\n"
+
+
+MP3_KBPS = {"standard": 192, "high": 320}
+
+
+def write_mp3(wav: Path, out: Path, kbps: int, cancel: Callable[[], bool] | None = None,
+              progress: Callable[[float], None] | None = None) -> Path:
+    """`wav` as an MP3 at a constant rate, by the LAME inside libsndfile: the ffmpeg the app ships has no MP3
+    encoder of its own."""
+    import soundfile as sf
+
+    with sf.SoundFile(str(wav)) as src:
+        # libsndfile takes the rate as a place between LAME's 320 (0) and 32 (1) kbit/s
+        with sf.SoundFile(str(out), "w", samplerate=src.samplerate, channels=src.channels, format="MP3",
+                          subtype="MPEG_LAYER_III", bitrate_mode="CONSTANT", compression_level=(320 - kbps) / (320 - 32)) as dst:
+            done = 0
+            for block in src.blocks(blocksize=1 << 16, dtype="float32", always_2d=True):
+                if cancel is not None and cancel():
+                    raise RenderCancelled()
+                dst.write(block)
+                done += len(block)
+                if progress is not None:
+                    progress(done / max(1, src.frames))
+    return out
+
+
 def save_sound(seq: ExportSequence, dest: Path, cancel: Callable[[], bool] | None = None,
-               progress: Callable[[float, str], None] | None = None) -> Path:
-    """The sequence's mix on its own, as the MP4 has it: a 24-bit .wav, or an .m4a at 320 kbit/s (by `dest`).
-    Writes `dest` only when whole."""
+               progress: Callable[[float, str], None] | None = None, tags: Tags | None = None,
+               quality: str = "high") -> Path:
+    """The sequence's mix on its own, as the MP4 has it: a 24-bit .wav, an .m4a at 320 kbit/s, or an .mp3 at
+    MP3_KBPS[quality] (by `dest`), with `tags` in it (a .wav has no place for the chapters). Writes `dest` only
+    when whole."""
     say = progress or (lambda f, m: None)
     work = Path(tempfile.mkdtemp(prefix="boothsync-sound-", dir=str(dest.parent)))
     try:
         wav = write_mix(seq, work / "mix.wav", 0.0, cancel=cancel, progress=lambda f: say(0.9 * f, "Mixing the sound"))
         say(0.9, "Saving the file")
-        how = (["-c:a", "pcm_s24le", "-rf64", "auto"] if dest.suffix == ".wav"
-               else ["-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart"])
+        source, how = wav, {
+            ".wav": ["-c:a", "pcm_s24le", "-rf64", "auto", "-ar", "48000"],
+            ".m4a": ["-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", "-ar", "48000"],
+            ".mp3": ["-c:a", "copy", "-id3v2_version", "3"],
+        }[dest.suffix]
+        if dest.suffix == ".mp3":
+            source = write_mp3(wav, work / "plain.mp3", MP3_KBPS[quality], cancel, lambda f: say(0.9 + 0.08 * f, "Saving the file"))
+        about = work / "tags.txt"
+        about.write_text(ffmetadata(tags or Tags(), chapters=dest.suffix != ".wav"), encoding="utf-8")
         made = work / f"sound{dest.suffix}"
-        run(["-i", str(wav), "-map", "0:a:0", *how, "-ar", "48000", str(made)], cancel)
+        run(["-i", str(source), "-f", "ffmetadata", "-i", str(about), "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
+             *how, str(made)], cancel)
         os.replace(made, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const { sameOrigin, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
+const { sameOrigin, scratchRun, enginePlan, runningWork, quitQuestion, allowPermission, windowBounds, menuTarget, releasesUrl } = require("../src/rules.js");
 
 const APP = "http://127.0.0.1:8765";
 
@@ -28,6 +28,16 @@ test("an engine on the usual port is used only when it takes this launch's key",
   assert.equal(enginePlan({ healthy: true, probe: 500, free: false }), "other");
   assert.equal(enginePlan({ healthy: false, probe: null, free: true }), "usual");
   assert.equal(enginePlan({ healthy: false, probe: null, free: false }), "other"); // something else has the port
+});
+
+test("a run from source on scratch settings keeps clear of the real app; an installed app never is one", () => {
+  const env = { BOOTHSYNC_HOME: "/tmp/scratch", BOOTHSYNC_PORT: "8790" };
+  assert.deepEqual(scratchRun(false, env), { home: "/tmp/scratch", userData: "/tmp/scratch/desktop", port: 8790, ui: null });
+  assert.equal(scratchRun(false, { ...env, BOOTHSYNC_PORT: "8765" }).port, null); // the real app's: any free one instead
+  assert.equal(scratchRun(false, { BOOTHSYNC_HOME: "/tmp/scratch" }).port, null);
+  assert.equal(scratchRun(false, { BOOTHSYNC_HOME: "scratch" }), null);
+  assert.equal(scratchRun(false, {}), null);
+  assert.equal(scratchRun(true, env), null);
 });
 
 test("quitting asks only when work is queued or running, and names it", () => {

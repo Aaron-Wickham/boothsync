@@ -30,6 +30,8 @@ _lock = threading.RLock()
 class ModelUnavailable(RuntimeError):
     """Analysis models or libraries cannot be loaded; .detail is user-presentable."""
 
+    job_error_code = "model_missing"  # boothsync.jobs.failure
+
     def __init__(self, detail: str):
         super().__init__(detail)
         self.detail = detail

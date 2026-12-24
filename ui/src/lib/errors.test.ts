@@ -36,47 +36,50 @@ describe("describeError", () => {
 
 describe("plainJobError", () => {
   it("says what failed, short, naming the camera when it can", () => {
-    expect(plainJobError("sync", "encoder busy", "GOPRO 2")).toBe("Couldn't sync GOPRO 2.");
-    expect(plainJobError("proxy", null, "GOPRO 2")).toBe("Couldn't make GOPRO 2's preview.");
-    expect(plainJobError("sync", "x")).toBe("Couldn't sync it.");
-    expect(plainJobError("proxy", "x")).toBe("Couldn't make the preview.");
+    expect(plainJobError("sync", "GOPRO 2")).toBe("Couldn't sync GOPRO 2.");
+    expect(plainJobError("proxy", "GOPRO 2")).toBe("Couldn't make GOPRO 2's preview.");
+    expect(plainJobError("sync")).toBe("Couldn't sync it.");
+    expect(plainJobError("proxy")).toBe("Couldn't make the preview.");
   });
 });
 
 describe("jobErrorReason", () => {
+  const raw = "FFmpegError: x";
   it.each([
-    ["[mov,mp4] moov atom not found", "The file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording."],
-    ["write failed: No space left on device", "The disk is full. Free some space, then Try again."],
-    ["/Volumes/T7/x.MP4: No such file or directory", "The file isn't where it was. Connect its drive, then Try again."],
-    ["path does not exist", "The file isn't where it was. Connect its drive, then Try again."],
-    ["Invalid data found when processing input", "BoothSync can't read this file. Remove it, or convert it and add it again."],
-    ["Could not find codec parameters", "BoothSync can't read this file. Remove it, or convert it and add it again."],
-    ["unsupported codec hevc_foo", "BoothSync can't read this file. Remove it, or convert it and add it again."],
-    ["No master audio set", "There's no music yet."],
-    ["encoder busy", "Something went wrong. Try again; if it keeps failing, remove this recording."],
-  ] as const)("%s", (raw, line) => {
-    expect(jobErrorReason(raw)).toBe(line);
+    ["cut_short", "The file looks cut short. It may not have finished copying from the card. Copy it again, then Try again."],
+    ["disk_full", "The disk is full. Free some space, then Try again."],
+    ["file_missing", "A file isn't where it was. Connect its drive, then Try again."],
+    ["unreadable", "BoothSync can't read this file. Remove it, or convert it and add it again."],
+    ["ffmpeg_failed", "Reading or making the video stopped partway. Try again."],
+    ["no_music", "There's no music yet. Add it on Import, then Try again."],
+    ["closing", "BoothSync closed before this was done. Try again."],
+    ["restarted", "BoothSync restarted before this was done. Try again."],
+    [null, "Something went wrong. Try again."],
+    [undefined, "Something went wrong. Try again."],
+  ] as const)("%s", (error_code, line) => {
+    expect(jobErrorReason({ error: raw, error_code, retryable: true })).toBe(line);
   });
-  it("says something went wrong when there is no error text", () => {
-    expect(jobErrorReason(null)).toBe("Something went wrong. Try again; if it keeps failing, remove this recording.");
+  it("never says Try again where there is no such button", () => {
+    expect(jobErrorReason({ error: raw, error_code: "disk_full" })).toBe("The disk is full. Free some space, then start it again.");
+    expect(jobErrorReason({ error: raw, error_code: null })).toBe("Something went wrong. Start it again.");
+  });
+  it("shows words the engine wrote for the user, without the error's name", () => {
+    expect(jobErrorReason({ error: "HistoryError: That CSV has no tracks.", error_code: "said" })).toBe("That CSV has no tracks.");
   });
 });
 
 describe("plainImportError", () => {
   it.each([
-    ["no media files found", "Couldn't read the footage: there are no video files there."],
-    ["no readable media files: a.MP4: ffprobe exited 1", "Couldn't read the footage: BoothSync can't read these files."],
-    ["[Errno 2] No such file or directory: '/Volumes/T7/x'", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
-    ["path does not exist", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
-    ["ffprobe exited 1", "Couldn't read the footage. Try again."],
+    ["no_media", "Couldn't read the footage: there are no video files there."],
+    ["unreadable", "Couldn't read the footage: BoothSync can't read these files."],
+    ["file_missing", "Couldn't read the footage: the files aren't where they were. Connect their drive."],
+    ["ffmpeg_failed", "Couldn't read the footage. Try again."],
     [null, "Couldn't read the footage. Try again."],
-  ] as const)("%s", (raw, line) => {
-    expect(plainImportError(raw)).toBe(line);
+  ] as const)("%s", (error_code, line) => {
+    expect(plainImportError({ error_code })).toBe(line);
   });
   it("an unmapped error without known paths does not say Try again (the card says Add the files again)", () => {
-    expect(plainImportError("ffprobe exited 1", false)).toBe("Couldn't read the footage.");
-    // a missing tool is not a missing file
-    expect(plainImportError("ffprobe not found", false)).toBe("Couldn't read the footage.");
+    expect(plainImportError({ error_code: null }, false)).toBe("Couldn't read the footage.");
   });
 });
 

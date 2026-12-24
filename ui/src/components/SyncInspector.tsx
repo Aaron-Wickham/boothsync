@@ -40,6 +40,7 @@ import { Disclosure, Panel } from "../ui/Panel";
 import { Segmented } from "../ui/Segmented";
 import { StatusDot } from "../ui/StatusDot";
 import LineUpByHand, { plainTime } from "./ManualOffset";
+import ErrorDetails from "./ErrorDetails";
 import { ProgressBar } from "./JobProgress";
 import ProxyFrame from "./ProxyFrame";
 import { chooseWaveMode, chosenWaveMode, defaultWaveMode, type WaveMode } from "../lib/waveMode";
@@ -889,12 +890,9 @@ export default function SyncInspector(props: Props) {
                 </Button>
               }
             >
-              <p>{plainJobError("sync", failedJob.error, camera.label)}</p>
+              <p>{plainJobError("sync", camera.label)}</p>
               {rerunOffline && <p className="muted">{rerunOffline}</p>}
-              <Disclosure title="Details">
-                <p>{jobErrorReason(failedJob.error)}</p>
-                {failedJob.error && <pre className="mono">{failedJob.error}</pre>}
-              </Disclosure>
+              <ErrorDetails raw={failedJob.error} why={jobErrorReason({ ...failedJob, retryable: true })} />
             </Notice>
           )}
           {!running && !hasResult && !needsOffset && !failedJob && (

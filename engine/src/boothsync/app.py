@@ -185,6 +185,7 @@ def create_app(
     app.include_router(edit.router)
     app.include_router(export_api.router)
     app.include_router(__import__("boothsync.api.export_features", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.export_publish", fromlist=["router"]).router)
     app.include_router(__import__("boothsync.api.colour", fromlist=["router"]).router)
     app.include_router(clips_api.router)
     app.include_router(clip_edit_api.router)
@@ -192,7 +193,9 @@ def create_app(
     app.include_router(soundcloud_api.router)
     app.include_router(defaults_api.router)
     app.include_router(__import__("boothsync.api.motion", fromlist=["router"]).router)
+    app.include_router(__import__("boothsync.api.looks", fromlist=["router"]).router)
     app.include_router(jobs_api.router)
+    app.include_router(__import__("boothsync.api.steps", fromlist=["router"]).router)
     app.include_router(ws.router)
     app.include_router(__import__("boothsync.api.cut_features", fromlist=["router"]).router)  # shuffle with choices
     dist = _resolve_ui_dist(ui_dist)

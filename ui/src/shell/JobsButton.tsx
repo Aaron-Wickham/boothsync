@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api } from "../api/client";
 import type { Job, Project } from "../api/types";
-import JobProgress, { ProgressBar } from "../components/JobProgress";
-import { describeError } from "../lib/errors";
-import { dismissJob, jobTitle, type JobStats } from "../lib/jobs";
+import ErrorDetails from "../components/ErrorDetails";
+import { ProgressBar } from "../components/JobProgress";
+import { describeError, jobErrorReason } from "../lib/errors";
+import { dismissJob, jobTitle, runAgain, type JobStats } from "../lib/jobs";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Disclosure } from "../ui/Panel";
@@ -21,11 +22,12 @@ interface Props {
   readOnly: boolean;
 }
 
-function label(stats: JobStats): string {
+function label(stats: JobStats): ReactNode {
   if (stats.active > 0) {
-    return `${stats.active} ${stats.active === 1 ? "job" : "jobs"} · ${stats.pct}%`;
+    return <>{`${stats.active} ${stats.active === 1 ? "job" : "jobs"} `}<span className="jobs-pct">{`· ${stats.pct}%`}</span></>;
   }
-  return stats.failed > 0 || stats.cancelled > 0 ? "" : "No jobs";
+  if (stats.failed > 0 || stats.cancelled > 0) return "";
+  return stats.groups.doneCount > 0 ? "Jobs done" : "No jobs";
 }
 
 export default function JobsButton({ stats, project, open, onToggle, onClose, buttonRef, onJobChanged, readOnly }: Props) {
@@ -42,17 +44,17 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
     if (open) heading.current?.focus();
   }, [open]);
 
-  async function act(fn: () => Promise<Job>) {
+  async function act(fn: () => Promise<Job[]>) {
     setError(null);
     try {
-      onJobChanged(await fn());
+      (await fn()).forEach(onJobChanged);
     } catch (e) {
       setError(describeError(e, "That didn't work. Try again."));
     }
   }
 
   const retryButton = (j: Job, title: string) => (
-    <Button variant="ghost" size="sm" disabled={readOnly} aria-label={`Try again ${title}`} onClick={() => act(() => api.retryJob(j.id))}>
+    <Button variant="ghost" size="sm" disabled={readOnly} aria-label={`Try again ${title}`} onClick={() => act(() => runAgain(j))}>
       Try again
     </Button>
   );
@@ -83,14 +85,14 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
                   </>
                 )}
               </span>
-              <Button variant="ghost" size="sm" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(() => api.cancelJob(j.id))}>
+              <Button variant="ghost" size="sm" disabled={readOnly} aria-label={`Cancel ${title}`} onClick={() => act(async () => [await api.cancelJob(j.id)])}>
                 Cancel
               </Button>
             </>
           )}
           {(j.status === "failed" || j.status === "cancelled") && (
             <>
-              {retryButton(j, title)}
+              {j.retryable && retryButton(j, title)}
               {/* clears it from the list and the top bar's "1 failed" (kept on this Mac only) */}
               <Button variant="ghost" size="sm" aria-label={`Dismiss ${title}`} title="Dismiss" onClick={() => dismissJob(j.id)}>
                 Dismiss
@@ -98,7 +100,12 @@ export default function JobsButton({ stats, project, open, onToggle, onClose, bu
             </>
           )}
         </div>
-        {j.status === "failed" && <JobProgress job={j} label={title} />}
+        {(j.status === "failed" || j.error_code) && (
+          <>
+            <p className="job-why">{jobErrorReason(j)}</p>
+            {j.error && <ErrorDetails raw={j.error} />}
+          </>
+        )}
       </li>
     );
   };

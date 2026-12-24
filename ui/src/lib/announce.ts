@@ -1,6 +1,7 @@
 import { desktop } from "./desktop";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Job, JobKind, Project } from "../api/types";
+import { jobErrorReason } from "./errors";
 import { KIND_LABEL } from "./jobs";
 import { statusLabel } from "./status";
 import { soundRows } from "./roomSound";
@@ -91,8 +92,7 @@ export function useAnnouncements(jobs: Job[], project: Project | null): string {
       if (LONG.has(j.kind) && (j.status === "done" || j.status === "failed"))
         void desktop()?.notify(`${KIND_LABEL[j.kind]} ${j.status === "done" ? "done" : "failed"}`, projectRef.current?.name ?? "BoothSync");
       if (j.status === "failed") {
-        const reason = j.error?.split("\n")[0].trim();
-        setMessage(`${KIND_LABEL[j.kind]} failed${what}${reason ? `: ${reason}` : ""}${reason?.endsWith(".") ? "" : "."}`);
+        setMessage(`${KIND_LABEL[j.kind]} failed${what}. ${jobErrorReason(j)}`);
       }
       else if (j.status === "done" && j.kind === "sync" && j.target)
         waiting.current.set(j.target, { job: j, at: projectRef.current });

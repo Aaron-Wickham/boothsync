@@ -40,6 +40,7 @@ import { Notice } from "../ui/Notice";
 import { Panel } from "../ui/Panel";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
+import { Skeleton } from "../ui/Skeleton";
 import { StatusDot } from "../ui/StatusDot";
 
 /** A camera in the mix. */
@@ -325,11 +326,20 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   useMenuHandler(SCREEN_ACTIONS.rerollAll, onCuts && view?.edit && !a.blocked ? a.rerollAll : null);
   if (!view)
     return (
-      <Panel className="edit-panel" title={name.title} label={name.label} icon={step}>
-        {error && (
+      <Panel className="edit-panel" title={name.title} label={error ? name.label : `${name.title}, loading`} icon={step}>
+        {error ? (
           <Notice tone="error" action={{ label: "Try again", onClick: onRetryLoad }}>
             Couldn't load your cuts.
           </Notice>
+        ) : (
+          <div className="group" aria-busy="true">
+            <span className="sr-only" role="status">
+              Loading your cuts
+            </span>
+            <Skeleton height={32} />
+            <Skeleton height={64} />
+            <Skeleton height={64} />
+          </div>
         )}
       </Panel>
     );

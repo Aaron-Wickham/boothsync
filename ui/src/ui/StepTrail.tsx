@@ -8,6 +8,8 @@ export interface TrailStep {
   id: string;
   label: string;
   state: "done" | "current" | "next";
+  /** The step you are on is done too: it keeps its check, so the marks are the same on every screen. */
+  done?: boolean;
   href: string;
   /** A count or status after the label (e.g. recordings needing attention). */
   badge?: { text: string; tone: BadgeTone };
@@ -18,16 +20,18 @@ export interface TrailStep {
 export function StepTrail({ steps }: { steps: TrailStep[] }) {
   return (
     <nav className="step-trail" aria-label="Project steps">
-      {steps.map((s) => (
+      {steps.map((s) => {
+        const done = s.state === "done" || !!s.done;
+        return (
         <Link
           key={s.id}
           to={s.href}
           data-step={s.id}
           className={`trail-step ${s.state}`}
           aria-current={s.state === "current" ? "page" : undefined}
-          aria-label={s.name ?? (s.state === "done" ? `${s.label}, done` : s.label)}
+          aria-label={s.name ?? (done ? `${s.label}, done` : s.label)}
         >
-          {s.state === "done" ? (
+          {done ? (
             <Icon name="check" className="trail-check" />
           ) : STEP_ICONS[s.id] ? (
             <Icon name={STEP_ICONS[s.id]} className="trail-icon" />
@@ -35,7 +39,8 @@ export function StepTrail({ steps }: { steps: TrailStep[] }) {
           {s.label}
           {s.badge && <Badge tone={s.badge.tone}>{s.badge.text}</Badge>}
         </Link>
-      ))}
+        );
+      })}
     </nav>
   );
 }

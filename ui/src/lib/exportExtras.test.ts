@@ -30,7 +30,7 @@ describe("export extras: words", () => {
 
   it("an older engine's settings read as the defaults", () => {
     expect(soundSettings({ lead_s: 15, tail_s: 15, room_camera_id: null, crowd_level: "off", crowd_custom_db: -15, picture_fade_s: 1, room_fade_s: 1, crossfade_s: 2 })).toEqual({
-      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, codec: "h264", size: "project", quality: "standard",
+      removePa: true, paMethod: "subtract", ride: true, loudness: "off", customLufs: -14, songSequences: false, multicam: false, posters: true, codec: "h264", size: "project", quality: "standard", fps: "source", mp3: "high",
     });
   });
 

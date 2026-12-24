@@ -32,7 +32,8 @@ export function onAir(shots: Shot[], clip: Span, t: number): { shot: Shot; t: nu
   return { shot: shots[0], t: Math.max(clip.start, shots[0].start) };
 }
 
-export const proxyTime = (project: Source, shot: Shot, t: number) => Math.max(0, toRecording(project.sync[shot.recording_id!], t));
+/** Where the recording is at `t`; a held frame's own moment. */
+export const proxyTime = (project: Source, shot: Shot, t: number) => shot.hold ?? Math.max(0, toRecording(project.sync[shot.recording_id!], t));
 
 /**
  * The crop as `object-position` across (0 to 1) for a picture filling a 9:16 box: a cover crop lines its own point p

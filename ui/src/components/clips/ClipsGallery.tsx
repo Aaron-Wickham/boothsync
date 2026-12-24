@@ -197,14 +197,13 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
 
   // ---- deleting: always asked first, then one step to undo ----
   // the toast belongs to that one delete: it goes as soon as the clips change again, so its Undo can only bring those back
-  const deleted = useRef<{ dismiss: () => void; at: number | null | undefined } | null>(null);
+  const deleted = useRef<{ dismiss: () => void; at: number | undefined } | null>(null);
   const bank = useRef(hook);
   bank.current = hook;
   useEffect(() => {
     const d = deleted.current;
     if (!d) return;
-    if (d.at === undefined) d.at = hook.undoAt; // the delete's own step has landed
-    else if (hook.undoAt !== d.at) {
+    if (hook.undoAt !== d.at) {
       d.dismiss?.();
       deleted.current = null;
     }
@@ -222,6 +221,7 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
     const next = rows.slice(at + 1).find((r) => !ids.includes(r.id)) ?? [...rows.slice(0, Math.max(0, at))].reverse().find((r) => !ids.includes(r.id)) ?? null;
     const ok = await hook.removeMany(ids);
     if (!ok) return setDelFailed(ids);
+    const step = hook.lastOutcome().step; // the delete's own undo step
     setPicked(null);
     const words = gone.length === 1 ? `Deleted “${gone[0].name}”` : `Deleted ${gone.length} clips`;
     say(`${words}. ⌘Z brings ${gone.length === 1 ? "it" : "them"} back.`);
@@ -232,11 +232,11 @@ export function ClipsGallery({ project, hook, data, phase, pct, setShots, blocke
         onClick: () => {
           const d = deleted.current;
           deleted.current = null;
-          if (d && (d.at === undefined || bank.current.undoAt === d.at)) void bank.current.undo();
+          if (d && bank.current.undoAt === d.at) void bank.current.undo();
         },
       },
     });
-    deleted.current = { dismiss, at: undefined };
+    deleted.current = { dismiss, at: step };
     focusSoon(next?.id ?? null);
   };
 

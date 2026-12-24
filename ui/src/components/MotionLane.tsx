@@ -30,6 +30,8 @@ interface Props {
   /** clicking a cut's wedge selects that cut (its Motion level on the Motion step) */
   onSelect: (sel: EditSelection | null) => void;
   onSeek: (t: number) => void;
+  /** the cuts never arrived: the Cuts row says so, and "No cuts yet" would be wrong */
+  loadFailed?: boolean;
 }
 
 /**
@@ -37,7 +39,7 @@ interface Props {
  * the cut, zooming out shrinks), its height the zoom size. Hover or focus says what it zooms and where
  * that comes from; a click selects the cut; a cut with its own Motion carries the accent dot.
  */
-function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek }: Props) {
+function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onSelect, onSeek, loadFailed }: Props) {
   const wedges = useMemo(() => motionWedges(shots, view, widthPx, fx, data, edit, cams), [shots, view, widthPx, fx, data, edit, cams]);
   const picked = useMemo(() => new Set(selectedShots(shots, selection)), [shots, selection]);
   const laneRef = useRef<HTMLDivElement>(null);
@@ -135,7 +137,7 @@ function MotionLane({ shots, view, widthPx, fx, data, edit, cams, selection, onS
           {tip.text}
         </span>
       )}
-      {shots.length === 0 && <span className="lane-note">No cuts yet</span>}
+      {shots.length === 0 && !loadFailed && <span className="lane-note">No cuts yet</span>}
       {shots.length > 0 && !anyMotion && <span className="lane-note">No Motion on these cuts</span>}
     </div>
   );

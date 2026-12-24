@@ -53,6 +53,14 @@
     color-mix(in oklab, var(--st-review) 16%, transparent) 3px 6px
   );
 
+  /* the Sections row: a grey step per kind, darker is quieter, each at least 1.2:1 from the next and from the lane
+     (--bg), so the set's shape reads at whole-set zoom; a drop is the REC red over the lane. --text reads on all of them. */
+  --sec-breakdown: #26262B;
+  --sec-ends: #35353C; /* intro and outro */
+  --sec-body: #47474F; /* groove, verse and hook */
+  --sec-build: #62626C; /* what a build rises to */
+  --sec-drop: color-mix(in srgb, var(--rec) 48%, var(--bg));
+
   /* The cut (Phase 2b). Camera identity only, never status. Ratios are against --surface. */
   --cam-1: #7aa2ff;
   --cam-2: #f08bd6;
@@ -103,6 +111,7 @@
   --zoom-slider-w: 96px;
   --zoom-slider-min-w: 48px;
   --appbar-h: 40px;
+  --notice-h: 0px; /* the full-width notice under the app bar while one shows (ui/Notice.tsx measures it) */
   --bar-h: 44px;
   --sync-pane-w: 300px; /* the cameras beside the picture; the picture gets the rest */
   --sync-row-pic-w: 96px; /* a camera's picture in that list */
@@ -150,6 +159,7 @@
   --drop-line: 1px;
   --drop-line-ink: color-mix(in srgb, var(--text) 25%, transparent); /* a drop, through the Music and Cuts rows */
   --tile-cap-bg: color-mix(in srgb, var(--bg) 70%, transparent); /* the camera's name on its picture */
+  --look-strip-h: 32px; /* a Look's picture: its cuts as a strip, tall enough for the tile's buttons on it */
   --side-w: 320px;
   --side-min-h: 360px;
   /* the timeline steps' workspace never gets shorter than this; a smaller window scrolls */
@@ -174,7 +184,7 @@
   --z-3: 3;
   --z-4: 4;
   --z-5: 5;
-  --disabled-opacity: 0.45;
+  --disabled-opacity: 0.6; /* muted words on any surface keep 3:1 */
 
   --scrim: rgba(7, 7, 8, 0.7);
   --shadow-pop: 0 8px 24px rgba(7, 7, 8, 0.5);

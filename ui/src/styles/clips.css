@@ -10,7 +10,7 @@
 .clips-news .render-status > .row { flex: 0 1 var(--side-w); }
 .clips-news .render-status p { margin: 0; }
 .clip-grid {
-  flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start;
+  flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; scroll-padding-block: var(--sp-2);
   display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--clip-card-w), 1fr)); gap: var(--sp-5) var(--sp-4);
   /* room for a focus ring at the edges */
   padding: var(--sp-1); margin: calc(-1 * var(--sp-1));
@@ -99,6 +99,8 @@
 /* the upright picture: the wide one runs as tall as the row, and only the 9:16 window of it shows, in the middle.
    VerticalWindow says where the window is (--crop-l, --crop-w); until it does, the middle of a 16:9 picture */
 .tl-screen[data-page="clip"] .ws-video { justify-content: center; overflow: hidden; }
+/* no cuts to play yet (loading, or they couldn't load): the cameras side by side need a width of their own here */
+.tl-screen[data-page="clip"] .video-grid:not(.program) { width: 100cqw; }
 .tl-screen[data-page="clip"] .video-grid.program {
   --l: var(--crop-l, 0.342); --w: var(--crop-w, 0.316);
   width: calc(100cqh * 16 / 9); max-width: none;

@@ -124,6 +124,7 @@ export function clipsChangedSince(before: Clip[], after: Clip[]): boolean {
       b.end !== c.end ||
       b.name !== c.name ||
       b.fade_out_s !== c.fade_out_s ||
+      (b.poster_t ?? null) !== (c.poster_t ?? null) ||
       (!b.stale && c.stale) ||
       (b.export_state !== "changed" && c.export_state === "changed") ||
       (b.edit_settings !== null && !same(b.edit_settings, c.edit_settings)) ||
@@ -147,6 +148,7 @@ const EXPORT_WORDS: Record<string, string> = {
   no_analysis: "Wait for the music analysis to finish, then export.",
   no_synced_camera: "No camera is synced yet. Sync one, then export.",
   master_offline: "The music is offline. Reconnect it, then export.",
+  folder_missing: "The folder isn't there. Connect its drive, or change where it saves on Export.",
 };
 
 /** A refused or failed clips export: the known refusals in plain words; anything else says to try again, with the engine's words for Details. */

@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
-from boothsync.analysis.effective import EffectiveAnalysis, effective_analysis
+from boothsync.analysis.effective import EffectiveAnalysis
 from boothsync.analysis.store import is_current
 from boothsync.api.edit import get_edit_service
 from boothsync.api.edit_service import EditService, cached_people
@@ -40,7 +40,7 @@ def _current(svc: Services, pid: str, project: Project) -> EffectiveAnalysis | N
     master = project.master_audio
     if stored is None or master is None or not is_current(stored, master):
         return None
-    return effective_analysis(stored, project.analysis_overrides, project.tracklist)
+    return svc.effective(pid, stored, project.analysis_overrides, project.tracklist)  # kept: read-only
 
 
 def _people(project: Project, project_dir: Path):
@@ -102,7 +102,7 @@ _NO_PICTURE = {"error": "no_picture", "detail": "This clip has no picture to sho
 @router.get("/{clip_id}/thumb")
 def get_clip_thumb(project_id: str, clip_id: str, k: str | None = Query(None),
                    svc: Services = Depends(get_services)) -> FileResponse:
-    """A 108 x 192 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
+    """A 360 x 640 JPEG of the clip's first cut (its proxy frame in the cut's vertical window). With
     ?k= (the list's `thumb_key`, which changes whenever the picture does) it may be cached for long, and a
     `k` that is no longer the current key is 404 stale_thumb; without `k` it is sent no-cache.
     404 unknown_clip; 404 no_picture when the first cut has no picture (or no proxy yet);
@@ -133,7 +133,7 @@ def patch_clips(project_id: str, body: Any = Body(None), svc: Services = Depends
     """Body: {"ops": [...]}, applied in order, all or nothing. Ops: add_drop {t} (a visible drop; one that
     already has a clip adds nothing and answers `existing`), add_span {start, end, name?} (ends snap to
     downbeats), rename {id, name | null} (blank = the automatic name), remove {id}, restore {clips}
-    (undo / redo), set_fade_out {id, seconds} (0 to 4 in 0.5 steps), add_every_drop (a clip for each visible
+    (undo / redo), set_fade_out {id, seconds} (0 to 4 in 0.5 steps), set_poster {id, t | null}, add_every_drop (a clip for each visible
     drop without one; `added` is then a list of ids). A new clip also frames each camera nobody has framed yet:
     on the DJ, once people are found in its footage (Services.frame_new_clips). A removed clip's edit file is
     moved aside and brought back by a restore. Answers {clips, added, existing}, the clips in set order with

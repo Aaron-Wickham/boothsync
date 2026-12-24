@@ -1339,3 +1339,31 @@ def test_invalid_kinds_or_songs_are_400_and_change_nothing(client, rig, bad):
     r = patch_fx(client, pid, bad)
     assert r.status_code == 400 and r.json()["error"] == "invalid_body", r.text
     assert client.get(url(pid)).json() == before
+
+
+def test_changing_the_edit_reads_the_kept_song_map_and_never_changes_it(client, rig, monkeypatch):
+    """Working the song map out takes about half a second on a two-hour set; every edit request did it
+    twice. They share the one `Services.effective` keeps, so none of them may write to it."""
+    from boothsync.analysis.effective import effective_analysis
+    from boothsync.api import services as services_mod
+
+    pid, cams = rig
+    gen(client, pid)
+    calls = []
+
+    def counted(*a, **k):
+        calls.append(1)
+        return effective_analysis(*a, **k)
+
+    monkeypatch.setattr(services_mod, "effective_analysis", counted)
+    r = client.patch(url(pid, "/effects"), json={"motion": {"on": True, "intensity": 80}})
+    assert r.status_code == 200, r.text
+    assert ops(client, pid, {"op": "lock", "start": 0, "end": 10}, {"op": "set_camera", "t": 20, "camera_id": cams[1]}).status_code == 200
+    assert client.patch(url(pid, "/settings"), json={"energy": 2}).status_code == 200
+    gen(client, pid, reroll="all")
+    client.get(url(pid))
+    assert calls == []
+    svc = client.app.state.services
+    p, stored = svc.load(pid), svc.stored_analysis(pid)
+    kept = svc.effective(pid, stored, p.analysis_overrides, p.tracklist)
+    assert calls == [] and kept.model_dump() == effective_analysis(stored, p.analysis_overrides, p.tracklist).model_dump()

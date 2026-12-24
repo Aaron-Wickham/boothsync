@@ -11,7 +11,7 @@ const { spawn } = require("node:child_process");
 const { app } = require("electron");
 const { engineCommand } = require("./config");
 const { rotateLog, tailLog } = require("./logfile");
-const { enginePlan } = require("./rules");
+const { enginePlan, scratchRun } = require("./rules");
 
 const BROWSER_PORT = 8765; // scripts/start.sh, and the app's own when free
 
@@ -108,8 +108,10 @@ class Engine {
     this.child = null;
     // an engine already on the usual port is used only if it takes this launch's key (BoothSync.command's
     // has none). One that refuses is a leftover or someone else's: ours starts beside it.
-    const up = await healthy(BROWSER_PORT);
-    const plan = enginePlan({
+    // a scratch run never asks: its engine is always its own
+    const scratch = scratchRun(app.isPackaged, process.env);
+    const up = scratch ? false : await healthy(BROWSER_PORT);
+    const plan = scratch ? "other" : enginePlan({
       healthy: up,
       probe: up ? await probe(BROWSER_PORT, this.cfg.token) : null,
       free: up ? false : await portFree(BROWSER_PORT),
@@ -123,7 +125,7 @@ class Engine {
     // the usual port when it's free: the page's address stays the same from launch to launch, so what
     // it remembers (tours seen, tabs, view choices: stored per address) is kept from one launch to the
     // next; a random one only when something else has it
-    this.port = plan === "usual" ? BROWSER_PORT : await freePort();
+    this.port = plan === "usual" ? BROWSER_PORT : (scratch?.port && (await portFree(scratch.port)) ? scratch.port : await freePort());
     const { cmd, args, cwd, env } = engineCommand(this.cfg, this.port);
     if (!fs.existsSync(cmd)) {
       throw new Error(this.cfg.mode === "bundled" || this.cfg.mode === "runtime"

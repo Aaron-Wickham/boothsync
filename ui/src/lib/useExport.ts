@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, isAborted } from "../api/client";
-import type { ExportResult, ExportSettings, ExportView } from "../api/types";
+import type { Exists, ExportResult, ExportSettings, ExportView } from "../api/types";
 import { useEngineEvents } from "./engine";
 import { UNDO_MAX } from "./songMapEdit";
 import { createEchoGate } from "./selfEcho";
 import { nextStamp } from "./stamp";
+import { projectSteps, topOf, useStepQueue } from "./queuedSteps";
 import { useAbortScope } from "./useAbortScope";
 import { supersede } from "./seq";
 
@@ -42,8 +43,8 @@ export interface ExportHook {
   refetch: () => Promise<void>;
   /** Switch matched camera colour or choose its reference (no undo step). Resolves true when the engine took it. */
   patchColour: (p: { on?: boolean; reference_id?: string | null; strength?: number }) => Promise<boolean>;
-  /** Write the Premiere project, after any change still saving. Rejects with the ApiError (409 no_edit / edit_stale / ...); reads the view again once it is written. */
-  exportNow: () => Promise<ExportResult>;
+  /** Write the Premiere project, after any change still saving. Rejects with the ApiError (409 no_edit / edit_stale / file_exists / ...); reads the view again once it is written. */
+  exportNow: (exists?: Exists) => Promise<ExportResult>;
 }
 
 const asApiError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "network", String(e)));
@@ -68,6 +69,13 @@ export const EXPORT_LABELS: Record<keyof ExportSettings, string> = {
   render_codec: "Change the MP4 picture",
   render_size: "Change the MP4 size",
   render_quality: "Change the MP4 quality",
+  folder: "Change where it saves",
+  file_name: "Change the file name",
+  poster_t: "Change the poster",
+  description_note: "Change the description",
+  fps: "Change the frame rate",
+  mp3_quality: "Change the MP3 quality",
+  artist: "Change the artist",
 };
 
 const KEYS = Object.keys(EXPORT_LABELS) as (keyof ExportSettings)[];
@@ -102,6 +110,8 @@ export function useExport(projectId: string, active = true): ExportHook {
   const inFlight = useRef(0);
   const staleGet = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  /** the changes, undos and redos not settled yet (lib/queuedSteps.ts) */
+  const { queue: steps, now: queuedNow, hold } = useStepQueue();
   /** tells the `project_changed` our own requests cause from other changes (audit U3) */
   const [gate] = useState(() => createEchoGate());
   /** reads end with the project they were for */
@@ -222,44 +232,60 @@ export function useExport(projectId: string, active = true): ExportHook {
   );
 
   const patch = useCallback(
-    (partial: Partial<ExportSettings>) =>
-      queue(async (id) => {
-        const prev = viewRef.current?.settings;
-        const r = await send(id, partial);
-        if (!r) return false;
-        if (prev && KEYS.some((k) => r.settings[k] !== prev[k])) {
-          const entry: ExportHistoryEntry = { label: labelOf(partial, prev), at: nextStamp(), snap: prev };
-          setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
-        }
-        return true;
-      }),
-    [queue, send, setStacks],
+    (partial: Partial<ExportSettings>) => {
+      const at = nextStamp();
+      const send1 = () =>
+        queue(async (id) => {
+          const prev = viewRef.current?.settings;
+          const r = await send(id, partial);
+          if (!r) return false;
+          if (prev && KEYS.some((k) => r.settings[k] !== prev[k])) {
+            const entry: ExportHistoryEntry = { label: labelOf(partial, prev), at, snap: prev };
+            setStacks({ undo: [...stackRef.current.undo, entry].slice(-UNDO_MAX), redo: [] });
+          }
+          return true;
+        });
+      // a step from the moment it is made (it can be undone while it saves), unless it asks for what is there already
+      const now = viewRef.current?.settings;
+      const scope = idRef.current;
+      const waiting = queuedNow().some((q) => q.scope === scope);
+      if (!now || (!waiting && !KEYS.some((k) => k in partial && partial[k] !== now[k]))) return send1();
+      return hold({ kind: "change", label: labelOf(partial, now), at, scope }, send1);
+    },
+    [queue, send, setStacks, hold, queuedNow],
   );
 
   const step = useCallback(
-    (dir: "undo" | "redo") =>
-      queue(async (id) => {
-        const from = dir;
-        const to = dir === "undo" ? "redo" : "undo";
-        const entry = stackRef.current[from][stackRef.current[from].length - 1];
-        if (!entry) return false;
-        const prev = viewRef.current?.settings;
-        const r = await send(id, entry.snap);
-        if (!r) return false;
-        const s = stackRef.current;
-        const moved: ExportHistoryEntry = prev ? { ...entry, snap: prev } : entry;
-        setStacks({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as Stacks);
-        return true;
-      }),
-    [queue, send, setStacks],
+    async (dir: "undo" | "redo"): Promise<boolean> => {
+      const from = dir;
+      const to = dir === "undo" ? "redo" : "undo";
+      const scope = idRef.current;
+      const target = topOf(projectSteps(stackRef.current, queuedNow().filter((q) => q.scope === scope))[from]);
+      if (!target) return false;
+      return hold({ ...target, kind: dir, scope }, () =>
+        queue(async (id) => {
+          // looked up in this request's turn: not the top when the change it was for never landed
+          const entry = topOf(stackRef.current[from]);
+          if (entry?.at !== target.at) return false;
+          const prev = viewRef.current?.settings;
+          const r = await send(id, entry.snap);
+          if (!r) return false;
+          const s = stackRef.current;
+          const moved: ExportHistoryEntry = prev ? { ...entry, snap: prev } : entry;
+          setStacks({ ...s, [from]: s[from].filter((x) => x !== entry), [to]: [...s[to], moved].slice(-UNDO_MAX) } as Stacks);
+          return true;
+        }),
+      );
+    },
+    [queue, send, setStacks, hold, queuedNow],
   );
   const undo = useCallback(() => step("undo"), [step]);
   const redo = useCallback(() => step("redo"), [step]);
 
   // in the same queue as the changes: a change still saving lands before the export is written
-  const exportNow = useCallback(async (): Promise<ExportResult> => {
+  const exportNow = useCallback(async (exists: Exists = "ask"): Promise<ExportResult> => {
     const id = idRef.current;
-    const r = await enqueue((pid) => api.exportPremiere(pid));
+    const r = await enqueue((pid) => api.exportPremiere(pid, exists));
     if (id === idRef.current) await load(false);
     return r;
   }, [enqueue, load]);
@@ -285,8 +311,10 @@ export function useExport(projectId: string, active = true): ExportHook {
     if (stackRef.current.redo.length) setStacks({ undo: stackRef.current.undo, redo: [] });
   }, [setStacks]);
 
-  const topUndo = stacks.undo[stacks.undo.length - 1];
-  const topRedo = stacks.redo[stacks.redo.length - 1];
+  // counts what is still saving
+  const next = useMemo(() => projectSteps(stacks, steps.filter((q) => q.scope === projectId)), [stacks, steps, projectId]);
+  const topUndo = topOf(next.undo);
+  const topRedo = topOf(next.redo);
   const tops = useMemo<ExportTops>(
     () => ({ undoAt: topUndo?.at ?? null, redoAt: topRedo?.at ?? null, undoLabel: topUndo?.label ?? null, redoLabel: topRedo?.label ?? null }),
     [topUndo, topRedo],

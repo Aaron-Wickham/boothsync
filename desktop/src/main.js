@@ -12,12 +12,18 @@ const { Engine } = require("./engine");
 const { buildMenu } = require("./menu");
 const { openProject } = require("./openproject");
 const { describeFailure, ensureRuntime, progressText, pruneOld } = require("./runtime");
-const { PICK, allowPermission, menuTarget, quitQuestion, sameOrigin, windowBounds } = require("./rules");
+const { PICK, allowPermission, menuTarget, quitQuestion, sameOrigin, scratchRun, windowBounds } = require("./rules");
 const { checkForUpdates } = require("./updates");
 const { carryOver } = require("./carryover");
 const path = require("node:path");
 
-carryOver(app.getPath("appData")); // MultiCut's settings, the first time BoothSync opens: before anything writes them
+const scratch = scratchRun(app.isPackaged, process.env);
+if (scratch) {
+  // before the single-instance lock, which lives in userData: the real app stays open beside this one
+  fs.mkdirSync(scratch.userData, { recursive: true });
+  app.setPath("userData", scratch.userData);
+  app.setAppLogsPath(path.join(scratch.userData, "logs"));
+} else carryOver(app.getPath("appData")); // MultiCut's settings, the first time BoothSync opens: before anything writes them
 
 const DEV = !app.isPackaged;
 let win = null;

@@ -13,7 +13,7 @@ const placed = (s: SyncResult | undefined): number | null => (s && s.status !== 
 /**
  * The Sync list's order: cameras as on Import, and each camera's recordings in the order they were shot (the
  * camera's clock; where a file has none, where each sits on the master; else as imported). A recording that
- * needs a listen is marked, not moved, so a card is always where the set's own order puts it.
+ * needs a look is marked, not moved, so a card is always where the set's own order puts it.
  */
 export function listOrder(project: Project): string[] {
   return soundRows(project).flatMap((c) => {

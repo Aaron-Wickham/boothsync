@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api } from "../api/client";
 import type { Job, JobKind, Project } from "../api/types";
 import { recordingLabel, stemText } from "./recordingLabel";
 import { soundRows } from "./roomSound";
@@ -41,6 +42,26 @@ export function estimateEta(samples: EtaSample[]): number | null {
 export function overallEta(jobEta: Record<string, number>): number | null {
   const all = Object.values(jobEta);
   return all.length ? Math.max(...all) : null;
+}
+
+/**
+ * The jobs after a fresh read of the list. The engine keeps its jobs only while it runs, so one that was under way
+ * before the read and isn't in the list was lost to a restart: it stays, as failed, rather than vanish without a word.
+ */
+export function keepLostJobs(before: Job[], fresh: Job[]): Job[] {
+  const ids = new Set(fresh.map((j) => j.id));
+  const lost = before
+    .filter((j) => !ids.has(j.id) && (isActive(j) || j.error_code === "restarted"))
+    .map((j): Job => (j.error_code === "restarted" ? j : { ...j, status: "failed", error: null, error_code: "restarted", retryable: j.kind === "proxy" || j.kind === "sync" }));
+  return lost.length ? [...lost, ...fresh] : fresh;
+}
+
+/** Run a failed or cancelled job again. One lost to a restart has no id to retry: its recording is asked for whatever it is missing. */
+export async function runAgain(job: Job): Promise<Job[]> {
+  if (job.error_code !== "restarted" || !job.target) return [await api.retryJob(job.id)];
+  const started = await api.processRecording(job.project_id, job.target);
+  if (!started.some((j) => j.kind === job.kind)) dismissJob(job.id); // it isn't missing any more
+  return started;
 }
 
 const isActive = (j: Job) => j.status === "queued" || j.status === "running";

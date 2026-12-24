@@ -348,8 +348,8 @@ describe("sync readout", () => {
 
 describe("soft gate copy", () => {
   it("counts each status on its own", () => {
-    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs a listen · 1 needs lining up");
-    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need a listen · 3 syncs failed");
+    expect(gateText({ needs_review: 1, manual_required: 1, failed: 0 })).toBe("1 needs a look · 1 needs lining up");
+    expect(gateText({ needs_review: 2, manual_required: 0, failed: 3 })).toBe("2 need a look · 3 syncs failed");
     expect(gateText({ needs_review: 0, manual_required: 0, failed: 1 })).toBe("1 sync failed");
     expect(gateText({ needs_review: 0, manual_required: 0, failed: 0 })).toBe("");
   });

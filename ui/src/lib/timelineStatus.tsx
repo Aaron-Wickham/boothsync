@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "../api/client";
+import type { Project, StepsView } from "../api/types";
 
 /** What the Timeline knows that the step bar shows: undefined means not known yet (no ✓, no badge). */
 export interface TimelineStatus {
@@ -46,4 +48,44 @@ export function TimelineStatusProvider({ projectId, children }: { projectId: str
       <TimelineStatusContext.Provider value={v}>{children}</TimelineStatusContext.Provider>
     </TimelineStatusSetContext.Provider>
   );
+}
+
+/** The engine's answer as the step bar reads it. */
+export const statusOfSteps = (v: StepsView): TimelineStatus => ({
+  dropsProgress: v.drops_todo === null ? undefined : { done: v.done.includes("drops"), todo: v.drops_todo },
+  hasEdit: v.done.includes("cuts"),
+  exportDone: v.done.includes("export"),
+  clipsDone: v.done.includes("clips"),
+});
+
+/**
+ * Keeps the step bar's marks right where the Timeline isn't: Import and Sync ask the engine, again after each change
+ * to the project. On the Timeline the engine's answer only fills what the Timeline hasn't said yet.
+ */
+export function useEngineSteps(projectId: string, project: Project | null, onTimeline: boolean) {
+  const set = useSetTimelineStatus();
+  const status = useTimelineStatus();
+  const now = useRef(status);
+  now.current = status;
+  const ready = project !== null;
+  // the Timeline keeps its own facts: there, a changed project is no reason to ask again
+  const changed = onTimeline ? null : project;
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    Promise.resolve()
+      .then(() => api.getSteps(projectId))
+      .then(
+        (v) => {
+          if (!live || !Array.isArray(v?.done)) return;
+          const said = statusOfSteps(v);
+          const known = Object.fromEntries(Object.entries(now.current).filter(([, x]) => x !== undefined));
+          set(onTimeline ? { ...said, ...known } : said);
+        },
+        () => {}, // no answer: the marks stay as they were
+      );
+    return () => {
+      live = false;
+    };
+  }, [projectId, changed, ready, onTimeline, set]);
 }

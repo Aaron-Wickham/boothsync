@@ -762,7 +762,7 @@ describe("Sync: header and next-step strip", () => {
     expect(cont).not.toHaveClass("primary");
   });
 
-  it("only listening left: 'N recordings need a listen.'", async () => {
+  it("only listening left: 'N recordings need a look.'", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { r1: { ...cam1Sync, status: "needs_review" }, r2: cam2Sync, r3: sync("manual", 1) } }));
     renderScreen();
     await screen.findByRole("grid", { name: "Cameras" });
@@ -807,7 +807,7 @@ describe("Sync: header and next-step strip", () => {
     expect(a.resync).toHaveBeenCalledWith("p1");
   });
 
-  it("a running sync blocks Continue even while a recording needs a listen; ⌘↵ does nothing", async () => {
+  it("a running sync blocks Continue even while a recording needs a look; ⌘↵ does nothing", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { r1: cam1Sync, r2: cam2Sync, r3: { ...sync("manual", 1), offset_s: -7 } } }));
     a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "running", progress: 0.4 })]);
     renderScreen();
@@ -822,7 +822,7 @@ describe("Sync: header and next-step strip", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/sync");
   });
 
-  it("a failed sync is counted as couldn't sync, not as a listen", async () => {
+  it("a failed sync is counted as couldn't sync, not as a look", async () => {
     a.getProject.mockResolvedValue(set012({ sync: { r1: cam1Sync, r2: cam2Sync, r3: { ...sync("manual", 1), offset_s: -7 } } }));
     a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "failed", error: "boom" })]);
     renderScreen();
@@ -1527,7 +1527,7 @@ describe("Sync: tour", () => {
     for (const step of SYNC_TOUR) expect(document.querySelector(step.target)).not.toBeNull();
   });
 
-  it("does not open on its own while the selected row has nothing to listen to; it opens once one that needs a listen is selected", async () => {
+  it("does not open on its own while the selected row has nothing to listen to; it opens once one that needs a look is selected", async () => {
     renderScreen();
     await screen.findByRole("grid", { name: "Cameras" });
     // r3 needs lining up by hand: the tour's Listen, Nudge and Accept targets aren't there
@@ -1926,6 +1926,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
     expect(SYNC_SHORTCUTS.map((s) => [s.keys, s.action])).toEqual([
       ["Space", "Play or stop"],
       ["↑ ↓", "Previous or next recording"],
+      ["↵", "On a camera's row: go to its panel"],
       ["⇧N", "Next one that needs a look"],
       ["⌥← ⌥→", "Move the picture 1 frame earlier or later"],
       ["⌥⇧← ⌥⇧→", "Move it a little earlier or later"],
@@ -1960,7 +1961,7 @@ describe("Sync inspector: listen, nudge, accept, undo", () => {
   });
 
   it("a failed sync: its status, a plain line, Try again and Details with the engine's words", async () => {
-    a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "failed", error: "Traceback\nRuntimeError: moov atom not found" })]);
+    a.projectJobs.mockResolvedValue([job("j1", { kind: "sync", target: "r1", status: "failed", error: "Traceback\nRuntimeError: moov atom not found", error_code: "cut_short" })]);
     a.resyncOne.mockResolvedValue(job("j2", { kind: "sync", target: "r1", status: "queued" }));
     renderScreen("/p/p1/sync?rec=r1");
     const insp = within(await screen.findByRole("region", { name: /^Check / }));

@@ -52,6 +52,7 @@ from boothsync.camera_colour import preview_is_normal
 from boothsync.clips_framing import NOT_THE_DJ, default_framing
 from boothsync.edit import people as people_mod
 from boothsync.edit import video as video_mod
+from boothsync.jobs.failure import ErrorCode, JobError
 from boothsync.jobs.queue import Job, JobCancelled, JobQueue, ProgressFn, cancel_check
 from boothsync.media.color import read_colour
 from boothsync.media.gopro import collect_media_files, group_recordings
@@ -99,6 +100,17 @@ class ApiError(Exception):
         super().__init__(body.get("error", ""))
         self.status = status
         self.body = body
+
+    @property
+    def job_error_code(self) -> ErrorCode | None:
+        """When a job fails with one of these (boothsync.jobs.failure): its `detail` is written for the user."""
+        if self.body.get("error") == "project_offline":
+            return "file_missing"
+        return "said" if self.body.get("detail") else None
+
+    @property
+    def job_error_text(self) -> str:
+        return str(self.body.get("detail") or self.body.get("error", ""))
 
 
 def require_path(raw: str) -> Path:
@@ -309,7 +321,7 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "proxy" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("proxy", project_id, rec_id, run)
+            job = self.jobs.submit("proxy", project_id, rec_id, run, retryable=True)
         self.jobs.on_done(job.id, self._video_after_proxy(project_id, rec_id))
         return self._register(job, {"kind": "proxy", "project_id": project_id, "rec_id": rec_id, "same_picture": same_picture})
 
@@ -358,7 +370,7 @@ class Services:
         def run(progress: ProgressFn) -> None:
             rec = find_recording(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
-                raise RuntimeError("no proxy to check")
+                raise JobError("no_preview", "no proxy to check")
             proxy = Path(rec.proxy_path)
             for _attempt in range(3):
                 try:
@@ -378,14 +390,14 @@ class Services:
                     break
                 # replaced while decoding (ffmpeg kept the old inode): the result is stale
             else:
-                raise RuntimeError("proxy kept changing during the footage check")
+                raise JobError("no_preview", "proxy kept changing during the footage check")
             self.jobs.publish_project_changed(project_id)
 
         with self._video_submit:
             for old in self.jobs.list(project_id):
                 if old.kind == "video" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("video", project_id, rec_id, run)
+            job = self.jobs.submit("video", project_id, rec_id, run, retryable=True)
         return self._register(job, {"kind": "video", "project_id": project_id, "rec_id": rec_id})
 
     def _video_if_needed_rec(self, project_id: str, rec_id: str) -> Job | None:
@@ -425,13 +437,13 @@ class Services:
         def run(progress: ProgressFn) -> None:
             rec = find_recording(self.store.load(project_id), rec_id)
             if not rec.proxy_path:
-                raise RuntimeError("no proxy to look at")
+                raise JobError("no_preview", "no proxy to look at")
             proxy = Path(rec.proxy_path)
             for _attempt in range(3):
                 try:
                     before = proxy.stat().st_mtime_ns
                 except FileNotFoundError:
-                    raise RuntimeError("the proxy is gone") from None
+                    raise JobError("no_preview", "the proxy is gone") from None
                 try:
                     result = people_mod.analyze_people(proxy, rec_id, progress)
                 except JobCancelled:
@@ -444,14 +456,14 @@ class Services:
                     people_mod.save_people(project_dir, result)  # atomic; a failure leaves no file
                     break
             else:
-                raise RuntimeError("proxy kept changing while finding people")
+                raise JobError("no_preview", "proxy kept changing while finding people")
             self.jobs.publish_project_changed(project_id)
 
         with self._people_submit:
             for old in self.jobs.list(project_id):
                 if old.kind == "people" and old.target == rec_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("people", project_id, rec_id, run)
+            job = self.jobs.submit("people", project_id, rec_id, run, retryable=True)
         return self._register(job, {"kind": "people", "project_id": project_id, "rec_id": rec_id})
 
     # -- the set's own track files (boothsync.trackfiles) ------------------------------------------
@@ -483,7 +495,7 @@ class Services:
                 if self.analysis_running(project_id):  # a newer analysis (another master): wait behind it
                     self.submit_track_files(project_id, todo)
                     return
-                raise RuntimeError("The music analysis didn't finish. Add the track files again once it has.")
+                raise JobError("said", "The music analysis didn't finish. Add the track files again once it has.")
             current = project.tracklist
             found: list = []
             # 1: place each track and find its drops (seconds): saved at once, the song map updates
@@ -528,7 +540,7 @@ class Services:
                     with self._specs_guard:
                         before = self._specs.get(old.id, {}).get("paths", [])
                     todo[:] = list(dict.fromkeys([*before, *todo]))
-            job = self.jobs.submit("tracks", project_id, None, run, lane=lane)
+            job = self.jobs.submit("tracks", project_id, None, run, lane=lane, retryable=True)
             return self._register(job, {"kind": "tracks", "project_id": project_id, "paths": list(todo)})  # seen by the next submit
 
     def rekordbox_again(self) -> None:
@@ -711,7 +723,7 @@ class Services:
             project = self.store.load(project_id)
             rec = find_recording(project, rec_id)
             if project.master_audio is None:
-                raise RuntimeError("no master audio set")
+                raise JobError("no_music", "no master audio set")
             master_path = project.master_audio.path
             stamp = master_stamp(project.master_audio)
             result = sync_recording(project, rec, Path(master_path), progress).model_copy(update=stamp)
@@ -734,7 +746,7 @@ class Services:
 
             self.mutate(project_id, store_result)
 
-        job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync")
+        job = self.jobs.submit("sync", project_id, rec_id, run, lane="sync", retryable=True)
         return self._register(job, {"kind": "sync", "project_id": project_id, "rec_id": rec_id})
 
     def _release_master_when_idle(self, jobs: list[Job]) -> None:
@@ -814,7 +826,7 @@ class Services:
             for old in self.jobs.list(project_id):
                 if old.kind == "place" and old.target == cam_id and old.status in ("queued", "running"):
                     self.jobs.cancel(old.id)
-            job = self.jobs.submit("place", project_id, cam_id, run, lane="sync")
+            job = self.jobs.submit("place", project_id, cam_id, run, lane="sync", retryable=True)
         self._release_master_when_idle([job])
         return self._register(job, {"kind": "place", "project_id": project_id, "cam_id": cam_id})
 
@@ -1072,7 +1084,7 @@ class Services:
     def _run_import(self, project_id: str, cam_id: str, paths: list[Path], progress: ProgressFn) -> None:
         files = collect_media_files(paths)
         if not files:
-            raise ValueError("no media files found")
+            raise JobError("no_media", "no media files found")
         infos: dict[Path, MediaInfo] = {}
         failures: list[str] = []
         for i, f in enumerate(files):
@@ -1082,7 +1094,7 @@ class Services:
             except Exception as exc:  # noqa: BLE001 - one unreadable file must not sink the batch
                 failures.append(f"{f.name}: {exc}")
         if not infos:
-            raise ValueError("no readable media files: " + "; ".join(failures))
+            raise JobError("unreadable", "no readable media files: " + "; ".join(failures))
         recordings = group_recordings([f for f in files if f in infos], infos)
         if failures:
             for rec in recordings:
@@ -1207,9 +1219,9 @@ class Services:
         def run(progress: ProgressFn) -> None:
             project = self.store.load(project_id)
             if project.master_audio is None:
-                raise RuntimeError("no master audio set")
+                raise JobError("no_music", "no master audio set")
             if project.master_offline:
-                raise RuntimeError(f"master audio is offline: {project.master_audio.path}")
+                raise JobError("file_missing", f"master audio is offline: {project.master_audio.path}")
             stamp = stamp_for(project.master_audio)
             with self._analyze_submit:
                 self._analysed[project_id] = _stamp_key(stamp)
@@ -1230,7 +1242,7 @@ class Services:
                     self.jobs.cancel(old.id)
             if master is not None:
                 self._analysed[project_id] = _stamp_key(stamp_for(master))
-            job = self.jobs.submit("analyze", project_id, "master", run, lane="analysis")
+            job = self.jobs.submit("analyze", project_id, "master", run, lane="analysis", retryable=True)
         return self._register(job, {"kind": "analyze", "project_id": project_id})
 
     def analyze_if_needed(self, project_id: str) -> Job | None:

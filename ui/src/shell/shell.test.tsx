@@ -83,7 +83,7 @@ describe("step nav", () => {
     const link = await screen.findByRole("link", { name: "Sync, 2 need attention" });
     expect(within(link).getByText("2")).toHaveClass("badge", "review");
     expect(screen.getByText("#012 Warehouse")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Import, done" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("navigation", { name: "Project steps" })).toBeInTheDocument();
   });
 
@@ -370,7 +370,7 @@ describe("jobs button and popover", () => {
     job("run", { kind: "proxy", target: "r1", status: "running", progress: 0.5 }),
     job("run2", { kind: "proxy", target: "r3", status: "running", progress: 0.3 }),
     job("q", { kind: "sync", target: "r1", status: "queued" }),
-    job("f", { kind: "proxy", target: "r2", status: "failed", error: "moov atom not found" }),
+    job("f", { kind: "proxy", target: "r2", status: "failed", error: "moov atom not found", error_code: "cut_short", retryable: true }),
     job("d", { kind: "probe", target: "r3", status: "done", progress: 1 }),
   ];
 
@@ -462,7 +462,12 @@ describe("jobs button and popover", () => {
     const runRow = within(pop).getByRole("progressbar", { name: "Preview · Cam 1 · r1" }).closest("li")!;
     expect(within(runRow as HTMLElement).getByText("Cam 1 · preview")).toHaveAttribute("title", "Preview · Cam 1 · r1");
     expect(within(pop).getByText("waiting")).toBeInTheDocument();
-    expect(within(pop).getByText("moov atom not found")).toBeInTheDocument();
+    // why, in plain words; the engine's own under Details, with Copy
+    expect(within(pop).getByText(/^The file looks cut short/)).toBeVisible();
+    const details = within(pop).getByText("Details").closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("moov atom not found");
+    expect(within(details).getByText("Copy")).toBeInTheDocument();
 
     await userEvent.click(within(pop).getAllByRole("button", { name: /^Cancel/ })[0]);
     expect(api.cancelJob).toHaveBeenCalledWith("run");
@@ -524,7 +529,7 @@ describe("jobs popover dismissal", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Actions for Cam 1" }));
     expect(screen.getByRole("menu")).toBeInTheDocument();
     await userEvent.keyboard("{Alt>}2{/Alt}");
-    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Import, done" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 });
@@ -546,11 +551,11 @@ describe("tour as the top layer", () => {
     await userEvent.keyboard("{Alt>}2{/Alt}");
     expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Import, done" })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog", { name: /Jobs/ })).toBeNull();
-    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Import, done" })).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -632,7 +637,7 @@ describe("help menu", () => {
     expect(motionKeys.some((t) => t?.includes("Go to the previous or next cut's Motion"))).toBe(true);
     expect(motionKeys.some((t) => t?.includes("camera"))).toBe(false);
     expect(motionKeys.some((t) => t?.includes("⌥"))).toBe(false);
-    expect(group(sheet, "Clips").getByText("On a card: move, open, rename, delete")).toBeInTheDocument();
+    expect(group(sheet, "Clips").getByText("Rename the clip")).toBeInTheDocument();
     expect(group(sheet, "Everywhere").getByText("Go to Clips")).toBeInTheDocument();
   });
 
@@ -838,7 +843,7 @@ describe("keyboard, title and announcements", () => {
     const live = document.querySelector("[aria-live='polite']") as HTMLElement;
     expect(live.textContent).toBe("");
     await send({ type: "job", job: job("s", { kind: "sync", target: "r1", status: "done", progress: 1 }) });
-    await waitFor(() => expect(live).toHaveTextContent("Sync done for Cam 2: Needs a listen."));
+    await waitFor(() => expect(live).toHaveTextContent("Sync done for Cam 2: Needs a look."));
   });
 });
 
@@ -907,7 +912,7 @@ describe("review fixes", () => {
     await userEvent.keyboard("?");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await userEvent.keyboard("{Alt>}3{/Alt}");
-    expect(screen.getByRole("link", { name: "Import" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Import, done" })).toHaveAttribute("aria-current", "page");
     await userEvent.keyboard("{Shift>}J{/Shift}");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await userEvent.keyboard("?");
@@ -915,7 +920,7 @@ describe("review fixes", () => {
   });
 
   it("keeps cancelled jobs in their own group with matching badge, and row ETA (8, 12)", async () => {
-    projectJobs.mockResolvedValue([job("c", { kind: "proxy", target: "r1", status: "cancelled" })]);
+    projectJobs.mockResolvedValue([job("c", { kind: "proxy", target: "r1", status: "cancelled", retryable: true })]);
     renderAt();
     const btn = await screen.findByRole("button", { name: /1 cancelled/ });
     expect(btn.querySelector(".badge")).not.toBeNull();
@@ -953,12 +958,12 @@ describe("review fixes", () => {
     const live = document.querySelector("[aria-live='polite']") as HTMLElement;
     await send({ type: "job", job: job("a", { kind: "proxy", target: "r1", status: "done" }) });
     await send({ type: "job", job: job("b", { kind: "proxy", target: "r2", status: "done" }) });
-    await send({ type: "job", job: job("c", { kind: "proxy", target: "r2", status: "failed", error: "moov atom not found\ntrace" }) });
+    await send({ type: "job", job: job("c", { kind: "proxy", target: "r2", status: "failed", error: "moov atom not found\ntrace", error_code: "cut_short", retryable: true }) });
     await waitFor(() => expect(live).toHaveTextContent("Preview done for Cam 1."));
     const first = live.textContent;
     await waitFor(() => expect(live.textContent).not.toBe(first), { timeout: 2500 });
     expect(live).toHaveTextContent("Preview done for Cam 1.");
-    await waitFor(() => expect(live).toHaveTextContent("Preview failed for Cam 1: moov atom not found."), { timeout: 2500 });
+    await waitFor(() => expect(live).toHaveTextContent("Preview failed for Cam 1. The file looks cut short."), { timeout: 2500 });
   });
 
   it("shows one alert when the engine is down on home (10)", async () => {

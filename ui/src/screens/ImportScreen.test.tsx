@@ -777,7 +777,7 @@ describe("Import screen", () => {
     });
 
     it("a failed import with no known paths maps the reason and asks to add the files again (20)", async () => {
-      a.projectJobs.mockResolvedValue([job("j9", { kind: "import", target: "c1", status: "failed", error: "no media files found" })]);
+      a.projectJobs.mockResolvedValue([job("j9", { kind: "import", target: "c1", status: "failed", error: "JobError: no media files found", error_code: "no_media" })]);
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByRole("alert")).toHaveTextContent("Couldn't read the footage: there are no video files there. Add the files again.");
@@ -786,14 +786,14 @@ describe("Import screen", () => {
 
     it("a camera whose only import failed shows one short line and its ways forward, not the add form", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1")], "c1"), cam("Broken Card", [], "c3")] }));
-      a.projectJobs.mockResolvedValue([job("j9", { kind: "import", target: "c3", status: "failed", error: "no readable media files: GX019999.MP4" })]);
+      a.projectJobs.mockResolvedValue([job("j9", { kind: "import", target: "c3", status: "failed", error: "JobError: no readable media files: GX019999.MP4", error_code: "unreadable" })]);
       renderScreen();
       const c = within(await screen.findByRole("region", { name: "Broken Card" }));
       const alert = c.getByRole("alert");
       expect(alert).toHaveTextContent(/^Couldn't read these files\./);
       expect(within(alert).getByRole("button", { name: "Choose other files…" })).toBeInTheDocument();
       // the reason and the engine's text sit under Details
-      expect(c.getByText("no readable media files: GX019999.MP4", { selector: "pre" })).not.toBeVisible();
+      expect(c.getByText("JobError: no readable media files: GX019999.MP4", { selector: "pre" })).not.toBeVisible();
       // no add form: no Add files / Add folder pair and no path field until asked for
       expect(c.queryByRole("button", { name: "Add folder…" })).toBeNull();
       expect(c.queryByRole("textbox")).toBeNull();
@@ -850,7 +850,7 @@ describe("Import screen", () => {
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
       expect(c.getByText("Preview failed").querySelector(".status-dot")).toHaveClass("failed");
       expect(c.getByText("Couldn't make Cam 1's preview.")).toBeInTheDocument();
-      expect(c.getByText("Something went wrong. Try again; if it keeps failing, remove this recording.")).toBeInTheDocument(); // under its own Details
+      expect(c.getByText("Something went wrong. Try again.")).toBeInTheDocument(); // under its own Details
       await openDetails("Cam 1");
       expect(c.getByRole("progressbar", { name: "Preview for r1" })).toHaveAttribute("aria-valuenow", "62");
       expect(["Part 1", "Part 2", "Part 3"].map((n) => !!c.getByRole("heading", { name: n }))).toEqual([true, true, true]);
@@ -890,7 +890,7 @@ describe("Import screen", () => {
 
     it("a failed proxy says why in plain words, with the engine text under Details", async () => {
       a.getProject.mockResolvedValue(set012({ cameras: [cam("Cam 1", [rec("r1", { proxy_path: null })], "c1")], sync: {} }));
-      a.projectJobs.mockResolvedValue([job("jf", { kind: "proxy", target: "r1", status: "failed", error: "[mov,mp4] moov atom not found\nInvalid argument" })]);
+      a.projectJobs.mockResolvedValue([job("jf", { kind: "proxy", target: "r1", status: "failed", error: "[mov,mp4] moov atom not found\nInvalid argument", error_code: "cut_short" })]);
       renderScreen();
       const user = userEvent.setup();
       const c = within(await screen.findByRole("region", { name: "Cam 1" }));
@@ -899,7 +899,7 @@ describe("Import screen", () => {
       const list = c.getByRole("list", { name: "Warnings for r1" });
       expect(within(list).getByText("Couldn't make Cam 1's preview.")).toBeInTheDocument();
       // why and what to do, then the engine's words, both under Details
-      const why = within(list).getByText("The file looks cut short. It may not have finished copying from the card. Copy it again, then Try again, or remove this recording.");
+      const why = within(list).getByText("The file looks cut short. It may not have finished copying from the card. Copy it again, then Try again.");
       const raw = within(list).getByText(/moov atom not found/, { selector: "pre" });
       expect(why).not.toBeVisible();
       expect(raw).not.toBeVisible();

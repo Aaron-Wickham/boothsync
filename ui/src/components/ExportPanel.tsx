@@ -5,15 +5,16 @@
  * answer (it clamps the numbers) and records the undo step.
  */
 import { IssueList } from "./IssueList";
+import ErrorDetails from "./ErrorDetails";
 import { Note } from "./Note";
 import { Icon } from "../ui/Icon";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness } from "../api/client";
-import type { ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project } from "../api/types";
+import { api, ApiError, exportFcpxml, exportPreviewUrl, getExportProgress, getLoudness, saveDescription, savePoster } from "../api/client";
+import type { Exists, ExportProgress, ExportResult, ExportSettings, ExportView, FcpxmlResult, LoudnessInfo, PremiereInfo, Project, SoundFile } from "../api/types";
 import { loweredTarget, savedFiles, soundSettings } from "../lib/exportExtras";
 import { Progress } from "../ui/Progress";
-import { FULL_SET, useRenders } from "../lib/useRenders";
+import { FULL_SET, SOUND, useRenders } from "../lib/useRenders";
 import { ChannelPick } from "./RoomCard";
 import { findRoom } from "../lib/roomSound";
 import { CrowdShaping, LoudnessControl, MicDistance, RoomMicTiles } from "./ExportPanelSound";
@@ -38,6 +39,11 @@ import { useColour } from "../lib/colour";
 import { CameraColourSetting } from "./CameraColour";
 import { ColourLooks } from "./ColourLooks";
 import { ExportVideoFile } from "./ExportVideoFile";
+import { useEngineLost } from "../lib/engine";
+import { ENGINE_WAIT } from "../lib/useEditActions";
+import { ExportFile, NameTaken, type Taken } from "./ExportFile";
+import { ExportDescription } from "./ExportDescription";
+import { PosterSection } from "./PosterSection";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MenuButton, type MenuItem } from "../ui/Menu";
@@ -63,12 +69,7 @@ export function ErrorLine({ words, className }: { words: ErrorWords; className: 
     <div className={className} role="alert">
       <div className="grow stack-tight">
         <p>{words.text}</p>
-        {words.raw && (
-          <details className="reason-why warn-more">
-            <summary>Details</summary>
-            <pre className="mono">{words.raw}</pre>
-          </details>
-        )}
+        {words.raw && <ErrorDetails raw={words.raw} />}
       </div>
     </div>
   );
@@ -77,6 +78,8 @@ export function ErrorLine({ words, className }: { words: ErrorWords; className: 
 export interface ExportPanelProps {
   project: Project;
   exp: ExportHook;
+  /** the playhead now (master s), for the poster */
+  now?: () => number;
   /** the playhead to a moment (a row of "things to look at") */
   onJump?: (t: number) => void;
   /** Play the intro / outro: the screen plays the engine's mix and fades the picture with it (lib/useFadePreview). */
@@ -471,7 +474,7 @@ function Fades({ view, patch }: { view: ExportView; patch: ExportHook["patch"] }
   );
 }
 
-export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
+export function ExportPanel({ project, exp, now = () => 0, onJump = noop, onPlay = noop, playing = null, onHear = noop, player: given, onRenameSong = noop, renameOff = null, music }: ExportPanelProps) {
   const own = useMemo(() => (given ? null : createAuditionPlayer()), [given]);
   const player = given ?? own!;
   useEffect(() => () => own?.dispose(), [own]);
@@ -491,7 +494,8 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
   const { view, status, patch } = exp;
   const colour = useColour(project.id, view);
   // the measure stands while what makes the mix (all but the loudness target and the outputs) is unchanged
-  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null }) : "";
+  const mixKey = view ? JSON.stringify({ ...view.settings, loudness: null, loudness_custom_lufs: null, song_sequences: null, multicam_sequence: null, posters: null, render_codec: null, render_size: null, render_quality: null, folder: null, file_name: null, poster_t: null, description_note: null, fps: null, mp3_quality: null, artist: null }) : "";
+  const pictureKey = view ? JSON.stringify([view.colour, view.settings.fps, colour.view?.look]) : "";
   const measured = measure.key === mixKey ? measure.info : null;
   const measureNow = () => {
     const key = mixKey;
@@ -517,14 +521,51 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
       setLowering(false);
     }
   };
-  const writeFcp = async () => {
+  /** the engine isn't answering: nothing can be saved until it does */
+  const lost = useEngineLost();
+  const lostId = useId();
+  // a file with the export's name is there: the question, and the save again with its answer
+  const [taken, setTaken] = useState<Taken | null>(null);
+  /** true when `e` is the engine asking (nothing was written): the foot asks, and `again` runs with the answer */
+  const asks = (e: unknown, again: Taken["again"]): boolean => {
+    if (!(e instanceof ApiError) || e.code !== "file_exists") return false;
+    setTaken({ name: typeof e.data?.name === "string" ? e.data.name : "", original: e.data?.original === true, again });
+    return true;
+  };
+  // the question was about the old name or folder
+  const at = view?.saves ? `${view.saves.folder}/${view.saves.name}` : "";
+  useEffect(() => setTaken(null), [at]);
+  /** a small file on its own (the poster, the description) */
+  const [side, setSide] = useState<"poster" | "description" | null>(null);
+  const [sideDone, setSideDone] = useState<{ path?: string; failed?: ErrorWords } | null>(null);
+  const saveSide = async (which: "poster" | "description", exists: Exists = "ask") => {
+    setTaken(null);
+    setSide(which);
+    setSideDone(null);
+    try {
+      const { path } = await (which === "poster" ? savePoster(project.id, exists) : saveDescription(project.id, exists));
+      setSideDone({ path });
+      toast(`Saved: ${fileName(path)}`);
+    } catch (e) {
+      if (!asks(e, (x) => void saveSide(which, x))) setSideDone({ failed: exportErrorText(e) });
+    } finally {
+      setSide(null);
+    }
+  };
+  const startRender = async (key: string, sound?: SoundFile, exists: Exists = "ask") => {
+    setTaken(null);
+    const e = await renders.start(key, sound, exists);
+    if (e) asks(e, (x) => void startRender(key, sound, x));
+  };
+  const writeFcp = async (exists: Exists = "ask") => {
+    setTaken(null);
     setFcp({ busy: true, result: null, failed: null });
     try {
-      const r = await exportFcpxml(project.id);
+      const r = await exportFcpxml(project.id, undefined, exists);
       setFcp({ busy: false, result: r, failed: null });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      setFcp({ busy: false, result: null, failed: exportErrorText(e) });
+      setFcp({ busy: false, result: null, failed: asks(e, (x) => void writeFcp(x)) ? null : exportErrorText(e) });
     }
   };
   const menu = view && view.effective ? musicMenuItems(view, music) : [];
@@ -540,16 +581,17 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
     });
   };
 
-  const run = async () => {
+  const run = async (exists: Exists = "ask") => {
+    setTaken(null);
     setExporting(true);
     setFailed(null);
     try {
-      const r = await exp.exportNow();
+      const r = await exp.exportNow(exists);
       setResult(r);
       if (r.loudness) setMeasure({ info: r.loudness, busy: false, failed: false, key: mixKey });
       toast(`Exported: ${fileName(r.path)}`);
     } catch (e) {
-      setFailed(exportErrorText(e));
+      if (!asks(e, (x) => void run(x))) setFailed(exportErrorText(e));
     } finally {
       setExporting(false);
     }
@@ -598,6 +640,7 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
     const files = mine ? savedFiles(mine.files) : [];
     body = (
       <>
+        {view.saves && <ExportFile saves={view.saves} patch={patch} disabled={lost} />}
         <Ends view={view} patch={patch} music={music} />
         <RoomSound project={project} view={view} patch={patch} player={player} previewing={playing !== null} onHear={onHear} onMicSaved={() => void exp.refetch()} />
         <Section title="Fades" className="export-check" tip="Check the fades: play the start and the end as Premiere will.">
@@ -633,15 +676,29 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           </Section>
         )}
         {view.chapters && <ExportChapters videoTitle={project.name} chapters={view.chapters} onRename={onRenameSong} off={renameOff} copier={copier} />}
+        {view.description && <ExportDescription description={view.description} onNote={(description_note) => void patch({ description_note })} onSave={() => void saveSide("description")} saving={side === "description"} disabled={lost} />}
+        {view.saves && (
+          <PosterSection
+            projectId={project.id}
+            t={view.settings.poster_t ?? null}
+            span={view.effective}
+            now={now}
+            onPick={(poster_t) => patch({ poster_t })}
+            onSave={() => void saveSide("poster")}
+            saving={side === "poster"}
+            disabled={lost}
+            from={pictureKey}
+          />
+        )}
         <ExportExtras songs={sound.songSequences} multicam={sound.multicam} posters={sound.posters} onChange={(p) => void patch(p)} />
-        <ExportVideoFile projectId={project.id} mp4={view.mp4 ?? null} size={sound.size} quality={sound.quality} codec={sound.codec} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving} />
+        <ExportVideoFile projectId={project.id} mp4={view.mp4 ?? null} rate={view.rate} fps={sound.fps} mp3={sound.mp3} artist={view.artist} onSound={(kind) => void startRender(SOUND, kind)} size={sound.size} quality={sound.quality} codec={sound.codec} onChange={(p) => void patch(p)} renders={renders} onReveal={reveal} disabled={exp.saving || lost} />
         {exp.error && <ErrorLine className="export-error refused" words={changeErrorText(exp.error)} />}
       </>
     );
     foot = (
       <>
         {/* what the last export wrote and what needs a look scroll in their own box; the buttons under them never do */}
-        <div className="export-foot-info group">
+        <div className="export-foot-info group" hidden={!!taken && !lost}>
           {last && (
             <ExportHandoff
               path={last.path}
@@ -654,8 +711,8 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           )}
           {mine && <SavedFiles files={files} onReveal={reveal} />}
           {mine && crowdOn && (
-            <p className="t-caption" title="The crowd sound is a file in exports/crowd: Premiere looks for it beside the export.">
-              Keep the crowd folder with this file.
+            <p className="t-caption" title="The crowd sound is a file in the project's exports/crowd folder: Premiere plays it from there.">
+              {view.saves && view.saves.source !== "project" ? "Keep the project's folder: its crowd sound plays from there." : "Keep the crowd folder with this file."}
             </p>
           )}
           <IssueList issues={view.issues} onJump={onJump} />
@@ -670,29 +727,38 @@ export function ExportPanel({ project, exp, onJump = noop, onPlay = noop, playin
           {fcp.result && <ExportWarnings warnings={fcp.result.warnings.filter((w) => !warnings.includes(w))} />}
           {fcp.failed && <ErrorLine className="notice error" words={fcp.failed} />}
           <RenderStatus projectId={project.id} state={render} onCancel={() => renders.cancel(FULL_SET)} onReveal={reveal} />
+          {sideDone?.path && <SavedLine name={fileName(sideDone.path)} onReveal={() => reveal(sideDone.path!)} />}
+          {sideDone?.failed && <ErrorLine className="notice error" words={sideDone.failed} />}
           {exporting && progress && <Progress label="Export" value={progress.progress} />}
         </div>
+        {lost && (
+          <p id={lostId} className="t-caption" role="status">
+            {ENGINE_WAIT}
+          </p>
+        )}
+        {taken && !lost && <NameTaken taken={taken} onDone={() => setTaken(null)} />}
         {/* after an export the hand-off has the accent button: Export again goes plain until something changes */}
         <Button
           variant={last ? "secondary" : "primary"}
           size="lg"
           busy={exporting}
           busyLabel={progress?.step ? `${progress.step}…` : crowdOn ? "Making the crowd sound…" : "Exporting…"}
-          disabled={exp.saving}
-          title={view.last_export ? "Each export is a new file." : undefined}
+          disabled={exp.saving || lost}
+          aria-describedby={lost ? lostId : undefined}
           onClick={() => void run()}
         >
           {view.last_export ? "Export again" : "Export to Premiere"}
         </Button>
-        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting} title="A file for DaVinci Resolve or Final Cut Pro, beside the Premiere files" onClick={() => void writeFcp()}>
+        <Button busy={fcp.busy} busyLabel="Exporting…" disabled={exp.saving || exporting || lost} aria-describedby={lost ? lostId : undefined} title="A file for DaVinci Resolve or Final Cut Pro, beside the Premiere files" onClick={() => void writeFcp()}>
           Resolve / Final Cut
         </Button>
         <Button
           busy={render.starting || renders.active(FULL_SET)}
           busyLabel="Saving…"
-          disabled={exp.saving}
+          disabled={exp.saving || lost}
+          aria-describedby={lost ? lostId : undefined}
           title={"The whole set as one video, from your original files"}
-          onClick={() => void renders.start(FULL_SET)}
+          onClick={() => void startRender(FULL_SET)}
         >
           Save as MP4
         </Button>

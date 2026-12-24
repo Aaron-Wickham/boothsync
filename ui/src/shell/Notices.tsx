@@ -82,7 +82,7 @@ export function OfflineNotice({ project, onCheck }: { project: Project; onCheck:
           </span>
         </Fragment>
       ))}
-      {where.length > 0 && ", then"}
+      {where.length > 0 && "."}
       {still && <span className="muted"> Still offline.</span>}
     </Notice>
   );

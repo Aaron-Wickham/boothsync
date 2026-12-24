@@ -5,7 +5,7 @@ export type DisplayStatus = SyncStatus | "offline" | "running" | "failed";
 
 const LABELS: Record<DisplayStatus, string> = {
   ok: "Synced",
-  needs_review: "Needs a listen",
+  needs_review: "Needs a look",
   manual_required: "Line up by hand",
   manual: "Set by hand",
   pending: "Not synced",

@@ -389,7 +389,7 @@ describe("the Clips tour", () => {
     await clipPanel();
     key("Slash", { key: "?", shiftKey: true });
     const sheet = within(await screen.findByRole("dialog", { name: "Keyboard shortcuts" }));
-    const group = within(sheet.getByRole("heading", { name: "Clips" }).closest("section")!);
+    const group = within(sheet.getByRole("heading", { name: "This clip" }).closest("section")!);
     for (const k of ["[ ]", "F", "Esc"]) expect(group.getByText(k)).toBeInTheDocument();
   });
 });

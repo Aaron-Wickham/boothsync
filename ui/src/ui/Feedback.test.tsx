@@ -7,6 +7,18 @@ import { Badge, Disclosure, EmptyState, InfoTip, KeyHint, Ladder, Notice, Panel,
 afterEach(() => localStorage.clear());
 
 describe("feedback", () => {
+  it("a Notice bar gives its height to the screens under it, and takes it back when it goes", () => {
+    const h = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(56);
+    const read = () => document.documentElement.style.getPropertyValue("--notice-h");
+    const { rerender, unmount } = render(<Notice tone="error">Couldn't save.</Notice>);
+    expect(read()).toBe(""); // one inside a screen takes no room from it
+    rerender(<Notice key="bar" bar tone="error">The engine stopped.</Notice>);
+    expect(read()).toBe("56px");
+    unmount();
+    expect(read()).toBe("");
+    h.mockRestore();
+  });
+
   it("Notice action calls back; error keeps .notice.error", async () => {
     const fn = vi.fn();
     render(

@@ -32,6 +32,7 @@ node shots.mjs --project <id> --name after --compare before
 - Pictures go to `.scratch/shots/<name>/<screen>-<width>x<height>.png`: home, settings, import, sync, drops, cuts, motion, export, clips, and clip-open when the project has a clip.
 - `--only cuts,clips` for some screens, `--sizes 1440x900` for one size, `--tours first` to see the first-visit tour cards (the default marks them seen).
 - It also lists what is worth a look: console errors, a video that never showed a frame, and labels wider than their box. `problems.txt` in the folder keeps the list. It does not catch text clipped by a parent, so still look at the pictures.
+- It ends with every side panel at 240px, all folds open, and lists any text past the edge (`--narrow off` skips it, `--narrow log` lists the rows).
 - It drives the Google Chrome on this Mac: Playwright's own Chromium can't play the H.264 proxies.
 
 ## 3. Look at them

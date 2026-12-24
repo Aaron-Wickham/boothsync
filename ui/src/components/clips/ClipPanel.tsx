@@ -13,7 +13,7 @@ import {
   mmss,
   FADE_OUT_FLOOR,
 } from "../../lib/clipsStep";
-import { secs } from "../../lib/exportPanel";
+import { exportErrorText, fileName, secs } from "../../lib/exportPanel";
 import { effectiveMotion, effectiveRate, inScope, type Level } from "../../lib/ladder";
 import type { ClipsHook } from "../../lib/useClips";
 import { Button } from "../../ui/Button";
@@ -27,6 +27,10 @@ import { useRefetchWhenSaved, useRenders } from "../../lib/useRenders";
 import { RenderStatus } from "../ExportPanelOut";
 import { useRevealExport } from "../ExportPanel";
 import { ClipCrowdSection } from "./ClipCrowd";
+import { savePoster } from "../../api/client";
+import { PosterSection } from "../PosterSection";
+import { SavedLine } from "../SavedLine";
+import { useToast } from "../../ui/Toast";
 
 type Data = Pick<AnalysisData, "songs" | "parts" | "drops">;
 
@@ -44,6 +48,8 @@ interface Props {
   clip: Clip | null;
   /** the clip bank's state: a failed read shows the list's notice, never "gone" */
   status: "loading" | "ready" | "failed";
+  /** the playhead now (master s), for the poster */
+  now?: () => number;
   onRetryClips: () => void;
   /** the clip's own edit (null until it answers) and why it couldn't be read */
   view: EditView | null;
@@ -134,6 +140,31 @@ function FadeOut({ clip, hook, blockedId, off }: { clip: Clip; hook: ClipsHook; 
         </p>
       )}
     </Section>
+  );
+}
+
+/** The frame picked for the clip's cover, saved on its own or beside its video. */
+function ClipPoster({ projectId, clip, span, hook, view, now, off }: { projectId: string; clip: Clip; span: ClipSpanTimes; hook: ClipsHook; view: EditView; now: () => number; off: boolean }) {
+  const toast = useToast();
+  const reveal = useRevealExport(projectId);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const save = async () => {
+    setSaving(true);
+    setSaved(null);
+    try {
+      setSaved((await savePoster(projectId, "both", clip.id)).path);
+    } catch (e) {
+      toast(exportErrorText(e).text);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      <PosterSection projectId={projectId} clipId={clip.id} t={clip.poster_t ?? null} span={span} now={now} onPick={(t) => hook.setPoster(clip.id, t)} onSave={() => void save()} saving={saving} disabled={off} from={view} />
+      {saved && <SavedLine name={fileName(saved)} onReveal={() => reveal(saved)} />}
+    </>
   );
 }
 
@@ -250,6 +281,7 @@ export function ClipPanel(p: Props) {
           )}
         </Section>
         <FadeOut clip={clip} hook={p.hook} blockedId={blockedId} off={!!p.blocked} />
+        {view && edit && !stale && p.now && <ClipPoster projectId={p.projectId} clip={clip} span={span} hook={p.hook} view={view} now={p.now} off={!!p.blocked} />}
         {p.cameras && (
           <ClipCrowdSection projectId={p.projectId} clip={clip} cameras={p.cameras} rooms={p.rooms} hook={p.hook} roomCameraId={p.roomCameraId ?? null} off={!!p.blocked} blockedId={blockedId} />
         )}

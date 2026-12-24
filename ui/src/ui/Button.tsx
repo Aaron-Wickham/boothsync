@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type ButtonHTMLAttributes, type Ref } from "react";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "danger";
@@ -12,9 +12,21 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const cls = (...p: (string | false | undefined)[]) => p.filter(Boolean).join(" ");
 
 /** `.btn`, a pill: secondary by default; one `primary` on a screen. md is the 32px control height. An icon goes before the words. */
-export function Button({ variant = "secondary", size = "md", busy, busyLabel, className, disabled, children, type = "button", ...rest }: ButtonProps) {
+export function Button({ variant = "secondary", size = "md", busy, busyLabel, className, disabled, children, type = "button", ref, ...rest }: ButtonProps) {
+  const el = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => el.current!, []);
+  // a button that turns itself off while it works drops the keyboard's focus to the page: give it back when it is on again
+  const off = !!(disabled || busy);
+  const had = useRef(false);
+  useLayoutEffect(() => {
+    if (off) had.current = document.activeElement === el.current;
+    else if (had.current) {
+      had.current = false;
+      if (document.activeElement === document.body) el.current?.focus();
+    }
+  }, [off]);
   return (
-    <button {...rest} type={type} className={cls("btn", variant !== "secondary" && variant, size !== "md" && size, className)} disabled={disabled || busy} aria-busy={busy || undefined}>
+    <button {...rest} ref={el} type={type} className={cls("btn", variant !== "secondary" && variant, size !== "md" && size, className)} disabled={off} aria-busy={busy || undefined}>
       {busy && busyLabel ? busyLabel : children}
     </button>
   );

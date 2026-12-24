@@ -29,10 +29,11 @@ from boothsync.export.common import (
 from boothsync.export.crowd_ride import Ride
 from boothsync.export.crowd_stem import Stem, bed_stretches, edge_gain
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Marker, Param, rate_of
+from boothsync.export.rate import export_fps
 from boothsync.export.room_file import original_items
+from boothsync.jobs.failure import SaidError
 from boothsync.project.models import ExportSettings, MediaInfo, Project
 from boothsync.room import find_room, room_ids, sound_view
-from boothsync.sync.service import default_project_fps
 
 _EPS = 1e-9
 # the music must leave this much between the end of the first crossfade and the start of the second:
@@ -58,6 +59,10 @@ class Limits(BaseModel):
     lead_max: int
     tail_min: int
     tail_max: int
+    # what holds lead_max and tail_max: the room sound's name when it starts later (or stops earlier) than
+    # the cameras' picture does, None when the cameras do
+    lead_room: str | None = None
+    tail_room: str | None = None
 
 
 class Effective(BaseModel):
@@ -72,7 +77,7 @@ class Effective(BaseModel):
 def _check_span(settings: ExportSettings, music_span: tuple[float, float]) -> None:
     m0, m1 = music_span
     if (m1 - settings.crossfade_s) - (m0 + settings.crossfade_s) < MIN_GAP_S - _EPS:
-        raise ValueError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
+        raise SaidError("The music is too short for two crossfades; shorten the crossfade or pick longer music.")
 
 
 def _sound_reach(project: Project, camera_id: str) -> tuple[float, float] | None:
@@ -156,10 +161,14 @@ def limits(project: Project, settings: ExportSettings, music_span: tuple[float, 
     last = max(ends) if ends else m1
     room = room_camera_for(project, settings, music_span)
     reach = _sound_reach(project, room) if room else None
+    lead_room = tail_room = None
     if reach:
+        label = next(c.label for c in sound_view(project).cameras if c.id == room)
+        lead_room = label if reach[0] > first + _EPS else None
+        tail_room = label if reach[1] < last - _EPS else None
         first, last = max(first, reach[0]), min(last, reach[1])
     return Limits(
-        lead_min=lo, tail_min=hi,
+        lead_min=lo, tail_min=hi, lead_room=lead_room, tail_room=tail_room,
         lead_max=max(lo, math.floor(m0 - first + _EPS)),
         tail_max=max(hi, math.floor(last - m1 + _EPS)),
     )
@@ -179,7 +188,7 @@ def sequence_window(project: Project, settings: ExportSettings, music_span: tupl
     """The master moment of the sequence's frame 0 (S on the master's frame grid) and the sequence's
     length in seconds: the stretch a crowd stem must cover."""
     eff = effective(settings, limits(project, settings, music_span), music_span)
-    fps = project.settings.fps or default_project_fps(project)
+    fps = export_fps(project)
     start = snap(eff.start, fps)
     return start, round((eff.end - start) * fps.value) / fps.value
 
@@ -238,7 +247,7 @@ def full_set_sequence(
     wrong that the user should hear about is added to it."""
     m0, m1 = a.music_span
     eff = effective(settings, limits(project, settings, a.music_span), a.music_span)
-    fps_obj = project.settings.fps or default_project_fps(project)
+    fps_obj = export_fps(project)
     rate = rate_of(fps_obj)
     # frame 0 on a frame of the master: its in-point is then that very moment
     s, e = snap(eff.start, fps_obj), eff.end

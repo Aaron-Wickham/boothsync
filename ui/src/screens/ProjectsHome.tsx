@@ -16,7 +16,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
-import { ContextMenu, type MenuItem } from "../ui/Menu";
+import { ContextMenu, MenuButton, type MenuItem } from "../ui/Menu";
 import { Notice } from "../ui/Notice";
 import { StatusDot, type DotKind } from "../ui/StatusDot";
 import { useToast } from "../ui/Toast";
@@ -70,18 +70,19 @@ function SetStrip({ home }: { home: ProjectHome }) {
   );
 }
 
-/** How far the project has got: the seven steps, a check on each one behind it. */
+/** How far the project has got: the seven steps, a check on each done one, as the app bar marks them. */
 function StepsDone({ home }: { home: ProjectHome }) {
   const at = STEP_PATHS.indexOf(home.stage.step);
   if (at < 0) return null;
   const doneTo = home.stage.key === "exported" ? at + 1 : at;
+  const done = (step: string, i: number) => (home.steps ? home.steps.includes(step) : i < doneTo);
   return (
     <ol className="steps-done" aria-label="Steps">
       {STEP_PATHS.map((step, i) => (
-        <li key={step} className={i < doneTo ? "done" : i === at ? "at" : undefined} aria-current={i === at ? "step" : undefined}>
-          <Icon name={i < doneTo ? "check" : (step as IconName)} />
+        <li key={step} className={[done(step, i) && "done", i === at && "at"].filter(Boolean).join(" ") || undefined} aria-current={i === at ? "step" : undefined}>
+          <Icon name={done(step, i) ? "check" : (step as IconName)} />
           {STEP_NAME[step]}
-          {i < doneTo && <span className="sr-only">, done</span>}
+          {done(step, i) && <span className="sr-only">, done</span>}
         </li>
       ))}
     </ol>
@@ -361,6 +362,9 @@ export default function ProjectsHome() {
                         <Badge tone="offline">Drive offline</Badge>
                       </span>
                     </Thumb>
+                    <span className="ui-tile-tools">
+                      <MenuButton label={`Actions for ${p.name}`} trigger="more" items={menuItems(p)} />
+                    </span>
                     {text}
                     <span id={descId} className="t-caption card-path" title={p.folder}>
                       Connect the drive with {truncateMiddle(p.folder, PATH_CHARS)}

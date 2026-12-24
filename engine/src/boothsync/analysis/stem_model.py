@@ -61,6 +61,8 @@ Opener = Callable[..., object]  # urllib.request.urlopen's shape: (request, time
 class ModelDownloadFailed(models.ModelUnavailable):
     """The stem model isn't on this Mac and couldn't be downloaded; .detail is user-presentable."""
 
+    job_error_code = "download_failed"  # boothsync.jobs.failure
+
 
 _lock = threading.Lock()
 _verified: dict[tuple[str, int, int], bool] = {}  # (path, size, mtime_ns) -> checksum matched
@@ -166,7 +168,7 @@ def _download(name: str, dest: Path, before: int, report: ProgressFn, opener: Op
             f"The song splitter downloaded from {PAGE} didn't match the expected file, so it wasn't used. Try again later.")
     why = _plain(last)
     hint = "Free some space and try again." if why == "the disk is full" else "Check the internet connection and try again."
-    raise ModelDownloadFailed(f"Couldn't download the song splitter ({SIZE_LABEL}) from {PAGE}: {why}. {hint}")
+    raise ModelDownloadFailed(f"Couldn't download the song splitter ({SIZE_LABEL}) from {PAGE}: {why}. {hint}") from last
 
 
 def _plain(exc: Exception) -> str:

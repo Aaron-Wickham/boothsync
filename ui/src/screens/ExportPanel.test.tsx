@@ -9,13 +9,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapters, ChapterLine, ColourView, ExportResult, ExportSettings, ExportView, Job, RoomCamera, RoomMic } from "../api/types";
 import { cam, project, rec, sync } from "../test/fixtures";
 
-vi.mock("../lib/engine", () => ({ useEngineEvents: () => {} }));
+const engine = vi.hoisted(() => ({ lost: false }));
+vi.mock("../lib/engine", () => ({ useEngineEvents: () => {}, useEngineLost: () => engine.lost }));
 vi.mock("../api/client", async (orig) => {
   const real = await orig<typeof import("../api/client")>();
-  return { ...real, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
+  return { ...real, getMicDelay: vi.fn(), getLoudness: vi.fn(), getExportProgress: vi.fn(), exportFcpxml: vi.fn(), savePoster: vi.fn(), saveDescription: vi.fn(), startRender: vi.fn(), renderResult: vi.fn(), patchCameraMic: vi.fn(), api: { ...real.api, pick: vi.fn(), cancelJob: vi.fn(), getExport: vi.fn(), patchExport: vi.fn(), patchColour: vi.fn(), exportPremiere: vi.fn(), revealExport: vi.fn(), getPremiere: vi.fn(), openInPremiere: vi.fn(), patchRoom: vi.fn(), waveform: vi.fn() } };
 });
 
-import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, startRender } from "../api/client";
+import { api, ApiError, exportFcpxml, getExportProgress, getLoudness, getMicDelay, patchCameraMic, renderResult, saveDescription, savePoster, startRender } from "../api/client";
 import { ExportPanel } from "../components/ExportPanel";
 import type { AuditionPlayer } from "../lib/audition";
 import { useExport } from "../lib/useExport";
@@ -41,6 +42,10 @@ let exported: { path: string; at: string; fingerprint: string } | null;
 let blocked: ExportView["blocked_reason"];
 let chapters: Chapters | null;
 let mp4: ExportView["mp4"] = null;
+/** what a newer engine adds: where it saves, the frame rate, the description */
+let extra: Partial<ExportView> = {};
+/** the playhead */
+let now = () => 0;
 let colour: ColourView = { on: false, reference_id: "c1", cameras: [] };
 
 /** The engine's view of `s`: limits from the picture and the room camera's sound, lead and tail clamped to them. */
@@ -68,6 +73,7 @@ function viewOf(s: ExportSettings): ExportView {
     crowd: { at: M0 + 30, drop_name: "Drop 1" },
     colour,
     mp4,
+    ...extra,
   };
 }
 
@@ -86,7 +92,7 @@ let previewing: "intro" | "outro" | null = null;
 
 function Harness() {
   const exp = useExport("p1");
-  return <ExportPanel project={shown} exp={exp} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
+  return <ExportPanel project={shown} exp={exp} now={() => now()} onPlay={onPlay} playing={previewing} onHear={onHear} player={player} />;
 }
 const tree = () => (
   <MemoryRouter>
@@ -348,7 +354,7 @@ describe("Export panel: export", () => {
     expect(within(box).getByRole("button", { name: "Show in Finder" })).not.toHaveClass("primary");
     expect(facts(box)).toEqual(["Sequence: 4K · 33:44", "Markers: 15 songs, 23 drops"]);
     expect(box).not.toHaveTextContent("Changed something?");
-    expect(within(panel()).getByRole("button", { name: "Export again" })).toHaveAttribute("title", "Each export is a new file.");
+    expect(within(panel()).getByRole("button", { name: "Export again" })).toBeInTheDocument();
     expect(box).not.toHaveTextContent("File › Import");
     expect(within(panel()).getByText("GOPRO 2's files are offline: Premiere will ask you to find them.")).toBeInTheDocument();
     expect(await screen.findByText("Exported: SET 012 full set 2026-11-18 2140.xml")).toBeInTheDocument();
@@ -600,10 +606,10 @@ describe("Export panel: YouTube chapters", () => {
     chapters = { ...chapters!, lines: LINES.map((l) => (l.song_index === 1 ? { ...l, title: "Closer", named: true } : l)) };
     const list = await mountChapters();
     const field = within(list).getByRole("textbox", { name: "Chapter at 4:52 name" });
-    expect(field).toHaveValue("Closer");
+    await waitFor(() => expect(field).toHaveValue("Closer"));
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.blur(field);
-    expect(onRename).toHaveBeenCalledWith(1, "");
+    await waitFor(() => expect(onRename).toHaveBeenCalledWith(1, ""));
   });
 
   it("while renames can't run, the names are disabled with the reason", async () => {
@@ -976,7 +982,7 @@ describe("Export panel: extras and other outputs", () => {
     fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP4 quality" })).getByRole("radio", { name: "Best" }));
     await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { render_quality: "best" }));
     fireEvent.click(within(panel()).getByRole("button", { name: "Save M4A" }));
-    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "m4a" }));
+    await waitFor(() => expect(startRender).toHaveBeenCalledWith("p1", { audio: "m4a", exists: "ask" }));
     mp4 = null;
   });
 
@@ -1029,10 +1035,161 @@ describe("Export panel: extras and other outputs", () => {
     vi.mocked(exportFcpxml).mockResolvedValue({ path: "/x/SET full set 2026-11-22 1530.fcpxml", sequences: ["SET full set"], warnings: [] });
     await mount();
     fireEvent.click(within(panel()).getByRole("button", { name: "Resolve / Final Cut" }));
-    expect(exportFcpxml).toHaveBeenCalledWith("p1");
+    expect(exportFcpxml).toHaveBeenCalledWith("p1", undefined, "ask");
     const saved = await within(panel()).findByRole("button", { name: "Saved SET full set 2026-11-22 1530.fcpxml, show in Finder" });
     fireEvent.click(saved);
     expect(a.revealExport).toHaveBeenLastCalledWith("p1", "/x/SET full set 2026-11-22 1530.fcpxml");
+  });
+});
+
+describe("Export panel: the file, the poster, the description, the frame rate and MP3", () => {
+  const LONG = "/Users/aaron/Movies/Synced Up Media/Clients/BACKDRP.FM/2026/Winter sessions/Full sets for YouTube";
+  const taken = (original = false) => new ApiError(409, "file_exists", "", undefined, { name: "SET 012.xml", original });
+  beforeEach(() => {
+    extra = {
+      saves: { folder: LONG, source: "picked", missing: false, name: "SET 012", default_name: "SET 012" },
+      rate: { source: "29.97", value: "29.97", cameras: ["29.97"], mixed: false, uneven: false, choices: [{ id: "24", rate: "23.976", ok: true }, { id: "25", rate: "25", ok: true }, { id: "30", rate: "29.97", ok: true }, { id: "50", rate: "50", ok: false }, { id: "60", rate: "59.94", ok: false }] },
+      description: { text: "SET 012\n\n0:00 Intro\n\n@me", note: "@me", length: 24, max: 5000 },
+      artist: "Browny",
+    };
+    return () => {
+      extra = {};
+    };
+  });
+
+  it("the name and the folder are kept with the project; a long folder keeps both its ends", async () => {
+    await mount();
+    await act(async () => {}); // the field's own effects first
+    const name = within(panel()).getByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "Winter set" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { file_name: "Winter set" }));
+    const line = within(panel()).getByTitle(LONG);
+    expect(line.textContent).toMatch(/^~\/Movies.*….*Full sets for YouTube$/);
+    a.pick.mockResolvedValue({ paths: ["/Volumes/T7/out"] });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Change the folder" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { folder: "/Volumes/T7/out" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Back to the usual folder" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { folder: null }));
+  });
+
+  it("without a folder picker the path can be pasted; closing the picker changes nothing", async () => {
+    await mount();
+    a.pick.mockResolvedValue({ paths: [] });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Change the folder" }));
+    await waitFor(() => expect(within(panel()).getByRole("button", { name: "Change the folder" })).toBeEnabled());
+    expect(a.patchExport).not.toHaveBeenCalled();
+    a.pick.mockRejectedValue(new ApiError(501, "picker_unavailable"));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Change the folder" }));
+    fireEvent.change(await within(panel()).findByRole("textbox", { name: "Folder" }), { target: { value: "'/Volumes/T7/out'" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Use" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { folder: "/Volumes/T7/out" }));
+  });
+
+  it("a name that is taken is asked about: nothing is replaced on its own", async () => {
+    a.exportPremiere.mockRejectedValueOnce(taken()).mockResolvedValue({ path: "/x/SET 012.xml", warnings: [] });
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Export to Premiere" }));
+    const ask = await within(panel()).findByRole("alert");
+    expect(ask).toHaveTextContent("A file with this name is already there.");
+    expect(ask).toHaveTextContent("SET 012.xml");
+    expect(a.exportPremiere).toHaveBeenCalledTimes(1);
+    expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "ask");
+    fireEvent.click(within(ask).getByRole("button", { name: "Replace it" }));
+    await waitFor(() => expect(a.exportPremiere).toHaveBeenLastCalledWith("p1", "replace"));
+    await waitFor(() => expect(within(panel()).queryByText("A file with this name is already there.")).toBeNull());
+  });
+
+  it("a recording can't be replaced; the MP4 asks too", async () => {
+    vi.mocked(startRender).mockReset();
+    vi.mocked(startRender).mockRejectedValueOnce(taken(true)).mockResolvedValue({ id: "j", kind: "render", project_id: "p1", target: "full_set", status: "queued", progress: 0, message: "", error: null } as Job);
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save as MP4" }));
+    const ask = await within(panel()).findByRole("alert");
+    expect(within(ask).queryByRole("button", { name: "Replace it" })).toBeNull();
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep both" }));
+    await waitFor(() => expect(startRender).toHaveBeenLastCalledWith("p1", { full_set: true, exists: "both" }));
+  });
+
+  it("the poster is the picture at the playhead, only inside the video", async () => {
+    let t = 5000;
+    now = () => t;
+    await mount();
+    const use = within(panel()).getByRole("button", { name: "Use this frame" });
+    fireEvent.click(use);
+    expect(await screen.findByText("Move the playhead into the video first.")).toBeInTheDocument();
+    expect(a.patchExport).not.toHaveBeenCalled();
+    t = 423.4567;
+    fireEvent.click(use);
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { poster_t: 423.457 }));
+    const pic = await within(panel()).findByRole("img", { name: /^Poster at/ });
+    expect(pic.getAttribute("src")).toContain("t=423.457");
+    vi.mocked(savePoster).mockResolvedValue({ path: "/x/SET 012 poster.jpg" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save picture" }));
+    expect(await within(panel()).findByRole("button", { name: "Saved SET 012 poster.jpg, show in Finder" })).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Remove poster" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { poster_t: null }));
+    now = () => 0;
+  });
+
+  it("the description is copied whole, keeps your own lines and saves as a text file", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Copy the description" }));
+    expect(writeText).toHaveBeenCalledWith("SET 012\n\n0:00 Intro\n\n@me");
+    fireEvent.click(within(panel()).getByRole("button", { name: /^YouTube description/ }));
+    const note = within(panel()).getByRole("textbox", { name: "Your links and credits" });
+    fireEvent.change(note, { target: { value: "@me and @you" } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { description_note: "@me and @you" }));
+    vi.mocked(saveDescription).mockResolvedValue({ path: "/x/SET 012 description.txt" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save as a text file" }));
+    expect(await within(panel()).findByRole("button", { name: "Saved SET 012 description.txt, show in Finder" })).toBeInTheDocument();
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("frame rates the cameras can't fill are off; mixed cameras are said", async () => {
+    extra.rate = { ...extra.rate!, mixed: true, cameras: ["29.97", "59.94"] };
+    await mount();
+    const group = within(panel()).getByRole("radiogroup", { name: "Frame rate" });
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Same", "24", "25", "30", "50", "60"]);
+    expect(within(group).getByRole("radio", { name: "Same" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "60" })).toBeDisabled();
+    expect(within(panel()).getByText("Your cameras film at 29.97 and 59.94.")).toBeInTheDocument();
+    fireEvent.click(within(group).getByRole("radio", { name: "24" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { fps: "24" }));
+  });
+
+  it("with the engine away nothing can be saved, and the reason is there; Copy still works", async () => {
+    engine.lost = true;
+    try {
+      await mount();
+      const reason = within(panel()).getByText("Reconnecting…");
+      for (const name of ["Export to Premiere", "Resolve / Final Cut", "Save as MP4"]) {
+        const b = within(panel()).getByRole("button", { name });
+        expect(b).toBeDisabled();
+        expect(b).toHaveAttribute("aria-describedby", reason.id);
+      }
+      for (const name of ["Save WAV", "Save M4A", "Save MP3", "Use this frame", "Change the folder"]) expect(within(panel()).getByRole("button", { name })).toBeDisabled();
+      expect(within(panel()).getByRole("button", { name: "Copy the description" })).toBeEnabled();
+    } finally {
+      engine.lost = false;
+    }
+  });
+
+  it("an MP3 with its quality and artist", async () => {
+    vi.mocked(startRender).mockResolvedValue({ id: "s2", kind: "render", project_id: "p1", target: "audio", status: "queued", progress: 0, message: "", error: null } as Job);
+    await mount();
+    fireEvent.click(within(within(panel()).getByRole("radiogroup", { name: "MP3 quality" })).getByRole("radio", { name: "Standard" }));
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { mp3_quality: "standard" }));
+    const artist = within(panel()).getByRole("textbox", { name: "Artist" });
+    expect(artist).toHaveValue("Browny");
+    fireEvent.change(artist, { target: { value: "Browny b2b" } });
+    fireEvent.blur(artist);
+    await waitFor(() => expect(a.patchExport).toHaveBeenLastCalledWith("p1", { artist: "Browny b2b" }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save MP3" }));
+    await waitFor(() => expect(startRender).toHaveBeenLastCalledWith("p1", { audio: "mp3", exists: "ask" }));
   });
 });
 
@@ -1055,7 +1212,7 @@ describe("Export panel: Save as MP4", () => {
     await screen.findByRole("heading", { name: "Export" });
     const go = within(panel()).getByRole("button", { name: "Save as MP4" });
     fireEvent.click(go);
-    expect(startRender).toHaveBeenCalledWith("p1", { full_set: true });
+    expect(startRender).toHaveBeenCalledWith("p1", { full_set: true, exists: "ask" });
     jobs = [job({ status: "running", progress: 0.4, message: "Rendering 40%" })];
     r.rerender(jobsTree());
     const bar = await within(panel()).findByRole("progressbar", { name: "Saving MP4" });

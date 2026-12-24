@@ -38,13 +38,14 @@ from boothsync.export.common import (
 )
 from boothsync.export.crowd_ride import Ride
 from boothsync.export.crowd_stem import Stem, bed_stretches, edge_gain
+from boothsync.export.rate import export_fps
 from boothsync.export.room_file import original_items
 from boothsync.room import find_room
 from boothsync.export.fades import KEY_STEP_S, fade_keys, rise
 from boothsync.export.timeline import LEVEL_MAX, ClipItem, ExportSequence, Keyframe, Lumetri, Param, rate_of
 from boothsync.export.xmeml import write_xmeml
 from boothsync.project.models import Clip, Framing, Project, Recording, framing_for
-from boothsync.sync.service import default_project_fps, to_master, to_recording
+from boothsync.sync.service import to_master, to_recording
 
 FADE_IN_FRAMES = 2
 
@@ -67,7 +68,7 @@ class ClipExtras:
 
 def clip_window(project: Project, clip: Clip) -> tuple[float, float]:
     """The master moment of the clip sequence's frame 0 and its length in seconds: what a crowd stem covers."""
-    fps = project.settings.fps or default_project_fps(project)
+    fps = export_fps(project)
     start = snap(clip.start, fps)
     return start, round((clip.end - start) * fps.value) / fps.value
 
@@ -78,7 +79,7 @@ def clip_sequence(project: Project, clip: Clip, edit: Edit, a: EffectiveAnalysis
     """`people(rec_id)`: the recording's people data, or None (Follow is then framed Fixed); `stills`:
     where held frames' still images are written (None: named only); `problems`: what went wrong that
     the user should hear about is added to it."""
-    fps = project.settings.fps or default_project_fps(project)
+    fps = export_fps(project)
     b = Builder(project, fps, snap(clip.start, fps), stills)
     duration = b.frame(clip.end)
     media = MediaTable(b.fps, channels)

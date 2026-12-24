@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { usePlayhead, usePlayheadSelect, type PlayheadStore } from "../lib/playhead";
+import PlayheadLine from "./PlayheadLine";
+import { usePlayheadSelect, type PlayheadStore } from "../lib/playhead";
 import type { Fps, Grid } from "../api/types";
 import { peakScale, prepare, token } from "../lib/canvas";
 import { beatLines, textWidth } from "../lib/songMap";
@@ -190,13 +191,6 @@ export function OutsideMaster({ view, widthPx, masterDuration }: { view: View; w
       {x1 < widthPx && <span className="outside-master" style={{ left: `${x1}px`, width: `${widthPx - x1}px` }} aria-hidden="true" />}
     </>
   );
-}
-
-/** The playhead line, the only line through every row: the one part of the timeline that renders per frame of playback. */
-function PlayheadLine({ playhead, view, widthPx }: { playhead: PlayheadStore; view: View; widthPx: number }) {
-  const t = usePlayhead(playhead);
-  const x = widthPx > 0 ? timeToX(t, view, widthPx) : -1;
-  return x >= 0 && x <= widthPx ? <div className="tl-playhead" data-testid="playhead" style={{ left: `${x}px` }} aria-hidden="true" /> : null;
 }
 
 /**
@@ -500,7 +494,7 @@ function Timeline(props: Props) {
             <span className="tl-drag-guide-time mono">{signedTimecode(dragGuide ?? 0, fps)}</span>
           </div>
         )}
-        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} />
+        <PlayheadLine playhead={playhead} view={view} widthPx={widthPx} playing={playing} />
       </div>
     </section>
     </RowToolsContext.Provider>

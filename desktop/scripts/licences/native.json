@@ -80,15 +80,9 @@
       "source": "https://github.com/nodejs/node"
     },
     {
-      "name": "Inter",
-      "licence": "OFL-1.1",
-      "note": "The Inter Project Authors. The typeface of the website, the About window and the installer.",
-      "source": "https://github.com/rsms/inter"
-    },
-    {
       "name": "Geist and Geist Mono",
       "licence": "OFL-1.1",
-      "note": "The Geist Project Authors. The typefaces of the app.",
+      "note": "The Geist Project Authors. The typefaces of the app, the website, the About window and the installer.",
       "source": "https://github.com/vercel/geist-font"
     }
   ],

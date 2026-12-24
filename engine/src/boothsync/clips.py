@@ -70,6 +70,7 @@ class ClipView(BaseModel):
     has_edit: bool
     export_state: Literal["never", "current", "changed"]
     fade_out_s: float
+    poster_t: float | None = Field(default=None, exclude_if=lambda v: v is None)  # the picked poster (master seconds)
     drop_t: float | None  # the drop's anchor time (a drop clip), so the UI can send `restore` for undo / redo
     created_at: datetime
     # as stored on the clip (None when unset), so a `restore` from the UI's undo puts them back unchanged
@@ -324,7 +325,7 @@ def clip_views(clips: list[Clip], a: EffectiveAnalysis | None, *,
                             song_id=song.id if song else None, song_label=label, drop_n=drop_n,
                             bars=bars, drop_missing=missing, drop_t=c.drop_t, created_at=c.created_at,
                             seconds=seconds, in_range=CLIP_MIN_S - 1e-6 <= seconds <= CLIP_MAX_S + 1e-6,
-                            stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s,
+                            stale=stale, has_edit=has_edit, fade_out_s=c.fade_out_s, poster_t=c.poster_t,
                             edit_settings=c.edit_settings, effect_settings=c.effect_settings, last_export=c.last_export,
                             export_state=export_state_of(c, fingerprints.get(c.id)),
                             thumb_key=thumb_keys.get(c.id), score=score))
@@ -374,11 +375,17 @@ class SetFadeOut(_Op):
     seconds: float
 
 
+class SetPoster(_Op):
+    op: Literal["set_poster"]
+    id: str
+    t: float | None  # master seconds inside the clip; None: back to the app's own pick
+
+
 class AddEveryDrop(_Op):
     op: Literal["add_every_drop"]
 
 
-Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, AddEveryDrop], Field(discriminator="op")]
+Op = Annotated[Union[AddDrop, AddSpan, Rename, Remove, Restore, SetFadeOut, SetPoster, AddEveryDrop], Field(discriminator="op")]
 
 
 class OpsBody(BaseModel):
@@ -485,6 +492,13 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
             if not 0 <= op.seconds <= 4 or abs(op.seconds * 2 - round(op.seconds * 2)) > 1e-9:
                 raise InvalidOp(i, "Use a fade out of 0 to 4 seconds, in steps of 0.5.")
             cur[idx] = cur[idx].model_copy(update={"fade_out_s": op.seconds})
+        elif isinstance(op, SetPoster):
+            idx = next((k for k, c in enumerate(cur) if c.id == op.id), None)
+            if idx is None:
+                raise InvalidOp(i, "That clip is no longer in the bank.")
+            if op.t is not None and not cur[idx].start <= op.t < cur[idx].end:
+                raise InvalidOp(i, "Pick a moment inside the clip.")
+            cur[idx] = cur[idx].model_copy(update={"poster_t": op.t})
         elif isinstance(op, AddEveryDrop):
             assert a is not None
             if not a.grid.beats:
@@ -507,8 +521,8 @@ def apply_ops(clips: list[Clip], a: EffectiveAnalysis | None, ops: list, duratio
         else:
             _check_restore(i, op.clips, duration if duration is not None else (a.duration_s if a else None))
             now_by_id = {c.id: c for c in cur}
-            # the bank owns only a clip's name and fade out; a clip still in the bank keeps its span, settings
+            # the bank owns only a clip's name, fade out and poster; a clip still in the bank keeps its span, settings
             # and export state as its own edit left them. A clip coming back takes its snapshot whole.
-            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s})
+            cur = [now_by_id[c.id].model_copy(update={"name": c.name, "fade_out_s": c.fade_out_s, "poster_t": c.poster_t})
                    if c.id in now_by_id else c.model_copy() for c in op.clips]
     return cur, added, existing
