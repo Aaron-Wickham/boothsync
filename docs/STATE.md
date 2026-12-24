@@ -25,7 +25,7 @@ Updated 2026-12-24. Read this first in any new session; update it when something
   - **Kept that way by tests**: `ui/src/styles/language.test.ts` fails on a typed icon or a raw font size.
 - **Left for Aaron to decide**: Export's white button is "Export to Premiere". A DJ with no editor would want "Save as MP4" there. DESIGN.md makes Premiere the main one, so this is a product call.
 - **Drop pace, also yours to decide**: drops cut every 4 beats at Normal. If that feels frantic, `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
-- **New in round 3, say if you disagree**: drops are red (`--rec` #FF3B30) on the timeline and step bar; the timeline rows no longer change size per step; a delete confirm is red words, not a red fill. The old Inter font files are still in `ui/src/assets/fonts/` and unused: OK to delete?
+- **New in round 3, say if you disagree**: drops are red (`--rec` #FF3B30) on the timeline and step bar; the timeline rows no longer change size per step; a delete confirm is red words, not a red fill.
 - **Not done yet from the prompt**: save your own Look, per-section preview on your own footage, detection accuracy, and the tool spikes (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere UXP).
 - Two UI tests in `TimelineScreen.test.tsx` and the Export tests have each failed once in a full run and passed on the next: they look load-dependent, cause not found yet.
 
