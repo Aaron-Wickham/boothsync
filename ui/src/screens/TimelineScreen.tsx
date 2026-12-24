@@ -1077,7 +1077,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
 
   // ---- keys ----
   const edges = useMemo(() => coverageEdges(lanes, masterDuration), [lanes, masterDuration]);
-  /** the range ⇧R, Re-roll selection and the inspectors act on: shots, a part or a range of parts */
+  /** the range ⇧R, Re-cut selection and the inspectors act on: shots, a part or a range of parts */
   const sel = map.resolved;
   const tStart = editSel ? editSel.start : sel?.kind === "part" ? sel.part.start : sel?.kind === "range" ? sel.start : null;
   const tEnd = editSel ? editSel.end : sel?.kind === "part" ? sel.part.end : sel?.kind === "range" ? sel.end : null;
@@ -1216,7 +1216,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
             if (e.repeat) return;
             if (!k.target) return k.speak(NO_SELECTION_SAY);
             const picks = shotsIn(k.shots, k.target);
-            if (picks.length > 0 && picks.every((s) => s.locked)) return k.speak("Every cut is locked. Unlock some to re-roll.");
+            if (picks.length > 0 && picks.every((s) => s.locked)) return k.speak("Every cut is locked. Unlock some to re-cut.");
             k.actions.rerollRange(k.target);
           });
         if (!e.shiftKey && /^Digit[1-6]$/.test(e.code))
@@ -1343,7 +1343,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     () => [
       { label: history.undoLabel ? `Undo ${history.undoLabel}` : "Undo", edit: true, disabled: !history.undoLabel, run: history.undo },
       { label: history.redoLabel ? `Redo ${history.redoLabel}` : "Redo", edit: true, disabled: !history.redoLabel, run: history.redo },
-      { label: "Re-roll all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
+      { label: "Re-cut all", edit: true, disabled: !shots.length || lockedN === shots.length, run: actions.rerollAll },
       { label: "Unlock all cuts…", edit: true, disabled: lockedN === 0, run: () => wholeSet && actions.askUnlock(wholeSet) },
       { label: "Reset camera mix", edit: true, disabled: noRatios || oneCamera, run: () => resetMix.current() },
       ...(clipOpen ? [] : [{ label: "Use these settings for new projects", disabled: readOnly, run: defaults.save }]),
@@ -1488,7 +1488,7 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     const s = m.shot;
     return [
       { label: s.locked ? "Unlock cut" : "Lock cut", edit: true, run: () => actions.toggleLock({ start: s.start, end: s.end }) },
-      { label: "Re-roll cut", edit: true, disabled: s.locked, hint: "Unlock it to re-roll.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
+      { label: "Try another", edit: true, disabled: s.locked, hint: "Unlock it to re-cut.", run: () => actions.rerollRange({ start: s.start, end: s.end }) },
       { label: "Camera…", edit: true, run: () => setCamPop({ x: m.x, y: m.y, shot: s }) },
       { label: "Play from 2 bars before", run: () => map.playFrom(s.start) },
     ];
@@ -1677,11 +1677,11 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
     master !== "unset" && !shotSide && showSongMapSide && !stepOwnsAmber && sidePrimary(ms, map.analysisJob, onDrops ? map.resolved : null);
   const dropsFirst =
     (step === "cuts" || step === "motion") && progress && !progress.done
-      ? `Drops first: ${progress.found - progress.confirmed} to check`
+      ? `${plural(progress.found - progress.confirmed, "drop")} to check`
       : null;
   const goDrops = dropsFirst ? (
     <Link className="next-step-link" to={`/p/${project.id}/drops`}>
-      Go to Drops
+      {dropsFirst}
     </Link>
   ) : null;
   /** "Continue to …": the next step, a plain button beside the strip's own action (audit U20) */
@@ -1690,8 +1690,9 @@ export default function TimelineScreen({ step }: { step: TimelineStep }) {
   );
   const stepLine = (line: string, action?: ReactNode, secondary?: ReactNode) => (
     <div className={`step-strip ${step}-strip`}>
-      <NextStepStrip title={dropsFirst ?? line} action={action} secondary={<>{goDrops}{secondary}</>}>
-        {dropsFirst ? line : null}
+      {/* unchecked drops are a quiet link: the cut is already made, checking them only sharpens it */}
+      <NextStepStrip title={line} action={action} secondary={<>{goDrops}{secondary}</>}>
+        {null}
       </NextStepStrip>
     </div>
   );

@@ -98,7 +98,7 @@ describe("the desktop menu bar, page side", () => {
 describe("menu actions a screen does itself (U13)", () => {
   function Owner({ run }: { run: () => void }) {
     useMenuHandler(SCREEN_ACTIONS.rerollAll, run);
-    return <button onClick={() => clicked()}>Re-roll all</button>;
+    return <button onClick={() => clicked()}>Re-cut all</button>;
   }
   const clicked = vi.fn();
   afterEach(() => {
@@ -117,17 +117,17 @@ describe("menu actions a screen does itself (U13)", () => {
 
   it("with no handler yet, the fallback presses the button with that label; a disabled one or none is not pressed", () => {
     app();
-    const view = render(<button onClick={() => clicked()}>↻ Re-roll all</button>);
+    const view = render(<button onClick={() => clicked()}>↻ Re-cut all</button>);
     expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(true);
     expect(clicked).toHaveBeenCalledTimes(1);
-    view.rerender(<button disabled onClick={() => clicked()}>Re-roll all</button>);
+    view.rerender(<button disabled onClick={() => clicked()}>Re-cut all</button>);
     expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(false);
     view.unmount();
     expect(runScreenAction(SCREEN_ACTIONS.rerollAll)).toBe(false);
     expect(clicked).toHaveBeenCalledTimes(1);
   });
 
-  it("Re-roll All from the menu goes to Cuts, then runs the action once that step has registered it", async () => {
+  it("Re-cut All from the menu goes to Cuts, then runs the action once that step has registered it", async () => {
     app();
     vi.useFakeTimers();
     const run = vi.fn();

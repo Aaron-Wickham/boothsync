@@ -158,8 +158,8 @@ function buildMenu(o) {
         { type: "separator" },
         { label: "Cuts", enabled: false },
         item("Lock / Unlock", "tl.lock", { ...key("Shift+L"), enabled: edit }),
-        item("Re-roll", "tl.reroll", { ...key("Shift+R"), enabled: edit && !!sel }),
-        item("Re-roll All", "tl.rerollAll", { enabled: edit }),
+        item("Re-cut", "tl.reroll", { ...key("Shift+R"), enabled: edit && !!sel }),
+        item("Re-cut All", "tl.rerollAll", { enabled: edit }),
         {
           label: "Camera",
           enabled: edit,

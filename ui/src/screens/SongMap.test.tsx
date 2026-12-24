@@ -96,12 +96,20 @@ describe("Song map: layout and drawing", () => {
     expect(within(strip()).getByRole("button", { name: "Song boundary between Song 1 and Song 2, bar 496." })).toBeInTheDocument();
   });
 
-  it("puts the head beside the strip: title, drop count, to check count", async () => {
+  it("puts the head beside the strip: title, and what is left to check in place of the drop count", async () => {
     renderScreen();
     await loaded();
     expect(head()).toHaveTextContent("Song map");
-    expect(head()).toHaveTextContent("3 drops");
     expect(head()).toHaveTextContent("3 to check");
+    expect(head()).not.toHaveTextContent("3 drops");
+  });
+
+  it("with nothing left to check the head shows the drop count", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410, { confirmed: true })] }));
+    renderScreen();
+    await loaded();
+    expect(head()).toHaveTextContent("1 drop");
+    expect(head()).not.toHaveTextContent("to check");
   });
 
   it("'to check' is a button that says what's waiting and goes to the next one, like ⇧N", async () => {
@@ -770,7 +778,7 @@ describe("Song map: fix round 1", () => {
     // the dialog path: the error shows once, in the dialog
     view({ ...ready() });
     act(() => emit({ type: "reconnected" }));
-    await waitFor(() => expect(head()).toHaveTextContent("3 drops"));
+    await waitFor(() => expect(head()).toHaveTextContent("3 to check"));
     fireEvent.click(within(head()).getByRole("button", { name: "Song map actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Re-run analysis…" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Re-run analysis" }));

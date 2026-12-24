@@ -11,8 +11,8 @@ import { clockWords, clampTyped, generateBlock, plural, withPartOverride, planWo
 import type { EditHook, GenerateOptions } from "./useEdit";
 
 export const ENGINE_WAIT = "Reconnecting to the engine…";
-export const ALL_LOCKED = "Every cut is locked. Unlock some to re-roll.";
-export const NO_SELECTION_SAY = "Select cuts to re-roll, or use Re-roll all.";
+export const ALL_LOCKED = "Every cut is locked. Unlock some to re-cut.";
+export const NO_SELECTION_SAY = "Select cuts to re-cut, or use Re-cut all.";
 
 const EPS = 1e-6;
 export const shotsIn = (shots: Shot[], r: EditRange): Shot[] => shots.filter((s) => s.end > r.start + EPS && s.start < r.end - EPS);
@@ -34,7 +34,7 @@ export interface EditActions {
   generating: boolean;
   /** something was changed in this session (the save state then reads Saved) */
   changed: boolean;
-  /** a generate / re-roll / update that failed (the last edit is unchanged) */
+  /** a generate / re-cut / update that failed (the last edit is unchanged) */
   genFail: { detail: string } | null;
   /** a "Not saved" reason for any other failed request: null, or the words after "Not saved." */
   saveFail: string | null;
@@ -72,7 +72,7 @@ export interface EditActions {
   setSong: (songId: string, change: SongChange, cover?: boolean) => void;
   /** written to every section the range covers (a section is a range of one) */
   setRange: (range: EditRange, change: SectionChange) => void;
-  /** re-roll several ranges as one step ("Re-roll all drops") */
+  /** re-cut several ranges as one step ("Re-cut all drops") */
   rerollMany: (ranges: EditRange[], label: string) => void;
   /** shot ops: each locks the cuts it touches */
   setLength: (shot: Shot, beats: number) => void;
@@ -225,7 +225,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const all = live.current.shots;
       const inRange = range === "all" ? all : shotsIn(all, range);
       const locked = inRange.filter((s) => s.locked).length;
-      doGenerate({ reroll: range }, () => `Re-rolled ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
+      doGenerate({ reroll: range }, () => `Re-cut ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
     },
     [doGenerate],
   );
@@ -377,7 +377,7 @@ export function useEditActions({ edit, project, shots, engineLost, analysis, spe
       const all = live.current.shots;
       const inRange = all.filter((s) => ranges.some((r) => s.end > r.start + EPS && s.start < r.end - EPS));
       const locked = inRange.filter((s) => s.locked).length;
-      doGenerate({ rerolls: ranges, label }, () => `Re-rolled ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
+      doGenerate({ rerolls: ranges, label }, () => `Re-cut ${plural(inRange.length - locked, "cut")}.${kept(locked)}`);
     },
     [doGenerate],
   );

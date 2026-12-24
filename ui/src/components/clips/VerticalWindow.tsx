@@ -9,7 +9,7 @@ import type { MonitorView } from "../../lib/useVerticalMonitor";
 import { NOBODY_TEXT } from "../../lib/useVerticalMonitor";
 import { PHONE_BOTTOM, PHONE_TOP } from "../../lib/verticalWindow";
 
-export const PREMIERE_CHIP = "9:16 · what Premiere gets";
+export const PREMIERE_CHIP = "9:16";
 
 interface Props {
   view: MonitorView;

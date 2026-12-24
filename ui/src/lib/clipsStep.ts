@@ -100,7 +100,7 @@ export function clipsStrip(s: ClipsStripState): { title: string; body: string; l
     case "list":
       return { title: plural(s.count, "clip"), body: LIST_BODY };
     case "open":
-      return { title: "1080×1920 · what Premiere gets", body: "The lit window is exactly what Premiere gets: 1080×1920, with this clip’s own cuts and Motion." };
+      return { title: "The bright part is your clip", body: "The lit window is exactly what Premiere gets: 1080×1920, with this clip’s own cuts and Motion." };
     case "exported":
       return { title: "Exported · in Premiere, File › Import", body: "Change a clip and export again: each export is a new file." };
   }

@@ -117,7 +117,7 @@ beforeEach(() => {
     }
     return viewNow();
   });
-  // a re-roll keeps locked cuts as they are (their Motion too) and replaces the others
+  // a re-cut keeps locked cuts as they are (their Motion too) and replaces the others
   a.generateEdit.mockImplementation(async () => {
     state = { ...state, shots: state.shots.map((s) => (s.locked ? s : { ...s, motion: undefined, camera_id: s.camera_id === "c1" ? "c2" : "c1" })) };
     return viewNow();
@@ -401,7 +401,7 @@ describe("Motion panel: a range", () => {
 });
 
 describe("Motion panel: one cut (Review Focus 4)", () => {
-  it("Motion on this cut locks it, survives a re-roll, and undo puts it back", async () => {
+  it("Motion on this cut locks it, survives a re-cut, and undo puts it back", async () => {
     renderScreen();
     await press(230); // 460 s: Cut 3
     let p = await panel();
@@ -420,16 +420,16 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     const lane = await editLane();
     await waitFor(() => expect(within(lane).getByRole("button", { name: /^Cut 3,.*has its own setting/ })).toBeInTheDocument());
 
-    // a re-roll keeps the locked cut and its Motion (Re-roll all is a Cuts action: the Motion panel has none of them)
+    // a re-cut keeps the locked cut and its Motion (Re-cut all is a Cuts action: the Motion panel has none of them)
     fireEvent.click(screen.getByRole("link", { name: /^Cuts/ }));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Panel actions" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Re-roll all" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Re-cut all" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("link", { name: /^Motion/ }));
     p = await panel();
     await waitFor(() => expect(p.getByText("Custom for Cut 3 · Whole set: Medium")).toBeInTheDocument());
 
-    // undo the re-roll, then the Motion: the cut is back as it was
+    // undo the re-cut, then the Motion: the cut is back as it was
     undoKey();
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledTimes(2));
     undoKey();
@@ -448,19 +448,19 @@ describe("Motion panel: one cut (Review Focus 4)", () => {
     const p = await panel();
     expect(opt(p, "Off", "Motion on this cut")).toBeChecked();
     expect(p.getByText("Custom for Cut 3 · Drop 1: Low")).toBeInTheDocument();
-    expect(p.queryByText("A re-roll replaces this cut's Motion.")).toBeNull();
+    expect(p.queryByText("A re-cut replaces this cut's Motion.")).toBeNull();
     fireEvent.click(p.getByRole("button", { name: "↺ Use the section's Motion" }));
     await waitFor(() => expect(a.patchShots).toHaveBeenCalledWith("p1", [{ op: "set_motion", t: 455, motion: null }]));
     expect(await p.findByText("From Drop 1: Low")).toBeInTheDocument();
     expect(state.shots[2].locked).toBe(true);
   });
 
-  it("an unlocked cut with its own Motion says a re-roll replaces it", async () => {
+  it("an unlocked cut with its own Motion says a re-cut replaces it", async () => {
     begin({}, SHOTS.map((s) => (s.start === 410 ? { ...s, motion: ON(20) } : s)));
     renderScreen();
     await press(230);
     const p = await panel();
-    expect(p.getByText("A re-roll replaces this cut's Motion.")).toBeInTheDocument();
+    expect(p.getByText("A re-cut replaces this cut's Motion.")).toBeInTheDocument();
   });
 });
 
@@ -637,7 +637,7 @@ describe("Motion panel: review follow-ups", () => {
     const p = await panel();
     fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     expect(screen.queryByRole("menuitem", { name: "Unlock all cuts…" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Re-roll all" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Re-cut all" })).toBeNull();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.click(screen.getByRole("link", { name: /^Cuts/ }));
     fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Panel actions" }));

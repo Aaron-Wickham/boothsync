@@ -58,7 +58,7 @@ interface Props {
   editsAction?: ReactNode;
   /** Task 9: the ⋯ menu in the panel header (same items as the context menu) */
   headerMenu?: ReactNode;
-  /** the edit's controls for a selected part: Cut every, Cameras, Re-roll this part */
+  /** the edit's controls for a selected part: Cut every, Cameras, Re-cut this part */
   partExtras?: (part: EffectivePart) => ReactNode;
   /** Drops step: a song or section is shown here instead of the Drops panel; this goes back to it */
   onBack?: () => void;

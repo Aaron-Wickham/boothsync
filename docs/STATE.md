@@ -11,12 +11,23 @@ Updated 2026-12-24. Read this first in any new session; update it when something
 ## Polish pass (from `docs/next-session-prompt.md`)
 - **Round 0, done** on branch `polish/round-0-see-the-app` (local, not pushed): video shows in the Vite dev server again (`release()` in `TimelineScreen.tsx` waits until the element has really left the page), the engine environment is rebuilt, the release-note hook only acts on Bash and `create_pull_request`, and the `see-the-app` skill (`.claude/skills/see-the-app/`) starts a scratch engine on a copy of a project and screenshots every screen at 1440×900 and 1100×700.
 - **Round 1, done**: the review and the round plan were given in the session; the clickable mockups are in `.scratch/round-1/boothsync-round-1-mockups.html` (ignored by git; rebuilt with `python3 build.py` there). Screens: "Your set is ready", Cuts direction A (Looks) and B (On the timeline), Clips.
-- **Layout decided (Aaron asked Claude to pick, 2026-12-24)**: direction A. Three areas (picture, one panel, timeline), two wide dividers, and the panel docks left, right or beside the timeline by dragging its grip or with visible Left / Right / Bottom buttons; Layout presets Edit / Big picture / Big timeline. Not free-floating Premiere panels: one panel, fixed places, always a reset. The app already has most of this in `ui/src/components/Workspace.tsx` (drag the panel's title to the other side, fold, a Layout picker); the work is making it obvious and adding the bottom dock. Shown in the mockup's "Edit" tab.
-- **Next**: Aaron's go-ahead on the workspace mockup, then build round 1 (the cut made on arrival).
+- **Rounds 1 and 2, built** on the same local branch (not pushed, no PR; Aaron gave full authority to decide and build on 2026-12-24, but pushing still waits for his yes because a merge releases to everyone):
+  - **Workspace**: the edit screens fill the window and never scroll the page. Picture, transport, timeline, and one panel at full height, left or right (pick it up by its title; two outlined drop zones). Dividers follow the pointer live. No bottom dock: it shrinks everything. Rules are in DESIGN.md §9 "Workspace".
+  - **Arrival**: the first cut makes itself; Clips makes a clip for every drop on the first visit; projects open where the music starts; the transport stays on one line.
+  - **Cuts**: four Looks (Smooth, Club, Hype, DJ focus) on top, the detail under Fine-tune (Motion folds the same way); the whole-set row is a skyline of pace and camera share.
+  - **Cut generator v4** (`GENERATOR_VERSION` 4, so existing full-set edits are remade on open; seed and locked cuts kept): shot lengths vary around the pace, drops cut at 4 beats and open on a longer shot, A-B-A-B runs down from 68 to 11 on #014, the three commonest lengths from 91% to 75% of shots.
+  - **Clips**: unframed cameras get Follow the DJ, lengths run 22 to 45 s by drop size, clips are scored and listed best first with a Best tag. Existing clips keep their length; framing is per camera, so an old unframed project reframes when a new clip is made.
+  - **Words**: Re-roll is now Re-cut ("Try another" on one cut), "Return" is "Bass returns", "Proxies" is "Previews", "median" is "about every".
+- **Left for Aaron to decide** (found by the fresh review, not done):
+  - Export's accent button is "Export to Premiere". A DJ with no editor would want "Save video (MP4)" as the main button. DESIGN.md makes Premiere the accent, so this is a product call.
+  - The app's font is Inter; the brand kit says Geist. Switching needs the font files added.
+  - Sync shows its hand-adjust tools even when every camera is synced; they could fold under "Adjust by hand".
+  - Drop pace: drops now cut every 4 beats at Normal. If that feels frantic, `RATE["drop"]` in `engine/src/boothsync/edit/cadence.py` and `KIND_RATE.drop` in `ui/src/lib/editPanel.ts` change together.
+- **Not done yet from the prompt**: save your own Look, per-section preview on your own footage, detection accuracy, and the tool spikes (Mediabunny, SAM 3, demucs-mlx, SongFormer, Premiere UXP).
 - One UI test (a chapter name field in the Export tests) failed once in a full run and passed on the next two: flaky, not looked into yet.
 
 ## Waiting on Aaron
-- [ ] Polish pass: try the Edit tab of the mockup (dividers, docking) and say go.
+- [ ] Polish pass: try the branch (try-list in the session's last message), then say whether to push and open the pull request.
 - [ ] Premiere test: open an export in Premiere (needs your Adobe sign-in).
 - [ ] Bluetooth clap test, so audio-delay compensation can be turned on.
 - [ ] AcoustID key + `brew install chromaprint`, only if you want online track lookup.

@@ -66,12 +66,12 @@ export const overlapping = (shots: Shot[], start: number, end: number): number =
   cutCount(shots.filter((s) => s.end > start + EPS && s.start < end - EPS));
 
 export const GENERATE_LABEL = "Generate edit";
-export const REROLL_ALL_LABEL = "Re-roll all";
+export const REROLL_ALL_LABEL = "Re-cut all";
 export const EFFECTS_LABEL = "Change effects";
 export const UPDATE_LABEL = "Update edit";
 /** a clip's edit: set_span */
 export const SPAN_LABEL = "Change the clip's length";
-export const rerollLabel = (n: number) => `Re-roll ${cuts_(n)}`;
+export const rerollLabel = (n: number) => `Re-cut ${cuts_(n)}`;
 
 export function opsLabel(ops: ShotOp[], shots: Shot[]): string {
   const first = ops[0];

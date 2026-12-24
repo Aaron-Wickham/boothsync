@@ -101,7 +101,7 @@ export const CUTS_SHORTCUTS: Shortcut[] = [
   { keys: ", .", action: "Go to the previous or next cut", hint: "Previous or next cut: go there and select that cut" },
   { keys: "⇧, ⇧.", action: "Extend the selection a cut either way", hint: "Extend the cut selection one cut back or forward" },
   { keys: "⇧L", action: "Lock or unlock the selected cuts", hint: "Lock or unlock the selected cuts (with none selected, the cut at the playhead)" },
-  { keys: "⇧R", action: "Re-roll the selected cut, range or part" },
+  { keys: "⇧R", action: "Re-cut the selected cut, range or part" },
   { keys: "1–6", action: "Put that camera on the cut (locks it)", hint: "Put that camera on the cut at the playhead (locks it)" },
   { keys: "⌥← ⌥→", action: "Move the cut's end a beat (locks it)", hint: "Move the selected cut's end one beat (locks it)" },
   { keys: "A", action: "Play from 2 bars before the selected cut" },

@@ -176,10 +176,10 @@ describe("useEdit actions", () => {
     mocked.generateEdit.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.generate({ reroll: "all" })));
     expect(mocked.generateEdit).toHaveBeenCalledWith("p1", { reroll: "all" });
-    expect(hook.result.current.undoLabel).toBe("Re-roll all");
+    expect(hook.result.current.undoLabel).toBe("Re-cut all");
     mocked.generateEdit.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.generate({ reroll: { start: 0, end: 15 } })));
-    expect(hook.result.current.undoLabel).toBe("Re-roll 1 cut");
+    expect(hook.result.current.undoLabel).toBe("Re-cut 1 cut");
     mocked.generateEdit.mockResolvedValueOnce(view(e1));
     await act(async () => void (await hook.result.current.generate({ keepSeed: true })));
     expect(mocked.generateEdit).toHaveBeenLastCalledWith("p1", { keep_seed: true });

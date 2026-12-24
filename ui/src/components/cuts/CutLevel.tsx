@@ -1,4 +1,4 @@
-/** One cut (spec §5.2): length, camera, split, merge, lock, re-roll. Every hand change locks the cut. */
+/** One cut (spec §5.2): length, camera, split, merge, lock, re-cut. Every hand change locks the cut. */
 import { useId, type ReactNode } from "react";
 import type { Grid, Project, Shot } from "../../api/types";
 import { gridBeats } from "../../lib/cutsEdit";
@@ -151,8 +151,8 @@ export function CutLevel({ c, shot: s, blocks, grid, playheadIn, now, fxOff }: C
         <div className="row wrap cut-actions" data-tour="reroll">
           <ReasonButton quiet label="Split at playhead" reason={playheadIn ? null : "Move the playhead inside this cut."} blockedId={blockedId} onClick={() => a.split(s, now())} />
           <ReasonButton quiet label="Merge with next" reason={last ? "This is the last cut." : null} blockedId={blockedId} onClick={() => a.mergeNext(s)} />
-          <ReasonButton quiet label="Re-roll" reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
-          <ShuffleButton project={project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={s.locked ? "Unlock it to re-roll." : null} blockedId={blockedId} />
+          <ReasonButton quiet label="Re-cut" reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+          <ShuffleButton project={project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={s.locked ? "Unlock it to re-cut." : null} blockedId={blockedId} />
         </div>
         <Refused reason={fail && (fail.op === "split" || fail.op === "merge_next") ? fail.reason : null} />
       </div>

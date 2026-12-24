@@ -8,7 +8,7 @@ describe("menuIcon", () => {
     expect(menuIcon("Split song here")).toBe("split");
     expect(menuIcon("Merge with previous")).toBe("merge");
     expect(menuIcon("Rename Song 1")).toBe("rename");
-    expect(menuIcon("Re-roll cut")).toBe("reroll");
+    expect(menuIcon("Try another")).toBe("reroll");
     expect(menuIcon("Re-run analysis…")).toBe("rerun");
     expect(menuIcon("Reset edits…")).toBe("reset");
     expect(menuIcon("Show in Finder")).toBe("folderOpen");

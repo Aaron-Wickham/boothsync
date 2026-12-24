@@ -4,6 +4,7 @@
  * ↺ Reset where the level has its own. A change with more specific Motion beneath it asks first
  * (cuts/Ask, Review Focus 3); a cut's own Motion locks it (Review Focus 4).
  */
+import { Fold } from "../cuts/levels";
 import { useId, type ReactNode } from "react";
 import { PART_KINDS } from "../../api/types";
 import type { AnalysisData, Edit, EditRange, EditView, EffectSetting, EffectSettings, PartKind, Project, Shot } from "../../api/types";
@@ -123,9 +124,11 @@ export function SetLevel({ c, defaults, noEdit }: { c: MotionCtx; defaults?: Sav
       <AskedControl c={c} r={r} level={level} send={(next, cover) => c.actions.motionSet(next, cover)} />
       {noEdit}
       {stale && <Info>Motion already follows the song map. Cuts update when you click Update edit.</Info>}
-      {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
-      {!clip && c.project && <CameraZoomRows project={c.project} disabled={!!c.readOnly} say={c.actions.say} />}
       <MotionStyle fx={c.fx} actions={c.actions} disabled={c.disabled} describedBy={c.describedBy} />
+      <Fold on={!clip && kinds.length > 0} name="motion">
+        {kinds.length > 0 && <KindTiles id={`${uid}-types`} title="Zoom" tiles={kinds.map((k) => kindTile(k, c))} onOpen={(k) => c.onLevel({ kind: "kind", part: k })} />}
+        {!clip && c.project && <CameraZoomRows project={c.project} disabled={!!c.readOnly} say={c.actions.say} />}
+      </Fold>
       {/* a clip's panel has no head of its own: its eye sits here */}
       {clip && <PreviewSwitch actions={c.actions} />}
       {/* the ⋯ menu's "Use these settings for new projects" failed: say so where it can be tried again */}
@@ -278,7 +281,7 @@ export function CutLevel({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
   const r = resultAt(c, { kind: "cut", t: s.start });
   const own = s.motion != null;
   const fail = c.actions.opFail;
-  const lockWhy = own && !s.locked ? "Changing Motion locks the cut. A re-roll replaces this cut's Motion." : "Changing Motion locks the cut.";
+  const lockWhy = own && !s.locked ? "Changing Motion locks the cut. A re-cut replaces this cut's Motion." : "Changing Motion locks the cut.";
   return (
     <div className="stack cuts-level motion-level cut-level">
       <div className="stack-tight">
@@ -299,7 +302,7 @@ export function CutLevel({ c, shot: s }: { c: MotionCtx; shot: Shot }) {
         </div>
       )}
       <p className="sr-only">Changing Motion locks the cut.</p>
-      {own && !s.locked && <p className="sr-only">A re-roll replaces this cut's Motion.</p>}
+      {own && !s.locked && <p className="sr-only">A re-cut replaces this cut's Motion.</p>}
       <Refused reason={fail && fail.op === "set_motion" ? fail.reason : null} />
     </div>
   );

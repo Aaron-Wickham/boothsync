@@ -50,7 +50,7 @@ const Reason = ({ level, children }: { level: "warn" | "info"; children: ReactNo
 
 const spans = (blocks: CoverageBlock[] | undefined): [number, number][] => placedBlocks(blocks).map((b) => [b.start, b.end]);
 
-/** Re-roll with its reason as text beside it (never only a tooltip). */
+/** Re-cut with its reason as text beside it (never only a tooltip). */
 function ReasonButton({ label, reason, disabled, describedBy, onClick }: { label: string; reason: string | null; disabled?: boolean; describedBy?: string; onClick: () => void }) {
   const id = useId();
   return (
@@ -89,7 +89,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
 
   const menu: MenuItem[] = [
     { label: allLocked ? "Unlock" : "Lock", edit: true, run: () => actions.toggleLock(range) },
-    { label: "Re-roll", edit: true, disabled: allLocked, run: () => actions.rerollRange(range) },
+    { label: "Re-cut", edit: true, disabled: allLocked, run: () => actions.rerollRange(range) },
     { label: "Play from 2 bars before", run: () => onPlayFrom(selection.start) },
   ];
   const head = (title: ReactNode) => (
@@ -149,7 +149,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
             </div>
           </div>
           <div className="row wrap">
-            <ReasonButton label="Re-roll selection" reason={blocked ? null : allLocked ? ALL_LOCKED : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
+            <ReasonButton label="Re-cut selection" reason={blocked ? null : allLocked ? ALL_LOCKED : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
             {locked > 0 && !allLocked && <span className="muted">{`(${locked} ${locked === 1 ? "stays" : "stay"})`}</span>}
           </div>
           {clip && <ClipAction spec={rangeSpec(selection.start, selection.end)} ui={clip} />}
@@ -231,7 +231,7 @@ function ShotInspectorImpl({ shots, selection, project, blocks, beatPeriod, acti
           <button type="button" className="btn" aria-pressed={s.locked} disabled={!!blocked} aria-describedby={bid} onClick={() => actions.toggleLock(range)}>
             {s.locked ? "Unlock cut" : "Lock cut"}
           </button>
-          <ReasonButton label="Re-roll cut" reason={blocked ? null : s.locked ? "Unlock it to re-roll." : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
+          <ReasonButton label="Try another" reason={blocked ? null : s.locked ? "Unlock it to re-cut." : null} describedBy={bid} disabled={!!blocked} onClick={() => actions.rerollRange(range)} />
         </div>
         {note}
       </div>

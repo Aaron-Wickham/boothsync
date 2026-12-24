@@ -38,7 +38,7 @@ EPS = 1e-6
 KEPT_NOTES = ("zero_only", "lock_dropped", "fresh_not_copied", "cut_dropped")
 UNREADABLE = {"code": "edit_unreadable",
               "text": "The saved edit could not be read. Update the edit to make a new one; the old file is kept."}
-REROLL_TRIES = 8  # seeds a range re-roll goes through until the range comes out different
+REROLL_TRIES = 8  # seeds a range re-cut goes through until the range comes out different
 
 
 # A recording's analysis, parsed: every route here reads each one several times over (the context,
@@ -612,7 +612,7 @@ class EditService:
             window = body.reroll if isinstance(body.reroll, Range) else None
             if window is not None:
                 if prev is None:
-                    raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then re-roll part of it."})
+                    raise ApiError(409, {"error": "no_edit", "detail": "Make an edit first, then re-cut part of it."})
                 if window.end <= window.start:
                     raise ApiError(400, {"error": "invalid_body", "detail": "reroll: end must come after start"})
             c = self._own(pid, c)  # only once the request is valid: a refused one leaves the clip as it was
@@ -625,21 +625,21 @@ class EditService:
                 # remembers the range, so making it again (an update) makes the same pick
                 tracks = self._gen_tracks(c)
                 wide = reroll_window(prev, window.start, window.end)
-                # an earlier re-roll inside this one's range is made over by it: forgotten, so an
+                # an earlier re-cut inside this one's range is made over by it: forgotten, so an
                 # update doesn't replay cuts that no longer show
                 older = [r for r in prev.rerolls if wide is None
                          or not (r.start >= wide[0] - EPS and r.end <= wide[1] + EPS)]
                 base, notes = prev, []
                 if len(older) < len(prev.rerolls):
-                    # a forgotten re-roll can reach past this range (it was widened to the shots of its
-                    # own day) and the ones after it were cut beside it: the range is re-rolled over the
+                    # a forgotten re-cut can reach past this range (it was widened to the shots of its
+                    # own day) and the ones after it were cut beside it: the range is re-cut over the
                     # edit as an update makes it without them, so an update makes this very edit again
                     locks, notes = self._fixed(prev, c, None)
                     base, more = self._replay(c, tracks, prev.seed, locks, older)
                     notes = [*notes, *more]
                 fixed, more = self._fixed(base, c, window)
                 notes = [*notes, *more]
-                # a re-roll that changes nothing reads as a button that does nothing: the next seeds
+                # a re-cut that changes nothing reads as a button that does nothing: the next seeds
                 # are tried until the range differs (a range with a single way to cut it stays)
                 tries = []
                 for k in range(REROLL_TRIES):
@@ -662,7 +662,7 @@ class EditService:
 
     def _queue_people(self, pid: str) -> None:
         """Start the people check (in the background) for every person camera that hasn't had one:
-        the next Generate, Update or Re-roll keeps the DJ in frame. Best effort: never fails the edit."""
+        the next Generate, Update or Re-cut keeps the DJ in frame. Best effort: never fails the edit."""
         try:
             failed = {j.target for j in self.svc.jobs.list(pid) if j.kind == "people" and j.status == "failed"}
             for cam in self.svc.load(pid).cameras:
@@ -680,8 +680,8 @@ class EditService:
 
     def _make(self, pid: str, c: Ctx, seed: int, fixed: list[Shot], notes: list[EditNote],
               unreadable: bool = False, *, rerolls: Sequence[Reroll] = ()) -> None:
-        """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-rolled
-        ranges) made again in order over those cuts from its own seed, as when it was re-rolled."""
+        """The edit made from `seed` around `fixed`, then each of `rerolls` (the edit's re-cut
+        ranges) made again in order over those cuts from its own seed, as when it was re-cut."""
         edit, more = self._replay(c, self._gen_tracks(c), seed, fixed, rerolls)
         edit = edit.model_copy(update={"seed": seed, "rerolls": list(rerolls)})
         edit.notes.extend([*notes, *more])
@@ -690,7 +690,7 @@ class EditService:
     def _replay(self, c: Ctx, tracks: list[CamTrack], seed: int, fixed: list[Shot],
                 rerolls: Sequence[Reroll]) -> tuple[Edit, list[EditNote]]:
         """The edit made from `seed` around `fixed`, then each of `rerolls` made again in order over
-        those cuts from its own seed; and the notes of the locks the re-rolls could not keep."""
+        those cuts from its own seed; and the notes of the locks the re-cuts could not keep."""
         edit, notes = self._generate(c, tracks, seed, fixed), []
         for r in rerolls:
             kept, more = self._fixed(edit, c, Range(start=r.start, end=r.end))

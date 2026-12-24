@@ -246,8 +246,8 @@ describe("Use these settings for new projects", () => {
     renderScreen();
     expect((await effects()).queryByRole("button", { name: "Use these settings for new projects" })).toBeNull();
     const item = await menuItem();
-    // the Motion panel's menu: re-rolling, unlocking and the camera mix belong to Cuts
-    for (const cutsOnly of ["Re-roll all", "Unlock all cuts…", "Reset camera mix"]) expect(screen.queryByRole("menuitem", { name: cutsOnly })).toBeNull();
+    // the Motion panel's menu: re-cutting, unlocking and the camera mix belong to Cuts
+    for (const cutsOnly of ["Re-cut all", "Unlock all cuts…", "Reset camera mix"]) expect(screen.queryByRole("menuitem", { name: cutsOnly })).toBeNull();
     fireEvent.click(item);
     await waitFor(() => expect(a.saveDefaultsFromProject).toHaveBeenCalledWith("p1"));
     await waitFor(() => expect(screen.getByTestId("tl-live")).toHaveTextContent("Saved for new projects."));
@@ -294,7 +294,7 @@ describe("Part inspector: no Motion of its own (Motion is set on the Motion step
     expect(screen.queryByTestId("effects")).toBeNull();
     const cuts = within(screen.getByRole("region", { name: "Edit controls" }));
     expect(cuts.getByRole("radiogroup", { name: "Cut every" })).toBeInTheDocument();
-    expect(cuts.getByRole("button", { name: "Re-roll this section" })).toBeInTheDocument();
+    expect(cuts.getByRole("button", { name: "Re-cut this section" })).toBeInTheDocument();
   });
 
   it("on Motion the part has neither Motion here nor Cut every: the section is a level of the panel", async () => {

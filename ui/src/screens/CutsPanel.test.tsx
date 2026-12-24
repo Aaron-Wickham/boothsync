@@ -117,7 +117,7 @@ const part = (name: RegExp) => within(screen.getByTestId("parts-row")).getByRole
 const radio = (p: ReturnType<typeof within>, group: string, name: string) => within(p.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
 
 describe("Cuts panel: whole set", () => {
-  it("opens on the whole set: Energy, the mix, Section types and Re-roll all; the strip keeps the one accent", async () => {
+  it("opens on the whole set: Energy, the mix, Section types and Re-cut all; the strip keeps the one accent", async () => {
     renderScreen();
     const p = await panel();
     expect(crumbNames(p)).toEqual(["Whole set"]);
@@ -131,12 +131,12 @@ describe("Cuts panel: whole set", () => {
     expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual(["All intros · every 16 beats", "All grooves · every 8 beats", "All builds · speed up 16 → 2", "All drops · every 4 beats", "All mixes · every 16 beats"]);
     // on Auto a row says so; a row with its own setting gets the accent dot and a reset beside it
     expect(tiles.map((b) => b.textContent)).toEqual(["Intro16 · Auto", "Groove8 · Auto", "Build16→2 · Auto", "Drop4 · Auto", "Mix16 · Auto"]);
-    // one quiet footer: cuts and median length; the liveliness score is its tooltip and for screen readers, never a bare number on screen
-    const foot = p.getByText(/^\d+ cuts? · median \d+ beats/);
+    // one quiet footer: cuts and about how often they come; the liveliness score is its tooltip and for screen readers, never a bare number on screen
+    const foot = p.getByText(/^\d+ cuts? · about every \d+ beats/);
     expect(foot).toHaveAttribute("title", expect.stringMatching(/^Liveliness \d+ of 100: how much moves on screen\.$/));
     expect(within(foot).getByText(/liveliness \d+ of 100/)).toHaveClass("sr-only");
     expect(p.queryByText(/How much moves on screen/)).toBeNull();
-    expect(p.getByRole("button", { name: "Re-roll all" })).toBeEnabled();
+    expect(p.getByRole("button", { name: "Re-cut all" })).toBeEnabled();
     // the panel has no accent of its own while an edit is ready: the strip's ▶ Watch Drop is it
     expect(p.queryAllByRole("button").filter((b) => b.classList.contains("primary"))).toHaveLength(0);
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(1);
@@ -270,7 +270,7 @@ describe("Cuts panel: a kind", () => {
     expect(a.patchEditSettings).not.toHaveBeenCalled();
   });
 
-  it("builds speed up into the drop: Start and End; Re-roll all builds re-rolls each build", async () => {
+  it("builds speed up into the drop: Start and End; Re-cut all builds re-cuts each build", async () => {
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
     const p = await panel();
@@ -280,7 +280,7 @@ describe("Cuts panel: a kind", () => {
     expect(radio(p, "End", "2")).toBeChecked();
     fireEvent.click(radio(p, "End", "4"));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { kind_overrides: { build: { ramp: [16, 4] } } }));
-    fireEvent.click(p.getByRole("button", { name: "Re-roll all builds" }));
+    fireEvent.click(p.getByRole("button", { name: "Re-cut all builds" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 410 } }));
   });
 
@@ -369,7 +369,7 @@ describe("Cuts panel: a range", () => {
     fireEvent.click(radio(p, "Cut every", "8"));
     await waitFor(() => expect(a.patchEditSettings).toHaveBeenCalledTimes(1));
     expect(a.patchEditSettings).toHaveBeenCalledWith("p1", { part_overrides: [{ t: 355, rate: 8 }, { t: 505, rate: 8 }] });
-    fireEvent.click(p.getByRole("button", { name: "Re-roll this range" }));
+    fireEvent.click(p.getByRole("button", { name: "Re-cut this range" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledWith("p1", { reroll: { start: 300, end: 600 } }));
   });
 });
@@ -406,8 +406,8 @@ describe("Cuts panel: one cut", () => {
     expect(await p.findByText("Locked: set by hand")).toBeInTheDocument();
     expect(radio(p, "Cut length in beats", "181")).toHaveAttribute("aria-checked", "true");
     expect(p.getByRole("button", { name: "Unlock" })).toHaveAttribute("aria-pressed", "true");
-    expect(p.getByRole("button", { name: "Re-roll" })).toBeDisabled();
-    expect(p.getByText("Unlock it to re-roll.")).toBeInTheDocument();
+    expect(p.getByRole("button", { name: "Re-cut" })).toBeDisabled();
+    expect(p.getByText("Unlock it to re-cut.")).toBeInTheDocument();
     await waitFor(() => expect(live()).toHaveTextContent("Cut 3: 16 beats, locked."));
     // the locked cut carries the dot on the Cuts row
     expect((await shotButtons())[2]).toHaveAccessibleName(/has its own setting, selected\.$/);
@@ -494,7 +494,7 @@ describe("Cuts panel: one cut", () => {
     await waitFor(() => expect(live()).toHaveTextContent("Undid: Merge Cut 3 with next."));
   });
 
-  it("re-roll leaves locked cuts and says how many stay", async () => {
+  it("re-cut leaves locked cuts and says how many stay", async () => {
     a.getEdit.mockResolvedValue(mkView(base, SHOTS.map((s, i) => (i === 2 ? { ...s, locked: true } : s))));
     a.generateEdit.mockResolvedValue(mkView());
     renderScreen();
@@ -502,8 +502,8 @@ describe("Cuts panel: one cut", () => {
     expect(p.getByText("1 locked cut stays.")).toBeInTheDocument();
     fireEvent.click(p.getByRole("button", { name: "All drops · every 4 beats" }));
     expect(p.getByText("1 locked cut stays.")).toBeInTheDocument();
-    fireEvent.click(p.getByRole("button", { name: "Re-roll all drops" }));
-    await waitFor(() => expect(live()).toHaveTextContent("Re-rolled 1 cut. 1 locked cut kept."));
+    fireEvent.click(p.getByRole("button", { name: "Re-cut all drops" }));
+    await waitFor(() => expect(live()).toHaveTextContent("Re-cut 1 cut. 1 locked cut kept."));
   });
 });
 
@@ -615,13 +615,13 @@ describe("Cuts panel: review fixes", () => {
     expect(a.patchEditSettings).not.toHaveBeenCalled();
   });
 
-  it("Re-roll all grooves is one undo step even when the second request fails", async () => {
+  it("Re-cut all grooves is one undo step even when the second request fails", async () => {
     a.generateEdit.mockResolvedValueOnce(mkView()).mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
     a.patchShots.mockResolvedValue(mkView());
     renderScreen();
     const p = await panel();
     fireEvent.click(p.getByRole("button", { name: /^All grooves/ }));
-    fireEvent.click(p.getByRole("button", { name: "Re-roll all grooves" }));
+    fireEvent.click(p.getByRole("button", { name: "Re-cut all grooves" }));
     await waitFor(() => expect(a.generateEdit).toHaveBeenCalledTimes(2));
     expect(await p.findByText("Couldn't generate the edit.")).toBeInTheDocument();
     expect(p.getByText("Your last edit is unchanged.").closest("details")).not.toBeNull();
@@ -892,7 +892,7 @@ describe("Cuts step words and the one-camera menu", () => {
     fireEvent.click(p.getByRole("button", { name: "Panel actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unlock all cuts…" }));
     const dlg = screen.getByRole("dialog", { name: "Unlock all cuts?" });
-    expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-roll. You can undo this.");
+    expect(dlg).toHaveTextContent("1 locked cut can then change on the next re-cut. You can undo this.");
   });
 
   it("other steps count cuts in the lane head too", async () => {

@@ -81,7 +81,7 @@ describe("clipsStrip", () => {
     expect(clipsStrip({ kind: "empty" }).title).toBe("No clips yet");
     expect(clipsStrip({ kind: "list", count: 6 }).title).toBe("6 clips");
     expect(clipsStrip({ kind: "list", count: 1 }).title).toBe("1 clip");
-    expect(clipsStrip({ kind: "open" }).title).toBe("1080×1920 · what Premiere gets");
+    expect(clipsStrip({ kind: "open" }).title).toBe("The bright part is your clip");
     expect(clipsStrip({ kind: "exported" }).title).toBe("Exported · in Premiere, File › Import");
     const first = clipsStrip({ kind: "no-analysis" });
     expect(first.title).toBe("Find your drops first");

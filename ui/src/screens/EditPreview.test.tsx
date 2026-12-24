@@ -361,7 +361,7 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(head).not.toHaveTextContent("Couldn't load"));
   });
 
-  it("a change the engine refused reads Not saved. Try again; a failed re-roll reads Couldn't generate the edit. Try again", async () => {
+  it("a change the engine refused reads Not saved. Try again; a failed re-cut reads Couldn't generate the edit. Try again", async () => {
     renderScreen();
     await shotButtons();
     const head = screen.getByTestId("edit-head");
@@ -371,9 +371,9 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(head).toHaveTextContent("Not saved. Try again"));
 
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
-    // a cut is selected: the Cuts panel shows that cut; Re-roll all is on the whole set
+    // a cut is selected: the Cuts panel shows that cut; Re-cut all is on the whole set
     fireEvent.click(within(screen.getByRole("navigation", { name: "Editing level" })).getByRole("button", { name: "Whole set" }));
-    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
+    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-cut all" }));
     await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
     expect(head).not.toHaveTextContent("Not saved");
     a.generateEdit.mockResolvedValueOnce(mkView());
@@ -381,9 +381,9 @@ describe("EDIT lane states", () => {
     await waitFor(() => expect(a.generateEdit).toHaveBeenLastCalledWith("p1", { reroll: "all" }));
     await waitFor(() => expect(head).not.toHaveTextContent("Couldn't generate"));
 
-    // a failed re-roll followed by a failed save reads as the save, not the old generate
+    // a failed re-cut followed by a failed save reads as the save, not the old generate
     a.generateEdit.mockRejectedValueOnce(new ApiError(500, "internal", "boom"));
-    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-roll all" }));
+    fireEvent.click(within(await screen.findByRole("region", { name: "Edit controls" })).getByRole("button", { name: "Re-cut all" }));
     await waitFor(() => expect(head).toHaveTextContent("Couldn't generate the edit. Try again"));
     a.patchShots.mockRejectedValueOnce(new ApiError(0, "network", "down"));
     fireEvent.keyDown(window, { code: "KeyL", key: "L", shiftKey: true });

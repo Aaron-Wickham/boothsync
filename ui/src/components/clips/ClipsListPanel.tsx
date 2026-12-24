@@ -60,16 +60,30 @@ export function ClipsListPanel({ projectId, hook, blocked, say, quiet = false, c
     if (words) say(words);
   };
 
-  // the first visit with no clips makes one for every drop, once per project: deleting them all later is the user's call
+  // The first visit with no clips makes one for every drop. It counts as done only once clips were made (deleting
+  // them all later is the user's call); a try that fails or finds no drops says nothing and waits for the next visit.
   const autoKey = `boothsync:clips-auto:${projectId}`;
-  const addEveryRef = useRef(addEvery);
+  const tried = useRef(false);
+  const autoRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
-    addEveryRef.current = addEvery;
+    autoRef.current = async () => {
+      setAdding(true);
+      const ok = await hook.addEveryDrop().catch(() => false);
+      setAdding(false);
+      const out = hook.lastOutcome();
+      if (!ok) return;
+      // no drops in the set yet: say where to go (not an error), and try again next visit
+      if (addEveryDropText(out.added, out.clips) === NO_DROPS_YET) return setAddNote({ text: NO_DROPS_YET, failed: false });
+      if (!Array.isArray(out.added) || !out.added.length) return;
+      writeNow(autoKey, true);
+      const words = addEveryDropText(out.added, out.clips);
+      if (words) say(words);
+    };
   });
   useEffect(() => {
-    if (!ready || clips.length || blocked || readStored(autoKey) === true) return;
-    writeNow(autoKey, true);
-    void addEveryRef.current();
+    if (!ready || clips.length || blocked || tried.current || readStored(autoKey) === true) return;
+    tried.current = true;
+    void autoRef.current();
   }, [ready, clips.length, blocked, autoKey]);
 
   const addButton = (

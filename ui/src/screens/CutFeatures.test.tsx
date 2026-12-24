@@ -284,14 +284,14 @@ describe("Shuffle with choices", () => {
     expect(await d.findAllByRole("listitem")).toHaveLength(3);
   });
 
-  it("a locked cut can't be shuffled (Re-roll beside it says why)", async () => {
+  it("a locked cut can't be shuffled (Re-cut beside it says why)", async () => {
     state = { ...state, shots: SHOTS.map((s) => (s.start === 600 ? { ...s, locked: true } : s)) };
     renderScreen();
     await cutsPanel();
     await press(350);
     const p = await cutsPanel();
     await waitFor(() => expect(p.getByRole("button", { name: "Shuffle…" })).toBeDisabled());
-    expect(p.getByText("Unlock it to re-roll.")).toBeInTheDocument();
+    expect(p.getByText("Unlock it to re-cut.")).toBeInTheDocument();
   });
 });
 

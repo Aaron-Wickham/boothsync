@@ -644,7 +644,7 @@ export interface Shot {
   motion?: EffectSetting | null;
   /** this cut's own vertical framing (set_framing, a clip's edit); null = the camera's. Absent on older edits. */
   framing?: Framing | null;
-  /** the zoom direction a locked cut (or one with its own Motion) keeps across re-rolls; null otherwise */
+  /** the zoom direction a locked cut (or one with its own Motion) keeps across re-cuts; null otherwise */
   zoom_dir?: "in" | "out" | null;
   /** held_frame: seconds into recording_id of the still frame shown (no camera has picture here); null otherwise */
   hold?: number | null;

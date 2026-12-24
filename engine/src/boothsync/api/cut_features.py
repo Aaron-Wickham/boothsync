@@ -5,7 +5,7 @@ touches, widened to whole shots; locks and everything outside kept) without savi
 from its own seed, none the same as the cut there now or as another choice. Each carries the seed and
 its shots over the range (camera, recording, edges, Motion), so the app can show a
 frame of every shot. POST .../edit/shuffle/apply {start, end, seed} keeps one: made exactly as a
-range re-roll from that seed (remembered with the edit, so an update makes the same cut again).
+range re-cut from that seed (remembered with the edit, so an update makes the same cut again).
 The same two routes sit under a clip's edit (.../clips/{clip_id}/edit/shuffle).
 
 The cut features themselves (hero drops, strobe, pace, role rules and the Motion styles)
@@ -92,7 +92,7 @@ def shuffle(es: EditService, pid: str, body: ShuffleBody, clip: str | None = Non
 
 
 def apply(es: EditService, pid: str, body: ApplyBody, clip: str | None = None) -> dict:
-    """The range cut from `seed` (one of the choices), saved as a re-roll; answers with the edit view."""
+    """The range cut from `seed` (one of the choices), saved as a re-cut; answers with the edit view."""
     with es.project_lock(pid):
         c = es.context(pid, clip)
         es.require_ready(c)

@@ -892,11 +892,14 @@ export function SongMapHead({ state, onRerun, rerunBlocked, saveState, menuItems
         <span className="strong grow">Song map</span>
         <MenuButton label="Song map actions" trigger="⋯" items={items} onOpen={onMenuOpen} />
       </div>
-      <div className="lane-head-note clamp">
-        {state.badge && <span className="badge review">{state.badge}</span>}
-        {state.badge && state.head && " · "}
-        {state.head}
-      </div>
+      {/* one line under the title: what needs checking, else the count (the head is as tall as its two rows) */}
+      {(state.badge || !(state.data && !state.dim && state.toCheck > 0 && /^\d+ drops?$/.test(state.head ?? ""))) && (
+        <div className="lane-head-note clamp">
+          {state.badge && <span className="badge review">{state.badge}</span>}
+          {state.badge && state.head && " · "}
+          {state.head}
+        </div>
+      )}
       <div className="lane-head-note clamp">
         {state.data && !state.dim && state.toCheck > 0 &&
           (onCheckNext ? (

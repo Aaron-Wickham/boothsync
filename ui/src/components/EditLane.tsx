@@ -516,7 +516,7 @@ interface HeadProps {
   error: ApiError | null;
   /** what failed (EditHook.errorKind): a load reads "Couldn't load the edit.", a change "Not saved." */
   errorKind?: "load" | "change" | null;
-  /** the failed change was a generate / re-roll / update (EditActions.genFail): "Couldn't generate the edit." */
+  /** the failed change was a generate / re-cut / update (EditActions.genFail): "Couldn't generate the edit." */
   genFailed?: boolean;
   saving: boolean;
   /** Retry after a failed load or "Not saved": asks the engine for the edit again */

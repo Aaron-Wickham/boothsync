@@ -264,7 +264,7 @@ export default function ImportScreen() {
         <ol className="import-progress" aria-label="Progress">
           <li className={`stage ${stageTone(r.proxyDone, r.proxyTotal)}`}>
             <span className="dot" aria-hidden="true" />
-            <span>{`Proxies ${r.proxyDone} of ${r.proxyTotal}`}</span>
+            <span>{`Previews ${r.proxyDone} of ${r.proxyTotal}`}</span>
           </li>
           <li className={`stage ${stageTone(r.syncDone, r.syncTotal, r.needsReview + r.needsOffset)}`}>
             <span className="dot" aria-hidden="true" />

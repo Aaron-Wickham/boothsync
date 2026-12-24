@@ -400,7 +400,7 @@ describe("Import screen", () => {
       expect(btn).toBeDisabled();
       expect(btn).toHaveAccessibleDescription("Waiting on 1 proxy and 1 sync");
       expect(strip().getByText("Waiting on 1 proxy and 1 sync")).toBeVisible();
-      expect(screen.getByText("Proxies 1 of 2")).toBeInTheDocument();
+      expect(screen.getByText("Previews 1 of 2")).toBeInTheDocument();
       expect(screen.getByText("Synced 1 of 2")).toBeInTheDocument();
     });
 
@@ -1394,7 +1394,7 @@ describe("Import screen", () => {
       );
       a.projectJobs.mockResolvedValue([job("p4", { kind: "proxy", target: "r4" }), job("p5", { kind: "proxy", target: "r5", status: "queued" })]);
       renderScreen();
-      expect(await screen.findByText("Proxies 3 of 5")).toBeInTheDocument();
+      expect(await screen.findByText("Previews 3 of 5")).toBeInTheDocument();
       expect(screen.getByText("Synced 2 of 5")).toBeInTheDocument();
       const link = screen.getByRole("link", { name: "1 needs a listen ›" });
       expect(link).toHaveAttribute("href", "/p/p1/sync");

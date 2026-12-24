@@ -615,7 +615,7 @@ describe("help menu", () => {
     await userEvent.keyboard("?");
     const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
     expect(within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Cuts", "Timeline"]);
-    expect(group(sheet, "Cuts").getByText("Re-roll the selected cut, range or part")).toBeInTheDocument();
+    expect(group(sheet, "Cuts").getByText("Re-cut the selected cut, range or part")).toBeInTheDocument();
     const timeline = group(sheet, "Timeline");
     for (const t of ["Play or pause", "Zoom to fit", "Undo or redo (one history for everything)", "Go to Clips, or back to the step you were on"])
       expect(timeline.getByText(t)).toBeInTheDocument();

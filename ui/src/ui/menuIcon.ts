@@ -10,7 +10,7 @@ const RULES: [RegExp, IconName][] = [
   [/^split\b/i, "split"],
   [/^merge\b/i, "merge"],
   [/^rename\b/i, "rename"],
-  [/^re-?roll\b/i, "reroll"],
+  [/^(re-?cut|try another)\b/i, "reroll"],
   [/^(re-?run|sync all again|read .* again|try again)\b/i, "rerun"],
   [/^undo\b/i, "undo"],
   [/^redo\b/i, "redo"],

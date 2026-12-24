@@ -2,7 +2,7 @@
  * Shuffle with choices: a few different ways to cut a stretch, shown before one is kept. "Shuffle…" asks
  * the engine for up to three cuts of the range (nothing is saved), shows them side by side as small
  * filmstrips (a few frames of each, the cameras as a thin bar), and "Use this" keeps one: the range is cut
- * again from that choice's seed, one undo step. Locked cuts stay, as with Re-roll.
+ * again from that choice's seed, one undo step. Locked cuts stay, as with Re-cut.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError, shuffleEdit } from "../../api/client";
@@ -38,12 +38,12 @@ export function shotStill(project: Pick<Project, "id" | "sync">, s: Shot): strin
 
 type State = { kind: "loading" } | { kind: "ready"; result: ShuffleResult } | { kind: "failed"; reason: string };
 
-/** "Shuffle…" beside a Re-roll, with its reason when it can't. */
+/** "Shuffle…" beside a Re-cut, with its reason when it can't. */
 export function ShuffleButton({ project, clipId, range, actions, reason, blockedId }: { project: Project; clipId: string | null; range: EditRange; actions: EditActions; reason: string | null; blockedId?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      {/* its reason is the Re-roll's beside it (the same one), so it is not said twice on screen */}
+      {/* its reason is the Re-cut's beside it (the same one), so it is not said twice on screen */}
       <button type="button" className="btn ghost" disabled={!!blockedId || !!reason} aria-describedby={blockedId} aria-description={!blockedId && reason ? reason : undefined} title={reason ?? "Three other ways to cut this. Pick one."} onClick={() => setOpen(true)}>
         <Icon name="reroll" />
         Shuffle…

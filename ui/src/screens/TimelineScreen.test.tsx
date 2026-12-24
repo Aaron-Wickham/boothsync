@@ -1511,18 +1511,18 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(Number(playhead().getAttribute("aria-valuenow"))).toBe(after);
   });
 
-  it("Cuts: the edit controls without Effects; the strip leads with Drops first, then Watch Drop 1 plays from 2 bars before it", async () => {
+  it("Cuts: the edit controls without Effects; the strip leads with the cuts and links the drops to check, and Watch Drop 1 plays from 2 bars before it", async () => {
     withEdit();
     renderScreen("/p/p1/cuts");
     const panel = await screen.findByRole("region", { name: "Edit controls" });
-    expect(await within(panel).findByRole("button", { name: "Re-roll all" })).toBeInTheDocument();
+    expect(await within(panel).findByRole("button", { name: "Re-cut all" })).toBeInTheDocument();
     expect(within(panel).queryByTestId("effects")).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     const s = strip();
-    expect(s).toHaveTextContent("Drops first: 3 to check");
-    expect(s).toHaveTextContent("4 cuts on the beat");
-    expect(within(s).getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");
+    expect(within(s).getByText("4 cuts on the beat", { selector: "strong" })).toBeInTheDocument();
+    expect(s).not.toHaveTextContent("Drops first");
+    expect(within(s).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     const watch = within(s).getByRole("button", { name: "▶ Watch drop 1" });
     expect(watch).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
@@ -1563,14 +1563,24 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(await within(strip()).findByRole("button", { name: "▶ Watch drop 1" })).toBeInTheDocument(); // past the last: wraps
   });
 
-  it("with every drop set the strip has no Drops first line", async () => {
+  it("Cuts with one unchecked drop: the title stays the cuts line and the quiet link says 1 drop to check", async () => {
+    a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410)] }));
+    withEdit();
+    renderScreen("/p/p1/cuts");
+    await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
+    const s = within(strip());
+    expect(await s.findByText("4 cuts on the beat", { selector: "strong" })).toBeInTheDocument();
+    expect(s.getByRole("link", { name: "1 drop to check" })).toHaveAttribute("href", "/p/p1/drops");
+  });
+
+  it("with every drop set the strip has no drops to check link", async () => {
     a.getAnalysis.mockResolvedValue(ready({ drops: [drop(410, { confirmed: true })] }));
     withEdit();
     renderScreen("/p/p1/cuts");
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
     await within(strip()).findByRole("button", { name: "▶ Watch drop 1" });
-    expect(strip()).not.toHaveTextContent("Drops first");
-    expect(within(strip()).queryByRole("link", { name: "Go to Drops" })).toBeNull();
+    expect(strip()).not.toHaveTextContent("to check");
+    expect(within(strip()).queryByRole("link", { name: /drops? to check/ })).toBeNull();
   });
 
   it("Motion: the Motion section and no cut controls; the strip says what Motion does, with no accent", async () => {
@@ -1579,10 +1589,10 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     const panel = await screen.findByRole("region", { name: "Motion controls" });
     const fx = within(await within(panel).findByTestId("effects"));
     expect(fx.getByRole("radiogroup", { name: "Motion" })).toBeInTheDocument();
-    expect(within(panel).queryByRole("button", { name: "Re-roll all" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Re-cut all" })).toBeNull();
     await screen.findByRole("button", { name: /^Drop 1, Song 1/ });
-    expect(strip()).toHaveTextContent("Drops first: 3 to check");
-    expect(strip()).toHaveTextContent("Zooms on every cut, bigger on drops");
+    expect(within(strip()).getByText("Zooms on every cut, bigger on drops", { selector: "strong" })).toBeInTheDocument();
+    expect(within(strip()).getByRole("link", { name: "3 drops to check" })).toHaveAttribute("href", "/p/p1/drops");
     // the only button is the next step, plain (audit U20)
     expect(within(strip()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue to Export"]);
     expect(primaries()).toHaveLength(0);
@@ -1616,7 +1626,7 @@ describe("Timeline: Cuts, Motion and Clips panels and strips", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(strip()).toHaveTextContent("No clips yet");
     expect(within(strip()).queryByRole("button")).toBeNull();
-    const add = within(panel).getByRole("button", { name: "Add a clip for every drop" });
+    const add = await within(panel).findByRole("button", { name: "Add a clip for every drop" });
     expect(add).toHaveClass("primary");
     expect(primaries()).toHaveLength(1);
     fireEvent.click(within(await screen.findByTestId("parts-row")).getByRole("button", { name: /^Drop 1, Song 1/ }));

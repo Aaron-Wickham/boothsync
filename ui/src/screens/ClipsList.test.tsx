@@ -255,6 +255,30 @@ describe("the Clips list", () => {
     expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("No clips yet");
   });
 
+  it("the first visit with no clips adds one for every drop; it counts as done only once clips were made", async () => {
+    a.patchClips.mockResolvedValue(result([])); // nothing added (no drops yet): not done, and not asked twice in one visit
+    const { unmount } = renderAt("/p/p1/clips");
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledWith("p1", [{ op: "add_every_drop" }]));
+    expect(await (await panel()).findByRole("button", { name: "Add a clip for every drop" })).toBeEnabled();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchClips).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("boothsync:clips-auto:p1")).toBeNull();
+    unmount();
+    // the next visit tries again, and this time clips are made: remembered
+    a.patchClips.mockResolvedValue({ ...result([clip("c", 600)]), added: ["c"] });
+    renderAt("/p/p1/clips");
+    await waitFor(() => expect(a.patchClips).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(localStorage.getItem("boothsync:clips-auto:p1")).toBe("true"));
+  });
+
+  it("a project that already had its first clips made is left empty", async () => {
+    localStorage.setItem("boothsync:clips-auto:p1", "true");
+    renderAt("/p/p1/clips");
+    expect(await (await panel()).findByRole("button", { name: "Add a clip for every drop" })).toBeEnabled();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(a.patchClips).not.toHaveBeenCalled();
+  });
+
   it("clicking a tile opens it at /p/:id/clips/:clipId, still the Clips step", async () => {
     a.getClips.mockResolvedValue({ clips: [clip("c", 600)] });
     renderAt("/p/p1/clips");
@@ -262,7 +286,7 @@ describe("the Clips list", () => {
     fireEvent.click(await within(await p.findByRole("listitem", { name: "Clip c" })).findByRole("button", { name: /^Open Clip c/ }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/p/p1/clips/c"));
     expect(screen.getByRole("link", { name: "Clips" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("1080×1920 · what Premiere gets");
+    expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent("The bright part is your clip");
     fireEvent.click(await screen.findByRole("link", { name: "‹ All clips" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/p\/p1\/clips$/));
   });

@@ -44,7 +44,7 @@ const span = (x: { start: number; end: number }): EditRange => ({ start: x.start
 const mixWords = (r: Ratios) => (Object.keys(r).length ? Object.values(r).join(" / ") : "even");
 const rateWords = (v: number) => `every ${v} beats`;
 
-/** The re-roll reason for a stretch: every cut in it locked, or none yet. */
+/** The re-cut reason for a stretch: every cut in it locked, or none yet. */
 function rerollReason(shots: Shot[]): string | null {
   if (!shots.length) return "No cuts here yet.";
   return shots.every((s) => s.locked) ? ALL_LOCKED : null;
@@ -72,14 +72,21 @@ export function askResetMix(asker: Asker, settings: EditSettings, data: Data, ac
   asker.ask({ id: "mix", level: JSON.stringify(set), value: {}, preview: "Equal mix", question: beneathQuestion(beneath, settings, data, "ratios", set), send: (cover) => actions.setRatios({}, cover) });
 }
 
-/** Whether Fine-tune under the Looks is open, remembered on this Mac. */
-const FINE_KEY = "boothsync:cuts:fine-tune";
-
-/** The settings a look is made of: under the Looks they fold away until asked for; elsewhere they just show. */
-function Fold({ on, open, onOpen, children }: { on: boolean; open: boolean; onOpen: (v: boolean) => void; children: ReactNode }) {
+/**
+ * Fine-tune: the detail under a panel's simple choice (Cuts' Looks, Motion's strength). Folded until asked for;
+ * whether it is open is remembered on this Mac, per panel. With `on` false the rows just show.
+ */
+export function Fold({ on, name, children }: { on: boolean; name: "cuts" | "motion"; children: ReactNode }) {
+  const key = `boothsync:${name}:fine-tune`;
+  const [open, setOpen] = useState(() => readStored(key) === true);
   if (!on) return <>{children}</>;
+  const toggle = (v: boolean) => {
+    if (v === open) return;
+    setOpen(v);
+    writeNow(key, v);
+  };
   return (
-    <details className="fine-tune" open={open} onToggle={(e) => e.currentTarget.open !== open && onOpen(e.currentTarget.open)}>
+    <details className="fine-tune" open={open} onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>Fine-tune</summary>
       <div className="stack fine-tune-body">{children}</div>
     </details>
@@ -97,11 +104,6 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   const level: Level = { kind: "set" };
   // the whole set with two cameras or more: Looks first, and what a look is made of folds under Fine-tune
   const looks = !c.oneCamera && !clip;
-  const [fine, setFine] = useState(() => readStored(FINE_KEY) === true);
-  const openFine = (v: boolean) => {
-    setFine(v);
-    writeNow(FINE_KEY, v);
-  };
   const energy = asker.shown<number>("energy", s.energy);
   // a pending {} is the equal mix: the rows show the equal share
   const pendingMix = asker.pending?.id === "mix" ? (asker.pending.value as Ratios) : null;
@@ -112,7 +114,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
   return (
     <div className="stack cuts-level">
       {looks && <Looks settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />}
-      <Fold on={looks} open={fine} onOpen={openFine}>
+      <Fold on={looks} name="cuts">
       <Asked id="energy" asker={asker}>
         <div className="row">
           <span className="muted term">Energy</span>
@@ -184,7 +186,7 @@ export function SetLevel({ c, shares, notes, coverage, energyWhyId }: { c: Level
       <CutStyle settings={s} actions={a} disabled={!!blockedId} describedBy={blockedId} />
       </Fold>
       <div className="stack-tight" data-tour="reroll">
-        <ReasonButton quiet icon="reroll" label="Re-roll all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
+        <ReasonButton quiet icon="reroll" label="Re-cut all" reason={allLocked ? ALL_LOCKED : null} blockedId={blockedId} onClick={a.rerollAll} />
         {lockedNote(c.shots)}
       </div>
     </div>
@@ -273,7 +275,7 @@ export function KindLevel({ c, kind }: { c: LevelCtx; kind: PartKind }) {
         />
       </Asked>
       <div className="stack-tight">
-        <ReasonButton quiet icon="reroll" label={`Re-roll ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-roll ${kindName(kind).toLowerCase()}`)} />
+        <ReasonButton quiet icon="reroll" label={`Re-cut ${kindName(kind).toLowerCase()}`} reason={rerollReason(inKind)} blockedId={blockedId} onClick={() => a.rerollMany(parts.map(span), `Re-cut ${kindName(kind).toLowerCase()}`)} />
         {lockedNote(inKind)}
       </div>
     </div>
@@ -329,7 +331,7 @@ export function SongLevel({ c, songId }: { c: LevelCtx; songId: string }) {
       </Asked>
       <div className="stack-tight">
         <div className="row wrap">
-          <ReasonButton quiet label="Re-roll this song" reason={rerollReason(inSong)} blockedId={blockedId} onClick={() => a.rerollRange(span(song))} />
+          <ReasonButton quiet label="Re-cut this song" reason={rerollReason(inSong)} blockedId={blockedId} onClick={() => a.rerollRange(span(song))} />
           <ShuffleButton project={c.project} clipId={c.view.clip?.id ?? null} range={span(song)} actions={a} reason={rerollReason(inSong)} blockedId={blockedId} />
         </div>
         {lockedNote(inSong)}
@@ -375,7 +377,7 @@ export function SectionLevel({ c, partId }: { c: LevelCtx; partId: string }) {
       />
       <div className="stack-tight">
         <div className="row wrap">
-          <ReasonButton quiet label="Re-roll this section" reason={rerollReason(inPart)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+          <ReasonButton quiet label="Re-cut this section" reason={rerollReason(inPart)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
           <ShuffleButton project={c.project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={rerollReason(inPart)} blockedId={blockedId} />
         </div>
         {lockedNote(inPart)}
@@ -437,7 +439,7 @@ export function RangeLevel({ c, range, extra }: { c: LevelCtx; range: EditRange;
       </div>
       <div className="stack-tight">
         <div className="row wrap">
-          <ReasonButton quiet label="Re-roll this range" reason={rerollReason(inRange)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
+          <ReasonButton quiet label="Re-cut this range" reason={rerollReason(inRange)} blockedId={blockedId} onClick={() => a.rerollRange(range)} />
           <ShuffleButton project={c.project} clipId={c.view.clip?.id ?? null} range={range} actions={a} reason={rerollReason(inRange)} blockedId={blockedId} />
         </div>
         {lockedNote(inRange)}

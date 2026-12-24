@@ -1,7 +1,7 @@
-"""The auto-cut generator: camera assignment, locks and re-roll (pure, synchronous).
+"""The auto-cut generator: camera assignment, locks and re-cut (pure, synchronous).
 
 Cuts only ever land on `cadence.candidates` (confident beats, timed drops, kick cuts), on the
-edges of fixed shots (locks, or the kept shots of a range re-roll) and at 0 (for a clip's edit,
+edges of fixed shots (locks, or the kept shots of a range re-cut) and at 0 (for a clip's edit,
 the start of its span). The generator walks the candidates in time order over the free intervals
 between fixed shots. At each one the cameras with footage for [this cut, next candidate) that
 differ from the camera on screen are scored by how far each is behind its ratio target (within
@@ -38,7 +38,7 @@ hand the span over). Where no camera has footage the span becomes one shot flagg
 
 The seed's randomness is a table with one row per grid beat, and the ratio accounting starts
 again at every song: a decision reads only its own beat's row and its own song's shots, so a
-hand-picked shot or a re-rolled range changes the cuts around it and leaves the other songs alone.
+hand-picked shot or a re-cut range changes the cuts around it and leaves the other songs alone.
 
 Cut features, from the edit settings:
 - hero drops: a drop's first shot prefers the camera with the DJ in frame (the people check) or a
@@ -851,7 +851,7 @@ class _Gen:
             can_hold = (not first and cur is not None and cur in pool and cov[cur] == open_.rid
                         and not (cur == avoid and others))
 
-            # after a fixed shot the cut keeps its reason when a candidate sits there (a re-rolled
+            # after a fixed shot the cut keeps its reason when a candidate sits there (a re-cut
             # range that starts on a drop still cuts on the drop); "lock" only where none does
             if first and f0 <= self.t0 + _EPS:
                 kind: CutKind = "start"
@@ -1192,7 +1192,7 @@ def generate(
 ) -> Edit:
     """A full, contiguous edit over [0, duration], or over `span` (a clip's edit: its first shot
     starts at span[0], its last ends at span[1], shares are of the span). `fixed` (locks, and for a
-    range re-roll every shot outside the range) is kept exactly; its edges are forced cuts. With a
+    range re-cut every shot outside the range) is kept exactly; its edges are forced cuts. With a
     span, fixed shots outside it are ignored (one crossing its edge is refused). `bars`: the
     analysis' per-bar features, for the pace from energy (none: every bar typical). `cut_recs`: the
     spans cuts may land on (each recording without its start-up and stop frames; default `recs`), `bad`:
@@ -1217,7 +1217,7 @@ def reroll_window(prev: Edit, start: float, end: float) -> tuple[float, float] |
 
 
 def reroll_range(prev: Edit, start: float, end: float) -> list[Shot]:
-    """The shots to keep fixed when re-rolling [start, end): every locked shot plus every shot
+    """The shots to keep fixed when re-cutting [start, end): every locked shot plus every shot
     entirely outside the range widened to whole shots."""
     w = reroll_window(prev, start, end)
     if w is None:

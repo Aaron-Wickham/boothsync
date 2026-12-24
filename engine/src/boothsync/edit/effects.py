@@ -29,7 +29,7 @@ follow the song map at once. The engine stores events, the UI evaluates their sh
   a sliver of a cut split by a hand-over (a piece under SLIVER_BEATS: the cut's camera had no picture
   for a moment, edit/picture.py). A zoom on those is a twitch, and their turn flipped every later cut.
 - a locked cut, or one with its own Motion, keeps the direction it was placed with (`zoom_dir`), so a
-  re-roll of the cuts around it never flips it.
+  re-cut of the cuts around it never flips it.
 
 Motion styles (the effect settings), each an event with `style` and, when it is more than one straight zoom
 about the middle, `keys` (time, scale, window centre x / y): `aim_at_dj` zooms toward where the DJ stands in that

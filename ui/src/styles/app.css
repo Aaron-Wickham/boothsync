@@ -1416,7 +1416,7 @@ html.is-app .app-bar :is(a, button, input, select, [role="button"], [role="menu"
 .nudge-hint, .moved-line { font-size: var(--fs-sm); }
 .sync-foot { font-size: var(--fs-sm); margin: 0; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .badge-extra { opacity: 0.8; }
-.tracklist-sc { align-items: flex-start; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
+.tracklist-sc { flex-wrap: wrap; align-items: flex-start; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .tracklist-sc > .term { min-width: 80px; line-height: var(--ctl-h); }
 .tracklist-sc > .grow { flex: 1 1 200px; }
 .tracklist-sc .soundcloud-key { padding-top: 0; border-top: 0; }
@@ -1609,7 +1609,7 @@ body.ws-moving { cursor: grabbing; user-select: none; }
 
 /* ---- Icons (ui/Icon): sit on the text's line, take the text's colour ---- */
 .icon { flex: none; vertical-align: -0.2em; }
-/* an icon and the words after it: 6px apart (2px read as one glyph run: "⤮Re-roll all") */
+/* an icon and the words after it: 6px apart (2px read as one glyph run: "⤮Re-cut all") */
 .btn > .icon:first-child, .menu-item > .icon:first-child { margin-right: calc(var(--sp-1) + 2px); }
 .btn.icon-btn > .icon:first-child { margin-right: 0; }
 

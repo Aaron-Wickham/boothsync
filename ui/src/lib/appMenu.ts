@@ -87,7 +87,7 @@ export function handlerFor(id: string): (() => void) | undefined {
  * every drop" became "Play through" and the menu item did nothing).
  */
 export const SCREEN_ACTIONS = {
-  /** Cuts: re-roll every unlocked cut */
+  /** Cuts: re-cut every unlocked cut */
   rerollAll: "cuts.rerollAll",
   /** Drops: play every drop, one after another */
   watchAll: "drops.watchAll",
@@ -102,7 +102,7 @@ export type ScreenAction = (typeof SCREEN_ACTIONS)[keyof typeof SCREEN_ACTIONS];
  * renamed button can't quietly break its menu item again.
  */
 export const BUTTON_FALLBACKS: Partial<Record<ScreenAction, { label: string; source: string }>> = {
-  "cuts.rerollAll": { label: "Re-roll all", source: "components/cuts/levels.tsx" },
+  "cuts.rerollAll": { label: "Re-cut all", source: "components/cuts/levels.tsx" },
   "drops.watchAll": { label: "Play through", source: "components/DropsPanel.tsx" },
 };
 

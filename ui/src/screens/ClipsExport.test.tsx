@@ -336,9 +336,11 @@ describe("the list's export (carried review fixes)", () => {
 
   it("with no drops in the set, says to find drops first and links to Drops", async () => {
     a.getClips.mockResolvedValue({ clips: [] });
-    a.patchClips.mockResolvedValueOnce({ clips: [], added: [], existing: null });
+    a.patchClips.mockResolvedValue({ clips: [], added: [], existing: null });
     renderAt("/p/p1/clips");
     const l = await listPanel();
+    // the first visit already asked, and says so without a click
+    expect(await l.findByText("No drops yet. Find drops first.", { exact: false })).toBeVisible();
     fireEvent.click(await l.findByRole("button", { name: "Add a clip for every drop" }));
     expect(await l.findByText("No drops yet. Find drops first.", { exact: false })).toBeVisible();
     expect(l.getByRole("link", { name: "Go to Drops" })).toHaveAttribute("href", "/p/p1/drops");

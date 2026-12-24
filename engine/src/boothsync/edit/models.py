@@ -66,7 +66,7 @@ class Shot(BaseModel):
     effects: list[ShotEffect] = Field(default_factory=list)
     motion: EffectSetting | None = None  # this cut's own Motion (set_motion); None = from the settings
     # the zoom direction a locked cut or one with its own Motion keeps (set when effects are placed), so a
-    # re-roll around it never flips it; None for every other cut (its direction follows the drops)
+    # re-cut around it never flips it; None for every other cut (its direction follows the drops)
     zoom_dir: Literal["in", "out"] | None = None
     framing: Framing | None = None  # this shot's own vertical crop; None = the camera's (vertical edits only)
     # a held frame (flag held_frame): where no camera has picture, the recording's frame at this many seconds
@@ -105,7 +105,7 @@ class EditNote(BaseModel):
 
 
 class Reroll(BaseModel):
-    """A range the user re-rolled, and the seed it was made again from."""
+    """A range the user re-cut, and the seed it was made again from."""
 
     start: float
     end: float
@@ -116,7 +116,7 @@ class Edit(BaseModel):
     schema_version: Literal[1] = 1
     created_at: datetime
     seed: int
-    # the ranges re-rolled since the edit was made, in order: made again over the seed's cuts (each
+    # the ranges re-cut since the edit was made, in order: made again over the seed's cuts (each
     # from its own seed) whenever the edit is, so an update keeps the picks (`seed` stays the edit's)
     rerolls: list[Reroll] = Field(default_factory=list)
     inputs_hash: str

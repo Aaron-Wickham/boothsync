@@ -44,9 +44,9 @@ export interface HistoryEntry {
 export interface GenerateOptions {
   /** "all", or a range (widened to whole shots by the engine); omitted: generate / regenerate */
   reroll?: EditRange | "all";
-  /** several ranges re-rolled one after the other, one undo step ("Re-roll all drops") */
+  /** several ranges re-cut one after the other, one undo step ("Re-cut all drops") */
   rerolls?: EditRange[];
-  /** the undo label, when the default ("Re-roll 12 cuts") isn't the words the panel used */
+  /** the undo label, when the default ("Re-cut 12 cuts") isn't the words the panel used */
   label?: string;
   /** Update edit: same seed */
   keepSeed?: boolean;
@@ -65,7 +65,7 @@ export interface EditHook {
   refused: ApiError | null;
   /** A request is in flight (or queued). */
   saving: boolean;
-  /** Generate, re-roll or Update edit. Resolves true when the engine took it. */
+  /** Generate, re-cut or Update edit. Resolves true when the engine took it. */
   generate: (opts?: GenerateOptions) => Promise<boolean>;
   /** Send a settings patch at once (the caller debounces drags, Ruling 12); regenerates an existing edit. */
   setSettings: (patch: EditSettingsPatch, label?: string) => Promise<boolean>;

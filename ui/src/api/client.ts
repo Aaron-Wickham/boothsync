@@ -353,7 +353,7 @@ export const api = {
 
   /** The generated edit with its status (GET also queues the footage checks). 409s: none. */
   getEdit: (id: string) => request<EditView>("GET", `${base(id)}/edit`),
-  /** Generate, re-roll (all or a range) or Update edit (keep_seed). 409 no_analysis / no_synced_camera / no_edit. */
+  /** Generate, re-cut (all or a range) or Update edit (keep_seed). 409 no_analysis / no_synced_camera / no_edit. */
   generateEdit: (id: string, body: GenerateBody = {}) => request<EditView>("POST", `${base(id)}/edit/generate`, body, LONG),
   /** Save settings; an existing edit is regenerated with the same seed. 400 invalid_settings. */
   patchEditSettings: (id: string, patch: EditSettingsPatch) => request<EditView>("PATCH", `${base(id)}/edit/settings`, patch, LONG),
@@ -506,7 +506,7 @@ const editBase = (id: string, clipId: string | null) => (clipId === null ? `${ba
 export const shuffleEdit = (id: string, start: number, end: number, clipId: string | null = null) =>
   request<ShuffleResult>("POST", `${editBase(id, clipId)}/shuffle`, { start, end }, LONG);
 
-/** Keep one choice: the range cut again from its seed, saved like a range re-roll. Answers with the edit view. */
+/** Keep one choice: the range cut again from its seed, saved like a range re-cut. Answers with the edit view. */
 export const applyShuffle = (id: string, start: number, end: number, seed: number, clipId: string | null = null) =>
   request<EditView>("POST", `${editBase(id, clipId)}/shuffle/apply`, { start, end, seed }, LONG);
 

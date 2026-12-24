@@ -1,7 +1,7 @@
 /**
- * The generator controls (UX spec `<EditPanel>`, `.panel.edit-panel`): Generate edit / Re-roll, Energy,
+ * The generator controls (UX spec `<EditPanel>`, `.panel.edit-panel`): Generate edit / Re-cut, Energy,
  * the camera mix with actual shares and their reasons, Alive, the stale and footage-check notices.
- * Also the part inspector's additions (Cut every, Cameras, Re-roll this part) and the Unlock all dialog.
+ * Also the part inspector's additions (Cut every, Cameras, Re-cut this part) and the Unlock all dialog.
  */
 import { IssueList } from "./IssueList";
 import { SCREEN_ACTIONS, useMenuHandler } from "../lib/appMenu";
@@ -277,13 +277,13 @@ export interface EditPanelProps {
   analysis: AnalysisBrief;
   /** camera id -> fraction of the set with footage */
   coverage: Record<string, number>;
-  /** the selected shot(s) or part the Re-roll selection button works on */
+  /** the selected shot(s) or part the Re-cut selection button works on */
   target: EditRange | null;
   menu: MenuItem[];
   onRetryLoad: () => void;
   /** the step the panel is shown on: Cuts has the generator controls, Motion the Motion ladder */
   step: PanelStep;
-  /** the editing ladder: on Cuts (with an edit) the CutsPanel in place of Re-roll, Energy and the mix; on Motion the MotionPanel */
+  /** the editing ladder: on Cuts (with an edit) the CutsPanel in place of Re-cut, Energy and the mix; on Motion the MotionPanel */
   ladder?: (blockedId: string | undefined, engineDown: boolean) => ReactNode;
   /** the playhead to a moment (a row of "things to look at") */
   onJump?: (t: number) => void;
@@ -311,14 +311,14 @@ const footageNote = (project: Project, view: EditView): string[] => {
 };
 
 /** The whole-cut actions of the panel's ⋯ menu: shown on Cuts, never in the Motion panel. */
-const CUTS_ACTIONS = new Set(["Re-roll all", "Unlock all cuts…", "Reset camera mix"]);
+const CUTS_ACTIONS = new Set(["Re-cut all", "Unlock all cuts…", "Reset camera mix"]);
 
 /** Per-camera cameras of the edit, or (before an edit) the synced ones. */
 function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, target, menu, onRetryLoad, step, ladder, onJump }: EditPanelProps) {
   const uid = useId();
   const name = PANEL_NAME[step];
   const onCuts = step === "cuts";
-  // the app menu's Re-roll All Cuts
+  // the app menu's Re-cut All Cuts
   useMenuHandler(SCREEN_ACTIONS.rerollAll, onCuts && view?.edit && !a.blocked ? a.rerollAll : null);
   if (!view)
     return (
@@ -368,7 +368,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
   const bid = blocked ? reasonIds.blocked : undefined;
   const notesList = [...notes.map((n) => n.text), ...footageNote(project, view)];
 
-  // the Motion step's panel holds Motion's actions only: re-rolling, unlocking and the camera mix belong to Cuts
+  // the Motion step's panel holds Motion's actions only: re-cutting, unlocking and the camera mix belong to Cuts
   const motionMenu = menu.filter((m) => !CUTS_ACTIONS.has(m.label));
 
   const energy = (
@@ -524,11 +524,11 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
               <div className="row wrap" data-tour="reroll">
                 {target && (
                   <button type="button" className="btn" disabled={!!blocked || targetLocked} aria-describedby={blocked ? bid : targetLocked ? reasonIds.sel : undefined} onClick={() => a.rerollRange(target)}>
-                    Re-roll selection
+                    Re-cut selection
                   </button>
                 )}
                 <button type="button" className="btn" disabled={!!blocked || allLocked} aria-describedby={blocked ? bid : allLocked ? reasonIds.all : undefined} onClick={a.rerollAll}>
-                  Re-roll all
+                  Re-cut all
                 </button>
               </div>
               {!blocked && allLocked && <Why id={reasonIds.all}>{ALL_LOCKED}</Why>}
@@ -543,7 +543,7 @@ function EditPanelImpl({ project, view, error, actions: a, analysis, coverage, t
             </div>
 
             <p className="muted stats panel-foot" title={`Liveliness ${Math.round(edit.stats.alive)} of 100: how much moves on screen.`}>
-              {`${plural(edit.stats.shots, "cut")} · median ${edit.stats.median_shot_beats} beats`}
+              {`${plural(edit.stats.shots, "cut")} · about every ${plural(edit.stats.median_shot_beats, "beat")}`}
               <span className="sr-only">{` · liveliness ${Math.round(edit.stats.alive)} of 100`}</span>
             </p>
           </>
@@ -594,7 +594,7 @@ export function UnlockDialog({ actions }: { actions: EditActions }) {
   if (!ask) return null;
   return (
     <ConfirmDialog title={`Unlock all cuts?`} confirmLabel="Unlock all" tone="default" onConfirm={actions.confirmUnlock} onCancel={actions.cancelUnlock}>
-      {`${plural(ask.k, `locked cut`)} can then change on the next re-roll. You can undo this.`}
+      {`${plural(ask.k, `locked cut`)} can then change on the next re-cut. You can undo this.`}
     </ConfirmDialog>
   );
 }
@@ -614,7 +614,7 @@ interface PartProps {
 
 type RateValue = PartRate | null;
 
-/** "Cut every", "Cameras" and "Re-roll this part", below the 2a part panel. */
+/** "Cut every", "Cameras" and "Re-cut this part", below the 2a part panel. */
 function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a, projectId }: PartProps) {
   const uid = useId();
   const range: EditRange = { start: part.start, end: part.end };
@@ -669,7 +669,7 @@ function PartControlsImpl({ part, settings, cams, projectMix, shots, actions: a,
       </div>
       <div className="stack-tight">
         <button type="button" className="btn" disabled={!!reroll} aria-describedby={blocked ? bid : reroll ? `${uid}-rr` : undefined} onClick={() => a.rerollRange(range)}>
-          Re-roll this part
+          Re-cut this part
         </button>
         {reroll && !blocked && <Why id={`${uid}-rr`}>{reroll}</Why>}
       </div>

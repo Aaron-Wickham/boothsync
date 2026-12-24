@@ -7,7 +7,7 @@ export type MenuItem = {
   label: string;
   onSelect?: () => void;
   disabled?: boolean;
-  /** Muted line under the item, e.g. why it is disabled ("Unlock it to re-roll."). */
+  /** Muted line under the item, e.g. why it is disabled ("Unlock it to re-cut."). */
   hint?: string;
   danger?: boolean;
   /** Replaces the list in place, with a Back item first. */
