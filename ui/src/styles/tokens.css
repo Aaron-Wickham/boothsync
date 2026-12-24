@@ -58,8 +58,8 @@
   --shot-edge: 3px;
   --lock-bar: 2px;
 
-  --font-ui: "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-ui: "Geist", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --fs-xs: 12px; /* the floor: nothing smaller (was 11) */
   --fs-sm: 13px;

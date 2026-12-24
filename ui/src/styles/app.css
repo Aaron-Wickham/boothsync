@@ -7,6 +7,8 @@ body {
   font: 400 var(--fs-md)/1.4 var(--font-ui);
   -webkit-font-smoothing: antialiased;
 }
+/* form controls never fall back to the browser's own face: every button, field and menu is drawn in the app's */
+button, input, textarea, select { font: inherit; }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 h1 { font-size: var(--fs-xl); font-weight: 600; }
 h2 { font-size: var(--fs-lg); font-weight: 600; }

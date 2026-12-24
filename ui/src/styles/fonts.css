@@ -1,23 +1,38 @@
+/* Synced Up's brand faces (brand kit: Geist for words, Geist Mono for timecode, counts and camera details),
+   bundled as woff2 under the SIL Open Font License 1.1 (assets/fonts/LICENSE-Geist.txt). No font downloads.
+   UI text stops at 600: anything that asks for bold is drawn with the 600 face. */
 @font-face {
-  font-family: "Inter";
+  font-family: "Geist";
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  src: url("../assets/fonts/Inter-Regular.woff2") format("woff2");
+  src: url("../assets/fonts/Geist-Regular.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Geist";
   font-weight: 500;
   font-style: normal;
   font-display: swap;
-  src: url("../assets/fonts/Inter-Medium.woff2") format("woff2");
+  src: url("../assets/fonts/Geist-Medium.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Geist";
   font-weight: 600;
   font-style: normal;
   font-display: swap;
-  src: url("../assets/fonts/Inter-SemiBold.woff2") format("woff2");
+  src: url("../assets/fonts/Geist-SemiBold.woff2") format("woff2");
 }
-/* 700 is not bundled: UI text stops at 600 (DESIGN.md §4), and a 106 kB face nothing asks for was
-   being shipped. Anything that asks for bold (an h3, a th) is drawn with the 600 face. */
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("../assets/fonts/GeistMono-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url("../assets/fonts/GeistMono-Medium.woff2") format("woff2");
+}
